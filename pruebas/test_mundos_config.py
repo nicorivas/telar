@@ -119,21 +119,21 @@ class Cambiarlos(Base):
         self.assertEqual(self.config().mundos[1].tema, "")
 
     def test_los_modos_de_un_mundo(self):
-        """Los modos que tiene un mundo, en su orden (el primero es al que entra la página), con los nombres de antes
-        pasados a los de ahora; uno propio de `[modos]` también vale. Vacío quita la línea: los tiene todos."""
+        """Los modos que tiene un mundo, en su orden (el primero es al que entra la página); uno propio de `[modos]`
+        también vale. Vacío quita la línea: los tiene todos."""
         mundos.ajustar(self.ruta, "personal", {"modos": [" todo ", "foco", "todo"]})
         self.assertEqual(self.leer()["personal"]["modos"], ["todo", "foco"])
         self.assertEqual(self.config().mundos[1].modos, ("todo", "foco"))
         self.assertEqual(self.config().mundos[0].modos, (), "sin la línea: todos")
         self.assertEqual(mundos.para_la_pagina(self.config())[1]["modos"], ["todo", "foco"])
-        mundos.ajustar(self.ruta, "trabajo", {"modos": "estandar, estrategia"})
-        self.assertEqual(self.leer()["trabajo"]["modos"], ["tactica", "estrategia"])
+        mundos.ajustar(self.ruta, "trabajo", {"modos": "foco, todo"})
+        self.assertEqual(self.leer()["trabajo"]["modos"], ["foco", "todo"])
         with self.ruta.open("a") as f:
             f.write('\n[modos.lectura]\nbase = "foco"\n')
         mundos.ajustar(self.ruta, "personal", {"modos": ["lectura", "todo"]})
         self.assertEqual(self.config().mundos[1].modos, ("lectura", "todo"))
         d = mundos.para_la_configuracion(self.config(), etiquetas={})
-        self.assertEqual([m["clave"] for m in d["modos"]], ["tactica", "estrategia", "foco", "todo", "lectura"])
+        self.assertEqual([m["clave"] for m in d["modos"]], ["todo", "foco", "lectura"])
         mundos.ajustar(self.ruta, "personal", {"modos": []})
         self.assertNotIn("modos", self.leer()["personal"])
         self.assertEqual(self.config().mundos[1].modos, ())
@@ -142,18 +142,35 @@ class Cambiarlos(Base):
         antes = self.ruta.read_text()
         with self.assertRaises(cfg.ErrorDeConfig) as e:
             mundos.ajustar(self.ruta, "personal", {"modos": ["todo", "lectura"]})
-        self.assertIn("mundos.personal.modos: «lectura» no es un modo (tactica, estrategia, foco, todo)", str(e.exception))
+        self.assertIn("mundos.personal.modos: «lectura» no es un modo (todo, foco)", str(e.exception))
         with self.assertRaises(cfg.ErrorDeConfig) as e:
             mundos.ajustar(self.ruta, "personal", {"modos": ["Todo"]})
         self.assertIn("no es la clave de un modo", str(e.exception))
         self.assertEqual(self.ruta.read_text(), antes)
 
+    def test_un_modo_que_no_hay_en_el_archivo_no_rompe_la_configuracion(self):
+        """Táctica y estrategia, en una configuración de antes que las nombra en un mundo sin tenerlas como tablas (ya no
+        vienen de fábrica): no cuentan, la configuración se sigue leyendo y telar doctor lo dice. Sin ninguno que haya,
+        el mundo los tiene todos."""
+        self.ruta.write_text(self.ruta.read_text().replace("[mundos.personal]", '[mundos.personal]\nmodos = ["tactica", "estrategia"]', 1))
+        texto = self.ruta.read_text().replace("[mundos.trabajo]", '[mundos.trabajo]\nmodos = ["tactica", "foco"]', 1)
+        self.ruta.write_text(texto)
+        c = self.config()
+        self.assertEqual((c.mundos[0].modos, c.mundos[1].modos), (("foco",), ()))
+        self.assertEqual(c.mundos_modos_raros, (("trabajo", "tactica"), ("personal", "tactica"), ("personal", "estrategia")))
+        from telar.ordenes import doctor
+
+        avisos = doctor._modos_que_no_hay(c)
+        self.assertEqual(len(avisos), 3)
+        self.assertTrue(all("no es un modo" in str(a) for a in avisos), avisos)
+
     def test_los_modos_al_leer_la_configuracion(self):
-        """En el archivo: al menos uno (sin la línea, todos) y que existan; borrar un modo propio que un mundo tiene se
-        niega y dice por qué."""
+        """En el archivo: al menos uno (sin la línea, todos), y uno que no existe no cuenta; borrar un modo propio que un
+        mundo tiene se niega y dice por qué."""
         texto = self.ruta.read_text()
-        for linea, dice in (("modos = []", "al menos uno"), ('modos = ["todo", "nada"]', "«nada» no es un modo"),
-                            ('modos = "todo"', "lista de modos")):
+        self.ruta.write_text(texto.replace('color = "verde"', 'color = "verde"\nmodos = ["todo", "nada"]'))
+        self.assertEqual((self.config().mundos[1].modos, self.config().mundos_modos_raros), (("todo",), (("personal", "nada"),)))
+        for linea, dice in (("modos = []", "al menos uno"), ('modos = "todo"', "lista de modos")):
             with self.subTest(linea=linea):
                 self.ruta.write_text(texto.replace('color = "verde"', f'color = "verde"\n{linea}'))
                 with self.assertRaises(cfg.ErrorDeConfig) as e:
@@ -165,7 +182,7 @@ class Cambiarlos(Base):
 
         with self.assertRaises(cfg.ErrorDeConfig) as e:
             mod_modos.borrar(self.ruta, "lectura")
-        self.assertIn("mundos.personal.modos: «lectura» no es un modo", str(e.exception))
+        self.assertIn("mundos.personal.modos tiene «lectura»", str(e.exception))
         self.assertEqual(self.config().mundos[1].modos, ("lectura",), "no se borró")
 
     def test_vacio_quita_la_linea(self):

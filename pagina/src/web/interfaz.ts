@@ -6,6 +6,7 @@ import { abrirVentana } from './ventana';
 import { barraBuscar } from '../componentes/buscador';
 import { cancelar, pieBotones, type Boton } from '../componentes/boton';
 import { item } from '../componentes/item';
+import { I } from './iconos';
 import { esc } from '../estilo';
 
 export type Nivel = 'info' | 'aviso' | 'falla';
@@ -81,12 +82,15 @@ export interface OpcionMenu { label: string; description?: string; detail?: stri
     apagada?: boolean;
     /** en un menú junto al puntero, en lugar del ícono: una señal, el HTML de un círculo (componentes/senales.ts), que
      *  arma la página y no trae nada escrito por otro */
-    senal?: string }
+    senal?: string;
+    /** la que rige (el valor de ahora de un campo, componentes/campo-editable.ts): ✓ en el acento al final, y el menú
+     *  abre con ella marcada */
+    marcada?: boolean }
 
 const norm = (t: string | undefined) => (t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 /** Un menú para elegir, con un filtro arriba (↑ ↓ y ⏎): el índice de la opción elegida, o undefined. `inicial`: la
- *  opción que parte marcada (su índice en `opciones`), a la vista. Si alguna trae `detail`, abajo va entera la que está
+ *  opción que parte marcada (su índice en `opciones`), a la vista; sin ella, la que trae `marcada` (con su ✓). Si alguna trae `detail`, abajo va entera la que está
  *  marcada (su `description` y su `detail`, sin cortar): al pasar el mouse o con ↑ ↓. */
 export function elegir(opciones: OpcionMenu[], o: { titulo?: string; placeholder?: string; inicial?: number } = {}): Promise<number | undefined> {
     const conDetalle = opciones.some(op => op.detail);
@@ -132,6 +136,7 @@ export function elegir(opciones: OpcionMenu[], o: { titulo?: string; placeholder
                         titulo: op.label, inicio: ranura ? [ranura] : undefined,
                         sufijo: op.description ? [{ texto: op.description }] : undefined,
                         activa: k === sel, apagada: op.apagada, datos: { k: String(k) },
+                        ...(op.marcada ? { meta: { icono: I.hecha, tono: 'acento', ayuda: 'la de ahora' } } : {}),
                     }) + '</div>';
                 });
                 sel = Math.min(sel, Math.max(0, vis.length - 1));
@@ -148,8 +153,10 @@ export function elegir(opciones: OpcionMenu[], o: { titulo?: string; placeholder
             lista.addEventListener('click', e => { const f = fila(e); if (f && !opciones[vis[Number(f.dataset.k)]]?.apagada) responder(vis[Number(f.dataset.k)]); });
             lista.addEventListener('mousemove', e => { const f = fila(e); if (f && Number(f.dataset.k) !== sel) { sel = Number(f.dataset.k); marcar(); } });
             pintar();
-            if (o.inicial !== undefined) {
-                const k = vis.findIndex(i => i === o.inicial);
+            // la que pide quien abre; si no, la de ahora (`marcada`)
+            const inicial = o.inicial ?? opciones.findIndex(op => op.marcada);
+            if (inicial >= 0) {
+                const k = vis.findIndex(i => i === inicial);
                 if (k >= 0) sel = k;
             }
             marcar(true);
@@ -163,10 +170,10 @@ export function elegir(opciones: OpcionMenu[], o: { titulo?: string; placeholder
  *  `item()`: el ícono (o la señal) en la ranura, la descripción como sufijo tenue; el color de lo que hace (`--c`) tiñe
  *  ranura y título. Se cierra al elegir, con ⎋, con un clic afuera o si la página pierde el foco. El índice de la
  *  opción elegida, o undefined. */
-export function menu(opciones: OpcionMenu[], donde: { x: number; y: number } | Element, o: { titulo?: string } = {}): Promise<number | undefined> {
+export function menu(opciones: OpcionMenu[], donde: { x: number; y: number } | Element, o: { titulo?: string; placeholder?: string } = {}): Promise<number | undefined> {
     return abrirVentana<number>({
         lugar: 'junto', titulo: o.titulo, clase: 'ventana-menu',
-        campo: barraBuscar({ placeholder: 'acciones', ayuda: '↑ ↓ elegir · ⏎ esa · ⎋ cerrar' }),
+        campo: barraBuscar({ placeholder: o.placeholder || 'acciones', ayuda: '↑ ↓ elegir · ⏎ esa · ⎋ cerrar' }),
         cuerpo: '<div class="ventana-lista m-lista"></div>',
     }, {
         junto: donde, foco: 'input.buscar', clase: 'ventana-menu',
@@ -195,6 +202,7 @@ export function menu(opciones: OpcionMenu[], donde: { x: number; y: number } | E
                         activa: k === sel, apagada: op.apagada, datos: { k: String(k) },
                         // la apagada dice por qué al pasar el mouse, entera (en la fila se corta)
                         ...(op.apagada && op.description ? { ayuda: op.description } : {}),
+                        ...(op.marcada ? { meta: { icono: I.hecha, tono: 'acento', ayuda: 'la de ahora' } } : {}),
                     }) + '</div>';
                 });
                 sel = Math.min(sel, Math.max(0, vis.length - 1));
@@ -216,6 +224,9 @@ export function menu(opciones: OpcionMenu[], donde: { x: number; y: number } | E
             // si la página pierde el foco (otra ventana, otra pestaña), se cierra
             const alPerderElFoco = () => responder(undefined);
             window.addEventListener('blur', alPerderElFoco);
+            // con una marcada (el valor de ahora), abre en ella: ⏎ la deja y ↑ ↓ parten de ahí
+            const marcada = opciones.filter(op => !op.separador).findIndex(op => op.marcada);
+            if (marcada > 0) sel = marcada;
             pintar();
             return () => window.removeEventListener('blur', alPerderElFoco);
         },

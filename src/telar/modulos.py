@@ -400,10 +400,22 @@ def leer(nombre: str, carpeta: Path) -> Modulo:
         buscador = cuerpo.get("buscador", False)
         if not isinstance(buscador, bool) or (buscador and not listar):
             raise ErrorDeModulo(f"{nombre}: [objetos.{tipo}] buscador: true o false, y solo con listar")
+        # `campos`, opcional: los que se cambian donde se ven (telar.campos), cada uno con `escribir = "<consulta>"`, la
+        # consulta que lo escribe (sin ella, de solo lectura)
+        from telar import campos as mod_campos
+
+        try:
+            campos_ = mod_campos.leer(cuerpo.get("campos"), f"[objetos.{tipo}.campos]")
+        except mod_campos.ErrorDeCampos as e:
+            raise ErrorDeModulo(f"{nombre}: {e}") from e
+        for c in campos_:
+            if c.escribir and (c.escribir not in ordenes or not ordenes[c.escribir]["consulta"]):
+                raise ErrorDeModulo(f"{nombre}: [objetos.{tipo}.campos.{c.clave}] escribir: «{c.escribir}» tiene que ser una "
+                                    "de sus [ordenes] con consulta = true")
         objetos[tipo] = {"ver": cuerpo["ver"], "acciones": tuple(acciones), "descripcion": str(cuerpo.get("descripcion", "")),
                          **({"esperando": esperando} if esperando else {}), **({"listar": listar} if listar else {}),
                          **({"plural": " ".join(plural.split())} if plural.strip() else {}),
-                         **({"buscador": True} if buscador else {})}
+                         **({"buscador": True} if buscador else {}), **({"campos": campos_} if campos_ else {})}
 
     descripcion = datos.get("descripcion", "")
     if not isinstance(descripcion, str):

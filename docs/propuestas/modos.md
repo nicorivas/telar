@@ -3,6 +3,7 @@
 Estado: **el primer paso, hecho** (27-oct-2026, sin publicar todavía). Lo demás, por hacer, en este orden.
 El orden por modos ([orden-por-modos.md](orden-por-modos.md), paso 2) los reemplaza por táctica, estrategia, foco y todo,
 con el filtro de hilos pasado al mundo; su prototipo, con la migración de lo de aquí, en `/componentes#modos-mundos`.
+Desde el 26-nov-2026 de fábrica vienen solo todo y foco, sobre una base que no es un modo; «estándar» ya no es un alias.
 
 ## Por qué
 

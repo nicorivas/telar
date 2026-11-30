@@ -78,7 +78,7 @@
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
   min-width: 0;
-  padding: var(--e-1) var(--buscador-margen);
+  padding: var(--barra-pad-y) var(--buscador-margen);
   overflow: hidden;
   border-bottom: 1px solid var(--buscador-linea);
   background: var(--buscador-barra-fondo);
@@ -93,8 +93,40 @@
   align-items: center;
 }
 
+/* en el teléfono, la barra mide el blanco táctil (--pantalla-barra-alto, densidades.css) y todo se aprieta en su alto
+   entero: el campo y lo que lo acompaña, estirados, con la línea de texto al medio */
 .angosto .buscador-barra {
-  height: auto;
   padding-block: 0;
-  line-height: var(--item-alto);
+
+  & > .buscador { align-self: stretch; align-items: center; }
+  & > .buscador > input.buscar { align-self: stretch; }
+  & > .buscador-herramientas { align-self: stretch; line-height: var(--item-alto); }
+  /* la cuenta, la última de la fila: termina en el margen de la pantalla, como el último ícono de las demás */
+  & .buscador-cuenta { padding-inline-end: 0; }
+}
+
+/* en el teléfono, un buscador con herramientas (los filtros, el orden) va en una sola fila con ellas, sin bajarlas a otro
+   renglón: vacío y sin el foco, es solo su lupa, un blanco táctil desde el borde con la lupa en el margen de la pantalla
+   (apretarla abre el campo); con el foco, el campo ocupa
+   la fila y las herramientas esperan; con algo escrito y sin el foco, el campo se angosta y vuelven */
+.angosto .buscador-barra:has(> .buscador-herramientas) {
+  flex-wrap: nowrap;
+
+  & > .buscador { flex: 1 1 0; min-width: var(--tactil); }
+  & > .buscador-herramientas { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; overflow: hidden; }
+  & > .buscador-herramientas .filtros { flex-wrap: nowrap; }
+
+  & > .buscador:not(:focus-within, .enfocado, :has(> input.buscar:not(:placeholder-shown))) {
+    flex: none;
+    inline-size: auto;
+    min-inline-size: var(--tactil);
+    margin-inline-start: calc(-1 * var(--buscador-margen));
+    padding-inline-start: var(--buscador-margen);
+    justify-content: flex-start;
+
+    & > input.buscar { flex: 0 0 0; inline-size: 0; padding: 0; }
+    & > :is(.buscador-cuenta, .buscador-atajo) { display: none; }
+  }
+
+  &:has(> .buscador:is(:focus-within, .enfocado)) > .buscador-herramientas { display: none; }
 }

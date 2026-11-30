@@ -80,6 +80,24 @@ def validar(datos: object) -> str:
         return 'tipos: se esperaba una lista de {"tipo", "que", "distingue", "grupo", "color"}'
     if any(t.get("color", "azul") not in COLORES for t in tipos):
         return f"tipos: color: {', '.join(COLORES)}"
+    # lo que la persona respondió, cada acto por su lado: la relevancia, los comentarios y si pidió guardarla; y el original
+    relevante = datos.get("relevante")
+    if relevante is not None and not (isinstance(relevante, dict) and relevante.get("valor") in ("si", "no")
+                                      and isinstance(relevante.get("fecha", ""), str)):
+        return 'relevante: se esperaba null o {"valor": "si"|"no", "fecha"}'
+    comentarios = datos.get("comentarios", [])
+    if not isinstance(comentarios, list) or not all(
+            isinstance(k, dict) and isinstance(k.get("texto"), str) and isinstance(k.get("fecha", ""), str) for k in comentarios):
+        return 'comentarios: se esperaba una lista de {"fecha", "texto"}'
+    guardada = datos.get("guardada")
+    if guardada is not None and not (isinstance(guardada, dict) and isinstance(guardada.get("fecha", ""), str)
+                                     and isinstance(guardada.get("hecha", False), bool)):
+        return 'guardada: se esperaba null o {"fecha", "hecha": true|false}'
+    original = datos.get("original")
+    if original is not None and not (isinstance(original, dict)
+                                     and all(isinstance(original.get(k, ""), str) for k in ("ruta", "maquina", "url", "falla", "fecha"))
+                                     and type(original.get("comentarios", 0)) is int and original.get("comentarios", 0) >= 0):
+        return 'original: se esperaba null o {"ruta", "maquina", "url", "falla", "fecha"} (textos) y "comentarios" (un número)'
     return ""
 
 
@@ -109,7 +127,7 @@ def _acciones(lista: object) -> str:
         for campo in ("pide", "color", "mensaje", "nombre_hilo"):
             if not isinstance(a.get(campo, ""), str):
                 return f"[{i}].{campo}: se esperaba un texto"
-        for campo in ("principal", "confirmar", "al_hilo"):
+        for campo in ("principal", "confirmar", "al_hilo", "cualquier_nota"):
             if not isinstance(a.get(campo, False), bool):
                 return f"[{i}].{campo}: se esperaba true o false"
         principales += bool(a.get("principal"))

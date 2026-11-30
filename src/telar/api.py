@@ -68,13 +68,37 @@ async def _refrescar() -> None:
         await asyncio.sleep(REFRESCO)
 
 
+#: cuánto espera, al arrancar, el primer fetch de los repositorios (segundos): que el servicio se levante antes
+REPOS_PRIMERO = 20.0
+
+
+async def _repos_al_dia() -> None:
+    """Trae lo de arriba de cada repositorio cada `[al_dia] cada` (telar.repos_al_dia): solo las refs remotas, con
+    tope; la página dice cuántos commits va atrás cada uno. Apagado (`cada = 0`), mira cada minuto si lo encendieron."""
+    from telar import repos_al_dia
+
+    await asyncio.sleep(REPOS_PRIMERO)
+    while True:
+        espera = 60.0
+        try:
+            config = contexto().config
+            if repos_al_dia.cada(config) > 0:
+                await asyncio.to_thread(repos_al_dia.revisar_ya, config)
+                espera = max(30.0, min(repos_al_dia.cada(config), 60.0))
+        except Exception as e:  # noqa: BLE001 - una vuelta que falla no detiene las siguientes
+            log.warning("repos al día: %s", e)
+        # se mira seguido y `revisar_ya` decide a cuál le toca: así un `cada` cambiado vale sin reiniciar
+        await asyncio.sleep(espera)
+
+
 @contextlib.asynccontextmanager
 async def _vida(_app: FastAPI):
-    tarea = asyncio.create_task(_refrescar())
+    tareas = [asyncio.create_task(_refrescar()), asyncio.create_task(_repos_al_dia())]
     try:
         yield
     finally:
-        tarea.cancel()
+        for tarea in tareas:
+            tarea.cancel()
 
 
 app = FastAPI(title="telar", version=__version__, lifespan=_vida,
@@ -365,6 +389,41 @@ def post_actuar_adonde(p: PedidoAdonde, ctx: Contexto = Depends(contexto)):
     return servicio_actuar.adonde(ctx, p.direccion, fila=p.fila)
 
 
+from telar.servicios import conversar as servicio_conversar
+
+
+class PedidoConversar(BaseModel):
+    #: de qué cosa es la conversación: la llave de su barra en la página (`leer:<proveedor>:<id>`, `tarea:T84`)
+    llave: str
+    nota: str
+    #: la cosa, como en la instrucción: solo van la primera vez, cuando se abre su hilo
+    direccion: str = ""
+    fila: dict | None = None
+    contexto: servicio_actuar.ContextoLibre | None = None
+    #: cómo se llama la cosa (el título del hilo nuevo) y cómo se la nombra en el encuadre («esta lectura»)
+    nombre: str = ""
+    sobre: str = ""
+
+
+@app.get("/conversar", response_model=servicio_conversar.Ligadas)
+def get_conversar(ctx: Contexto = Depends(contexto)):
+    """Las cosas de la página que tienen una conversación, y en qué hilo (telar.servicios.conversar)."""
+    return servicio_conversar.ligadas(ctx)
+
+
+@app.post("/conversar", response_model=servicio_conversar.Conversado)
+def post_conversar(p: PedidoConversar, ctx: Contexto = Depends(contexto)):
+    """Lo escrito, a la conversación de una cosa: a su hilo, o a uno nuevo que queda ligado a ella."""
+    return servicio_conversar.conversar(ctx, p.llave, p.nota, direccion=p.direccion, fila=p.fila, contexto=p.contexto,
+                                        nombre=p.nombre, sobre=p.sobre)
+
+
+@app.delete("/conversar", response_model=servicio_conversar.Soltada)
+def delete_conversar(llave: str, ctx: Contexto = Depends(contexto)):
+    """La cosa queda sin conversación: la próxima vez se abre otra (el hilo de antes sigue donde estaba)."""
+    return servicio_conversar.soltar(ctx, llave)
+
+
 class CambioDeFecha(BaseModel):
     id: str
     inicio: dt.date | None = None
@@ -544,6 +603,20 @@ class PedidoPestanas(BaseModel):
 def put_pestanas(pedido: PedidoPestanas, ctx: Contexto = Depends(contexto)):
     """El orden de las pestañas del dashboard, escrito en la configuración (`telar config --pestanas`)."""
     return servicio_config.pestanas(ctx, pedido.valor)
+
+
+class PedidoColumnas(BaseModel):
+    #: la lista: `proyectos` (la de proyectos) o `proyectos_tabla` (su tabla extendida)
+    lista: str
+    #: las claves de sus columnas, en su orden; null, las de fábrica
+    columnas: list[str] | None = None
+
+
+@app.put("/config/columnas", response_model=servicio_config.Columnas)
+def put_columnas(pedido: PedidoColumnas, ctx: Contexto = Depends(contexto)):
+    """Las columnas de una lista del dashboard, en su orden, escritas en `[dashboard.columnas]` (el ícono «columnas»
+    de su pantalla)."""
+    return servicio_config.columnas(ctx, pedido.lista, pedido.columnas)
 
 
 # ── lo que abre hilos: atajos, encargos, unidades ────────────────────────────
@@ -1792,6 +1865,73 @@ def post_objeto_accion(direccion: str, accion: str, pedido: PedidoObjeto, ctx: C
     from telar import objetos
 
     return objetos.hacer(ctx, direccion, accion, pedido.params, pedido.version)
+
+
+class PedidoCampo(BaseModel):
+    #: lo que se escribe ("" lo quita, si el campo se puede dejar vacío)
+    valor: str | None = ""
+    #: la versión que se leyó: si el objeto cambió desde entonces, 409 con lo que dice ahora y de quién
+    version: str = ""
+
+
+@app.post("/objetos/{direccion:path}/campos/{campo}")
+def post_objeto_campo(direccion: str, campo: str, pedido: PedidoCampo, ctx: Contexto = Depends(contexto)):
+    """Cambiar un campo de un objeto (uno de sus `editables`, telar.campos), con la versión que se leyó: 200 con lo
+    escrito, lo de antes y la versión nueva; 409 si cambió (con `valor` de ahora, `version` y `quien`); 422 si no es uno
+    de sus valores (con `valores`); 403 si no se cambia aquí (su porqué); 404 si no hay tal objeto o tal campo. El commit
+    de ese archivo espera a que se cierre la ventana de deshacer (`espera`); volver a lo de antes dentro de ella no deja
+    commit (`deshecho`)."""
+    from telar import objetos
+
+    return objetos.cambiar(ctx, direccion, campo, pedido.valor, pedido.version, diferido=True)
+
+
+@app.get("/campos/subidas")
+def get_campos_subidas(ctx: Contexto = Depends(contexto)) -> dict:
+    """Los commits de campos que no subieron (chocaron con lo de arriba o fallaron): la franja de la página los dice."""
+    from telar import campos
+
+    return {"subidas": campos.subidas(ctx.config)}
+
+
+class PedidoSubidaVista(BaseModel):
+    archivo: str
+
+
+@app.post("/campos/subidas/visto")
+def post_campos_subida_visto(pedido: PedidoSubidaVista, ctx: Contexto = Depends(contexto)) -> dict:
+    """La persona da por visto lo que no subió de un archivo: deja de salir en la franja."""
+    from telar import campos
+
+    if not campos.visto(ctx.config, pedido.archivo):
+        raise ErrorDeServicio(f"no hay nada sin subir de {pedido.archivo}", 404)
+    return {"subidas": campos.subidas(ctx.config)}
+
+
+# ── si los repositorios están al día con los de arriba (telar.repos_al_dia) ──
+
+@app.get("/repos/al-dia")
+def get_repos_al_dia(revisar: bool = False, ctx: Contexto = Depends(contexto)) -> dict:
+    """Cada repositorio que lee la página, aquí y en las otras máquinas en línea: cuántos commits va atrás de su rama
+    de arriba y cuántos tiene sin subir, con los títulos. `revisar`: además, trae lo de arriba de los que hace rato no
+    (en un hilo aparte: no se espera; cuando llega, el aviso «repos» de `/eventos`)."""
+    from telar import repos_al_dia
+
+    return repos_al_dia.de_todas(ctx.config, revisar)
+
+
+class PedidoTraer(BaseModel):
+    repo: str
+    maquina: str = ""
+
+
+@app.post("/repos/traer")
+def post_repos_traer(pedido: PedidoTraer, ctx: Contexto = Depends(contexto)) -> dict:
+    """Traer lo de arriba a un repositorio que va solo atrás (`git merge --ff-only`), aquí o en otra máquina: nunca
+    rebasa ni aparta nada. Siempre 200 con `ok` y `estado` (traido, al-dia, divergido, pisaria, ocupado, fallo)."""
+    from telar import repos_al_dia
+
+    return repos_al_dia.traer_en(ctx.config, pedido.repo, pedido.maquina)
 
 
 # ── los módulos: los instalados, el catálogo y sus acciones (telar.servicios.modulos) ──

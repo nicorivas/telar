@@ -110,23 +110,25 @@ vista   = "lectura"         # opcional: la ficha, para leer con calma (abajo)
 ```
 
 Con `vista = "lectura"`, la ficha de esa pestaña no se ve como la de una tarea: se dibuja para leer con calma y pensar
-lo leído. El texto va con serifa, a un ancho de lectura, y arriba, tranquilos, el carril (la palabra de su `avance`, en
-su color), los temas, de dónde viene y «leer el original». Al lado va un margen con las notas de la casa que nombra el
-texto (las rutas que escribe como código, `docs/x.md`), cada una con su título, su entrada y cuántas conexiones tiene
-en el grafo de conocimiento (el módulo «grafo», si está). Un clic abre la nota en el margen, con sus conexiones, y de
-ahí se puede seguir a otra sin que el texto se mueva. Al final, «tu lectura»: una caja para escribir el porqué y las
-acciones, sin números ni «1/8». Responder no pasa solo al siguiente ítem: la ficha queda con lo anotado, y abajo dice
-cuál sigue. En el celular va todo en una columna, con las notas entre el texto y la respuesta, y una nota se despliega
-donde se pinchó. Si la ficha propone relaciones para un grafo de conocimiento (`conexiones`), van en el margen, sobre
-las notas, cada una como una oración («esta lectura *tensiona* La frontera…»): ninguna entra si no se elige, el tipo y
-el porqué se pueden cambiar, y al pasar por una se ilumina en el texto la frase en que se apoya. Lo elegido viaja con la
-acción que lo pide («guardar en la biblioteca»). Un ícono en la barra (una acción de solo ícono) sirve para volver a
-procesar el ítem; mientras dura, la ficha lo dice y se pone al día sola. El ícono de la instrucción, en la misma
-barra, abre un hilo con la lectura: la ventana de siempre, con «un hilo nuevo» elegido y llamado como ella, y lo que
-la ficha tiene (el original, de dónde viene, los temas, cada bloque, lo respondido y lo escrito en «tu lectura») como
-contexto. Lo que la ficha puede traer para esta vista (temas, fuente, fecha, lo que ya se respondió, las relaciones y
-su vocabulario, si se está procesando), en
-[contratos](contratos.md#telar-tarea-id---json). `telar doctor` dice si la vista no existe o si falta la `pestana`.
+lo leído, en teléfono y escritorio con la misma jerarquía. Arriba, el título (con serifa), de dónde viene en una línea,
+por qué está aquí (el carril, la palabra de su `avance` en su color, y su prioridad) y «leer el original»: el original en
+markdown en el visor, donde se comenta seleccionando, si la ficha lo trae; si no, en la web. Después, una sección por
+cosa, cada una con su cabecera de la casa entre líneas de borde a borde y plegable (se recuerda): el resumen, lo que
+anota quien la eligió (el bloque destacado, con solo su primer párrafo a la vista), los vínculos con las notas de la casa
+(al lado en el escritorio), los comentarios con su fecha y, plegada, «más» (los temas, la fuente entera, las fechas y los
+enlaces). Al pie, pegado abajo, los actos de la lectura, cada uno por su lado: si fue relevante o no (un clic, sin
+porqué; el elegido queda marcado), vincular y guardar en la biblioteca; y debajo la barra de mensaje, que de entrada
+deja un comentario en la ficha (⏎) y también puede mandarlo a un hilo o a un agente con la lectura de contexto. Vincular
+elige una nota (las que propone la ficha, las que nombra el texto u otra del grafo de conocimiento, si está el módulo
+«grafo»), con su tipo y su porqué, y la manda al tiro, sin guardar; al pasar por una se ilumina en el texto la frase en
+que se apoya. Responder no pasa solo al siguiente ítem: la ficha queda, y abajo dice cuál sigue. Un ícono en la barra (una
+acción de solo ícono) sirve para volver a procesar el ítem; mientras dura, la ficha lo dice y se pone al día sola. El
+ícono de la instrucción, en la misma barra, abre un hilo con la lectura: la ventana de siempre, con «un hilo nuevo»
+elegido y llamado como ella, y lo que la ficha tiene (el original, de dónde viene, los temas, cada bloque, lo respondido,
+los comentarios y lo escrito sin mandar) como contexto. Lo que la ficha puede traer para esta vista (temas, fuente,
+fecha, lo respondido, la relevancia, los comentarios, el original, las relaciones y su vocabulario, si se está
+procesando) y los `rol` de sus acciones, en [contratos](contratos.md#telar-tarea-id---json). Una ficha sin esos roles
+pone sus acciones tal cual en el pie. `telar doctor` dice si la vista no existe o si falta la `pestana`.
 
 La pestaña muestra todo lo que entrega el proveedor, sin tope ni «ver más». En una de lectura, la lista (y ← →, y
 «sigue» en la ficha) va en este orden: primero lo que se mandó la persona misma (`de`, con uno de sus nombres o «yo»),
@@ -651,6 +653,7 @@ ruta = "~/vida/trabajo"           # puede estar dentro de otro
 [repos.telar]
 ruta = "~/vida/proyectos/telar"
 perfil = "~/notas/perfil.yaml"   # opcional: si su perfil no está en su carpeta
+subir = true                     # opcional: si telar sube solo lo que commitea ahí (abajo)
 ```
 
 Una `ruta` relativa se lee desde `raiz`, no desde el directorio donde se corre la orden, y así, absoluta, la
@@ -661,6 +664,12 @@ de vida describe lo suyo. Un repo sin perfil no aporta nada, y uno fuera de `rai
 `[repos]`, solo cuenta `raiz`, como siempre. `telar doctor` avisa de las dos cosas: el repo que queda fuera de
 `raiz`, y las carpetas que reconocen los perfiles de dos repos, con el que gana (el perfil de `raiz` cuenta
 solo si `raiz` misma está en `[repos]`: que nombre las carpetas de un repo de adentro es lo previsto).
+
+`subir` dice qué pasa con el commit de un campo cambiado desde la página (telar.campos: el estado de una iniciativa, el
+responsable de un proyecto): telar lo hace al cerrarse la ventana de deshacer, con ese archivo y nada más, y lo sube
+solo en el repositorio de `raiz` (como lo de ⚙ temas). En los demás, de fábrica, queda commiteado en la máquina y lo sube
+la sincronización de siempre: en un repositorio de equipo, con un árbol que comparten varios, telar no sube por su
+cuenta. `subir = true` lo sube también ahí; `subir = false` no lo sube ni en el de `raiz`.
 
 ## `[remotos]` — máquinas donde pueden vivir hilos
 
@@ -798,6 +807,7 @@ puerta se retiró (`[enlaces]` y `[enlace] verbos` se aceptan y no se usan):
 | encargarle algo a un agente de otra máquina | `telar encargar <agente> "…"` |
 | un aviso en su pantalla | `telar aviso "…" [--a <máquina>]` (sin `--a`, a las otras en línea) |
 | un archivo a su carpeta de entrada (hasta 25 MB, en trozos) | `telar archivo <ruta> --a <máquina>` |
+| si sus repositorios están al día, y traer lo de arriba | la franja de avisos ([`[al_dia]`](#al_dia--si-los-repositorios-están-al-día-con-los-de-arriba)) |
 
 ```toml
 [bus]
@@ -915,6 +925,52 @@ archivo (`<estado>/avisos-vistos.json`; el de otra máquina se marca allá por e
 en el laptop y en el teléfono. Se guarda lo que la página mostró: si el archivo agregó un problema entre medio, ese
 sigue saliendo.
 
+## `[al_dia]` — si los repositorios están al día con los de arriba
+
+La página muestra lo que hay en el disco de su máquina. Si un repositorio va atrás de su origen (otra máquina subió fichas
+nuevas), se mira una copia vieja y parece que los cambios no se hicieron; si tiene commits que no subieron, las otras
+máquinas no los ven. La franja de avisos lo dice, un aviso por repositorio: «equipo: 24 atrás · 3 sin subir» (y «equipo
+en servidor: …» si es de otra máquina del bus). Al día, nada (`telar.repos_al_dia`).
+
+**Viene apagado**: sin esta tabla telar no trae nada de la red ni avisa. Se enciende declarándola, en cada máquina que
+lo quiera:
+
+```toml
+[al_dia]
+cada = "5m"          # cada cuánto se trae lo de arriba (git fetch); sin decirlo, 5 min; "0" o "no" lo vuelve a apagar
+tope = 20            # lo más que espera un fetch, en segundos (de fábrica, 20)
+sincronizar = "n"    # la tecla del atajo que ofrece el aviso de un repositorio que divergió
+```
+
+Basta `[al_dia]` sola: cada 5 minutos, tope de 20 s, y el atajo de `[atajos]` cuyo mensaje es `/sincronizar` (si no hay,
+el aviso lo dice sin botón; `sincronizar = ""`, ninguno). Para apagarlo, quitar la tabla o `cada = "0"`. La página de
+una máquina con la tabla muestra también lo de las otras que la tengan.
+
+**Qué se mira.** La raíz y los `[repos]`, cada repositorio una vez, con su rama de arriba (`@{u}`; sin ella, nada). De
+cada uno: cuántos commits tiene arriba que aquí no (`atrás`) y cuántos aquí que arriba no (`sin subir`), con los títulos
+de unos cuantos y de cuándo es lo último de arriba. Eso es leer las refs de aquí, cada vez que la página lo pide.
+
+**Cada cuánto.** `telar serve` trae lo de arriba de cada repositorio cada `cada`: un `git fetch` de la rama de arriba, que
+solo cambia las refs remotas (nunca el árbol de trabajo ni la rama), sin preguntar credenciales y con `tope`: al pasarlo
+se mata con su grupo de procesos (el ssh incluido). Si un `telar commit` está subiendo en ese repositorio, esa
+vuelta no lo trae (dos fetch a la vez chocan): queda para la siguiente. Uno sin red o colgado queda como falla del repositorio, que el aviso
+dice si ya había uno; solo, no avisa. La página, al abrirse y al volver a mirarla, pide además que traiga lo de los que no
+se revisaron en el último minuto: no lo espera, y cuando llega (`<estado>/repos/al-dia.json` cambia) la franja se relee.
+Cada minuto, mientras se ve, vuelve a contar sin pedir nada. Solo habla con el remoto de cada repositorio.
+
+**Traer**, el botón del aviso (`POST /repos/traer`), nunca solo:
+
+| | |
+| --- | --- |
+| solo atrás | `git merge --ff-only` de arriba: la rama avanza y lo sin commitear queda. Si algo se pisaría (un archivo sin commitear que cambia arriba, o uno sin rastrear con el nombre de uno que llega), git se niega: no se trae nada y el aviso dice cuáles |
+| atrás y con commits sin subir (divergió) | no se trae: juntarlos pide rebasar. El aviso ofrece el atajo que sincroniza (el mismo de su tecla en el dashboard) |
+| solo sin subir | no hay qué traer; el aviso ofrece el mismo atajo |
+
+Traer nunca rebasa, aparta (stash), agrega todo ni resetea. Toma el candado del repositorio que usan `telar commit` y
+la subida de los campos, sin esperar: si otro lo tiene, lo dice. Después, lo guardado de los proveedores se olvida y el
+dashboard se relee (la lista de proyectos, si se ve). Lo de otra máquina se pide y se trae allá, por el bus
+(`repos-al-dia`, `repos-traer`), con poca espera: la que no contesta no se dice.
+
 ## `[terminal]` — cómo se ve la terminal de un hilo en la página
 
 ```toml
@@ -932,17 +988,51 @@ del hilo toma el ancho de la terminal (la vista se lo da a tmux). Es de la máqu
 se arrastra, y lo arrastrado lo pisa en ese navegador y en esa pantalla (de 80 columnas, o lo que quepa, a todo el
 centro; un doble clic en el borde vuelve a `columnas`). Cambiar el ancho en ⚙ → terminal olvida lo arrastrado.
 
-## `[modos]` — modos de la página: táctica, estrategia, foco, todo y los propios
+## `[modos]` — modos de la página: todo, foco y los tuyos
 
 Un modo es una actitud ([propuestas/orden-por-modos.md](propuestas/orden-por-modos.md)): un nombre con valores para la
 disposición de la página, la terminal y los avisos, y qué filas de DASHBOARD se ven; cambiar de modo los aplica todos
-de una vez. Vienen cuatro de fábrica: «tactica» (decidir y hacer; la de partida), «estrategia» (mirar con calma: abre en
-proyectos, con el tablero y las decisiones —módulos tablero y registro— al lado; su pantalla propia se sacó el
-19-nov-2026), «foco» (solo la terminal, al centro, sin nada alrededor) y «todo» (ver y buscar todo, sin filtros ni
-topes). Una tabla con el nombre de uno de ellos lo cambia, y una con otro nombre suma uno, armado sobre uno de los
-cuatro (`base`, «tactica» si no lo dice). Lo que un modo no dice, lo toma de su base y de «tactica»; la terminal de
-«tactica», de `[terminal]`. Qué agentes se ven (`agentes`) no se hereda: cada modo dice los suyos. «estandar», el de
-antes, sigue valiendo: `[modos.estandar]` se lee como `[modos.tactica]`.
+de una vez. Vienen dos de fábrica: «todo» (ver y buscar todo, sin filtros ni topes; el de partida sin configuración) y
+«foco» (solo la terminal, al centro, sin nada alrededor). Una tabla con el nombre de uno de ellos lo cambia, y una con
+otro nombre suma uno, armado sobre otro modo (`base`: uno de fábrica o uno tuyo) o, sin decirlo, sobre la base de todos.
+Lo que un modo no dice, lo toma de su base y, al final, de la base de todos: los valores comunes (la barra abierta, la
+cabecera visible, el tema telar…), que no son un modo (no se eligen ni salen en la banda); su terminal es la de
+`[terminal]`. Qué agentes se ven (`agentes`) no se hereda: cada modo dice los suyos. Un modo no puede armarse, de base
+en base, sobre sí mismo; una `base` que no es un modo no rompe nada: se arma sobre la base de todos, y `telar doctor` lo
+dice.
+
+El orden de los modos es el del archivo: primero los de fábrica que no tienen tabla, y después las tablas de `[modos]`,
+en el orden en que están (guardar uno desde ⚙ modos lo reescribe en su lugar). Es el orden de ⚙ modos y de ⌥⇧M (el
+siguiente), el de las teclas (⌥⇧1 el primero, hasta ⌥⇧9) y el de partida: el primero es al que vuelve la página cuando
+se abre en todo (si el mundo puesto lo tiene), y al que pasa si el que tenía puesto ya no está. Sin configuración, todo
+es el de partida y ⌥⇧1, y foco ⌥⇧2.
+
+**Táctica y estrategia**, que hasta el 26-nov-2026 venían de fábrica, son hoy un ejemplo de modos tuyos: táctica para
+decidir y hacer, estrategia para mirar con calma (abre en proyectos, con el tablero y las decisiones —módulos tablero y
+registro— al lado). Para tenerlos como venían, con sus teclas de antes (⌥⇧1 táctica, ⌥⇧2 estrategia, ⌥⇧3 foco, ⌥⇧4 todo)
+y táctica de partida, van primero en el archivo, antes que foco y todo:
+
+```toml
+[modos.tactica]
+nombre = "táctica"
+icono = "correr"
+filas = "tactica, calendario"   # la pestaña «tactica» (la lista de lo de ahora) y el calendario
+
+[modos.estrategia]
+nombre = "estrategia"
+icono = "capas"
+base = "tactica"                # lo que no dice, de táctica
+filas = "proyectos, bloque:tablero, bloque:registro"
+avisos = "urgentes"
+
+[modos.foco]                    # tablas de fábrica sin nada propio: solo para que vayan después, en la lista
+[modos.todo]
+```
+
+Una configuración de antes que tenía `[modos.tactica]` con solo algunos ajustes (`filas`, por ejemplo) sigue leyéndose:
+es un modo tuyo, «tactica», sobre la base de todos, con lo que dice; lo que no dice ya no sale de una táctica de fábrica.
+«estandar», el nombre de antes de táctica, es lo mismo: un modo tuyo más. Un mundo cuyos `modos` nombran uno que no hay
+(táctica o estrategia sin su tabla) no lo cuenta, y `telar doctor` lo dice.
 
 Qué pestañas de DASHBOARD ve cada modo (`filas`) se elige en ⚙ modos › pestañas, una fila por modo: un clic prende o
 apaga una y lo escribe al tiro en `[modos.<n>] filas` (si es el modo puesto, la barra cambia sin recargar); «todas» es
@@ -958,7 +1048,7 @@ clave que no es una pestaña de hoy (salvo una que el modo ya nombraba: la de un
 filas = "tactica, calendario"   # las pestañas de DASHBOARD, por su clave (bloque:correo, pestana:leer…); * todas
 
 [modos.revision]
-base = "estrategia"
+base = "estrategia"        # otro modo: de fábrica o uno tuyo (aquí, el de arriba)
 nombre = "revisión"
 barra = "plegada"
 
@@ -985,8 +1075,10 @@ aviso_version = "oculto"   # la versión y la página nuevas, en la franja de av
 tema = "telar"             # los colores: telar (catppuccin mocha), latte (claro), riso, papel, o brasa, rescoldo y ámbar
                            # (los de la noche), o uno propio de [temas]; /componentes los muestra. El de un mundo le
                            # gana ([mundos.<n>] tema), y los colores de un tema se cambian en [temas.<tema>]
-densidad = "auto"          # el alto de las filas: compacta, comoda, amplia (para el dedo) o auto (amplia en pantalla táctil)
-icono = "bandeja"          # el de su botón en la banda (un ícono de la página por su nombre); vacío, el de su base
+densidad = "auto"          # el alto de las filas: compacta, comoda, amplia (para el dedo) o auto (amplia en pantalla táctil).
+                           # En el teléfono (o una ventana de menos de 700px) no cuenta: ahí toda fila y toda barra mide
+                           # el blanco táctil (tres líneas, nunca menos de 48px), con cualquier densidad
+icono = "bandeja"          # el de su botón en la banda (un ícono de la página por su nombre); sin decirlo, el de su base
 etiquetas = ""             # solo los hilos con alguna de estas etiquetas, separadas por coma; "" todos
 sin_etiqueta = "se-ven"    # con etiquetas puestas, los hilos sin ninguna: se-ven o no-se-ven
 agentes = "vigia, cartero" # los agentes residentes de AGENTES, por su carpeta; "" todos, "-" ninguno (no se hereda)
@@ -1034,7 +1126,8 @@ agentes = "-"                # en foco, ninguno
 En la página se eligen en ⚙ modos, en una grilla con un agente por fila y un modo por columna: un clic prende o apaga
 uno y lo escribe al tiro en ese modo (solo esa línea: lo demás del modo queda como estaba y lo que no dice lo sigue
 heredando), sea o no el puesto, sin pasar por los cambios a mano. Marcarlos todos quita la línea; un modo de fábrica que
-se queda sin nada vuelve a ser el de fábrica, y «de fábrica» los vuelve a mostrar todos. En el teléfono la grilla no
+se queda sin nada vuelve a ser el de fábrica (y a su lugar en la lista: antes de las tablas), y «de fábrica» los vuelve a
+mostrar todos. En el teléfono la grilla no
 cabe: arriba se elige el modo y debajo van sus agentes, uno por fila. Con `[mundos]`, la grilla cruza los dos ejes:
 junto a cada agente va la raya del color de su mundo (al pasar el mouse, por qué; uno sin clasificar no lleva), y arriba
 se elige con qué mundo se lee (de entrada, el puesto; o ambos): lo que ese mundo deja afuera se apaga, salvo en el modo
@@ -1091,7 +1184,9 @@ recuerda; sus ideas van al final, en un submenú que empieza plegado; las termin
 del título las cuenta). Arriba, el buscador y los filtros «me toca» (las que lleva la persona) y «sin próximo paso».
 
 Cada grupo lo encabeza la iniciativa cuya carpeta se llama como el valor al que apuntan las otras (`programa: club-lectura`
-agrupa bajo `…/club-lectura/`), con sus propios datos; ella no lleva programa. Un programa sin la suya va con su nombre. Las
+agrupa bajo `…/club-lectura/`), con sus propios datos; ella no lleva programa. Si el valor es un programa del perfil (un
+arquetipo con `programa: true`, [perfil.md](perfil.md), «Los programas»), el grupo lleva el nombre del programa, sin una
+fila que lo encabece: un programa no es una iniciativa. Uno que no es ninguna de las dos va con lo escrito. Las
 que no dicen programa ni encabezan uno van al final, en «sin programa». Sin `agrupar_iniciativas`, van todas juntas.
 
 Desde todo se llega a ellas con una fila más, tras proyectos. Elegir una muestra su README a la derecha, como un
@@ -1140,7 +1235,9 @@ cancelada. `clases` la dice para uno que su nombre no deja ver (`idea`, `prepara
 `descartada`); uno sin clase se dibuja con un punto tenue. Sin `estados`, el estado se ve como lo escribe cada ficha (o
 su tabla), con su círculo si su nombre lo dice, y no se cambia desde telar.
 
-Lo dicho en táctica lo heredan estrategia y todo, y los modos propios que no lo cambian (todo menos `agentes`).
+Lo dicho en un modo lo heredan los que se arman sobre él (`base`) y no lo cambian (todo menos `agentes`); los de fábrica,
+no: se arman sobre la base de todos. Para que todo y foco vean lo mismo que táctica en la pantalla de proyectos, sus
+tablas lo dicen.
 
 Los glifos de risografía también son de cada modo, y vienen apagados: un campo de glifos que cambia de escala, en una
 banda arriba o detrás de una pantalla, y un glifo por hilo (calculado de su nombre, con su estado) en la barra.
@@ -1258,12 +1355,13 @@ arte = "cielo"                                # el dibujo de su tarjeta en la ve
   o más sobre sus fondos y las tintas con significado distintas entre sí; brasa es el de partida, rescoldo uno más suave
   y ámbar el más cálido. /componentes › tokens › contraste los mide. Los colores principales de un tema se cambian en
   `[temas]` (abajo).
-- **`modos`**: los modos de la página que tiene el mundo (sus claves: `tactica`, `estrategia`, `foco`, `todo` o uno
-  propio de `[modos]`), al menos uno; sin la línea, todos. Mientras rige, la banda de modos muestra solo esos (con
-  ambos, los de todos los mundos juntos), y cada propio que nombra lleva su botón, con el ícono de su `icono`, tras la
-  actitud que lo precede en la lista (`modos = ["tactica", "estrategia", "entradas", "foco", "todo"]` pone entradas
-  entre estrategia y foco; las actitudes siguen en su orden de siempre). Sin la línea, la banda lleva las cuatro y un
-  propio puesto va junto a su base. Solo esos se ponen: un clic, ⌥⇧1–4, ⌥⇧F o ⌥⇧M con otro no hace nada, y el
+- **`modos`**: los modos de la página que tiene el mundo (sus claves: `todo`, `foco` o uno de `[modos]`, como
+  `tactica`), al menos uno; sin la línea, todos. Uno que no hay no cuenta (y `telar doctor` lo dice). Mientras rige, la
+  banda de modos muestra solo esos (con ambos, los de todos los mundos juntos; y el puesto, siempre), cada uno con su
+  botón y el ícono de su `icono`: los de fábrica en el orden de la lista de modos, y cada uno de los tuyos tras el de
+  fábrica que lo precede en la del mundo, o al principio (`modos = ["tactica", "estrategia", "entradas", "foco",
+  "todo"]` los muestra en ese orden). Sin la línea, la banda los lleva todos, en el orden de la lista. Solo esos se
+  ponen: un clic, ⌥⇧1–9, ⌥⇧F o ⌥⇧M con otro no hace nada, y el
   siguiente (⌥⇧M) pasa solo por los suyos. Al entrar al mundo (a su hora o a mano) con un modo que no tiene, la página
   pasa al último que se tuvo ahí o, si no, al primero de la lista; y al volver al otro mundo, al que se tenía ahí (o,
   si no se sabe, al que estaba antes). Lo que la persona eligió, si el otro mundo también lo tiene, se queda. En el
@@ -1819,6 +1917,21 @@ El `ver` devuelve un objeto JSON con lo que tenga de `titulo`, `estado`, `resume
 `acciones`; telar pone la dirección. Un módulo no puede pisar un tipo de fábrica (tarea, hilo, proyecto,
 archivo, pendiente, agente, encargo, permiso, idea, mensaje).
 
+Sus **campos editables** (telar.campos, los que la página deja cambiar donde se ven) los declara el manifiesto, con la
+forma de los de un arquetipo ([perfil.md](perfil.md), «Los campos que se cambian») y la consulta que escribe cada uno:
+
+```toml
+[objetos.correo.campos.carpeta]
+tipo = "lista"
+valores = ["entrada", "hecho", "esperando"]
+escribir = "correo-mover"   # una de sus consultas: recibe {"id", "campo", "valor", "version"}
+```
+
+El valor de cada uno sale de `campos` de lo que da su `ver`, y la versión, de su `version`. telar revisa el valor contra
+la declaración antes de pedírselo (422) y la consulta devuelve lo escrito: `{"valor", "antes", "version", "cambio"}`
+(lo que falte, se deja vacío; un error, con su código, como cualquier consulta). Sin `escribir`, el campo se ve y no se
+cambia. El commit, si hay uno, es del módulo.
+
 Con `esperando`, los objetos del módulo que esperan una decisión de la persona entran a `telar esperas` (y a `GET
 /esperas`) junto a los de fábrica. La consulta recibe `{}` y devuelve `{"esperas": [{"id", "clase", "desde",
 "titulo", "resumen", "enlaces", "campos"}]}`: telar pone la dirección (`correo:<id>`) y el tipo, y sin `clase` usa el
@@ -1887,6 +2000,85 @@ orden si las nombra, lo dice su `filas` (ver `[modos]`, y ⚙ modos › pestaña
 los mensajes entre agentes ya no son pestañas: están en ⚙ configuración (teclas `o` y `c`), y `periodicos` y
 `correo` en `orden` u `ocultas` se ignoran. La pestaña del plan se sacó (18-nov-2026): `plan` en `orden` u `ocultas`
 tampoco cuenta, y `telar doctor` avisa para que se borre.
+
+### `[dashboard.columnas]` — las columnas de las listas de proyectos
+
+```toml
+[dashboard.columnas]
+proyectos = ["campo:gestor", "plazo"]                  # la lista, junto al detalle
+proyectos_tabla = ["estado", "plazo", "area", "hilo"]  # la tabla extendida (▦)
+comercial = ["nombre", "monto", "moneda", "etapa"]     # los negocios (proyectos › comercial)
+interno = ["nombre", "estado", "dueno", "pendientes"]  # las iniciativas (proyectos › interno)
+```
+
+Qué columnas lleva cada fila de proyectos, y en qué orden. Lo escribe la página: el ícono «columnas» en la barra de la
+pantalla abre un menú con las que se ven, marcadas y en su orden (un clic en una la mueve un lugar o la quita), y
+después las demás (un clic la suma al final); «las de fábrica» borra la línea. Cada cambio se guarda al tiro, aquí, así
+que vale en cualquier navegador que abra la página de esta máquina. La lista y la tabla eligen cada una las suyas, del
+mismo catálogo; una lista que no está lleva las de fábrica (las de siempre, y antes del nombre los campos que su
+declaración pone ahí, `columna: antes`), y una vacía (`[]`), ninguna. En el menú, el nombre es una fila más de las que se
+ven: se mueve como las otras (no se quita), y lo que queda arriba de él va antes del nombre:
+`proyectos = ["campo:codigo", "nombre", "plazo"]`.
+
+| clave | qué dice | de fábrica en |
+|---|---|---|
+| `estado` | el estado efectivo (a mano, por su plazo o por su documento); se cambia si el arquetipo declara `estado` | tabla |
+| `responsable` | quién lo lleva: el primer campo de persona que declara (`responsable`, `dueno`, `gestor`) | tabla |
+| `etapa` | la etapa de su plazo, en palabras | tabla |
+| `inicio` | cuándo partió (o parte) | tabla |
+| `plazo` | el fin, lo que venció o cuándo parte; en la tabla se cambia si el arquetipo declara `plazo` (en la lista se lee, como siempre) | lista y tabla |
+| `proximo` | lo que viene: en una capacitación (tiene una clase por venir), la próxima clase y quién la dicta («mañana 11:00 · Ana»); si no, la próxima reunión («hoy», «jue 4», «en 12d»), con su título en el globo | tabla |
+| `reunion` | la próxima reunión con el cliente: el próximo día de su cronograma (un `evento` de `telar fechas`, ligado por estar en su documento) que no está hecho ni cancelado | |
+| `clase` | la próxima clase (una `sesion` de `telar fechas`: un calendario de cursos, ligado al proyecto por su mapa) y quién la dicta; sin las canceladas | |
+| `area` | el área de su documento | tabla |
+| `aviso` | lo que no cuadra según su fuente (solo en la tabla: en la lista ya es un ícono) | tabla |
+| `pendientes` | cuántos pendientes: sus tareas y las casillas de su documento | lista y tabla |
+| `avance` | cuánto avanzó, según su fuente | |
+| `tocado` | cuándo se tocó su carpeta | |
+| `hilo` | su hilo, tenue si duerme | |
+| `tipo` | su arquetipo | |
+| `nombre` | no es una columna: el lugar del nombre. Las que van antes de él se ven antes del nombre (un código, alineado; sin valor, en blanco). Sin él, el nombre va primero | |
+| `campo:<clave>` | cada campo que declara el perfil para sus arquetipos (`campos` de su arquetipo en el perfil: [perfil.md](perfil.md), «Los campos que se cambian»), menos el estado y el plazo: se cambia en su celda, con el mismo editor del detalle. Una `referencia` (`campo:programa`, el programa de cada uno) muestra el nombre de lo que apunta y guarda su clave | |
+
+Lo fijo de una fila no es columna: en la lista, el círculo de su fase, el ícono de su etapa, el cliente y el nombre, el
+ícono de lo que no cuadra y el ⋯; en la tabla, el círculo, el nombre y el ⋯. Cada columna mide lo de su valor más largo
+(el de la declaración de un campo, el de su vocabulario, o el más largo que hay, con un tope); lo que no cabe se corta
+con «…», entero en su globo, y el nombre se lleva lo que sobra. En la lista angosta ceden primero las elegidas y al
+final el plazo; el nombre, nunca. Una clave que la página no conoce (un campo que ya nadie declara) se salta. En la
+tabla, el nombre de una columna ordena si ordena en la lista (el estado, la etapa, el plazo y los pendientes) y también
+lo que viene (`proximo`, `reunion`, `clase`: lo más cercano arriba). Lo que viene sale de la misma lectura de `telar
+fechas` que los plazos, una vez por pedido (`proximos` en `GET /proyectos`); el calendario no está ligado a los
+proyectos, así que una reunión es lo que su cronograma fecha en un día.
+
+**Comercial e interno** tienen el mismo menú, en su barra, con su propio catálogo y su clave (`comercial`, `interno`); no
+tienen tabla extendida. De fábrica se ven como siempre: ni lo que un campo pone antes del nombre (`columna: antes`) va
+ahí hasta que se elige. Lo fijo de sus filas tampoco es columna: el círculo (en interno, el peso y el estado), el cliente,
+el nombre (en interno, con su próximo paso) y el ⋯.
+
+| clave | qué dice | de fábrica en |
+|---|---|---|
+| `tocado` | comercial: cuándo se tocó su carpeta («hace 3d»), como siempre; interno: como en proyectos | comercial |
+| `pendientes` | cuántos pendientes | comercial e interno |
+| `etapa` | comercial: la etapa en su CRM, de la fila «Etapa» (o «Etapa en el CRM») de su ficha | |
+| `monto`, `moneda` | comercial: lo que vale y en qué, de la fila «Monto» («4.780 CLF», «UF 990») o «Moneda» | |
+| `probabilidad` | comercial: la fila «Probabilidad» (un número, con su %) | |
+| `dueno` | comercial: quién lo lleva, el campo de persona que declara su perfil (se cambia ahí) o la fila «Dueño» o «Dueño comercial»; interno: mi papel («lo llevo») o quién la lleva, como siempre, que se cambia si su arquetipo lo declara | interno |
+| `actividad`, `cierre` | comercial: la «Última actividad» y el «Cierre esperado» (o «Fecha de cierre esperada») | |
+| `crm`, `organizacion`, `creado`, `perdida` | comercial: «Estado en el CRM», «Organización», «Creado» y «Razón de pérdida», si algún negocio las trae | |
+| `plazo` | comercial: como en proyectos; interno: el suyo, que se cambia si su arquetipo lo declara, como siempre | interno |
+| `estado` | interno: su estado en palabras, con su círculo; un clic lo cambia, como el de la izquierda | |
+| `programa` | interno: el valor con que se agrupan (`agrupar_iniciativas`), con el nombre de su programa; si el perfil lo declara como campo, es `campo:programa`, que se cambia en su celda | |
+| `proxima`, `peso` | interno: lo próximo por decidir (`proxima_decision`) y su peso, de su ficha | |
+| `hilo`, `tipo`, `campo:<clave>` | como en proyectos (en interno, sin el campo de quién la lleva: ya es `dueno`) | |
+
+Lo de comercial que viene de su CRM se lee de las tablas de su documento, la de campos o la que deja ahí un script que
+lo trae de su CRM, por el nombre de la fila (sin tildes, mayúsculas ni negritas; si una fila está en dos tablas, la de
+más abajo): `telar proyectos --json` lo trae en `filas`. Interno agrupa por programa, y agrupar y columnas conviven: el
+programa como columna repite en cada fila el de su sección, y si es un campo, cambiarlo ahí la lleva a la sección del
+otro.
+
+Va por lista y no por modo: estrategia y todo ven las mismas columnas. Si un día hace falta que un modo vea otras, irá
+en su fila de `[modos]`.
 
 ## `[hilos]` — de qué carpetas salen
 

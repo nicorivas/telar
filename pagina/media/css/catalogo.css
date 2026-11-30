@@ -68,6 +68,9 @@ body.catalogo {
   /* contestar: cada ventana arriba de su celda, del ancho de la celda; «abrir» la abre de verdad */
   .cat-contestar .cat-grilla { align-items: start; row-gap: var(--e-2); }
   .cat-contestar .ventana.contestar { width: 100%; }
+  /* vincular: igual, cada ventana arriba de su celda y de su ancho */
+  .cat-vincular .cat-grilla { align-items: start; row-gap: var(--e-2); }
+  .cat-vincular .ventana.vincular { width: 100%; }
   /* la ventana de mundos (catalogo-mundos.ts): cada estado, con una ventana por tema, lado a lado si caben; los artes y
      «probar uno», del tema de la primera columna */
   .cat-mundos-estado { margin: var(--e-3) 0 var(--e-1); font-size: inherit; font-weight: normal; }
@@ -92,6 +95,83 @@ body.catalogo {
   }
   .cat-probar-lado { display: flex; flex-direction: column; gap: var(--e-1); }
   .cat-probar-ventana { width: calc(var(--mundos-tarjeta-ancho) + 2px); }
+  /* las animaciones (catalogo-animaciones.ts): cada una con su fila y su panel a la izquierda y sus controles a la
+     derecha; el panel se agranda arrastrando su esquina (la animación se vuelve a dibujar a su tamaño) */
+  .an-indice { display: flex; flex-wrap: wrap; gap: 0 var(--h-2); margin: 0 0 var(--e-2); }
+  .an-ficha { margin: 0 0 var(--e-3); padding-top: var(--e-2); border-top: var(--borde); }
+  .an-ficha h3 { margin: 0 0 var(--e-1); font-size: inherit; font-weight: normal; color: var(--titulo); }
+  .an-porque { max-width: 110ch; margin: 0 0 var(--e-2); }
+  .an-cuerpo { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: start; }
+  .an-vistas { display: flex; flex: 1 1 64ch; flex-direction: column; gap: var(--e-1); min-width: 0; max-width: 110ch; }
+  .an-rotulo span { color: var(--texto-apagado); }
+  .an-muestra-fila { border: var(--borde); }
+  .an-muestra-panel { padding: 0; }
+  .an-muestra-comparar { padding: 0; border: 0; }
+  .an-comparar { display: grid; gap: var(--e-1) var(--h-2); }
+  .an-comparar-celda { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+  .an-comparar-celda .an-muestra-fila { border: var(--borde); border-bottom: 0; }
+  .an-comparar-celda .an-panel { resize: none; }
+  .an-panel {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 12ch;
+    min-height: 2lh;
+    max-width: 100%;
+    overflow: hidden;
+    border: var(--borde);
+    resize: both;
+  }
+  .an-lienzo { height: 100%; }
+  .an-controles { display: flex; flex: 0 1 46ch; flex-direction: column; gap: 0; min-width: 30ch; }
+  .an-param { display: flex; gap: var(--h-1); align-items: center; min-height: 1.6lh; }
+  .an-param-nombre { flex: none; width: 12ch; color: var(--texto-tenue); }
+  .an-param input[type="range"] { flex: 1 1 auto; min-width: 8ch; accent-color: var(--acento); }
+  .an-param output { flex: none; width: 6ch; color: var(--texto); text-align: right; }
+  .an-param :is(select, input[type="text"]) {
+    min-width: 0;
+    padding: 0 var(--h-1);
+    border: var(--borde);
+    border-radius: 0;
+    background: transparent;
+    color: var(--texto);
+    font: inherit;
+  }
+  .an-param input[type="text"] { flex: 1 1 auto; }
+  .an-param input[type="checkbox"] { accent-color: var(--acento); }
+  .an-botones { display: flex; gap: var(--h-2); margin: var(--e-1) 0; }
+  .an-boton { color: var(--acento); cursor: pointer; }
+  .an-codigo {
+    margin: 0;
+    padding: var(--e-1) var(--h-1);
+    overflow-x: auto;
+    border: var(--borde);
+    color: var(--texto-tenue);
+    white-space: pre;
+  }
+  .an-item .an-en-fila,
+  .an-item > .animacion { flex: 1 1 0; min-width: 4ch; margin-inline-start: var(--h-1); }
+  /* en la barra: la de hoy y la de con animación, lado a lado, del ancho de la barra */
+  .an-barras { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: start; }
+  .an-barra-tema { width: 300px; }
+  .an-muestra-barra { border: var(--borde); }
+  .an-vacia { height: 3lh; margin: 0 var(--h-1); }
+  .an-vacia-hoy { padding: 0 var(--h-2); }
+  /* en cada tema: una grilla, una fila por animación y una columna por tema */
+  .an-temas { display: grid; gap: var(--e-1) var(--h-2); align-items: start; overflow-x: auto; }
+  .an-temas-nombre { padding-top: var(--e-1); color: var(--titulo); }
+  .an-muestra-tema { border: var(--borde); }
+  .an-muestra-tema .an-panel { border: 0; border-top: var(--borde); resize: none; }
+  /* una sola, a pantalla completa (#animaciones/ver/<clave>): su fila arriba, el panel en todo lo demás */
+  .an-muestra-entera { padding: 0; }
+  .an-entera { display: flex; flex-direction: column; box-sizing: border-box; height: 100vh; }
+  .an-entera-cab { padding: var(--e-1) var(--h-2); border-bottom: var(--borde); }
+  .an-entera-filas { border-bottom: var(--borde); }
+  .an-entera-barra { width: 300px; border-right: var(--borde); border-bottom: var(--borde); }
+  .an-entera-panel { flex: 1 1 auto; min-height: 0; }
+  .an-tabla { border-collapse: collapse; }
+  .an-tabla :is(th, td) { padding: 0 var(--h-2) 0 0; text-align: left; vertical-align: top; }
+  .an-tabla th { color: var(--texto-tenue); font-weight: normal; }
+
   /* los botones (catalogo-botones.ts): cada ventana del ancho de su celda; cada forma, con su juicio y «probar» */
   .cat-botones .cat-grilla { align-items: start; row-gap: var(--e-1); }
   .cat-botones .cat-nombre { padding-top: .5lh; white-space: normal; cursor: default; }
@@ -288,7 +368,6 @@ body.catalogo {
   .cat-cabs { display: flex; flex-direction: column; gap: var(--e-1); align-items: flex-start; margin-bottom: var(--e-3); overflow-x: auto; }
   .cat-cab-marco { flex: none; border: var(--borde); }
   .cat-cab.en-detalle .cab-volver { display: block; }
-  .cat-cab.en-detalle .logo { display: none; }
   .muestra.cat-jornada { padding: var(--e-1) var(--h-1); background: var(--bg-barra); }
 
   .cat-anchos { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: flex-start; }
@@ -319,7 +398,7 @@ body.catalogo {
      barra de hilos: su cabecera del alto de las filas con línea, con su línea arriba y abajo de borde a borde; tras una
      plegada, sin aire ni línea arriba */
   .cat-rut > .filtros { margin: .5lh var(--pantalla-margen); }
-  .grupo-rutinas > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--e-1);
+  .grupo-rutinas > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--barra-pad-y);
     border-block: var(--borde); }
   .grupo-rutinas + .grupo-rutinas { margin-top: .4em; }
   .grupo-rutinas:has(> .item.cabecera:last-child) + .grupo-rutinas { margin-top: 0; }
@@ -390,6 +469,56 @@ body.catalogo {
   .modos-terminal { inline-size: 110ch; max-inline-size: 100%; white-space: pre-wrap; }
   .modos-terminal .dim { color: var(--texto-tenue); }
   .modos-terminal .cursor span { color: var(--cursor); }
+
+  /* el campo editable (prototipo, catalogo-campos.ts): las muestras en sus dos formas, el editor quieto junto al campo,
+     la tabla de muestra (sus columnas, una grilla que comparten las filas, como la tabla extendida de proyectos) y la
+     pestaña viva */
+  .cat-ce-h { margin: var(--e-3) 0 var(--e-1); color: var(--titulo); font-weight: normal; }
+  .cat-campos { padding: var(--e-1) 0; }
+  .cat-ce-junto { grid-column: 2 / -1; padding: 0 var(--pantalla-margen) var(--e-1); }
+  .cat-ce-junto.en-tabla { grid-column: 3 / -1; }
+  .cat-ce-junto > .ventana.junto { position: static; width: min(40ch, 100%); margin: 0; box-shadow: var(--ventana-sombra-junto); }
+  .cat-ce-tabla {
+    display: grid;
+    grid-template-columns: var(--item-ranura) minmax(8ch, 1fr) repeat(4, max-content) calc(var(--item-alto) * 1em);
+    column-gap: var(--entre-celdas);
+    padding: 0 var(--pantalla-margen);
+    overflow-x: auto;
+    line-height: var(--item-alto);
+    outline: none;
+  }
+  .cat-ce-fila { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; margin: 0 calc(-1 * var(--pantalla-margen)); padding: 0 var(--pantalla-margen); cursor: pointer; }
+  .cat-ce-fila:is(:hover, .hover) { background: var(--item-fondo-hover); }
+  .cat-ce-fila.activa { background: var(--item-fondo-activa); }
+  .cat-ce-tabla:focus .cat-ce-fila.activa { box-shadow: var(--item-marca-activa); }
+  .cat-ce-cab { color: var(--texto-tenue); cursor: default; }
+  .cat-ce-cab:hover { background: none; }
+  .cat-ce-circulo { text-align: center; cursor: pointer; }
+  .cat-ce-circulo .campo-senal { margin: 0; }
+  .cat-ce-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-ce-menu-fila { color: var(--texto-tenue); text-align: center; visibility: hidden; }
+  .cat-ce-fila:is(:hover, .activa) .cat-ce-menu-fila { visibility: visible; }
+  .cat-ce-control { display: flex; flex-wrap: wrap; gap: 0 var(--h-1); align-items: baseline; margin: var(--e-2) 0; }
+  .cat-ce-vivo { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: start; }
+  .cat-ce-vivo > .muestra { width: 640px; }
+  .cat-ce-vivo > .muestra:last-child { width: 480px; }
+  .cat-ce-vivo > .muestra.angosto { width: 390px; }
+  .cat-ce-pantalla { padding: 0; }
+  .cat-ce-teclas,
+  .cat-ce-catastro { border-collapse: collapse; }
+  .cat-ce-teclas :is(th, td),
+  .cat-ce-catastro :is(th, td) { padding: 0 var(--h-1); text-align: left; vertical-align: top; border-bottom: var(--borde); }
+  .cat-ce-teclas th,
+  .cat-ce-catastro th { color: var(--titulo); font-weight: normal; }
+  .cat-ce-tecla { color: var(--acento); white-space: nowrap; }
+  .cat-ce-codigo { margin: 0; padding: var(--e-1) var(--h-1); max-width: 100ch; overflow-x: auto; border: var(--borde); white-space: pre; }
+  /* el encabezado de tabla (componentes/encabezado.ts): sus filas de muestra, con las columnas al final de cada una, de su
+     ancho; y la grilla, cada fila una fila de ella (subgrid) */
+  .cat-enc .item-meta { display: flex; gap: 0 var(--item-hueco); }
+  .cat-enc-celda { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-enc-grilla { display: grid; column-gap: var(--entre-celdas); padding-inline: var(--item-pad-x); }
+  .cat-enc-grilla > * { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; line-height: var(--item-alto); }
+  .cat-enc-grilla > * > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 body.catalogo.cat-entera { min-height: 100vh; }

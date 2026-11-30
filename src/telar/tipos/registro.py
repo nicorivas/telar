@@ -96,7 +96,14 @@ class _Formato:
             i = next((j for j, linea in enumerate(nuevas) if (m := _CAMPO.match(linea)) and m.group(1) == k), None)
             if i is None:
                 nuevas.append(f"{k}: {_escrito(v)}")
-            else:
+                continue
+            # la línea de antes con el valor nuevo: sus comillas, sus espacios y el comentario del final se quedan
+            # (telar.frontmatter); una que no es de una línea, entera de nuevo
+            from telar import frontmatter
+
+            try:
+                nuevas[i], _ = frontmatter.reemplazar_linea(nuevas[i], v, k)
+            except frontmatter.ErrorDeFrontmatter:
                 nuevas[i] = f"{k}: {_escrito(v)}"
         if despues.cuerpo != antes.cuerpo:
             raise ErrorDeFormato("el cuerpo de un registro no se cambia con una acción")

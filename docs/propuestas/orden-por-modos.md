@@ -1,7 +1,8 @@
 # Orden por modos: la página según lo que la persona hace
 
 Estado: **decidido en lo grande** (17-nov-2026); se construye por pasos. Cada paso que pide diseño pasa antes por un
-prototipo con capturas para la persona.
+prototipo con capturas para la persona. Desde el 26-nov-2026 de fábrica vienen solo todo y foco: táctica y estrategia,
+las actitudes de aquí, son modos de la configuración, con su tabla en [configuracion.md](../configuracion.md) (`[modos]`).
 
 ## Por qué
 

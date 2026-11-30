@@ -184,11 +184,15 @@
   &::before { display: none; }
   & > .item-accion { opacity: 1; translate: none; }
   & .item-accion:not(.item-menu) { display: none; }
-  & .item-menu { padding-inline: max(1ch, var(--item-accion-pad)); }
+  /* su celda ya es el blanco táctil (la fila mide --tactil: densidades.css), con el ⋯ al medio: sin aire de más */
+  & .item-menu { padding-inline: 0; }
 }
 
 /* el ⋯ solo, sin las de antes (escondidas): sin el espacio de entre íconos (también el de una tarjeta, tarjeta.css) */
 .angosto :is(.item-acciones, .tarjeta-acciones) > .item-accion.item-menu { margin-inline-start: 0; }
+/* el último ícono de la fila termina en el margen de la pantalla, la columna de todas las filas: su celda sigue siendo
+   el blanco táctil, con el ícono a su final en vez de al medio */
+.angosto :is(.item-fin, .item-acciones, .tarjeta-acciones) > .item-accion.cuadrada:nth-last-child(1 of :not([hidden], .fuera)) { text-align: end; }
 
 /* variantes: qué es la fila */
 .item.enlace .item-texto { color: var(--item-enlace); }
@@ -257,3 +261,6 @@
     content: "";
   }
 }
+/* en el teléfono, cada celda ya es un blanco táctil con su ícono al medio y aire a los lados: el corte es solo su raya,
+   en un carácter (una celda cuadrada de tres líneas apartaba dos grupos un tercio de la pantalla) */
+.angosto .corte { inline-size: 1ch; }

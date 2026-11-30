@@ -1,0 +1,154 @@
+"""Las columnas de la lista de proyectos (`[dashboard.columnas]`): cómo se leen, qué se niega y lo que escribe
+`PUT /config/columnas` (el ícono «columnas» de la pantalla). Qué columnas hay lo sabe la página
+(vistas/dashboard/columnas-proyecto.ts, `npm run prueba:proyectos`)."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from comun import Prueba  # noqa: E402  (pone src/ en el camino)
+
+from telar import config as mod_config
+
+try:
+    from fastapi.testclient import TestClient
+
+    from telar import api
+except ImportError:  # sin el extra «serve»
+    api = None
+
+
+class LaTabla(Prueba):
+    def test_sin_tabla_las_de_fabrica(self):
+        self.assertEqual(mod_config.desde_dict({}).dashboard_columnas, {})
+        self.assertEqual(mod_config.desde_dict({"dashboard": {"orden": ["ahora"]}}).dashboard_columnas, {})
+
+    def test_cada_lista_en_su_orden_sin_repetir(self):
+        cfg = mod_config.desde_dict({"dashboard": {"columnas": {
+            "proyectos": ["plazo", "campo:gestor", "plazo", " pendientes "], "proyectos_tabla": []}}})
+        self.assertEqual(cfg.dashboard_columnas, {"proyectos": ("plazo", "campo:gestor", "pendientes"), "proyectos_tabla": ()})
+
+    def test_lo_que_no_vale_se_niega_con_su_nombre(self):
+        for malo, dice in (({"tareas": ["plazo"]}, "dashboard.columnas.tareas: no existe"),
+                           ({"proyectos": "plazo"}, "dashboard.columnas.proyectos: se esperaba"),
+                           ({"proyectos": ["Plazo"]}, "dashboard.columnas.proyectos: se esperaba"),
+                           ({"proyectos": ["a,b"]}, "dashboard.columnas.proyectos: se esperaba")):
+            with self.subTest(malo=malo), self.assertRaises(mod_config.ErrorDeConfig) as e:
+                mod_config.desde_dict({"dashboard": {"columnas": malo}})
+            self.assertIn(dice, str(e.exception))
+
+    def test_comercial_e_interno_tienen_la_suya(self):
+        cfg = mod_config.desde_dict({"dashboard": {"columnas": {"comercial": ["monto", "nombre", "etapa"], "interno": ["estado"]}}})
+        self.assertEqual(cfg.dashboard_columnas, {"comercial": ("monto", "nombre", "etapa"), "interno": ("estado",)})
+
+    def test_se_escribe_en_su_tabla_y_se_vuelve_a_leer(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "config.toml"
+            ruta.write_text('# mío\n[dashboard]\norden = ["ahora"]\n', encoding="utf-8")
+            mod_config.escribir_clave("dashboard.columnas", "proyectos", ["plazo", "campo:gestor"], ruta)
+            texto = ruta.read_text(encoding="utf-8")
+            self.assertIn('# mío\n[dashboard]\norden = ["ahora"]\n', texto)
+            self.assertIn('[dashboard.columnas]\nproyectos = ["plazo", "campo:gestor"]', texto)
+            cfg = mod_config.desde_dict(__import__("tomllib").loads(texto))
+            self.assertEqual((cfg.dashboard_orden, cfg.dashboard_columnas), (("ahora",), {"proyectos": ("plazo", "campo:gestor")}))
+
+
+@unittest.skipIf(api is None, "sin fastapi")
+class LaApi(Prueba):
+    def setUp(self):
+        super().setUp()
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.cfg = Path(d.name) / "config.toml"
+        self.cfg.write_text('[dashboard]\norden = ["ahora"]\n', encoding="utf-8")
+        api.app.dependency_overrides[api.contexto] = lambda: SimpleNamespace(config=SimpleNamespace(origen=self.cfg))
+        self.addCleanup(api.app.dependency_overrides.clear)
+        self.c = TestClient(api.app)
+
+    def test_elegir_quitar_todas_y_volver_a_las_de_fabrica(self):
+        r = self.c.put("/config/columnas", json={"lista": "proyectos", "columnas": ["responsable", "plazo"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["columnas"], {"proyectos": ["responsable", "plazo"]})
+        r = self.c.put("/config/columnas", json={"lista": "proyectos_tabla", "columnas": []})
+        self.assertEqual(r.json()["columnas"], {"proyectos": ["responsable", "plazo"], "proyectos_tabla": []}, "ninguna: una lista vacía")
+        r = self.c.put("/config/columnas", json={"lista": "proyectos", "columnas": None})
+        self.assertEqual(r.json()["columnas"], {"proyectos_tabla": []}, "null: de vuelta a las de fábrica")
+        self.assertNotIn("proyectos =", self.cfg.read_text(encoding="utf-8"))
+        self.assertIn('orden = ["ahora"]', self.cfg.read_text(encoding="utf-8"), "lo demás, como estaba")
+
+    def test_cada_subvista_por_su_clave(self):
+        r = self.c.put("/config/columnas", json={"lista": "comercial", "columnas": ["monto", "tocado"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.c.put("/config/columnas", json={"lista": "interno", "columnas": ["campo:codigo", "nombre", "estado"]})
+        self.assertEqual(r.json()["columnas"], {"comercial": ["monto", "tocado"], "interno": ["campo:codigo", "nombre", "estado"]})
+
+    def test_lo_que_no_vale_no_escribe_nada(self):
+        antes = self.cfg.read_text(encoding="utf-8")
+        self.assertEqual(self.c.put("/config/columnas", json={"lista": "tareas", "columnas": ["plazo"]}).status_code, 422)
+        self.assertEqual(self.c.put("/config/columnas", json={"lista": "proyectos", "columnas": ["a b"]}).status_code, 422)
+        self.assertEqual(self.cfg.read_text(encoding="utf-8"), antes)
+
+
+class LasFilasDeUnNegocio(Prueba):
+    """Lo que leen las columnas de los negocios (proyectos › comercial): las filas de sus tablas, la de campos y la que
+    deja su CRM, en `telar proyectos --json` (`filas`)."""
+
+    def test_de_sus_tablas_por_su_nombre(self):
+        from telar.ordenes.proyectos import filas_de
+
+        with tempfile.TemporaryDirectory() as d:
+            doc = Path(d) / "README.md"
+            doc.write_text(
+                "# Una venta\n\n| Campo | Valor |\n|---|---|\n| **Cliente** | Cliente Uno |\n| **Etapa** | Propuesta |\n"
+                "| **Dueño comercial** | Ana |\n| Probabilidad | — |\n\n```\n| Monto | 1 USD |\n```\n\n"
+                "<!-- CRM:START -->\n| CRM | Valor |\n|---|---|\n| Monto | **4.780 CLF** |\n"
+                "| Etapa | En negociación |\n| Organización | [Cliente Uno](https://crm.example/org/1) |\n"
+                "| Última actividad | 2026-11-20 |\n<!-- CRM:END -->\n", encoding="utf-8")
+            self.assertEqual(filas_de(doc), {
+                "etapa": "En negociación", "dueno comercial": "Ana", "monto": "4.780 CLF", "organizacion": "Cliente Uno",
+                "ultima actividad": "2026-11-20"})
+            doc.write_text("# Sin tablas\n", encoding="utf-8")
+            self.assertEqual(filas_de(doc), {})
+            self.assertEqual(filas_de(Path(d) / "no-hay.md"), {})
+
+
+class LoQueViene(Prueba):
+    """Lo próximo de cada proyecto (`proximos` de `GET /proyectos`), de la misma lectura de `telar fechas` que sus
+    plazos: la próxima reunión (un evento de su cronograma) y la próxima clase (una sesión), lo primero desde hoy que no
+    está hecho ni cancelado."""
+
+    def test_la_primera_que_viene_de_cada_clase(self):
+        from datetime import date
+        from unittest import mock
+
+        from telar.servicios import fechas, proyectos
+
+        def f(clase, inicio, hora="", estado="pendiente", proyecto="casa/uno", titulo="algo", responsable=""):
+            d = {"clase": clase, "inicio": inicio, "fin": inicio, "hora": hora, "estado": estado, "proyecto": proyecto,
+                 "titulo": titulo, "responsable": responsable}
+            return SimpleNamespace(model_dump=lambda: d)
+
+        lectura = SimpleNamespace(fallas=[], fechas=[
+            f("evento", "2026-11-20", titulo="ya pasó"),
+            f("evento", "2026-12-03", titulo="después"),
+            f("evento", "2026-12-01", titulo="Taller ([agenda](agenda.md))"),
+            f("evento", "2026-11-30", estado="hecho", titulo="hecha antes de tiempo"),
+            f("sesion", "2026-12-01", "10:00", estado="cancelado", titulo="cancelada"),
+            f("sesion", "2026-12-01", "15:00", titulo="Curso · 2 de 4", responsable="Ana Pérez"),
+            f("sesion", "2026-12-01", "11:00", titulo="Curso · 1 de 4", responsable="Ana Pérez"),
+            f("sesion", "2026-12-05", proyecto="", titulo="sin proyecto"),
+            f("hito", "2026-12-01", proyecto="casa/dos"),
+        ])
+        proximos: dict = {}
+        with mock.patch.object(fechas, "lista", return_value=lectura):
+            proyectos.plazos(SimpleNamespace(), proximos, hoy=date(2026, 11, 27))
+        self.assertEqual(proximos, {"casa/uno": {
+            "reunion": {"inicio": "2026-12-01", "hora": "", "titulo": "Taller (agenda)", "responsable": ""},
+            "clase": {"inicio": "2026-12-01", "hora": "11:00", "titulo": "Curso · 1 de 4", "responsable": "Ana Pérez"}}})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,7 +17,7 @@
   gap: 0 var(--h-1);
   box-sizing: border-box;
   min-height: calc(var(--mensaje-alto) - 1px);
-  padding: var(--e-1) var(--mensaje-margen);
+  padding: var(--barra-pad-y) var(--mensaje-margen);
 }
 
 /* el destino: su ícono y su nombre en su tinta (style="--mensaje-c"), y la flecha tenue; al pasar, el fondo del hover */
@@ -116,3 +116,47 @@
 .mensaje-dijo.estado-enviando .mensaje-dijo-circulo { color: var(--acento); }
 .mensaje-dijo.estado-llego .mensaje-dijo-circulo { color: var(--exito); }
 .mensaje-dijo.estado-error { color: var(--peligro); }
+
+/* la conversación de la cosa (componentes/mensaje.ts, `convMensaje`): su ícono y cuántos mensajes, que la muestra u
+   oculta; encendido, en el acento, mientras se ve. Solo en el teléfono: en el escritorio la abre la fila de su panel */
+.mensaje-conv {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0 .5ch;
+  height: 1lh;
+  min-inline-size: calc(var(--item-alto) * 1em);
+  color: var(--mensaje-boton);
+  cursor: pointer;
+  outline: none;
+
+  &:hover,
+  &:focus-visible { color: var(--texto); }
+  &.abierta { color: var(--acento); }
+}
+
+.mensaje-conv:not(:is(.angosto *)) { display: none; }
+
+/* en el teléfono, cada botón de la fila es un blanco táctil (--tactil) de alto y al menos de ancho (sale del aire de la
+   fila: no la agranda, y con varias líneas escritas se queda en la última); el destino, solo su ícono (su nombre va en
+   su globo y en la lista que abre), con su blanco desde el borde de la izquierda y el ícono en el margen de la pantalla,
+   como «‹» arriba; enviar, hasta el borde de la derecha, con el ícono terminando en el otro margen. La conversación y
+   enviar son una familia: juntos, a un cuarto (--celda-junta, tokens.css) */
+.angosto .mensaje-fila { padding-inline: 0; }
+.angosto :is(.mensaje-destino, .mensaje-conv, .mensaje-enviar) {
+  height: var(--tactil);
+  min-inline-size: var(--tactil);
+  margin: calc(-1 * var(--barra-pad-y)) 0;
+  padding: 0;
+  justify-content: center;
+}
+.angosto .mensaje-destino { justify-content: flex-start; padding-inline-start: var(--pantalla-margen); }
+.angosto .mensaje-enviar { justify-content: flex-end; padding-inline-end: var(--pantalla-margen); }
+.angosto .mensaje-conv { min-inline-size: var(--celda-junta); }
+.angosto .mensaje-conv + .mensaje-enviar {
+  justify-content: center;
+  min-inline-size: calc(var(--celda-junta) + var(--celda-borde));
+  padding-inline-end: var(--celda-borde);
+}
+.angosto :is(.mensaje-destino-nombre, .mensaje-destino-mas) { display: none; }

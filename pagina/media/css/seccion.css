@@ -11,9 +11,8 @@
   /* la cabecera: del alto estándar de las filas con línea (--pantalla-barra-alto, como la franja y el pulso de arriba y
      la barra de la pantalla de al lado), un cuarto de línea arriba y abajo y su línea abajo; la que lleva además la de
      arriba, un píxel más, para que entre línea y línea quede lo mismo */
-  .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); padding-block: var(--e-1); border-bottom: var(--borde); }
-  .sep + .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); }
-  .sep + .item.cabecera { border-top: var(--borde); }
+  .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); padding-block: var(--barra-pad-y); border-bottom: var(--borde); }
+  .sep + .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); border-top: var(--borde); }
   .item.cabecera + .sep { display: none; }
   .item.cabecera + .sep + .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
   /* las herramientas de un grupo (HILOS, ARCHIVO), bajo su cabecera: la barra del buscador (buscador.css), del alto de
@@ -23,4 +22,12 @@
      HILOS, ver las máquinas): orden.css */
   .herram { --buscador-margen: var(--item-pad-x); }
   .vacia { color: var(--texto-tenue); padding: 0 var(--item-pad-x) 0 calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria)); }
+}
+
+/* en el teléfono, la cabecera de un grupo mide lo que cualquier barra (--pantalla-barra-alto: el blanco táctil y una
+   línea), también la que lleva la línea de arriba (va dentro del alto), y sin el aire de entre grupos: en el escritorio
+   ese aire aparta un grupo del de arriba en filas de una línea; con filas de tres, sumaba un sexto de fila de más */
+.angosto :is(#barra, .barra-de-muestra, .proy-lista) {
+  .sep { margin-top: 0; }
+  .sep + .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); }
 }

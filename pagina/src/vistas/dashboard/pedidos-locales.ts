@@ -5,10 +5,13 @@
 // hasta que la persona la manda ahí, y puede cambiar a quién o qué; `opciones` abre el menú de la casa con las opciones
 // que trae el lienzo (las pestañas que no caben, un filtro plegado: src/lienzo/componentes.ts) y le dice cuál se eligió;
 // `prosa` dibuja un markdown como el visor de documentos (web/fuente.ts), para que el lienzo lo lea en la prosa de telar
-// (`C.prosa` de los componentes), sin cargar markdown-it en cada lienzo. Lo demás (`fecha`, `idea`, `consulta`) va al
-// servidor (telar.servicios.lienzos), que pide permiso para lo que cambia tus documentos. Está aparte, sin la página,
+// (`C.prosa` de los componentes), sin cargar markdown-it en cada lienzo; `editar` abre el editor de un campo (una lista,
+// una persona o una fecha: web/campos.ts, `elegirValor`) junto al punto y dice qué se eligió, sin guardar nada (guardar es
+// `campo`, que va al servidor). Lo demás (`fecha`, `idea`, `campo`, `consulta`) va al servidor
+// (telar.servicios.lienzos), que pide permiso para lo que cambia tus documentos. Está aparte, sin la página,
 // para probarlo solo (pruebas/lienzo.mjs).
 
+import type * as CE from '../../componentes/campo-editable';
 import * as fuente from '../../web/fuente';
 
 /** Un punto de la página: donde se hizo clic, ya en sus coordenadas. */
@@ -30,10 +33,38 @@ export interface Hacer {
     instruccion(pedido: PedidoDeLienzo): Promise<unknown> | unknown;
     /** el menú de la casa con esas opciones, junto al punto: el índice de la elegida, o undefined si no se eligió */
     opciones?(pedido: PedidoDeOpciones, donde?: Punto): Promise<number | undefined> | number | undefined;
+    /** el editor de un campo junto al punto (web/campos.ts): lo elegido, o undefined si se cerró sin elegir */
+    editar?(pedido: PedidoDeEditar, donde?: Punto): Promise<string | undefined> | string | undefined;
+}
+
+/** Lo que pide un lienzo con `editar`, ya leído: el campo como lo entrega telar (`editables` de un objeto: su tipo, su
+ *  nombre, sus valores, si se quita y quién es «tú»), lo que dice ahora y el título del editor. */
+export interface PedidoDeEditar { editable: CE.Editable; clave: string; valor: string; titulo: string }
+
+/** Lo que trae `editar`, leído; o por qué no sirve: `{editable: {tipo, nombre, valores?, vacio?, plural?, yo?},
+ *  campo?, valor?, titulo?}`. Solo una lista, una persona o una fecha (un texto o un número se escriben en el lienzo). */
+export function pedidoDeEditar(datos: unknown): PedidoDeEditar | string {
+    const d = datos as { editable?: unknown; campo?: unknown; valor?: unknown; titulo?: unknown } | null | undefined;
+    const e = d?.editable as Record<string, unknown> | undefined;
+    if (!e || typeof e !== 'object') return 'falta el campo: {editable: {tipo, nombre, valores?}, valor?, titulo?}';
+    if (e.tipo !== 'lista' && e.tipo !== 'persona' && e.tipo !== 'fecha') return 'editar abre una lista, una persona o una fecha (un texto o un número se escriben en el lienzo)';
+    const texto = (x: unknown, tope = TOPE_TEXTO) => (typeof x === 'string' ? x.slice(0, tope) : '');
+    const valores = Array.isArray(e.valores) ? e.valores.slice(0, TOPE_OPCIONES).flatMap(v => {
+        const o = v as { valor?: unknown; nombre?: unknown; clase?: unknown } | null;
+        return o && typeof o.valor === 'string' && o.valor ? [{ valor: texto(o.valor), ...(typeof o.nombre === 'string' ? { nombre: texto(o.nombre) } : {}),
+            ...(typeof o.clase === 'string' ? { clase: texto(o.clase, 20) } : {}) }] : [];
+    }) : [];
+    if (e.tipo === 'lista' && !valores.length) return 'una lista sin valores no ofrece nada que elegir';
+    const sinonimos = e.sinonimos && typeof e.sinonimos === 'object'
+        ? Object.fromEntries(Object.entries(e.sinonimos as Record<string, unknown>).filter(([, v]) => typeof v === 'string').map(([k, v]) => [texto(k), texto(v)])) : undefined;
+    const editable: CE.Editable = { tipo: e.tipo, nombre: texto(e.nombre) || 'campo', ...(valores.length ? { valores } : {}),
+        ...(texto(e.vacio) ? { vacio: texto(e.vacio) } : {}), ...(texto(e.plural) ? { plural: texto(e.plural) } : {}),
+        ...(texto(e.yo) ? { yo: texto(e.yo) } : {}), ...(sinonimos ? { sinonimos } : {}) };
+    return { editable, clave: texto(d?.campo, 80) || 'campo', valor: texto(d?.valor), titulo: texto(d?.titulo, 120) || editable.nombre };
 }
 
 /** Una opción del menú que pide un lienzo (`opciones`): como las del menú de la casa (web/interfaz.ts, OpcionMenu). */
-export interface OpcionDeLienzo { label: string; description?: string; icono?: string; color?: string; apagada?: boolean }
+export interface OpcionDeLienzo { label: string; description?: string; icono?: string; color?: string; apagada?: boolean; marcada?: boolean }
 
 /** Lo que pide un lienzo con `opciones`, ya leído: las opciones y de qué son (lo que dice arriba del menú). */
 export interface PedidoDeOpciones { opciones: OpcionDeLienzo[]; titulo: string }
@@ -44,7 +75,7 @@ const TINTAS = ['azul', 'amarillo', 'verde', 'rojo', 'magenta', 'cian', 'violeta
 /** Cuántas opciones caben en un menú pedido por un lienzo, y lo largo de cada cosa. */
 const TOPE_OPCIONES = 500, TOPE_TEXTO = 300;
 
-/** Lo que trae `opciones`, leído; o por qué no sirve. Cada opción es `{nombre, ayuda?, icono?, color?, apagada?}`:
+/** Lo que trae `opciones`, leído; o por qué no sirve. Cada opción es `{nombre, ayuda?, icono?, color?, apagada?, marcada?}`:
  *  un nombre (lo único obligatorio), lo que dice al lado, un ícono de la letra de la página (un carácter), su tinta (una
  *  de TINTAS) y si se ve apagada. El menú lo dibuja la página, que escapa todo: el lienzo no pone HTML. */
 export function pedidoDeOpciones(datos: unknown): PedidoDeOpciones | string {
@@ -55,7 +86,7 @@ export function pedidoDeOpciones(datos: unknown): PedidoDeOpciones | string {
     if (d.titulo !== undefined && typeof d.titulo !== 'string') return 'el título es un texto';
     const opciones: OpcionDeLienzo[] = [];
     for (const [i, o] of d.opciones.entries()) {
-        const x = o as { nombre?: unknown; ayuda?: unknown; icono?: unknown; color?: unknown; apagada?: unknown } | null;
+        const x = o as { nombre?: unknown; ayuda?: unknown; icono?: unknown; color?: unknown; apagada?: unknown; marcada?: unknown } | null;
         if (!x || typeof x !== 'object' || typeof x.nombre !== 'string' || !x.nombre.trim()) return `la opción ${i + 1} no trae su nombre`;
         if (x.ayuda !== undefined && typeof x.ayuda !== 'string') return `la ayuda de «${x.nombre}» es un texto`;
         if (x.icono !== undefined && (typeof x.icono !== 'string' || [...x.icono].length > 2)) return `el ícono de «${x.nombre}» es un carácter de la letra de íconos`;
@@ -65,6 +96,8 @@ export function pedidoDeOpciones(datos: unknown): PedidoDeOpciones | string {
             ...(x.ayuda ? { description: (x.ayuda as string).slice(0, TOPE_TEXTO) } : {}),
             ...(x.icono ? { icono: x.icono as string } : {}), ...(x.color ? { color: x.color as string } : {}),
             ...(x.apagada === true ? { apagada: true } : {}),
+            // la de ahora: su ✓ en el acento, y el menú abre en ella
+            ...(x.marcada === true ? { marcada: true } : {}),
         });
     }
     return { opciones, titulo: (d.titulo ?? '').slice(0, 120) };
@@ -74,7 +107,7 @@ export function pedidoDeOpciones(datos: unknown): PedidoDeOpciones | string {
 export interface Respuesta { ok: boolean; datos?: unknown; error?: string }
 
 /** Lo que el lienzo pide y la página atiende sola: no pide permiso ni llega al servidor. */
-export const LOCALES = ['menu', 'abrir', 'instruccion', 'opciones', 'prosa'] as const;
+export const LOCALES = ['menu', 'abrir', 'instruccion', 'opciones', 'prosa', 'editar'] as const;
 
 /** Lo más largo que se dibuja con `prosa`: un documento, no un volcado. */
 export const TOPE_PROSA = 2_000_000;
@@ -149,6 +182,16 @@ export function atender(orden: string, datos: unknown, donde: Punto | undefined,
         const abrir = hacer.opciones.bind(hacer);
         return Promise.resolve().then(() => abrir(pedido, donde)).then(
             i => responder({ ok: true, datos: typeof i === 'number' && i >= 0 && i < pedido.opciones.length ? { indice: i } : null }),
+            (e: unknown) => responder({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+    }
+    if (orden === 'editar') {
+        // se contesta al elegir: {valor}, o null si se cerró sin elegir. No guarda: guardar es `campo`, en el servidor
+        const pedido = pedidoDeEditar(datos);
+        if (typeof pedido === 'string') { responder({ ok: false, error: pedido }); return Promise.resolve(); }
+        if (!hacer.editar) { responder({ ok: false, error: 'esta página no abre el editor de un campo' }); return Promise.resolve(); }
+        const abrir = hacer.editar.bind(hacer);
+        return Promise.resolve().then(() => abrir(pedido, donde)).then(
+            v => responder({ ok: true, datos: typeof v === 'string' ? { valor: v } : null }),
             (e: unknown) => responder({ ok: false, error: e instanceof Error ? e.message : String(e) }));
     }
     if (orden === 'instruccion') {

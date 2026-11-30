@@ -143,7 +143,8 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
         const h = modelo.porNombre(hilo);
         if (!hilo || !h) return undefined;
         type Fila = entidades.AccionEntidad;
-        const prioridad = (n: string, nombre: string): Fila => ({ label: `prioridad ${nombre}`, description: String(h.prioridad ?? '') === n ? 'la que tiene' : '',
+        // la que tiene, con la ✓ de la de ahora (`marcada`), como en todos los menús
+        const prioridad = (n: string, nombre: string): Fila => ({ label: `prioridad ${nombre}`, ...String(h.prioridad ?? '') === n ? { marcada: true } : {},
             icono: PRIO_I[Number(n) || 0], color: C.cambiar,
             // se ve al tiro (modelo: lo local); si la orden falla, vuelve lo que había
             hacer: async () => {

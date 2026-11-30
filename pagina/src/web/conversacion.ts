@@ -7,6 +7,10 @@
 // Lo escrito en la caja (y en «otra respuesta» de una pregunta) se guarda mientras se escribe: recargar la página no lo
 // pierde (web/guardado.ts, web/recarga.ts). Se dibuja en un elemento de la página; sus estilos, en
 // media/css/conversacion.css (con @scope, en `.v-conversacion`).
+//
+// La misma conversación se dibuja también sin su caja (`sinCaja`), en el panel de «conversar sobre esto» del pie de lo
+// elegido (web/conversar.ts): ahí lo escrito sale por la barra de mensaje, que avisa con `enviado` para que se vea tenue
+// hasta que llegue; lo que el agente pregunta con opciones se contesta igual, en el pie de la conversación.
 
 import MarkdownIt from 'markdown-it';
 import { modelo } from '../modelo';
@@ -23,8 +27,24 @@ import * as cli from '../cli';
 import { fueraDe, panelFuera } from './alcance';
 import { abreAlEscribir } from './dormidos';
 
-interface Mensaje { quien: string; texto?: string; pregunta?: Pregunta }
-interface Leido { error?: string; fuente?: string; texto?: string; turnos?: Mensaje[][]; total_turnos?: number; recortado?: boolean }
+interface Mensaje { quien: string; texto?: string; hora?: string; pregunta?: Pregunta }
+/** Lo que da `/api/hilos/leer` (docs/contratos.md, «telar hilo leer»). */
+export interface Leido { error?: string; fuente?: string; texto?: string; turnos?: Mensaje[][]; total_turnos?: number; recortado?: boolean }
+
+/** Cómo se monta: la vista de un hilo (de fábrica), o sin caja dentro de otra cosa (el panel de web/conversar.ts). */
+export interface OpcionesConversacion {
+    /** sin la caja ni las teclas: lo escrito llega por otro lado (avisa con `enviado`). Un hilo cerrado no dice
+     *  «retomar»: escribirle lo retoma */
+    sinCaja?: boolean;
+    /** cuántos turnos se leen (de fábrica, 8) */
+    ultimos?: number;
+    /** cada vez que se lee, con lo leído (cambie o no) */
+    alLeer?: (d: Leido) => void;
+}
+
+/** La vista de la conversación, y avisarle que se le mandó algo por fuera (la barra de mensaje): se ve tenue al final
+ *  hasta que aparece, y se relee seguido un rato. */
+export interface VistaConversacion extends Vista { enviado(texto: string): void }
 
 /** el markdown del agente (el HTML que traiga se escapa) */
 const md = new MarkdownIt({ html: false, linkify: true });
@@ -59,6 +79,17 @@ function delBus(texto: string): string | null {
     if (m?.[2]) return null;
     return m?.[1] ? `↯ ${m[1]}` : '↯ mensaje';
 }
+/** Lo que escribió la persona y lo que telar le agregó para el agente: el contexto de una instrucción (`[contexto: …]`, en
+ *  la misma línea o en su bloque hasta `[fin del contexto]`, telar.servicios.actuar) y el encuadre de una conversación
+ *  sobre algo (`[conversación: …]`, telar.servicios.conversar). Lo agregado va desde la primera marca hasta el final; en
+ *  la conversación se ve plegado, para que el mensaje sea lo que se escribió. */
+export function separarContexto(texto: string): { dicho: string; contexto: string } {
+    const m = /(?:^|\s)\[(?:contexto|conversación): /.exec(texto);
+    if (!m) return { dicho: texto, contexto: '' };
+    const desde = m.index + (m[0].startsWith('[') ? 0 : 1);
+    return { dicho: texto.slice(0, desde).trimEnd(), contexto: texto.slice(desde).trim() };
+}
+
 /** Las teclas de abajo, para lo que el agente pregunta con opciones: lo que muestran (un ícono de la letra o el número),
  *  lo que envían, su ayuda y si es un ícono. */
 const TECLAS: [string, string, string, boolean][] = [[I.hecha, '\r', 'enter: acepta lo marcado', true], [I.cerrar, '\u001b', 'escape: cancela o interrumpe', true],
@@ -86,7 +117,8 @@ function enchufe(ruta: string): string {
     return u.href;
 }
 
-export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista {
+export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: OpcionesConversacion = {}): VistaConversacion {
+    const sinCaja = !!o.sinCaja;
     const h = maquina ? undefined : modelo.porNombre(hilo);
     // el hilo de un agente residente, cerrado: escribirle lo abre (`abreAlEscribir`)
     const loAbre = abreAlEscribir(h, modelo.secciones, modelo.hayBus);
@@ -130,15 +162,18 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
         turnos.appendChild(f);
     };
     const teclas = $('.teclas');
-    teclas.hidden = porMensaje;
+    teclas.hidden = porMensaje || sinCaja;
+    form.hidden = sinCaja;
     const pie = $('footer');
+    // sin caja, el pie solo aparece para contestar lo que el agente pregunta con opciones
+    pie.hidden = sinCaja;
     // la pregunta pendiente: su formulario se guarda entre repintadas (lo elegido no se pierde con cada lectura)
     let abierta: Formulario | null = null;
     let dormido = false;
 
     // archivado o cerrado: no hay agente que lea, así que no hay caja para escribirle; en su lugar, retomarlo. Salvo un
     // agente residente (`loAbre`): la caja queda, y lo que se le escriba lo abre
-    if (h && (!h.vivo || h.archivado)) {
+    if (h && (!h.vivo || h.archivado) && !sinCaja) {
         dormido = !loAbre;
         form.hidden = dormido;
         teclas.hidden = true;
@@ -171,8 +206,9 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
             abierta = null;
             turnos.querySelector('.msj.pregunta.espera')?.remove();
             pie.classList.remove('preguntando');
-            form.hidden = dormido;
-            teclas.hidden = porMensaje || dormido;
+            pie.hidden = sinCaja;
+            form.hidden = dormido || sinCaja;
+            teclas.hidden = porMensaje || dormido || sinCaja;
             return;
         }
         const una = p.preguntas.length === 1 && !p.preguntas[0].varias;
@@ -189,6 +225,7 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
             abierta.el.dataset.como = como;
         }
         pie.classList.add('preguntando');
+        pie.hidden = false;
         if (abierta.el.parentElement !== pie) pie.prepend(abierta.el);
         form.hidden = true;
         // sin el mod y con varias preguntas, las teclas son la forma de contestarla desde aquí
@@ -246,6 +283,7 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
         turnos.appendChild(cuadro);
     };
     const pintar = (d: Leido) => {
+        o.alLeer?.(d);
         alPintar(d);
         // lo enviado: si ya aparece entre lo que dijo la persona, llegó; si no, a los pocos segundos pasa a «en su casilla» (aro:
         // falta que lo lea) y sigue abajo, tenue. Va antes de la salida de abajo: con la conversación sin cambios también corre
@@ -266,11 +304,17 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
             // queda en cola para cuando vuelva
             const fuera = maquina && /^.+ fuera de línea desde [^:]+:/.test(d.error);
             if (fuera) { void ponerFuera(d.error); return; }
+            // recién abierto (se le acaba de escribir), su conversación todavía no está: lo enviado, tenue, mientras arranca
+            if (sinConversacion && pendiente) { turnos.appendChild(el('p', 'nada', 'su agente está arrancando…')); ponerPendiente(); return; }
             turnos.appendChild(el('p', 'nada', sinConversacion
                 ? 'este hilo no dejó una conversación en esta máquina (se cerró sin mensajes, o la tuvo en otra)' : d.error));
             return;
         }
-        if (d.fuente === 'panel') { turnos.appendChild(el('pre', 'panel', d.texto ?? '')); ponerPregunta(null); }
+        // sin conversación, lo último de su pantalla; en un panel sin caja (la conversación sobre algo), lo que pasa en palabras
+        if (d.fuente === 'panel') {
+            turnos.appendChild(sinCaja ? el('p', 'nada', pendiente ? 'su agente está arrancando…' : 'todavía no hay conversación') : el('pre', 'panel', d.texto ?? ''));
+            ponerPregunta(null);
+        }
         else {
             if (d.recortado || (d.total_turnos ?? 0) > (d.turnos ?? []).length) turnos.appendChild(el('p', 'nada', 'turnos anteriores sin mostrar'));
             // Los pasos del agente (herramientas) no se muestran: en el celular no importan. Solo, si lo último que hay en la
@@ -290,6 +334,17 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
                     f.appendChild(marca(bus ? 'bus' : m.quien === 'agente' ? 'agente' : 'usuario', bus ?? QUIEN[m.quien] ?? m.quien));
                     const cuerpo = el('div', m.quien === 'agente' ? 'cuerpo md' : 'cuerpo', m.quien === 'agente' ? undefined : m.texto ?? '');
                     if (m.quien === 'agente') cuerpo.innerHTML = md.render(m.texto ?? '');
+                    else if (!bus) {
+                        // lo que telar le agregó (el contexto, el encuadre), plegado: el mensaje es lo que se escribió
+                        const { dicho, contexto } = separarContexto(m.texto ?? '');
+                        if (contexto) {
+                            cuerpo.textContent = dicho;
+                            const d = el('details', 'contexto');
+                            const n = contexto.split('\n').length;
+                            d.append(el('summary', '', `contexto · ${n} ${n === 1 ? 'línea' : 'líneas'}`), el('div', 'contexto-texto', contexto));
+                            cuerpo.append(d);
+                        }
+                    }
                     f.appendChild(cuerpo);
                     t.appendChild(f);
                 }
@@ -315,17 +370,19 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
         if (leyendo) return;
         leyendo = true;
         try {
-            const r = await fetch(`/api/hilos/leer?hilo=${encodeURIComponent(hilo)}&ultimos=8${maquina ? `&maquina=${encodeURIComponent(maquina)}` : ''}`, { cache: 'no-store' });
+            const r = await fetch(`/api/hilos/leer?hilo=${encodeURIComponent(hilo)}&ultimos=${o.ultimos ?? 8}${maquina ? `&maquina=${encodeURIComponent(maquina)}` : ''}`, { cache: 'no-store' });
             const d = await r.json() as Leido & { detail?: string };
             pintar(r.ok ? d : { error: d.detail || `la API respondió ${r.status}` });
         } catch { /* sin conexión: se reintenta en la vuelta */ }
         leyendo = false;
     };
-    // cada 4 s mientras se mira (1,5 justo después de escribirle); escondida, cada 20
+    // cada 4 s mientras se mira (1,5 justo después de escribirle); escondida (ella, o lo que la lleva: el panel de una
+    // conversación en una pantalla que no se ve), cada 20
     let espera = 0;
     const vuelta = () => {
         void leer();
-        espera = window.setTimeout(vuelta, Date.now() < pronto ? 1500 : (document.hidden || raiz.hidden ? 20000 : 4000));
+        const escondida = document.hidden || raiz.hidden || !raiz.getClientRects().length;
+        espera = window.setTimeout(vuelta, Date.now() < pronto ? 1500 : (escondida ? 20000 : 4000));
     };
     vuelta();
 
@@ -429,7 +486,7 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
     // que haga falta y enviar. Es teclear en la
     // terminal del hilo, así que solo en los de esta máquina (a uno de otra, lo escrito llega como mensaje del bus y
     // un «/skill» no se ejecutaría)
-    if (!porMensaje) {
+    if (!porMensaje && !sinCaja) {
         const b = el('button', 'skills');
         b.type = 'button';
         b.title = 'skills: elegir una para mandársela';
@@ -462,7 +519,7 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
     // lo calla; tocarlo en silencio apaga el modo.
     const Dictado = (window as unknown as { SpeechRecognition?: new () => Dictador; webkitSpeechRecognition?: new () => Dictador })
         .SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => Dictador }).webkitSpeechRecognition;
-    if (Dictado && !dormido && 'speechSynthesis' in window) {
+    if (Dictado && !dormido && !sinCaja && 'speechSynthesis' in window) {
         const bv = el('button', 'voz');
         bv.type = 'button';
         bv.textContent = 'voz';
@@ -576,6 +633,14 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista): Vista 
 
     return {
         mostrada: () => void leer(),
+        enviado: (t: string) => {
+            pendiente = { texto: t, desde: Date.now() };
+            decir('enviando', 'enviando…');
+            ponerPendiente();
+            turnos.scrollTop = turnos.scrollHeight;
+            pronto = Date.now() + 30000;
+            setTimeout(() => void leer(), 1500);
+        },
         cerrar: () => {
             clearTimeout(espera); document.removeEventListener('visibilitychange', refrescar); window.removeEventListener('online', refrescar);
             apagarVoz(); ws?.close(); ws = null; escrito.soltar(); soltarUso();

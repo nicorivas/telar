@@ -2,8 +2,8 @@
 // la instrucción en la barra de su ficha (src/vistas/dashboard/tareas.ts, `marcoFicha`), con su tono y su ayuda; y lo que
 // manda la ventana de la instrucción (src/web/instruccion.ts) al apretarlo: un hilo nuevo, llamado como la lectura, con
 // lo que la ficha tiene como contexto libre (src/vistas/dashboard/leer.ts, `paraUnHilo`): el título, el original, de
-// dónde viene, los temas, el resumen, el porqué, de dónde salió, lo respondido y lo escrito en «tu lectura». Sin fila ni
-// dirección: una lectura no tiene «su hilo». La ficha de una tarea sigue como antes. Corre en Node, con un DOM mínimo
+// dónde viene, los temas, el resumen, el porqué, de dónde salió, lo respondido, los comentarios y lo escrito sin mandar en
+// la barra de los comentarios (la del pie). Sin fila ni dirección: una lectura no tiene «su hilo». La ficha de una tarea sigue como antes. Corre en Node, con un DOM mínimo
 // hecho aquí y un fetch de mentira (nada sale ni se abre): npm run prueba:leer-hilo
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -89,7 +89,7 @@ documento.parentElement = ventana;
 documento.activeElement = documento.body;
 documento.visibilityState = 'visible';
 documento.createElement = tag => new Nodo(tag);
-/** lo que la página tiene por id: la ficha de lectura deja el porqué que se va escribiendo en `#leer-porque` */
+/** lo que la página tiene por id */
 const porId = new Map();
 documento.getElementById = id => porId.get(id) ?? null;
 function disparar(blanco, datos) {
@@ -195,11 +195,14 @@ const instruccion = barra => barra.acciones.find(a => a.accion === 'instruccion-
     assert.match(t, /^de dónde salió:\n- el original: https:\/\/ejemplo\.com\/rojas\n- el ítem: personal\/referencia\/flujo\/feed\/rojas\.md \(\/raiz\/personal/m,
         'los enlaces, sin repetir el que ya dice su título');
     assert.match(t, /^lo que respondí: ✓ me interesa: el contrapunto optimista$/m);
-    assert.match(t, /^lo que escribí en «tu lectura», sin responder:\nme hace pensar en el mapa$/m);
+    assert.match(t, /^lo que escribí y no mandé:\nme hace pensar en el mapa$/m);
     assert.doesNotMatch(t, /^dirección:/m, 'las lecturas no tienen dirección');
     // sin lo respondido ni lo escrito, no hay esas líneas; con dirección, va escrita
     const sin = L.paraUnHilo({ pagina: { ...LECTURA, estado: '' }, fila: { ...DIA.pendientes[0], direccion: 'lectura:k' }, clave: 'x' }).contexto.texto;
-    assert.doesNotMatch(sin, /lo que respondí|lo que escribí/);
+    assert.doesNotMatch(sin, /lo que respondí|lo que escribí|mis comentarios/);
+    // los comentarios, con su fecha
+    const con = L.paraUnHilo({ pagina: { ...LECTURA, comentarios: [{ fecha: '2026-11-28 10:14', texto: 'el 4,8 % es la cifra' }] }, clave: 'x' }).contexto.texto;
+    assert.match(con, /^mis comentarios:\n- 2026-11-28 10:14: el 4,8 % es la cifra$/m);
     assert.match(sin, /^dirección: lectura:k$/m);
     // lo anotado en esta pasada, si la ficha releída no lo trae
     assert.match(L.paraUnHilo({ pagina: { ...LECTURA, estado: '' }, anotado: '✗ no me interesa', clave: 'x' }).contexto.texto, /^lo que respondí: ✗ no me interesa$/m);
@@ -211,6 +214,9 @@ const instruccion = barra => barra.acciones.find(a => a.accion === 'instruccion-
     await espera();
     assert.equal(tablero.pantalla, 'tarea');
     assert.match(pintado.h, /id="leer"/, 'la ficha de lectura');
+    assert.match(pintado.h, /class="pie-elegido con-botones"/, 'al pie, sus acciones y la barra de mensaje');
+    assert.match(pintado.h, /class="mensaje[^"]*" data-mensaje="leer:lecturas:k"/, 'la barra, de esta lectura');
+    assert.match(pintado.h, /data-leer-accion="1"[^>]*>.*me interesa/, 'una ficha sin roles: sus acciones, tal cual');
     const a = instruccion(pintado.barra);
     assert.ok(a, 'el ícono de la instrucción en la barra de la ficha');
     assert.equal(a.icono, L.I.instruccion);
@@ -223,8 +229,11 @@ const instruccion = barra => barra.acciones.find(a => a.accion === 'instruccion-
 // 3. apretarlo abre la ventana de la instrucción: «un hilo nuevo» elegido, con la lectura como contexto; mandar va a
 //    POST /actuar con un hilo nuevo, su nombre y el contexto libre, sin fila ni dirección (no va a «su hilo»)
 {
-    const porque = new Nodo('textarea'); porque.value = 'me hace pensar en el mapa';
-    porId.set('leer-porque', porque);
+    // lo escrito sin mandar en la barra de los comentarios (web/mensaje.ts), la de esta ficha
+    const barra = new Nodo('div'); barra.className = 'mensaje'; barra.dataset.mensaje = 'leer:lecturas:k';
+    const porque = new Nodo('textarea'); porque.className = 'mensaje-campo'; porque.value = 'me hace pensar en el mapa';
+    barra.appendChild(porque);
+    documento.body.appendChild(barra);
     pedidos.length = 0;
     const hecho = pantalla.acciones['instruccion-ficha']('', {});
     await espera();
@@ -258,9 +267,9 @@ const instruccion = barra => barra.acciones.find(a => a.accion === 'instruccion-
     assert.match(contexto.texto, /^original: https:\/\/ejemplo\.com\/rojas$/m);
     assert.match(contexto.texto, /^relevancia · núcleo:\nTema 4/m);
     assert.match(contexto.texto, /^lo que respondí: ✓ me interesa/m);
-    assert.match(contexto.texto, /^lo que escribí en «tu lectura», sin responder:\nme hace pensar en el mapa$/m, 'lo escrito sin responder también');
+    assert.match(contexto.texto, /^lo que escribí y no mandé:\nme hace pensar en el mapa$/m, 'lo escrito sin mandar también');
     assert.ok(!dialogo(), 'la ventana se cerró');
-    porId.delete('leer-porque');
+    barra.remove();
 }
 
 // 4. la ficha de una tarea, como antes: «su hilo», con /tarea, su fila y su dirección

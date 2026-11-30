@@ -28,9 +28,10 @@ export const terminal: FabricaSeccion = ctx => {
         // el ancho elegido aquí es el de fábrica de la terminal, y arrastrar su borde lo pisa en este navegador (web/anchos.ts):
         // cambiarlo aquí olvida lo arrastrado, para que se vea lo que se acaba de elegir
         if (clave === 'columnas') anchos.olvidarTerminal(anchos.dePagina().almacen);
-        // en otro modo que táctica (la base de todos), el modo manda sobre `[terminal]`: el cambio es de ese modo (a
-        // mano, hasta cambiar de modo; ⚙ modos lo guarda en él)
-        if (modos.puesto().clave !== 'tactica') {
+        // en un modo que dice su terminal (él, su fábrica o una de sus bases: foco, por ejemplo), el modo manda sobre
+        // `[terminal]`: el cambio es de ese modo (a mano, hasta cambiar de modo; ⚙ modos lo guarda en él). En los demás,
+        // la terminal es la de la base, que es la de `[terminal]`
+        if (!modos.terminalDeConfig()) {
             modos.poner(clave, valor);
             void ui.estado(`telar: en «${modos.puesto().nombre}», hasta cambiar de modo (${I.config} modos lo guarda en él)`, 5000);
             if (ctx.seVe('terminal')) seccion.pintar();
@@ -41,7 +42,7 @@ export const terminal: FabricaSeccion = ctx => {
         const actual = { ...aspectoTerminal.aspecto(), [clave]: r.datos.valor } as aspectoTerminal.Aspecto;
         aspectoTerminal.cambiar(actual);
         if (datos) datos.actual = actual;
-        void modos.leer();   // «táctica» toma la terminal de `[terminal]`
+        void modos.leer();   // la base toma la terminal de `[terminal]`
         void ui.estado('telar: listo, ya se ve en las terminales', 3000);
         if (ctx.seVe('terminal')) seccion.pintar();
     };

@@ -818,6 +818,9 @@ class DeTipo(_Base):
         agente = self._opcion("agente", "el agente")
         prop = _propuesta(t)
         partes = [t.estado, f"P{t.prioridad}"]
+        if t.tamano:
+            # cuánto toma, con su tilde: la ficha marca con él el de ahora al cambiarlo (tareas.ts, `elegirTamano`)
+            partes.append({"rapida": "rápida"}.get(t.tamano, t.tamano))
         if t.vence:
             partes.append(f"vence {t.vence}")
         if t.espera:
@@ -909,7 +912,7 @@ class DeTipo(_Base):
             acciones.append({**accion("responsable…", "asignar", persona="{texto}"), "pide": "quién la hace («none»: sin asignar)",
                              "rol": "dueno", "opciones": self._personas()})
             acciones.append({**accion("tamaño…", "editar", tamano="{texto}"), "pide": "rapida (media hora o menos) o larga (horas o días)",
-                             "rol": "tamano", "opciones": ["rapida", "larga"]})
+                             "rol": "tamano", "opciones": list(tipo.TAMANOS)})
             for etiqueta, rol, si, no in (("estrella", "estrella", "★ quitar la estrella", "☆ marcar con estrella"),
                                           ("equipo", "equipo", "◉ dejar de compartir con el equipo", "○ compartir con el equipo")):
                 tiene = etiqueta in t.etiquetas

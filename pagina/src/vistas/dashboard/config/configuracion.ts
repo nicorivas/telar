@@ -2,6 +2,7 @@
 // y a la derecha la sección elegida. Las secciones son las del registro (SECCIONES), cada una en su archivo de
 // esta carpeta (ver seccion.ts). La configuración se lee una vez al entrar (`/config`) y se le pasa a todas.
 
+import { pestanas as filaDePestanas } from '../../../componentes/pestanas';
 import * as cli from '../../../cli';
 import { esc } from '../../../estilo';
 import type { MensajeDia } from '../vista';
@@ -93,7 +94,10 @@ export class Configuracion {
         if (!s) return;
         const menu = this.visibles().map(x => `<a class="config-op${x.clave === s.clave ? ' activa' : ''}" data-accion="config" data-valor="${esc(x.clave)}"`
             + ` title="${esc(x.ayuda)}">${esc(x.nombre)}</a>`).join('');
-        this.base.pintar([`<div class="config"><nav class="config-menu">${menu}</nav>`,
+        // en el teléfono, el menú es una fila de pestañas (las que no caben, al «⋯»): configuracion.css
+        const fila = filaDePestanas({ pestanas: this.visibles().map(x => ({ valor: x.clave, nombre: x.nombre, ayuda: x.ayuda })),
+            activa: s.clave, accion: 'config', nombre: 'configuración', clases: ['config-pestanas'] });
+        this.base.pintar([`${fila}<div class="config"><nav class="config-menu">${menu}</nav>`,
             `<div class="config-cuerpo"><div class="config-cab"><b>${esc(s.nombre)}</b><span class="dim">${esc(s.ayuda)}</span></div>`,
             ...(this.error ? [`<div class="fila falla">${esc(this.error)}</div>`] : []),
             ...cuerpo, '</div></div>']);

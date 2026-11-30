@@ -24,17 +24,43 @@
 //   no llegan a los atajos del dashboard.
 // · después de enviar: arriba del campo, a quién fue (su nombre abre su hilo) y cómo le llegó; si falló, por qué, y lo
 //   escrito vuelve al campo.
+// · un destino propio de la vista (`propio`): lo escrito no va a un hilo sino a lo que la vista diga (en una lectura, un
+//   comentario en su ficha: vistas/dashboard/leer.ts). Va primero en la lista, y con `a: PROPIO` es el de entrada; los
+//   demás (un hilo nuevo, otro hilo, un agente) siguen ahí, con lo que la vista ponga de contexto.
+// · «conversar» (`CONVERSAR`), en toda barra de una cosa: preguntar o comentar con un agente sobre ella y ver lo que
+//   contesta ahí mismo, en un panel sobre la barra (web/conversar.ts). La primera vez abre un hilo con su contexto, que
+//   queda ligado a la cosa; después, la barra le escribe a ese hilo. Cuando la cosa ya tiene conversación, es el destino
+//   de entrada (su panel está justo encima). La barra deja el hueco del panel justo antes de ella. En el teléfono, la
+//   conversación es una hoja sobre lo que se lee, cerrada de entrada: la abre y la cierra el ícono de la barra, entre el
+//   campo y enviar, con cuántos mensajes tiene (`conversar.boton`, `alternar`).
 
 import * as cli from '../cli';
 import { modelo } from '../modelo';
 import { barraMensaje, dijoMensaje, type DestinoMensaje, type DijoMensaje } from '../componentes/mensaje';
 import { leer as leerEscrito, guardar as guardarEscrito } from './guardado';
 import { agentesNombrados, hilosNombrados, porPeso } from './buscador-hilos';
+import * as conversar from './conversar';
 import { C, I } from './iconos';
 import * as ui from './ui';
 
 /** El valor de «un hilo nuevo» (el mismo de la ventana de la instrucción: un hilo no se puede llamar así). */
 export const NUEVO = '+nuevo';
+/** El valor del destino propio de la vista (`propio`): tampoco es el nombre de un hilo. */
+export const PROPIO = '+propio';
+/** El valor de «conversar sobre esto» (web/conversar.ts): tampoco es el nombre de un hilo. */
+export const CONVERSAR = '+conversar';
+
+/** Un destino que no es un hilo: lo atiende la vista (`enviar`). */
+export interface Propio {
+    /** cómo se ve en la barra y en la lista («comentario»), su ícono, su tinta y lo que es, en el globo */
+    nombre: string; icono: string; color: string; detalle: string;
+    /** lo que dice el campo vacío */
+    placeholder: string;
+    /** lo que hace con lo escrito: undefined si quedó, o por qué no (y lo escrito vuelve al campo) */
+    enviar: (texto: string) => Promise<string | undefined>;
+    /** lo que dice la barra cuando quedó («guardado en la ficha») */
+    dicho?: string;
+}
 
 /** Lo que pone la vista: de qué se habla y lo que viene pedido. */
 export interface ContextoMensaje {
@@ -54,6 +80,11 @@ export interface ContextoMensaje {
     llave?: string;
     /** al llegar: lo que la vista quiera hacer (foco olvida la ficha guardada: su historia cambió) */
     alEnviar?: (r: cli.JsonActuado) => void;
+    /** un destino que no es un hilo, que atiende la vista (un comentario): `a: PROPIO` lo pone de entrada */
+    propio?: Propio;
+    /** «conversar» (web/conversar.ts): `false`, sin él; `sobre`, cómo se nombra la cosa en el encuadre del agente («la
+     *  lectura «…»»; si no, `sobre` de arriba); `primero: false`, no es el de entrada aunque la cosa ya tenga conversación */
+    conversar?: false | { sobre?: string; primero?: boolean };
 }
 
 /** Lo que se sabe de una barra, por su llave. */
@@ -88,6 +119,8 @@ const adondes = new Map<string, { hora: number; r: cli.JsonAdonde }>();
 const llaveDe = (c: ContextoMensaje): string =>
     c.llave || c.direccion || c.fila?.direccion || c.fila?.ref || (c.contexto ? `contexto:${c.contexto.origen ?? ''}|${c.contexto.titulo ?? ''}` : 'mensaje');
 const conCosa = (c: ContextoMensaje): boolean => !!(c.direccion || c.fila);
+/** Si la barra puede conversar: una cosa (o un contexto libre) de la que se habla, y la vista no lo apagó. */
+const conversa = (c: ContextoMensaje): boolean => c.conversar !== false && (conCosa(c) || !!c.contexto);
 
 /** La dirección de un hilo para abrirlo (con su máquina, si es de otra). */
 const direccionHilo = (nombre: string, maquina = '') => `hilo:${encodeURIComponent(nombre)}${maquina ? `@${maquina}` : ''}`;
@@ -134,10 +167,25 @@ function porNombre(nombre: string): DestinoMensaje | undefined {
 const NUEVO_DESTINO = (e: Estado): DestinoMensaje => ({ valor: NUEVO, nombre: 'hilo nuevo', icono: I.nuevo, color: C.hecho,
     detalle: conCosa(e.c) ? `uno nuevo para esto, en ${e.adonde?.carpeta || 'la raíz'}` : e.c.nombre ? `«${e.c.nombre}», en la raíz` : 'en la raíz' });
 
+const PROPIO_DESTINO = (p: Propio): DestinoMensaje => ({ valor: PROPIO, nombre: p.nombre, icono: p.icono, color: p.color, detalle: p.detalle });
+
+/** «conversar»: la conversación de la cosa, si ya tiene (un hilo, en azul), o una nueva (en verde, como un hilo nuevo). */
+function CONVERSAR_DESTINO(e: Estado): DestinoMensaje {
+    const l = conversar.ligada(e.llave);
+    return l ? { valor: CONVERSAR, nombre: 'conversación', icono: I.conversacion, color: C.ir, detalle: `la conversación sobre esto, en «${l.hilo}»: lo que conteste se ve aquí arriba` }
+        : { valor: CONVERSAR, nombre: 'conversar', icono: I.conversacion, color: C.hecho,
+            detalle: 'una conversación nueva con un agente sobre esto: lo que conteste se ve aquí arriba, y la próxima vez sigue la misma' };
+}
+
 /** El destino de una barra: lo elegido a mano (o lo pedido, o lo del borrador), y si no, el de fábrica. */
 export function destinoDe(e: Estado): { destino: DestinoMensaje; buscando: boolean } {
     // (un borrador sin destino, «», es el de fábrica: no pide nada)
-    const querido = elegidos.get(e.llave) ?? (borrador(e.llave)?.a || undefined) ?? e.c.a;
+    // la conversación de la cosa, si ya tiene, gana sobre el de entrada de la vista: su panel está justo encima, y lo que
+    // se escribe ahí es para ella (salvo `conversar.primero: false`)
+    const primero = conversa(e.c) && (e.c.conversar ? e.c.conversar.primero !== false : true) && conversar.ligada(e.llave) ? CONVERSAR : undefined;
+    const querido = elegidos.get(e.llave) ?? (borrador(e.llave)?.a || undefined) ?? primero ?? e.c.a;
+    if (querido === PROPIO && e.c.propio) return { destino: PROPIO_DESTINO(e.c.propio), buscando: false };
+    if (querido === CONVERSAR && conversa(e.c)) return { destino: CONVERSAR_DESTINO(e), buscando: false };
     if (querido === NUEVO) return { destino: NUEVO_DESTINO(e), buscando: false };
     // sin los hilos leídos todavía (la página recién abierta), no se sabe quién se ve: se espera, en vez de caer en otro
     // (un pedido que no se encuentra caería en uno nuevo)
@@ -167,7 +215,11 @@ export function destinoDe(e: Estado): { destino: DestinoMensaje; buscando: boole
 }
 
 function placeholder(e: Estado, d: DestinoMensaje): string {
+    if (d.valor === PROPIO && e.c.propio) return e.c.propio.placeholder;
     const sobre = e.c.sobre || e.c.direccion || e.c.fila?.ref || e.c.contexto?.titulo || '';
+    if (d.valor === CONVERSAR) return conversar.ligada(e.llave)
+        ? `sigue la conversación${sobre ? ` sobre ${sobre}` : ''} · ⏎ envía, ⇧⏎ línea nueva`
+        : `pregunta o comenta${sobre ? ` ${sobre}` : ''}: ⏎ abre una conversación con un agente`;
     const a = d.valor === NUEVO ? 'a un hilo nuevo' : d.nombre === 'su hilo' ? 'a su hilo' : d.nombre;
     return `escríbele ${d.valor === NUEVO || d.nombre === 'su hilo' ? a : `a ${a}`}${sobre ? ` sobre ${sobre}` : ''} · ⏎ envía, ⇧⏎ línea nueva`;
 }
@@ -175,7 +227,8 @@ function placeholder(e: Estado, d: DestinoMensaje): string {
 /** Las props de la barra, de su estado. */
 function props(e: Estado): Parameters<typeof barraMensaje>[0] {
     const { destino, buscando } = destinoDe(e);
-    return { llave: e.llave, destino, buscando, texto: borrador(e.llave)?.texto ?? '', placeholder: placeholder(e, destino), dijo: e.dijo };
+    return { llave: e.llave, destino, buscando, texto: borrador(e.llave)?.texto ?? '', placeholder: placeholder(e, destino), dijo: e.dijo,
+        conv: conversa(e.c) ? conversar.boton(e.llave) : undefined };
 }
 
 /** Preguntarle a telar adónde iría «su hilo» (una vez cada unos minutos por cosa); al llegar, la barra lo dice. */
@@ -199,7 +252,8 @@ export function barra(c: ContextoMensaje): string {
     let e = barras.get(llave);
     if (!e) { e = { c, llave }; barras.set(llave, e); } else e.c = c;
     preguntar(e);
-    return barraMensaje(props(e));
+    // el panel de su conversación va justo antes (web/conversar.ts: lo llena al pintar)
+    return (conversa(c) ? conversar.hueco(llave) : '') + barraMensaje(props(e));
 }
 
 /** Las barras de esa llave en la página (puede haber más de una: el catálogo). */
@@ -221,6 +275,10 @@ export function refrescar(llave: string): void {
         const campo = el.querySelector<HTMLTextAreaElement>('.mensaje-campo');
         if (campo) { campo.placeholder = nueva.querySelector<HTMLTextAreaElement>('.mensaje-campo')!.placeholder; campo.setAttribute('aria-label', campo.placeholder); }
         el.querySelector('.mensaje-enviar')?.classList.toggle('listo', !!campo?.value.trim());
+        // el botón de la conversación: aparece cuando la cosa tiene una, con lo que diga su panel
+        const conv = nueva.querySelector('.mensaje-conv'), convAntes = el.querySelector('.mensaje-conv');
+        if (conv) { if (convAntes) convAntes.replaceWith(conv.cloneNode(true)); else el.querySelector('.mensaje-enviar')?.before(conv.cloneNode(true)); }
+        else convAntes?.remove();
         const dijo = el.querySelector('.mensaje-dijo');
         if (e.dijo) {
             const t2 = document.createElement('template');
@@ -263,6 +321,8 @@ export async function enviar(llave: string): Promise<cli.JsonActuado | undefined
         refrescar(llave);
         return undefined;
     }
+    if (destino.valor === PROPIO && e.c.propio) return enviarPropio(e, e.c.propio, texto);
+    if (destino.valor === CONVERSAR) return enviarConversar(e, texto);
     const pedido: cli.PedidoInstruccion = {
         nota: texto,
         ...(e.c.direccion ? { direccion: e.c.direccion } : {}), ...(e.c.fila ? { fila: e.c.fila } : {}),
@@ -298,10 +358,78 @@ export async function enviar(llave: string): Promise<cli.JsonActuado | undefined
     return r.datos;
 }
 
-/** Las opciones de la lista de destinos (ui.menu): su hilo, uno nuevo, los hilos y los agentes del mundo puesto, en el
- *  orden y con los íconos de ⌘K. Cada una con el valor que se elige. */
+/** Lo escrito, al destino propio de la vista: sale del campo al tiro y, si no quedó, vuelve con el porqué. Devuelve lo
+ *  que pasó como si hubiera llegado a alguien (`como`: el nombre del destino), o undefined. */
+async function enviarPropio(e: Estado, p: Propio, texto: string): Promise<cli.JsonActuado | undefined> {
+    const llave = e.llave;
+    e.enviando = true;
+    e.dijo = { estado: 'enviando', texto: p.nombre };
+    for (const x of enLaPagina(llave)) { const c = x.querySelector<HTMLTextAreaElement>('.mensaje-campo'); if (c) { c.value = ''; crecer(c); } }
+    guardarBorrador(llave, { texto: '' });
+    refrescar(llave);
+    const error = await p.enviar(texto);
+    e.enviando = false;
+    if (error) {
+        e.dijo = { estado: 'error', texto: error };
+        for (const x of enLaPagina(llave)) {
+            const c = x.querySelector<HTMLTextAreaElement>('.mensaje-campo');
+            if (c && !c.value.trim()) { c.value = texto; crecer(c); }
+        }
+        guardarBorrador(llave, { texto, a: PROPIO });
+        refrescar(llave);
+        return undefined;
+    }
+    e.dijo = { estado: 'llego', texto: p.dicho ?? p.nombre };
+    refrescar(llave);
+    return { destino: '', como: p.nombre, prompt: texto };
+}
+
+/** Lo escrito, a la conversación de la cosa (web/conversar.ts): sale del campo al tiro; lo que conteste el agente se ve
+ *  en el panel sobre la barra (que se abre), así que la barra no repite «enviado». Si no salió, vuelve con el porqué. */
+async function enviarConversar(e: Estado, texto: string): Promise<cli.JsonActuado | undefined> {
+    const llave = e.llave;
+    const nueva = !conversar.ligada(llave);
+    e.enviando = true;
+    e.dijo = { estado: 'enviando', texto: nueva ? 'abriendo una conversación' : 'a la conversación' };
+    for (const x of enLaPagina(llave)) { const c = x.querySelector<HTMLTextAreaElement>('.mensaje-campo'); if (c) { c.value = ''; crecer(c); } }
+    guardarBorrador(llave, { texto: '' });
+    refrescar(llave);
+    const sobre = (e.c.conversar && e.c.conversar.sobre) || e.c.sobre || '';
+    const { r, error } = await conversar.enviar(llave, texto, {
+        ...(e.c.direccion ? { direccion: e.c.direccion } : {}), ...(e.c.fila ? { fila: e.c.fila } : {}),
+        ...(e.c.contexto ? { contexto: e.c.contexto } : {}), ...(e.c.nombre ? { nombre: e.c.nombre } : {}), ...(sobre ? { sobre } : {}),
+    });
+    e.enviando = false;
+    if (!r) {
+        e.dijo = { estado: 'error', texto: error ?? 'no se pudo' };
+        for (const x of enLaPagina(llave)) {
+            const c = x.querySelector<HTMLTextAreaElement>('.mensaje-campo');
+            if (c && !c.value.trim()) { c.value = texto; crecer(c); }
+        }
+        guardarBorrador(llave, { texto, a: CONVERSAR });
+        refrescar(llave);
+        return undefined;
+    }
+    // el panel lo muestra; sin panel en la página (una barra suelta), la línea de siempre
+    e.dijo = conversar.tieneHueco(llave) ? undefined
+        : { estado: 'llego', destino: r.hilo, direccion: conversar.direccionHilo(r.hilo, r.maquina), texto: r.nueva ? 'conversación nueva' : comoFue({ ...r, destino: r.hilo, prompt: '' }) };
+    elegidos.set(llave, CONVERSAR);
+    refrescar(llave);
+    return { destino: r.hilo, como: r.como, prompt: r.prompt ?? texto, ...(r.maquina ? { maquina: r.maquina } : {}) };
+}
+
+/** Las opciones de la lista de destinos (ui.menu): el propio de la vista, si tiene; su hilo, uno nuevo, los hilos y los
+ *  agentes del mundo puesto, en el orden y con los íconos de ⌘K. Cada una con el valor que se elige. */
 export function opciones(e: Estado): (ui.Opcion & { valor: string })[] {
     const r: (ui.Opcion & { valor: string })[] = [];
+    if (e.c.propio) {
+        const p = e.c.propio;
+        r.push({ valor: PROPIO, label: p.nombre, description: p.detalle, icono: p.icono, color: p.color });
+    }
+    if (conversa(e.c)) {
+        const d = CONVERSAR_DESTINO(e);
+        r.push({ valor: CONVERSAR, label: conversar.ligada(e.llave) ? 'la conversación sobre esto' : 'conversar sobre esto', description: d.detalle, icono: d.icono, color: d.color });
+    }
     if (conCosa(e.c) && e.adonde && !e.adonde.falta) {
         const s = suHilo(e.adonde);
         r.push({ valor: '', label: `su hilo · ${s.nombre}`, description: s.detalle, icono: s.icono, color: s.color });
@@ -341,6 +469,8 @@ export async function elegirDestino(llave: string, junto?: Element): Promise<str
 
 /** Antes de repintar una vista: si se está escribiendo en una barra suya, cuál y dónde está el cursor. */
 export function foco(raiz: ParentNode): { llave: string; desde: number; hasta: number } | undefined {
+    // (y dónde se leía la conversación de su panel, que repintar movería: web/conversar.ts)
+    conversar.antesDePintar(raiz);
     const a = document.activeElement;
     if (!(a instanceof HTMLTextAreaElement) || !a.classList.contains('mensaje-campo') || !(raiz as Node).contains(a)) return undefined;
     const llave = a.closest<HTMLElement>('.mensaje')?.dataset.mensaje;
@@ -351,6 +481,8 @@ export function foco(raiz: ParentNode): { llave: string; desde: number; hasta: n
  *  nunca toma el foco sola). */
 export function alPintar(raiz: ParentNode, antes?: { llave: string; desde: number; hasta: number }): void {
     for (const c of raiz.querySelectorAll<HTMLTextAreaElement>('.mensaje-campo')) if (c.value) crecer(c);
+    // el panel de la conversación de la cosa, en su hueco (web/conversar.ts)
+    conversar.alPintar(raiz);
     if (!antes) return;
     const c = enLaPagina(antes.llave, raiz)[0]?.querySelector<HTMLTextAreaElement>('.mensaje-campo');
     if (!c) return;
@@ -366,6 +498,11 @@ export function atender(doc: Document = document): void {
     atendiendo = true;
     // cuando cambian los hilos o los agentes (se abrió uno, se leyeron), el destino de cada barra a la vista, al día
     modelo.cambio.event(() => { for (const llave of barras.keys()) if (enLaPagina(llave).length) refrescar(llave); });
+    // lo mismo cuando se sabe qué cosas tienen conversación (al abrir la página, al abrirse una): su destino y su panel
+    conversar.alCambiar(() => {
+        for (const llave of barras.keys()) if (enLaPagina(llave).length) { refrescar(llave); conversar.mostrar(llave); }
+    });
+    conversar.atender();
     const de = (t: EventTarget | null) => (t as Element | null)?.closest?.<HTMLElement>('.mensaje[data-mensaje]');
     doc.addEventListener('input', ev => {
         const c = ev.target as HTMLTextAreaElement;
@@ -405,6 +542,7 @@ export function atender(doc: Document = document): void {
             return;
         }
         if (t?.closest('[data-mensaje-enviar]')) { ev.preventDefault(); ev.stopPropagation(); void enviar(llave); return; }
+        if (t?.closest('[data-mensaje-conv]')) { ev.preventDefault(); ev.stopPropagation(); conversar.alternar(llave); return; }
         const abrir = t?.closest<HTMLElement>('[data-mensaje-abrir]');
         if (abrir?.dataset.mensajeAbrir) { ev.preventDefault(); ev.stopPropagation(); void ui.abrirDireccion(abrir.dataset.mensajeAbrir); }
     });

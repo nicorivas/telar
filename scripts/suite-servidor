@@ -1,0 +1,620 @@
+#!/usr/bin/env python3
+"""La suite de telar en el servidor, de una orden: copia esta carpeta allá, reusa el entorno y dice una línea por parte.
+
+    scripts/suite-servidor                       todo: Python, los tipos, lo compilado y las prueba:* del CI
+    scripts/suite-servidor --solo-python         solo Python (pytest con xdist, y compileall como el CI)
+    scripts/suite-servidor --solo-pagina         los tipos, lo compilado y las prueba:* del CI
+    scripts/suite-servidor prueba:leer tipos     solo esas partes (python, tipos, compilado o una prueba:*)
+    scripts/suite-servidor --dry-run             qué haría, sin conectarse
+
+Lo que hace, en tres pasos y sin tuberías largas por ssh:
+
+1. **rsync** de esta copia a `~/suite/<rama>/arbol` en el servidor: lo que git versiona y lo nuevo sin ignorar, sin
+   `.git`, `node_modules` ni lo que `.gitignore` ignora (`git ls-files -oi --exclude-standard`). Lo sin commitear
+   también va, y la línea final lo dice.
+2. **ssh** corre allá este mismo archivo (`--en-servidor`), con un tope: arma o reusa los entornos (el venv con las
+   dependencias de `pyproject.toml` y sus extras `serve,bus,pruebas`; los `node_modules` de `pagina/package-lock.json`),
+   cada uno en `~/suite/.entornos/<py|node>-<hash>`, y lo rehace solo si cambia el hash de su archivo (y la versión de
+   Python o de Node). El mismo entorno sirve a todas las ramas: telar no se instala en él, corre con `PYTHONPATH=src`.
+   Python va en paralelo con la página; la salida completa de cada parte queda en `~/suite/<rama>/registro/<hora>/`.
+3. **Devuelve** una línea por parte, con lo que falló y su salida acotada, y dónde está la completa. De paso borra las
+   carpetas `~/suite/<rama>` de este repositorio cuyas ramas ya no existen, y los entornos que nadie usa.
+
+El servidor sale de `TELAR_SUITE_HOST` (o `--host`; de fábrica, `telar`: un nombre de `~/.ssh/config`), la carpeta de
+`TELAR_SUITE_DIR` (de fábrica `suite`, en el hogar de allá) y el ssh de `TELAR_SUITE_SSH` (de fábrica `ssh`). Sale con 0
+si todo pasó, 1 si alguna parte falló y 3 si no pudo correr. Cuándo correrla: docs/desarrollar.md, «La suite».
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import filecmp
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+HOST = "telar"
+BASE = "suite"
+#: los extras de pyproject.toml que la suite necesita (sin ellos, las pruebas de la API y el bus se saltan)
+EXTRAS = ("serve", "bus", "pruebas")
+#: lo que nunca viaja: lo de git, lo de Node y lo que Python deja
+SIEMPRE_FUERA = ("/.git", "node_modules", "__pycache__", ".pytest_cache", "/.venv", ".DS_Store")
+PARTES_FIJAS = ("python", "tipos", "compilado")
+#: la línea con que el servidor contesta; lo demás que imprima es ruido de ssh
+MARCA = "SUITE-SERVIDOR "
+#: cuántas líneas de la salida de una parte que falló se muestran aquí (la completa queda allá)
+COLA = 15
+#: cuántas corridas guarda el registro de cada rama
+REGISTROS = 5
+#: cuántas prueba:* corren a la vez allá, mientras corre Python
+PAGINA_A_LA_VEZ = 2
+#: los entornos que nadie usa se borran después de esto
+ENTORNO_VIEJO_S = 3 * 24 * 3600
+
+
+class Falla(Exception):
+    """Algo que impide correr (git, rsync, ssh, el entorno): se dice y se sale con 3."""
+
+
+# ── las partes ────────────────────────────────────────────────────────────────
+
+def pruebas_del_ci(raiz: Path = RAIZ) -> list[str]:
+    """Las prueba:* que corre el CI (los `npm run prueba:x` de .github/workflows/ci.yml), en su orden."""
+    ci = raiz / ".github" / "workflows" / "ci.yml"
+    try:
+        texto = ci.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    vistas: list[str] = []
+    for m in re.finditer(r"npm run (?:-s )?(prueba:[\w.-]+)", texto):
+        if m[1] not in vistas:
+            vistas.append(m[1])
+    return vistas
+
+
+def partes(o: argparse.Namespace, raiz: Path = RAIZ) -> list[str]:
+    """Lo que se corre: las partes pedidas, o todas (python, tipos, compilado y las prueba:* del CI)."""
+    if o.partes:
+        out = []
+        for p in o.partes:
+            if p not in PARTES_FIJAS and not p.startswith("prueba:"):
+                raise Falla(f"«{p}» no es una parte: python, tipos, compilado o una prueba:* de pagina/package.json")
+            if p not in out:
+                out.append(p)
+        return out
+    pagina = ["tipos", "compilado", *pruebas_del_ci(raiz)]
+    if o.solo_python:
+        return ["python"]
+    if o.solo_pagina:
+        return pagina
+    return ["python", *pagina]
+
+
+# ── el lado de aquí ───────────────────────────────────────────────────────────
+
+def git(*args: str, raiz: Path = RAIZ) -> str:
+    try:
+        r = subprocess.run(["git", "-C", str(raiz), *args], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Falla(f"git {args[0]}: {e}") from None
+    if r.returncode:
+        raise Falla(f"git {' '.join(args)}: {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def carpeta(rama: str) -> str:
+    """El nombre de la carpeta de una rama allá: sin `/` ni nada raro."""
+    return re.sub(r"[^\w.-]+", "-", rama).strip("-.") or "rama"
+
+
+def ssh_base(host: str) -> list[str]:
+    ssh = shlex.split(os.environ.get("TELAR_SUITE_SSH") or "ssh")
+    # sin preguntar nada (BatchMode), con un tope para conectar y para darse cuenta de que la conexión murió. Y con una
+    # conexión propia (ControlPath=none), no la maestra de ~/.ssh/config: a través de una maestra (ControlPersist), rsync
+    # copiaba todo y no terminaba nunca (29-nov-2026). Cuesta unos 3 s más por conexión
+    return [*ssh, "-o", "BatchMode=yes", "-o", "ControlPath=none", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
+            "-o", "ServerAliveCountMax=4", host]
+
+
+def plan(o: argparse.Namespace, raiz: Path = RAIZ) -> dict:
+    """Lo que se va a hacer: las órdenes de rsync y ssh y lo que lleva cada una. No toca nada."""
+    rama = git("rev-parse", "--abbrev-ref", "HEAD", raiz=raiz)
+    commit = git("rev-parse", "--short", "HEAD", raiz=raiz)
+    if rama == "HEAD":
+        rama = commit
+    sucio = bool(git("status", "--porcelain", raiz=raiz))
+    vivas = sorted({carpeta(r) for r in git("for-each-ref", "refs/heads", "--format=%(refname:short)", raiz=raiz).split()})
+    repo = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", raiz=raiz)).resolve()
+    repo_nombre = repo.parent.name if repo.name == ".git" else repo.name.removesuffix(".git")
+    ignorados = [x.rstrip("/") for x in git("ls-files", "-oi", "--exclude-standard", "--directory", raiz=raiz).splitlines() if x]
+    host = o.host or os.environ.get("TELAR_SUITE_HOST") or HOST
+    base = (os.environ.get("TELAR_SUITE_DIR") or BASE).strip("/")
+    dir_rama = f"{base}/{carpeta(rama)}"
+    lista = partes(o, raiz)
+    ssh = ssh_base(host)
+    # comprimido: la primera copia (16 MB) tardaba 125 s sin, 20 s con (29-nov-2026)
+    rsync = ["rsync", "-rlptz", "--delete", "--timeout=120", "-e", shlex.join(ssh[:-1]),
+             # crea la carpeta allá antes de copiar (rsync no crea las de arriba)
+             f"--rsync-path=mkdir -p {shlex.quote(dir_rama)}/arbol && rsync",
+             *[f"--exclude={x}" for x in SIEMPRE_FUERA], *[f"--exclude=/{x}" for x in ignorados],
+             f"{raiz}/", f"{host}:{dir_rama}/arbol/"]
+    remota = ["python3", f"{dir_rama}/arbol/scripts/suite-servidor", "--en-servidor", "--base", base,
+              "--rama", carpeta(rama), "--repo", repo_nombre, "--tope", str(o.tope),
+              "--vivas", ",".join(vivas), "--", *lista]
+    return {"host": host, "rama": rama, "commit": commit, "sucio": sucio, "partes": lista, "dir": dir_rama,
+            "rsync": rsync, "ssh": [*ssh, shlex.join(remota)]}
+
+
+def corto(texto: str, n: int = COLA) -> list[str]:
+    lineas = [x for x in texto.rstrip().splitlines() if x.strip()]
+    return lineas[-n:]
+
+
+def linea(p: dict) -> list[str]:
+    marca = "✓" if p["ok"] else "✗"
+    out = [f"  {marca} {p['parte']:<11} {p['resumen']}  ({p['segundos']:.0f} s)"]
+    for x in p.get("cola", []) if not p["ok"] else []:
+        out.append(f"      {x}")
+    return out
+
+
+def aqui(o: argparse.Namespace) -> int:
+    t0 = time.monotonic()
+    try:
+        pl = plan(o)
+    except Falla as e:
+        print(f"suite-servidor: {e}", file=sys.stderr)
+        return 3
+    cab = (f"suite-servidor · {pl['rama']} @ {pl['commit']}{' (con cambios sin commitear)' if pl['sucio'] else ''}"
+           f" · {pl['host']}:~/{pl['dir']}")
+    if o.dry_run:
+        print(cab)
+        print("  partes: " + " ".join(pl["partes"]))
+        print("  1. " + shlex.join(pl["rsync"]))
+        print("  2. " + shlex.join(pl["ssh"]))
+        return 0
+    print(cab, flush=True)
+    try:
+        r = subprocess.run(pl["rsync"], capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        print("  ✗ rsync no terminó en 5 min", flush=True)
+        return 3
+    except OSError as e:
+        print(f"  ✗ rsync: {e}", flush=True)
+        return 3
+    if r.returncode:
+        print(f"  ✗ rsync salió con {r.returncode}:", *[f"      {x}" for x in corto(r.stderr or r.stdout, 8)], sep="\n")
+        return 3
+    t_rsync = time.monotonic() - t0
+    tope = o.tope * 60 + 120
+    try:
+        r = subprocess.run(pl["ssh"], capture_output=True, text=True, timeout=tope, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        print(f"  ✗ el servidor no contestó en {tope // 60} min (lo de allá se corta solo con su tope)", flush=True)
+        return 3
+    datos = None
+    for x in reversed(r.stdout.splitlines()):
+        if x.startswith(MARCA):
+            with contextlib.suppress(ValueError):
+                datos = json.loads(x[len(MARCA):])
+            break
+    if datos is None:
+        print(f"  ✗ el servidor no contestó lo esperado (ssh salió con {r.returncode}):",
+              *[f"      {x}" for x in corto(r.stderr + "\n" + r.stdout, 12)], sep="\n")
+        return 3
+    if datos.get("error"):
+        print(f"  ✗ {datos['error']}", *[f"      {x}" for x in datos.get("cola", [])], sep="\n")
+        return 3
+    for p in datos["partes"]:
+        print("\n".join(linea(p)))
+    total = time.monotonic() - t0
+    ent = ", ".join(f"{k} {v}" for k, v in datos.get("entornos", {}).items()) or "ninguno"
+    pie = (f"  {'todo pasó' if datos['ok'] else 'algo falló'} en {total:.0f} s (rsync {t_rsync:.0f} s; entornos: {ent})"
+           f" · la salida completa: {pl['host']}:{datos['registro']}")
+    if datos.get("limpiadas"):
+        pie += f" · borré ~/{os.environ.get('TELAR_SUITE_DIR') or BASE}/ de: {', '.join(datos['limpiadas'])}"
+    print(pie, flush=True)
+    return 0 if datos["ok"] else 1
+
+
+# ── el lado de allá ───────────────────────────────────────────────────────────
+
+class Tope:
+    """El tope de la corrida entera, y los procesos que van, para cortarlos todos si se acaba o llega una señal."""
+
+    def __init__(self, segundos: float):
+        self.hasta = time.monotonic() + segundos
+        self.procs: set[subprocess.Popen] = set()
+        self.cerrojo = threading.Lock()
+
+    def queda(self) -> float:
+        return self.hasta - time.monotonic()
+
+    def correr(self, orden: list[str], cwd: Path, log: Path, env: dict | None = None) -> tuple[int, float, bool]:
+        """Corre `orden` con su salida en `log`; corta su grupo entero si se acaba el tope. (código, segundos, cortado)"""
+        t0 = time.monotonic()
+        if self.queda() <= 0:
+            log.write_text("(no corrió: se acabó el tope)\n")
+            return 124, 0.0, True
+        with open(log, "ab") as f:
+            f.write(f"$ {shlex.join(orden)}\n".encode())
+            f.flush()
+            p = subprocess.Popen(orden, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                 env=env, start_new_session=True)
+            with self.cerrojo:
+                self.procs.add(p)
+            try:
+                codigo = p.wait(timeout=max(1.0, self.queda()))
+                cortado = False
+            except subprocess.TimeoutExpired:
+                matar_grupo(p)
+                codigo, cortado = 124, True
+            finally:
+                with self.cerrojo:
+                    self.procs.discard(p)
+        return codigo, time.monotonic() - t0, cortado
+
+    def cortar_todo(self) -> None:
+        with self.cerrojo:
+            for p in list(self.procs):
+                matar_grupo(p)
+
+
+def matar_grupo(p: subprocess.Popen) -> None:
+    for sen in (signal.SIGTERM, signal.SIGKILL):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(p.pid, sen)
+        try:
+            p.wait(5)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def huella(*partes: bytes) -> str:
+    h = hashlib.sha256()
+    for p in partes:
+        h.update(p)
+        h.update(b"\0")
+    return h.hexdigest()[:12]
+
+
+@contextlib.contextmanager
+def cerrojo(ruta: Path, esperar: bool = True):
+    import fcntl
+
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    with open(ruta, "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if esperar else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def dependencias(pyproject: Path) -> list[str]:
+    """Las dependencias de pyproject.toml y las de los EXTRAS: lo que el venv necesita (telar mismo no)."""
+    import tomllib
+
+    datos = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
+    reqs = list(datos.get("dependencies", []))
+    for e in EXTRAS:
+        reqs += [r for r in datos.get("optional-dependencies", {}).get(e, []) if r not in reqs]
+    return reqs
+
+
+def con_herramientas(env: dict | None = None) -> dict:
+    """El entorno con ~/.local/bin en el PATH (donde suele estar uv), que un ssh sin login no trae."""
+    env = dict(env or os.environ)
+    local = str(Path.home() / ".local" / "bin")
+    if local not in env.get("PATH", "").split(os.pathsep):
+        env["PATH"] = os.pathsep.join([env.get("PATH", ""), local])
+    return env
+
+
+def entorno_python(arbol: Path, entornos: Path, tope: Tope, log: Path) -> tuple[Path, str]:
+    """El venv con las dependencias: el de su hash si ya está, o uno nuevo. (python, «reusado» o «nuevo»)"""
+    pyproject = arbol / "pyproject.toml"
+    clave = huella(pyproject.read_bytes(), sys.version.encode(), ",".join(EXTRAS).encode())
+    d = entornos / f"py-{clave}"
+    listo = d / ".listo"
+    python = d / "bin" / "python"
+    if listo.exists():
+        listo.touch()
+        return python, "reusado"
+    with cerrojo(entornos / f"py-{clave}.cerrojo"):
+        if listo.exists():
+            return python, "reusado"
+        shutil.rmtree(d, ignore_errors=True)
+        reqs = dependencias(pyproject)
+        env = con_herramientas()
+        uv = shutil.which("uv", path=env["PATH"])
+        if uv:
+            ordenes = [[uv, "venv", "-q", "--python", sys.executable, str(d)]]
+            if reqs:
+                ordenes.append([uv, "pip", "install", "-q", "--python", str(python), *reqs])
+        else:
+            ordenes = [[sys.executable, "-m", "venv", *([] if reqs else ["--without-pip"]), str(d)]]
+            if reqs:
+                ordenes.append([str(python), "-m", "pip", "install", "-q", "--disable-pip-version-check", *reqs])
+        for orden in ordenes:
+            codigo, _, _ = tope.correr(orden, arbol, log, env=env)
+            if codigo:
+                shutil.rmtree(d, ignore_errors=True)
+                raise Falla(f"no pude armar el venv ({Path(orden[0]).name} salió con {codigo}); ver {log}")
+        listo.write_text(json.dumps({"hecho": time.time(), "reqs": reqs}))
+    return python, "nuevo"
+
+
+def entorno_node(arbol: Path, entornos: Path, tope: Tope, log: Path) -> str:
+    """Los node_modules del hash de package-lock.json, enlazados en pagina/node_modules. «reusado» o «nuevo»."""
+    pagina = arbol / "pagina"
+    lock = pagina / "package-lock.json"
+    node = shutil.which("node")
+    if not node or not shutil.which("npm"):
+        raise Falla("allá no hay node ni npm, y la página los necesita")
+    version = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
+    clave = huella(lock.read_bytes(), version.encode())
+    d = entornos / f"node-{clave}"
+    listo = d / ".listo"
+    estado = "reusado"
+    if not listo.exists():
+        with cerrojo(entornos / f"node-{clave}.cerrojo"):
+            if not listo.exists():
+                shutil.rmtree(d, ignore_errors=True)
+                d.mkdir(parents=True)
+                shutil.copy2(pagina / "package.json", d / "package.json")
+                shutil.copy2(lock, d / "package-lock.json")
+                codigo, _, _ = tope.correr(["npm", "ci", "--no-audit", "--no-fund", "--loglevel=error"], d, log)
+                if codigo:
+                    shutil.rmtree(d, ignore_errors=True)
+                    raise Falla(f"npm ci salió con {codigo}; ver {log}")
+                listo.write_text(json.dumps({"hecho": time.time()}))
+                estado = "nuevo"
+    listo.touch()
+    enlace = pagina / "node_modules"
+    if enlace.is_symlink() or enlace.is_file():
+        enlace.unlink()
+    elif enlace.is_dir():
+        shutil.rmtree(enlace)
+    (d / "node_modules").mkdir(exist_ok=True)
+    enlace.symlink_to(d / "node_modules")
+    return estado
+
+
+def resumen_python(texto: str, codigo: int) -> str:
+    """La línea final de pytest («3371 passed, 10 skipped in 90s»), o la de unittest con cuántas corrió."""
+    lineas = [x.strip().strip("=").strip() for x in texto.splitlines()]
+    for x in reversed(lineas):
+        if re.search(r"\d+ (passed|failed|errors?)\b", x):
+            return x
+    corridas = next((x for x in reversed(lineas) if re.match(r"Ran \d+ tests?", x)), "")
+    final = next((x for x in reversed(lineas) if re.match(r"(OK|FAILED)\b", x)), "")
+    if corridas or final:
+        return " · ".join(filter(None, [corridas, final]))
+    return f"salió con {codigo}"
+
+
+def parte_python(arbol: Path, python: Path, tope: Tope, registro: Path) -> dict:
+    log = registro / "python.log"
+    env = {**os.environ, "PYTHONPATH": str(arbol / "src")}
+    codigo, s1, _ = tope.correr([str(python), "-m", "compileall", "-q", "src", "pruebas"], arbol, log, env=env)
+    if codigo:
+        return {"parte": "python", "ok": False, "segundos": s1, "resumen": "compileall falló",
+                "cola": corto(log.read_text(errors="replace"))}
+    con_pytest = subprocess.run([str(python), "-c", "import pytest"], capture_output=True, timeout=60).returncode == 0
+    con_xdist = con_pytest and subprocess.run([str(python), "-c", "import xdist"], capture_output=True,
+                                              timeout=60).returncode == 0
+    if con_pytest:
+        orden = [str(python), "-m", "pytest", "-q", "-p", "no:cacheprovider", "pruebas"]
+    else:
+        orden = [str(python), "-m", "unittest", "discover", "-s", "pruebas"]
+    codigo, s2, cortado = tope.correr(orden, arbol, log, env=env)
+    texto = log.read_text(errors="replace")
+    # con -q, pytest no dice su encabezado; xdist igual dice que levanta sus procesos
+    repartida = "bringing up nodes" in texto or re.search(r"\bcreated: \d+/\d+ workers", texto)
+    como = ("pytest, " + ("repartida con xdist" if repartida else "con xdist pero en un proceso" if con_xdist
+                          else "sin xdist: en un proceso") if con_pytest else "unittest: no hay pytest en el venv")
+    res = "se acabó el tope" if cortado else resumen_python(texto, codigo)
+    return {"parte": "python", "ok": codigo == 0, "segundos": s1 + s2, "resumen": f"{res} · {como}",
+            "cola": [] if codigo == 0 else corto(texto)}
+
+
+def parte_npm(nombre: str, arbol: Path, tope: Tope, registro: Path) -> dict:
+    log = registro / f"{carpeta(nombre)}.log"
+    codigo, s, cortado = tope.correr(["npm", "run", "-s", nombre], arbol / "pagina", log)
+    texto = log.read_text(errors="replace")
+    res = "se acabó el tope" if cortado else "pasó" if codigo == 0 else f"salió con {codigo}"
+    return {"parte": nombre, "ok": codigo == 0, "segundos": s, "resumen": res, "cola": [] if codigo == 0 else corto(texto)}
+
+
+def distintos(a: Path, b: Path, base: str = "") -> list[str]:
+    """Los archivos que difieren entre dos carpetas (o que están en una sola)."""
+    c = filecmp.dircmp(a, b, ignore=["__pycache__"])
+    out = [f"{base}{x}" for x in c.left_only + c.right_only + c.diff_files + c.funny_files]
+    # dircmp compara por tamaño y fecha: lo que parece igual, contenido en mano
+    out += [f"{base}{x}" for x in c.same_files if not filecmp.cmp(a / x, b / x, shallow=False)]
+    for sub in c.common_dirs:
+        out += distintos(a / sub, b / sub, f"{base}{sub}/")
+    return sorted(out)
+
+
+def parte_compilado(arbol: Path, tope: Tope, registro: Path) -> dict:
+    """Que lo commiteado en src/telar/web sea lo que sale de compilar pagina/ (`npm run navegador`), como el CI."""
+    web = arbol / "src" / "telar" / "web"
+    antes = registro / "web-antes"
+    shutil.copytree(web, antes, symlinks=True)
+    r = parte_npm("navegador", arbol, tope, registro)
+    r["parte"] = "compilado"
+    if r["ok"]:
+        malos = distintos(antes, web)
+        if malos:
+            r.update(ok=False, resumen="src/telar/web no es lo que sale de compilar: npm run navegador y commitear",
+                     cola=[f"distinto: src/telar/web/{x}" for x in malos[:COLA]])
+        else:
+            r["resumen"] = "src/telar/web es lo que sale de compilar"
+    shutil.rmtree(antes, ignore_errors=True)
+    return r
+
+
+def limpiar(base: Path, repo: str, vivas: set[str], propia: str) -> list[str]:
+    """Las carpetas de ramas de este repositorio que ya no existen, y los entornos que nadie usa hace días."""
+    borradas = []
+    usados: set[str] = set()
+    for d in sorted(base.iterdir()) if base.is_dir() else []:
+        if d.name.startswith(".") or not d.is_dir():
+            continue
+        try:
+            marca = json.loads((d / ".suite-servidor").read_text())
+        except (OSError, ValueError):
+            continue  # no es de esta orden: no se toca
+        if marca.get("repo") == repo and d.name not in vivas and d.name != propia:
+            with cerrojo(d / ".corriendo", esperar=False) as libre:
+                if libre:
+                    shutil.rmtree(d, ignore_errors=True)
+                    borradas.append(d.name)
+                    continue
+        usados.update(marca.get("entornos", []))
+    entornos = base / ".entornos"
+    for e in sorted(entornos.iterdir()) if entornos.is_dir() else []:
+        if not e.is_dir() or e.name in usados:
+            continue
+        listo = e / ".listo"
+        try:
+            viejo = time.time() - listo.stat().st_mtime > ENTORNO_VIEJO_S
+        except OSError:
+            viejo = True
+        if viejo:
+            with cerrojo(entornos / f"{e.name}.cerrojo", esperar=False) as libre:
+                if libre:
+                    shutil.rmtree(e, ignore_errors=True)
+    return borradas
+
+
+def alla(o: argparse.Namespace) -> int:
+    base = Path.home() / o.base
+    d = base / o.rama
+    arbol = d / "arbol"
+    hora = time.strftime("%Y%m%d-%H%M%S")
+    registro = d / "registro" / hora
+    registro.mkdir(parents=True, exist_ok=True)
+    tope = Tope(o.tope * 60)
+    respuesta: dict = {"ok": False, "registro": str(registro).replace(str(Path.home()), "~", 1), "partes": [],
+                       "entornos": {}, "limpiadas": []}
+
+    def salir(*_):
+        tope.cortar_todo()
+        raise KeyboardInterrupt
+
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(s, salir)
+    try:
+        with cerrojo(d / ".corriendo", esperar=False) as libre:
+            if not libre:
+                raise Falla(f"ya corre una suite de esta rama allá (~/{o.base}/{o.rama})")
+            lista = o.partes
+            entornos = base / ".entornos"
+            usa_py = "python" in lista
+            usa_node = any(p != "python" for p in lista)
+            log = registro / "entornos.log"
+            nombres = []
+            if usa_py:
+                python, respuesta["entornos"]["venv"] = entorno_python(arbol, entornos, tope, log)
+                nombres.append(python.parent.parent.name)
+            if usa_node:
+                respuesta["entornos"]["node_modules"] = entorno_node(arbol, entornos, tope, log)
+                nombres.append(Path(os.path.realpath(arbol / "pagina" / "node_modules")).parent.name)
+            (d / ".suite-servidor").write_text(json.dumps({"repo": o.repo, "rama": o.rama, "usado": time.time(),
+                                                          "entornos": nombres}))
+            respuesta["limpiadas"] = limpiar(base, o.repo, set(filter(None, o.vivas.split(","))), o.rama)
+
+            def pagina() -> list[dict]:
+                out = []
+                for fija, f in (("tipos", lambda: parte_npm("tipos", arbol, tope, registro)),
+                                ("compilado", lambda: parte_compilado(arbol, tope, registro))):
+                    if fija in lista:
+                        out.append(f())
+                pruebas = [p for p in lista if p.startswith("prueba:")]
+                with ThreadPoolExecutor(PAGINA_A_LA_VEZ) as ex:
+                    out += list(ex.map(lambda p: parte_npm(p, arbol, tope, registro), pruebas))
+                return out
+
+            with ThreadPoolExecutor(2) as ex:
+                f_py = ex.submit(parte_python, arbol, python, tope, registro) if usa_py else None
+                f_pag = ex.submit(pagina) if usa_node else None
+                resultados = ([f_py.result()] if f_py else []) + (f_pag.result() if f_pag else [])
+            # las prueba:* que pasaron, en una sola línea; las que fallaron, cada una con la suya
+            pruebas = [r for r in resultados if r["parte"].startswith("prueba:")]
+            buenas = [r for r in pruebas if r["ok"]]
+            juntas = []
+            if len(pruebas) > 1:
+                juntas.append({"parte": "prueba:*", "ok": len(buenas) == len(pruebas),
+                               "segundos": sum(r["segundos"] for r in pruebas),
+                               "resumen": f"{len(buenas)} de {len(pruebas)} pasaron"
+                                          + (f" (en {PAGINA_A_LA_VEZ} a la vez)" if PAGINA_A_LA_VEZ > 1 else "")})
+                juntas += [r for r in pruebas if not r["ok"]]
+            else:
+                juntas = pruebas
+            respuesta["partes"] = [r for r in resultados if not r["parte"].startswith("prueba:")] + juntas
+            respuesta["ok"] = all(r["ok"] for r in resultados)
+    except Falla as e:
+        respuesta["error"] = str(e)
+    except KeyboardInterrupt:
+        respuesta["error"] = "interrumpida allá (una señal: ¿se cortó el ssh?)"
+    # el registro: las últimas corridas
+    viejas = sorted((d / "registro").iterdir())[:-REGISTROS] if (d / "registro").is_dir() else []
+    for v in viejas:
+        shutil.rmtree(v, ignore_errors=True)
+    print(MARCA + json.dumps(respuesta, ensure_ascii=False), flush=True)
+    return 0
+
+
+# ── la orden ──────────────────────────────────────────────────────────────────
+
+def analizador() -> argparse.ArgumentParser:
+    a = argparse.ArgumentParser(prog="suite-servidor", description=__doc__.splitlines()[0],
+                                epilog=__doc__.split("\n", 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("partes", nargs="*", help="solo estas: python, tipos, compilado o una prueba:* (de fábrica, todas)")
+    solo = a.add_mutually_exclusive_group()
+    solo.add_argument("--solo-python", action="store_true", help="solo Python")
+    solo.add_argument("--solo-pagina", action="store_true", help="los tipos, lo compilado y las prueba:* del CI")
+    a.add_argument("--host", help=f"el servidor (de fábrica, TELAR_SUITE_HOST o «{HOST}»)")
+    a.add_argument("--tope", type=int, default=20, metavar="MIN", help="el tope allá, en minutos (20)")
+    a.add_argument("--dry-run", action="store_true", help="decir qué haría, sin conectarse")
+    # lo de allá: este mismo archivo, llamado por ssh
+    a.add_argument("--en-servidor", action="store_true", help=argparse.SUPPRESS)
+    a.add_argument("--base", default=BASE, help=argparse.SUPPRESS)
+    a.add_argument("--rama", default="", help=argparse.SUPPRESS)
+    a.add_argument("--repo", default="", help=argparse.SUPPRESS)
+    a.add_argument("--vivas", default="", help=argparse.SUPPRESS)
+    return a
+
+
+def main(argv: list[str] | None = None) -> int:
+    o = analizador().parse_args(sys.argv[1:] if argv is None else argv)
+    if o.en_servidor:
+        return alla(o)
+    if (o.solo_python or o.solo_pagina) and o.partes:
+        analizador().error("o --solo-python/--solo-pagina, o las partes")
+    return aqui(o)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -49,13 +49,18 @@ const TOKENS_LIENZO = [
     // la fila de una lista y la barra de una pantalla (componentes/item.ts, pantalla.ts), con la densidad que se ve: una lista
     // de un lienzo tiene el alto de una fila de telar (en el celular, el del dedo)
     '--item-alto', '--item-pad-x', '--item-fondo-hover', '--item-fondo-activa', '--pantalla-vista-si',
+    // y el alto de sus barras, y el blanco táctil, para lo que el lienzo dibuja aparte: en el teléfono, toda fila y toda
+    // barra mide --tactil (docs/propuestas/movil-barras.md); en el escritorio, lo de siempre
+    '--pantalla-barra-alto', '--barra-pad-y', '--tactil', '--barra-tactil-alto',
 ];
 
 /** Los tokens, como una regla que gana a la que traiga el lienzo (`:root:root` pesa más que su `:root`); con `mas`, también
  *  esos (los que usa la hoja de los componentes). */
 function tokensLienzo(mas: readonly string[] = []): string {
-    const cs = getComputedStyle(document.documentElement);
-    const decl = [...new Set([...TOKENS_LIENZO, ...mas])].map(k => [k, cs.getPropertyValue(k).trim()]).filter(([, v]) => v && !/[<>{};]/.test(v))
+    // del cuerpo, no de la raíz: en el teléfono (body.angosto) las medidas son las del dedo (densidades.css); en el
+    // escritorio, el cuerpo hereda las de la raíz tal cual
+    const cs = getComputedStyle(document.body ?? document.documentElement), raiz = getComputedStyle(document.documentElement);
+    const decl = [...new Set([...TOKENS_LIENZO, ...mas])].map(k => [k, cs.getPropertyValue(k).trim() || raiz.getPropertyValue(k).trim()]).filter(([, v]) => v && !/[<>{};]/.test(v))
         .map(([k, v]) => `${k}:${v}`).join(';');
     return `<style>:root:root{${decl}}</style>`;
 }
@@ -185,7 +190,8 @@ export class Paginas {
         // falla con el porqué; la página pregunta a la persona la primera vez (telar.servicios.lienzos)
         const pedir = !origen ? '' : `var n=0,esperan={};window.addEventListener('message',function(e){var d=e.data;`
             + `if(!d||d.lienzo!=='respuesta'||!esperan[d.id])return;var p=esperan[d.id];delete esperan[d.id];`
-            + `if(d.ok)p[0](d.datos);else p[1](new Error(d.error||'no se pudo'))});`
+            // un error trae, si telar lo dijo, su código y lo que acompaña (un 409: lo que dice ahora y la versión)
+            + `if(d.ok)p[0](d.datos);else{var x=new Error(d.error||'no se pudo');if(d.codigo)x.codigo=d.codigo;if(d.cuerpo)x.cuerpo=d.cuerpo;p[1](x)}});`
             + `window.lienzo.pedir=function(orden,datos){return new Promise(function(si,no){var id=String(++n);esperan[id]=[si,no];`
             + `parent.postMessage({lienzo:'pedir',llave:${JSON.stringify(llave)},id:id,orden:orden,datos:datos},'*')})};`
             // `aviso(texto)`: lo nuevo que muestra («3 chats sin leer»), al día mientras se ve: el punto de su fila
@@ -208,7 +214,10 @@ export class Paginas {
         const kit = l.componentes === true ? this.kitLeido : undefined;
         const previo = `<meta http-equiv="Content-Security-Policy" content="${POLITICA_LIENZO}">${tokensLienzo(kit?.tokens)}`
             + (kit ? `<style>${kit.css}</style>` : '')
+            // en el teléfono, el lienzo también es angosto: las reglas `.angosto` de los componentes (el buscador con su lupa,
+            // los filtros en una fila) valen adentro
             + `<script>(function(){var p=${datos};window.lienzo={params:p};${memoria}${pedir}`
+            + (document.body?.classList.contains('angosto') ? `document.documentElement.classList.add('angosto');` : '')
             + `var q=new URLSearchParams(p).toString();`
             + `if(q){try{history.replaceState(null,'','about:srcdoc?'+q)}catch(e){}}})()</script>`
             + (kit ? `<script>${kit.js}</script>` : '');
@@ -225,7 +234,7 @@ export class Paginas {
     /** Lo que pide un lienzo (`window.lienzo.pedir`), en nombre de su origen: se lo pide a telar y, si telar dice que
      *  falta el permiso, le pregunta a la persona (siempre, esta vez, no) y vuelve a pedir. Devuelve la respuesta para
      *  el lienzo. */
-    async pedir(llave: string, orden: string, datos: unknown): Promise<{ ok: boolean; datos?: unknown; error?: string }> {
+    async pedir(llave: string, orden: string, datos: unknown): Promise<{ ok: boolean; datos?: unknown; error?: string; codigo?: number; cuerpo?: Record<string, unknown> }> {
         const origen = this.origenes.get(llave);
         if (!origen) return { ok: false, error: 'este lienzo no puede pedir órdenes' };
         let r = await cli.lienzoPedir(origen, orden, datos);
@@ -242,7 +251,8 @@ export class Paginas {
                 await cli.conceder(permiso.modulo, permiso.orden, 'negado');
             }
         }
-        return r.datos ? { ok: true, datos: r.datos.datos } : { ok: false, error: r.error ?? 'no se pudo' };
+        return r.datos ? { ok: true, datos: r.datos.datos }
+            : { ok: false, error: r.error ?? 'no se pudo', ...(r.estado ? { codigo: r.estado } : {}), ...(r.cuerpo ? { cuerpo: r.cuerpo } : {}) };
     }
 
     guardar(llave: string, datos: string): void {

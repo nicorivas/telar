@@ -53,6 +53,10 @@ Se trabaja de noche, sin nadie mirando (§ «La noche», abajo), y de día se re
   (`vistas/dashboard/esperas.ts`, con su plegado propio en `telar.esperas.plegados`) y los bloques del dashboard.
 - **Filtros** (`componentes/filtros.ts`, `filtros.css`): los grupos de opciones con su cuenta, en una fila, a la vista o
   plegados en un menú; los usa «tareas» (13-nov, ver «Los filtros»).
+- **Campo editable** (prototipo, 26-nov; [campos-editables.md](campos-editables.md)): un valor que se cambia donde se
+  ve, en un detalle (una fila «etiqueta · valor») y en una tabla (la celda), con un solo editor por tipo (ui.menu para
+  una lista, una persona o una fecha; ahí mismo un texto o un número), guardar al tiro y deshacer. Página «campo
+  editable (prototipo)» en el catálogo; de él, `marcada` (la ✓ de la de ahora) y `placeholder` en ui.menu.
 - **Círculo** (`componentes/circulo.ts`): la firma de los estados (tamaño y llenado) y de lo que está en curso (se
   vacía, se llena, gira), sin mover nada más.
 - **El catálogo** (`/componentes`, `componentes/catalogo.ts`): la lámina del ítem, el círculo, el ítem en cada estado,
@@ -372,6 +376,13 @@ en una línea» en el catálogo, con «estados» y «en la cabecera»); lo pone 
   las palabras («1h 20 → 11:30»), después la barra, después hasta cuándo («1h 20»). En la cabecera es lo primero que
   cede: pide su ancho y se resume antes que la máquina, lo que se ve y la marca, hasta quedar en «1h 20», que no suelta;
   los botones, nunca.
+
+**El 27-nov cambió a mirar solo hacia adelante** (lo pidió la persona): la barra va de ahora al fin de la jornada (lo que
+pasó no se dibuja, ni la raya de ahora); sin la palabra «libre» ni horas a la vista: «en 1h 20m Revisión de diseño», con
+el nombre cortado a 20 caracteres y «…», y su hora y nombre entero en el globo; en una reunión, «queda 45m …», en su
+color; la que viene después de la próxima no se nombra; sin reuniones por delante, nada (también pasada la última,
+aunque la jornada siga). Las unidades, las de las columnas de la página («25m», «2h 10m»). Lo de arriba queda como
+historia de cómo se eligió.
 
 ## Las ventanas (primera pieza, noche del 17-nov-2026)
 

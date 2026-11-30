@@ -48,3 +48,26 @@
 .filtros-abrir { color: var(--texto-tenue); }
 .plegado:hover > .filtros-nombre,
 .plegado:hover > .filtros-abrir { color: var(--texto); }
+
+/* solo el ícono (`icono`), como los filtros del tablero: en la letra de íconos y en su tinta (`--filtros-tinta`); su
+   cuenta, como la de una palabra, y en el acento la que rige. En cero, el ícono también se apaga */
+.filtros-op.con-icono > .filtros-op-nombre { color: var(--filtros-tinta, inherit); }
+.filtros-op.con-icono.cero > .filtros-op-nombre { color: var(--texto-apagado); }
+
+/* en el teléfono, los filtros van en una fila sin partirse (lo que no cabe, plegado: un grupo plegado es un combobox): el
+   padre en una celda de una línea (solo dice qué son). Las opciones de un grupo son una familia: cada una, un blanco
+   táctil de alto y de ancho lo suyo con un octavo del tamaño estándar a cada lado (un cuarto entre una y otra,
+   --hueco-cuarto: tokens.css), y el blanco repartido al medio; entre grupos, la mitad. La última termina en el margen de
+   la pantalla (el de la barra del buscador) */
+.angosto .filtros {
+  --filtros-padre: calc(var(--alto) * 1em);
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+}
+.angosto .filtros-grupo { flex: none; flex-wrap: nowrap; align-items: center; }
+.angosto .filtros-grupo:not(.plegado) > .filtros-op { min-inline-size: var(--celda-junta); align-self: stretch; padding-inline: calc(var(--hueco-cuarto) / 2); }
+.angosto .filtros-grupo.plegado { padding-inline: calc(var(--hueco-cuarto) / 2); }
+.angosto .filtros-grupo + .filtros-grupo { margin-inline-start: var(--hueco-cuarto); }
+.angosto .filtros > .filtros-grupo:last-child:not(.plegado) > .filtros-op:last-child,
+.angosto .filtros > .filtros-grupo.plegado:last-child { padding-inline-end: 0; }

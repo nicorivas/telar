@@ -1,0 +1,53 @@
+/* El encabezado de una tabla (componentes/encabezado.ts): la fila de los nombres de sus columnas. Del alto de las filas
+   con línea (el de la cabecera de una sección, --pantalla-barra-alto), con su línea abajo de borde a borde, en la tinta
+   tenue. Cada nombre, en una celda del ancho de su columna (sus clases y su ancho son los de sus celdas: quien lo usa
+   los pone), que el nombre no agranda: lo que no cabe se corta con «…», o va el ícono de la columna (`.con-icono`); el
+   nombre entero, en el globo. El que ordena, al pasar el mouse en la tinta del texto; el que rige (`.si`), en el color
+   del orden puesto, el mismo de orden.css. */
+
+.encabezado {
+  box-sizing: border-box;
+  color: var(--texto-tenue);
+  border-bottom: var(--borde);
+}
+
+/* la forma ítem: una fila de la lista, sin su fondo al pasar el mouse ni su clic */
+.item.encabezado {
+  box-sizing: border-box;
+  height: var(--pantalla-barra-alto);
+  padding-block: var(--barra-pad-y);
+  color: var(--texto-tenue);
+  cursor: default;
+
+  &:hover { background: none; }
+
+  & .item-meta { color: inherit; }
+}
+
+/* la forma grilla: cada nombre es una celda de la grilla de la tabla; no la ensancha (su ancho no cuenta al medir la
+   columna), salvo lo de un ícono */
+.encabezado-grilla {
+  padding-block: var(--barra-pad-y);
+  line-height: var(--item-alto);
+
+  & > .enc-celda { contain: inline-size; min-width: calc(var(--item-alto) * 1em); }
+}
+
+.enc-celda {
+  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  /* con ícono, van los dos y se ve uno: la palabra, o el ícono si ella no cabe (`.con-icono`). La palabra escondida sigue
+     midiéndose (componentes/encabezado.ts, `acomodar`) */
+  position: relative;
+  & > .i { line-height: 1; }
+  &:not(.con-icono) > .enc-icono { display: none; }
+  &.con-icono > .enc-nombre { position: absolute; visibility: hidden; }
+
+  &.ordena { cursor: pointer; }
+  &.ordena:hover { color: var(--texto); }
+  &.si { color: var(--titulo); }
+}

@@ -41,7 +41,8 @@ class ElRegistro(Prueba):
         r = REGISTRO.leer(IDEA, "I01")
         nuevo = REGISTRO.escribir(IDEA, r, registro.cambiar(r, {"estado": "priorizada", "esfuerzo": "bajo"}))
         antes, despues = IDEA.splitlines(), nuevo.splitlines()
-        self.assertEqual(despues[2], "estado: priorizada")
+        # el comentario del final de la línea se queda (telar.frontmatter): antes se perdía
+        self.assertEqual(despues[2], "estado: priorizada   # idea · evaluando · priorizada")
         self.assertIn("esfuerzo: bajo", despues[:9])
         self.assertEqual([x for x in antes if x not in despues], ["estado: idea   # idea · evaluando · priorizada"])
         self.assertRegex(despues[-1], r"^- \d{4}-\d\d-\d\d \d\d:\d\d \[cambio\] estado: idea → priorizada, esfuerzo: — → bajo$")
@@ -137,6 +138,39 @@ class DesdeUnLienzo(LosProductos):
         with self.assertRaises(ErrorDeServicio) as e:   # con la versión de antes: alguien la cambió
             lienzos.pedir(ctx, "bloque:p", "idea", {"direccion": i["direccion"], "version": i["version"], "campos": {"estado": "lanzada"}})
         self.assertEqual(e.exception.codigo, 409)
+
+    def test_un_modulo_cambia_un_campo_solo_con_permiso(self):
+        """`campo` (telar.campos): como desde la página, con su versión y su commit al rato; sin la orden declarada o sin
+        la concesión, no."""
+        from telar import campos
+        from telar.cli import Contexto
+        from telar.config import cargar as cargar_config
+        from telar.servicios import ErrorDeServicio, lienzos
+
+        modulo = Path(self.tmp.name) / "p"
+        modulo.mkdir()
+        (modulo / "modulo.toml").write_text('[pestana]\ncomando = ["x"]\n[permisos]\nordenes = ["idea", "campo"]\n')
+        ruta = Path(self.tmp.name) / "config.toml"
+        ruta.write_text(f'estado = "{Path(self.tmp.name) / "estado"}"\n[modulos.p]\ncarpeta = "{modulo}"\n')
+        os.environ["TELAR_CONFIG"] = str(ruta)
+        ctx = Contexto(config=cargar_config(None))
+        self.addCleanup(campos.commitear_ya)
+        lienzos.conceder(ctx, "p", "idea", "concedido")
+        i = lienzos.pedir(ctx, "bloque:p", "idea", {"producto": "proyectos/faro", "titulo": "Lámpara LED"})["datos"]
+        pedido = {"direccion": i["direccion"], "campo": "estado", "valor": "evaluando", "version": i["version"]}
+        with self.assertRaises(ErrorDeServicio) as e:
+            lienzos.pedir(ctx, "bloque:p", "campo", pedido)
+        self.assertEqual((e.exception.codigo, e.exception.datos["permiso"]["orden"]), (403, "campo"))
+        lienzos.conceder(ctx, "p", "campo", "concedido")
+        r = lienzos.pedir(ctx, "bloque:p", "campo", pedido)["datos"]
+        self.assertEqual((r["valor"], r["antes"], r["cambio"]), ("evaluando", "idea", True))
+        with self.assertRaises(ErrorDeServicio) as e:   # con la versión de antes: alguien la cambió
+            lienzos.pedir(ctx, "bloque:p", "campo", {**pedido, "valor": "priorizada"})
+        self.assertEqual((e.exception.codigo, e.exception.datos["valor"]), (409, "evaluando"))
+        # y la lista de productos trae lo que se cambia de cada uno (lo que declare su arquetipo) y de sus ideas
+        codigo, d = self.correr("--json")
+        self.assertIn("estado", d["declaraciones"][0]["ideas"]["editables"])
+        self.assertTrue(all("editables" in p and "version" in p for p in d["productos"]))
 
     def test_un_lienzo_consulta_a_su_modulo_sin_permiso(self):
         from telar.cli import Contexto

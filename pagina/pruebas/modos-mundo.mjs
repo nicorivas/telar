@@ -65,9 +65,11 @@ const tecla = code => { for (const f of teclas) f({ altKey: true, shiftKey: true
 
 const TACTICA = { barra: 'abierta', lado: 'abierto', cabecera: 'visible', acciones: 'visible', escribir: 'oculta', avisos: 'todos',
     aviso_version: 'visible', tema: 'telar', densidad: 'auto', filas: 'tactica', mundo: '', etiquetas: '' };
-const modo = (clave, nombre, base, de_fabrica = true, valores = {}) => ({ clave, nombre, base, de_fabrica, cambiado: !de_fabrica, valores: { ...TACTICA, ...valores } });
-const MODOS = { modos: [modo('tactica', 'táctica', 'tactica'), modo('estrategia', 'estrategia', 'estrategia'),
-    modo('foco', 'foco', 'foco', true, { barra: 'oculta' }), modo('todo', 'todo', 'todo', true, { filas: '*' }),
+const modo = (clave, nombre, base, de_fabrica, valores = {}) => ({ clave, nombre, base, de_fabrica, cambiado: !de_fabrica, valores: { ...TACTICA, ...valores } });
+// como una configuración con táctica y estrategia propias (docs/configuracion.md), primero en el archivo: táctica es el de
+// partida y ⌥⇧1; foco, ⌥⇧3
+const MODOS = { modos: [modo('tactica', 'táctica', '', false), modo('estrategia', 'estrategia', '', false),
+    modo('foco', 'foco', '', true, { barra: 'oculta' }), modo('todo', 'todo', '', true, { filas: '*' }),
     modo('lectura', 'lectura', 'foco', false)], catalogo: [] };
 const tramo = { texto: 'lun-vie 9:00-19:00', dias: [1, 2, 3, 4, 5], desde: 540, hasta: 1140 };
 let personal = { nombre: 'personal', areas: [], rutas: ['casa/'], etiquetas: [], color: 'magenta', color_propio: '', horario: [], tema: '', modos: ['todo', 'foco'] };
@@ -114,25 +116,28 @@ const { mm } = P;
     assert.deepEqual(entrar({ permitidos: null, actual: 'todo', recordado: 'tactica', impuesto: true, previo: 'tactica', entra: false }),
         { clave: 'todo', impuesto: true, previo: 'tactica' }, 'sin entrar a otro mundo (la página recién abierta) no se vuelve a nada');
 
-    // la banda: solo los del mundo, y el puesto aunque no sea de ellos
+    // la banda: solo los del mundo, y el puesto aunque no sea de ellos. Los de fábrica en el orden de la lista; los de la
+    // configuración, tras el de fábrica que los precede en la lista del mundo
     const ids = html => [...html.matchAll(/data-id="([^"]+)"/g)].map(x => x[1]);
-    assert.deepEqual(ids(mm.modosAdentro('todo', { solo: ['todo', 'foco'] })), ['foco', 'todo'], 'en el orden de la banda');
-    assert.deepEqual(ids(mm.modosAdentro('tactica', { solo: ['todo', 'foco'] })), ['tactica', 'foco', 'todo'], 'el puesto, siempre');
-    assert.deepEqual(ids(mm.modosAdentro('tactica', { solo: null })), ['tactica', 'estrategia', 'foco', 'todo']);
-    assert.deepEqual(ids(mm.modosAdentro('tactica')), ['tactica', 'estrategia', 'foco', 'todo']);
-    // los propios que el mundo nombra, con su botón: tras la actitud que los precede en su lista, y el puesto, el suyo
-    const entradas = { clave: 'entradas', nombre: 'entradas', icono: mm.iconoDeModo('bandeja', 'tactica'), que: 'sobre táctica' };
+    const L = [{ clave: 'tactica', nombre: 'táctica', icono: 't', que: 'de la configuración', tecla: '1' },
+        { clave: 'estrategia', nombre: 'estrategia', icono: 'e', que: 'de la configuración', tecla: '2' },
+        { clave: 'foco', nombre: 'foco', icono: 'f', que: 'solo la terminal', fabrica: true, tecla: '3' },
+        { clave: 'todo', nombre: 'todo', icono: 'x', que: 'ver todo', fabrica: true, tecla: '4' },
+        { clave: 'entradas', nombre: 'entradas', icono: mm.iconoDeModo('bandeja'), que: 'sobre táctica', tecla: '5' }];
+    const con = (activo, solo) => ids(mm.modosAdentro(L, activo, { solo, orden: solo }));
+    assert.deepEqual(con('todo', ['todo', 'foco']), ['foco', 'todo'], 'los de fábrica, en el orden de la lista');
+    assert.deepEqual(con('tactica', ['todo', 'foco']), ['tactica', 'foco', 'todo'], 'el puesto, siempre');
+    assert.deepEqual(con('tactica', null), ['tactica', 'estrategia', 'foco', 'todo', 'entradas'], 'sin mundo que diga: todos, en la lista');
     const orden = ['tactica', 'estrategia', 'entradas', 'foco', 'todo'];
-    const fila = mm.modosAdentro('tactica', { solo: ['tactica', 'estrategia', 'foco', 'todo'], propios: [entradas], orden });
-    assert.deepEqual(ids(fila), ['tactica', 'estrategia', 'entradas', 'foco', 'todo'], 'entre estrategia y foco');
-    const puesta = mm.modosAdentro('tactica', { solo: orden.filter(k => k !== 'entradas'), propios: [entradas], orden,
-        activo: 'entradas', propio: 'entradas' });
+    assert.deepEqual(con('tactica', orden), orden, 'entradas entre estrategia y foco, como el mundo');
+    const puesta = mm.modosAdentro(L, 'entradas', { solo: orden, orden });
     assert.deepEqual([...puesta.matchAll(/class="modos-modo si"[^>]*data-id="([^"]+)"/g)].map(x => x[1]), ['entradas'], 'el puesto, en su botón');
-    assert.ok(!puesta.includes('modos-propio'), 'y no junto a su base');
-    assert.deepEqual(ids(mm.modosAdentro('todo', { solo: ['todo'], propios: [entradas], orden: ['entradas', 'todo'] })), ['entradas', 'todo'],
-        'sin actitud antes: al principio');
-    assert.equal(mm.iconoDeModo('', 'estrategia'), mm.modo('estrategia').icono, 'sin ícono: el de su base');
-    assert.equal(mm.iconoDeModo('no-hay', 'tactica'), mm.modo('tactica').icono, 'uno que no hay: el de su base');
+    assert.deepEqual(con('todo', ['entradas', 'todo']), ['entradas', 'todo'], 'sin uno de fábrica antes: al principio');
+    assert.deepEqual(con('todo', ['todo', 'entradas']), ['todo', 'entradas'], 'tras el de fábrica que lo precede');
+    assert.ok(mm.modosAdentro(L, 'foco').includes('foco: solo la terminal (⌥⇧3)'), 'su ayuda, con su tecla');
+    assert.equal(mm.iconoDeModo('no-hay'), mm.iconoDeModo(''), 'uno que no hay: el de un modo');
+    assert.notEqual(mm.iconoDeModo('bandeja'), mm.iconoDeModo(''));
+    assert.deepEqual(mm.MODOS.map(m => m.clave), ['todo', 'foco'], 'de fábrica, dos');
 }
 
 // ── 2. en la página ──
@@ -222,8 +227,8 @@ mundo.recibirDetalle(MUNDOS());
 assert.equal(modos.delMundo(), null);
 assert.equal(modos.cambiar('tactica'), true);
 
-// al volver a abrir la página de noche en personal: todo nunca es la de partida (táctica), pero personal no tiene
-// táctica: al llegar los mundos, el último que se tuvo ahí
+// al volver a abrir la página de noche en personal: todo vuelve al de partida (táctica, el primero de la lista), pero
+// personal no tiene táctica: al llegar los mundos, el último que se tuvo ahí
 personal = { ...personal, modos: ['todo', 'foco'] };
 mundo.recibirDetalle(MUNDOS());
 assert.equal(puesto(), 'todo');
@@ -238,7 +243,7 @@ writeFileSync(otra, readFileSync(salida));
 const Q = require(otra);
 Q.mundo.montar();
 Q.modos.montar();
-assert.equal(Q.modos.puesto().clave, 'tactica', 'antes de que lleguen los mundos, táctica, como siempre');
+assert.equal(Q.modos.puesto().clave, 'tactica', 'antes de que lleguen los mundos, el de partida (con la lista de la vez anterior)');
 await pasar();
 assert.equal(Q.mundo.puesto().mundo, 'personal');
 assert.equal(Q.modos.puesto().clave, 'todo', 'en personal, el que se tuvo ahí');
@@ -247,8 +252,8 @@ a(20, 9, 0);
 assert.equal(Q.mundo.puesto().mundo, 'trabajo');
 assert.equal(Q.modos.puesto().clave, 'foco', 'en trabajo, el último que se tuvo ahí');
 
-// un navegador nuevo (nada recordado), abierto de noche: personal impone todo sobre táctica; a la mañana, trabajo vuelve
-// a táctica, aunque nunca se estuvo ahí
+// un navegador nuevo (nada recordado, ni la lista), abierto de noche: personal impone todo sobre el de partida (táctica, que
+// se sabe al llegar la lista); a la mañana, trabajo vuelve a táctica, aunque nunca se estuvo ahí
 pagina();   // (sin los relojes de las páginas de antes, que escribirían en el almacén)
 almacen.clear();
 a(20, 21, 0);
@@ -312,6 +317,30 @@ assert.equal(N.modos.puesto().clave, 'tactica', 'el que estaba antes de que pers
     assert.equal(N.modos.deDonde(N.modos.puesto(), 'filas'), 'heredado');
     assert.equal(N.modos.origen(N.modos.puesto(), 'filas'), 'fabrica');
     globalThis.fetch = antes;
+}
+
+// ── 5. sin configuración: de fábrica, solo todo y foco; todo es el de partida y ⌥⇧1, y no se sale de él al abrir ──
+for (const recordado of [null, 'estandar', 'tactica', 'todo']) {
+    pagina();
+    almacen.clear();
+    if (recordado) almacen.set('telar.modo', JSON.stringify(recordado));
+    MODOS.modos = [modo('todo', 'todo', '', true, { filas: '*', icono: 'lista' }), modo('foco', 'foco', '', true, { barra: 'oculta', icono: 'foco' })];
+    trabajo = { ...trabajo, modos: [] };
+    personal = { ...personal, modos: [] };
+    const f = path.join(dir, `modos-mundo-fabrica-${recordado}.cjs`);
+    writeFileSync(f, readFileSync(salida));
+    const F = require(f);
+    F.mundo.montar();
+    F.modos.montar();
+    await pasar();
+    assert.deepEqual(F.modos.lista().map(m => m.clave), ['todo', 'foco']);
+    assert.equal(F.modos.puesto().clave, 'todo', `con «${recordado}» recordado: el de partida (uno que ya no hay, también)`);
+    tecla('Digit2');
+    assert.equal(F.modos.puesto().clave, 'foco', '⌥⇧2: foco');
+    tecla('Digit1');
+    assert.equal(F.modos.puesto().clave, 'todo', '⌥⇧1: todo');
+    tecla('Digit3');
+    assert.equal(F.modos.puesto().clave, 'todo', '⌥⇧3: no hay tercero');
 }
 
 console.log('prueba:modos-mundo ok');

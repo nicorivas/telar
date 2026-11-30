@@ -208,17 +208,21 @@ def _firma_carpeta(carpeta: Path) -> tuple:
 async def _eventos(config):
     """Lo que la página tiene que volver a leer, apenas cambia: «hilos» (el estado de telar: la atención de un hilo,
     lo visto, una prioridad, un archivado, el foco), «espejos» (llegó la foto de otra máquina, o cambió lo que espera
-    en cola para una que está fuera de línea: telar.alcance) o «ventanas» (un botón de la ventana de un módulo, o el «no
-    molestar»: telar.servicios.ventanas; las otras pestañas vuelven a preguntar qué ventanas esperan). Así la barra se
-    pone al día al tiro, sin esperar su sondeo, que queda de respaldo para lo que no pasa por el estado (una ventana de
-    tmux que se cae sola). Se mira cada medio segundo: es leer la hora de unos cuantos archivos. Un latido cada 15 s."""
+    en cola para una que está fuera de línea: telar.alcance), «ventanas» (un botón de la ventana de un módulo, o el «no
+    molestar»: telar.servicios.ventanas; las otras pestañas vuelven a preguntar qué ventanas esperan) o «campos» (cambió
+    lo que no subió de un campo cambiado desde la página, telar.campos.subidas) o «repos» (llegó lo de arriba de un
+    repositorio, o se trajo: telar.repos_al_dia). Así la barra se pone al día al tiro, sin
+    esperar su sondeo, que queda de respaldo para lo que no pasa por el estado (una ventana de tmux que se cae sola). Se
+    mira cada medio segundo: es leer la hora de unos cuantos archivos. Un latido cada 15 s."""
     import asyncio
 
     estado = Path(config.estado)
-    espejos, cola, ventanas = estado / "espejos", estado / "cola", estado / "ventanas"
+    espejos, cola, ventanas, campos = estado / "espejos", estado / "cola", estado / "ventanas", estado / "campos"
+    repos = estado / "repos"
 
     def firma() -> tuple:
-        return (_firma_carpeta(estado), _firma_carpeta(espejos) + _firma_carpeta(cola), _firma_carpeta(ventanas))
+        return (_firma_carpeta(estado), _firma_carpeta(espejos) + _firma_carpeta(cola), _firma_carpeta(ventanas),
+                _firma_carpeta(campos), _firma_carpeta(repos))
 
     antes = firma()
     quieto = 0.0
@@ -236,6 +240,12 @@ async def _eventos(config):
         if ahora[2] != antes[2]:
             quieto = 0.0
             yield "data: ventanas\n\n"
+        if ahora[3] != antes[3]:
+            quieto = 0.0
+            yield "data: campos\n\n"
+        if ahora[4] != antes[4]:
+            quieto = 0.0
+            yield "data: repos\n\n"
         antes = ahora
         if quieto >= 15:
             quieto = 0.0

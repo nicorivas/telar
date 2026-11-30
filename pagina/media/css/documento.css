@@ -262,7 +262,7 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     gap: var(--h-2);
     align-items: baseline;
     height: var(--pantalla-barra-alto);
-    padding: var(--e-1) var(--h-2);
+    padding: var(--barra-pad-y) var(--h-2);
     overflow: hidden;
     border-bottom: var(--borde);
     white-space: nowrap;
@@ -297,7 +297,7 @@ dialog.ventana-dialogo.ventana-documento.lectura {
       width: 100%;
       height: var(--pantalla-barra-alto);
       margin: 0;
-      padding: var(--e-1) 0;
+      padding: var(--barra-pad-y) 0;
       border-bottom: var(--borde);
       text-align: center;
     }
@@ -513,7 +513,7 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     gap: var(--h-2);
     align-items: baseline;
     height: var(--pantalla-barra-alto);
-    padding: var(--e-1) var(--h-2);
+    padding: var(--barra-pad-y) var(--h-2);
 
     & > .doc-lado-pliegue { width: auto; height: auto; margin-left: auto; padding: 0; border-bottom: 0; }
   }

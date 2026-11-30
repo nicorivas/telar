@@ -951,10 +951,16 @@ class ContraUnTmuxDeVerdad(Prueba):
         )
         self.assertEqual(abierto.titulo, "ficha")
         self.assertEqual(abierto.tab, tab.id)
-        self.assertEqual(abierto.ruta, Path(self.raiz).resolve())
         self.assertFalse(abierto.flotante)  # tmux no tiene paneles flotantes
         self.assertTrue(abierto.vivo)
 
+        # La carpeta también se espera: tmux la lee del proceso del panel (`/proc/<pid>/cwd`),
+        # y entre el fork y el `chdir` ese proceso todavía está en la carpeta del servidor de
+        # tmux, que es la de quien corre las pruebas. En un CI cargado se alcanza a leer ahí.
+        self._esperar(
+            lambda: self._buscar_pane(abierto.id).ruta == Path(self.raiz).resolve(),
+            "el panel nunca llegó a su carpeta",
+        )
         self._esperar(
             lambda: self._buscar_pane(abierto.id).comando == "cat",
             "el panel nunca dijo que adentro corre «cat»",

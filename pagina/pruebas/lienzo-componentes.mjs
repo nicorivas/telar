@@ -80,6 +80,21 @@ const q = s => document.querySelector(s);
     assert.equal(d2.querySelector('#suyo')?.textContent, 'hola', 'el lienzo, intacto');
     assert.equal(d2.querySelectorAll('script').length, 2, 'dos scripts: window.lienzo y los componentes');
 
+    // en el teléfono (body.angosto): el lienzo también es angosto (las reglas `.angosto` de los componentes valen adentro),
+    // y los tokens salen del cuerpo, donde están las medidas del dedo (densidades.css); fuera del teléfono, ni lo uno ni lo
+    // otro (docs/propuestas/movil-barras.md)
+    assert.ok(!doc.includes("classList.add('angosto')"), 'en el escritorio, el lienzo no es angosto');
+    document.body.classList.add('angosto');
+    document.body.style.setProperty('--item-alto', 'calc(1.3 * 3)');
+    document.body.style.setProperty('--pantalla-barra-alto', 'calc(50.7px + 1px)');
+    const tel = srcdoc(p.lienzo(con, 'bloque:mod'));
+    assert.ok(tel.includes("document.documentElement.classList.add('angosto');"), 'en el teléfono, el lienzo es angosto');
+    assert.match(tel, /--item-alto:calc\(1\.3 \* 3\)/, 'la fila del lienzo, del alto del dedo');
+    assert.match(tel, /--pantalla-barra-alto:calc\(50\.7px \+ 1px\)/, 'y su barra');
+    document.body.classList.remove('angosto');
+    document.body.style.removeProperty('--item-alto');
+    document.body.style.removeProperty('--pantalla-barra-alto');
+
     // se leen una vez
     await p.precargar([{ lienzo: con }]);
     assert.equal(leidas, 1, 'una vez por página');
@@ -110,15 +125,17 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
 {
     const outfile = path.join(tmp, 'kit.cjs');
     await build({ stdin: { contents: `export * as PW from './web/pestanas-fila'; export * as P from './componentes/pestanas';
-        export * as F from './componentes/filtros'; export * as K from './lienzo/componentes';`, resolveDir: src, loader: 'ts' },
+        export * as F from './componentes/filtros'; export * as O from './componentes/orden'; export * as K from './lienzo/componentes';`, resolveDir: src, loader: 'ts' },
         bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning' });
-    const { PW, P, F, K } = require(outfile);
+    const { PW, P, F, O, K } = require(outfile);
     const C = w.lienzo.componentes;
     assert.ok(C && C === K.componentes, 'queda en window.lienzo.componentes al cargarse');
     assert.equal(typeof w.lienzo.pedir, 'function', 'sin tocar lo demás de window.lienzo');
-    assert.equal(C.version, 2);
-    for (const f of ['pestanas', 'pestana', 'buscador', 'barraBuscar', 'filtros', 'marcarFiltros', 'contarFiltro', 'leerGrupo', 'acomodar', 'marcar', 'elegir', 'prosa'])
+    assert.equal(C.version, 4);
+    for (const f of ['pestanas', 'pestana', 'buscador', 'barraBuscar', 'filtros', 'marcarFiltros', 'contarFiltro', 'leerGrupo', 'orden', 'acomodar', 'marcar', 'elegir', 'prosa'])
         assert.equal(typeof C[f], 'function', `${f}`);
+    for (const f of ['usar', 'fila', 'detalle', 'celda', 'linea', 'editar', 'guardar', 'deshacer', 'valorHtml'])
+        assert.equal(typeof C.campos[f], 'function', `campos.${f}`);
     assert.equal(C.iconos.buscar, '\u{ea6d}', 'los íconos de la página');
 
     // el mismo HTML que la página
@@ -128,6 +145,11 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
     const grupos = [{ clave: 'area', nombre: 'área', plegado: true, activa: 'todas', siempre: 'todas',
         opciones: [{ clave: 'todas', nombre: 'todas', cuenta: 9 }, { clave: 'norte', nombre: 'norte', cuenta: 4 }, { clave: 'sur', nombre: 'sur', cuenta: 5 }] }];
     assert.equal(C.filtros({ grupos }), F.filtros({ grupos }));
+    // el orden (versión 4), el mismo de la página: un ícono por opción, la que rige marcada, y su clic con grupo:clave
+    const ord = { grupo: 'lista', accion: 'orden', activa: 'fecha', opciones: [{ clave: 'fecha', icono: C.iconos.fecha, ayuda: 'fecha' },
+        { clave: 'nombre', icono: C.iconos.alfabetico, ayuda: 'nombre' }] };
+    assert.equal(C.orden(ord), O.orden(ord));
+    assert.match(C.orden(ord), /class="ord si i" data-accion="orden" data-id="lista:fecha"/);
 
     // las pestañas que no caben: al «⋯» solas, al aparecer (el lienzo solo pone el HTML)
     const clics = [];
@@ -175,7 +197,8 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
     const [, op] = pedidos.at(-1);
     assert.deepEqual(op.opciones.map(o => o.nombre), ['todas', 'norte', 'sur']);
     assert.equal(op.titulo, 'área');
-    assert.deepEqual(op.opciones[0], { nombre: 'todas', ayuda: '9 · clic: soltarlo', icono: C.iconos.hecha, color: 'acento' }, 'la que rige, con ✓ en el acento');
+    assert.deepEqual(op.opciones[0], { nombre: 'todas', ayuda: '9 · clic: soltarlo', marcada: true }, 'la que rige, con la ✓ de la de ahora (`marcada`)');
+    assert.ok(!op.opciones[1].marcada && !op.opciones[1].icono, 'las demás, sin marca');
     assert.deepEqual(clics.filter(c => c[0] === 'filtro-abrir'), [], 'el grupo no le llega al lienzo: lo abre el componente');
     assert.deepEqual(clics.at(-1), ['filtro', 'area:sur'], 'lo elegido, como el clic en su opción');
 
@@ -207,6 +230,41 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
     assert.equal(await C.prosa('<b>', {}), '<div class="prosa prosa-md"><pre style="white-space: pre-wrap">&lt;b&gt;</pre></div>');
     responder = () => null;
 
+    // los campos editables (versión 3): el lienzo es su superficie; el editor lo abre la página (`editar`) y guardar se le
+    // pide a telar (`campo`); un 409 vuelve con lo que dice ahora y su versión, como en la página
+    {
+        const obj = { direccion: 'idea:taller/I01', titulo: 'Versión corta', version: 'v1', editables: {
+            estado: { tipo: 'lista', nombre: 'estado', valor: 'idea', valores: [{ valor: 'idea', clase: 'idea' }, { valor: 'evaluando', clase: 'preparacion' }] } } };
+        const caja = document.createElement('div');
+        document.body.appendChild(caja);
+        const pintar = () => { caja.innerHTML = C.campos.detalle(obj.direccion, ['estado']) + `<div class="pie">${C.campos.linea('celda')}</div>`; };
+        C.campos.usar({ objeto: d => (d === obj.direccion ? obj : undefined), poner: (d, c, v, ver) => { obj.editables[c].valor = v; if (ver) obj.version = ver; },
+            repintar: pintar });
+        pintar();
+        responder = (orden, datos) => orden === 'editar' ? { valor: 'evaluando' }
+            : orden === 'campo' ? { direccion: datos.direccion, campo: datos.campo, valor: datos.valor, antes: 'idea', version: 'v2', cambio: true,
+                deshecho: false, subir: false, espera: 10, archivo: '' } : null;
+        caja.querySelector('.campo[data-campo="estado"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        await dormir(20);
+        const [ped, edita] = pedidos.at(-2);
+        assert.equal(ped, 'editar', 'el editor lo abre la página');
+        assert.deepEqual([edita.campo, edita.valor, edita.titulo, edita.editable.nombre], ['estado', 'idea', 'estado de Versión corta', 'estado']);
+        assert.deepEqual(pedidos.at(-1), ['campo', { direccion: 'idea:taller/I01', campo: 'estado', valor: 'evaluando', version: 'v1' }], 'y guardar, telar');
+        assert.match(caja.querySelector('.campo-linea').textContent, /guardado · se sube con la próxima sincronización · deshacer/);
+        assert.equal(obj.version, 'v2');
+        // otro lo cambió: el error trae su código y lo que dice ahora
+        responder = (orden) => {
+            if (orden === 'editar') return { valor: 'idea' };
+            const e = new Error('cambió'); e.codigo = 409; e.cuerpo = { valor: 'lanzada', version: 'v9', quien: 'Bruno' }; throw e;
+        };
+        await C.campos.guardar(obj.direccion, 'estado', 'idea', 'fila');
+        assert.match(caja.querySelector('.campo-linea').textContent, /ahora dice «lanzada» \(Bruno\)/);
+        assert.equal(obj.version, 'v9');
+        C.campos.usar(null);
+        caja.remove();
+        responder = () => null;
+    }
+
     // sin pedir (un lienzo que no es de un módulo): el menú no se abre, y nada se cae
     const pedir = w.lienzo.pedir;
     delete w.lienzo.pedir;
@@ -223,8 +281,8 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
     assert.match(css, /@font-face \{ font-family: telar-iconos; src: url\("data:font\/woff2;base64,/, 'la letra de la página, como telar-iconos');
     assert.ok(!/font-family: iconos;/.test(css), 'sin tapar la del lienzo');
     assert.ok(!/@layer/.test(css), 'sin capa: entra antes que la del lienzo');
-    for (const c of ['.pestanas {', '.pestanas-mas', '.buscador-barra', '.filtros {', '.circulo', '.prosa {', '.prosa-md {']) assert.ok(css.includes(c), `con ${c}`);
-    assert.match(css, /:is\(\.pestanas, \.buscador-barra, \.buscador, \.filtros\) \.i \{ font-family: telar-iconos, iconos, monospace; \}/);
+    for (const c of ['.pestanas {', '.pestanas-mas', '.buscador-barra', '.filtros {', '.orden {', '.corte {', '.corte.de-orden', '.circulo', '.prosa {', '.prosa-md {', '.campo {', '.campo-linea']) assert.ok(css.includes(c), `con ${c}`);
+    assert.match(css, /:is\(\.pestanas, \.buscador-barra, \.buscador, \.filtros, \.orden\) \.i, \.ord\.i \{ font-family: telar-iconos, iconos, monospace; \}/);
     assert.ok(js.includes('opciones') && js.includes('lienzo'), 'su código');
     assert.ok(!/markdown-it|xterm/i.test(js.replace(/markdown:"/g, '')), 'sin la página');
     assert.ok(js.length < 40_000, `chico: ${js.length} bytes`);
@@ -233,4 +291,4 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
     assert.match(attrs, /lienzo-componentes\.css\s+merge=telar-compilado/);
 }
 
-console.log('lienzo-componentes: el lienzo que los pide los recibe en línea, y en él las pestañas, el buscador, los filtros y la prosa andan solos');
+console.log('lienzo-componentes: el lienzo que los pide los recibe en línea, y en él las pestañas, el buscador, los filtros, el orden y la prosa andan solos');

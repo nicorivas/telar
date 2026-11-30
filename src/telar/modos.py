@@ -2,22 +2,29 @@
 orden-por-modos.md).
 
     CATALOGO                  cada ajuste: su grupo, su nombre y sus valores
-    DE_FABRICA                «tactica», «estrategia», «foco» y «todo»: las cuatro actitudes
+    BASE                      lo que un modo no dice, ni él ni su base: los valores comunes (no es un modo)
+    DE_FABRICA                «todo» y «foco», los dos que trae telar
     validar(clave, valores)   los valores de un modo, normalizados; ErrorDeConfig si alguno no sirve
-    todos(config)             cada modo con sus valores completos (lo que no dice, de su base y de «tactica»), lo que
-                              dice su tabla (`propios`), a qué vuelve cada uno sin ella (`heredados`) y de qué modo
-                              sale lo que no es de su fábrica (`origenes`)
+    claves(config)            los modos en su orden: el de la lista, las teclas ⌥⇧1–9 y el de partida (el primero)
+    todos(config)             cada modo con sus valores completos (lo que no dice, de su base y de BASE), lo que dice
+                              su tabla (`propios`), a qué vuelve cada uno sin ella (`heredados`) y de qué modo sale cada
+                              ajuste (`origenes`)
     pestanas_que_hay(config)  las claves de las pestañas del dashboard con esta configuración (las que `filas` nombra)
     revisar_filas             `filas` desde la página: solo pestañas que hay (o que el modo ya nombraba)
     guardar / borrar          escribir o quitar `[modos.<clave>]` en la configuración
     ajustar                   cambiar solo algunos ajustes de un modo, sin tocar los demás (la grilla de agentes)
 
-Los cuatro de fábrica son las actitudes de la página: táctica (decidir y hacer; la de partida), estrategia (mirar con
-calma: abre en proyectos, con el tablero y las decisiones —módulos tablero y registro— al lado), foco (solo la terminal) y todo (ver y buscar todo). Cada uno dice sus ajustes: qué filas de DASHBOARD se ven
-(`filas`), la barra, la terminal, los avisos. Un modo propio se arma sobre uno de ellos (`base`, táctica si no lo dice)
-y cambia lo que quiera. Lo que un modo no dice lo toma de su base, y la base de todo es «tactica», que toma la terminal
-de `[terminal]`; salvo `agentes`, que no se hereda: cada modo dice qué agentes residentes se ven en él, y sin decirlo,
-todos. «estandar», el de antes, es un alias de «tactica»: `[modos.estandar]` se lee como `[modos.tactica]`.
+De fábrica vienen dos: todo (ver y buscar todo; el de partida sin configuración) y foco (solo la terminal). Los demás son
+de la configuración (`[modos.<n>]`): cada uno dice sus ajustes, qué filas de DASHBOARD se ven (`filas`), la barra, la
+terminal, los avisos. Un modo propio se arma sobre otro, de fábrica o propio (`base`), o, sin decirlo, sobre BASE; y
+cambia lo que quiera. Lo que un modo no dice lo toma de su base y, al final, de BASE, que toma la terminal de
+`[terminal]`; salvo `agentes`, que no se hereda: cada modo dice qué agentes residentes se ven en él, y sin decirlo, todos.
+BASE no es un modo: no se elige ni sale en la banda. Táctica y estrategia, que antes venían de fábrica, son hoy un
+ejemplo de modos propios (docs/configuracion.md, con su tabla).
+
+El orden de los modos es el de la configuración: primero los de fábrica que no tienen tabla, y después los de
+`[modos]`, en el orden del archivo (`guardar` reescribe una tabla en su lugar, sin moverla). El primero es el de
+partida: al que vuelve la página cuando se abre en uno de actitud «todo» y el que se pone si el que estaba ya no está.
 Cuál está puesto lo sabe el navegador (pagina/src/web/modos.ts), no esta máquina.
 """
 
@@ -103,24 +110,24 @@ CATALOGO: tuple[Ajuste, ...] = (
 POR_CLAVE = {a.clave: a for a in CATALOGO}
 TERMINAL = ("columnas", "posicion", "fondo")
 
-#: los modos de fábrica, las cuatro actitudes, en su orden (el de las teclas ⌥⇧1–4 y la cabecera). «tactica» dice todo
-#: (la terminal, de `[terminal]`: ver `todos`); los demás, lo que cambian
+#: lo que un modo no dice, ni él ni su base: los valores comunes de todos (la terminal, de `[terminal]`: ver `todos`). No
+#: es un modo: no se elige, no sale en la banda ni en ⚙ modos
+BASE: dict = {
+    "barra": "abierta", "lado": "abierto", "cabecera": "visible", "acciones": "visible", "escribir": "oculta",
+    "pantalla_completa": "no", "etiquetas": "", "sin_etiqueta": "se-ven", "agentes": "", "proyectos": "", "negocios": "",
+    "iniciativas": "", "agrupar_iniciativas": "", "area": "", "glifos": "no", "estilo": "base", "iconos": "simbolos",
+    "campo": "", "filas": "tactica, calendario", "mundo": "", "avisos": "todos", "aviso_version": "visible",
+    "tema": "telar", "densidad": "auto", "icono": ""}
+
+#: los modos de fábrica, en su orden (sin configuración, el de la lista y las teclas: ⌥⇧1 todo, ⌥⇧2 foco); cada uno dice
+#: lo que cambia sobre BASE, y su ícono
 DE_FABRICA: dict[str, dict] = {
-    "tactica": {"nombre": "táctica", "valores": {
-        "barra": "abierta", "lado": "abierto", "cabecera": "visible", "acciones": "visible", "escribir": "oculta",
-        "pantalla_completa": "no", "etiquetas": "", "sin_etiqueta": "se-ven", "agentes": "", "proyectos": "", "negocios": "", "iniciativas": "", "agrupar_iniciativas": "", "area": "",
-        "glifos": "no", "estilo": "base", "iconos": "simbolos", "campo": "",
-        "filas": "tactica, calendario", "mundo": "", "avisos": "todos",
-        "aviso_version": "visible", "tema": "telar", "densidad": "auto", "icono": ""}},
-    "estrategia": {"nombre": "estrategia", "valores": {"filas": "proyectos, bloque:tablero, bloque:registro", "avisos": "urgentes"}},
+    "todo": {"nombre": "todo", "valores": {"filas": "*", "icono": "lista"}},
     "foco": {"nombre": "foco", "valores": {
         "barra": "oculta", "lado": "oculto", "cabecera": "oculta", "acciones": "oculta", "escribir": "oculta",
         "pantalla_completa": "no", "columnas": 110, "posicion": "centro", "fondo": "ninguno", "avisos": "urgentes",
-        "aviso_version": "oculto"}},
-    "todo": {"nombre": "todo", "valores": {"filas": "*"}},
+        "aviso_version": "oculto", "icono": "foco"}},
 }
-#: los nombres de antes que siguen valiendo: `[modos.estandar]` es `[modos.tactica]`
-ALIAS = {"estandar": "tactica"}
 
 
 def validar(clave: str, cuerpo: dict) -> dict:
@@ -135,8 +142,9 @@ def validar(clave: str, cuerpo: dict) -> dict:
     if not isinstance(nombre, str) or len(nombre) > 40:
         raise ErrorDeConfig(f"modos.{clave}.nombre: un texto corto")
     base = cuerpo.get("base", "")
-    if base and (base not in DE_FABRICA or clave in DE_FABRICA or clave in ALIAS):
-        raise ErrorDeConfig(f"modos.{clave}.base: uno de {', '.join(DE_FABRICA)}, y solo en un modo propio; llegó {base!r}")
+    if base and (not isinstance(base, str) or not CLAVE.match(base) or base == clave or clave in DE_FABRICA):
+        raise ErrorDeConfig(f"modos.{clave}.base: la clave de otro modo (de fábrica o de [modos]), y solo en uno propio; "
+                            f"llegó {base!r}")
     valores = {}
     for k, v in cuerpo.items():
         if k in ("nombre", "base"):
@@ -335,83 +343,100 @@ def _campo(clave: str, v) -> str:
     return ", ".join(partes)
 
 
-def con_alias(propios: dict) -> dict:
-    """Los modos de la configuración con los nombres de antes pasados a los de ahora (`estandar` → `tactica`): si están
-    los dos, lo del nuevo gana."""
-    salida = dict(propios)
-    for viejo, nuevo in ALIAS.items():
-        if viejo not in salida:
-            continue
-        antes = salida.pop(viejo)
-        ahora = salida.get(nuevo, {})
-        salida[nuevo] = {"nombre": ahora.get("nombre") or antes.get("nombre", ""),
-                         "valores": {**antes.get("valores", {}), **ahora.get("valores", {})}}
-    return salida
+def claves(config) -> list[str]:
+    """Los modos, en su orden: los de fábrica que la configuración no nombra, y después los de `[modos]`, en el orden del
+    archivo. Es el de la lista (⚙ modos, ⌥⇧M), el de las teclas (⌥⇧1 el primero… ⌥⇧9) y el de partida: el primero."""
+    propios = getattr(config, "modos", {}) or {}
+    return [*(k for k in DE_FABRICA if k not in propios), *propios]
+
+
+def bases_raras(propios: dict) -> dict[str, str]:
+    """Los modos cuya `base` no es un modo (uno que se borró, o táctica y estrategia en una configuración que no los
+    tiene): se arman sobre BASE, y `telar doctor` lo dice. {modo: la base que nombra}."""
+    hay = set(DE_FABRICA) | set(propios or {})
+    return {k: p["base"] for k, p in (propios or {}).items() if p.get("base") and p["base"] not in hay}
+
+
+def _bases(propios: dict) -> dict[str, str]:
+    """La base de cada modo que dice una que existe."""
+    raras = bases_raras(propios)
+    return {k: p["base"] for k, p in (propios or {}).items() if p.get("base") and k not in raras}
+
+
+def revisar_bases(propios: dict) -> None:
+    """Que ningún modo se arme, de base en base, sobre sí mismo. ErrorDeConfig con la vuelta si no."""
+    from telar.config import ErrorDeConfig
+
+    bases = _bases(propios)
+    for k in bases:
+        camino = [k]
+        while (b := bases.get(camino[-1])) is not None:
+            if b in camino:
+                vuelta = " → ".join([*camino[camino.index(b):], b])
+                raise ErrorDeConfig(f"modos.{k}.base: los modos se arman uno sobre otro en redondo ({vuelta})")
+            camino.append(b)
 
 
 def todos(config) -> list[dict]:
     """Cada modo, con todos sus valores: los de fábrica y los de la configuración (`[modos.<n>]`, que pisan a uno de
-    fábrica con su mismo nombre). Lo que no dice, de su base (la suya, de fábrica, o la que declara uno propio:
-    táctica si no la dice) y de «tactica»; la terminal de «tactica», de `[terminal]`. Cada uno dice su `base`."""
+    fábrica con su mismo nombre), en su orden (`claves`). Lo que uno no dice lo toma de su base (la que declara uno
+    propio, `base`: otro modo, que se resuelve igual) y, al final, de BASE; la terminal de BASE, de `[terminal]`. Cada uno
+    dice su `base` ("" si se arma sobre BASE, como los de fábrica)."""
     t = config.terminal
-    propios = con_alias(getattr(config, "modos", {}) or {})
-    tactica = {**DE_FABRICA["tactica"]["valores"], "columnas": t.columnas, "posicion": t.posicion, "fondo": t.fondo,
-               **propios.get("tactica", {}).get("valores", {})}
-    resueltos = {"tactica": tactica}
-    for k in DE_FABRICA:
-        if k != "tactica":
-            resueltos[k] = {**tactica, **DE_FABRICA[k]["valores"], **propios.get(k, {}).get("valores", {})}
+    propios = getattr(config, "modos", {}) or {}
+    base = {**BASE, "columnas": t.columnas, "posicion": t.posicion, "fondo": t.fondo}
+    bases = _bases(propios)
+
+    def fabrica(k: str) -> dict:
+        return DE_FABRICA.get(k, {}).get("valores", {})
+
+    def tabla(k: str) -> dict:
+        return propios.get(k, {}).get("valores", {})
+
+    resueltos: dict[str, dict] = {}
+
+    def sin_tabla(k: str, camino: tuple = ()) -> dict:
+        """Lo que tendría `k` sin su tabla: lo de su base (o BASE) y, encima, lo suyo de fábrica."""
+        b = bases.get(k)
+        return {**(resuelto(b, (*camino, k)) if b and b not in camino else base), **fabrica(k)}
+
+    def resuelto(k: str, camino: tuple = ()) -> dict:
+        if k not in resueltos:
+            resueltos[k] = {**sin_tabla(k, camino), **tabla(k)}
+        return resueltos[k]
+
+    def origen(k: str, a: str) -> str:
+        """Qué modo dice el ajuste `a` de `k` sin su línea: `k` mismo si es de su fábrica, el primero de sus bases que lo
+        dice, o "" si sale de BASE."""
+        if a in fabrica(k):
+            return k
+        vistos, b = {k}, bases.get(k)
+        while b and b not in vistos:
+            if a in fabrica(b) or a in tabla(b):
+                return b
+            vistos.add(b)
+            b = bases.get(b)
+        return ""
+
     salida = []
-    for k in [*DE_FABRICA, *(x for x in propios if x not in DE_FABRICA)]:
-        fabrica = DE_FABRICA.get(k, {})
+    for k in claves(config):
         propio = propios.get(k, {})
-        base = k if k in DE_FABRICA else propio.get("base") or "tactica"
-        valores = resueltos[k] if k in DE_FABRICA else {**resueltos[base], **propio.get("valores", {})}
         # los agentes no se heredan: los de este modo, o todos
-        valores = {**valores, "agentes": propio.get("valores", {}).get("agentes", "")}
+        valores = {**resuelto(k), "agentes": tabla(k).get("agentes", "")}
         # lo que el modo dice en su tabla, y lo que diría cada uno de esos ajustes sin su línea (lo de fábrica o de su
         # base): ⚙ modos muestra qué es propio y a qué vuelve al quitarlo
-        sin_lo_suyo = _heredado(k, base, t, propios)
-        dice = list(propio.get("valores", {}))
-        salida.append({"clave": k, "nombre": propio.get("nombre") or fabrica.get("nombre") or k, "base": base, "valores": valores,
-                       "de_fabrica": k in DE_FABRICA, "cambiado": k in propios, "propios": dice,
-                       "heredados": {a: sin_lo_suyo.get(a, "") for a in dice},
-                       "origenes": _origenes(k, base, propios)})
+        sin = {**sin_tabla(k), "agentes": ""}
+        dice = list(tabla(k))
+        salida.append({"clave": k, "nombre": propio.get("nombre") or DE_FABRICA.get(k, {}).get("nombre") or k,
+                       "base": bases.get(k, ""), "valores": valores, "de_fabrica": k in DE_FABRICA, "cambiado": k in propios,
+                       "propios": dice, "heredados": {a: sin.get(a, "") for a in dice},
+                       "origenes": {a: origen(k, a) for a in POR_CLAVE if a != "agentes"}})
     return salida
 
 
-def _origenes(clave: str, base: str, propios: dict) -> dict:
-    """De dónde sale cada ajuste del modo `clave` sin su propia línea, si no es de su fábrica: la clave del modo que lo
-    dice (`tactica`, o su base). Lo que no está, de fábrica (o, en uno propio, de su base de fábrica)."""
-    def dice(k: str) -> set:
-        return set(DE_FABRICA.get(k, {}).get("valores", {})) | set(propios.get(k, {}).get("valores", {}))
-
-    if clave == "tactica":
-        return {}
-    if clave in DE_FABRICA:
-        return {a: "tactica" for a in POR_CLAVE if a != "agentes" and a not in DE_FABRICA[clave]["valores"]}
-    if base == "tactica":
-        return {a: "tactica" for a in POR_CLAVE if a != "agentes"}
-    return {a: base if a in dice(base) else "tactica" for a in POR_CLAVE if a != "agentes"}
-
-
-def _heredado(clave: str, base: str, t, propios: dict) -> dict:
-    """Los valores que tendría el modo `clave` sin su tabla: uno de fábrica, los de fábrica (sobre «tactica» como la
-    deja la configuración, salvo «tactica» misma, que toma solo los de fábrica y `[terminal]`); uno propio, los de su
-    base, como los deja la configuración. `agentes` sin decirlo es todos."""
-    tactica_fabrica = {**DE_FABRICA["tactica"]["valores"], "columnas": t.columnas, "posicion": t.posicion, "fondo": t.fondo}
-    tactica = {**tactica_fabrica, **propios.get("tactica", {}).get("valores", {})}
-    if clave == "tactica":
-        sin = tactica_fabrica
-    elif clave in DE_FABRICA:
-        sin = {**tactica, **DE_FABRICA[clave]["valores"]}
-    else:
-        sin = tactica if base == "tactica" else {**tactica, **DE_FABRICA[base]["valores"], **propios.get(base, {}).get("valores", {})}
-    return {**sin, "agentes": ""}
-
-
 #: las pestañas fijas del dashboard, en su orden de siempre (pagina/src/vistas/dashboard/panel.ts, todasLasPestanas):
-#: entre «revisar» y «proyectos» van las de los bloques y las de los proveedores
+#: entre «revisar» y «proyectos» van las de los bloques y las de los proveedores. «todo» y «tactica» son pantallas (la
+#: búsqueda de todo y la lista de lo de ahora), no los modos
 PESTANAS_FIJAS = ("todo", "tactica", "ahora", "esperas", "revisar", "proyectos", "calendario")
 #: otros nombres con que `filas` nombra una pestaña (pagina/src/vistas/dashboard/orden-pestanas.ts, ALIAS_FILA)
 ALIAS_PESTANA = {"tareas": "revisar"}
@@ -437,7 +462,6 @@ def revisar_filas(config, clave: str, valor) -> str:
     conserva: se quita. ErrorDeConfig si no; KeyError si no hay un modo `clave`."""
     from telar.config import ErrorDeConfig, PESTANAS_RETIRADAS
 
-    clave = ALIAS.get(clave, clave)
     v = _filas(clave, valor)
     if v != "*":
         v = ", ".join(x for x in v.split(", ") if x and x not in PESTANAS_RETIRADAS)
@@ -469,22 +493,21 @@ def catalogo(config=None) -> list[dict]:
 
 def guardar(ruta: Path | None, clave: str, valores: dict, nombre: str = "", *, base: str = "") -> dict:
     """Escribe `[modos.<clave>]` con esos valores (los reemplaza enteros: lo que no venga, se quita de la tabla). De
-    uno propio, `base`: sobre cuál de los cuatro se arma. Por su nombre de antes (`estandar`), el de ahora."""
+    uno propio, `base`: sobre qué otro modo se arma (sin decirlo, sobre BASE). La tabla queda donde estaba, con sus
+    comentarios: su lugar en el archivo es su lugar en la lista (`claves`); una nueva va al final."""
     from telar import config as mod_config
 
-    clave = ALIAS.get(clave, clave)
     limpio = validar(clave, {**({"nombre": nombre} if nombre else {}), **({"base": base} if base else {}), **valores})
     destino = Path(ruta).expanduser() if ruta is not None else mod_config.ruta_config()
-    _quitar(destino, clave)
-    # el nombre de antes se va con lo de ahora: lo que decía, ya viene en `valores` (la página manda el modo entero)
-    for viejo, nuevo in ALIAS.items():
-        if nuevo == clave:
-            _quitar(destino, viejo)
-    if limpio["nombre"]:
-        mod_config.escribir_clave(f"modos.{clave}", "nombre", limpio["nombre"], destino)
-    if limpio.get("base"):
-        mod_config.escribir_clave(f"modos.{clave}", "base", limpio["base"], destino)
-    for k, v in limpio["valores"].items():
+    nuevas = {**({"nombre": limpio["nombre"]} if limpio["nombre"] else {}),
+              **({"base": limpio["base"]} if limpio.get("base") else {}), **limpio["valores"]}
+    if not nuevas:
+        borrar(destino, clave)
+        return limpio
+    for k in _crudos(destino).get(clave) or {}:
+        if k not in nuevas:
+            mod_config.escribir_clave(f"modos.{clave}", k, None, destino)
+    for k, v in nuevas.items():
         mod_config.escribir_clave(f"modos.{clave}", k, v, destino)
     return limpio
 
@@ -497,7 +520,6 @@ def ajustar(ruta: Path | None, clave: str, valores: dict) -> dict:
     valor no sirve."""
     from telar import config as mod_config
 
-    clave = ALIAS.get(clave, clave)
     destino = Path(ruta).expanduser() if ruta is not None else mod_config.ruta_config()
     if clave not in DE_FABRICA and clave not in _propios(destino):
         raise KeyError(clave)
@@ -506,11 +528,6 @@ def ajustar(ruta: Path | None, clave: str, valores: dict) -> dict:
         v = limpio.get(k)
         quitar = v is None or (k == "agentes" and v == "")
         mod_config.escribir_clave(f"modos.{clave}", k, None if quitar else v, destino)
-        if quitar:
-            # lo que decía con su nombre de antes (`[modos.estandar]`) se iría a leer en su lugar
-            for viejo, nuevo in ALIAS.items():
-                if nuevo == clave:
-                    mod_config.escribir_clave(f"modos.{viejo}", k, None, destino)
     if clave in DE_FABRICA:
         quedo = _propios(destino).get(clave)
         if quedo is not None and not quedo.get("nombre") and not quedo.get("valores"):
@@ -518,26 +535,37 @@ def ajustar(ruta: Path | None, clave: str, valores: dict) -> dict:
     return limpio
 
 
-def _propios(destino: Path) -> dict:
-    """Los `[modos]` de ese archivo, validados y con los nombres de antes pasados a los de ahora."""
+def _crudos(destino: Path) -> dict:
+    """Los `[modos]` de ese archivo, tal cual."""
     import tomllib
 
     if not destino.exists():
         return {}
     tabla = tomllib.loads(destino.read_text(encoding="utf-8")).get("modos", {})
-    return con_alias({k: validar(k, v) for k, v in tabla.items()}) if isinstance(tabla, dict) else {}
+    return tabla if isinstance(tabla, dict) else {}
+
+
+def _propios(destino: Path) -> dict:
+    """Los `[modos]` de ese archivo, validados."""
+    return {k: validar(k, v) for k, v in _crudos(destino).items()}
 
 
 def borrar(ruta: Path | None, clave: str) -> bool:
-    """Quita `[modos.<clave>]`: uno propio desaparece, uno de fábrica vuelve a ser el de fábrica. True si estaba."""
+    """Quita `[modos.<clave>]`: uno propio desaparece, uno de fábrica vuelve a ser el de fábrica. True si estaba. Uno
+    propio que un mundo tiene (`[mundos.<n>] modos`) no se borra: ErrorDeConfig con cuál (al leer, el mundo lo dejaría
+    de contar sin decirlo)."""
+    import tomllib
+
     from telar import config as mod_config
 
     destino = Path(ruta).expanduser() if ruta is not None else mod_config.ruta_config()
-    quitado = _quitar(destino, clave)
-    for viejo, nuevo in ALIAS.items():
-        if nuevo == clave:
-            quitado = _quitar(destino, viejo) or quitado
-    return quitado
+    if clave not in DE_FABRICA and destino.exists():
+        mundos = tomllib.loads(destino.read_text(encoding="utf-8")).get("mundos", {})
+        for nombre, m in (mundos.items() if isinstance(mundos, dict) else ()):
+            if isinstance(m, dict) and isinstance(m.get("modos"), list) and clave in m["modos"] and clave in _crudos(destino):
+                raise mod_config.ErrorDeConfig(f"no escribí nada: mundos.{nombre}.modos tiene «{clave}»: sácalo de ahí antes "
+                                               "(⚙ mundos › modos)")
+    return _quitar(destino, clave)
 
 
 def _quitar(destino: Path, clave: str) -> bool:

@@ -64,7 +64,7 @@ def entrada(ctx, tel, remoto: Remoto, usuario: str, maquina: str) -> dict:
             try:
                 arquetipo, ficha = lectura.ficha_de(ctx.perfil, ctx.config.raiz, vinculo)
                 if ficha is not None:
-                    resumen = (lectura.etiqueta(arquetipo.etiqueta, ficha) if arquetipo else "") or ficha.titulo
+                    resumen = (lectura.etiqueta(arquetipo.etiqueta, ficha, ctx.perfil.internos) if arquetipo else "") or ficha.titulo
             except Exception:  # noqa: BLE001 - un perfil roto no impide publicar el nombre
                 resumen = ""
         hilos.append({"nombre": nombre, "direccion": mod_correo.direccion(remoto, nombre),

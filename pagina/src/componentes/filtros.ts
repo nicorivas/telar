@@ -10,6 +10,10 @@
 // (`data-accion="filtro-abrir"`, con `data-id` el grupo) y lee lo que va en el menú con `leerGrupo`. Plegado va lo que
 // se elige una vez y se deja (el área); a la vista, lo que se cambia seguido (el modo).
 //
+// Una opción puede ser solo un ícono (`icono`, en su tinta: `tinta`) con su cuenta, como los del tablero (✓ 5, ≈ 2, ⊘ 4):
+// su palabra va en el globo (y en `data-nombre`, lo que dice el menú de un grupo plegado). Así caben más filtros en la barra del buscador sin
+// ocupar otro renglón. Lo que no tiene un ícono obvio va en palabras, o plegado en su grupo (un menú, como el área).
+//
 // Un grupo de varias (`activas`) deja elegir más de una a la vez: rigen todas las que están en el acento, y un clic prende
 // o apaga una sin tocar las demás. Quién lo usa decide qué
 // pasa si no queda ninguna; su `siempre` es la opción que las suelta todas («todas»).
@@ -28,6 +32,10 @@ export interface OpcionFiltro {
     cuenta?: number;
     /** lo que dice el globo: qué filas deja */
     ayuda?: string;
+    /** solo el ícono (web/iconos.ts) en vez de la palabra: la palabra va al globo, delante de la ayuda */
+    icono?: string;
+    /** la tinta del ícono, un color de la paleta (verde, amarillo, violeta…); sin ella, la de la opción */
+    tinta?: string;
 }
 
 export interface GrupoFiltro {
@@ -56,9 +64,14 @@ export interface PropsFiltros {
 const opcion = (g: GrupoFiltro, o: OpcionFiltro, accion: string): string => {
     const si = g.activas ? g.activas.includes(o.clave) : o.clave === g.activa;
     const suelta = si && o.clave !== (g.siempre ?? '') ? ' (clic: soltarlo)' : g.activas && !si && o.clave !== (g.siempre ?? '') ? ' (clic: sumarlo)' : '';
-    return `<button type="button" class="filtros-op${si ? ' si' : ''}${o.cuenta === 0 ? ' cero' : ''}" data-accion="${esc(accion)}"`
-        + ` data-id="${esc(`${g.clave}:${o.clave}`)}" aria-pressed="${si}" title="${esc(`${o.ayuda ?? o.nombre}${suelta}`)}">`
-        + `<span class="filtros-op-nombre">${esc(o.nombre)}</span>${o.cuenta === undefined ? '' : ` <span class="filtros-cuenta">${o.cuenta}</span>`}</button>`;
+    // con ícono, el globo empieza con su palabra («cerrados: ver también los cerrados»)
+    const globo = o.icono ? (o.ayuda ? `${o.nombre}: ${o.ayuda}` : o.nombre) : o.ayuda ?? o.nombre;
+    const nombre = o.icono
+        ? `<span class="filtros-op-nombre i"${o.tinta ? ` style="--filtros-tinta: var(--${esc(o.tinta)})"` : ''}>${o.icono}</span>`
+        : `<span class="filtros-op-nombre">${esc(o.nombre)}</span>`;
+    return `<button type="button" class="filtros-op${o.icono ? ' con-icono' : ''}${si ? ' si' : ''}${o.cuenta === 0 ? ' cero' : ''}" data-accion="${esc(accion)}"`
+        + ` data-id="${esc(`${g.clave}:${o.clave}`)}" aria-pressed="${si}"${o.icono ? ` data-nombre="${esc(o.nombre)}"` : ''} title="${esc(`${globo}${suelta}`)}">`
+        + `${nombre}${o.cuenta === undefined ? '' : ` <span class="filtros-cuenta">${o.cuenta}</span>`}</button>`;
 };
 
 export function filtros(p: PropsFiltros): string {
@@ -94,7 +107,8 @@ export function leerGrupo(g: HTMLElement): { nombre: string; opciones: { id: str
         nombre: g.querySelector('.filtros-nombre')?.textContent ?? '',
         opciones: [...g.querySelectorAll<HTMLElement>('.filtros-op')].map(b => {
             const c = b.querySelector('.filtros-cuenta')?.textContent;
-            return { id: b.dataset.id ?? '', nombre: b.querySelector('.filtros-op-nombre')?.textContent ?? '', cuenta: c ? Number(c) : undefined,
+            // la de ícono, por su palabra (`data-nombre`): un menú no dibuja el glifo suelto
+            return { id: b.dataset.id ?? '', nombre: b.dataset.nombre ?? b.querySelector('.filtros-op-nombre')?.textContent ?? '', cuenta: c ? Number(c) : undefined,
                 ayuda: b.title.replace(/ \(clic: soltarlo\)$/, ''), si: b.classList.contains('si') };
         }),
     };

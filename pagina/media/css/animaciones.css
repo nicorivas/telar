@@ -1,0 +1,54 @@
+/* Las animaciones (componentes/animacion.ts; lo vivo, web/animaciones.ts): letras en la grilla de la página, en la letra
+   de la página, cada una con la tinta de un token del tema y una de cuatro luces. Una caja `.animacion` lleva una
+   `.an-fila` por fila, y en cada una tramos `<i class="c3 k2">`: c, la tinta (el orden de TINTAS); k, la luz (sin k, la
+   entera). Nada de fondos (se ve lo que hay detrás: una fila con su hover, una ventana), nada que se mueva por CSS (lo que
+   se mueve es de letras) y ninguna esquina redondeada.
+   · En una fila, toma el interlineado de su fila (cabe en el alto de un ítem); en un panel, el suyo (--animacion-alto).
+   · La luz es la tinta mezclada con transparente: sirve sobre cualquier fondo de cualquier tema.
+   · Un ícono (componentes/animaciones/iconos.ts) va en la letra de íconos, que la caja tiene después de la suya: uno
+     ancho, entero (mide dos letras); uno chico, en un tramo `.ic`, a la mitad (mide una letra: ahí un blanco son dos).
+   · Con dos capas en dos planos (web/animaciones.ts), cada una en su `.an-capa`: la de atrás debajo, la de adelante
+     encima (y corrida media celda, con `left` y `top` en línea). */
+
+.animacion {
+  position: relative;
+  display: block;
+  /* lo de adentro no mueve nada de afuera: cambiar un cuadro no recalcula la página */
+  contain: content;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--letra), iconos, monospace;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  color: var(--texto-tenue);
+  white-space: pre;
+  user-select: none;
+  pointer-events: none;
+}
+.animacion[data-escala-viva="panel"] { line-height: var(--animacion-alto); }
+.animacion[data-escala-viva="fila"] { height: 1lh; }
+.animacion .an-fila { display: block; height: 1lh; overflow: hidden; contain: strict; }
+/* un panel se dibuja en un canvas del tamaño de su grilla (web/animaciones.ts) */
+.animacion .an-lienzo-canvas { display: block; }
+.animacion .an-capa { position: relative; }
+.animacion .an-atras { position: absolute; inset: 0; }
+
+.animacion i {
+  font-style: normal;
+  color: color-mix(in srgb, var(--an-c) var(--an-k, var(--animacion-luz-1)), transparent);
+}
+.animacion i.ic { font-size: 50%; vertical-align: var(--animacion-icono-alto); }
+.animacion .c0 { --an-c: var(--texto); }
+.animacion .c1 { --an-c: var(--texto-tenue); }
+.animacion .c2 { --an-c: var(--texto-apagado); }
+.animacion .c3 { --an-c: var(--acento); }
+.animacion .c4 { --an-c: var(--titulo); }
+.animacion .c5 { --an-c: var(--exito); }
+.animacion .c6 { --an-c: var(--atencion); }
+.animacion .c7 { --an-c: var(--peligro); }
+.animacion .c8 { --an-c: var(--remoto); }
+.animacion .c9 { --an-c: var(--agente); }
+.animacion .c10 { --an-c: currentcolor; }
+.animacion .k1 { --an-k: var(--animacion-luz-2); }
+.animacion .k2 { --an-k: var(--animacion-luz-3); }
+.animacion .k3 { --an-k: var(--animacion-luz-4); }

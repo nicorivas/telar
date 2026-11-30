@@ -23,6 +23,8 @@ export interface Opcion {
     separador?: boolean;
     /** se ve, apagada, y no se elige: su `description` dice por qué (una máquina fuera de línea, por ejemplo) */
     apagada?: boolean;
+    /** en un menú junto al puntero: la que rige (el valor de ahora de un campo), con ✓ en el acento; abre marcada */
+    marcada?: boolean;
 }
 
 export interface PedidoCampo {
@@ -89,9 +91,10 @@ export const escribir = (o: interfaz.PedidoEscrito): Promise<{ texto: string; de
 /** El menú de una entidad junto a donde se hizo clic (web/interfaz.ts, `menu`), o junto a un elemento (debajo; si no
  *  cabe, encima de él); sin `donde` (una tecla, un comando),
  *  el menú con buscador en el centro, como siempre. El ítem elegido, o undefined. */
-export async function menu<T extends Opcion>(opciones: T[], donde?: { x: number; y: number } | Element, titulo = ''): Promise<T | undefined> {
-    if (!donde) return elegir(opciones, { titulo });
-    const i = await interfaz.menu(opciones, donde, { titulo });
+export async function menu<T extends Opcion>(opciones: T[], donde?: { x: number; y: number } | Element, titulo = '',
+    o: { placeholder?: string } = {}): Promise<T | undefined> {
+    if (!donde) return elegir(opciones, { titulo, ...o });
+    const i = await interfaz.menu(opciones, donde, { titulo, ...o });
     return i === undefined ? undefined : opciones[i];
 }
 

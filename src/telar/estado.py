@@ -23,6 +23,8 @@ Cada cosa en su archivo, casi todos JSON de una sola forma (`hilo` → valor):
     sesiones.json     hilo → [id de conversación, …], la principal primero
     borradores.json   hilo → [{id, texto, creado, cambiado, al_terminar}]: los próximos prompts que la persona guarda
                       para mandarle después (telar.borradores)
+    conversaciones.json  llave de una cosa → {hilo, desde, sobre}: la conversación ligada a lo que se mira en la página
+                      (una lectura, una tarea, un proyecto), la que «conversar sobre esto» retoma (telar.servicios.conversar)
     ajenos.json       hilo de otra máquina → lo último que su dueño publicó en el bus
     paneles.json      panel del multiplexor → conversación que corre ahí ahora
     orden             una palabra: cómo se ordena la lista de hilos
@@ -131,6 +133,10 @@ ARCHIVOS = {
     "ajenos": "ajenos.json",
     #: nombre viejo → nombre nuevo, de cada renombre: un agente que ya corría sigue diciendo el viejo
     "alias": "alias.json",
+    #: la llave de una cosa de la página (la de su barra de mensaje: `leer:<proveedor>:<id>`, `tarea:T84`,
+    #: `proyecto:<ruta>`) → {hilo, desde, sobre}: el hilo donde se conversa sobre ella (telar.servicios.conversar). No es
+    #: de un hilo sino de la cosa: renombrar el hilo lo sigue, y olvidarlo no lo borra (al conversar se abre otro)
+    "conversaciones": "conversaciones.json",
 }
 
 #: El registro de cambios de foco, que no es JSON sino un log que solo crece.
@@ -925,6 +931,31 @@ class Estado:
         self._actualizar("borradores", lambda d: d.__setitem__(hilo, buenos) if buenos else d.pop(hilo, None), {})
         return buenos
 
+    # ── la conversación sobre una cosa (telar.servicios.conversar) ──────────────
+
+    def conversaciones(self) -> dict[str, dict]:
+        """llave → {hilo, desde, sobre}: el hilo donde se conversa sobre cada cosa de la página (una lectura, una tarea,
+        un proyecto), con su nombre de hoy (siguiendo los renombres). Solo las que tienen hilo."""
+        salida = {}
+        for llave, v in self._leer("conversaciones", {}).items():
+            if isinstance(llave, str) and llave and isinstance(v, dict) and isinstance(v.get("hilo"), str) and v["hilo"]:
+                salida[llave] = {**v, "hilo": self.nombre_actual(v["hilo"])}
+        return salida
+
+    def ligar_conversacion(self, llave: str, hilo: str, *, sobre: str = "", cuando: datetime | None = None) -> dict:
+        """Liga la cosa `llave` al hilo `hilo` (reemplaza la que tuviera). Devuelve lo que quedó."""
+        if not llave or not hilo:
+            raise ErrorDeEstado("ligar una conversación pide la llave de la cosa y el hilo")
+        valor = {"hilo": hilo, "desde": (cuando or datetime.now()).isoformat(timespec="seconds"), "sobre": sobre}
+        self._actualizar("conversaciones", lambda d: d.__setitem__(llave, valor), {})
+        return valor
+
+    def soltar_conversacion(self, llave: str) -> bool:
+        """La cosa `llave` queda sin conversación (la próxima abre otra). Devuelve si tenía."""
+        estaba = []
+        self._actualizar("conversaciones", lambda d: estaba.append(d.pop(llave, None) is not None), {})
+        return bool(estaba and estaba[0])
+
     # ── la rama propia de un hijo (telar.ramas) ─────────────────────────────────
 
     def ramas(self) -> dict[str, dict]:
@@ -1462,6 +1493,14 @@ class Estado:
             self._actualizar("padres", mover_padres, {})
             self._actualizar("archivados", mover_archivados, [])
             self._actualizar("publicos", mover_archivados, [])
+
+            # las cosas que conversan en él (la llave es la cosa, no el hilo): al nombre nuevo
+            def mover_conversaciones(d):
+                for v in d.values():
+                    if isinstance(v, dict) and v.get("hilo") == viejo:
+                        v["hilo"] = nuevo
+
+            self._actualizar("conversaciones", mover_conversaciones, {})
 
             # el agente que ya corría en el hilo heredó `$TELAR_HILO` con el nombre viejo y un proceso
             # vivo no lo cambia: sus ganchos seguirían escribiendo en un hilo fantasma. El alias los

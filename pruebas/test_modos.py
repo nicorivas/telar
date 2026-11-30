@@ -1,4 +1,5 @@
-"""Los modos de la página (telar.modos): su catálogo, los de fábrica, los de `[modos]`, y guardarlos o quitarlos."""
+"""Los modos de la página (telar.modos): su catálogo, los de fábrica (todo y foco), la base de todos, los de `[modos]`,
+y guardarlos o quitarlos."""
 
 from __future__ import annotations
 
@@ -23,24 +24,29 @@ except ImportError:
 class LosModos(Prueba):
     def test_un_propio_dice_su_icono_en_la_banda_y_sin_decirlo_es_el_de_su_base(self):
         c = config.desde_dict({"modos": {"entradas": {"nombre": "entradas", "icono": "bandeja", "filas": "pestana:leer"},
-                                         "otro": {"base": "estrategia"}}})
+                                         "otro": {"base": "todo"}, "suelto": {}}})
         m = {x["clave"]: x for x in modos.todos(c)}
         self.assertEqual(m["entradas"]["valores"]["icono"], "bandeja")
-        self.assertEqual(m["otro"]["valores"]["icono"], "", "sin decirlo: vacío, la página pone el de su base")
+        self.assertEqual(m["otro"]["valores"]["icono"], "lista", "sin decirlo: el de su base")
+        self.assertEqual((m["todo"]["valores"]["icono"], m["foco"]["valores"]["icono"]), ("lista", "foco"))
+        self.assertEqual(m["suelto"]["valores"]["icono"], "", "sobre la base de todos: vacío, la página pone el de un modo")
         with self.assertRaises(config.ErrorDeConfig):
             modos.validar("malo", {"icono": "no es un nombre"})
 
-    def test_de_fabrica_las_cuatro_actitudes_y_tactica_toma_la_terminal_de_su_tabla(self):
+    def test_de_fabrica_todo_y_foco_sobre_la_base_que_toma_la_terminal_de_su_tabla(self):
+        # sin configuración, dos: todo (el primero: el de partida y ⌥⇧1) y foco. Lo que no dicen, de la base, que no es
+        # un modo; la terminal de la base, de [terminal]
         c = config.desde_dict({"terminal": {"columnas": 120, "fondo": "#112233"}})
         m = {x["clave"]: x for x in modos.todos(c)}
-        self.assertEqual(list(m), ["tactica", "estrategia", "foco", "todo"])
-        self.assertEqual([m[k]["base"] for k in m], ["tactica", "estrategia", "foco", "todo"], "cada uno es su base")
-        self.assertEqual((m["tactica"]["valores"]["columnas"], m["tactica"]["valores"]["fondo"]), (120, "#112233"))
-        self.assertEqual(m["tactica"]["valores"]["escribir"], "oculta")
-        self.assertEqual([m[k]["valores"]["filas"] for k in m], ["tactica, calendario", "proyectos, bloque:tablero, bloque:registro",
-                                                                 "tactica, calendario", "*"])
-        self.assertEqual((m["estrategia"]["valores"]["avisos"], m["estrategia"]["valores"]["columnas"]), ("urgentes", 120),
-                         "lo que estrategia no dice, de táctica")
+        self.assertEqual(list(m), ["todo", "foco"])
+        self.assertEqual(modos.claves(c), ["todo", "foco"])
+        self.assertEqual([m[k]["base"] for k in m], ["", ""], "los de fábrica se arman sobre la base")
+        self.assertNotIn("tactica", modos.DE_FABRICA)
+        self.assertEqual((m["todo"]["valores"]["columnas"], m["todo"]["valores"]["fondo"]), (120, "#112233"))
+        self.assertEqual(m["todo"]["valores"]["escribir"], "oculta")
+        self.assertEqual([m[k]["valores"]["filas"] for k in m], ["*", "tactica, calendario"])
+        self.assertEqual({k: v for k, v in m["todo"]["valores"].items() if k not in ("filas", "icono", "columnas", "posicion", "fondo")},
+                         {k: v for k, v in modos.BASE.items() if k not in ("filas", "icono")}, "lo que todo no dice, de la base")
         foco = m["foco"]["valores"]
         self.assertEqual((foco["barra"], foco["cabecera"], foco["escribir"], foco["posicion"], foco["fondo"]),
                          ("oculta", "oculta", "oculta", "centro", "ninguno"))
@@ -53,31 +59,68 @@ class LosModos(Prueba):
         self.assertEqual(m["foco"]["valores"]["cabecera"], "oculta")  # lo demás de foco, de fábrica
         self.assertTrue(m["foco"]["cambiado"])
         self.assertEqual((m["lectura"]["nombre"], m["lectura"]["valores"]["barra"]), ("Lectura", "plegada"))
-        self.assertEqual(m["lectura"]["valores"]["cabecera"], "visible")  # lo que no dice, de estándar
+        self.assertEqual(m["lectura"]["valores"]["cabecera"], "visible")  # lo que no dice, de la base
 
-    def test_estandar_es_tactica(self):
-        # la configuración de antes sigue valiendo: [modos.estandar] es [modos.tactica]; con los dos, gana el nuevo
-        c = config.desde_dict({"modos": {"estandar": {"nombre": "mío", "barra": "plegada", "avisos": "urgentes"},
-                                         "tactica": {"avisos": "ninguno"}}})
+    def test_tactica_y_estrategia_son_modos_propios(self):
+        # ya no vienen de fábrica: una tabla de antes, aunque diga poco, es un modo propio sobre la base (no sobre la
+        # táctica de antes), con su clave por nombre; «estandar», el nombre de antes, también es uno propio más
+        c = config.desde_dict({"modos": {"tactica": {"filas": "tactica"}, "estandar": {"barra": "plegada"}}})
         m = {x["clave"]: x for x in modos.todos(c)}
-        self.assertNotIn("estandar", m)
-        self.assertEqual((m["tactica"]["nombre"], m["tactica"]["valores"]["barra"], m["tactica"]["valores"]["avisos"]),
-                         ("mío", "plegada", "ninguno"))
-        self.assertTrue(m["tactica"]["cambiado"])
-        self.assertEqual(m["estrategia"]["valores"]["barra"], "plegada", "y los demás lo heredan")
+        self.assertEqual(list(m), ["todo", "foco", "tactica", "estandar"])
+        self.assertEqual((m["tactica"]["nombre"], m["tactica"]["base"], m["tactica"]["de_fabrica"]), ("tactica", "", False))
+        self.assertEqual(m["tactica"]["valores"], {**modos.BASE, "filas": "tactica", "columnas": 130, "posicion": "centro",
+                                                   "fondo": "ninguno"})
+        self.assertEqual((m["estandar"]["valores"]["barra"], m["todo"]["valores"]["barra"]), ("plegada", "abierta"),
+                         "lo de un propio no lo hereda nadie que no lo diga")
+        # con sus tablas enteras (docs/configuracion.md), como venían de fábrica
+        c = config.desde_dict({"modos": {
+            "tactica": {"nombre": "táctica", "icono": "correr", "filas": "tactica, calendario"},
+            "estrategia": {"nombre": "estrategia", "icono": "capas", "base": "tactica",
+                           "filas": "proyectos, bloque:tablero, bloque:registro", "avisos": "urgentes"}}})
+        m = {x["clave"]: x for x in modos.todos(c)}
+        self.assertEqual(list(m), ["todo", "foco", "tactica", "estrategia"])
+        self.assertEqual((m["estrategia"]["valores"]["avisos"], m["estrategia"]["valores"]["barra"]), ("urgentes", "abierta"))
+
+    def test_el_orden_es_el_del_archivo(self):
+        # los de fábrica sin tabla primero, y después los de [modos] en su orden: el primero es el de partida
+        c = config.desde_dict({"modos": {"tactica": {}, "estrategia": {}, "foco": {"columnas": 100}, "todo": {}, "casa": {}}})
+        self.assertEqual(modos.claves(c), ["tactica", "estrategia", "foco", "todo", "casa"])
+        self.assertEqual([m["clave"] for m in modos.todos(c)], modos.claves(c))
+        c = config.desde_dict({"modos": {"casa": {}, "foco": {"columnas": 100}}})
+        self.assertEqual(modos.claves(c), ["todo", "casa", "foco"])
 
     def test_uno_propio_sobre_su_base(self):
-        c = config.desde_dict({"modos": {"revision": {"base": "estrategia", "barra": "plegada"},
+        # sobre uno de fábrica, sobre otro propio (que se resuelve igual) o, sin decirlo, sobre la base de todos
+        c = config.desde_dict({"modos": {"estrategia": {"filas": "proyectos", "avisos": "urgentes"},
+                                         "revision": {"base": "estrategia", "barra": "plegada"},
+                                         "repaso": {"base": "revision", "avisos": "todos"},
+                                         "lectura": {"base": "todo"},
                                          "oficina": {"etiquetas": "trabajo", "mundo": "trabajo"}}})
         m = {x["clave"]: x for x in modos.todos(c)}
-        self.assertEqual(list(m)[-2:], ["revision", "oficina"])
-        self.assertEqual((m["revision"]["base"], m["revision"]["valores"]["filas"], m["revision"]["valores"]["barra"]),
-                         ("estrategia", "proyectos, bloque:tablero, bloque:registro", "plegada"))
+        self.assertEqual(list(m)[-5:], ["estrategia", "revision", "repaso", "lectura", "oficina"])
+        self.assertEqual((m["revision"]["base"], m["revision"]["valores"]["filas"], m["revision"]["valores"]["barra"],
+                          m["revision"]["valores"]["avisos"]), ("estrategia", "proyectos", "plegada", "urgentes"))
+        self.assertEqual((m["repaso"]["valores"]["filas"], m["repaso"]["valores"]["barra"], m["repaso"]["valores"]["avisos"]),
+                         ("proyectos", "plegada", "todos"), "de base en base")
+        self.assertEqual((m["lectura"]["base"], m["lectura"]["valores"]["filas"]), ("todo", "*"))
         self.assertEqual((m["oficina"]["base"], m["oficina"]["valores"]["filas"], m["oficina"]["valores"]["mundo"]),
-                         ("tactica", "tactica, calendario", "trabajo"))
-        for malo in ({"tactica": {"base": "todo"}}, {"x": {"base": "estandar"}}, {"x": {"base": "otra"}}):
+                         ("", "tactica, calendario", "trabajo"))
+        for malo in ({"foco": {"base": "todo"}}, {"x": {"base": "x"}}, {"x": {"base": "Otra"}},
+                     {"a": {"base": "b"}, "b": {"base": "c"}, "c": {"base": "a"}}):
             with self.assertRaises(config.ErrorDeConfig, msg=str(malo)):
                 config.desde_dict({"modos": malo})
+        with self.assertRaises(config.ErrorDeConfig) as e:
+            config.desde_dict({"modos": {"a": {"base": "b"}, "b": {"base": "a"}}})
+        self.assertIn("a → b → a", str(e.exception))
+
+    def test_una_base_que_no_es_un_modo_se_arma_sobre_la_de_todos(self):
+        # la de antes (táctica o estrategia, en una configuración que no las tiene), o una que se borró: no rompe la
+        # configuración; el modo se arma sobre la base y telar doctor lo dice
+        c = config.desde_dict({"modos": {"revision": {"base": "estrategia", "barra": "plegada"}}})
+        m = {x["clave"]: x for x in modos.todos(c)}
+        self.assertEqual((m["revision"]["base"], m["revision"]["valores"]["filas"], m["revision"]["valores"]["barra"]),
+                         ("", "tactica, calendario", "plegada"))
+        self.assertEqual(modos.bases_raras(c.modos), {"revision": "estrategia"})
 
     def test_las_filas_y_el_mundo(self):
         self.assertEqual(modos.validar("x", {"filas": " tactica,bloque:correo , tactica"})["valores"], {"filas": "tactica, bloque:correo"})
@@ -120,10 +163,11 @@ class LosModos(Prueba):
         for malo in ("{campo:Cliente}", "{programa", "dos palabras", "frontmatter:", "funcion, {campo:Cliente}", "funcion,"):
             with self.assertRaises(config.ErrorDeConfig, msg=malo):
                 modos.validar("equipo", {"agrupar_iniciativas": malo})
-        # de fábrica, sin sección de iniciativas; un modo propio las toma de táctica
+        # de fábrica, sin sección de iniciativas; uno propio sobre táctica las toma de ella, y los demás no
         todos = {m["clave"]: m["valores"] for m in modos.todos(config.desde_dict(
-            {"modos": {"tactica": {"iniciativas": "iniciativa", "agrupar_iniciativas": "programa"}, "equipo": {}}}))}
-        self.assertEqual((todos["estrategia"]["iniciativas"], todos["equipo"]["agrupar_iniciativas"]), ("iniciativa", "{frontmatter:programa}"))
+            {"modos": {"tactica": {"iniciativas": "iniciativa", "agrupar_iniciativas": "programa"}, "equipo": {"base": "tactica"}}}))}
+        self.assertEqual((todos["equipo"]["iniciativas"], todos["equipo"]["agrupar_iniciativas"]), ("iniciativa", "{frontmatter:programa}"))
+        self.assertEqual(todos["todo"]["iniciativas"], "")
         self.assertEqual(modos.todos(config.desde_dict({}))[0]["valores"]["iniciativas"], "")
 
     def test_el_area_de_entrada_de_estrategia_la_dice_el_modo(self):
@@ -136,10 +180,11 @@ class LosModos(Prueba):
         for malo in ("<b>", "x" * 41, "tienda, ,; drop"):
             with self.assertRaises(config.ErrorDeConfig, msg=malo):
                 modos.validar("equipo", {"area": malo})
-        # de fábrica, ninguna (todas); lo dicho en táctica lo heredan estrategia y los propios
+        # de fábrica, ninguna (todas); lo dicho en táctica lo heredan los que se arman sobre ella
         self.assertEqual(modos.todos(config.desde_dict({}))[0]["valores"]["area"], "")
-        todos = {m["clave"]: m["valores"] for m in modos.todos(config.desde_dict({"modos": {"tactica": {"area": "Tienda"}, "equipo": {}}}))}
-        self.assertEqual((todos["estrategia"]["area"], todos["equipo"]["area"]), ("Tienda", "Tienda"))
+        todos = {m["clave"]: m["valores"] for m in modos.todos(config.desde_dict(
+            {"modos": {"tactica": {"area": "Tienda"}, "equipo": {"base": "tactica"}, "otro": {}}}))}
+        self.assertEqual((todos["equipo"]["area"], todos["otro"]["area"], todos["foco"]["area"]), ("Tienda", "", ""))
         self.assertEqual(modos.POR_CLAVE["area"].grupo, "proyectos")
 
     def test_el_tema_es_uno_de_los_de_la_pagina(self):
@@ -211,30 +256,31 @@ class LosModos(Prueba):
                                          "casa": {"base": "estrategia"}, "oficina": {"agentes": "cartero"}}})
         m = {x["clave"]: x["valores"]["agentes"] for x in modos.todos(c)}
         self.assertEqual(m, {"tactica": "vigia", "estrategia": "-", "foco": "", "todo": "", "casa": "", "oficina": "cartero"})
-        # con su nombre de antes también
-        c = config.desde_dict({"modos": {"estandar": {"agentes": "vigia"}}})
-        self.assertEqual(modos.todos(c)[0]["valores"]["agentes"], "vigia")
+        c = config.desde_dict({"modos": {"tactica": {"agentes": "vigia"}, "estrategia": {"base": "tactica"}}})
+        self.assertEqual(modos.todos(c)[-1]["valores"]["agentes"], "", "tampoco sobre otro propio")
 
     def test_lo_que_dice_su_tabla_y_a_que_vuelve_sin_ella(self):
         # `propios`: lo que el modo dice en su tabla; `heredados`: lo que diría cada uno sin su línea
         c = config.desde_dict({"terminal": {"columnas": 120}, "modos": {
-            "tactica": {"filas": "tactica"}, "estrategia": {"barra": "plegada"},
-            "casa": {"base": "estrategia", "filas": "proyectos"}, "oficina": {"filas": "calendario"}}})
+            "tactica": {"filas": "tactica"}, "estrategia": {"base": "tactica", "barra": "plegada"},
+            "casa": {"base": "estrategia", "filas": "proyectos"}, "oficina": {"base": "tactica", "filas": "calendario"},
+            "lectura": {"base": "todo", "barra": "oculta"}}})
         m = {x["clave"]: x for x in modos.todos(c)}
         self.assertEqual((m["tactica"]["propios"], m["tactica"]["heredados"]), (["filas"], {"filas": "tactica, calendario"}),
-                         "táctica sin su línea vuelve a la de fábrica")
+                         "táctica sin su línea vuelve a la de la base")
         self.assertEqual((m["foco"]["propios"], m["foco"]["heredados"]), ([], {}))
-        self.assertEqual(m["foco"]["valores"]["filas"], "tactica", "foco las hereda de táctica, como la deja la configuración")
+        self.assertEqual(m["foco"]["valores"]["filas"], "tactica, calendario", "foco las toma de la base, no de táctica")
         self.assertEqual(m["estrategia"]["heredados"], {"barra": "abierta"})
-        self.assertEqual(m["casa"]["heredados"], {"filas": "proyectos, bloque:tablero, bloque:registro"},
-                         "uno propio vuelve a las de su base")
-        self.assertEqual(m["oficina"]["heredados"], {"filas": "tactica"}, "sobre táctica, como la deja la configuración")
-        # de dónde sale, sin su línea, lo que no es de su fábrica: foco no dice sus pestañas, las toma de táctica
-        self.assertEqual((m["tactica"]["origenes"], m["foco"]["origenes"].get("filas"), m["estrategia"]["origenes"].get("filas")),
-                         ({}, "tactica", None))
-        self.assertEqual((m["casa"]["origenes"]["filas"], m["casa"]["origenes"]["barra"], m["oficina"]["origenes"]["filas"]),
-                         ("estrategia", "estrategia", "tactica"), "la barra plegada de estrategia es de la configuración")
-        self.assertEqual(m["casa"]["origenes"]["tema"], "tactica")
+        self.assertEqual(m["casa"]["heredados"], {"filas": "tactica"}, "uno propio vuelve a las de su base, como la deja la suya")
+        self.assertEqual(m["oficina"]["heredados"], {"filas": "tactica"})
+        self.assertEqual(m["lectura"]["heredados"], {"barra": "abierta"})
+        # de qué modo sale cada ajuste sin su línea: el modo mismo si es de su fábrica, el primero de sus bases que lo
+        # dice, o "" si es de la base de todos
+        self.assertEqual((m["tactica"]["origenes"]["filas"], m["foco"]["origenes"]["filas"], m["foco"]["origenes"]["barra"],
+                          m["todo"]["origenes"]["filas"]), ("", "", "foco", "todo"))
+        self.assertEqual((m["casa"]["origenes"]["filas"], m["casa"]["origenes"]["barra"], m["oficina"]["origenes"]["filas"],
+                          m["lectura"]["origenes"]["filas"]), ("tactica", "estrategia", "tactica", "todo"))
+        self.assertEqual(m["casa"]["origenes"]["tema"], "")
         self.assertNotIn("agentes", m["casa"]["origenes"], "los agentes no se heredan")
 
     def test_las_pestanas_que_hay(self):
@@ -249,11 +295,12 @@ class LosModos(Prueba):
                          "los bloques sin «dentro» y las pestañas de los proveedores, entre tareas y proyectos")
 
     def test_revisar_las_filas_que_manda_la_pagina(self):
-        c = config.desde_dict({"modos": {"casa": {"filas": "calendario, bloque:viejo"}}})
+        c = config.desde_dict({"modos": {"casa": {"filas": "calendario, bloque:viejo"},
+                                         "estrategia": {"filas": "proyectos, bloque:tablero, bloque:registro"}}})
         r = lambda clave, v: modos.revisar_filas(c, clave, v)  # noqa: E731
-        self.assertEqual(r("tactica", "calendario,tactica , calendario"), "calendario, tactica")
-        self.assertEqual(r("tactica", "tareas, *"), "*")
-        self.assertEqual(r("estandar", "tareas"), "tareas", "«tareas» es la de clave «revisar»")
+        self.assertEqual(r("todo", "calendario,tactica , calendario"), "calendario, tactica")
+        self.assertEqual(r("todo", "tareas, *"), "*")
+        self.assertEqual(r("todo", "tareas"), "tareas", "«tareas» es la de clave «revisar»")
         # la de un módulo que ya no está: la conserva el modo que la nombraba (estrategia, la del tablero), no otro
         self.assertEqual(r("estrategia", "bloque:tablero, proyectos"), "bloque:tablero, proyectos")
         # una pestaña que se sacó del dashboard (estrategia, el plan) no se conserva: se quita
@@ -261,11 +308,12 @@ class LosModos(Prueba):
         with self.assertRaises(config.ErrorDeConfig, msg="solo retiradas: ninguna"):
             r("estrategia", "estrategia")
         self.assertEqual(r("casa", "bloque:viejo, ahora"), "bloque:viejo, ahora")
-        for clave, malo in (("tactica", "bloque:tablero"), ("tactica", "nada"), ("foco", "pestana:leer"), ("tactica", ""), ("tactica", " , ")):
+        for clave, malo in (("todo", "bloque:tablero"), ("todo", "nada"), ("foco", "pestana:leer"), ("todo", ""), ("todo", " , ")):
             with self.assertRaises(config.ErrorDeConfig, msg=f"{clave} {malo}"):
                 r(clave, malo)
-        with self.assertRaises(KeyError):
-            r("lectura", "ahora")
+        for clave in ("lectura", "tactica"):
+            with self.assertRaises(KeyError, msg=clave):
+                r(clave, "ahora")
 
     def test_ajustar_cambia_solo_esas_lineas(self):
         with tempfile.TemporaryDirectory() as d:
@@ -273,12 +321,12 @@ class LosModos(Prueba):
             ruta.write_text(f'raiz = "{d}"\n[terminal]\ncolumnas = 120\n\n[modos.oficina]\nnombre = "oficina"\n'
                             '# a mano\netiquetas = "trabajo"\n')
             # en uno de fábrica sin tabla: la crea con esa línea sola, y lo demás lo sigue heredando
-            self.assertEqual(modos.ajustar(ruta, "estrategia", {"agentes": "vigia,agente:cartero"}), {"agentes": "vigia, cartero"})
+            self.assertEqual(modos.ajustar(ruta, "todo", {"agentes": "vigia,agente:cartero"}), {"agentes": "vigia, cartero"})
             c = config.cargar(ruta)
-            self.assertEqual(c.modos["estrategia"]["valores"], {"agentes": "vigia, cartero"})
+            self.assertEqual(c.modos["todo"]["valores"], {"agentes": "vigia, cartero"})
             m = {x["clave"]: x for x in modos.todos(c)}
-            self.assertTrue(m["estrategia"]["cambiado"])
-            self.assertEqual((m["estrategia"]["valores"]["columnas"], m["tactica"]["valores"]["agentes"]), (120, ""))
+            self.assertTrue(m["todo"]["cambiado"])
+            self.assertEqual((m["todo"]["valores"]["columnas"], m["foco"]["valores"]["agentes"]), (120, ""))
             # en uno propio: su nombre, sus etiquetas y el comentario quedan
             modos.ajustar(ruta, "oficina", {"agentes": "-"})
             texto = ruta.read_text()
@@ -287,18 +335,13 @@ class LosModos(Prueba):
             # todos otra vez: la línea se va; y uno de fábrica que se queda sin nada vuelve a ser el de fábrica
             modos.ajustar(ruta, "oficina", {"agentes": ""})
             self.assertEqual(config.cargar(ruta).modos["oficina"]["valores"], {"etiquetas": "trabajo"})
-            modos.ajustar(ruta, "estrategia", {"agentes": "*"})
-            self.assertNotIn("modos.estrategia", ruta.read_text())
-            self.assertFalse(next(x for x in modos.todos(config.cargar(ruta)) if x["clave"] == "estrategia")["cambiado"])
-            # «estandar» es «tactica»: escribe en la de ahora, y quitar la quita también de la de antes
-            ruta.write_text(ruta.read_text() + '\n[modos.estandar]\nbarra = "plegada"\nagentes = "vigia"\n')
-            modos.ajustar(ruta, "estandar", {"agentes": ""})
-            c = config.cargar(ruta)
-            self.assertEqual((c.modos["estandar"]["valores"], "tactica" in c.modos), ({"barra": "plegada"}, False))
-            self.assertEqual(modos.todos(c)[0]["valores"]["agentes"], "")
-            # un propio que no está no se crea; un valor que no sirve no se escribe
-            with self.assertRaises(KeyError):
-                modos.ajustar(ruta, "lectura", {"agentes": "vigia"})
+            modos.ajustar(ruta, "todo", {"agentes": "*"})
+            self.assertNotIn("modos.todo", ruta.read_text())
+            self.assertFalse(next(x for x in modos.todos(config.cargar(ruta)) if x["clave"] == "todo")["cambiado"])
+            # un propio que no está no se crea (tampoco táctica, que ya no es de fábrica); un valor que no sirve no se escribe
+            for clave in ("lectura", "tactica"):
+                with self.assertRaises(KeyError, msg=clave):
+                    modos.ajustar(ruta, clave, {"agentes": "vigia"})
             antes = ruta.read_text()
             with self.assertRaises(config.ErrorDeConfig):
                 modos.ajustar(ruta, "foco", {"agentes": "vigia, -"})
@@ -314,12 +357,17 @@ class LosModos(Prueba):
             c = config.cargar(ruta)
             self.assertEqual(c.modos["lectura"]["valores"], {"barra": "oculta"})
             self.assertEqual(c.modos["lectura"]["base"], "todo")
-            # guardar «estandar» (una página de antes) es guardar «tactica», y la tabla vieja se va
-            ruta.write_text(ruta.read_text() + '[modos.estandar]\nbarra = "plegada"\n')
-            modos.guardar(ruta, "estandar", {"barra": "oculta"})
-            texto = ruta.read_text()
-            self.assertNotIn("modos.estandar", texto)
-            self.assertEqual(config.cargar(ruta).modos["tactica"]["valores"], {"barra": "oculta"})
+            # la tabla se reescribe en su lugar, con sus comentarios: el orden del archivo es el de la lista
+            ruta.write_text(ruta.read_text() + '\n[modos.tactica]\n# a mano\nbarra = "plegada"\navisos = "urgentes"\n')
+            self.assertEqual(modos.claves(config.cargar(ruta)), ["todo", "foco", "lectura", "tactica"])
+            modos.guardar(ruta, "lectura", {"barra": "plegada", "filas": "ahora"}, "lectura")
+            modos.guardar(ruta, "tactica", {"barra": "oculta"}, "táctica")
+            c = config.cargar(ruta)
+            self.assertEqual(modos.claves(c), ["todo", "foco", "lectura", "tactica"])
+            self.assertEqual((c.modos["tactica"], c.modos["lectura"]["valores"]),
+                             ({"nombre": "táctica", "valores": {"barra": "oculta"}}, {"barra": "plegada", "filas": "ahora"}))
+            self.assertNotIn("base", c.modos["lectura"], "guardar sin base la quita")
+            self.assertIn("# a mano", ruta.read_text())
             self.assertTrue(modos.borrar(ruta, "tactica"))
             self.assertIn("# mi config", ruta.read_text())
             self.assertTrue(modos.borrar(ruta, "lectura"))
@@ -347,7 +395,7 @@ class LaApi(Prueba):
         c = TestClient(api.app)
         d = c.get("/modos").json()
         self.assertIn("barra", [a["clave"] for a in d["catalogo"]])
-        self.assertEqual([m["clave"] for m in d["modos"]], ["tactica", "estrategia", "foco", "todo"])
+        self.assertEqual([m["clave"] for m in d["modos"]], ["todo", "foco"])
         r = c.put("/modos/lectura", json={"valores": {"barra": "plegada", "fondo": "ninguno"}, "nombre": "lectura"})
         self.assertEqual(r.status_code, 200)
         self.assertIn("lectura", [m["clave"] for m in r.json()["modos"]])
@@ -360,7 +408,7 @@ class LaApi(Prueba):
         r = c.patch("/modos/foco", json={"valores": {"agentes": "vigia"}})
         self.assertEqual(r.status_code, 200)
         m = {x["clave"]: x for x in r.json()["modos"]}
-        self.assertEqual((m["foco"]["valores"]["agentes"], m["foco"]["valores"]["barra"], m["tactica"]["valores"]["agentes"]),
+        self.assertEqual((m["foco"]["valores"]["agentes"], m["foco"]["valores"]["barra"], m["todo"]["valores"]["agentes"]),
                          ("vigia", "oculta", ""), "solo esa línea: lo demás de foco sigue siendo de fábrica")
         self.assertEqual(config.cargar(self.ruta).modos["foco"]["valores"], {"agentes": "vigia"})
         self.assertEqual(c.patch("/modos/foco", json={"valores": {"agentes": "-, vigia"}}).status_code, 422)
@@ -388,7 +436,7 @@ class LaApi(Prueba):
         self.assertEqual(c.patch("/modos/foco", json={"valores": {"filas": ""}}).status_code, 422, "al menos una")
         self.assertEqual(c.patch("/modos/lectura", json={"valores": {"filas": "ahora"}}).status_code, 404)
         self.assertEqual(config.cargar(self.ruta).modos["foco"]["valores"], {"filas": "calendario, ahora"})
-        # null quita la línea: foco vuelve a heredar las de táctica, y sin nada más, a ser el de fábrica
+        # null quita la línea: foco vuelve a las de la base, y sin nada más, a ser el de fábrica
         r = c.patch("/modos/foco", json={"valores": {"filas": None}})
         foco = next(x for x in r.json()["modos"] if x["clave"] == "foco")
         self.assertEqual((foco["valores"]["filas"], foco["cambiado"]), ("tactica, calendario", False))

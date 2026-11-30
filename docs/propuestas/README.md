@@ -58,6 +58,13 @@ el primer paso sin hacer de la primera propuesta.
    **[auditoria-proyectos.md](auditoria-proyectos.md)**: la pestaña «proyectos» medida contra esos principios (26-nov):
    seis faltas graves (el nombre que se pierde, nada de borde a borde, filas y cabeceras a mano, el detalle sin barra,
    el detalle en una columna, el divisor corto), las menores y el orden para arreglarlas. Nada decidido.
+   **[campos-editables.md](campos-editables.md)**: cambiar un valor donde se ve (el estado, el responsable, el plazo),
+   en un detalle y en una tabla, con un solo editor por tipo, guardar al tiro y deshacer; qué campos se cambian lo
+   declara el tipo de objeto. El catastro de lo que hoy cambia valores, el componente, la declaración y cómo se
+   escribiría (26-nov). Prototipo en el catálogo; nada escrito de verdad, decisiones abiertas.
+   **[movil-barras.md](movil-barras.md)**: el alto de las barras en el teléfono (28-nov): táctil si llevan algo que se
+   aprieta (`--barra-tactil-alto`, 51.7px), de lectura si no. Hechas la cabecera y la banda de los modos; el catastro
+   del resto, medido y sin cambiar.
    **[equipo.md](equipo.md)**: el prototipo de la vista de las personas del equipo (26-nov), en el catálogo con datos
    inventados: la lista, la ficha (1:1, compromisos en las dos direcciones, capacidad, proyectos) y las apreciaciones de
    los 1:1 en una pestaña aparte, con sus reglas de privacidad como requisitos. Extiende la pantalla «equipo» de hoy;

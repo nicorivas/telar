@@ -505,6 +505,23 @@ class Repo:
     ruta: Path
     #: el archivo de su perfil, si no es `.telar/perfil.yaml` en su carpeta
     perfil: str = ""
+    #: si telar sube solo lo que commitea ahí (un campo cambiado desde la página, telar.campos): None es lo de fábrica
+    #: (sí en el de la raíz, no en los demás: un repositorio de equipo lo sube su sincronización)
+    subir: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AlDia:
+    """Si los repositorios están al día con los suyos de arriba (`[al_dia]`, telar.repos_al_dia)."""
+
+    #: cada cuánto se trae lo de arriba (`git fetch`), en segundos; 0 lo apaga (sin fetch y sin avisos). Sin la tabla,
+    #: apagado: telar no sale de la máquina si no se le pide; con la tabla y sin `cada`, AL_DIA_CADA
+    cada: float = 0.0
+    #: lo más que espera un fetch, en segundos
+    tope: float = 20.0
+    #: la tecla del atajo que sincroniza (el que ofrece el aviso de un repositorio que divergió); None: el de
+    #: `[atajos]` cuyo mensaje es /sincronizar; "" ninguno
+    sincronizar: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -653,6 +670,10 @@ class Config:
     #: Las que no se nombran van después, en su orden de siempre.
     dashboard_orden: tuple[str, ...] = ()
     dashboard_ocultas: tuple[str, ...] = ()
+    #: las columnas de una lista del dashboard (`[dashboard.columnas]`): la lista → las claves de sus columnas, en su
+    #: orden (`proyectos`, la lista de proyectos; `proyectos_tabla`, su tabla extendida). La que no está, la de fábrica
+    #: (la página la sabe); una lista vacía, ninguna columna
+    dashboard_columnas: dict = field(default_factory=dict)
     #: máquinas donde pueden vivir hilos. Sin ninguna, no hay hilos remotos.
     #: las partes de la vida (`[mundos]`), en el orden en que se declaran; vacío, nada dice mundo
     mundos: tuple[Mundo, ...] = ()
@@ -668,6 +689,9 @@ class Config:
     mundos_donde: dict = field(default_factory=dict)
     #: lo de la raíz que esta máquina no aplica (el horario de un mundo que no declara, un `fuera` que no es de los suyos)
     mundos_sobran: tuple[str, ...] = ()
+    #: los modos que un mundo nombra (`[mundos.<n>] modos`) y no hay: (mundo, modo). No cuentan (sin ninguno que haya,
+    #: el mundo los tiene todos) y `telar doctor` lo dice
+    mundos_modos_raros: tuple[tuple[str, str], ...] = ()
     remotos: tuple[Remoto, ...] = ()
     #: los repositorios de trabajo, cada uno con su perfil (`[repos.<nombre>]`). Sin ninguno, solo `raiz`.
     repos: tuple[Repo, ...] = ()
@@ -675,6 +699,8 @@ class Config:
     puerta: Puerta = field(default_factory=Puerta)
     #: el vocabulario de estados de las iniciativas (`[iniciativas]`)
     iniciativas: Iniciativas = field(default_factory=Iniciativas)
+    #: si los repositorios están al día con los de arriba (`[al_dia]`)
+    al_dia: AlDia = field(default_factory=AlDia)
     #: de qué archivo salió esta configuración; None si son puros valores por defecto.
     origen: Path | None = None
 
@@ -734,6 +760,32 @@ def _numero(valor: object, contexto: str) -> float:
     if valor <= 0:
         raise ErrorDeConfig(f"{contexto}: se esperaba un número positivo, llegó {valor!r}")
     return float(valor)
+
+
+#: cada cuánto se trae lo de arriba con `[al_dia]` declarada y sin `cada` (segundos)
+AL_DIA_CADA = 300.0
+
+
+def _al_dia(tabla: dict) -> AlDia:
+    """`[al_dia]`: declararla lo enciende. `cada` (una duración: «5m», «30s», un número son minutos; 0 o «no» lo apaga;
+    sin decirla, AL_DIA_CADA), `tope` (segundos) y `sincronizar` (la tecla de un atajo, "" ninguno)."""
+    sobra = set(tabla) - {"cada", "tope", "sincronizar"}
+    if sobra:
+        raise ErrorDeConfig(f"al_dia.{sorted(sobra)[0]}: no existe")
+    valores: dict = {"cada": AL_DIA_CADA}
+    if "cada" in tabla:
+        try:
+            valores["cada"] = duracion(tabla["cada"])
+        except ValueError as e:
+            raise ErrorDeConfig(f"al_dia.cada: {e}") from e
+    if "tope" in tabla:
+        valores["tope"] = _numero(tabla["tope"], "al_dia.tope")
+    if "sincronizar" in tabla:
+        v = tabla["sincronizar"]
+        if not isinstance(v, str):
+            raise ErrorDeConfig(f"al_dia.sincronizar: se esperaba la tecla de un atajo, llegó {v!r}")
+        valores["sincronizar"] = v.strip()
+    return AlDia(**valores)
 
 
 def _tabla(valor: object, contexto: str) -> dict:
@@ -816,6 +868,28 @@ def _un_modulo(nombre: str, cuerpo: object, datos: dict) -> tuple[object, dict]:
             raise ErrorDeConfig(f"modulos.{nombre}: la [{_SECCION_DEL_MODULO[tabla]}] de su modulo.toml no vale: {e}") from None
         aportes[tabla] = aporte
     return m, aportes
+
+
+#: las listas del dashboard cuyas columnas se eligen (`[dashboard.columnas]`): la de proyectos y su tabla extendida, la
+#: de los negocios (proyectos › comercial) y la de las iniciativas (proyectos › interno)
+LISTAS_CON_COLUMNAS = ("proyectos", "proyectos_tabla", "comercial", "interno")
+#: la clave de una columna: una de fábrica (`plazo`) o un campo declarado (`campo:gestor`)
+_CLAVE_COLUMNA = re.compile(r"[a-z][a-z0-9_]*(:[^\s,\[\]\"']+)?")
+
+
+def _columnas_dashboard(cuerpo) -> dict:
+    """`[dashboard.columnas]`: cada lista (LISTAS_CON_COLUMNAS) → las claves de sus columnas, en su orden, sin repetir.
+    Qué columnas hay lo sabe la página (depende de los campos que declara el perfil): una que no conoce, la salta."""
+    tabla = _tabla(cuerpo, "dashboard.columnas")
+    salida: dict[str, tuple[str, ...]] = {}
+    for lista, v in tabla.items():
+        if lista not in LISTAS_CON_COLUMNAS:
+            raise ErrorDeConfig(f"dashboard.columnas.{lista}: no existe (hay {', '.join(LISTAS_CON_COLUMNAS)})")
+        if not isinstance(v, list) or not all(isinstance(x, str) and _CLAVE_COLUMNA.fullmatch(x.strip()) for x in v):
+            raise ErrorDeConfig(f"dashboard.columnas.{lista}: se esperaba una lista de columnas («plazo», «campo:gestor»),"
+                                f" llegó {v!r}")
+        salida[lista] = tuple(dict.fromkeys(x.strip() for x in v))
+    return salida
 
 
 # ── las vistas (`[vistas.<clave>]`) ─────────────────────────────────────────────────
@@ -1300,16 +1374,19 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
         repos_ = []
         for nombre, cuerpo in tabla.items():
             cuerpo = _tabla(cuerpo, f"repos.{nombre}")
-            sobra = set(cuerpo) - {"ruta", "perfil"}
+            sobra = set(cuerpo) - {"ruta", "perfil", "subir"}
             if sobra:
                 raise ErrorDeConfig(f"repos.{nombre}.{sorted(sobra)[0]}: no existe")
+            subir_ = cuerpo.get("subir")
+            if subir_ is not None and not isinstance(subir_, bool):
+                raise ErrorDeConfig(f"repos.{nombre}.subir: true o false, llegó {subir_!r}")
             ruta = cuerpo.get("ruta", "")
             if not isinstance(ruta, str) or not ruta.strip():
                 raise ErrorDeConfig(f"repos.{nombre}.ruta: se esperaba la carpeta del repositorio, llegó {ruta!r}")
             perfil_ = cuerpo.get("perfil", "")
             if not isinstance(perfil_, str):
                 raise ErrorDeConfig(f"repos.{nombre}.perfil: se esperaba la ruta de un perfil, llegó {perfil_!r}")
-            repos_.append(Repo(nombre=nombre, ruta=Path(os.path.expanduser(ruta.strip())), perfil=perfil_.strip()))
+            repos_.append(Repo(nombre=nombre, ruta=Path(os.path.expanduser(ruta.strip())), perfil=perfil_.strip(), subir=subir_))
         cambios["repos"] = tuple(repos_)
 
     if "remotos" in datos:
@@ -1470,7 +1547,7 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
 
     if "dashboard" in datos:
         cuerpo = _tabla(datos["dashboard"], "dashboard")
-        sobra = set(cuerpo) - {"orden", "ocultas"}
+        sobra = set(cuerpo) - {"orden", "ocultas", "columnas"}
         if sobra:
             raise ErrorDeConfig(f"dashboard.{sorted(sobra)[0]}: no existe")
         for campo in ("orden", "ocultas"):
@@ -1478,6 +1555,8 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
             if not isinstance(v, list) or not all(isinstance(x, str) and x.strip() for x in v):
                 raise ErrorDeConfig(f"dashboard.{campo}: se esperaba una lista de pestañas, llegó {v!r}")
             cambios[f"dashboard_{campo}"] = tuple(x.strip() for x in v)
+        if "columnas" in cuerpo:
+            cambios["dashboard_columnas"] = _columnas_dashboard(cuerpo["columnas"])
 
     if "resultados" in datos:
         tabla = _tabla(datos["resultados"], "resultados")
@@ -1576,6 +1655,7 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
         from telar import modos as mod_modos
 
         cambios["modos"] = {k: mod_modos.validar(k, v) for k, v in _tabla(datos["modos"], "modos").items()}
+        mod_modos.revisar_bases(cambios["modos"])
     if "glifos" in datos:
         from telar import glifos as mod_glifos
 
@@ -1610,11 +1690,13 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
         tabla_mundos, cambios["mundos_donde"], cambios["mundos_sobran"] = mundos_raiz.juntar(
             _tabla(datos["mundos"], "mundos"), de_raiz_mundos)
         cambios["mundos"], cambios["mundos_fuera"] = _mundos(tabla_mundos, temas=hay_temas)
-        _modos_de_mundos(cambios["mundos"], cambios.get("modos", base.modos))
+        cambios["mundos"], cambios["mundos_modos_raros"] = _sin_modos_raros(cambios["mundos"], cambios.get("modos", base.modos))
     if "modos" in datos or "temas" in cambios:
         _temas_de_modos(cambios.get("modos", base.modos), hay_temas)
     if "iniciativas" in datos:
         cambios["iniciativas"] = _iniciativas(_tabla(datos["iniciativas"], "iniciativas"))
+    if "al_dia" in datos:
+        cambios["al_dia"] = _al_dia(_tabla(datos["al_dia"], "al_dia"))
 
     desconocidas = set(datos) - {
         "multiplexor", "sesion", "raiz", "estado", "perfil", "intervalos", "proveedores",
@@ -1623,6 +1705,7 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
         "tipos", "repos", "vistas",  # `vistas`: ya traducidas por _con_vistas
         "disparadores",  # leídos por _con_disparadores
         "terminal", "modos", "glifos", "temas", "instruccion", "mundos", "iniciativas", "avisos",
+        "al_dia",
     }
     if desconocidas:
         sobra = ", ".join(sorted(desconocidas))
@@ -1632,19 +1715,35 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
 
 
 def _modos_de_mundos(mundos, propios: dict) -> None:
-    """Que los `modos` de cada mundo existan: los de fábrica y los de `[modos]`. ErrorDeConfig con los que hay."""
+    """Que los `modos` de cada mundo existan: los de fábrica y los de `[modos]`. ErrorDeConfig con los que hay. Es para
+    lo que se va a escribir (⚙ mundos, telar.mundos.ajustar); al leer, uno que no hay no cuenta (`_sin_modos_raros`)."""
     from telar import modos as mod_modos
 
-    hay = [*mod_modos.DE_FABRICA, *(k for k in mod_modos.con_alias(propios or {}) if k not in mod_modos.DE_FABRICA)]
+    hay = [*mod_modos.DE_FABRICA, *(k for k in (propios or {}) if k not in mod_modos.DE_FABRICA)]
     for m in mundos:
         raro = next((x for x in m.modos if x not in hay), "")
         if raro:
             raise ErrorDeConfig(f"mundos.{m.nombre}.modos: «{raro}» no es un modo ({', '.join(hay)})")
 
 
+def _sin_modos_raros(mundos, propios: dict) -> tuple[tuple, tuple[tuple[str, str], ...]]:
+    """Los mundos sin los modos que nombran y no hay (uno que se borró, o táctica y estrategia en una configuración que no
+    los tiene, desde que no vienen de fábrica): no cuentan, y si ninguno de los suyos hay, el mundo los tiene todos. La
+    configuración se sigue leyendo; `telar doctor` dice cuáles. Devuelve los mundos y los (mundo, modo) que sobraban."""
+    from telar import modos as mod_modos
+
+    hay = {*mod_modos.DE_FABRICA, *(propios or {})}
+    salida, raros = [], []
+    for m in mundos:
+        fuera = [x for x in m.modos if x not in hay]
+        raros += [(m.nombre, x) for x in fuera]
+        salida.append(replace(m, modos=tuple(x for x in m.modos if x in hay)) if fuera else m)
+    return tuple(salida), tuple(raros)
+
+
 def _modos_del_mundo(nombre: str, valor) -> tuple[str, ...]:
-    """`[mundos.<nombre>] modos`: una lista de claves de modos, con al menos una (sin la línea, todos). Los nombres de
-    antes pasan a los de ahora (`estandar` es `tactica`); sin repetir, en su orden: el primero es al que entra."""
+    """`[mundos.<nombre>] modos`: una lista de claves de modos, con al menos una (sin la línea, todos); sin repetir, en
+    su orden: el primero es al que entra."""
     from telar import modos as mod_modos
 
     if not isinstance(valor, list) or not all(isinstance(x, str) and x.strip() for x in valor):
@@ -1653,7 +1752,7 @@ def _modos_del_mundo(nombre: str, valor) -> tuple[str, ...]:
         raise ErrorDeConfig(f"mundos.{nombre}.modos: al menos uno; sin la línea, el mundo tiene todos")
     claves = []
     for x in valor:
-        clave = mod_modos.ALIAS.get(x.strip(), x.strip())
+        clave = x.strip()
         if not mod_modos.CLAVE.match(clave):
             raise ErrorDeConfig(f"mundos.{nombre}.modos: «{x}» no es la clave de un modo (minúsculas, números y guiones)")
         claves.append(clave)

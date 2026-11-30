@@ -161,7 +161,7 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
         assert.ok(F.NIVELES.some(n => n.nivel === a.nivel), `${a.clave}: su nivel existe`);
     }
     assert.deepEqual(Object.values(M.AVISOS).filter(a => a.nivel === 'conexion').map(a => a.clave), ['conexion'], 'el nivel de la conexión, solo ella');
-    assert.deepEqual(M.ESCENAS.map(e => e.clave), ['ninguno', 'sin-conexion', 'fuente', 'varios']);
+    assert.deepEqual(M.ESCENAS.map(e => e.clave), ['ninguno', 'sin-conexion', 'fuente', 'campo', 'repos', 'varios']);
     assert.equal(M.escena('no-existe').clave, 'ninguno');
     // el catálogo las arma todas, y la página entera de cada una
     assert.ok(C.filasEstados().length >= M.ESCENAS.length + 3);
@@ -331,4 +331,67 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     A.soloEstos('archivo:', []);
 }
 
-console.log('avisos: 14 grupos de pruebas, bien');
+// 15. los repositorios que no están al día (web/repos-al-dia.ts): al día, nada; solo atrás, «traer»; divergido, en el color
+//     de cuidado y con el atajo que sincroniza (no «traer»); solo sin subir, el atajo; de otra máquina, con su nombre; los
+//     títulos de lo que falta y de cuándo es lo último de arriba; lo que dijo el último traer, mientras arriba sea lo mismo
+{
+    const R = await armar('web/repos-al-dia');
+    const ahora = Date.parse('2026-11-27T12:00:00');
+    const c = (n, t) => ({ commit: `c${n}`, cuando: '2026-11-27T11:40:00-03:00', autor: 'Ana', titulo: t });
+    const repo = (nombre, o = {}) => ({ nombre, ruta: `/casa/${nombre}`, maquina: '', rama: 'main', arriba: 'origin/main', estado: 'al-dia',
+        atras: 0, sin_subir: 0, faltan: [], propios: [], arriba_cuando: '2026-11-27T11:40:00', arriba_commit: 'abc', revisado: '2026-11-27T11:58:00',
+        intento: '', falla: '', ...o });
+    const datos = { cada: 300, fallas: {}, sincronizar: { tecla: 'n', nombre: '⟳ sincronizar' }, repos: [
+        repo('casa'),
+        repo('equipo', { estado: 'atras', atras: 24, faltan: [c(1, 'fichas nuevas'), c(2, 'nombres'), c(3, 'tres'), c(4, 'cuatro'), c(5, 'cinco')] }),
+        repo('notas', { estado: 'divergido', atras: 2, sin_subir: 3, faltan: [c(1, 'a'), c(2, 'b')], propios: [c(3, 'mío')] }),
+        repo('obra', { estado: 'sin-subir', sin_subir: 1, propios: [c(1, 'un campo')] }),
+        repo('equipo', { maquina: 'servidor', estado: 'atras', atras: 1, faltan: [c(1, 'del laptop')] }),
+        repo('suelto', { estado: 'sin-arriba', arriba: '' }),
+    ] };
+    const traidos = [], sincronizados = [];
+    const l = R.avisosDeRepos(datos, r => traidos.push(`${r.maquina}:${r.nombre}`), t => sincronizados.push(t), new Map(), new Set(), ahora);
+    assert.deepEqual(l.map(x => x.texto), ['equipo: 24 atrás', 'notas: 2 atrás · 3 sin subir', 'obra: 1 sin subir', 'equipo en servidor: 1 atrás'],
+        'al día y sin rama de arriba, nada');
+    const [atras, divergido, subir, alla] = l;
+    assert.equal(atras.clave, 'repos::equipo');
+    assert.equal(atras.nivel, 'aviso');
+    assert.equal(atras.cuando, 'hace');
+    assert.equal(atras.desde, Date.parse('2026-11-27T11:40:00'), 'desde lo último de arriba');
+    assert.match(atras.detalle, /Lo último de arriba \(origin\/main\) es de hoy a las 11:40\. Faltan: «fichas nuevas», «nombres», «tres», «cuatro» y 20 más\./);
+    assert.deepEqual(atras.acciones.map(a => a.id), ['traer']);
+    atras.acciones[0].hacer();
+    alla.acciones[0].hacer();
+    assert.deepEqual(traidos, [':equipo', 'servidor:equipo'], 'el de otra máquina se trae allá');
+    assert.match(atras.acciones[0].ayuda, /los 24 commits/);
+    assert.equal(divergido.nivel, 'falla');
+    assert.deepEqual(divergido.acciones.map(a => [a.id, a.texto]), [['sincronizar', '⟳ sincronizar']], 'divergido no se trae');
+    assert.match(divergido.detalle, /Faltan: «a» y «b»\. Sin subir: «mío» y 2 más\./);
+    assert.match(divergido.hacer, /rebasar/);
+    divergido.acciones[0].hacer();
+    assert.deepEqual(sincronizados, ['n'], 'el mismo atajo de su tecla');
+    assert.deepEqual(subir.acciones.map(a => a.id), ['sincronizar']);
+    assert.equal(alla.clave, 'repos:servidor:equipo');
+    // sin atajo que sincronice: lo dice, sin botón
+    const sin = R.avisosDeRepos({ ...datos, sincronizar: null }, () => {}, () => {}, new Map(), new Set(), ahora);
+    assert.deepEqual(sin[1].acciones, []);
+    assert.match(sin[1].hacer, /la sincronización/);
+    // un fetch que falló, y lo que dijo el último traer (mientras arriba siga igual); trayendo, con su círculo y sin el botón
+    const malo = { ...datos, repos: [repo('equipo', { estado: 'atras', atras: 1, faltan: [c(1, 'x')], falla: 'no respondió en 20 s', revisado: '2026-11-26T09:05:00' })] };
+    const intentos = new Map([['repos::equipo', { arriba: 'abc', detalle: 'no traje nada: lo que llega cambia a.md' }]]);
+    const [m] = R.avisosDeRepos(malo, () => {}, () => {}, intentos, new Set(['repos::equipo']), ahora);
+    assert.match(m.detalle, /No se pudo revisar arriba \(no respondió en 20 s\): lo de arriba es lo que se sabía ayer a las 09:05\. Al traer: no traje nada/);
+    assert.equal(m.curso, 'gira');
+    assert.deepEqual(m.acciones, []);
+    const [otro] = R.avisosDeRepos({ ...malo, repos: [{ ...malo.repos[0], arriba_commit: 'def' }] }, () => {}, () => {}, intentos, new Set(), ahora);
+    assert.doesNotMatch(otro.detalle, /Al traer/, 'llegó otra cosa arriba: lo de antes ya no vale');
+    assert.equal(R.cuandoFue('2026-11-20T08:00:00', ahora), 'el 20-nov a las 08:00');
+    // en la franja: con su botón y su globo
+    A.soloEstos('repos:', l);
+    const html = F.lista(A.vigentes().map(x => A.paraDibujar(x, ahora)));
+    assert.match(html, /data-valor="traer" title="trae los 24 commits de arriba \(git merge --ff-only\)">traer</);
+    assert.ok(A.hacer('repos::equipo', 'traer'));
+    A.soloEstos('repos:', []);
+}
+
+console.log('avisos: 15 grupos de pruebas, bien');

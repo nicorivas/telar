@@ -1152,6 +1152,72 @@ class VistaDeLectura(Orden):
             codigo, _, error = self.correr("tarea", "T1", "--accion", "0", "--conexiones", mal if isinstance(mal, str) else json.dumps(mal))
             self.assertEqual(codigo, 2, error)
 
+    def test_vincular_cualquier_nota_del_repositorio(self):
+        """Una acción con `cualquier_nota` (vincular, en la ficha de una lectura) acepta además cualquier documento .md del
+        repositorio (una nota del grafo que se buscó), con tipo de su vocabulario y porqué; nunca una que no está, una
+        que se sale de la raíz o algo que no es un .md. Sin ese campo, sigue como siempre."""
+        import sys
+
+        salida = Path(self.tmp.name) / "salida.txt"
+        escribir = [sys.executable, "-c", f"import sys; open({str(salida)!r}, 'w').write(sys.argv[1])", "{conexiones}"]
+        pagina = {"titulo": "una lectura", "bloques": [{"texto": "nada nombrado"}],
+                  "conexiones": [{"nota": "notas/a.md", "titulo": "A", "tipo": "informa", "porque": "por a", "ancla": "", "elegida": True}],
+                  "tipos": [{"tipo": "informa"}, {"tipo": "tensiona"}],
+                  "acciones": [{"nombre": "vincular", "rol": "vincular", "cualquier_nota": True, "comando": escribir},
+                               {"nombre": "guardar", "rol": "guardar", "comando": escribir}]}
+        codigo_py = f"import json; print(json.dumps({pagina!r}))"
+        ruta = Path(self.tmp.name) / "config.toml"
+        ruta.write_text('[proveedores.tareas]\ntipo = "comando"\ncomando = ["true"]\n'
+                        f'detalle = [{json.dumps(sys.executable)}, "-c", {json.dumps(codigo_py)}, "{{id}}"]\n', encoding="utf-8")
+        os.environ["TELAR_CONFIG"] = str(ruta)
+        self.addCleanup(os.environ.pop, "TELAR_CONFIG", None)
+        raiz = Path(self.tmp.name) / "raiz"
+        for nota in ("notas/a.md", "otras/lejos.md", "otras/dato.txt"):
+            (raiz / nota).parent.mkdir(parents=True, exist_ok=True)
+            (raiz / nota).write_text("# x\n", encoding="utf-8")
+        (Path(self.tmp.name) / "fuera.md").write_text("# fuera\n", encoding="utf-8")
+        os.environ["TELAR_RAIZ"] = str(raiz)
+
+        una = json.dumps([{"nota": "otras/lejos.md", "tipo": "tensiona", "porque": " la discute ", "titulo": "Lejos"}])
+        self.assertEqual(self.json_de("tarea", "T1", "--rol", "vincular", "--conexiones", una, "--json")["hecho"], "vincular")
+        self.assertEqual(json.loads(salida.read_text(encoding="utf-8")),
+                         [{"nota": "otras/lejos.md", "tipo": "tensiona", "porque": "la discute", "titulo": "Lejos"}])
+        # la que propone la ficha, también (quitarla, o volver a mandarla)
+        self.json_de("tarea", "T1", "--rol", "vincular", "--conexiones", json.dumps([{"nota": "notas/a.md"}]), "--json")
+        self.assertEqual(json.loads(salida.read_text(encoding="utf-8"))[0]["nota"], "notas/a.md")
+        for mal in ([{"nota": "otras/no-esta.md", "tipo": "tensiona", "porque": "x"}],
+                    [{"nota": "../fuera.md", "tipo": "tensiona", "porque": "x"}],
+                    [{"nota": str(Path(self.tmp.name) / "fuera.md"), "tipo": "tensiona", "porque": "x"}],
+                    [{"nota": "otras/dato.txt", "tipo": "tensiona", "porque": "x"}],
+                    [{"nota": "otras/lejos.md", "tipo": "contiene", "porque": "x"}],
+                    [{"nota": "otras/lejos.md", "tipo": "tensiona", "porque": "  "}],
+                    [{"nota": "otras/lejos.md", "porque": "x"}]):
+            codigo, _, error = self.correr("tarea", "T1", "--rol", "vincular", "--conexiones", json.dumps(mal))
+            self.assertEqual(codigo, 2, f"{mal}: {error}")
+        # sin `cualquier_nota`, una que no propone ni nombra no entra
+        codigo, _, error = self.correr("tarea", "T1", "--rol", "guardar", "--conexiones", una)
+        self.assertEqual(codigo, 2)
+        self.assertIn("no es una de las conexiones que propone la ficha", error)
+
+    def test_los_actos_de_una_lectura_se_validan(self):
+        """La relevancia, los comentarios, si se pidió guardarla y el original: cada uno con su forma, o null."""
+        from telar.ordenes.seccion import validar
+
+        bien = {"titulo": "x", "bloques": [], "relevante": {"valor": "si", "fecha": "2026-11-28 10:14"},
+                "comentarios": [{"fecha": "2026-11-28 10:15", "texto": "uno"}], "guardada": {"fecha": "2026-11-28 10:16", "hecha": False},
+                "original": {"ruta": "feed/originales/k.md", "maquina": "servidor", "url": "https://x", "falla": "", "fecha": "2026-11-28 09:00"},
+                "acciones": [{"nombre": "vincular", "rol": "vincular", "cualquier_nota": True, "comando": ["true"]}]}
+        self.assertEqual(validar(bien), "")
+        self.assertEqual(validar({**bien, "relevante": None, "guardada": None, "original": None, "comentarios": []}), "")
+        self.assertIn("relevante", validar({**bien, "relevante": {"valor": "quizás"}}))
+        self.assertIn("comentarios", validar({**bien, "comentarios": [{"fecha": "x"}]}))
+        self.assertIn("comentarios", validar({**bien, "comentarios": "uno"}))
+        self.assertIn("guardada", validar({**bien, "guardada": {"hecha": "sí"}}))
+        self.assertIn("original", validar({**bien, "original": {"ruta": 3}}))
+        self.assertEqual(validar({**bien, "original": {**bien["original"], "comentarios": 2}}), "")
+        self.assertIn("original", validar({**bien, "original": {**bien["original"], "comentarios": "dos"}}))
+        self.assertIn("cualquier_nota", validar({**bien, "acciones": [{"nombre": "v", "cualquier_nota": "sí", "comando": ["true"]}]}))
+
     def test_las_notas_que_nombra_una_ficha(self):
         """Las calcula igual que la página (leer.ts): las rutas escritas como código en el texto de los bloques, con al
         menos una barra y sin espacios, en el orden en que aparecen, y la `nota` de los temas."""
@@ -1283,8 +1349,8 @@ class AreaDelFrontmatter(Prueba):
 
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "README.md"
-            f.write_text('---\ntitulo: Faro\narea: "PIA"   # la unidad\n---\n\n# Faro\n')
-            self.assertEqual(area_de(f), "PIA")
+            f.write_text('---\ntitulo: Faro\narea: "Taller"   # la unidad\n---\n\n# Faro\n')
+            self.assertEqual(area_de(f), "Taller")
             f.write_text("---\ntitulo: Faro\n---\n\narea: EIC\n")
             self.assertEqual(area_de(f), "")
             f.write_text("# sin frontmatter\narea: GT\n")
@@ -1367,11 +1433,11 @@ internos: [Taller]
         por_ruta = {p["ruta"]: p for p in self.json_de("proyectos", "--json")["proyectos"]}
         nueva = por_ruta["operacion/iniciativas/canales"]
         self.assertEqual((nueva["nombre"], nueva["cliente"], nueva["interno"]), ("Canales del club", "", True))
-        # en la carpeta vieja lleva el cliente de la casa: también es interna (el dashboard le quita ese prefijo)
+        # en la carpeta vieja lleva el cliente de la casa: también es interna, y su nombre es solo el título
         vieja = por_ruta["operacion/proyectos/club-lectura"]
-        self.assertEqual((vieja["nombre"], vieja["cliente"], vieja["interno"]), ("Taller · Club de lectura", "Taller", True))
+        self.assertEqual((vieja["nombre"], vieja["cliente"], vieja["interno"]), ("Club de lectura", "Taller", True))
         afuera = por_ruta["operacion/proyectos/muelle"]
-        self.assertEqual((afuera["cliente"], afuera["interno"]), ("Puerto Sur", False))
+        self.assertEqual((afuera["nombre"], afuera["cliente"], afuera["interno"]), ("Puerto Sur · Muelle nuevo", "Puerto Sur", False))
 
     def test_un_hilo_vinculado_a_la_carpeta_vieja_sigue_y_la_nueva_se_vincula_aparte(self):
         self.correr("hilo", "vincular", "operacion/proyectos/club-lectura", "--hilo", "club-lectura")

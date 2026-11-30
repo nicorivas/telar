@@ -6,6 +6,15 @@
     python3 scripts/medir.py modo:foco hilo:Faro/conv --captura           y una captura PNG de cada pantalla
     python3 scripts/medir.py todas -s .franja --telefono --json           en un teléfono, en JSON
     python3 scripts/medir.py --lista                                       las pantallas que la página tiene hoy
+    python3 scripts/medir.py proyectos --captura --sesion mi-rama          la página y el navegador quedan vivos
+    python3 scripts/medir.py --cerrar mi-rama                              y así se apagan
+
+Con `--sesion <nombre>`, la primera corrida levanta la página y el navegador y los deja vivos (un guardián de fondo los
+cuida); las siguientes solo recargan, cuando lo editado ya está compilado, y navegan: unos 4 s en vez de 10. La sesión
+se cierra con `--cerrar <nombre>`, cuando termina quien la abrió (el agente: el primer proceso hacia arriba que no es
+una shell) o a los `--inactiva` minutos sin uso (15). Con `--captura` se esconden de fábrica las ventanas que salen
+solas y tapan (la de un chat de WhatsApp): `--con-modal` las deja. `--esperar-carga 8` espera a que la carga de la
+máquina baje de 8 antes de empezar.
 
 Levanta la página con `scripts/dev.py` en un puerto libre propio (el código de esta copia, con los datos de verdad),
 entra con la llave sin imprimirla, abre una sola sesión de agent-browser con nombre propio y recorre las pantallas
@@ -16,7 +25,8 @@ que murió sin poder limpiar (un `kill -9`), lo limpia la siguiente.
 
 Las pantallas, por su nombre (sin tildes ni mayúsculas que importen):
 
-    tactica estrategia foco todo     un modo (o modo:<clave>): el clic en la banda de modos
+    todo foco, modo:<clave>          un modo: el clic en la banda de modos. Los de fábrica, por su nombre; los de la
+                                     configuración, con modo:<clave> (modo:tactica: «tactica» sola es la pestaña)
     calendario, te esperan…          una pestaña del dashboard por su nombre, su clave o su acción (o pestana:<x>);
                                      si el modo puesto no la muestra, pone «todo» primero
     pestanas                         todas las pestañas que tiene el dashboard (en el modo todo)
@@ -26,8 +36,8 @@ Las pantallas, por su nombre (sin tildes ni mayúsculas que importen):
     arch:<ruta>                      un archivo en el visor (la ventana encima de lo que se mira)
     obj:<dirección>                  un objeto (tarea:T84, proyecto:…)
     dashboard                        volver al dashboard
-    todas                            los modos, cada pestaña, config, un archivo (el README) y, si corre en un
-                                     hilo (TELAR_HILO), su conversación; foco al final
+    todas                            todo, cada pestaña, config, un archivo (el README) y, si corre en un hilo
+                                     (TELAR_HILO), su conversación; foco al final
 
 En el dashboard nunca se teclea: las letras son atajos que encargan trabajo de verdad. Esto solo hace clics y JS.
 """
@@ -35,6 +45,7 @@ En el dashboard nunca se teclea: las letras son atajos que encargan trabajo de v
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -53,8 +64,10 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 DEV = RAIZ / "scripts" / "dev.py"
 
-#: los modos de fábrica (componentes/modos-mundos.ts, MODOS): la prueba revisa que sean los mismos
-MODOS = ("tactica", "estrategia", "foco", "todo")
+#: los modos de fábrica (componentes/modos-mundos.ts, MODOS): la prueba revisa que sean los mismos. Los de la
+#: configuración van con modo:<clave>
+MODOS = ("todo", "foco")
+CLAVE_MODO = re.compile(r"^[a-z][a-z0-9-]{0,23}$")
 #: las pestañas de fábrica del dashboard, por su clave (vistas/dashboard/panel.ts, `todasLasPestanas`); las de los
 #: bloques, los módulos y los proveedores se leen de la página
 PESTANAS_DE_FABRICA = ("todo", "tactica", "ahora", "esperas", "revisar", "proyectos", "calendario")
@@ -122,8 +135,9 @@ def resolver(nombres: list[str], hilo_propio: str = "", raiz: Path = RAIZ) -> li
             out.append(Pantalla("dashboard"))
         elif t == "modo" or (t == "" and normal(n) in MODOS):
             m = normal(resto)
-            if m not in MODOS:
-                raise ValueError(f"«{crudo}»: no es un modo (hay {', '.join(MODOS)})")
+            if not CLAVE_MODO.match(m):
+                raise ValueError(f"«{crudo}»: no es la clave de un modo (los de fábrica: {', '.join(MODOS)}; uno de la "
+                                 "configuración, modo:<clave>)")
             out.append(Pantalla("modo", m))
         elif t == "config" or (t == "" and normal(n) == "config"):
             out.append(Pantalla("config", sub=normal(resto) if t else ""))
@@ -149,9 +163,9 @@ def resolver(nombres: list[str], hilo_propio: str = "", raiz: Path = RAIZ) -> li
 
 
 def todas(hilo_propio: str = "", raiz: Path = RAIZ) -> list[Pantalla]:
-    """Todas: los modos, cada pestaña (en el modo todo, que las muestra todas), config, un archivo, el hilo propio y
-    foco al final (foco muestra lo último que se miró)."""
-    out = [Pantalla("modo", "tactica"), Pantalla("modo", "estrategia"), Pantalla("modo", "todo"), Pantalla("pestanas"),
+    """Todas: todo, cada pestaña (en el modo todo, que las muestra todas), config, un archivo, el hilo propio y foco al
+    final (foco muestra lo último que se miró). Los modos de la configuración no: van con modo:<clave>."""
+    out = [Pantalla("modo", "todo"), Pantalla("pestanas"),
            Pantalla("config"), Pantalla("arch", str(raiz / "README.md"))]
     if hilo_propio:
         out.append(Pantalla("hilo", hilo_propio, "conv"))
@@ -172,6 +186,16 @@ def segundos(texto: str) -> float:
         v = float(texto)
     except ValueError:
         raise argparse.ArgumentTypeError(f"«{texto}»: en segundos (10, 2.5)") from None
+    if v <= 0:
+        raise argparse.ArgumentTypeError("tiene que ser más que 0")
+    return v
+
+
+def positivo(texto: str) -> float:
+    try:
+        v = float(texto)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"«{texto}»: un número (15, 0.5)") from None
     if v <= 0:
         raise argparse.ArgumentTypeError("tiene que ser más que 0")
     return v
@@ -203,6 +227,24 @@ def analizador() -> argparse.ArgumentParser:
     a.add_argument("--url", help="medir una página que ya corre (http://ip:puerto), sin levantar otra")
     a.add_argument("--puerto", type=int, help="el puerto de la página que se levanta (de fábrica, uno libre entre "
                    f"{PUERTOS.start} y {PUERTOS.stop - 1})")
+    viva = a.add_argument_group("la sesión viva (la página y el navegador, de una corrida a la otra)")
+    viva.add_argument("--sesion", metavar="NOMBRE", help="dejar la página y el navegador vivos con este nombre (la rama): "
+                      "la primera corrida los levanta, las siguientes solo recargan y navegan")
+    viva.add_argument("--cerrar", metavar="NOMBRE", help="cerrar esa sesión (su página y sus navegadores) y salir; "
+                      "«todas», todas las de esta máquina")
+    viva.add_argument("--inactiva", type=positivo, default=INACTIVA_MIN, metavar="MIN",
+                      help=f"la sesión se cierra sola si nadie la usa en estos minutos ({INACTIVA_MIN:g})")
+    viva.add_argument("--dueno", type=int, metavar="PID", help="y también si termina este proceso (de fábrica, quien "
+                      "llamó a medir, saltándose las shells: el agente)")
+    a.add_argument("--sin-modal", dest="sin_modal", action="store_true", default=None,
+                   help="esconder las ventanas que salen solas y tapan (la de un chat de WhatsApp, las quietas); "
+                   "de fábrica, con --captura")
+    a.add_argument("--con-modal", dest="sin_modal", action="store_false", help="no esconderlas, aunque haya --captura")
+    a.add_argument("--tope-pestana", type=segundos, default=15.0, metavar="S",
+                   help="cuánto esperar a que aparezca la pestaña de un proveedor o un módulo (15)")
+    a.add_argument("--esperar-carga", type=positivo, metavar="CARGA", help="antes de empezar, esperar a que la "
+                   "carga de la máquina (la de 1 minuto, la de uptime) baje de esto, hasta --tope-carga")
+    a.add_argument("--tope-carga", type=segundos, default=180.0, metavar="S", help="hasta cuándo esperar la carga (180)")
     return a
 
 
@@ -210,6 +252,16 @@ def analizar(argv: list[str]) -> argparse.Namespace:
     a = analizador()
     o = a.parse_args(argv)
     o.estilos = [p.strip() for e in o.estilo for p in e.split(",") if p.strip()]
+    for n in (o.sesion, o.cerrar):
+        if n is not None and not NOMBRE_SESION.match(n):
+            a.error(f"«{n}»: el nombre de una sesión es de letras, números, - . y _ (la rama)")
+    if o.sesion and o.url:
+        a.error("--sesion levanta su página: sin --url")
+    if o.sin_modal is None:
+        o.sin_modal = o.captura is not None
+    if o.cerrar:
+        o.recorrido = []
+        return o
     if not o.pantallas and not o.lista:
         a.error("¿qué pantallas? (todas, tactica, calendario, hilo:Faro…; --lista dice cuáles hay)")
     if not o.lista and not (o.selector or o.captura is not None or o.js):
@@ -228,6 +280,13 @@ def carpeta_estado() -> Path:
 
 
 def vivo(pid: int) -> bool:
+    # si es un hijo de este proceso que ya terminó (el guardián de una sesión, visto desde quien lo lanzó y sigue
+    # corriendo: las pruebas), es un zombi hasta que alguien lo recoja: se lo recoge aquí, y no cuenta como vivo
+    try:
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return False
+    except (ChildProcessError, OSError):
+        pass
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -317,6 +376,12 @@ def limpiar_restos(ab: str, carpeta: Path | None = None) -> list[str]:
             matar(restos, 3)
         f.unlink(missing_ok=True)
         limpiados.append(f.name)
+    # y las sesiones vivas cuyo guardián murió sin cerrar (un kill -9): sus navegadores y su página
+    for f in sorted((carpeta / "sesiones").glob("*.json")) if (carpeta / "sesiones").is_dir() else []:
+        s = Sesion(f.name.removesuffix(".json"), carpeta)
+        if not s.viva():
+            s.desmontar(ab)
+            limpiados.append(f"sesiones/{f.name}")
     return limpiados
 
 
@@ -359,6 +424,11 @@ class Pagina:
         self.lineas: list[str] = []
         self.url = ""
         self.compilada = False
+        #: cuándo terminó lo último de cada cosa (time.time()): esbuild (app), los estilos (css) y el servidor que se
+        #: reinició (servidor); y si esbuild terminó con errores. Con una sesión viva, una corrida espera a que lo
+        #: que se editó esté compilado antes de recargar
+        self.marcas: dict[str, float] = {}
+        self.errores_app = 0
         self._cambio = threading.Condition()
 
     def arrancar(self) -> None:
@@ -373,8 +443,16 @@ class Pagina:
                 self.lineas.append(linea.rstrip("\n"))
                 if (m := re.search(r"la página en (http://\S+)", linea)):
                     self.url = m[1]
-                if "app.js y componentes.js" in linea and "error" not in linea:
-                    self.compilada = True
+                if "app.js y componentes.js" in linea:
+                    self.marcas["app"] = time.time()
+                    m = re.search(r"con (\d+) error", linea)
+                    self.errores_app = int(m[1]) if m else 0
+                    if not m:
+                        self.compilada = True
+                if "marco.css" in linea and "listo" in linea:
+                    self.marcas["css"] = time.time()
+                if "reinicio el servidor" in linea:
+                    self.marcas["servidor"] = time.time()
                 self._cambio.notify_all()
         with self._cambio:
             self._cambio.notify_all()
@@ -461,6 +539,246 @@ class Navegador:
         self.orden("wait", "--fn", condicion)
 
 
+# ── la sesión viva: la página y el navegador, de una corrida a la otra ───────
+
+#: lo que hay de paso entre quien pide una sesión y medir (la shell de cada orden, un timeout, python): el dueño de la
+#: sesión es el primero hacia arriba que no es uno de estos (el agente que la pidió, típicamente `claude`)
+DE_PASO = re.compile(r"^-?(sh|bash|zsh|dash|fish|ksh|env|timeout|gtimeout|nohup|time|xargs|uvx?|script|caffeinate|"
+                     r"python[\d.]*)$")
+#: cuántos minutos sin uso aguanta una sesión antes de cerrarse sola
+INACTIVA_MIN = 15.0
+#: cada cuánto mira el guardián si su dueño sigue vivo y si la usan
+VIGILAR_CADA = 1.0
+NOMBRE_SESION = re.compile(r"^[\w.-]{1,40}$")
+
+
+def padre_y_nombre(pid: int) -> tuple[int, str]:
+    try:
+        r = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return 0, ""
+    partes = r.stdout.strip().split(None, 1)
+    if len(partes) < 2 or not partes[0].isdigit():
+        return 0, ""
+    return int(partes[0]), Path(partes[1].strip()).name
+
+
+def dueno_automatico(desde: int | None = None) -> tuple[int, str]:
+    """Quién pidió la sesión: subiendo desde el padre, el primer proceso que no es de paso. (0, "") si no hay."""
+    pid = desde or os.getppid()
+    for _ in range(25):
+        if pid <= 1:
+            return 0, ""
+        padre, nombre = padre_y_nombre(pid)
+        if not nombre:
+            return 0, ""
+        if not DE_PASO.match(nombre):
+            return pid, nombre
+        pid = padre
+    return 0, ""
+
+
+def ab_vivo(sesion: str) -> bool:
+    """¿Sigue vivo el daemon de esa sesión de agent-browser? (si murió, la próxima orden abre un navegador nuevo, sin
+    la llave)"""
+    try:
+        return vivo(int((dir_sesiones() / f"{sesion}.pid").read_text().strip()))
+    except (OSError, ValueError):
+        return False
+
+
+class Sesion:
+    """Los archivos de una sesión viva, en <estado>/sesiones/: `<nombre>.json` (lo escribe su guardián: la página, su
+    dirección y sus procesos, quién es su dueño), `<nombre>.usado` (su fecha es el último uso), `<nombre>.navegadores`
+    (las sesiones de agent-browser que abrió, una por línea) y `<nombre>.log` (lo que dijo el guardián)."""
+
+    def __init__(self, nombre: str, estado: Path):
+        self.nombre = nombre
+        self.dir = estado / "sesiones"
+        self.json = self.dir / f"{nombre}.json"
+        self.usado = self.dir / f"{nombre}.usado"
+        self.navegadores = self.dir / f"{nombre}.navegadores"
+        self.log = self.dir / f"{nombre}.log"
+
+    def leer(self) -> dict:
+        try:
+            return json.loads(self.json.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def escribir(self, datos: dict) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.dir / f"{self.nombre}.json.{os.getpid()}"
+        tmp.write_text(json.dumps(datos))
+        tmp.replace(self.json)
+
+    def tocar(self) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.usado.touch()
+
+    def lista_navegadores(self) -> list[str]:
+        try:
+            return [x for x in self.navegadores.read_text().split() if x]
+        except OSError:
+            return []
+
+    def anotar_navegador(self, ab_sesion: str) -> None:
+        if ab_sesion not in self.lista_navegadores():
+            self.dir.mkdir(parents=True, exist_ok=True)
+            with open(self.navegadores, "a") as f:
+                f.write(ab_sesion + "\n")
+
+    def guardian(self) -> int:
+        try:
+            return int(self.leer().get("guardian") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def viva(self) -> bool:
+        g = self.guardian()
+        return bool(g) and vivo(g)
+
+    def existe(self) -> bool:
+        return self.json.exists() or self.navegadores.exists()
+
+    def cola_log(self, n: int = 8) -> str:
+        try:
+            return "\n  ".join(self.log.read_text(errors="replace").splitlines()[-n:])
+        except OSError:
+            return ""
+
+    def desmontar(self, ab: str) -> None:
+        """Cerrar todo lo de la sesión (sus navegadores y sus procesos) y borrar sus archivos. Lo hace su guardián al
+        terminar, o quien la encuentre con el guardián muerto."""
+        d = self.leer()
+        for n in self.lista_navegadores():
+            cerrar_navegador(ab, n)
+        restos = [p for p in d.get("procesos", []) if isinstance(p, int) and vivo(p)]
+        if restos:
+            matar(restos, 3)
+        for f in (self.json, self.usado, self.navegadores):
+            f.unlink(missing_ok=True)
+
+
+def guardian(nombre: str, estado: Path, ab: str, dev: list[str], puerto: int, dueno: int, inactiva_min: float) -> int:
+    """El proceso que tiene viva una sesión: levanta la página y la apaga, con sus navegadores, cuando la cierran
+    (`--cerrar`), cuando muere su dueño o cuando pasan `inactiva_min` minutos sin que una corrida la use."""
+    s = Sesion(nombre, estado)
+    pagina = Pagina([*dev, "--puerto", str(puerto)])
+    datos = {"nombre": nombre, "guardian": os.getpid(), "dueno": dueno, "dueno_nombre": padre_y_nombre(dueno)[1] if dueno else "",
+             "raiz": str(RAIZ), "puerto": puerto, "url": "", "procesos": [], "inactiva_min": inactiva_min,
+             "creada": time.time(), "marcas": {}, "errores_app": 0}
+
+    def decir(texto: str) -> None:
+        print(f"{time.strftime('%H:%M:%S')} {texto}", flush=True)
+
+    def salir(*_):
+        raise KeyboardInterrupt
+
+    for sen in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sen, salir)
+    motivo = ""
+    try:
+        s.escribir(datos)
+        s.tocar()
+        pagina.arrancar()
+        datos["procesos"] = pagina.procesos()
+        s.escribir(datos)
+        try:
+            datos["url"] = pagina.esperar(time.monotonic() + 60)
+        except Falla as e:
+            motivo = str(e)
+            return 1
+        datos["procesos"] = pagina.procesos()
+        s.escribir(datos)
+        decir(f"la sesión {nombre}: {datos['url']}" + (f", con su dueño {datos['dueno_nombre']} ({dueno})" if dueno else ""))
+        vuelta = 0
+        while True:
+            time.sleep(VIGILAR_CADA)
+            vuelta += 1
+            if pagina.proc and pagina.proc.poll() is not None:
+                motivo = "la página se cayó:\n  " + "\n  ".join(pagina.lineas[-8:])
+                break
+            if dueno and not vivo(dueno):
+                motivo = f"terminó su dueño ({datos['dueno_nombre'] or 'pid'} {dueno})"
+                break
+            try:
+                quieta = time.time() - s.usado.stat().st_mtime
+            except OSError:
+                motivo = "le borraron su archivo de uso"
+                break
+            if quieta > inactiva_min * 60:
+                motivo = f"{quieta / 60:.1f} min sin uso"
+                break
+            cambio = pagina.marcas != datos["marcas"] or pagina.errores_app != datos["errores_app"]
+            if cambio or vuelta % 10 == 0:
+                datos.update(marcas=dict(pagina.marcas), errores_app=pagina.errores_app)
+                if vuelta % 10 == 0:
+                    datos["procesos"] = pagina.procesos()
+                s.escribir(datos)
+    except KeyboardInterrupt:
+        motivo = "la cerraron"
+    finally:
+        for sen in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(sen, signal.SIG_IGN)
+        decir(f"cierro la sesión {nombre}: {motivo}")
+        for n in s.lista_navegadores():
+            cerrar_navegador(ab, n)
+        pagina.apagar()
+        for f in (s.json, s.usado, s.navegadores):
+            f.unlink(missing_ok=True)
+    return 0
+
+
+def cerrar_sesion(nombre: str, ab: str, estado: Path) -> str:
+    """Pedirle al guardián que cierre (y, si no contesta o ya no está, cerrar lo que haya quedado)."""
+    nombres = ([Path(f).name.removesuffix(".json") for f in sorted((estado / "sesiones").glob("*.json"))]
+               if nombre == "todas" else [nombre])
+    dichos = []
+    for n in nombres:
+        s = Sesion(n, estado)
+        if not s.existe():
+            dichos.append(f"no hay una sesión «{n}»")
+            continue
+        g = s.guardian()
+        if g and vivo(g):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(g, signal.SIGTERM)
+            hasta = time.monotonic() + 20
+            while vivo(g) and time.monotonic() < hasta:
+                time.sleep(0.1)
+            if vivo(g):
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.kill(g, signal.SIGKILL)
+        s.desmontar(ab)
+        dichos.append(f"cerré la sesión «{n}»")
+    return "\n".join(dichos) or "no hay sesiones abiertas"
+
+
+def mas_nuevo(carpeta: Path, sufijos: tuple[str, ...]) -> float:
+    """La fecha del archivo más nuevo de la carpeta con esos sufijos (0 si no hay)."""
+    t = 0.0
+    for raiz, dirs, archivos in os.walk(carpeta):
+        dirs[:] = [d for d in dirs if d not in ("node_modules", "__pycache__")]
+        for a in archivos:
+            if a.endswith(sufijos):
+                with contextlib.suppress(OSError):
+                    t = max(t, os.stat(os.path.join(raiz, a)).st_mtime)
+    return t
+
+
+def esperar_carga(tope_carga: float, tope_s: float, dormir: float = 2.0) -> dict:
+    """Esperar a que la carga de la máquina (el promedio de 1 minuto) baje de `tope_carga`, hasta `tope_s` segundos."""
+    t0 = time.monotonic()
+    antes = os.getloadavg()[0]
+    carga = antes
+    while carga >= tope_carga and time.monotonic() - t0 < tope_s:
+        time.sleep(dormir)
+        carga = os.getloadavg()[0]
+    return {"antes": round(antes, 1), "despues": round(carga, 1), "espera_s": round(time.monotonic() - t0, 1),
+            "bajo": carga < tope_carga, "tope_carga": tope_carga}
+
+
 # ── lo que corre en la página ─────────────────────────────────────────────────
 
 #: lo que lleva la página para saber si está calmada: cuándo cambió el DOM por última vez y cuántos fetch van en
@@ -503,21 +821,31 @@ def condicion(listo: str, esperar: str = "", calma: int = CALMA_MS, tope: int = 
             f" return (m.vuelo === 0 && t - m.mut > {calma}) || t - m.listoEn > {tope}; }})()")
 
 
-def accion(codigo: str) -> str:
+#: lo que sale solo y tapa lo que se mide (--sin-modal): la ventana que pide un módulo cuando llega algo (un chat de
+#: WhatsApp: web/ventanas.ts, `ventana-modulo-dialogo`) y cualquier ventana que se abre quieta, sin que nadie la pida
+#: (web/ventana.ts, `quieta`). Se esconden con CSS, sin cerrarlas: cerrarla sería aplazarla, y eso es del módulo
+SIN_MODAL_CSS = "dialog.ventana-modulo-dialogo, dialog.quieta { display: none !important; }"
+SIN_MODAL = (f"if (!document.getElementById('medir-sin-modal')) {{ const e = document.createElement('style'); "
+             f"e.id = 'medir-sin-modal'; e.textContent = {json.dumps(SIN_MODAL_CSS)}; document.head.appendChild(e); }}")
+
+
+def accion(codigo: str, sin_modal: bool = False) -> str:
     """Hacer algo en la página (un clic, `mostrar`): síncrono, y marca desde cuándo se espera."""
-    return _js(f"const m = {PONER}; m.t0 = performance.now(); m.listoEn = 0; m.mut = performance.now(); m.espera = null;\n{codigo}\nreturn {{ ok: true }};")
+    antes = SIN_MODAL + "\n" if sin_modal else ""
+    return _js(f"{antes}const m = {PONER}; m.t0 = performance.now(); m.listoEn = 0; m.mut = performance.now(); m.espera = null;\n{codigo}\nreturn {{ ok: true }};")
 
 
 DASH_A_LA_VISTA = "aLaVista('dashboard')"
 
 
-def pasos(p: Pantalla, telefono: bool, ventana: tuple[int, int]) -> list[tuple]:
-    """Cómo se llega a una pantalla: una lista de ('js', acción, listo) y ('ab', *orden) (cambiar la ventana)."""
+def pasos(p: Pantalla, telefono: bool, ventana: tuple[int, int], tope_pestana: float = 15.0) -> list[tuple]:
+    """Cómo se llega a una pantalla: una lista de ('js', acción, listo[, {tope, si_no}]) y ('ab', *orden) (cambiar la
+    ventana). Con `tope`, ese paso espera hasta ahí aunque pase el de cada paso; si no llega, `si_no` (JS) dice por qué."""
     j = json.dumps
     if p.tipo == "modo":
-        listo = f"document.body.dataset.modo === {j(p.valor)} && modoBoton({j(p.valor)})?.classList.contains('si')"
-        if p.valor != "foco":
-            listo += f" && {DASH_A_LA_VISTA}"
+        # puesto (su botón en violeta) y, salvo uno de actitud foco (que se queda donde estaba), con el dashboard a la vista
+        listo = (f"modoBoton({j(p.valor)})?.classList.contains('si') && "
+                 f"(document.body.dataset.modo === 'foco' || {DASH_A_LA_VISTA})")
         return [("js", f"const b = modoBoton({j(p.valor)}); if (!b) return {{ error: 'no está el botón del modo {p.valor}: el mundo puesto no lo tiene, o no existe' }}; b.click();",
                  listo)]
     if p.tipo == "pestana":
@@ -526,6 +854,9 @@ def pasos(p: Pantalla, telefono: bool, ventana: tuple[int, int]) -> list[tuple]:
             # si el modo puesto no la muestra, el modo todo (que las muestra todas)
             ("js", f"if (!fila({n}) && document.body.dataset.modo !== 'todo') modoBoton('todo')?.click();",
              f"!!fila({n}) || document.body.dataset.modo === 'todo'"),
+            # la de un proveedor o un módulo (leer, tablero, decisiones) llega cuando él contesta: se la espera
+            ("js", "", f"!!fila({n})",
+             {"tope": tope_pestana, "si_no": f"'no hay una pestaña «' + {n} + '» después de {tope_pestana:g} s: hay ' + filas().map(x => x.nombre).join(', ')"}),
             ("js", f"const f = fila({n}); if (!f) return {{ error: 'no hay una pestaña «' + {n} + '»: hay ' + filas().map(x => x.nombre).join(', ') }}; f.a.click();",
              f"fila({n})?.a.classList.contains('activa') && {DASH_A_LA_VISTA}"),
         ]
@@ -639,18 +970,27 @@ class Corrida:
         self.resultados: list[Resultado] = []
         self.capturas = ""
         self.lista: dict = {}
+        #: la sesión viva, si se pidió (--sesion): sus archivos, y lo que se dice de ella en la salida
+        self.viva = Sesion(o.sesion, self.estado) if o.sesion else None
+        self.info_sesion: dict = {}
+        self.avisos: list[str] = []
+        self.carga: dict | None = None
 
-    # el archivo de estado: si esta corrida muere sin limpiar, la siguiente sabe qué apagar
+    # el archivo de estado: si esta corrida muere sin limpiar, la siguiente sabe qué apagar (con una sesión viva, el
+    # navegador y la página son de ella, no de la corrida)
     def _anotar(self) -> None:
         self.estado.mkdir(parents=True, exist_ok=True)
         procesos = self.pagina.procesos() if self.pagina else []
-        (self.estado / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sesion": self.sesion, "procesos": procesos}))
+        (self.estado / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sesion": "" if self.viva else self.sesion,
+                                                                     "procesos": procesos}))
 
     def correr(self) -> None:
         limpiar_restos(self.ab, self.estado)
         self._anotar()
         try:
-            if self.o.url:
+            if self.viva:
+                self._con_sesion()
+            elif self.o.url:
                 self.url = self.o.url.rstrip("/")
             else:
                 puerto = puerto_libre(self.o.puerto)
@@ -659,7 +999,8 @@ class Corrida:
                 self._anotar()
                 self.url = self.pagina.esperar(min(self.hasta, time.monotonic() + 45))
                 self._anotar()
-            self._entrar()
+            if not self.viva:
+                self._entrar()
             if self.o.lista:
                 self._listar()
                 return
@@ -679,7 +1020,17 @@ class Corrida:
         # ni ⌃C ni un kill a medias de la limpieza
         viejas = {s: signal.signal(s, signal.SIG_IGN) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
         try:
-            cerrar_navegador(self.ab, self.sesion)
+            if self.viva:
+                # la página y el navegador quedan vivos: son de la sesión, y su guardián los apaga. Mientras, en blanco:
+                # una página que anima gasta CPU aunque nadie la mire, y la próxima corrida la recarga igual
+                if self.viva.existe():
+                    self.viva.tocar()
+                    if self.url and ab_vivo(self.sesion):
+                        with contextlib.suppress(Falla, FallaPantalla):
+                            self.nav.hasta = max(self.nav.hasta, time.monotonic() + 5)
+                            self.nav.orden("open", "about:blank", tope=5)
+            else:
+                cerrar_navegador(self.ab, self.sesion)
             if self.pagina:
                 self.pagina.apagar()
             (self.estado / f"{os.getpid()}.json").unlink(missing_ok=True)
@@ -687,15 +1038,108 @@ class Corrida:
             for s, v in viejas.items():
                 signal.signal(s, v)
 
-    def _entrar(self) -> None:
+    # ── con una sesión viva ──
+    def _con_sesion(self) -> None:
+        """Abrir la sesión (su guardián levanta la página) o usar la que hay; y su navegador para este aparato: uno
+        para el laptop y otro para el teléfono, que el modo teléfono de agent-browser no se deshace."""
+        s = self.viva
+        d, nueva = self._levantar_sesion()
+        self.url = d["url"].rstrip("/")
+        self.sesion = f"medir-{s.nombre}-{'telefono' if self.o.telefono else 'escritorio'}"
+        self.nav = Navegador(self.ab, self.sesion, self.o.paso, self.hasta)
+        ya = self.sesion in s.lista_navegadores() and ab_vivo(self.sesion)
+        s.anotar_navegador(self.sesion)
+        dueno = f"{d.get('dueno_nombre') or 'pid'} {d['dueno']}" if d.get("dueno") else ""
+        self.info_sesion = {"nombre": s.nombre, "nueva": nueva, "navegador_nuevo": not ya, "url": self.url,
+                            "dueno": dueno, "inactiva_min": d.get("inactiva_min")}
+        if ya:
+            self._al_dia()
+            self._entrar(llave_ya=True)
+        else:
+            self._entrar()
+
+    def _levantar_sesion(self) -> tuple[dict, bool]:
+        s = self.viva
+        d = s.leer()
+        proc = None
+        if d and s.viva():
+            if d.get("raiz") != str(RAIZ):
+                raise Falla(f"la sesión «{s.nombre}» sirve otra copia ({d.get('raiz')}): usa otro nombre, o --cerrar {s.nombre}")
+            nueva = False
+        else:
+            if s.existe():
+                s.desmontar(self.ab)
+            dueno = self.o.dueno if self.o.dueno is not None else dueno_automatico()[0]
+            puerto = puerto_libre(self.o.puerto)
+            s.tocar()
+            with open(s.log, "a") as log:
+                proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--guardian", s.nombre,
+                                         "--estado", str(self.estado), "--ab", self.ab, "--dev-orden", json.dumps(self.dev),
+                                         "--puerto", str(puerto), "--dueno", str(dueno), "--inactiva", str(self.o.inactiva)],
+                                        cwd=RAIZ, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                        start_new_session=True)
+            nueva = True
+        # que diga su dirección (otra corrida pudo haberla abierto recién)
+        hasta = min(self.hasta, time.monotonic() + 60)
+        guardian = proc.pid if proc else s.guardian()
+        while True:
+            d = s.leer()
+            if d.get("url"):
+                s.tocar()
+                return d, nueva
+            guardian = int(d.get("guardian") or guardian)
+            if (proc and proc.poll() is not None) or (guardian and not vivo(guardian)):
+                raise Falla(f"la sesión «{s.nombre}» no levantó la página:\n  {s.cola_log()}")
+            if time.monotonic() > hasta:
+                raise Falla(f"la sesión «{s.nombre}» no levantó la página a tiempo:\n  {s.cola_log()}")
+            time.sleep(0.1)
+
+    def _al_dia(self, tope: float = 20.0) -> None:
+        """Que lo editado desde la última corrida esté compilado (esbuild, los estilos) y el servidor reiniciado si
+        cambió Python, antes de recargar: si no, la captura sería de lo de antes."""
+        hasta = time.monotonic() + tope
+        pagina = RAIZ / "pagina"
+        while True:
+            d = self.viva.leer()
+            marcas, creada = d.get("marcas", {}), float(d.get("creada", 0))
+            falta = []
+            if mas_nuevo(pagina / "src", (".ts", ".js", ".mjs")) > marcas.get("app", creada):
+                falta.append("app.js")
+            if mas_nuevo(pagina / "media" / "css", (".css",)) > marcas.get("css", creada):
+                falta.append("marco.css")
+            if mas_nuevo(RAIZ / "src" / "telar", (".py",)) > marcas.get("servidor", creada):
+                falta.append("el servidor")
+            if not falta:
+                break
+            if time.monotonic() > hasta:
+                self.avisos.append(f"no esperé más a que se rehiciera {', '.join(falta)} ({tope:g} s)")
+                break
+            time.sleep(0.2)
+        if d.get("errores_app"):
+            self.avisos.append(f"esbuild terminó con {d['errores_app']} error(es): la página es la de antes del error")
+        # el servidor, si se reinició, que conteste
+        while time.monotonic() < hasta:
+            try:
+                with urllib.request.urlopen(f"{self.url}/manifest.webmanifest", timeout=2) as r:
+                    if r.status == 200:
+                        return
+            except OSError:
+                pass
+            time.sleep(0.2)
+        raise Falla(f"{self.url} no contesta (¿se cayó el servidor de la sesión? medir --cerrar {self.viva.nombre})")
+
+    def _entrar(self, llave_ya: bool = False) -> None:
         nav = self.nav
         if self.o.telefono:
-            nav.orden("set", "device", TELEFONO)
+            if not llave_ya:
+                nav.orden("set", "device", TELEFONO)
         else:
             nav.orden("set", "viewport", str(self.o.ventana[0]), str(self.o.ventana[1]))
-        # la llave, sin que aparezca en ninguna parte: en una página que no la pide, la cookie por la entrada estándar
-        nav.orden("open", f"{self.url}/manifest.webmanifest")
-        nav.js(f"document.cookie = {json.dumps(f'{COOKIE}={llave()}; path=/')}; 1")
+        if not llave_ya:
+            # la llave, sin que aparezca en ninguna parte: en una página que no la pide, la cookie por la entrada estándar
+            nav.orden("open", f"{self.url}/manifest.webmanifest")
+            nav.js(f"document.cookie = {json.dumps(f'{COOKIE}={llave()}; path=/')}; 1")
+        # con la sesión viva, recargar: lo de antes se olvida y se ve lo recién compilado
         nav.orden("open", f"{self.url}/")
         try:
             # solo que esté: la calma la espera cada pantalla antes de medir. El botón de un modo cualquiera: un mundo
@@ -732,22 +1176,37 @@ class Corrida:
         r = Resultado(p.nombre)
         t0 = time.monotonic()
         try:
-            lista = pasos(p, self.o.telefono, self.o.ventana)
+            if self.viva:
+                self.viva.tocar()
+            lista = pasos(p, self.o.telefono, self.o.ventana, self.o.tope_pestana)
             for i, paso in enumerate(lista):
                 if paso[0] == "ab":
                     self.nav.orden(*paso[1:])
                     continue
-                _, hacer, listo = paso
+                _, hacer, listo, *resto = paso
+                extra = resto[0] if resto else {}
                 # aunque no haga nada, marca desde cuándo se espera: la calma se cuenta desde aquí
-                h = self.nav.js(accion(hacer))
+                h = self.nav.js(accion(hacer, self.o.sin_modal))
                 if isinstance(h, dict) and h.get("error"):
                     raise FallaPantalla(h["error"])
-                try:
-                    # la calma, solo en el último: los de antes solo tienen que estar
-                    ultimo = i == len(lista) - 1
-                    self.nav.esperar(condicion(listo, self.o.esperar or "") if ultimo else condicion(listo, tope=0))
-                except FallaPantalla as e:
-                    raise FallaPantalla(f"no llegó ({_corto(e)})") from None
+                # la calma, solo en el último: los de antes solo tienen que estar
+                ultimo = i == len(lista) - 1
+                cond = condicion(listo, self.o.esperar or "") if ultimo else condicion(listo, tope=0)
+                hasta = time.monotonic() + extra.get("tope", 0)
+                while True:
+                    try:
+                        self.nav.esperar(cond)
+                        break
+                    except FallaPantalla as e:
+                        # con su tope propio (la pestaña de un proveedor), se sigue esperando hasta él
+                        if time.monotonic() < hasta - 0.5:
+                            time.sleep(0.3)
+                            continue
+                        motivo = ""
+                        if extra.get("si_no"):
+                            with contextlib.suppress(FallaPantalla):
+                                motivo = str(self.nav.js(_js(f"return {extra['si_no']};")) or "")
+                        raise FallaPantalla(motivo or f"no llegó ({_corto(e)})") from None
             if medir and self.o.js:
                 h = self.nav.js(js_usuario(self.o.js))
                 if isinstance(h, dict) and h.get("error"):
@@ -834,6 +1293,18 @@ def texto(c: Corrida, total: float, error: str = "") -> str:
     pie = f"{c.url or '(sin página)'} · {tam} · {len(c.resultados)} pantallas en {total:.1f} s"
     if malas:
         pie += f" · {malas} sin llegar"
+    if c.info_sesion:
+        i = c.info_sesion
+        pie += (f" · sesión {i['nombre']} " + ("(nueva: " if i["nueva"] else "(reusada" + (", navegador nuevo: " if i["navegador_nuevo"] else ": "))
+                + f"se cierra con medir --cerrar {i['nombre']}, a los {i['inactiva_min']:g} min sin uso"
+                + (f" o cuando termine {i['dueno']})" if i["dueno"] else ")"))
+    if c.o.sin_modal:
+        pie += " · sin modales"
+    if c.carga and c.carga["espera_s"] >= 1:
+        k = c.carga
+        pie += (f" · carga {k['antes']:g} → {k['despues']:g}: esperé {k['espera_s']:.0f} s" if k["bajo"] else
+                f" · la carga sigue en {k['despues']:g} (≥ {k['tope_carga']:g}) después de {k['espera_s']:.0f} s: medí igual")
+    lineas += [f"aviso: {a}" for a in c.avisos]
     lineas.append(pie)
     if error:
         lineas.append(f"medir: {error}")
@@ -843,12 +1314,35 @@ def texto(c: Corrida, total: float, error: str = "") -> str:
 def salida_json(c: Corrida, total: float, error: str = "") -> str:
     return json.dumps({"url": c.url, "ventana": TELEFONO if c.o.telefono else list(c.o.ventana), "segundos": round(total, 2),
                        "error": error, "capturas": c.capturas, **({"lista": c.lista} if c.lista else {}),
+                       "sesion": c.info_sesion or None, "carga": c.carga, "avisos": c.avisos, "sin_modal": c.o.sin_modal,
                        "pantallas": [r.__dict__ for r in c.resultados]}, ensure_ascii=False, indent=1)
+
+
+def main_guardian(argv: list[str]) -> int:
+    """Lo que corre de fondo con una sesión viva (lo lanza la primera corrida, no una persona)."""
+    a = argparse.ArgumentParser(prog="medir --guardian")
+    a.add_argument("--guardian", required=True)
+    a.add_argument("--estado", required=True)
+    a.add_argument("--ab", required=True)
+    a.add_argument("--dev-orden", required=True)
+    a.add_argument("--puerto", type=int, required=True)
+    a.add_argument("--dueno", type=int, default=0)
+    a.add_argument("--inactiva", type=float, default=INACTIVA_MIN)
+    o = a.parse_args(argv)
+    return guardian(o.guardian, Path(o.estado), o.ab, json.loads(o.dev_orden), o.puerto, o.dueno, o.inactiva)
 
 
 def main(argv: list[str] | None = None, *, ab: str = "agent-browser", dev: list[str] | None = None,
          estado: Path | None = None) -> int:
-    o = analizar(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if "--guardian" in argv:
+        return main_guardian(argv)
+    o = analizar(argv)
+    if o.cerrar:
+        print(cerrar_sesion(o.cerrar, ab, estado or carpeta_estado()), flush=True)
+        return 0
+    # antes de levantar nada, que la máquina respire (el tope total cuenta desde después)
+    carga = esperar_carga(o.esperar_carga, o.tope_carga) if o.esperar_carga else None
     inicio = time.monotonic()
 
     def salir(*_):
@@ -856,6 +1350,7 @@ def main(argv: list[str] | None = None, *, ab: str = "agent-browser", dev: list[
 
     viejas = {s: signal.signal(s, salir) for s in (signal.SIGTERM, signal.SIGHUP)}
     c = Corrida(o, ab=ab, dev=dev, estado=estado)
+    c.carga = carga
     error = ""
     try:
         c.correr()

@@ -25,6 +25,7 @@ npm run prueba:nota       # la de lo que dice una nota en «conexiones» de una 
 npm run prueba:temas      # la de los temas: el contraste y la luz azul de los de la noche, el tema de un mundo, los
                           # colores propios (fondos, líneas, tintas), los temas propios y dónde vive cada uno
                           # (en la raíz, para todas las máquinas, o solo en esta)
+npm run prueba:animaciones # la del motor de animaciones, su colección y lo vivo (docs/animaciones.md)
 npm run lint:css
 ```
 

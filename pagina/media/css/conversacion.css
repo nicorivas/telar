@@ -24,6 +24,48 @@
 
     & > * { max-width: 100ch; margin-inline: auto; }
   }
+  /* en el teléfono, el aire de los lados es el margen de la pantalla: el círculo de quién habló, en la columna de todas
+     las filas (como el de una tarjeta) */
+  .turnos:is(.angosto *) { padding-inline: max(var(--pantalla-margen), env(safe-area-inset-left)) max(var(--pantalla-margen), env(safe-area-inset-right)); }
+
+  /* en el teléfono, cada fila del pie (las teclas; la caja con enviar) mide el blanco táctil, y cada tecla es un
+     cuadrado de ese alto: el pie, sin aire propio arriba ni abajo (el área segura de abajo sigue), y el campo con una
+     línea de texto al medio de su fila (--barra-pad-y, densidades.css) */
+  footer:is(.angosto *) {
+    --celda: var(--tactil);
+
+    padding-block: 0 env(safe-area-inset-bottom);
+
+    & .escribir textarea { padding-block: var(--barra-pad-y); }
+    /* las teclas, en una fila sin correr de lado: las que no caben, a su «⋯» (web/juntar.ts), una tecla más */
+    & .teclas { overflow: hidden; }
+    & .teclas > .fuera { display: none; }
+    & .teclas > .juntar-mas {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      inline-size: var(--celda);
+      block-size: var(--celda);
+      color: var(--item-accion);
+      cursor: pointer;
+    }
+
+    /* de borde a borde, como las barras: lo primero de cada fila, en el margen de la pantalla, y lo último terminando en
+       el otro. Las teclas de contestar son una familia y la voz, las skills y su «⋯» otra: cada tecla, una celda junta
+       (--celda-junta, tokens.css), a un cuarto de la de al lado, con el blanco del alto de la fila repartido al medio; su
+       glifo, del tamaño de los íconos de las otras barras (la celda ya no deja aire de más) */
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+
+    & :is(.teclas, .escribir) .i { font-size: inherit; }
+    & .teclas { padding-inline: var(--celda-borde); }
+    & .teclas > :is(button, .juntar-mas) { inline-size: var(--celda-junta); }
+    & .teclas > button.voz { inline-size: auto; padding-inline: calc(var(--hueco-cuarto) / 2); }
+    /* el círculo de lo enviado, en una celda junta: al medio de la ranura del margen, como el círculo de un ítem */
+    & .escribir { padding-inline-start: var(--celda-borde); }
+    & .escribir .dijo { inline-size: var(--celda-junta); }
+    & .escribir button.enviar { inline-size: var(--tactil); justify-content: flex-end; padding-inline-end: var(--pantalla-margen); }
+  }
 
   /* todo con la misma letra: lo secundario se distingue por color, nunca por tamaño */
   .nada { color: var(--dim); }
@@ -108,6 +150,13 @@
 
     /* lo enviado que todavía no aparece en la conversación: tenue, hasta que llega */
     &.pendiente { opacity: .55; }
+
+    /* lo que telar le agregó a un mensaje de la persona (el contexto de una instrucción, el encuadre de una conversación
+       sobre algo: web/conversacion.ts, `separarContexto`): plegado bajo lo que escribió, tenue; abierto, corre por dentro */
+    & .contexto { margin-top: var(--e-1); color: var(--texto-tenue); white-space: normal; }
+    & .contexto > summary { cursor: pointer; }
+    & .contexto > summary:hover { color: var(--texto); }
+    & .contexto-texto { max-block-size: 16lh; overflow-y: auto; white-space: pre-wrap; }
 
     /* lo que hace el agente ahora: una línea gris, cortada con «…» si no cabe; en la ranura, un punto */
     &.herramienta {

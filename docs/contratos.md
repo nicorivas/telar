@@ -640,15 +640,22 @@ esperan, después los que terminaron, al final los que trabajan.
   "areas": ["Norte", "Sur"],
   "fallas": [],
   "iniciativas": { "estados": ["idea", "en curso", "en pausa"], "sinonimos": { "activo": "en curso" },
-                   "clases": {}, "fuentes": { "planilla": "Planilla" } } }
+                   "clases": {}, "fuentes": { "planilla": "Planilla" } },
+  "programas": [
+    { "ruta": "programas/club-lectura", "direccion": "proyecto:programas/club-lectura", "clave": "club-lectura",
+      "nombre": "Club de lectura", "arquetipo": "programa" } ] }
 ```
 
-Todas las unidades del perfil, tengan hilo o no, ordenadas por `nombre`. `modificado` es
+Todas las unidades del perfil, tengan hilo o no, ordenadas por `nombre`, **salvo los programas** (un arquetipo con
+`programa: true`, [perfil.md](perfil.md), «Los programas»): juntan proyectos y no son uno, así que van aparte, en
+`programas`, por nombre, con su `clave` (lo que escribe en su campo `programa` un proyecto que es suyo: el nombre de su
+carpeta, o su ruta en su repositorio si otro programa se llama igual). Siguen siendo objetos: `telar objeto
+proyecto:<ruta>` los abre, y ⌘K los encuentra. Sin programas, `programas` es `[]`. `modificado` es
 el archivo más reciente de la carpeta sin contar las ocultas (`null` si no hay ninguno).
 `hilo` es el que está vinculado a esa unidad, o `""`; `vivo`, si ese hilo tiene tab. `direccion` es
 `proyecto:<ruta>` (la ruta sin barras en los bordes), la que abre `telar objeto`. `cliente` es el del nombre
 («Cliente · título», `""` si no lo lleva) e `interno`, si no tiene o es uno de los `internos` del perfil (la casa
-misma: el dashboard muestra el nombre en su lugar). `frontmatter` son los campos sueltos del frontmatter de su documento
+misma: el `nombre` es entonces solo el título, y `cliente` sigue diciendo cuál es). `frontmatter` son los campos sueltos del frontmatter de su documento
 (`clave: valor`, como texto, sin comillas ni el comentario del final; sin los vacíos, las listas, los mapas ni los de más
 de 300 letras; `{}` si no tiene): con ellos el dashboard agrupa y describe las iniciativas (`agrupar_iniciativas` de un
 modo, `{frontmatter:<clave>}`). `area` es la del frontmatter (`""` si no tiene) y `areas`, el
@@ -656,9 +663,53 @@ orden en que se muestran, el `areas` del perfil ([perfil.md](perfil.md)). `plazo
 `telar fechas` (abajo), con lo que dice cómo va: `estado`, `etapa`, `avance` y `aviso`; si trae varias, la que está en
 curso, después la que viene, después la que terminó. `null` si no tiene. `fallas`, las fuentes de fechas que no
 contestaron al buscarlos (sin ellas, esas unidades van sin plazo). La pantalla de proyectos del dashboard dibuja con
-eso la fase de cada uno. Con `[mundos]`, cada unidad trae `mundo` (el de su carpeta; `""` si no calza en ninguno).
+eso la fase de cada uno. `proximos`, de la misma lectura de `telar fechas`, lo que viene: `reunion`, su primer
+`evento` desde hoy que no está hecho ni cancelado (un día de su cronograma), y `clase`, su primera `sesion` así (la de
+un calendario de cursos ligado a ella), cada uno `{inicio, hora, titulo, responsable}` (el título sin enlaces); no
+viene si no tiene nada. `filas`, lo que dicen las filas de las tablas de su documento que leen las columnas de los
+negocios (monto, moneda, etapa, probabilidad, dueño, última actividad, cierre esperado, estado en el CRM, organización,
+creado, razón de pérdida), por su nombre sin tildes, mayúsculas ni negritas (`"estado en el crm"`); no viene si no tiene
+ninguna. Con `[mundos]`, cada unidad trae `mundo` (el de su carpeta; `""` si no calza en ninguno).
 `iniciativas` es el vocabulario de estados de `[iniciativas]` ([configuracion.md](configuracion.md)): con él, la página
 muestra y cambia el estado de cada iniciativa (vacío, sin vocabulario).
+
+**El estado propio.** `estado` y `estado_completo` son los de la fila Estado (o Etapa) de su tabla de campos, salvo que
+la persona haya escrito el suyo: si su arquetipo declara un campo `estado` (una lista en el frontmatter, sin `manda`;
+[perfil.md](perfil.md), «Los campos que se cambian») y su documento lo dice, ese manda (`telar.estado_propio`). Entonces
+la unidad trae `estado_propio`:
+
+```json
+"estado": "Terminado",
+"estado_completo": "Terminado · a mano desde 2026-11-26 · el PMO dice: desarrollo, venció el 23-nov",
+"estado_propio": { "valor": "terminado", "nombre": "terminado", "clase": "terminada", "desde": "2026-11-26", "por": "",
+                   "calza": false, "fuente": "el PMO", "dice": "desarrollo, venció el 23-nov" },
+"estado_fuente": { "quien": "el PMO", "estado": "Activo", "completo": "Activo · PMO: crucero (Desarrollo)",
+                   "clase": "curso", "dice": "desarrollo, venció el 23-nov", "aviso": "venció el 23-nov" }
+```
+
+`clase` es la del valor en la lista del campo (`preparacion`, `curso`, `pausa`, `terminada`, `descartada`), `desde` su
+`desde` (`estado_desde:`) y `por`, lo que diga `estado_por:`. `calza` compara esa clase con la de su fuente: la de su
+plazo (terminada si está hecho, descartada si se canceló, en preparación si parte después de hoy, en curso si no) o, sin
+plazo, la de su fila Estado; una fuente que no dice nada que se entienda no lo contradice. `fuente` es quién es la otra
+(el `manda` de los demás campos del arquetipo, «el PMO»; si no, la fuente del plazo) y `dice`, qué dice en palabras.
+`estado_fuente` viene en toda unidad cuyo arquetipo tiene estado propio, lo tenga o no: lo que dice su documento sin él,
+para que la página lo muestre al tiro si la persona lo cambia o lo quita. Un estado propio terminado o descartado calla
+el «venció» del `aviso` de su plazo (lo demás que no cuadra sigue) y deja lo que avisaba en `plazo.aviso_fuente`. Es de
+la carpeta: dos unidades con el mismo número en su fuente tienen cada una el suyo.
+
+**El plazo propio** es lo mismo para el fin: en un arquetipo con estado propio, un campo `plazo` (una fecha en el
+frontmatter, sin `manda`) que su documento dice manda sobre el fin de su fuente. `plazo.fin` es el propio (el de su
+fuente, en `plazo.fin_fuente`; la fecha lleva `plazo_propio`), su `aviso` dice «venció» por el propio (salvo un estado
+propio cerrado), y si su fuente no le da plazo, va uno con `fuente: "a mano"`, de `plazo_desde` a su fin. La unidad trae
+`plazo_propio` {fin, desde, calza, fuente, dice} («dice»: el fin de su fuente, «23-nov») y, en toda unidad cuyo arquetipo
+lo tiene, `plazo_fuente`: el plazo como lo da su fuente (null si no le da uno).
+
+`campos` son las columnas que se cambian, por arquetipo: `{arquetipo: {campo: su declaración}}`, como los `editables`
+de `telar objeto` (abajo) pero sin `valor` ni `solo_lectura`, con las personas ya resueltas; así una tabla sabe sus
+columnas sin pedir cada fila. Solo están los arquetipos que tienen campos (los que declara su perfil, y el `estado` de
+una iniciativa con vocabulario). Cada unidad de esos trae además `version` (la de su documento), `valores` (`{campo:
+lo que dice}`) y, si alguno no se cambia en ella, `bloqueados` (`{campo: por qué}`: su `estado_fuente`, lo que lo
+manda). Se cambian con `POST /objetos/proyecto:<ruta>/campos/<campo>`.
 
 `telar proyectos abrir <ruta> --json` devuelve `{ "hilo", "ruta", "mensaje", "hecho" }`:
 `hecho` es `"abierto"` o `"ya estaba"`, y `mensaje` lo que se le dijo al agente (`""` si
@@ -688,6 +739,13 @@ Lo que se vende y sus ideas ([perfil.md](perfil.md#productos-telarproductosyaml)
                            "ultima": "2026-10-29 21:24 [creada]", "archivo": "equipo/servicios/ia/sprint/backlog/I03.md"}]}],
  "fallas": []}
 ```
+
+Cada producto trae además `editables` y `version`: lo que su arquetipo deja cambiar (su estado, quién lo lleva), como
+en `telar objeto proyecto:<ruta>`. Cada declaración trae además `ideas.editables`: los campos que se cambian en sus ideas, como los `editables` de
+`telar objeto` sin `valor` (el `estado`, el `titulo`, que toda idea tiene, y uno por cada uno de `campos` menos `origen`,
+que pone telar). Una idea los
+trae con su valor (`telar objeto idea:<producto>/<id>`), y se cambian con `POST /objetos/idea:…/campos/<campo>`: esa
+línea y una en su historia; si se deshace dentro de la ventana, ninguna de las dos.
 
 `telar productos crear <producto> "título" [--campo valor=alto] [--texto …] --json` y `telar productos cambiar
 idea:<producto>/<id> --campo estado=priorizada [--version V] [--nota …] --json` devuelven la idea como arriba. Un
@@ -730,6 +788,7 @@ Ordenadas por `inicio`. Cada una:
 | `editable`, `version` | los campos que su fuente sabe escribir (`["inicio", "fin"]`; `[]`, de solo lectura) y lo que cambia si la fecha cambia (ver `telar fecha`) |
 | `bloqueo` | por qué no se puede mover, en palabras («la celda es un mes entero (2026-01)», «su fuente «pmo» es de solo lectura»); `""` si se puede. Un programa lo puede decir en su JSON |
 | `etapa`, `avance`, `aviso` | cómo va, si su fuente lo sabe (sobre todo un `plazo`): la etapa en palabras («desarrollo»), cuánto avanzó de 0 a 1 (`null` si no lo sabe) y lo que no cuadra («venció el 22-oct»); `""` si nada. Un programa los dice en su JSON; un `avance` fuera de 0 a 1 va a `saltadas` |
+| `estado_propio`, `plazo_propio`, `fin_fuente`, `aviso_fuente` | solo en el `plazo` de una unidad con estado o plazo propio (`telar proyectos --json`, arriba): su estado propio («terminado») y su fin propio. Con plazo propio, `fin` es el suyo y el de su fuente va en `fin_fuente`; si lo propio cambió el aviso (terminado o descartado: sin el «venció»; un plazo propio que pasó: con el suyo), el de su fuente va en `aviso_fuente`. Uno que su fuente no da tiene `fuente: "a mano"` |
 
 **De dónde salen.** De la sección `## Cronograma` (o `###`, `####`) del documento de cada unidad, siempre y sin
 declarar nada. Su tabla se lee por el **nombre** de cada columna, no por su lugar: Actividad (o Tarea, Hito, Sesión,
@@ -828,6 +887,40 @@ o `bus` (en `maquina`); vacío, con `falta` diciendo por qué, si no tiene hilo 
 o `bus` (en la máquina donde vive). `nuevo`: se le puede abrir un
 hilo nuevo. `propio`: la entidad es un hilo o un agente (a sí mismo no se le manda su contexto).
 
+### `POST /conversar` — conversar sobre lo que se mira
+
+«Conversar sobre esto», el destino de la barra de mensaje del pie de lo elegido (pagina/src/web/conversar.ts): preguntar,
+comentar o pensar con un agente sobre una cosa de la página (una lectura, una tarea, un proyecto) y ver la conversación
+ahí mismo. Lo atiende telar.servicios.conversar. La conversación es **de la cosa**, que se nombra por la llave de su
+barra (`leer:<proveedor>:<id>` una lectura; la dirección de una tarea o un proyecto):
+
+```json
+{ "llave": "leer:lecturas:2026-11-27-un-ensayo", "nota": "¿qué dice del costo?",
+  "direccion": "", "fila": null, "contexto": {"texto": "lectura: …", "titulo": "…", "origen": "la pestaña «leer»"},
+  "nombre": "Un ensayo sobre el costo de entrenar", "sobre": "la lectura «Un ensayo sobre el costo de entrenar»" }
+```
+
+- **La primera vez** (la cosa no tiene conversación, o su hilo ya no existe en ninguna parte) abre un hilo nuevo con el
+  agente de `[agente]`, que se llama «❝ <nombre>» (numerado si ya hay uno así), sin foco, en la carpeta de la cosa (la
+  de su proyecto, la que diría `/actuar/adonde`; sin carpeta, la raíz), y no lo vincula a esa carpeta (no pasa a ser
+  «su hilo»). Su primer mensaje es `nota` tal cual, con sus líneas; debajo, el encuadre (`[conversación: conversas con
+  la persona sobre <sobre> …; no cambies nada salvo que te lo pida …]`), el contexto de la entidad (`direccion`, `fila`:
+  la línea de `/actuar`) y el contexto libre (entre sus marcas, como en `/actuar`). El hilo queda **ligado** a la cosa
+  en el estado de telar de esta máquina (`conversaciones.json`: `llave → {hilo, desde, sobre}`); no se toca la ficha ni
+  la tarea. Hace falta una entidad o un contexto: sin ninguno, 422; sin agente o sin la sesión viva, 409.
+- **Las siguientes**, `nota` va al hilo ligado sin el contexto, como `/actuar` con `a` (vivo, se le escribe; cerrado o
+  archivado, se retoma con su conversación; en otra máquina, por el bus). Renombrar el hilo lo sigue (el estado lo
+  mueve); si ya no está (404), se abre otro y se liga ese; otro error (el bus caído), tal cual.
+
+```json
+{ "llave": "leer:lecturas:2026-11-27-un-ensayo", "hilo": "❝ Un ensayo sobre el costo de entrenar",
+  "maquina": "", "como": "abierto", "nueva": true, "prompt": "…", "desde": "2026-11-28T23:20:04", "aviso": "" }
+```
+
+`como`: `abierto` (con `nueva`), o el de `/actuar` (`enviado`, `retomado`, `por el bus`). `GET /conversar` da todas las
+cosas que tienen conversación, `{"conversaciones": {llave: {hilo, desde, sobre}}}` (la página lo lee al abrirse), y
+`DELETE /conversar?llave=…` suelta una: `{llave, soltada}`; el hilo sigue donde estaba, y la próxima vez se abre otro.
+
 ### `telar seccion <clave> --json`
 
 Lo que imprime el comando `home` de una sección, tal cual, después de comprobar su forma:
@@ -870,7 +963,13 @@ El lienzo recibe además los **tokens** de la página, con los valores del tema 
 `--texto`, `--texto-tenue`, `--acento`, `--titulo`, `--exito`, `--atencion`, `--peligro`, `--agente`), su letra
 (`--letra`, `--tam`, `--peso`, `--alto`) y su aire (`--e-1`, `--e-2`, `--h-1`, `--h-2`, `--pantalla-margen`); para una lista, el alto
 de una fila con la densidad que se ve (`--item-alto`: un interlineado, mayor en el celular), su aire (`--item-pad-x`) y sus fondos
-(`--item-fondo-hover`, `--item-fondo-activa`), y `--pantalla-vista-si`, el color de la vista que se ve. Van en una
+(`--item-fondo-hover`, `--item-fondo-activa`), y `--pantalla-vista-si`, el color de la vista que se ve; y el alto de una
+barra (`--pantalla-barra-alto`, con su aire arriba y abajo, `--barra-pad-y`) y el blanco táctil (`--tactil`, y con su
+línea, `--barra-tactil-alto`). En el teléfono (una ventana de menos de 700px) toda fila y toda barra mide el blanco
+táctil: `--item-alto` son tres líneas, `--pantalla-barra-alto` es `--barra-tactil-alto`, y el `<html>` del lienzo lleva la
+clase `angosto`, para que los componentes de la página (pestañas, buscador, filtros) se vean como en ella. `--item-alto`
+es el alto de una fila, no el interlineado de un texto de varias líneas: una fila de dos líneas pone su alto mínimo en
+`calc(var(--item-alto) * 1em)` y sus líneas en `--alto`. Van en una
 regla `:root:root`, que gana a la que traiga el lienzo en su `:root`: una página que declara su paleta con esos nombres
 (para verse igual fuera de telar) toma la del tema sin hacer nada. Una pestaña o una app ocupa el cuerpo de su pantalla
 de borde a borde, bajo la barra que pone telar con su nombre y su ↻ (su subtítulo va en el globo del nombre: la barra no
@@ -901,13 +1000,15 @@ Un lienzo puede pedir los **componentes** de la página con `"componentes": true
 { "lienzo": { "archivo": "/ruta/pagina.html", "alto": "lleno", "componentes": true } }
 ```
 
-Los recibe en línea, antes de su HTML: la hoja de las pestañas, el buscador y los filtros (con la letra de íconos de la
-página, como `telar-iconos`), los tokens que usa con el valor del tema que se ve, y `window.lienzo.componentes`, que arma
-su HTML con las mismas props que en la página (`pestanas`, `barraBuscar`, `buscador`, `filtros`; `marcarFiltros`,
-`contarFiltro`, `marcar`, `acomodar`, `elegir`, `iconos`, `version`). Lo que hacen solos: las pestañas que no caben van a un
+Los recibe en línea, antes de su HTML: la hoja de las pestañas, el buscador, los filtros y el orden (con la letra de
+íconos de la página, como `telar-iconos`), los tokens que usa con el valor del tema que se ve, y
+`window.lienzo.componentes`, que arma su HTML con las mismas props que en la página (`pestanas`, `barraBuscar`,
+`buscador`, `filtros`; `orden`, desde la versión 4; `marcarFiltros`, `contarFiltro`, `marcar`, `acomodar`, `elegir`,
+`iconos`, `version`). Lo que hacen solos: las pestañas que no caben van a un
 «⋯» al dibujarse y al cambiar el ancho, con su teclado; el ✕ del buscador lo borra (y avisa con un `input`); el «⋯» y un
 grupo de filtros plegado abren el menú de la página (`opciones`, abajo). Lo que abre una pestaña o filtra un filtro es
-del lienzo: le llegan los clics con `data-accion` y `data-valor` (una pestaña) o `data-id` (`grupo:clave`, un filtro). Un
+del lienzo: le llegan los clics con `data-accion` y `data-valor` (una pestaña) o `data-id` (`grupo:clave`, un filtro o
+una opción del orden). Un
 telar que no los tiene ignora el campo y no define `window.lienzo.componentes`: el lienzo que lo mira dibuja lo suyo. Cómo
 usarlos, en [modulos.md](modulos.md), «Las pestañas y los filtros de telar».
 
@@ -1032,8 +1133,9 @@ La ficha de una tarea del tipo (un proveedor con `tipo = "tipo"`, la arme él o 
 | `confirmar` | antes de correr se pregunta |
 | `principal` | la de ⏎; una como mucho. Las demás van numeradas y el número es su tecla |
 | `mensaje` | después del comando, abre un hilo nuevo con el agente y este primer prompt (`nombre_hilo`: su nombre); un `{texto}` en él también se reemplaza |
-| `rol` | qué es, para quien la corre sin abrir la ficha: `hecha` es la que corre el ✓ de la lista de tareas, sin preguntar aunque tenga `confirmar`; `fecha` cambia la fecha de la tarea, y recibe en `{texto}` la fecha nueva (`AAAA-MM-DD`, o `+Nd`) que el dashboard pide con un selector al hacer clic en el atraso; `dueno` cambia quién la hace, y recibe en `{texto}` el nombre (o `none`, sin asignar) que el dashboard pide al hacer clic en el responsable, ofreciendo `opciones` |
+| `rol` | qué es, para quien la corre sin abrir la ficha: `hecha` es la que corre el ✓ de la lista de tareas, sin preguntar aunque tenga `confirmar`; `fecha` cambia la fecha de la tarea, y recibe en `{texto}` la fecha nueva (`AAAA-MM-DD`, o `+Nd`) que el dashboard pide con un selector al hacer clic en el atraso; `dueno` cambia quién la hace, y recibe en `{texto}` el nombre (o `none`, sin asignar) que el dashboard pide al hacer clic en el responsable, ofreciendo `opciones`. En la ficha de una lectura, sus actos: `relevante`, `no-relevante`, `comentar`, `vincular`, `desvincular` y `guardar` (abajo) |
 | `opciones` | con `rol: dueno`, las personas para elegir (una lista de nombres); se puede escribir otra |
+| `cualquier_nota` | con `{conexiones}`: además de las que propone la ficha y las que nombra su texto, cualquier documento `.md` del repositorio (vincular una nota del grafo; la ficha de una lectura, abajo) |
 
 `telar tarea <id> --accion N [--texto T]` corre la acción `N`. telar vuelve a pedir la ficha
 y toma el comando de ahí, nunca de quien lo pide: desde el dashboard solo se puede correr
@@ -1051,14 +1153,19 @@ Y `area`: a qué parte de la vida pertenece la tarea (`trabajo`, `personal`, lo 
 proveedor use). Con más de un área, las listas de tareas ofrecen un filtro por ella.
 
 La ficha de un ítem de una pestaña de lectura (un proveedor con `pestana` y `vista = "lectura"`,
-[configuración](configuracion.md#las-tareas)) es esta misma página, dibujada para leer con calma, y puede traer siete
+[configuración](configuracion.md#las-tareas)) es esta misma página, dibujada para leer con calma, y puede traer once
 campos más, todos opcionales:
 
 ```json
 { "titulo": "…", "subtitulo": "…", "bloques": [ … ], "acciones": [ … ],
   "temas": ["economía de la automatización", { "nombre": "la frontera", "nota": "notas/frontera.md" }],
   "fuente": "Jack Clark, Import AI 479", "fecha": "2026-11-02",
-  "estado": "me interesa: es el contrapunto que faltaba",
+  "estado": "relevante · 2 comentarios · 1 vínculo",
+  "relevante": { "valor": "si", "fecha": "2026-11-28 10:14" },
+  "comentarios": [ { "fecha": "2026-11-28 10:15", "texto": "la cifra que hay que citar" } ],
+  "guardada": { "fecha": "2026-11-28 10:20", "hecha": false },
+  "original": { "ruta": "notas/lecturas/originales/k.md", "maquina": "servidor", "url": "https://…", "falla": "",
+                "fecha": "2026-11-28 09:00", "comentarios": 2 },
   "conexiones": [ { "nota": "notas/frontera.md", "titulo": "La frontera de la representación", "tipo": "tensiona",
                     "porque": "razona bien sobre el mundo detenido y falla cuando el mundo avanza",
                     "ancla": "un sistema que razona bien sobre el mundo detenido", "elegida": null } ],
@@ -1072,19 +1179,46 @@ campos más, todos opcionales:
 | `temas` | sus temas: nombres, o `{"nombre", "nota"}`; con `nota` (una ruta), el tema se abre al lado como una nota |
 | `fuente` | de dónde viene: quién y dónde |
 | `fecha` | su fecha, escrita como la quiera decir el proveedor |
-| `estado` | lo que ya se respondió y su porqué: se muestra en «tu lectura», al responder y al volver al ítem |
+| `estado` | lo que ya se respondió, en pocas palabras: lo muestra una ficha sin `comentarios` donde irían ellos |
+| `relevante` | si a la persona le fue relevante: `{"valor": "si"\|"no", "fecha"}`, o `null` si no lo dijo; marca su botón |
+| `comentarios` | lo que comentó, del más viejo al más nuevo, cada uno `{"fecha", "texto"}` (el texto, en markdown simple) |
+| `guardada` | si pidió guardarla en la biblioteca: `{"fecha", "hecha"}` (`hecha`: ya está), o `null` |
+| `original` | el original: `ruta` del markdown que se lee y se comenta en el visor (en `maquina`, el nombre en el bus de la máquina donde está; vacía, esta; desde la raíz de esa máquina, o absoluta), su `url` en la web, cuándo se bajó (`fecha`), cuántos hilos de comentarios tiene (`comentarios`, un número: se dice junto a él) y, sin `ruta`, por qué no hay copia (`falla`) |
 | `conexiones` | las relaciones que la lectura propone para un grafo de conocimiento: a qué `nota` (una ruta desde la raíz), su `titulo`, su `tipo`, su `porque` y la frase del texto en que se apoya (`ancla`, literal; los `` ` `` no cuentan). `elegida`: `true` si ya se eligió, `false` o `null` si no |
 | `tipos` | el vocabulario de esos tipos: `tipo`, qué es (`que`), en qué se distingue del más cercano (`distingue`), su `grupo` y su `color` (azul, amarillo, verde, rojo, magenta, cian o violeta; violeta si no lo dice) |
 | `procesando` | desde cuándo se está rehaciendo la ficha («21:40»), o `""`: mientras no esté vacío, la ficha lo dice y se relee sola cada diez segundos |
 
-Las `conexiones` van en el margen, en una sola lista, «conexiones», una tarjeta por cada una, y debajo de las propuestas
-las demás notas que nombra el texto (abajo, cuáles son), sin tipo ni porqué: no se busca ni se agrega una nota
-cualquiera. La tarjeta sigue el orden en que se decide: qué es la nota, qué dice, cómo se relaciona con la lectura, y
+Lo que la persona hace con la lectura son **actos independientes**, cada uno una acción de la ficha con su `rol`, y
+ninguno pide los otros:
+
+| `rol` | qué hace | cómo se corre |
+| --- | --- | --- |
+| `relevante`, `no-relevante` | le fue relevante o no, sin porqué | un clic en su botón del pie; el de `relevante.valor` va marcado y otro clic en él no lo repite |
+| `comentar` | un comentario libre, con su fecha, cuantas veces se quiera | lo escrito en la barra de mensaje del pie (su destino de entrada, «comentario»), en `{texto}` |
+| `vincular` | una conexión al grafo, al tiro y sin guardar | al vincular una tarjeta, con ella sola en `{conexiones}`; con `"cualquier_nota": true`, también una nota del grafo que la ficha no propone |
+| `desvincular` | quitar una vinculada | al quitarla, con ella sola en `{conexiones}` |
+| `guardar` | pedir que pase a la biblioteca | su botón del pie; si su comando lleva `{conexiones}`, van las vinculadas |
+
+Lo vinculado lo dice la ficha (`elegida: true` en sus `conexiones`), no la página: después de cada acto la ficha se relee y
+se repinta en su lugar. Una ficha que no trae estos roles pone sus acciones tal cual en el pie (las que `piden` texto lo
+piden al correr), y lo elegido en «vínculos» viaja con la que lleva `{conexiones}`, como antes.
+
+Las `conexiones` van en la sección «vínculos» (al lado en el escritorio, entre el texto y los comentarios en el teléfono),
+una tarjeta por cada una, y debajo de las propuestas las demás notas que nombra el texto (abajo, cuáles son), sin tipo ni
+porqué. Con `vincular` y `cualquier_nota`, «vincular» (en el pie, o el «+» de la sección) elige además entre las notas
+del grafo (`/api/modulos/grafo/nodos`, del repositorio de las que propone la ficha), y la elegida entra como una tarjeta
+más, sin tipo ni porqué. La tarjeta sigue el orden en que se decide: qué es la nota, qué dice, cómo se relaciona con la lectura, y
 conectarla. Plegada, su título es el de la nota (el `titulo:` del frontmatter de su documento, su `#`, el del grafo, o
 su nombre), y debajo va lo que dice con sus palabras: la línea `>` bajo su título o, si no, su primer párrafo de verdad
 (sin el frontmatter, títulos, tablas, código, imágenes, comentarios ni párrafos de metadatos, `**Estado**: borrador`).
 Si ya tiene una relación, va después en una línea: el tipo en su color y su porqué. Al pie, un punto por cada conexión
-que la nota ya tiene en el grafo. Ninguna entra si no se elige: un círculo la hace entrar o no. Un clic en una tarjeta
+que la nota ya tiene en el grafo. Ninguna entra si no se elige: un círculo la hace entrar o no (con `vincular`, en ese
+momento: vincularla o quitarla). Con `vincular` (al tiro), las tarjetas van en dos grupos, «vinculada a», cada una con la
+frase del vínculo («esta lectura complementa <nota>, porque …», el tipo en su color), y «para vincular», las propuestas
+(con lo que proponen) y las nombradas, y no se expanden: un clic en una (o en su nota, en el texto) abre la ventana de
+vincular, que es esa misma frase con cada parte como un campo (el tipo y la nota se eligen de su lista; el porqué se
+escribe ahí, y ⏎ vincula) y debajo, rotulada, la nota destino (su título, su ruta, su comienzo tenue y cortado y cuántas
+conexiones tiene); su pie vincula o, ya vinculada, guarda el cambio o la quita. En una ficha de antes, un clic en una tarjeta
 (o en su nota, en el texto) la expande en su lugar, una a la vez, y las demás siguen a la vista, plegadas. Adentro va
 primero la nota para leerla: su ruta y su comienzo (unas 180 palabras, hasta las secciones del grafo, `## Conexiones` y
 `## Referido por`), «seguir leyendo», que la abre entera en el visor, y sus conexiones en el grafo. Al final, la
@@ -1095,11 +1229,13 @@ nota nombrada parte sin tipo ni porqué; su tipo, en el que más usan las propue
 puede conectar, y su tarjeta lo dice: una ruta que no está en el repositorio («no está en el repositorio», también en
 el texto), o una carpeta sin documento. Al pasar por una, su `ancla` (la de una nombrada, donde el texto la nombra) se
 ilumina en el texto en el color de su tipo. Un `ancla` que no está en el texto de la ficha (una frase del original) no
-tiene dónde iluminarse: va citada. Lo elegido viaja en la acción cuyo `comando` lleva `{conexiones}` («guardar en la
-biblioteca»): telar lo reemplaza por un JSON con las elegidas, `[{"nota", "tipo", "porque", "titulo"}]`. Antes revisa
-cada una: que sea de las que la ficha propone (sin tipo o sin porqué, van los propuestos; el `titulo`, el de la ficha),
-o el documento de una nota que nombra el texto de la ficha, que telar calcula igual que la página, sin creerle a quien
-las manda; una nombrada, con un tipo y un porqué no vacío, y el `titulo` que diga la página (la ficha no lo sabe). El
+tiene dónde iluminarse: va citada. Lo elegido viaja en la acción cuyo `comando` lleva `{conexiones}` (`vincular` y `desvincular`, una a la vez; en una
+ficha de antes, «guardar en la biblioteca»): telar lo reemplaza por un JSON con las elegidas, `[{"nota", "tipo",
+"porque", "titulo"}]`. Antes revisa cada una: que sea de las que la ficha propone (sin tipo o sin porqué, van los
+propuestos; el `titulo`, el de la ficha), o el documento de una nota que nombra el texto de la ficha, que telar calcula
+igual que la página, sin creerle a quien las manda, o, si la acción trae `"cualquier_nota": true`, un documento `.md` que
+está en el repositorio (bajo `raiz`, sin salirse de ella); una que no propone la ficha, con un tipo y un porqué no
+vacío, y el `titulo` que diga la página (la ficha no lo sabe). El
 documento de un archivo es él mismo; el de una carpeta nombrada (`obra/y/`), su `README.md`, si no su `index.md`, y si
 no el único `.md` que tenga; sin ninguno, no se puede conectar, y la carpeta misma tampoco: va su documento. Que la
 nota esté en el repositorio (bajo `raiz`), y que cada tipo esté en `tipos`. Si no, 422; sin elegidas, `[]`. Desde la
@@ -1116,11 +1252,13 @@ código (`` `docs/x.md` ``, `` `obra/y/` ``, con al menos una barra y sin espaci
 que nombra: las del texto abren su tarjeta (o, sin ella, el visor), y si una acción lleva `{conexiones}`, las que van
 desde la raíz (no `/x` ni `~/x`) van a «conexiones», cada una con lo que el módulo «grafo» sabe de ella
 (`/api/modulos/grafo/vecinos`; una carpeta, por su documento) y lo que dice su documento. El
-bloque `destacado` lleva la raya de su color. La primera acción de `tipo: abrir` va arriba, como «leer el original»; las
-demás van al final y sin números (⏎ sigue corriendo la `principal`). Una que `pide` texto lleva lo escrito en la caja de
-«tu lectura» (lo dice su globo, al pasar el mouse: no hay una línea de ayuda que lo explique); si está vacía, la pide
-ahí mismo, y otro clic la corre sin texto. Después de correr una, la ficha no pasa a la siguiente: se relee y queda, con
-«sigue» y el título del próximo ítem abajo.
+bloque `destacado` lleva la raya de su color y su cabecera en ese color, con solo su primer párrafo a la vista (el resto, a
+un clic). Cada bloque con texto es una sección con su título de cabecera; los que son solo enlaces (`items`) van en
+«más», con los temas, de dónde viene y las fechas. Arriba, en este orden: el título, de dónde viene (`fuente`, una
+línea), por qué está aquí (el carril y la prioridad de su fila, en una línea) y el original: con `original.ruta`, «leer
+el original» lo abre en el visor (y ⏎ también), y «en la web» su `url`; sin ella, «leer el original» es la `url` (o la
+primera acción de `tipo: abrir`, en una ficha sin `original`), y si hay `falla`, «sin copia» y por qué. Después de un
+acto, la ficha no pasa a la siguiente: se relee y queda, con «sigue» y el título del próximo ítem abajo.
 
 ### `telar tipo tarea <verbo> --json`
 
@@ -1164,10 +1302,52 @@ telar objeto tarea:T366            {"direccion", "tipo", "id", "titulo", "estado
                                     "version", "maquina"}
 telar objeto tarea:T366 completar --params '{"nota": "…"}' [--version V]
                                    {"direccion", "accion", "objeto": {…} o null, "resultado": {…}}
+telar objeto proyecto:ini/faro campo estado "en pausa" [--version V]
+                                   {"direccion", "campo", "valor", "antes", "version", "cambio", "deshecho", "subir",
+                                    "espera", "archivo", "commit"}
 telar objeto --tipos               {"tipos": [{"tipo", "descripcion", "modulo", "listar"}]}
 telar objeto tarea --listar        {"tipo": "tarea", "objetos": [{…cada uno, como telar objeto tarea:T366}], "fallas": ["…"]}
 telar objeto --buscar "texto"      {"direcciones": ["tarea:T366", …]}
 ```
+
+**Los campos editables** (telar.campos, docs/propuestas/campos-editables.md). Un objeto trae además `editables`: cada
+campo que se cambia donde se ve, con lo que necesita su editor, y la `version` de su documento (la huella del archivo):
+
+```json
+{ "direccion": "proyecto:iniciativas/faro", "version": "1a2b3c4d5e6f7a8b",
+  "editables": {
+    "estado": { "tipo": "lista", "nombre": "estado", "plural": "estados", "valor": "activo",
+                "valores": [{ "valor": "idea", "clase": "idea" }, { "valor": "en curso", "clase": "curso" }, …],
+                "sinonimos": { "activo": "en curso" } },
+    "responsable": { "tipo": "persona", "nombre": "responsable", "plural": "personas", "vacio": "sin responsable",
+                     "valor": "Ana", "valores": [{ "valor": "Ana" }, { "valor": "Bruno" }], "yo": "Ana" },
+    "horas": { "tipo": "numero", "nombre": "horas", "valor": "12", "min": 0, "max": 400, "unidad": "h" },
+    "plazo": { "tipo": "fecha", "nombre": "plazo", "valor": "2026-12-04", "solo_lectura": "lo manda el PMO: se cambia allá" } } }
+```
+
+`tipo` es `lista`, `persona`, `fecha` (AAAA-MM-DD), `texto` (con su `largo`) o `numero` (con `min`, `max`, `entero`,
+`unidad`). `en` dice dónde vive (`{frontmatter:dueno}`, `{campo:Estado}`): la página pone lo escrito en lo que ya
+leyó de su frontmatter, sin releerlo. `valor` es lo que dice el archivo, tal cual (un sinónimo, o uno fuera de la lista, también). `vacio`, si
+está, dice cómo se lee sin valor, y entonces se puede quitar (`""`). En una lista, cada valor con su `nombre` (si se
+lee distinto) y su `clase` (la señal: `idea`, `preparacion`, `curso`, `pausa`, `terminada`, `descartada`; la declarada, o
+la que dice su nombre); en una
+persona, las que se ofrecen (las que declara, las que ya se usan en ese campo en todos los objetos de su tipo, menos lo
+que no es un nombre, y las que conoce telar) y `yo`, cuál de ellas es quien mira. `solo_lectura`, si está, dice por qué no se cambia aquí y dónde.
+
+`campo <campo> <valor>` lo cambia (es también `POST /objetos/<dirección>/campos/<campo>`, cuerpo `{valor, version}`):
+escribe esa línea de su documento, o esa celda, y nada más; con `version`, solo si el archivo sigue igual. Responde
+200 con lo escrito (`valor`, `antes`, la `version` nueva, `cambio`: false si ya decía eso), 409 si cambió desde que se
+leyó (con `valor` de ahora, `version` y `quien`: el último commit que tocó el archivo, o «un cambio sin commitear»),
+422 si el valor no sirve (con `valores`, en una lista), 403 si no se cambia aquí (lo manda otra fuente, el archivo es
+de solo lectura) y 404 si no hay tal objeto o tal campo. Desde la API, el commit de ese archivo (y nada más) espera a
+que se cierre la ventana de deshacer (`espera`, en segundos): volver a lo de antes dentro de ella deja el archivo byte
+a byte como estaba y sin commit (`deshecho`). Desde la CLI, el commit va al tiro y `commit` dice cómo terminó
+(`commiteado`, `subido`, `nada`, `choque`, `fallo`, `apartado`). `subir` dice si telar lo sube solo: en el repositorio
+de la raíz, sí; en uno de `[repos]`, si declara `subir = true`; si no, queda commiteado y lo sube la sincronización.
+
+`GET /campos/subidas` da los commits de campos que no subieron (`{"subidas": [{archivo, relativa, estado, detalle,
+cuando}]}`, `estado` `choque`, `fallo` o `apartado`); la franja de la página los dice, y `POST /campos/subidas/visto`
+(`{archivo}`) da uno por visto. `/eventos` avisa `campos` cuando esa lista cambia.
 
 `--listar` da los objetos de un tipo (el tipo va solo, `tarea` o `tarea:`, en lugar de la dirección), cada uno con la
 forma de arriba, y en `fallas` lo que no se pudo leer (un archivo roto, un objeto de un módulo sin id). Saben listar

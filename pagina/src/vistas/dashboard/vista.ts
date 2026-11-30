@@ -11,6 +11,7 @@ import * as entidades from '../../web/entidades';
 import { I } from '../../web/iconos';
 import { circulo } from '../../componentes/circulo';
 import { contarFiltro, leerGrupo, marcarFiltros } from '../../componentes/filtros';
+import { VUELVE, acomodar as acomodarEncabezados } from '../../componentes/encabezado';
 import * as ui from '../../web/ui';
 import * as mensajes from '../../web/mensaje';
 import { marcar, acomodarTodas } from '../../web/pestanas';
@@ -227,23 +228,22 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         guardar(); aplicar();
     }
     // un grupo plegado (el área, el responsable): sus opciones en un menú bajo él, cada una con su cuenta; la que rige,
-    // con ✓ en el acento, y elegirla la suelta
+    // con la ✓ de la de ahora (`marcada`), y elegirla la suelta
     async function abrirFiltro(g: HTMLElement, donde: { x: number; y: number }): Promise<void> {
         const { nombre, opciones } = leerGrupo(g);
         const elegida = await ui.menu(opciones.map(o => ({
             id: o.id, label: o.nombre, description: [o.cuenta ?? '', o.si ? 'clic: soltarlo' : ''].filter(x => x !== '').join(' · '),
-            // las demás, con la celda del ícono en blanco: si no, la que rige queda corrida de las otras
-            icono: o.si ? I.hecha : '\u00a0', color: o.si ? 'acento' : undefined,
+            ...o.si ? { marcada: true } : {},
         })), donde, nombre);
         // el de proyectos tiene su estado (vista.ts, `elegirFiltroProy`); los demás son de «tareas»
         if (elegida) (g.querySelector('.filtros-op[data-accion="proy-filtro"]') ? elegirFiltroProy : elegirFiltro)(elegida.id);
     }
-    // un filtro de proyectos: el área elige una («todas» las suelta, y otro clic en la que rige, también) y «cerrados»
-    // se prende y apaga
+    // un filtro de proyectos: el área elige una («todas» las suelta, y otro clic en la que rige, también); «ver
+    // cerrados» y «no calza con el PMO» se prenden y apagan
     function elegirFiltroProy(id: string): void {
         const i = id.indexOf(':'), g = id.slice(0, i), v = id.slice(i + 1);
-        if (g === 'cerrados') estado.pc = !estado.pc;
-        else if (g === 'area' || g === 'papel' || g === 'proximo') { const pf = { ...(estado.pf || {}) }; pf[g] = pf[g] === v ? '' : v; estado.pf = pf; }
+        if (g === 'ver' && v === 'cerrados') estado.pc = !estado.pc;
+        else if (g === 'desacuerdo' || g === 'area' || g === 'papel' || g === 'proximo') { const pf = { ...(estado.pf || {}) }; pf[g] = pf[g] === v ? '' : v; estado.pf = pf; }
         else return;
         guardar(); aplicarProyectos();
     }
@@ -253,7 +253,8 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
     // buscando: ahí se abre lo que calza), y se ordenan por la opción elegida: entonces van sin secciones, y lo vacío
     // siempre al final; empatadas, en su orden de siempre
     const proyectosVisibles = () => todos('#proyectos .proy, #iniciativas .proy').filter(f => !f.hidden);
-    const COLS_P = ['nombre', 'fase', 'plazo', 'pend'];
+    // y lo que viene (lo próximo, la próxima reunión, la próxima clase), que ordena desde los nombres de la tabla
+    const COLS_P = ['nombre', 'fase', 'plazo', 'pend', 'proximo', 'reunion', 'clase'];
     const compararProy = (k: string) => (a: HTMLElement, b: HTMLElement) => {
         const siempre = Number(a.dataset.orden) - Number(b.dataset.orden);
         if (!k) return siempre;
@@ -346,11 +347,19 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         // elegido queda recordado para la lista que sí
         const lista = c.closest('.proy-lista') ?? raiz;
         const area = lista.querySelector('.filtros-grupo[data-grupo="area"]') ? (estado.pf || {}).area || '' : '';
-        const k = COLS_P.includes(estado.ordenP ?? '') && lista.querySelector(`.ord[data-id="proyectos:${estado.ordenP}"]`) ? estado.ordenP! : '';
+        // rige si la lista lo ofrece: en el orden de su barra, o en el nombre de una columna de la tabla
+        const k = COLS_P.includes(estado.ordenP ?? '')
+            && lista.querySelector(`.ord[data-id="proyectos:${estado.ordenP}"], .encabezado [data-orden-p="${estado.ordenP}"]`) ? estado.ordenP! : '';
         const filas = [...c.querySelectorAll<HTMLElement>(':scope > :is(.proy, .proy-sec-cab, .sep)')].sort(compararProy(k));
         const vacio = $('proyectos-vacio');
         for (const f of filas) c.insertBefore(f, vacio);
-        for (const s of todos('.proy-cols [data-orden-p]')) s.classList.toggle('activo', s.dataset.ordenP === (k || 'estado'));
+        // el encabezado (componentes/encabezado.ts): la que rige, en el color del orden puesto (sin ninguna, «estado»: el de
+        // siempre); su globo dice que otro clic vuelve
+        for (const s of todos<HTMLElement>('.encabezado [data-orden-p]')) {
+            const si = s.dataset.ordenP === (k || 'estado');
+            s.classList.toggle('si', si);
+            s.title = s.title.replace(VUELVE, '') + (si && k ? VUELVE : '');
+        }
         for (const s of todos<HTMLElement>('.orden [data-accion="proy-orden"]')) {
             const si = (s.dataset.id ?? '').slice('proyectos:'.length) === k;
             s.classList.toggle('si', si);
@@ -360,10 +369,15 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         // lo que deja pasar cada filtro (componentes/filtros.ts): la búsqueda, el área y los cerrados
         const pasaArea = (f: HTMLElement, a: string) => !a || f.dataset.unidad === a;
         const pasaCerrado = (f: HTMLElement, si: boolean) => f.dataset.sec !== 'cerrado' || si || buscando;
+        // «no calza con el PMO»: solo los de estado propio distinto del de su fuente (proyectos.ts, `desacuerdo`), cerrados
+        // también: uno cerrado a mano que su fuente no cerró es de los que hay que corregir allá
+        const otro = lista.querySelector('.filtros-grupo[data-grupo="desacuerdo"]') ? (estado.pf || {}).desacuerdo || '' : '';
+        const pasaOtro = (f: HTMLElement, si: string) => !si || f.dataset.desacuerdo === '1';
+        const pasaCerradoU = (f: HTMLElement) => pasaCerrado(f, !!estado.pc || !!otro);
         let n = 0;
         const porSec = new Map<string, number>();
         for (const f of proys) {
-            const pasa = conTodas(partes)(f) && pasaArea(f, area) && pasaCerrado(f, !!estado.pc);
+            const pasa = conTodas(partes)(f) && pasaArea(f, area) && pasaCerradoU(f) && pasaOtro(f, otro);
             if (pasa) porSec.set(f.dataset.sec ?? '', (porSec.get(f.dataset.sec ?? '') ?? 0) + 1);
             f.hidden = !pasa || (!k && !buscando && plegada(f.dataset.sec ?? ''));
             f.classList.toggle('primera', !f.hidden && n === 0 && buscando);
@@ -383,12 +397,14 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         if (cuenta) cuenta.textContent = buscando ? `${n + ni} de ${proys.length + totalI}` : '';
         // los filtros: el que rige y cuántas deja cada opción, con lo demás que está filtrado
         marcarFiltros(lista, 'area', area);
-        marcarFiltros(lista, 'cerrados', estado.pc ? 'si' : '');
+        marcarFiltros(lista, 'ver', estado.pc ? 'cerrados' : '');
+        marcarFiltros(lista, 'desacuerdo', otro);
         const texto = conTodas(partes);
         for (const b of lista.querySelectorAll<HTMLElement>('.filtros-op[data-accion="proy-filtro"]')) {
             const id = b.dataset.id ?? '', i = id.indexOf(':'), g = id.slice(0, i), v = id.slice(i + 1);
-            contarFiltro(b, proys.filter(f => texto(f) && (g === 'area' ? pasaArea(f, v) && pasaCerrado(f, !!estado.pc)
-                : pasaArea(f, area) && f.dataset.sec === 'cerrado')).length);
+            contarFiltro(b, proys.filter(f => texto(f) && (g === 'area' ? pasaArea(f, v) && pasaCerradoU(f) && pasaOtro(f, otro)
+                : g === 'desacuerdo' ? pasaArea(f, area) && pasaOtro(f, v)
+                    : pasaArea(f, area) && pasaOtro(f, otro) && f.dataset.sec === 'cerrado')).length);
         }
     }
     // un texto del resumen de un proyecto, cortado a seis líneas sin partir ninguna: al final del último bloque que
@@ -462,31 +478,36 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         const vis = proyectosVisibles(); if (!vis.length) return;
         const i = vis.findIndex(f => f.classList.contains('activa'));
         elegirProy(vis[i < 0 ? 0 : Math.max(0, Math.min(vis.length - 1, i + paso))]);
+        marcarCelda();
     };
+    // las celdas que se cambian de la fila elegida (el estado, quién la lleva, su plazo: web/campos.ts), con el teclado de
+    // una grilla: → entra a ellas y ← → pasan de una a otra (← desde la primera sale); ⏎ o espacio abre su editor (lo
+    // abre web/campos.ts, con el clic de siempre); ⎋ la suelta; ↑ ↓ cambian de fila en la misma columna. Ninguna letra
+    let celdaP: number | null = null;
+    const celdasDe = (f: Element | null) => (f ? [...f.querySelectorAll<HTMLElement>('.celda[data-accion="campo-editar"]')] : []);
+    function marcarCelda(): void {
+        for (const c of todos('.proy .celda.elegida')) { c.classList.remove('elegida'); c.removeAttribute('aria-selected'); }
+        const cs = celdasDe(raiz.querySelector('.proy.activa'));
+        if (celdaP === null || !cs.length) return;
+        const c = cs[Math.min(celdaP, cs.length - 1)];
+        c.classList.add('elegida'); c.setAttribute('aria-selected', 'true');
+    }
+    function teclaCelda(k: string): boolean {
+        const cs = celdasDe(raiz.querySelector('.proy.activa'));
+        if (!cs.length) { celdaP = null; return false; }
+        if (k === 'ArrowRight') { celdaP = celdaP === null ? 0 : Math.min(cs.length - 1, celdaP + 1); marcarCelda(); return true; }
+        if (celdaP === null) return false;
+        if (k === 'ArrowLeft') { celdaP = celdaP === 0 ? null : celdaP - 1; marcarCelda(); return true; }
+        if (k === 'Escape') { celdaP = null; marcarCelda(); return true; }
+        if (k === 'Enter' || k === ' ') { cs[Math.min(celdaP, cs.length - 1)].click(); return true; }
+        return false;
+    }
 
-    // el globo: el texto entero de una tarea al detenerse sobre ella, cuando la fila lo corta. Va dentro del
-    // dashboard, que es su contenedor (container-type: size, en dia.css): su posición, relativa a él
+    // el globo de lo que tiene `title` es el de toda la página (web/globo.ts, lo monta navegador/app.ts)
+    // y si cambia su ancho, los encabezados de las tablas se acomodan (componentes/encabezado.ts)
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => acomodarEncabezados(raiz)).observe(raiz);
     /** lo que pidieron los lienzos y espera respuesta: a qué iframe va, y con qué id suyo */
     const esperanLienzo = new Map<string, { fuente: Window; suyo: string }>();
-    const globo = document.createElement('div'); globo.id = 'globo'; globo.hidden = true; raiz.appendChild(globo);
-    let globoEspera = 0;
-    const esconderGlobo = () => { clearTimeout(globoEspera); globo.hidden = true; };
-    raiz.addEventListener('mouseover', e => {
-        const f = (e.target as HTMLElement).closest?.<HTMLElement>('[data-completo]');
-        if (!f) return esconderGlobo();
-        if (!globo.hidden && globo.dataset.de === f.dataset.valor) return;
-        esconderGlobo();
-        globoEspera = window.setTimeout(() => {
-            globo.textContent = f.dataset.completo ?? ''; globo.dataset.de = f.dataset.valor ?? ''; globo.hidden = false;
-            const caja = raiz.getBoundingClientRect(), r = f.getBoundingClientRect(), g = globo.getBoundingClientRect();
-            const x = Math.max(4, Math.min(r.left - caja.left + 12, caja.width - g.width - 4));
-            const abajo = r.bottom + 4 + g.height <= caja.bottom;
-            globo.style.left = `${x + raiz.scrollLeft}px`;
-            globo.style.top = `${(abajo ? r.bottom + 4 : Math.max(caja.top + 4, r.top - g.height - 4)) - caja.top + raiz.scrollTop}px`;
-        }, 350);
-    });
-    raiz.addEventListener('mouseleave', esconderGlobo);
-    raiz.addEventListener('scroll', esconderGlobo, true);
 
     // un lienzo que pide guardar su memoria: solo se acepta de un iframe de lienzo de este dashboard, y el Dashboard
     // decide el archivo (el que declaró la página), nunca el lienzo
@@ -677,14 +698,16 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         const op = t.closest<HTMLElement>('[data-orden-p]');
         if (op) { const k = op.dataset.ordenP ?? ''; estado.ordenP = k === 'estado' || estado.ordenP === k ? '' : k; guardar(); aplicarProyectos(); return; }
         if (t.closest('#proy-det [data-accion="proy-volver"]')) { volverALista(); return; }
+        // su ✕: el Dashboard lo deja sin elegir y repinta (lo manda el manejador general); aquí, que no quede abierto
+        if (t.closest('#proy-det [data-accion="proy-cerrar"]')) { detalleAbierto = false; marcarDetalle(); }
         const fp = t.closest<HTMLElement>('.proy[data-accion="proy-sel"]');
         // el ⋯ de una fila, o el estado de una iniciativa que se cambia aquí: la elige y abre su menú (las acciones, o el
         // vocabulario de estados: lo manda el manejador general)
         if (fp && t.closest('.menu-fila, .item-menu, .ini-estado[data-accion]')) elegirProy(fp);
         // elegir uno (en la tabla extendida, que no muestra el detalle, vuelve a la lista: proyectos.ts)
-        else if (fp) { e.preventDefault(); elegirProy(fp); return; }
+        else if (fp) { e.preventDefault(); if (!t.closest('.celda')) celdaP = null; elegirProy(fp); marcarCelda(); return; }
         // un enlace del README: lo abre el Dashboard (un archivo del repositorio o una pestaña)
-        const ln = t.closest<HTMLAnchorElement>(':is(.proy-readme, .det-md, .det-datos, .det-doc) a[href]');
+        const ln = t.closest<HTMLAnchorElement>(':is(.proy-readme, .det-md, .det-campos, .det-doc) a[href]');
         if (ln) {
             e.preventDefault();
             const base = ln.closest<HTMLElement>('[data-base]')?.dataset.base || '';
@@ -745,14 +768,19 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         }
         const bp = $<HTMLInputElement>('buscar-p');
         if (bp && activo === bp) {         // en proyectos: ⏎ abre el primero que calza
+            // sin nada escrito, → entra a las celdas de la fila elegida (y con una elegida, las teclas son de ella)
+            if (!bp.value && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'ArrowRight' || celdaP !== null) && teclaCelda(e.key)) { e.preventDefault(); return; }
             if (e.key === 'Escape') { e.preventDefault(); if (bp.value) { bp.value = ''; estado.pq = ''; guardar(); aplicarProyectos(); } else enviar({ tipo: 'accion', accion: 'dia' }); }
             else if (e.key === 'Enter') { e.preventDefault(); const vis = proyectosVisibles(); const f = vis.find(x => x.classList.contains('activa')) || vis[0]; if (f) enviar({ tipo: 'accion', accion: 'proyecto', valor: f.dataset.valor }); }
             else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moverProy(e.key === 'ArrowDown' ? 1 : -1); }
             return;
         }
+        if (bp && !e.metaKey && !e.ctrlKey && !e.altKey && !escribiendoEn(activo) && teclaCelda(e.key)) { e.preventDefault(); return; }
         if (bp && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'j' || e.key === 'k')) { e.preventDefault(); moverProy(e.key === 'ArrowDown' || e.key === 'j' ? 1 : -1); return; }
         if (bp && e.key === 'Enter') { const f = raiz.querySelector<HTMLElement>('.proy.activa'); if (f && !f.hidden) { e.preventDefault(); enviar({ tipo: 'accion', accion: 'proyecto', valor: f.dataset.valor }); return; } }
         if (bp && e.key === 'Escape' && detalleAbierto && unaColumna()) { e.preventDefault(); volverALista(); return; }
+        // en dos columnas, ⎋ cierra el detalle como su ✕ (la lista a todo el ancho); sin detalle, sale a «día»
+        if (bp && e.key === 'Escape' && !unaColumna() && raiz.querySelector('#proy-det .det-cab')) { e.preventDefault(); enviar({ tipo: 'accion', accion: 'proy-cerrar' }); return; }
         if (bp && e.key === 'Escape') { e.preventDefault(); enviar({ tipo: 'accion', accion: 'dia' }); return; }
         if (bp && e.key === '/') { e.preventDefault(); bp.focus(); return; }
         const b = $<HTMLInputElement>('buscar');
@@ -820,7 +848,6 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             quien.fuente.postMessage({ lienzo: 'respuesta', id: quien.suyo, ...respuesta }, '*');
         },
         pintar(html, barra = '') {
-            esconderGlobo();
             if (barra !== barraPintada) { barraDia.innerHTML = barra; barraPintada = barra; }
             const activo = document.activeElement as HTMLInputElement | null;
             // el foco se recupera solo si estaba en el dashboard: si no, es de la barra o de un hilo
@@ -844,14 +871,18 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             const nt2 = $<HTMLInputElement>('buscar-t');
             if (nt2) { nt2.value = estado.tq || ''; if (id === 'buscar-t') { nt2.focus(); nt2.setSelectionRange(pos, pos); } }
             const np = $<HTMLInputElement>('buscar-p');
-            // en proyectos, el buscador toma el foco al llegar (si nadie más lo tiene: la barra, un hilo)
+            // en proyectos, el buscador toma el foco al llegar (si nadie más lo tiene: la barra, un hilo); en el teléfono,
+            // solo si ya lo tenía: ahí el foco abre el teclado, y el buscador vacío es su lupa junto a los filtros (buscador.css)
             const libre = adentro || !activo || activo === document.body;
-            if (np) { np.value = estado.pq; if (libre && (id === 'buscar-p' || id !== 'buscar') && visible()) { np.focus(); np.setSelectionRange(pos || np.value.length, pos || np.value.length); } }
+            const llegar = id !== 'buscar' && !document.body.classList.contains('angosto');
+            if (np) { np.value = estado.pq; if (libre && (id === 'buscar-p' || llegar) && visible()) { np.focus(); np.setSelectionRange(pos || np.value.length, pos || np.value.length); } }
             for (const i of todos<HTMLInputElement>('input.buscar-c')) {
                 i.value = estado.cq?.[i.dataset.bloque ?? ''] ?? '';
                 if (enCorreo !== undefined && i.dataset.bloque === enCorreo) { i.focus(); i.setSelectionRange(pos, pos); }
             }
-            aplicar(); aplicarProyectos(); aplicarCorreo(); aplicarDetalle(); marcarDetalle();
+            aplicar(); aplicarProyectos(); aplicarCorreo(); aplicarDetalle(); marcarDetalle(); marcarCelda();
+            // los encabezados de las tablas: el ícono de la columna donde su nombre no cabe
+            acomodarEncabezados(raiz);
         },
         parcial(id, html) {
             const el = $(id);
@@ -861,7 +892,10 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             const mismo = el.querySelector<HTMLElement>('[data-mismo]')?.dataset.mismo;
             const abiertos = [...el.querySelectorAll<HTMLElement>('details[open][data-k], .entero[data-k]')].map(x => x.dataset.k ?? '');
             const arriba = el.scrollTop;
+            // lo que se escribe en una barra de mensaje (la del detalle de un proyecto) sigue, con su foco y su cursor
+            const enMensaje = mensajes.foco(el);
             el.innerHTML = html; filtrarSkills();
+            mensajes.alPintar(el, enMensaje);
             if (mismo && el.querySelector<HTMLElement>('[data-mismo]')?.dataset.mismo === mismo) {
                 for (const k of abiertos) {
                     const x = el.querySelector<HTMLElement>(`[data-k="${CSS.escape(k)}"]`);

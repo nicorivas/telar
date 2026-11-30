@@ -1,5 +1,5 @@
 /* Lo que el lienzo de un módulo recibe con los componentes (src/lienzo/componentes.ts), además de sus hojas (circulo,
-   pestanas, buscador, filtros): no va en marco.css, sino en src/telar/web/lienzo-componentes.css, que arma
+   pestanas, buscador, filtros, orden, prosa, campo): no va en marco.css, sino en src/telar/web/lienzo-componentes.css, que arma
    scripts/navegador.mjs junto con la letra de íconos de la página, con el nombre `telar-iconos` (la del lienzo puede
    llamarse `iconos`, y una no tapa a la otra). Entra antes que el estilo del lienzo y sin capa: lo suyo gana si pesa
    igual o más.
@@ -13,4 +13,27 @@
   font-weight: normal;
 }
 
-:is(.pestanas, .buscador-barra, .buscador, .filtros) .i { font-family: telar-iconos, iconos, monospace; }
+:is(.pestanas, .buscador-barra, .buscador, .filtros, .orden) .i, .ord.i { font-family: telar-iconos, iconos, monospace; }
+
+/* el corte que aparta el orden de lo de al lado (orden.css lo colorea): el de item.css, que el lienzo no recibe entero */
+.corte {
+  display: inline-block;
+  position: relative;
+  flex: none;
+  inline-size: calc(var(--item-alto) * 1em);
+  block-size: calc(var(--item-alto) * 1em);
+  vertical-align: middle;
+
+  &::before {
+    position: absolute;
+    top: 25%;
+    bottom: 25%;
+    left: 50%;
+    border-left: 1px solid var(--corte, var(--item-separador));
+    content: "";
+  }
+}
+/* en el teléfono, solo su raya (item.css) */
+.angosto .corte { inline-size: 1ch; }
+/* los de un campo editable (campo.css): su pista, su candado, cómo va lo guardado y la línea de cambio */
+:is(.campo, .celda, .campo-linea) .i { font-family: telar-iconos, iconos, monospace; }

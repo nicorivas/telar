@@ -246,10 +246,13 @@ class LaPantallaEstrategiaSeSaco(Prueba):
         self.assertEqual([r.clave for r in cfg.resultados], ["estrategia"])
         self.assertEqual(cfg.retirados, ())
 
-    def test_el_modo_estrategia_ya_no_la_nombra(self):
+    def test_ningun_modo_de_fabrica_la_nombra(self):
+        # el modo estrategia ya no es de fábrica (26-nov-2026): el de docs/configuracion.md abre en proyectos
         m = {x["clave"]: x for x in modos.todos(leer(""))}
-        self.assertNotIn("estrategia", m["estrategia"]["valores"]["filas"])
-        self.assertEqual(m["estrategia"]["valores"]["filas"].split(", ")[0], "proyectos", "abre en proyectos")
+        self.assertNotIn("estrategia", m)
+        for clave, modo in m.items():
+            self.assertNotIn("estrategia", modo["valores"]["filas"].split(", "), clave)
+        self.assertNotIn("estrategia", modos.BASE["filas"])
         self.assertNotIn("estrategia", modos.pestanas_que_hay(leer("")))
 
     def test_doctor_lo_dice(self):

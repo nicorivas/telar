@@ -1,13 +1,16 @@
-// Los modos de la página (docs/propuestas/orden-por-modos.md y modos.md, telar.modos): las cuatro actitudes, táctica
-// (decidir y hacer; la de partida), estrategia (mirar con calma), foco (solo la terminal) y todo (ver y buscar todo), y
-// los propios, armados sobre una de ellas (su `base`). Cada uno es un nombre con valores para la disposición (la barra
-// de hilos, la ficha de un agente, la cabecera…), la terminal (ancho, posición, fondo), los avisos, el tema (los
-// colores), la densidad (cuánto aire lleva cada fila) y las filas de DASHBOARD (`filas`). Las definiciones vienen de la
-// API (las de fábrica y las de `[modos]`); cuál está puesto, y los cambios a mano que se hicieron estando en él, son de
-// este navegador. Cambiar de modo descarta esos cambios; ⚙ modos los guarda.
+// Los modos de la página (docs/propuestas/orden-por-modos.md y modos.md, telar.modos): los dos de fábrica, todo (ver y
+// buscar todo) y foco (solo la terminal), y los de la configuración (`[modos.<n>]`: táctica y estrategia, por ejemplo),
+// cada uno armado sobre otro (su `base`) o sobre la base de todos, que no es un modo. Cada uno es un nombre con valores
+// para la disposición (la barra de hilos, la ficha de un agente, la cabecera…), la terminal (ancho, posición, fondo), los
+// avisos, el tema (los colores), la densidad (cuánto aire lleva cada fila) y las filas de DASHBOARD (`filas`). Las
+// definiciones vienen de la API, en su orden (el de la configuración: el de la lista, el de las teclas ⌥⇧1–9, y el
+// primero es el de partida); cuál está puesto, y los cambios a mano que se hicieron estando en él, son de este navegador.
+// Cambiar de modo descarta esos cambios; ⚙ modos los guarda. La última lista que llegó queda en este navegador: al abrir
+// la página se usa esa hasta que conteste la API.
 //
 // Lo que aplica se ve en `body`: un `data-<ajuste>` por cada ajuste de disposición y de avisos, que el CSS lee
-// (media/css/marco.css), y `data-modo`, la base del puesto. La barra, la ficha y la terminal escuchan `alCambiar` y se
+// (media/css/marco.css), y `data-modo`, la actitud del puesto (`actitud`: el de fábrica sobre el que se arma, foco o
+// todo; sin ninguno, nada). La barra, la ficha y la terminal escuchan `alCambiar` y se
 // redibujan; quien muestra la vista de cada modo escucha `alPoner` (solo cuando la persona lo pone). El mundo es otro
 // eje (web/mundo.ts): un modo puede ponerlo al ponerse (`mundo`, o una de sus `etiquetas` que se llame como un mundo).
 // Qué agentes residentes se ven (`agentes`, web/modos-agentes.ts) no es un cambio a mano: la grilla de ⚙ modos lo guarda
@@ -28,7 +31,7 @@ import * as cli from '../cli';
 import { I } from './iconos';
 import * as temas from '../componentes/temas';
 import * as densidades from '../componentes/densidades';
-import { MODOS as ACTITUDES, modoAlEntrar, tieneModo } from '../componentes/modos-mundos';
+import { MODOS as FABRICA, iconoDeModo, modoAlEntrar, tieneModo } from '../componentes/modos-mundos';
 import * as mundo from './mundo';
 import * as colores from './colores';
 import * as agentesModo from './modos-agentes';
@@ -38,13 +41,13 @@ export type Valor = string | number;
 export interface Ajuste { clave: string; grupo: string; nombre: string; opciones: string[]; ayuda: string }
 export interface Modo {
     clave: string; nombre: string; valores: Record<string, Valor>; de_fabrica: boolean; cambiado: boolean;
-    /** sobre cuál de las cuatro actitudes se arma: la suya, si es de fábrica */
+    /** sobre qué otro modo se arma uno propio ("": sobre la base de todos, como los de fábrica) */
     base?: string;
     /** los ajustes que dice su tabla (`[modos.<clave>]`); los demás, de fábrica o de su base */
     propios?: string[];
     /** de esos, lo que diría cada uno sin su línea */
     heredados?: Record<string, Valor>;
-    /** de dónde sale sin su línea lo que no es de su fábrica: la clave del modo que lo dice */
+    /** de qué modo sale cada ajuste sin su línea: el modo mismo (de su fábrica), uno de sus bases, o "" (la base) */
     origenes?: Record<string, string>;
 }
 
@@ -52,22 +55,20 @@ const CLAVE_ACTIVO = 'telar.modo', CLAVE_ANTERIOR = 'telar.modo.anterior', CLAVE
 /** lo que se aplica como atributo de `body`, para el CSS */
 const EN_BODY = ['barra', 'lado', 'cabecera', 'acciones', 'escribir', 'avisos', 'aviso_version'];
 
-// hasta que conteste la API, los de fábrica (los mismos de telar.modos.DE_FABRICA, sin la terminal)
-let modos: Modo[] = [
-    { clave: 'tactica', nombre: 'táctica', base: 'tactica', de_fabrica: true, cambiado: false, valores: {
-        barra: 'abierta', lado: 'abierto', cabecera: 'visible', acciones: 'visible', escribir: 'oculta',
-        pantalla_completa: 'no', etiquetas: '', sin_etiqueta: 'se-ven', agentes: '', proyectos: '', negocios: '', iniciativas: '', agrupar_iniciativas: '', area: '', glifos: 'no', iconos: 'simbolos', campo: '', icono: '',
-        filas: 'tactica, calendario', mundo: '', avisos: 'todos', aviso_version: 'visible', tema: 'telar', densidad: 'auto' } },
-    { clave: 'estrategia', nombre: 'estrategia', base: 'estrategia', de_fabrica: true, cambiado: false, valores: {
-        filas: 'proyectos, bloque:tablero, bloque:registro', avisos: 'urgentes' } },
-    { clave: 'foco', nombre: 'foco', base: 'foco', de_fabrica: true, cambiado: false, valores: {
+/** Lo que un modo no dice, ni él ni su base (telar.modos.BASE, sin la terminal): no es un modo. */
+export const BASE: Readonly<Record<string, Valor>> = {
+    barra: 'abierta', lado: 'abierto', cabecera: 'visible', acciones: 'visible', escribir: 'oculta', pantalla_completa: 'no',
+    etiquetas: '', sin_etiqueta: 'se-ven', agentes: '', proyectos: '', negocios: '', iniciativas: '', agrupar_iniciativas: '',
+    area: '', glifos: 'no', estilo: 'base', iconos: 'simbolos', campo: '', filas: 'tactica, calendario', mundo: '',
+    avisos: 'todos', aviso_version: 'visible', tema: 'telar', densidad: 'auto', icono: '',
+};
+/** los de fábrica (los mismos de telar.modos.DE_FABRICA, sin la terminal): sin configuración, los únicos */
+const DE_FABRICA: Modo[] = [
+    { clave: 'todo', nombre: 'todo', base: '', de_fabrica: true, cambiado: false, valores: { ...BASE, filas: '*', icono: 'lista' } },
+    { clave: 'foco', nombre: 'foco', base: '', de_fabrica: true, cambiado: false, valores: { ...BASE,
         barra: 'oculta', lado: 'oculto', cabecera: 'oculta', acciones: 'oculta', escribir: 'oculta', pantalla_completa: 'no',
-        columnas: 110, posicion: 'centro', fondo: 'ninguno', avisos: 'urgentes', aviso_version: 'oculto' } },
-    { clave: 'todo', nombre: 'todo', base: 'todo', de_fabrica: true, cambiado: false, valores: { filas: '*' } },
+        columnas: 110, posicion: 'centro', fondo: 'ninguno', avisos: 'urgentes', aviso_version: 'oculto', icono: 'foco' } },
 ];
-let catalogo: Ajuste[] = [];
-let leidos = false;
-const oyentes = new Set<() => void>();
 
 const leerLocal = <T>(clave: string, defecto: T): T => {
     try { const v = localStorage.getItem(clave); return v === null ? defecto : JSON.parse(v) as T; } catch { return defecto; }
@@ -76,14 +77,24 @@ const guardarLocal = (clave: string, valor: unknown) => {
     try { localStorage.setItem(clave, JSON.stringify(valor)); } catch { /* sin almacén: solo esta vez */ }
 };
 
-/** Los nombres de antes que siguen valiendo (telar.modos.ALIAS): lo que este navegador tenía puesto como «estandar» es
- *  «tactica». */
-const ALIAS: Record<string, string> = { estandar: 'tactica' };
-const conAlias = (clave: string): string => ALIAS[clave] ?? clave;
-let activo: string = conAlias(leerLocal(CLAVE_ACTIVO, 'tactica'));
-let anterior: string = conAlias(leerLocal(CLAVE_ANTERIOR, 'tactica'));
+/** la última lista que dio la API, en este navegador: hasta que conteste de nuevo, esa (sin ella, los de fábrica) */
+const CLAVE_LISTA = 'telar.modos';
+const deAntes = leerLocal<unknown>(CLAVE_LISTA, null);
+let modos: Modo[] = Array.isArray(deAntes) && deAntes.length
+    && deAntes.every(m => m && typeof m === 'object' && typeof (m as Modo).clave === 'string' && typeof (m as Modo).valores === 'object')
+    ? deAntes as Modo[] : DE_FABRICA;
+let catalogo: Ajuste[] = [];
+let leidos = false;
+const oyentes = new Set<() => void>();
+
+/** El de partida: el primero de la lista (el de la configuración; sin ella, todo). */
+export const partida = (): string => modos[0]?.clave ?? 'todo';
+/** si este navegador no tenía ninguno puesto: el de partida, en cuanto se sepa cuál es (con la lista de la API) */
+let sinElegir = !leerLocal(CLAVE_ACTIVO, '');
+let activo: string = leerLocal(CLAVE_ACTIVO, '') || partida();
+let anterior: string = leerLocal(CLAVE_ANTERIOR, '') || partida();
 /** los cambios a mano en el modo puesto: valen hasta cambiar de modo */
-let cambios: Record<string, Valor> = conAlias(leerLocal<{ modo?: string; valores?: Record<string, Valor> }>(CLAVE_CAMBIOS, {}).modo ?? '') === activo
+let cambios: Record<string, Valor> = (leerLocal<{ modo?: string; valores?: Record<string, Valor> }>(CLAVE_CAMBIOS, {}).modo ?? '') === activo
     ? leerLocal<{ valores: Record<string, Valor> }>(CLAVE_CAMBIOS, { valores: {} }).valores ?? {} : {};
 /** el mundo en que se eligió a mano el tema ("" ambos): ahí vale aunque el mundo tenga el suyo */
 let temaEn: string = leerLocal<{ tema_en?: string }>(CLAVE_CAMBIOS, {}).tema_en ?? '';
@@ -122,22 +133,52 @@ export const lista = (): Modo[] => modos;
 /** Los modos que tiene el mundo puesto, por su clave (null: todos). */
 export const delMundo = (): string[] | null => mundo.modos();
 /** Si un modo se puede poner en el mundo puesto. */
-export const permitido = (clave: string): boolean => tieneModo(mundo.modos(), conAlias(clave));
+export const permitido = (clave: string): boolean => tieneModo(mundo.modos(), clave);
 /** Los modos que se pueden poner en el mundo puesto, en el orden de la lista. */
 export const permitidos = (): Modo[] => modos.filter(m => permitido(m.clave));
 export const ajustes = (): Ajuste[] => catalogo;
-export const puesto = (): Modo => modos.find(m => m.clave === activo) ?? modos[0];
+/** El puesto; mientras no llega la lista de la API con él (uno de la configuración, la primera vez), uno con los valores
+ *  de la base y su clave. */
+export const puesto = (): Modo => modos.find(m => m.clave === activo)
+    ?? { clave: activo, nombre: activo, base: '', de_fabrica: false, cambiado: false, valores: { ...BASE } };
 export const cambiosAMano = (): Record<string, Valor> => ({ ...cambios });
-/** La actitud del puesto (tactica, estrategia, foco o todo): la suya, o sobre la que se arma uno propio. */
-export const base = (m: Modo = puesto()): string => m.base ?? (ACTITUDES.some(a => a.clave === m.clave) ? m.clave : 'tactica');
+/** Sobre qué otro modo se arma uno ("": sobre la base de todos, como los de fábrica). */
+export const base = (m: Modo = puesto()): string => m.base ?? '';
 
-/** Sobre cuál de las cuatro se arma un modo nuevo hecho con lo que se ve ahora («nuevo modo…» de ⚙ modos): la del
- *  puesto, o la suya si es uno propio. "" si es táctica (la de siempre, sin escribirla) o si el nombre es el de uno de
- *  fábrica, que no lleva base. */
+/** La actitud de un modo: el de fábrica sobre el que se arma, de base en base (foco o todo: lo que hace la página con
+ *  ellos, ir al último hilo o no esconder nada), o "" si se arma sobre la base de todos. */
+export function actitud(m: Modo = puesto()): string {
+    const vistos = new Set<string>();
+    for (let x: Modo | undefined = m; x && !vistos.has(x.clave); x = x.base ? modos.find(y => y.clave === x!.base) : undefined) {
+        if (x.de_fabrica) return x.clave;
+        vistos.add(x.clave);
+    }
+    return '';
+}
+
+/** El ícono de un modo: el de su ajuste `icono` (los de fábrica traen el suyo; uno propio sin decirlo, el de su base). */
+export const iconoDe = (m: Modo): string => iconoDeModo(String(m.valores.icono ?? ''));
+
+/** Qué es un modo, en una línea (su ayuda en la banda y en los menús): el de fábrica, lo suyo; uno propio, sobre cuál se
+ *  arma. */
+export function queEs(m: Modo): string {
+    const f = m.de_fabrica ? FABRICA.find(a => a.clave === m.clave) : undefined;
+    if (f) return f.que;
+    const b = modos.find(x => x.clave === base(m));
+    return b ? `sobre ${b.nombre}` : 'de la configuración';
+}
+
+/** La tecla de un modo: su lugar en la lista, del 1 al 9 (⌥⇧ y ese número); "" si va más allá. */
+export function tecla(m: Modo): string {
+    const i = modos.findIndex(x => x.clave === m.clave);
+    return i >= 0 && i < 9 ? String(i + 1) : '';
+}
+
+/** Sobre cuál se arma un modo nuevo hecho con lo que se ve ahora («nuevo modo…» de ⚙ modos): la actitud del puesto
+ *  (hecho en foco, sigue siendo de foco), o "" si no tiene o si el nombre es el de uno de fábrica, que no lleva base. */
 export function baseDeNuevo(nombre: string, m: Modo = puesto()): string {
-    if (ACTITUDES.some(a => a.clave === nombre) || nombre in ALIAS) return '';
-    const b = base(m);
-    return b === 'tactica' ? '' : b;
+    if (FABRICA.some(a => a.clave === nombre)) return '';
+    return actitud(m);
 }
 
 /** Las filas de DASHBOARD del modo puesto: las claves de las pestañas, en su orden, o null si son todas (`*`). Las de
@@ -147,10 +188,10 @@ export function filas(): string[] | null {
     return v.length ? v : null;
 }
 
-/** El valor de un ajuste ahora: el cambio a mano, o el del modo puesto, o el de «táctica». */
+/** El valor de un ajuste ahora: el cambio a mano, o el del modo puesto, o el de la base. */
 export function valor(clave: string): Valor | undefined {
     if (clave in cambios) return cambios[clave];
-    return puesto().valores[clave] ?? modos.find(m => m.clave === 'tactica')?.valores[clave];
+    return puesto().valores[clave] ?? BASE[clave];
 }
 
 /** Las etiquetas por las que filtra el modo puesto (vacío: no filtra). */
@@ -186,7 +227,7 @@ export function seVe(etiquetas: readonly string[] | undefined): boolean {
 }
 
 /** Qué agentes se ven en un modo, el puesto u otro: su `agentes` (vacío, todos). No se hereda, así que es el del modo
- *  y no el de «táctica». */
+ *  y no el de su base. */
 export const agentesDe = (m: Modo = puesto()): string =>
     String((m.clave === activo && 'agentes' in cambios ? cambios.agentes : m.valores.agentes) ?? '');
 
@@ -239,9 +280,16 @@ export const filasDe = (m: Modo): string => String(m.valores.filas ?? '*');
 export const deDonde = (m: Modo, ajuste: string): 'propio' | 'heredado' =>
     ((m.propios ?? []).includes(ajuste) ? 'propio' : 'heredado');
 
-/** De dónde sale un ajuste de un modo sin su línea: «fabrica» (lo de fábrica de ese modo; de uno propio, lo de fábrica de
- *  su base) o la clave del modo que lo dice (táctica, o su base). */
-export const origen = (m: Modo, ajuste: string): string => m.origenes?.[ajuste] ?? (m.de_fabrica ? 'fabrica' : base(m));
+/** De dónde sale un ajuste de un modo sin su línea: «fabrica» (lo de fábrica de ese modo, o la base de todos) o la clave
+ *  del modo que lo dice (una de sus bases). */
+export function origen(m: Modo, ajuste: string): string {
+    const o = m.origenes?.[ajuste];
+    return !o || o === m.clave ? 'fabrica' : o;
+}
+
+/** Si la terminal del modo es la de `[terminal]` (⚙ terminal la cambia ahí): ni él, ni su fábrica, ni sus bases la dicen. */
+export const terminalDeConfig = (m: Modo = puesto()): boolean => ['columnas', 'posicion', 'fondo']
+    .every(k => !(m.propios ?? []).includes(k) && m.origenes?.[k] === '');
 
 /** Si ya llegaron de la API (antes, la terminal no tiene valores de modo: usa los suyos). */
 export const listos = (): boolean => leidos;
@@ -326,9 +374,11 @@ function aplicarYa(gesto: boolean): void {
         if (v === undefined) delete document.body.dataset[k];
         else document.body.dataset[k] = String(v);
     }
-    document.body.dataset.modo = base();
+    const a = actitud();
+    if (a) document.body.dataset.modo = a;
+    else delete document.body.dataset.modo;
     // en todo, el mundo ordena y no esconde
-    mundo.ordenarSolo(base() === 'todo');
+    mundo.ordenarSolo(a === 'todo');
     // los colores y las medidas: en <html>, donde están los tokens (componentes/temas.ts, densidades.ts)
     ponerTema();
     densidades.poner(String(valor('densidad') ?? densidades.AUTO));
@@ -352,7 +402,7 @@ function salida(): void {
         document.body.appendChild(b);
         mundo.alCambiar(salida);
     }
-    const icono = ACTITUDES.find(a => a.clave === base())?.icono ?? I.modo;
+    const icono = iconoDe(puesto()) || I.modo;
     const m = mundo.mundo();
     b.replaceChildren(Object.assign(document.createElement('span'), { className: 'i', textContent: icono }));
     if (m) {
@@ -360,7 +410,8 @@ function salida(): void {
         n.style.setProperty('--mundo-c', `var(--${m.color})`);
         b.appendChild(n);
     }
-    b.title = `salir de «${puesto().nombre}» (⌥⇧F): vuelve a «${modos.find(m => m.clave === anterior)?.nombre ?? 'táctica'}»`;
+    const vuelta = modos.find(m => m.clave === anterior) ?? modos.find(m => m.clave === partida());
+    b.title = `salir de «${puesto().nombre}» (⌥⇧F): vuelve a «${vuelta?.nombre ?? partida()}»`;
 }
 
 const alPonerse = new Set<(clave: string, o: { porMundo: boolean }) => void>();
@@ -386,7 +437,6 @@ function mundoDelModo(): string {
  *  a foco y salir con ⌥⇧F), solo cambia la disposición: lo que se mira sigue a la vista. Uno que el mundo puesto no
  *  tiene (`[mundos.<n>] modos`) no se pone: devuelve false. */
 export function cambiar(clave: string, { ir = true } = {}): boolean {
-    clave = conAlias(clave);
     if (!modos.some(m => m.clave === clave) || !permitido(clave)) return false;
     impuesto = false;
     previo = '';
@@ -395,6 +445,7 @@ export function cambiar(clave: string, { ir = true } = {}): boolean {
 }
 
 function poner_(clave: string, o: { ir: boolean; conMundo: boolean; porMundo: boolean }): void {
+    sinElegir = false;
     if (clave !== activo) { anterior = activo; guardarLocal(CLAVE_ANTERIOR, anterior); }
     activo = clave;
     cambios = {};
@@ -410,10 +461,13 @@ function poner_(clave: string, o: { ir: boolean; conMundo: boolean; porMundo: bo
     if (o.ir) for (const f of alPonerse) f(activo, { porMundo: o.porMundo });
 }
 
-/** Al abrir la página: el modo que estaba puesto, salvo todo, que nunca es la vista de partida (vuelve a táctica; si el
- *  mundo no tiene táctica, se queda: al llegar los mundos, el de su lista). */
+/** Al abrir la página: el modo que estaba puesto, salvo uno de actitud todo, que vuelve al de partida (el primero de la
+ *  lista) si ese no es también de todo; si el mundo no lo tiene, se queda: al llegar los mundos, el de su lista. Sin
+ *  configuración, todo es el de partida: se queda. */
 export function deEntrada(): void {
-    if (base() === 'todo' && permitido('tactica')) { activo = 'tactica'; cambios = {}; guardarLocal(CLAVE_ACTIVO, activo); aplicar(); }
+    const p = modos.find(m => m.clave === partida());
+    if (actitud() !== 'todo' || !p || p.clave === activo || actitud(p) === 'todo' || !permitido(p.clave)) return;
+    activo = p.clave; cambios = {}; guardarLocal(CLAVE_ACTIVO, activo); aplicar();
 }
 
 /** Un cambio a mano en el modo puesto (plegar la barra, otro fondo): vale hasta cambiar de modo. El tema, además, hasta
@@ -432,11 +486,11 @@ export function poner(clave: string, v: Valor): void {
  *  foco. En un mundo sin foco, nada. */
 export function alternarFoco(): void {
     if (activo !== 'foco') { cambiar('foco', { ir: false }); return; }
-    const vuelta = [anterior, 'tactica', ...permitidos().map(m => m.clave)].find(k => k !== 'foco' && permitido(k) && modos.some(m => m.clave === k));
+    const vuelta = [anterior, partida(), ...permitidos().map(m => m.clave)].find(k => k !== 'foco' && permitido(k) && modos.some(m => m.clave === k));
     if (vuelta) cambiar(vuelta, { ir: false });
 }
 
-/** El que sigue en la lista (⌥⇧M): los cuatro y después los propios; solo los que tiene el mundo puesto. */
+/** El que sigue en la lista (⌥⇧M), en su orden; solo los que tiene el mundo puesto. */
 export function siguiente(): void {
     const lista = permitidos();
     if (!lista.length) return;
@@ -444,28 +498,38 @@ export function siguiente(): void {
     cambiar(lista[(i + 1) % lista.length].clave);
 }
 
-/** La actitud `n` (1 a 4, ⌥⇧1–4): la de fábrica con esa tecla. */
+/** El modo `n` de la lista (1 a 9, ⌥⇧1–9): el que tiene esa tecla (`tecla`). */
 export function porTecla(n: string): void {
-    const a = ACTITUDES.find(x => x.tecla === n);
-    if (a) cambiar(a.clave);
+    const m = modos[Number(n) - 1];
+    if (m) cambiar(m.clave);
 }
 
-/** Los modos de la API (de fábrica, los de `[modos]`, y la terminal de «táctica»). */
+/** La lista nueva, de la API: queda en este navegador para la próxima vez; si el puesto ya no está, el de partida. */
+function tomar(nuevos: Modo[]): void {
+    const primera = !leidos && modos === DE_FABRICA;
+    modos = nuevos;
+    guardarLocal(CLAVE_LISTA, nuevos);
+    if (!modos.some(m => m.clave === activo) || (primera && sinElegir)) {
+        activo = partida(); cambios = {}; guardarLocal(CLAVE_ACTIVO, activo); recordarCambios();
+    // abierta sin la lista de antes: lo que hace al abrir (salir de todo al de partida), ahora que se sabe cuál es
+    } else if (primera) deEntrada();
+    sinElegir = false;
+}
+
+/** Los modos de la API (de fábrica y los de `[modos]`, en su orden; la terminal de la base, de `[terminal]`). */
 export async function leer(): Promise<void> {
     const r = await cli.modos();
     if (!r.datos) return;
-    modos = r.datos.modos;
     catalogo = r.datos.catalogo;
+    tomar(r.datos.modos);
     leidos = true;
-    if (!modos.some(m => m.clave === activo)) { activo = 'tactica'; cambios = {}; }
     aplicar();
     alModoDelMundo();
 }
 
 /** Lo que devolvió la API al guardar o borrar un modo. */
 export function recibir(nuevos: Modo[]): void {
-    modos = nuevos;
-    if (!modos.some(m => m.clave === activo)) { activo = 'tactica'; guardarLocal(CLAVE_ACTIVO, activo); }
+    tomar(nuevos);
     aplicar();
     alModoDelMundo();
 }
@@ -473,7 +537,7 @@ export function recibir(nuevos: Modo[]): void {
 /** Guardar en el modo puesto lo que se cambió a mano (y queda sin cambios). */
 export async function guardarCambios(): Promise<string> {
     const m = puesto();
-    // la tabla se escribe entera: uno propio guarda también sobre cuál se arma, o volvería a ser de táctica
+    // la tabla se escribe entera: uno propio guarda también sobre cuál se arma, o se armaría sobre la base
     const r = await cli.guardarModo(m.clave, { ...m.valores, ...cambios }, m.nombre, m.de_fabrica ? '' : base(m));
     if (!r.datos) return r.error ?? 'no se pudo';
     cambios = {};
@@ -492,11 +556,11 @@ export function montar(): void {
     colores.montar();
     aplicar();
     deEntrada();
-    // ⌥⇧1–4 las actitudes, ⌥⇧F foco y vuelta, ⌥⇧M el siguiente, ⌥⇧0 el mundo siguiente: antes que nadie (la terminal
-    // se las comería)
+    // ⌥⇧1–9 los modos de la lista, ⌥⇧F foco y vuelta, ⌥⇧M el siguiente, ⌥⇧0 el mundo siguiente: antes que nadie (la
+    // terminal se las comería)
     window.addEventListener('keydown', e => {
         if (!e.altKey || !e.shiftKey || e.metaKey || e.ctrlKey) return;
-        const n = /^Digit([0-4])$/.exec(e.code)?.[1];
+        const n = /^Digit([0-9])$/.exec(e.code)?.[1];
         if (e.code === 'KeyF') alternarFoco();
         else if (e.code === 'KeyM') siguiente();
         else if (n === '0') mundo.siguiente();

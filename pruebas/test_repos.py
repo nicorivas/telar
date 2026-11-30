@@ -66,7 +66,7 @@ class Repos(Prueba):
         self.assertEqual(p.internos, ("Equipo", "Interno"))
 
     def test_areas_e_internos_que_no_sirven(self):
-        for malo in ("areas: PIA\n", "internos: [1]\n", "areas: ['']\n"):
+        for malo in ("areas: Taller\n", "internos: [1]\n", "areas: ['']\n"):
             (self.raiz / ".telar" / "perfil.yaml").write_text(
                 PERFIL.format(nombre="vida", ruta="*/proyectos/*/", etiqueta="vida") + malo)
             with self.assertRaises(mp.ErrorDePerfil, msg=malo):

@@ -31,6 +31,8 @@
   &.tono-callado { --c: var(--boton-callado); --c-foco: var(--boton-foco-callado); }
   &:not(:disabled):hover, &.es-hover { background: var(--boton-hover); }
   &:not(:disabled):focus, &.es-foco { background: color-mix(in srgb, var(--c-foco) var(--boton-foco), transparent); }
+  /* lo elegido que sigue así (`marcado`: relevante o no): el tenue de su color, quieto, como el foco pero sin irse */
+  &.marcado { background: color-mix(in srgb, var(--c) var(--boton-foco), transparent); }
   &:disabled { color: var(--boton-apagado); cursor: default; }
 }
 .boton-tecla { color: var(--boton-tecla); }

@@ -1,0 +1,162 @@
+/* El campo editable (src/componentes/campo-editable.ts; prototipo, /componentes#campo-editable): un valor que se cambia
+   donde se ve. Sin @scope y en la capa base, como el ítem: lo puede usar cualquier pantalla. Todo sale de los tokens
+   --campo-… (tokens.css); las medidas, de la densidad (el alto de fila del ítem y el margen de la pantalla).
+
+   (a) en un detalle, filas en una grilla que comparten:
+       ┌ .campo-etiqueta ─┬ .campo-valor ─────────────────────────┬ .campo-fin ┐
+       │ estado           │ ◐ en curso                            │     ⌄      │   ⌄ abre una lista, ✎ se escribe aquí,
+       │                  │ cambiado · deshacer        .campo-linea│            │   🔒 no se cambia (y dice por qué)
+       └──────────────────┴───────────────────────────────────────┴────────────┘
+   (b) en una tabla, .celda: la de la columna, con su línea de abajo cuando se la elige */
+
+.campos {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  column-gap: var(--h-2);
+}
+
+/* una fila de borde a borde: el fondo del hover llega a la línea de la columna, como un ítem */
+.campo {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  padding: 0 var(--pantalla-margen);
+  line-height: var(--item-alto);
+  color: var(--texto);
+  cursor: pointer;
+  outline: none;
+
+  /* se puede cambiar: el fondo del hover y la pista al final; con el foco del teclado, la pista en el acento */
+  &:hover,
+  &.hover,
+  &:focus,
+  &.foco { background: var(--campo-fondo-hover); }
+
+  &:is(:hover, .hover, :focus, .foco) .campo-pista { visibility: visible; }
+  &:is(:focus, .foco) .campo-pista { color: var(--campo-pista-foco); }
+
+  /* el editor abierto (el menú junto a la fila, o el texto aquí mismo): la fila queda marcada, como la elegida */
+  &.editando { background: var(--campo-fondo-editando); }
+  &.editando .campo-pista { visibility: visible; color: var(--campo-pista-foco); }
+
+  /* uno que no se cambia: sin fondo ni clic; al pasar el mouse, el candado, y su porqué en el globo */
+  &.solo-lectura { cursor: default; }
+  &.solo-lectura:is(:hover, .hover) { background: none; }
+  &.solo-lectura:is(:hover, .hover) .campo-candado { visibility: visible; }
+}
+
+.campo-etiqueta { color: var(--campo-etiqueta); white-space: nowrap; }
+
+.campo-valor {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* el final, en su celda cuadrada (la grilla de los íconos): la pista, cómo va lo guardado o el candado */
+.campo-fin {
+  inline-size: calc(var(--item-alto) * 1em);
+  text-align: center;
+
+  & .i { line-height: 1; }
+}
+
+.campo-pista,
+.campo-candado { color: var(--campo-pista); visibility: hidden; }
+.campo-candado { color: var(--texto-apagado); }
+
+/* lo que acompaña al valor: su señal (el círculo de un estado, el ícono de un área), lo vacío y lo relativo */
+.campo-senal { margin-inline-end: 1ch; }
+.campo-vacio,
+.campo-tenue { color: var(--texto-tenue); }
+
+/* un texto o un número, aquí mismo: sin borde, con la línea de abajo en el acento (la del buscador con el foco), dibujada
+   adentro para que la fila no crezca */
+.campo-entrada {
+  display: flex;
+  align-items: baseline;
+  gap: 1ch;
+  min-width: 0;
+  box-shadow: inset 0 -1px 0 var(--campo-linea-foco);
+}
+
+/* del ancho de lo escrito (la unidad, justo después); sin `field-sizing`, el de `size` */
+.campo-input {
+  flex: 0 1 auto;
+  min-width: 4ch;
+  max-width: 100%;
+  field-sizing: content;
+  padding: 0;
+  font: inherit;
+  line-height: inherit;
+  color: var(--texto);
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.campo-unidad { color: var(--texto-tenue); }
+
+/* debajo del valor, en la columna del valor: lo que no está bien de lo escrito, y la línea de cambio */
+.campo-problema,
+.campo > .campo-linea { grid-column: 2 / -1; line-height: var(--item-alto); white-space: normal; }
+
+/* la línea de cambio: lo que pasó con lo último que se cambió («cambiado · deshacer», el porqué de una falla, el choque
+   con otro). Sus salidas, en palabras del acento */
+.campo-linea {
+  color: var(--texto-tenue);
+
+  & a { color: var(--campo-deshacer); cursor: pointer; }
+  & a:hover { text-decoration: underline; }
+  &.tono-peligro { color: var(--peligro); }
+  &.tono-atencion { color: var(--atencion); }
+  & .i { line-height: 1; }
+}
+
+/* en una tabla, al pie: de borde a borde, con su línea arriba */
+.campo-linea.al-pie {
+  padding: 0 var(--pantalla-margen);
+  line-height: var(--item-alto);
+  border-top: var(--borde);
+}
+
+/* (b) la celda: la que se cambia, con su línea de abajo tenue al pasar el mouse; la elegida (← →, o el editor abierto
+   junto a ella), en el acento. La fila ya pone su fondo. Al final, un lugar guardado para su marca (gira, ✓, ⚠, el
+   candado de una que no se cambia): que aparezca no corre la columna */
+.celda {
+  position: relative;
+  min-width: 0;
+  padding-inline-end: var(--celda-marca);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.editable { cursor: pointer; }
+  &.editable:hover,
+  &.editable.hover { box-shadow: inset 0 -1px 0 var(--campo-linea-celda); }
+
+  &.elegida,
+  &.editando { color: var(--texto); box-shadow: inset 0 -1px 0 var(--campo-linea-foco); }
+
+  &.editando { background: var(--campo-fondo-editando); }
+  &.solo-lectura { cursor: default; }
+  &.solo-lectura:is(:hover, .hover) .campo-candado { visibility: visible; }
+
+  & > .campo-fin { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: var(--celda-marca); }
+  & .campo-entrada { box-shadow: none; }
+}
+
+/* en el menú del editor (ui.menu), lo escrito que no se entiende (una fecha que no existe): en rojo, donde irían las filas */
+.ventana .m-problema { padding: 0 var(--item-pad-x); color: var(--peligro); }
+
+/* en un celular no hay mouse: la pista y el candado se ven siempre */
+.angosto .campo :is(.campo-pista, .campo-candado) { visibility: visible; }
+/* el final termina en el margen de la pantalla, como el último ícono de las otras filas: su celda sigue del alto de la
+   fila, con el ícono a su final */
+.angosto .campo > .campo-fin { text-align: end; }
+
+@media (prefers-reduced-motion: reduce) {
+  .campo-fin .circulo { animation: none; }
+}

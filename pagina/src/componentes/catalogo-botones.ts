@@ -88,6 +88,8 @@ export function filasEstados(): { nombre: string; nota: string; html: string }[]
         { nombre: 'tecla + ícono', nota: 'lo obvio por su ícono, en vez de la palabra, que pasa al title y al aria-label; a su lado, lo poco que el ícono no dice (la ventana de un chat de foco)', html: pieBotones([
             { texto: 'enviar', simbolo: I.enviar, tecla: '⌘⏎', color: C.hecho }, { texto: 'aplazar 15 min', simbolo: I.aplazar, corto: '15m', tecla: '⎋' },
             { texto: 'aplazar 1 h', simbolo: I.aplazar, corto: '1h', tecla: '1' }]) },
+        { nombre: 'marcado', nota: 'lo elegido que sigue así, de dos que se excluyen (la relevancia de una lectura): su color tenue en la celda entera, quieto, y aria-pressed', html: pieBotones([
+            { texto: 'relevante', icono: I.hecha, color: C.hecho, marcado: true }, { texto: 'no relevante', icono: I.cerrar, color: C.quitar, marcado: false }]) },
     ];
 }
 

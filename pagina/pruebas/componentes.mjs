@@ -273,51 +273,68 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.ok(p.indexOf('uno') < p.indexOf('dos') && p.includes('ventana-detalle'), 'en orden, con su detalle');
     assert.ok(paleta({ filas: [], vacia: 'nada' }).includes('ventana-vacia">nada<'), 'sin filas, lo que dice');
 }
-// 12. el día en una línea (componentes/jornada.ts): qué dice a cada hora; sin reuniones, o con el día terminado, nada
+// 12. el día en una línea (componentes/jornada.ts), de ahora en adelante: cuánto falta para la próxima reunión y su
+// nombre cortado, o cuánto le queda a la de ahora; sin reuniones por delante, nada. Ni el pasado, ni «libre», ni la
+// que viene después de la próxima
 {
-    const { jornada, leer, texto, duracion, hora } = await armar('jornada');
+    const { jornada, leer, texto, duracion, hora, corto } = await armar('jornada');
     const hm = (h, m = 0) => h * 60 + m;
     const tramos = [
         { inicio: hm(9), fin: hm(9, 30), titulo: 'Daily', clase: 'reunion' },
         { inicio: hm(9, 30), fin: hm(11), titulo: 'Foco', clase: 'bloque' },
-        { inicio: hm(11, 30), fin: hm(12, 30), titulo: 'Revisión <b>', clase: 'reunion' },
+        { inicio: hm(11, 30), fin: hm(12, 30), titulo: 'Revisión <b> trimestral del presupuesto', clase: 'reunion' },
         { inicio: hm(15), fin: hm(16), titulo: 'Comité', clase: 'reunion' },
         { inicio: hm(16), fin: hm(16, 30), titulo: 'Llamada', clase: 'reunion' },
     ];
     const j = (ahora, ts = tramos) => ({ desde: hm(8, 30), hasta: hm(18), ahora, tramos: ts });
-    // la unidad, pegada al número
-    assert.equal(duracion(80), '1h 20'); assert.equal(duracion(40), '40min'); assert.equal(duracion(120), '2h'); assert.equal(duracion(65), '1h 05');
+    // el relativo, con las unidades de las columnas de la página
+    assert.equal(duracion(80), '1h 20m'); assert.equal(duracion(40), '40m'); assert.equal(duracion(120), '2h'); assert.equal(duracion(65), '1h 5m');
     assert.equal(hora(hm(9)), '9:00'); assert.equal(hora(hm(13, 5)), '13:05');
-    // libre: el bloque propio no corta lo libre; lo que viene, hasta dos más
+    // el nombre: los primeros 20 caracteres y «…»; 20 o menos, entero
+    assert.equal(corto('Revisión trimestral del presupuesto'), 'Revisión trimestral…');
+    assert.equal(corto('12345678901234567890'), '12345678901234567890');
+    assert.equal(corto('Revisión de diseño  '), 'Revisión de diseño');
+    assert.equal(corto('🐦'.repeat(25)), `${'🐦'.repeat(20)}…`, 'por caracteres, no por unidades de UTF-16');
+    // antes de una: el bloque propio no se nombra; la próxima, sí, y la que viene después, no
     let l = leer(j(hm(10, 10)));
-    assert.equal(l.estado, 'libre'); assert.equal(l.dura, 80); assert.equal(l.siguiente.titulo, 'Revisión <b>');
-    assert.deepEqual(l.resto.map(r => r.titulo), ['Comité', 'Llamada']);
-    // en una reunión: lo que le queda y lo libre que sigue
+    assert.equal(l.estado, 'proxima'); assert.equal(l.dura, 80); assert.equal(l.tramo.titulo, 'Revisión <b> trimestral del presupuesto');
+    // en una reunión: lo que le queda
     l = leer(j(hm(11, 45)));
-    assert.equal(l.estado, 'reunion'); assert.equal(l.dura, 45); assert.equal(l.hasta, hm(12, 30)); assert.equal(l.libreDespues, 150);
-    // pegadas: la que sigue empieza cuando termina
+    assert.equal(l.estado, 'reunion'); assert.equal(l.dura, 45); assert.equal(l.tramo.inicio, hm(11, 30));
+    // pegadas: lo que le queda a la de ahora, no a las dos
     l = leer(j(hm(15, 40)));
-    assert.equal(l.siguiente.titulo, 'Llamada'); assert.equal(l.libreDespues, 0); assert.equal(l.hasta, hm(16));
+    assert.equal(l.tramo.titulo, 'Comité'); assert.equal(l.dura, 20);
     // las que se pisan son un solo rato ocupado
     l = leer(j(hm(9, 10), [...tramos, { inicio: hm(9, 15), fin: hm(10), titulo: 'Otra', clase: 'reunion' }]));
-    assert.equal(l.hasta, hm(10));
-    // temprano: lo libre hasta la primera
+    assert.equal(l.dura, 50);
+    // temprano: cuánto falta para la primera
     assert.equal(leer(j(hm(7, 50))).dura, 70);
-    // pasada la última, con la jornada andando: libre el resto del día; pasada también la jornada, nada
-    assert.equal(leer(j(hm(17))).estado, 'fin');
-    assert.equal(leer(j(hm(18, 10))), null);
-    assert.equal(jornada(j(hm(18, 10))), '');
+    // pasada la última, nada (aunque la jornada siga)
+    assert.equal(leer(j(hm(17))), null);
+    assert.equal(jornada(j(hm(17))), '');
     // sin reuniones: nada
     assert.equal(leer(j(hm(10), tramos.filter(t => t.clase !== 'reunion'))), null);
-    // el texto: cada parte con su clase (el ancho decide cuáles quedan), lo escrito escapado, y poco libre avisado
+    // el texto: cada parte con su clase (el ancho decide cuáles quedan), lo escrito escapado, y poco que falta avisado
     const html = jornada(j(hm(10, 10)));
-    assert.ok(html.startsWith('<div class="jornada libre">'), 'su estado');
-    for (const c of ['j-que', 'j-dura libre', 'j-hasta', 'j-luego', 'j-mas', 'jornada-barra', 'j-hecho', 'j-tramo reunion pasado', 'j-tramo bloque', 'j-ahora']) assert.ok(html.includes(`class="${c}`), c);
-    assert.ok(html.includes('>1h 20<') && html.includes('>11:30<'), 'cuánto y hasta cuándo');
-    // la barra: ahora, a 100 de 570 minutos
-    assert.ok(html.includes('class="j-ahora" style="inset-inline-start: 17.54%"'), 'ahora, en su lugar');
-    assert.ok(html.includes('Revisión &lt;b&gt;') && !html.includes('<b>'), 'lo escrito se escapa');
-    assert.ok(jornada(j(hm(11, 25))).includes('j-dura libre poco'), 'queda poco');
+    assert.ok(html.startsWith('<div class="jornada proxima">'), 'su estado');
+    for (const c of ['j-que', 'j-dura libre', 'j-luego', 'jornada-barra', 'j-tramo reunion', 'j-tramo bloque']) assert.ok(html.includes(`class="${c}`), c);
+    for (const c of ['j-hecho', 'j-ahora', 'j-mas', 'j-hasta', 'pasado']) assert.ok(!html.includes(c), `sin ${c}`);
+    assert.ok(!/\blibre\b(?!")/.test(html.replace(/class="[^"]*"/g, '')), 'sin la palabra «libre»');
+    assert.ok(html.includes('>en <') && html.includes('>1h 20m<'), 'cuánto falta, en relativo');
+    const txt = html.slice(html.indexOf('<span class="jornada-texto"'));
+    assert.ok(!txt.includes('Comité') && !txt.includes('11:30<'), 'en el texto, ni la siguiente ni la hora');
+    assert.ok(txt.includes('> Revisión &lt;b&gt; trimest…<'), 'el nombre, cortado a 20 y escapado');
+    assert.ok(txt.includes('title="11:30–12:30 Revisión &lt;b&gt; trimestral del presupuesto"'), 'en el globo, la hora y el nombre entero');
+    assert.ok(!html.includes('<b>'), 'lo escrito se escapa');
+    // la barra: de ahora (10:10) al fin de la jornada (18:00), sin lo que ya pasó: el Daily no está; el Foco, desde ahora
+    assert.equal((html.match(/class="j-tramo /g) ?? []).length, 4, 'el Foco que sigue y las tres reuniones; el Daily, no');
+    assert.ok(html.includes('class="j-tramo bloque" style="inset-inline-start: 0%; inline-size: 10.64%"'), 'lo de ahora, desde el comienzo de la barra');
+    assert.ok(html.includes('title="ahora 10:10 – 18:00'), 'el globo de la barra, de ahora en adelante');
+    assert.ok(!html.includes('9:00–9:30'), 'sin lo que ya pasó en su globo');
+    assert.ok(jornada(j(hm(11, 25))).includes('j-dura libre poco'), 'falta poco');
+    // en una reunión: «queda», en su color, y el globo dice que es la de ahora
+    const en = jornada(j(hm(11, 45)));
+    assert.ok(en.includes('>queda <') && en.includes('class="j-dura reunion">45m<') && en.includes('title="ahora: 11:30–12:30'), 'cuánto le queda');
     // lo que la persona respondió a cada invitación: la rechazada no se dibuja ni cuenta; la aceptada, la tentativa y
     // la que organiza ella (sin respuesta) son reuniones; la sin responder también, solo con su borde y dicho en el texto
     const resp = [
@@ -328,30 +345,28 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         { inicio: hm(15), fin: hm(16), titulo: 'Comité', clase: 'reunion', respuesta: '' },
     ];
     l = leer(j(hm(10, 10), resp));
-    assert.equal(l.siguiente.titulo, 'Diseño', 'la rechazada no corta lo libre'); assert.equal(l.dura, 80);
-    assert.deepEqual(l.resto.map(r => r.titulo), ['Presentación', 'Comité'], 'la rechazada no viene después; la sin responder, sí');
+    assert.equal(l.tramo.titulo, 'Diseño', 'la rechazada no se nombra'); assert.equal(l.dura, 80);
     l = leer(j(hm(11, 45), resp));
-    assert.equal(l.estado, 'reunion', 'la tentativa es una reunión'); assert.equal(l.actual.titulo, 'Diseño');
-    assert.equal(l.siguiente.titulo, 'Presentación', 'después de ella, la sin responder'); assert.equal(l.libreDespues, 90);
+    assert.equal(l.estado, 'reunion', 'la tentativa es una reunión'); assert.equal(l.tramo.titulo, 'Diseño');
     l = leer(j(hm(13, 40), resp));
-    assert.equal(l.estado, 'libre'); assert.equal(l.dura, 20, 'la sin responder corta lo libre'); assert.equal(l.siguiente.titulo, 'Presentación');
+    assert.equal(l.estado, 'proxima'); assert.equal(l.dura, 20, 'la sin responder cuenta'); assert.equal(l.tramo.titulo, 'Presentación');
     assert.ok(texto(l).includes('Presentación<span class="j-sin"> (sin responder)</span>'), 'y el texto lo dice cuando es la próxima');
     l = leer(j(hm(14, 20), resp));
-    assert.equal(l.estado, 'reunion', 'en una sin responder, en una reunión'); assert.equal(l.dura, 40); assert.equal(l.siguiente.titulo, 'Comité');
-    assert.ok(texto(l).includes('en Presentación<span class="j-sin"> (sin responder)</span>'), 'y lo dice cuando es la de ahora');
+    assert.equal(l.estado, 'reunion', 'en una sin responder, en una reunión'); assert.equal(l.dura, 40);
+    assert.ok(texto(l).includes('Presentación<span class="j-sin"> (sin responder)</span>'), 'y lo dice cuando es la de ahora');
     assert.ok(!texto(leer(j(hm(10, 10), resp))).includes('j-sin'), 'una aceptada o tentativa, sin marca');
+    assert.ok(texto(leer(j(hm(10, 10), resp))).includes('(tentativa)"'), 'el globo dice si no está firme');
     const conResp = jornada(j(hm(10, 10), resp));
-    assert.equal((conResp.match(/class="j-tramo /g) ?? []).length, 4, 'la rechazada no se dibuja');
+    assert.equal((conResp.match(/class="j-tramo /g) ?? []).length, 3, 'la rechazada y lo pasado no se dibujan');
     assert.equal((conResp.match(/class="j-tramo reunion sin-responder"/g) ?? []).length, 1, 'la sin responder, una reunión con su marca');
-    assert.equal((conResp.match(/class="j-tramo reunion/g) ?? []).length, 4, 'la aceptada, la tentativa, la que organiza y la sin responder');
     assert.ok(!conResp.includes('Trimestre'), 'ni en el globo');
-    assert.ok(conResp.includes('Presentación (sin responder)') && conResp.includes('Diseño (tentativa)'), 'el globo dice cuáles no están firmes');
+    assert.ok(conResp.includes('Presentación (sin responder)') && conResp.includes('Diseño (tentativa)'), 'el globo de la barra dice cuáles no están firmes');
     assert.equal(leer(j(hm(10), resp.filter(t => t.respuesta === 'rechazada'))), null, 'solo rechazadas: nada');
     const juntas = [{ inicio: hm(12), fin: hm(13), titulo: 'Sin', clase: 'reunion', respuesta: 'sin_responder' },
         { inicio: hm(12), fin: hm(13), titulo: 'Con', clase: 'reunion', respuesta: 'aceptada' }];
-    assert.equal(leer(j(hm(11), juntas)).siguiente.titulo, 'Con', 'a la misma hora, se nombra la que respondió');
-    assert.equal(leer(j(hm(12, 10), juntas)).actual.titulo, 'Con', 'también cuando es la de ahora');
-    assert.equal(leer(j(hm(10), resp.filter(t => t.respuesta === 'sin_responder'))).siguiente.titulo, 'Presentación', 'solo sin responder: la dice');
+    assert.equal(leer(j(hm(11), juntas)).tramo.titulo, 'Con', 'a la misma hora, se nombra la que respondió');
+    assert.equal(leer(j(hm(12, 10), juntas)).tramo.titulo, 'Con', 'también cuando es la de ahora');
+    assert.equal(leer(j(hm(10), resp.filter(t => t.respuesta === 'sin_responder'))).tramo.titulo, 'Presentación', 'solo sin responder: la dice');
 }
 // 13. el día en la cabecera (web/jornada.ts): de la agenda de `telar hoy` a los tramos (una cita con otras personas es
 // una reunión; sin gente ni dónde conectarse, un bloque propio; el almuerzo, rutina), y la jornada que abarca la barra
@@ -974,7 +989,7 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
 // mundo puesto primero, lo de los otros al final (el mundo ordena, no esconde), los topes por fuente y una fuente entera.
 {
     const M = await armar('modos-mundos');
-    const { leerTramo, leerHorario, enTramo, mundoAhora, MODOS, alAbrir, modosEnFila, mundoBoton, decirMundo, decirTramo, opcionesMundo } = M;
+    const { leerTramo, leerHorario, enTramo, mundoAhora, MODOS, EJEMPLO, modosEnFila, mundoBoton, decirMundo, decirTramo, opcionesMundo } = M;
     // los tramos: días y horas, cualquiera puede faltar; un tramo puede pasar la medianoche
     assert.deepEqual(leerTramo('lun-vie 9:00-19:00'), { dias: [1, 2, 3, 4, 5], desde: 540, hasta: 1140 });
     assert.deepEqual(leerTramo('sáb-dom'), { dias: [0, 6], desde: 0, hasta: 1440 }, 'el día entero');
@@ -1021,11 +1036,11 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.deepEqual(ver(mundoAhora(sin, d(2, 11))), ['', 'sin-horario', undefined, undefined]);
     assert.deepEqual(ver(mundoAhora(sin, d(2, 11), { aMano: { mundo: 'trabajo', desde: d(2, 10) } })).slice(0, 3), ['trabajo', 'a-mano', undefined]);
 
-    // los cuatro modos: sus teclas, y al abrir Todo nunca es la de partida
-    assert.deepEqual(MODOS.map(m => `${m.clave}:${m.tecla}`), ['tactica:1', 'estrategia:2', 'foco:3', 'todo:4']);
-    assert.deepEqual(['todo', 'foco', 'estrategia', 'tactica', 'estandar', ''].map(alAbrir), ['tactica', 'foco', 'estrategia', 'tactica', 'tactica', 'tactica']);
+    // de fábrica, dos (todo y foco); el ejemplo del catálogo, los cuatro con sus teclas (táctica y estrategia, propios)
+    assert.deepEqual(MODOS.map(m => m.clave), ['todo', 'foco']);
+    assert.deepEqual(EJEMPLO.map(m => `${m.clave}:${m.tecla}`), ['tactica:1', 'estrategia:2', 'foco:3', 'todo:4']);
     // la fila de los modos: el puesto marcado; ninguno lleva número, tampoco táctica
-    const fila = modosEnFila('todo');
+    const fila = modosEnFila(EJEMPLO, 'todo');
     assert.match(fila, /class="modos-modo si" data-accion="modos-modo" data-id="todo"/);
     assert.match(fila, /data-id="tactica"[^>]*><span class="i">.*?<\/span><span class="txt">táctica<\/span><\/a>/);
     assert.ok(!fila.includes('modos-numero'), 'táctica sin número');
@@ -1175,14 +1190,20 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.equal(N.programas(gs), 2);
     assert.deepEqual(N.agrupar(todas, '').map(g => [g.nombre, g.hijas.length]), [['', 7]], 'sin agrupar, todas juntas');
     assert.deepEqual(N.agrupar([], 'programa'), []);
+    // un programa del perfil (no está en la lista: no es una iniciativa) da el nombre de su grupo
+    const progs = N.nombresProgramas([{ ruta: 'casa/programas/gestion', direccion: 'proyecto:casa/programas/gestion', clave: 'gestion', nombre: 'Gestión interna', arquetipo: 'programa' }]);
+    const conProg = N.agrupar(todas, 'programa', progs);
+    assert.deepEqual(conProg.map(g => [g.clave, g.nombre, !!g.programa]), [['club-lectura', 'Club de lectura', false], ['gestion', 'Gestión interna', true], ['', 'sin programa', false]]);
+    assert.match(N.htmlIniciativas(todas, 'programa', { programas: progs }), /Gestión interna/, 'su sección, con el nombre del programa');
+    assert.match(N.comoVaIniciativa(costos, 'programa', undefined, progs).partes.join(' '), /programa Gestión interna/, 'y el detalle');
     // la que encabeza no va dentro de su grupo aunque diga ser de él
     const propia = u('club-lectura', 'Club', { programa: 'club-lectura' });
     assert.deepEqual(N.agrupar([propia, canales], 'programa').map(g => [g.cabeza?.nombre, g.hijas.map(x => x.nombre)]), [['Club', ['Canales']]]);
     // su vista (proyectos › interno), con las piezas de la casa (componentes/seccion.ts): cada grupo una sección, con su
     // separador y cuántas tiene; dentro, cada fila un ítem, la que lo encabeza primera
     const h = N.htmlIniciativas(todas, 'programa', { sel: canales.ruta, cuentas: new Map([[canales.ruta, 3]]) });
-    assert.match(h, /^<div id="iniciativas"><div class="sep"><\/div><div class="item cabecera ini-grupo" data-accion="proy-seccion" data-id="ini:club-lectura" data-grupo="club-lectura" data-sec="ini:club-lectura"/,
-        'cada grupo, una sección con su separador (la línea de arriba), que se pliega en la página');
+    assert.match(h, /^<div id="iniciativas"><div class="item encabezado encabezado-item proy-enc">[^]*?<\/div><div class="sep"><\/div><div class="item cabecera ini-grupo" data-accion="proy-seccion" data-id="ini:club-lectura" data-grupo="club-lectura" data-sec="ini:club-lectura"/,
+        'arriba, los nombres de sus columnas; y cada grupo, una sección con su separador (la línea de arriba), que se pliega en la página');
     assert.match(h, /<span class="item-titulo">Club de lectura<\/span> <span class="item-sufijo tono-tenue">4<\/span>/, 'el grupo, con cuántas tiene (la que lo encabeza, también)');
     assert.ok(h.indexOf('data-id="ini:club-lectura"') < h.indexOf('ini-cabeza') && h.indexOf('ini-cabeza') < h.indexOf('casa/iniciativas/encuentros'), 'la que lo encabeza, primera en él');
     assert.match(h, /<div class="item activa proy ini" data-accion="proy-sel" data-valor="casa\/iniciativas\/canales" data-grupo="club-lectura"[^>]*data-pend="3"/, 'la elegida, con sus pendientes');
@@ -1227,8 +1248,9 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         assert.ok(hi.indexOf('data-id="ideas:club-lectura"') < hi.indexOf('casa/iniciativas/idea"') && hi.indexOf('casa/iniciativas/huerfana') < hi.indexOf('data-id="ideas:club-lectura"'), 'después de las vivas');
         assert.match(filaDe(hi, 'idea'), /data-idea="1"/);
         const fi = N.filtrosIniciativas(xs, 'programa', o);
-        assert.match(fi, /data-id="papel:llevo"[^>]*><span class="filtros-op-nombre">me toca<\/span> <span class="filtros-cuenta">1<\/span>/, '«me toca»: las que llevo');
-        assert.match(fi, /data-id="proximo:sin"[^>]*><span class="filtros-op-nombre">sin próximo paso<\/span> <span class="filtros-cuenta">1<\/span>/, '«sin próximo paso»');
+        // cada uno, un ícono con su cuenta (el de la persona; el círculo tachado), y la palabra en su globo
+        assert.match(fi, new RegExp(`data-id="papel:llevo"[^>]*title="me toca: [^"]*"><span class="filtros-op-nombre i"[^>]*>${String.fromCodePoint(0xea67)}<\\/span> <span class="filtros-cuenta">1<\\/span>`), '«me toca»: las que llevo');
+        assert.match(fi, new RegExp(`data-id="proximo:sin"[^>]*title="sin próximo paso: [^"]*"><span class="filtros-op-nombre i"[^>]*>${String.fromCodePoint(0xeabd)}<\\/span> <span class="filtros-cuenta">1<\\/span>`), '«sin próximo paso»');
         assert.equal(N.filtrosIniciativas(xs, 'programa', { voc: VOCI }), '', 'sin saber quién es la persona ni el próximo paso, sin filtros');
         assert.equal(N.agrupar([u('x', 'X', { funcion: 'ofertas' }), u('y', 'Y')], 'funcion').at(-1).nombre, 'sin función', 'agrupadas por función: «sin función»');
     }
@@ -1284,7 +1306,7 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     // el detalle: el estado (un clic lo cambia), desde cuándo, su nota y la fuente
     const conDesde = u('club-lectura', 'Club', { estado: 'activa', estado_desde: '2026-11-02', estado_nota: 'abrió la <segunda> cohorte' });
     assert.match(N.comoVaIniciativa(conDesde, 'programa', VOC).partes[0],
-        /^<a class="ini-estado cambia" data-accion="ini-estado" data-valor="casa\/iniciativas\/club-lectura"[\s\S]*<b>en curso<\/b><\/span><\/a> <span class="dim">desde 2026-11-02<\/span> <span class="dim ini-nota">\(abrió la &lt;segunda&gt; cohorte\)<\/span>$/);
+        /^<a class="ini-estado cambia" data-accion="ini-estado-cab" data-valor="casa\/iniciativas\/club-lectura"[\s\S]*<b>en curso<\/b><\/span><\/a> <span class="dim">desde 2026-11-02<\/span> <span class="dim ini-nota">\(abrió la &lt;segunda&gt; cohorte\)<\/span>$/);
     assert.deepEqual(N.comoVaIniciativa(p01, 'programa', VOC).partes.slice(0, 2).map(x => x.replace(/<[^>]+>/g, '')), ['idea (la sincroniza la planilla)', 'fuente: Sheet']);
 }
 // un ensayo de Táctica (`window.telar.ensayoTactica`) no sale a la API que escribe: sus tareas son de mentira y sus números
@@ -1548,6 +1570,37 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     const catalogo = readFileSync(path.join(aqui, '..', 'src', 'componentes', 'catalogo.ts'), 'utf8');
     assert.match(catalogo, /clave: 'equipo', nombre: 'equipo \(prototipo\)'/);
     assert.match(readFileSync(path.join(aqui, '..', 'scripts', 'navegador.mjs'), 'utf8'), /'tactica', 'equipo'\]/, 'su hoja, en marco.css');
+}
+
+// 23. El encabezado de una tabla (componentes/encabezado.ts): lo que no cabe se corta o va su ícono (y el nombre, escondido,
+// para medirlo en la página), el globo con el nombre entero y su orden, sus dos formas, y su página en el catálogo
+{
+    const { readFileSync } = await import('node:fs');
+    const E = await armar('encabezado');
+    assert.ok(E.cabe({ clave: 'a', nombre: 'plazo', letras: 5 }) && !E.cabe({ clave: 'a', nombre: 'tareas', letras: 3 }) && E.cabe({ clave: 'a', nombre: 'nombre largo' }));
+    const o = { grupo: 'p', activa: 'pend', ayuda: { pend: 'pendientes', plazo: 'la fecha' } };
+    const corta = E.celdaEncabezado({ clave: 'avance', nombre: 'avance', letras: 4, ancho: '4ch' }, o);
+    assert.match(corta, /^<span class="enc-celda" data-col="avance" style="width: 4ch" title="avance">avance<\/span>$/, 'sin ícono: la palabra, que el CSS corta');
+    const icono = E.celdaEncabezado({ clave: 'tareas', nombre: 'tareas', ayuda: 'cuántos <pendientes>', letras: 3, icono: 'L', orden: 'pend' }, o);
+    assert.match(icono, /class="enc-celda con-icono ordena si"/, 'con ícono, si no cabe; ordena, y rige');
+    assert.match(icono, /data-icono="1"/);
+    assert.match(icono, /data-orden-p="pend"/);
+    assert.match(icono, /<span class="enc-nombre">tareas<\/span><span class="i enc-icono">L<\/span>/, 'los dos: el nombre se mide en la página');
+    assert.match(icono, /title="tareas\ncuántos &lt;pendientes&gt;\nclic: ordenar por pendientes \(otra vez: el orden de siempre\)"/, 'el globo: el nombre, lo que dice y su orden');
+    assert.ok(!/con-icono/.test(E.celdaEncabezado({ clave: 'hilo', nombre: 'hilo', letras: 8, icono: 'T' })), 'si cabe, la palabra');
+    const it = E.encabezado({ forma: 'item', ranuras: 2, titulo: { clave: 'nombre', nombre: 'proyecto' }, columnas: [{ clave: 'plazo', nombre: 'plazo', ancho: '13ch' }],
+        antes: [{ clave: 'cod', nombre: 'código', ancho: '5ch' }], envoltorioAntes: 'proy-antes' });
+    assert.match(it, /^<div class="item encabezado encabezado-item"><span class="item-inicio"><span class="item-ranura"><\/span><span class="item-ranura"><\/span><\/span>/,
+        'un ítem con sus ranuras vacías');
+    assert.match(it, /<span class="item-prefijo"><span class="proy-antes"><span class="enc-celda" data-col="cod"/, 'las de antes, en su envoltorio');
+    assert.match(it, /<span class="item-titulo"><span class="enc-celda" data-col="nombre" title="proyecto">proyecto<\/span><\/span>/);
+    assert.match(it, /<span class="item-meta"><span class="enc-celda" data-col="plazo" style="width: 13ch"/, 'las demás, donde va la meta');
+    const gr = E.encabezado({ forma: 'grilla', titulo: { clave: 'nombre', nombre: 'proyecto' }, columnas: [{ clave: 'plazo', nombre: 'plazo' }], inicio: '<span class="at"></span>', fin: '<span></span>' });
+    assert.equal(gr, '<div class="encabezado encabezado-grilla"><span class="at"></span><span class="enc-celda" data-col="nombre" title="proyecto">proyecto</span>'
+        + '<span class="enc-celda" data-col="plazo" title="plazo">plazo</span><span></span></div>', 'la grilla: una celda por columna');
+    const catalogo = readFileSync(path.join(aqui, '..', 'src', 'componentes', 'catalogo.ts'), 'utf8');
+    assert.match(catalogo, /clave: 'encabezado', nombre: 'encabezado de tabla'/, 'su página en el catálogo');
+    assert.match(readFileSync(path.join(aqui, '..', 'scripts', 'navegador.mjs'), 'utf8'), /'orden', 'encabezado', 'globo'/, 'sus hojas, en marco.css');
 }
 
 console.log('componentes: ok');

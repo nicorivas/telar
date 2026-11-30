@@ -8,6 +8,401 @@ disagree. Up to 0.1.13 the VS Code extension shared the version number.
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-11-30
+
+**Fields can be changed where they are shown.** An object type declares which of its fields can change (a state, an
+owner, a deadline, a program) and the page edits them in a project's detail, in the cells of the projects table and
+the initiatives list, in a task's card and in a module's canvas: one editor per kind of value, saved at once, with undo
+and a way out of conflicts; `telar objeto … campo` and `POST /objetos/…/campos/…` do the same from outside. **Talk
+about what you read**: the message bar of a selected item opens a conversation bound to it, and a reading can be marked
+relevant, commented and linked to any note of the graph. **The projects screen chooses its columns** from the page in
+every tab, with a header row, the project code before the name, what comes next for each client, programs that group
+projects, and a state and deadline set by hand that rule over the source's. **telar says when a repository is behind
+its upstream**, and brings it when nothing would be stepped on. **The phone was measured and reworked**: every row is a
+touch target, fewer rows sit on top, icons go in families and every row starts in the same column. And the page has an
+**animation engine** with a first collection of ten, around the loom, for now only in the component catalog.
+
+**Upgrading from 0.16.** What changes, and what to do:
+
+- **Only `todo` and `foco` are built-in modes.** `tactica` and `estrategia` are no longer built in nor reserved names,
+  and the `estandar` alias is gone. Without configuration the page opens in `todo`. To keep táctica or estrategia,
+  copy their `[modos.*]` tables from docs/configuracion.md (táctica first, so it stays the starting mode);
+  `[modos.estandar]` is now just another mode of your own.
+- **The order of the modes is the order of the configuration file.** Built-in modes without a table go first, then
+  the `[modos]` tables as written; ⌥⇧1 to ⌥⇧9, the list in ⚙ modos and the starting mode follow that order.
+- **Programs leave the projects list.** An archetype with `programa: true`, or one whose `ruta` is a single folder
+  declared before an archetype that also covers it, makes its units programs: `telar proyectos` counts them apart and
+  `--json` lists them in `programas`, not among the projects. If your profile declares a folder-level archetype
+  first, check what moved.
+- **A project's own state and deadline rule.** Where an archetype declares an `estado` or a `plazo` field in the front
+  matter, `telar proyectos --json`, `telar objeto` and `telar fechas` take it over the source's (`estado_propio`,
+  `estado_fuente`).
+- **Writing to a project that never had a thread goes to the `[agentes] sin_proyecto` agent**, as a task without its
+  thread already did, instead of opening a new thread.
+- **A unit's label leaves out the house.** When a field of the label names one of the profile's `internos`,
+  `{campo:Cliente} · {titulo}` gives only the title; the JSON still carries `cliente` and `interno`.
+- **Additions, nothing to do.** New settings: `[al_dia]` (off by default); `comercial`, `interno` and `nombre` in
+  `[dashboard.columnas]`; and in the profile, `arquetipos.<a>.campos`, `programa: true`, the `referencia` field type,
+  `columna: antes` and `vacios`. New in the JSON: `editables` and `version` (`telar objeto`, `telar proyectos`,
+  `telar productos`), `filas`, `programas` and `proximos`. New endpoints: `/conversar`,
+  `/objetos/<address>/campos/<field>`, `/repos/traer`, `/campos/subidas` and `PUT /config/columnas`. A canvas gains
+  components versions 3 (`C.campos`) and 4 (`orden`), `window.lienzo.pedir("editar")` and the `campo` order, which a
+  module declares in `[permisos] ordenes`.
+
+### Added
+
+- **Editable fields, the base (docs/propuestas/campos-editables.md).** An object type now declares which of its fields
+  can be changed where they are shown: `arquetipos.<a>.campos` in the profile (`lista`, `persona`, `fecha`, `texto`,
+  `numero`; where it lives, `{frontmatter:x}` or `{campo:X}`; `vacio`, `manda`, `sinonimos`…), the `estado` of an
+  initiative from `[iniciativas]`, `ideas.campos` of `.telar/productos.yaml` as a map, and `[objetos.<t>.campos.<c>]` in
+  a module manifest with the query that writes it (telar.campos). Every state of the field, with invented data and a
+  fake save, is in the component catalog at `/componentes#campo-editable`.
+- **`editables` and `version` in `telar objeto --json`**, and per type in `telar proyectos --json` (`campos`, with each
+  unit's `version`, `valores` and `bloqueados`) and `telar productos --json` (`ideas.editables`): each field with its
+  type, its values already resolved (people: those already used in that field and those telar knows), its current
+  value and, if it can't be changed here, why.
+- **`telar objeto <address> campo <field> <value>` and `POST /objetos/<address>/campos/<field>`** (`{valor, version}`):
+  200 with what was written and what was there, 409 with the current value and who changed it, 422 with the valid
+  values, 403 with why not, 404. It writes one frontmatter line or one table cell and nothing else of the document
+  (telar.frontmatter), with the version, a lock across processes and an atomic write.
+- **The commit waits for the undo window to close.** From the page, the commit of that file (only that file) happens
+  10 s after its last change; undoing inside the window leaves the file byte for byte as it was, with no commit. telar
+  pushes it only where it already pushes on its own (the root repository, or a `[repos]` entry with `subir = true`);
+  in a team repository it stays committed and goes up with the next sync. A push that collides shows in the warning
+  strip until it is marked as seen (`GET /campos/subidas`, `POST /campos/subidas/visto`, the `campos` event).
+- **The editable field in the page (pagina/src/web/campos.ts).** A screen declares itself the field's surface; a click
+  (or ⏎ or space with the focus on it) opens the editor next to the value: the house menu for a list, a person (with
+  «another person» typed by hand) or a date, and in place for a text or a number. It saves at once with the version
+  that was read, shows how it goes, lets you undo for 8 seconds (also ⌘Z), shows a conflict with its two ways out and a
+  failure with retry, and in a team repository says «saved · goes up with the next sync». Typing: ⏎ saves; ⎋, ⇥ or a
+  click outside leave what was there. `window.telar.ensayoCampos('bien')` rehearses the next save without writing.
+- **The first uses: the state of an initiative and the data of a project's detail.** The circle opens the state's menu
+  next to it (it never cycles), and the change line goes at the foot of the list or under «cómo va». Each datum of the
+  detail is a field: the declared ones change there; the README's and the plan from `telar fechas` show with a lock and
+  where they change.
+- **Editable cells in the projects table and the initiatives list.** In the extended table (↔), the state (without a
+  manual correction, the effective one, faint), a new «responsable» column (the first person field the archetype
+  declares: responsible, owner or manager; the PMO's one with its lock) and the plan, when it changes here. In the
+  initiatives list, who carries it («lo llevo», their name or «sin definir», which a click changes) and its plan, when
+  declared. With a grid keyboard: → enters the selected row's cells, ← → move, ⏎ or space open the editor, ← from the
+  first or ⎋ leave, ↑ ↓ change row in the same column; no letters. The change line goes at the foot.
+- **The task card's data are editable fields.** Priority, date, size, who does it and who it waits for are fields with
+  the house editor next to the value; saving runs the action of its role with the card's version (a conflict shows
+  the house's two ways out), with undo (it runs the action back, so the task's history keeps both lines). Its state
+  shows and doesn't change there: it changes with its actions (done, discard, wait for…), which have their
+  confirmation. The subtitle only says what isn't a field.
+- **Editable fields in a module's canvas (`C.campos`, components version 3).** A canvas declares itself the surface
+  of its objects and draws their fields with `C.campos.detalle`, `fila` or `celda`. The editor of a list, a person or
+  a date is drawn by the page next to the value (`window.lienzo.pedir("editar")`, no permission needed), and saving is
+  `window.lienzo.pedir("campo")`, a new order a module declares in `[permisos] ordenes` and the person grants, like
+  `idea`. An error reaches the canvas with its `codigo` and `cuerpo` (on a 409, what it says now and its version).
+- **`telar productos --json` brings each product's `editables` and `version`** (what its archetype lets change: its
+  state, who carries it).
+- **The title of an idea is an editable field.** Every idea has one, so `telar objeto idea:…` lists `titulo` among its
+  `editables` without declaring it (a one-line text that cannot be left empty), and the products view changes it where
+  it is shown. Declaring `titulo` in the map of `ideas.campos` overrides its shape.
+- **The house menus can mark the current option.** `marcada` on a `ui.menu` or `ui.elegir` option puts an accent ✓ at
+  its end and opens the menu on it; `placeholder` says what a `ui.menu` searches. Both are optional: menus without them
+  are unchanged.
+- **The columns of the project list are chosen from the page.** A «columns» icon in the projects bar opens a menu
+  with the visible columns, checked and in order (move one place or remove), and the rest of the catalogue (add at
+  the end): stage, start, deadline, area, pending, progress, last touched, thread, type, the warning, and every field
+  the profile declares, which stays editable in its cell. The list and the extended table choose theirs from the same
+  catalogue; each column is as wide as its longest value, cut with «…» and whole in its tooltip, and the name takes
+  what is left. The choice is saved at once in the configuration (`[dashboard.columnas]`, `PUT /config/columnas`), so
+  it holds in every browser; without one, the columns are those of before.
+- **The column menu is now in every projects tab: clients, commercial and internal.** Same icon, same menu and same
+  behaviour as in clients (check, reorder, remove, factory defaults, and `nombre` moved to put columns before the
+  name). Each tab has its own catalogue and its own key in `[dashboard.columnas]` (`comercial`, `interno`), saved by the
+  same `PUT /config/columnas`. Commercial adds amount, currency, CRM stage, probability, owner, last activity, expected
+  close and, when some deal has them, the CRM status, organisation, created date and loss reason; internal adds owner,
+  status in words (a click changes it, like its circle), programme, next decision and weight. With nothing chosen, each
+  tab looks exactly as before.
+- **Every list in the projects tab has a header row with its column names.** The client list, the wide table, the
+  deals (comercial) and the initiatives (interno) show the name of each column above its cells, aligned with them, in
+  the dim ink, at the standard height of a lined row and with its line from edge to edge. The header never widens a
+  column: a name that does not fit is cut with «…» or, where the column has an obvious icon (tasks, thread, warning,
+  person, date, stage, call, class, program), shown as that icon; the full name is in the tooltip. Where the column
+  sorts, a click on its name sorts by it, marked in the color of the active sort. It is a new component,
+  `componentes/encabezado.ts`, with its page in the catalog (`/componentes#encabezado`).
+- **A column before the name: the project code.** `[dashboard.columnas]` takes `nombre` as the name's place: what comes
+  before it shows before the name, aligned (blank without a value); the columns menu moves it like any other. A field
+  declared with `columna: antes` shows there by default, and `vacios` lists the placeholder values that count as empty.
+- **What comes next, in the clients table:** a `proximo` column (on by default in the table, in the menu of the list)
+  shows the next class and who teaches it for a training project, and the next client meeting otherwise; `reunion` and
+  `clase` show each one apart. Relative dates («mañana 11:00 · Ana», «jue 4», «en 12d») with the title in the tooltip,
+  sortable from the column name. They come from the same `telar fechas` read as the deadlines (`proximos` in
+  `GET /proyectos`).
+- **`telar proyectos --json` brings `filas`:** the rows of a unit's document tables that the commercial columns read
+  (its field table and the one a CRM script leaves there), by their name without accents, case or bold.
+- **Programs: profile units that group projects without being one.** An archetype with `programa: true` (or one whose
+  `ruta` is a single folder, declared before the one that also covers it) makes its units programs: they leave the
+  projects list, its table and its counts (`telar proyectos` counts them apart, `--json` lists them in `programas`), and
+  stay objects (`telar objeto`, their card, ⌘K).
+- **A `referencia` field type, pointing at other units.** Its values are the programs (or the units of the archetypes in
+  `a`), resolved by telar: it stores the program's key (its folder name, the same `programa:` the initiatives are
+  grouped by) and shows its name. A `programa` field becomes the `campo:programa` column, editable in its cell; the
+  initiatives grouped under a program take the program's name.
+- **A project's own state, set by hand.** An archetype can declare an `estado` list field in the front matter. The list,
+  the table and the detail show it over the project manager's state, and `telar proyectos --json`, `telar objeto` and
+  `telar fechas` take it (`estado_propio`, with `estado_fuente` for what the other source says). Its section follows the
+  class of its value, a finished or discarded one stops warning that its deadline passed, and changing it repaints at
+  once. It belongs to the folder, not to the source's number: two folders sharing one deadline keep their own.
+- **A deadline set by hand rules too.** In an archetype with an own state, a `plazo` date field in the front matter
+  replaces the end of the source's deadline in every view (the column, the order, «venció», `telar fechas`, the
+  detail); one already past warns by its own date unless the project is finished by hand, and a unit the source gives
+  no deadline gets one «a mano». If it does not match the source's, it carries the same mark and enters the same
+  filter.
+- **Disagreements with the source are marked, not hidden.** When the own state and the source's do not match, the row
+  carries a faint mark, its tooltip and the detail say what the source says («el PMO dice: desarrollo, venció el
+  23-nov»), and a «no calza con …» filter leaves only those, to go fix them there.
+- **The project detail closes, like the one in products.** Its bar has a ✕ (and ⎋ does the same in two columns): the
+  project is left unselected and the list takes the whole width. With nothing selected there is no detail pane and no
+  «pick a project» placeholder; picking one opens it again. On a phone it still closes with «‹», without the ✕.
+- **The project detail has the message bar of a task's card.** At the foot of the detail (projects, deals and
+  initiatives, and the detail's own screen on the phone) the same bar writes to the project's thread, another one, a
+  new one or a resident agent, with the project as context: its address, folder, whole state (the manual one and what
+  its source says), deadline and thread, so whoever gets it understands without opening anything.
+- **Talk about what you are reading, right where you read it.** The message bar at the foot of a selected item (a
+  reading, a task, a project) has a new destination, «conversar»: the first message opens a new thread with an agent,
+  in the item's folder, with the item as context (for a reading: the title, the original, the summary, the links and
+  the comments) and a framing that says to talk, not to change things; that thread stays bound to the item
+  (`conversaciones.json` in telar's state, keyed by the bar's key), and later messages go to it. The conversation shows
+  in a panel between the content and the bar, drawn by the thread's conversation view without its own input, live as
+  the agent answers: small, large or closed to a row («conversación · 4 mensajes · última hace 3m»), with a button to
+  open the whole thread. On a phone it is a sheet that rises from the bar; on a desktop it sits above the actions, and
+  beside a reading's links column when there is one. When an item already has a conversation it is the bar's default
+  destination. `GET`, `POST` and `DELETE /conversar`; `window.telar.ensayoConversar()` shows a toy one.
+- **Three independent acts on a reading, each by its own action `rol`.** Relevant or not (`relevante`,
+  `no-relevante`): one click, no reason asked, the chosen one stays marked. Comment (`comentar`): the footer's message
+  bar defaults to "comment" and Enter saves it on the card with its date, as many times as you like; the same bar can
+  still send it to a thread or an agent. Link (`vincular`, `desvincular`): each connection is sent the moment you link
+  or remove it, without saving. "Save to the library" (`guardar`) stays apart. A card without these roles shows its
+  actions as they are.
+- **Link a reading to any note of your knowledge graph.** "Link" offers the proposed notes, the ones the text names and
+  the other notes of the graph in the same repository; an action with `"cualquier_nota": true` lets `{conexiones}`
+  carry any `.md` document of the repository, with a type and a reason, checked by telar.
+- **The reading card can carry `relevante`, `comentarios`, `guardada` and `original`.** With `original.ruta` (and its
+  `maquina`), "read the original" opens the markdown copy in the viewer, where it can be commented by selecting text,
+  and Enter does too; without a copy, the card says why (`falla`) and links to the web.
+- **The message bar takes a destination of the view's own (`propio`).** It goes first in the list and can be the
+  default; what is written goes to the view instead of a thread, and comes back with the reason if it fails.
+- **The alert strip says when a repository is behind its upstream.** With `[al_dia]`, each `telar serve` fetches the
+  upstream branch of the root and of every `[repos]` entry every 5 minutes (and when the page opens), with a timeout
+  that kills the whole process group, so a hung or offline fetch blocks nothing; it never touches the working tree. The
+  page shows one alert per repository that is behind or has unpushed commits («team: 24 behind · 3 unpushed»), on this
+  machine and on the others online on the bus, with when the latest upstream commit is from and the titles of what is
+  missing.
+- **«Traer» brings what is upstream, only when it can without stepping on anything.** A repository that is only behind
+  gets a `git merge --ff-only` (`POST /repos/traer`): uncommitted work stays, and if git would overwrite a file it
+  refuses and the alert names it. A repository that diverged is never rebased, stashed or reset: its alert offers the
+  shortcut that syncs (the same as its dashboard key). After bringing, the providers' cache is cleared and the dashboard
+  reloads. Nothing is fetched into the branch or pushed on its own.
+- **`[al_dia]` turns it on.** Off by default: without the table telar fetches nothing. Declaring it turns it on every 5
+  minutes; `cada` sets how often (`0` turns it off again), `tope` the fetch timeout and `sincronizar` the shortcut.
+- **The house tooltip covers the whole page.** Anything with a `title` shows its text at once, in the black box with the
+  light border and the two ░ stripes (the one of the products module), instead of the browser's slow native tooltip,
+  including what is painted later; it stays inside the window and never sits under the pointer (`web/globo.ts`). It also
+  replaces the dashboard's own tooltip, which had stopped answering: every row, cell and icon there had fallen back to
+  the browser's.
+- **A marked state for the house button (`marcado`).** For the chosen one of two that exclude each other: its color's
+  tint on the whole cell, steady, and `aria-pressed`.
+- **The order of a list, in a module's canvas.** `window.lienzo.componentes.orden` (version 4 of the components) draws
+  the same ordering group as the page (`componentes/orden.ts`: its parent icon and one icon per option, between two
+  cuts), with its stylesheet in the canvas kit; a click reaches the canvas with `data-accion` and `data-id`
+  (`grupo:clave`), like a filter. The registry module uses it for its list.
+- **`window.telar.ensayoJornada('<momento>')`** draws one of the sample moments of the day in the header's line
+  («antes de una», «en una reunión», «un nombre largo»…) without reading anything, to look at it with no calendar.
+- **An animation engine for the page, in the design system first.** An animation is a pure function of time, size (in
+  letters) and its declared parameters to a grid of cells, each with a letter, a theme token as its ink and one of four
+  lights; every animation has a seed (same seed, same picture) and a speed, a still frame for reduced motion, and draws
+  in a list row or in a panel that redraws when its box changes. Use it with `animacion(el, 'dormido', { semilla: 7 })`
+  or declaratively with `data-animacion="dormido"` and its `data-*` (`pagina/src/componentes/animacion.ts`,
+  `pagina/src/web/animaciones.ts`; how to write one in `docs/animaciones.md`).
+- **A first collection of eight, around the loom.** `dormido` (a dotted thread breathing), `tejiendo` (the shuttle
+  weaving the next pick), `esperando` (a double pulse running to a knot), `cargando` (a twisting cord, a braid),
+  `vacio` (lint floating in a beam of light), `cortado` (a thread that snaps and frays), `hecho` (threads gathered and
+  tied, once) and `trama` (a breathing weft-faced ikat for large panels). None is in the real views yet.
+- **`/componentes#animaciones`.** Each animation in a sample list row and in a resizable panel, with live controls for
+  its parameters and the code to copy; how they would look in the thread bar next to today's; each one in every theme;
+  and `#animaciones/ver/<name>` to see one full screen (`/t=1.5` freezes it at that instant).
+- **Animations can have two layers.** A `fondo` (a dim, slow field) behind the figure, with its own ink, speed, letters
+  and frame rate, and new parameters `capas`, `mezcla` (`encima`, `mascara`, `corrida`), `fondotinta`,
+  `fondovelocidad`, `fondoletras` and `fondoluz`. With `encima` and `corrida` the layers are two planes and the back one
+  repaints only when its own frame changes.
+- **Animations can draw with the page's icon font.** A cell can hold an icon glyph: small (half size, one letter wide)
+  with `poner`, or whole across two cells with `ponerAncho`; rows render them in the DOM and panels center them in the
+  canvas after loading the font. `animaciones/iconos.ts` holds the sets (dots, rings, pie fills, moon phases, stars,
+  leaves, flowers, textures, snowflakes, diamonds, arrows, needle and knot), mostly as density ramps.
+- **A `letras` parameter (`ascii`, `bloques`, `iconos`, `mezcla`)** in `dormido`, `tejiendo`, `vacio` and `trama`;
+  back layers for `dormido` (a night sky), `vacio` (the light beam as stippled dots) and `trama` (the plain cloth, with
+  the ikat as beads on it).
+- **Two new animations born from the layers.** `bordado`, a vine cross-stitched on aida cloth (the stitches offset half
+  a cell, between the holes), and `constelacion`, a twinkling sky with a few stars a thread joins one by one.
+- **The catalog compares them.** Each touched animation shows one layer next to two and letters next to icons, with
+  the same controls; the new «las capas» tab shows the three compositions side by side; `#animaciones/ver/<name>`
+  takes parameters in the address (`/capas=dos/letras=iconos`).
+- **`scripts/suite-servidor` runs the whole test suite on the server with one command.** It rsyncs the working copy
+  (what git tracks and new files that are not ignored, never `.git` or `node_modules`) to `~/suite/<branch>` on the
+  server and runs there, under a time limit: pytest with xdist and compileall, the page types, the check that the
+  committed `src/telar/web` is what compiling gives, and the `prueba:*` scripts the CI runs, or only the parts asked
+  for (`--solo-python`, `--solo-pagina`, `prueba:x`). The venv and `node_modules` live in `~/suite/.entornos`, keyed
+  by the hash of `pyproject.toml` or `package-lock.json`, and are shared by every branch. It prints one line per part,
+  with the tail of what failed and where the full output is, and removes the folders of branches that no longer
+  exist. The host comes from `TELAR_SUITE_HOST` (default `telar`). It replaces the copy, venv and `npm ci` each child
+  thread improvised by hand.
+- **`scripts/medir.py --sesion <name>` keeps the page and the browser alive between runs.** The first run starts
+  them under a background guardian; later runs wait until the edited sources are compiled, reload and navigate: about
+  4 s instead of 10. `--cerrar <name>` closes it, and it closes itself when the process that opened it ends or after
+  `--inactiva` minutes unused (15); a later run cleans up after a guardian that died.
+- **`medir.py` hides the windows that pop up by themselves in screenshots.** With `--captura`, a module's window (a
+  WhatsApp chat) and any quiet window are hidden with CSS, never closed (`--con-modal` keeps them, `--sin-modal` hides
+  them without a screenshot too).
+- **`medir.py --esperar-carga 8` waits for the machine's load to drop before starting**, up to `--tope-carga`.
+
+### Changed
+
+- **On the phone, the two top bars are touch bars of the same height.** The header (logo, version, machine, screen
+  and the icons) and the band of modes (each mode, the bell and the world) now measure `--barra-tactil-alto`, a new
+  token: a touch target (`--tactil`, three lines, 50.7px with the 13px font and never under Android's 48dp) plus its
+  line. Each button is a target of that height and at least that width, with its icon at its usual size in the middle;
+  the lines between the bars go edge to edge, the top safe area (the notch) sits above the header without counting in
+  its height, and the font size does not change. The desktop header is measured unchanged.
+- **On a phone, every horizontal row is a touch target.** List items, section headers (also the ones that only label),
+  table headers, tabs, search bars, the bar of a screen and of a thread, the alert strip, the footer of the selected
+  item and each row and key of the box to write to a thread measure `--tactil` (three lines, never under 48px), whatever
+  the density: compact and wide give the same there. The desktop does not change. The open alert list goes edge to edge,
+  with each alert's title and actions as touch targets.
+- **On a phone, fewer rows on top: what fits goes in one row, what does not goes to a «⋯».** On a dashboard screen, the
+  buttons of its bar go in the row of the modes (the header already names the screen); a search with filters is its
+  magnifier and the filters in one row; the actions of the selected item, the keys of a thread and the bar buttons send
+  what does not fit to a «⋯» of their own row (`web/juntar.ts`). ⚙ configuration is a row of tabs. Above the first row
+  of content: the dashboard 24%, tasks 25%, a thread 23%, configuration 25%, projects 31%.
+- **On the phone, icons of the same family sit a quarter apart.** A new spacing scale in the tokens (`--hueco-cuarto`,
+  `--hueco-medio`, `--hueco-entero`: a quarter, a half and a whole of the standard size, which on the phone is the touch
+  target) replaces the full touch-target gap between every pair of icons. Icons of one family (the modes, the header
+  icons, ← →, the acts of a reading, the actions of the selected item, the filters, the keys of a conversation) are a
+  quarter apart; families are half apart, with their divider where the bar has one. Each touch target keeps the full
+  height and is split at the midpoint between neighbours, so nothing overlaps. Bars that used to send buttons to their
+  «⋯» now fit them. The desktop does not change.
+- **On the phone, every row starts and ends in the same column.** The first icon or text of every bar and list row (the
+  «‹», the logo, the first mode, an item's icon or circle, a section header, the destination of the message bar, the
+  search glass) sits at the screen margin, and the last icon of every row ends at the other margin.
+- **Module canvases get the phone measures.** The tokens a canvas receives come from the body (where `.angosto` is) and
+  include the bar height and `--tactil`; on a phone the canvas is narrow too (its `<html>` has `angosto`), so the
+  components (tabs, search, filters) look like the page's.
+- **Reading on the phone keeps one row on top and one at the bottom.** A card that goes back with «‹» (a reading, a
+  task) or a project's detail in one column hides the page header and the mode band: its own bar is the only row on
+  top, without its title, with «‹», ← → and, in a reading, relevant, not relevant, link and save as icons (with their
+  tooltip, the one set lit with the house mark); the rest goes to its «⋯». Scrolling down hides that row and scrolling
+  up brings it back. At the bottom, only the message bar: the target as an icon, the field, an icon that shows or hides
+  the conversation with its message count, and send. The conversation is a sheet over the text, closed by default on
+  the phone (its height remembered apart from the desktop), and it opens by itself when something is sent to it. The
+  text goes from about half the screen to 84% of it (92% while scrolling). The desktop is unchanged.
+- **The reading card has a clear hierarchy, phone first.** On top, in this order: the title, where it comes from in one
+  line, why it is here (its lane and priority in one line) and "read the original". Then one section per thing, each
+  with the house section header between edge-to-edge lines and foldable (remembered): the summary, the curator's note
+  (only its first paragraph in sight), the links to your notes (beside the text on a desktop), the comments with their
+  date and, folded, "more" (topics, full source, dates and links). At the bottom, sticky, the selection footer of the
+  tasks screen: the acts as a band of house buttons, and the message bar under them.
+- **Linking a reading to a note is now a sentence you fill in.** «vincular» opens a window (full screen on a phone)
+  whose fields read as the link itself: «esta lectura · [type] · a la nota · [note] · porque [reason]», each one a
+  house field (the type and the note open their menus, the reason is typed in place and ⏎ links). Below, the target
+  note under its own heading, «la nota», in telar's font, dimmed and cut, so it is no longer mistaken for the reading.
+  The act is a footer button (⏎ vincular, disabled with what is missing next to it); an existing link opens the same
+  window with «guardar el cambio» and «quitar el vínculo» (⌘⌫). Replaces the card that expanded in «vínculos» with
+  the note in the reading's serif, its graph edges and a bold «vincular» link. Prototype with the discarded variant
+  (a plain form) at `/componentes#vincular`.
+- **«vínculos» reads each link as that same sentence.** Two groups with their label: «vinculada a» (filled circle in the
+  type's colour, «esta lectura complementa <note>, porque …») and «para vincular» (what the reading proposes, and the
+  notes its text names). A click on any of them opens the window.
+- **A person's message in a thread's conversation view folds what telar added to it.** The context of an instruction
+  and the framing of a conversation show as a collapsed «contexto · N líneas» under what was written.
+- **Projects get the same footer as tasks.** With a project selected, its actions (open its README, go to or resume its
+  thread, consolidate its pending items, its ⋯) and the message bar now sit at the foot of the whole screen, edge to
+  edge under the list and the detail, with the same height and lines as the one in «tareas»: both screens use one
+  shared piece (`pie-elegido.ts`). The detail's own bar keeps only its name and its ✕. With nothing selected there is no
+  footer, as in tasks; on a phone it goes at the foot of the detail screen.
+- **The selection footer draws a line under the message bar.** The gap below it now starts with the same row line,
+  edge to edge, inside its own height, so the footer keeps its size; the gap itself still has no line below.
+- **An empty row under the message bar of the selected item's footer.** In «tareas» and in projects, under the message
+  bar there is now a space one row tall (plus the phone's bottom safe area), so the input no longer sits flush on the
+  window's edge; the list and the detail above end before the footer's actions.
+- **The project filters are icons with their count.** «closed» (the double check of a closed stage) and «doesn't match
+  the PMO» (the same icon that marks the row) in projects, and «mine» and «no next step» in the initiatives, are now an
+  icon in its colour with its count, like the scoreboard's filters, with the word in their tooltip: more filters fit in
+  the search bar without another line. The filters component gets the variant (`icono` and `tinta` in an option), in
+  the catalog under «filtros».
+- **The projects' filters live in the search bar.** As in productos and the tablero, the filters (the area, «ver
+  cerrados» —closed ones work like productos' discarded ideas now— and «no calza con …») go on the right of the search
+  bar, before the order, with no row of their own; when they do not fit next to the text (a phone), they drop to a
+  second line of the same bar. The same in the initiatives' view.
+- **An in-house unit is named by its title alone.** When a field in the label names the house itself (one of the
+  profile's `internos`), it is left out: `{campo:Cliente} · {titulo}` becomes just the title, and the house is also
+  dropped from the title when it repeats there, unless the title is only that. The JSON still carries `cliente` and
+  `interno` as before; every place that shows a unit's name (projects, threads, products, directory) agrees.
+- **A project that never had a thread goes to the pending-items agent.** Writing to a project with no thread linked to
+  its folder (alive or asleep) now hands it to the agent of `[agentes] sin_proyecto`, the same rule as a task without
+  its thread, instead of opening a new thread; with its own thread, or without that agent, nothing changes.
+- **The page header reads where you are, like an address: `‹logo›:0.17.0:laptop:proyectos`.** On the left, telar's
+  logo (the installed app's «t» and cursor, inline at cap height), the running version, the machine being looked at
+  and the screen: the dashboard tab's name («configuración», a section or an app), the thread's name, or «hilos» in
+  the phone's thread list. Nothing sits in the middle any more. A thread from another machine shows that machine in
+  yellow with ⇢, and its tooltip says which machine relays it. On a narrow screen the version goes first and the
+  screen name is cut with «…»; the logo and the machine always stay (also on the phone, next to «‹»).
+- **The day-in-a-line in the header looks only forward.** The bar runs from now to the end of the working day (the
+  past is no longer drawn), the word «libre» and the clock times are gone, and only the next meeting is named: how
+  long until it starts, relative («en 25m», «en 2h 10m»), and its name cut at 20 characters with «…»; the tooltip has
+  its time and full name. During a meeting it says how much is left («queda 40m …», in the meeting's colour). The
+  meeting after the next one is not named. With no meetings ahead it shows nothing. It keeps up to date every minute.
+- **Only two page modes come built in: todo and foco.** The common values that táctica used to carry (the bar, the
+  header, the theme, the density…) now live in a base that is not a mode: it can't be picked and doesn't show in the
+  band or in ⚙ modos. Without configuration the page opens in todo, with ⌥⇧1 todo and ⌥⇧2 foco. Táctica and
+  estrategia are no longer reserved names: docs/configuracion.md has both as `[modos.*]` tables to copy, with their old
+  keys and táctica as the starting mode.
+- **The order of the modes is the order of the configuration file.** Built-in modes without a table go first, then the
+  `[modos]` tables as written. That order is the list in ⚙ modos and ⌥⇧M, the keys (⌥⇧1 the first, up to ⌥⇧9) and the
+  starting mode (the first one). Saving a mode from ⚙ modos rewrites its table in place, with its comments.
+- **A mode of your own can be built on another of your own** (`base`), not only on a built-in one; without `base` it
+  builds on the common base. A loop of bases is a configuration error.
+- **The band shows every mode the current world has, each with its own button.** Built-in modes go in list order and
+  yours after the built-in one that precedes them in the world's `modos`; with no `modos` in the world, all of them.
+  The last list of modes stays in the browser, so the page opens with it before the API answers.
+- **The current option of a menu is marked the same way across the page** (`marcada`: ✓ in the accent, and the menu
+  opens on it): task menus, a thread's priority, modes, apps, a folded filter, a mode's setting in ⚙, a world's colour
+  and «outside any schedule», and a folded filter in a canvas, instead of «ahora», «← ahora», «la que tiene» or a
+  loose ✓ icon.
+- **One `requestAnimationFrame` for the whole page.** The world art (`web/arte-vivo.ts`) now runs on the same clock as
+  the animations (`web/latido.ts`, `web/vivo.ts`): only what is visible moves, nothing runs with the tab hidden, and the
+  window of worlds behaves as before.
+- **List values get the signal their name says** (`clase`), and a persona field no longer offers what isn't a name.
+- **`medir.py` waits for a provider's or module's tab to appear** (leer, tablero, decisiones) up to `--tope-pestana`
+  seconds, instead of failing with "no hay una pestaña".
+- **The `/ramas` skill has a single testing rule for child threads.** Types and the tests of what was touched; the full
+  suite only when the change touches what it tests (in telar, Python or something Python reads), and on the server.
+  The child section also carries what every brief used to repeat for this repository: `medir.py` with `--sesion`,
+  one run at a time, never typing on the dashboard, and that telar is public.
+
+### Removed
+
+- **The `estandar` alias for táctica.** `[modos.estandar]` is now just another mode of your own.
+
+### Fixed
+
+- **A field in a unit's label drops its parentheses whole, nesting included.** `{campo:X}` used to cut a parenthesis
+  at its first `)`, so a cell like `X (group (Y)) Z` or one with a link inside left a dangling tail. Parentheses are
+  now matched by depth (an unclosed one still takes the rest), and a markdown link `[text](url)` reads as its text,
+  also when the url carries its own parentheses.
+- **A `base`, or a world's `modos`, naming a mode that doesn't exist no longer breaks the configuration.** The mode
+  builds on the common base, the world ignores that name (with none left, it has them all) and `telar doctor` says
+  which. Deleting a mode a world still names is refused.
+- **Changing a field of a product idea no longer drops the comment at the end of its line** (telar.tipos.registro now
+  rewrites the line with telar.frontmatter, keeping quotes and comments).
+- **A task's size is picked from a list in its card, not typed.** `elegirPorRol` (`vistas/dashboard/tareas.ts`) did not
+  know the `tamano` role, so changing the size fell to a free-text field. Now it offers the sizes the task type accepts
+  (`TAMANOS`: «rápida», «larga»), with the current one marked, like the priority; the card's subtitle says the size, and
+  the provider takes its options from the type. Its test: `npm run prueba:tamano`.
+
 ## [0.16.0] — 2026-11-26
 
 **The projects screen was rebuilt** with the house pieces: rows and sections from edge to edge, a detail with its own

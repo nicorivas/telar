@@ -563,7 +563,7 @@ class LasSuscripcionesDelNodo(Prueba):
                                   "notas", "nota", "serie", "serie-recordar", "encargo", "agentes", "hilo-llegar", "hilo-traer",
                                   "hilo-revisar", "hilo-hijo", "hilo-despertar", "codigos", "contexto", "avisos-archivo",
                                   "avisos-visto", "comentarios", "mudanza-progreso", "replica-estado", "replica-escribir",
-                                  "replica-cerrar", "borradores"})
+                                  "replica-cerrar", "borradores", "repos-al-dia", "repos-traer"})
         self.assertIn("cambio.ana.*", suscritas)
         from telar import cuentas
 

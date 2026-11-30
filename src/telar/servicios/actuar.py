@@ -13,7 +13,8 @@ tarea, un proyecto, un hilo…), con una skill o sin ella (docs/propuestas/instr
 El prompt es una línea: la skill (`/pm`), lo que se pide, y el contexto como la dirección de la entidad y lo que se
 sabe de ella (`telar objeto`), para que el agente la abra si necesita más. A dónde va:
 
-- `a` vacío: **su hilo**, el de la entidad. El de un proyecto (se abre si no está, y arranca con el prompt); el de una
+- `a` vacío: **su hilo**, el de la entidad. El de un proyecto (se abre si no está, y arranca con el prompt; uno que
+  nunca tuvo hilo, como una tarea sin el suyo, se le encarga al agente de los pendientes); el de una
   tarea o una casilla, el de su proyecto, aquí o en otra máquina (`telar pendiente`: si duerme se retoma, y una sin
   proyecto se le encarga al agente de los pendientes en un hilo hijo); un hilo, él mismo; un agente, se le encarga; de
   otra entidad, el proyecto o el hilo que enlaza. Sin ninguno, hay que decir a quién.
@@ -41,6 +42,7 @@ Lo usan `telar actuar`, `POST /actuar` y `POST /actuar/adonde` (la ventana «ins
 from __future__ import annotations
 
 from datetime import datetime
+from urllib.parse import unquote
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -106,18 +108,47 @@ class Adonde(BaseModel):
 
 
 def contexto_de(objeto: dict) -> str:
-    """El contexto de una entidad en el prompt: «[contexto: título · dirección · carpeta · estado; más con …]»."""
+    """El contexto de una entidad en el prompt: «[contexto: título · dirección · carpeta · estado; más con …]». De un
+    proyecto (un negocio, una iniciativa), además, lo que hace falta para entenderlo sin abrir nada: su estado entero (el
+    propio y lo que dice su fuente, «Terminado · a mano desde 2026-11-26 · el PMO dice: desarrollo»), su plazo y su hilo."""
     direccion = objeto.get("direccion", "")
     partes = [objeto.get("titulo") or objeto.get("id") or "", direccion]
     if objeto.get("tipo") in ("proyecto", "archivo") and objeto.get("id"):
         partes.append(f"carpeta {objeto['id']}" if objeto["tipo"] == "proyecto" else objeto["id"])
-    if objeto.get("estado"):
+    if objeto.get("tipo") == "proyecto":
+        partes += _de_proyecto(objeto)
+    elif objeto.get("estado"):
         partes.append(f"estado {objeto['estado']}")
     contexto = " · ".join(p for p in partes if p)
     if not contexto:
         return ""
     mas = f"; más con `telar objeto {direccion}`" if direccion else ""
     return " ".join(f"[contexto: {contexto}{mas}]".split())
+
+
+def _de_proyecto(objeto: dict) -> list[str]:
+    """Lo que el contexto dice de un proyecto, además de su nombre y su carpeta: su estado entero (`resumen`: el propio y
+    lo que dice su fuente; si no, el corto; el de una iniciativa, el de su frontmatter, y quién la lleva), su plazo (de
+    cuándo a cuándo, su etapa y lo que no cuadra) y su hilo."""
+    partes = []
+    campos = objeto.get("campos") or {}
+    # el de una iniciativa va en su frontmatter (`estado:`, desde cuándo, y quién la lleva)
+    fm = campos.get("frontmatter") if isinstance(campos, dict) and isinstance(campos.get("frontmatter"), dict) else {}
+    estado = " ".join(str(objeto.get("resumen") or objeto.get("estado") or fm.get("estado") or "").split())
+    if estado:
+        desde = "" if objeto.get("resumen") or objeto.get("estado") or not fm.get("estado_desde") else f" desde {fm['estado_desde']}"
+        partes.append(f"estado {estado}{desde}")
+    if fm.get("dueno"):
+        partes.append(f"dueño {' '.join(str(fm['dueno']).split())}")
+    plazo = campos.get("plazo") if isinstance(campos, dict) else None
+    if isinstance(plazo, dict) and (plazo.get("inicio") or plazo.get("fin")):
+        dice = [f"{plazo.get('inicio') or '?'} → {plazo.get('fin') or '?'}" if plazo.get("fin") != plazo.get("inicio") else f"desde {plazo['inicio']}",
+                plazo.get("etapa") or "", plazo.get("aviso") or ""]
+        partes.append("plazo " + ", ".join(" ".join(str(d).split()) for d in dice if d))
+    hilos = [e.removeprefix("hilo:") for e in objeto.get("enlaces") or [] if isinstance(e, str) and e.startswith("hilo:")]
+    if hilos:
+        partes.append(f"hilo «{unquote(hilos[0])}»")
+    return partes
 
 
 def libre_de(contexto: ContextoLibre | dict | None) -> ContextoLibre | None:
@@ -252,11 +283,25 @@ def adonde(ctx, direccion: str = "", *, fila: dict | None = None) -> Adonde:
     if proyecto:
         tel = _comun.tejer(ctx, con_ficha=False)
         suyo = next((h for h, ruta in tel.estado.vinculos().items() if ruta == proyecto and h in tel.vivos), "")
+        general = None if suyo else _agente_sin_hilo(ctx, tel, proyecto)
+        if general is not None:
+            return Adonde(destino=general.nombre, como="agente", carpeta=proyecto, nuevo=True, **base)
         return Adonde(destino=suyo, como="hilo" if suyo else "abrir", carpeta=proyecto, nuevo=True, **base)
     hilo = _enlazado(objeto, "hilo")
     if hilo:
         return Adonde(destino=hilo, como="hilo", **base)
     return Adonde(**base, falta=f"«{objeto.get('titulo') or direccion}» no tiene un hilo propio: elige a quién")
+
+
+def _agente_sin_hilo(ctx, tel, proyecto: str):
+    """El agente que recibe lo que se le pide a un proyecto que nunca tuvo hilo (ninguno vinculado a su carpeta, ni
+    vivo ni dormido): el de los pendientes sin proyecto (`[agentes] sin_proyecto`), la misma regla de una tarea sin
+    hilo (`telar pendiente`). None si tiene uno (se retoma o se le abre el suyo) o si no hay ese agente (se le abre)."""
+    if any(ruta == proyecto for ruta in tel.estado.vinculos().values()):
+        return None
+    from telar.ordenes.pendiente import _agente_general
+
+    return _agente_general(ctx)
 
 
 def _adonde_sin_ventana(ctx, tel, h, base: dict) -> Adonde:
@@ -354,6 +399,9 @@ def _mandar(ctx, objeto: dict | None, direccion: str, texto: str, *, a: str, nue
         proyecto = oid if tipo == "proyecto" else _enlazado(objeto, "proyecto")
         if tipo in ("hilo", "agente") and not nuevo:
             a = oid
+        elif proyecto and not nuevo and (general := _agente_sin_hilo(ctx, _comun.tejer(ctx, con_ficha=False), proyecto)):
+            # uno que nunca tuvo hilo, como una tarea sin el suyo: al agente de los pendientes
+            a = general.nombre
         elif proyecto:
             # el hilo de su proyecto se abre si no está (o uno nuevo, con `nuevo`), y arranca con el prompt
             tel = _comun.tejer(ctx, con_ficha=False)

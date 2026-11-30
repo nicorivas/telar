@@ -156,3 +156,12 @@ dialog.ventana-dialogo.sobre-modal::backdrop { background: none; }
   & .m-fila .item.apagada { cursor: default; }
   & .m-fila .item.apagada .item-ranura, & .m-fila .item.apagada .item-titulo { color: var(--texto-tenue); }
 }
+
+/* en el teléfono, los rótulos de grupo de una lista de ventana (el menú, elegir, ⌘K) son filas como las demás: del blanco
+   táctil, con su texto al medio (las filas ya lo son: `item()`, con --item-alto de densidades.css) */
+.angosto .ventana :is(.e-sep, .m-sep, .b-grupo) {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--tactil);
+  padding-block: 0;
+}

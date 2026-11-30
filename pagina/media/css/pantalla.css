@@ -15,7 +15,7 @@
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
   min-width: 0;
-  padding: var(--e-1) var(--pantalla-margen);
+  padding: var(--barra-pad-y) var(--pantalla-margen);
   overflow: hidden;
   border-bottom: var(--borde);
   background: var(--pantalla-barra-fondo);
@@ -77,3 +77,75 @@
 .pantalla-accion.tono-verde { --pantalla-tono: var(--verde); }
 .pantalla-accion.tono-rojo { --pantalla-tono: var(--rojo); }
 .pantalla-accion.tono-cian { --pantalla-tono: var(--cian); }
+
+/* en el teléfono, cada botón de la barra es un blanco táctil (--tactil) de alto, con su ícono al medio, y de ancho una
+   celda junta (--celda-junta, tokens.css): sus vistas son una familia y sus acciones otra, con un cuarto del tamaño
+   estándar entre ícono e ícono y el blanco repartido al medio entre vecinos. Entre familias (las vistas y las acciones;
+   una acción con `familia`, como la primera de las flechas ← → o de los actos de una lectura), la mitad: la primera de
+   la familia nueva lleva el cuarto de más como relleno, así que su blanco llega hasta la de antes. «‹» arranca en el
+   margen de la pantalla y el último botón termina en el otro (los dos, con su blanco hasta el borde). La barra los
+   estira a su alto entero. Los que no caben van a su «⋯» (web/juntar.ts: `.fuera`) */
+.angosto .pantalla-barra { align-items: stretch; gap: 0; padding-block: 0; }
+.angosto .pantalla-barra > .pantalla-nombre { align-self: center; }
+.angosto :is(.pantalla-vistas, .pantalla-acciones) { align-items: stretch; }
+.angosto .pantalla-boton { display: inline-flex; align-items: center; justify-content: center; }
+/* uno de palabra con su ícono (la tabla extendida, la carpeta de un hilo): en el teléfono, solo el ícono, cuadrado; la
+   palabra queda en su globo */
+.angosto .pantalla-boton.palabra:has(> .i) > .txt { display: none; }
+.angosto :is(.pantalla-boton.cuadrada, .pantalla-boton.palabra:has(> .i)) { flex: none; inline-size: var(--celda-junta); min-inline-size: 0; padding-inline: 0; }
+.angosto .pantalla-boton.cuadrada + .pantalla-boton.cuadrada { margin-inline-start: 0; }
+.angosto :is(.pantalla-boton.familia, .pantalla-barra > .juntar-mas, .pantalla-vistas + .pantalla-acciones > .pantalla-boton:nth-child(1 of :not(.fuera))) {
+  inline-size: calc(var(--celda-junta) + var(--hueco-cuarto));
+  padding-inline-start: var(--hueco-cuarto);
+}
+/* «‹» al comienzo: su blanco desde el borde, de al menos el ancho táctil, con el ícono en el margen (la columna del «‹»
+   de la cabecera) */
+.angosto .pantalla-barra > .pantalla-boton.cuadrada:first-child {
+  inline-size: auto;
+  min-inline-size: var(--tactil);
+  justify-content: flex-start;
+  margin-inline-start: calc(-1 * var(--pantalla-margen));
+  padding-inline-start: var(--pantalla-margen);
+}
+/* el último, hasta el borde de la derecha (la barra, sin relleno a ese lado: así lo que mide web/desborde.ts es el
+   borde): su ícono termina en el margen */
+.angosto:not(.banda-junta) .pantalla-barra { padding-inline-end: 0; }
+.angosto:not(.banda-junta) .pantalla-barra > .pantalla-boton:nth-last-child(1 of :not(.fuera, [hidden])),
+.angosto:not(.banda-junta) .pantalla-barra > :is(.pantalla-vistas, .pantalla-acciones):nth-last-child(1 of :not([hidden]))
+    > .pantalla-boton:nth-last-child(1 of :not(.fuera, [hidden])) {
+  inline-size: calc(var(--celda-junta) + var(--celda-borde));
+  padding-inline-end: var(--celda-borde);
+
+  &:is(.familia, .juntar-mas, .pantalla-vistas + .pantalla-acciones > :nth-child(1 of :not(.fuera))) { inline-size: calc(var(--celda-junta) + var(--hueco-cuarto) + var(--celda-borde)); }
+}
+.pantalla-barra .pantalla-boton.fuera { display: none; }
+
+/* junta con la banda de los modos (modos.css, `body.banda-junta`): sin su título, que ya dice la cabecera de la página, y
+   sus botones entre los dos lados de la banda (lo que mide cada uno, --banda-izq y --banda-der), apartados de cada uno
+   por un cuarto más: otra familia, a la mitad */
+.angosto.banda-junta #barra-dia > .pantalla-barra {
+  padding-inline: calc(var(--banda-izq, 0px) + var(--hueco-cuarto)) calc(var(--banda-der, 0px) + var(--hueco-cuarto));
+
+  & > .pantalla-nombre { display: none; }
+}
+
+/* el enfoque (web/juntar.ts, marco.css): la barra de la ficha es la única fila de arriba. Sin su título (lo dice lo que se
+   lee; uno tal cual, el nombre de un proyecto, se queda), y con sus botones hasta el borde de la derecha, como «‹» desde
+   el de la izquierda: lo que no cabe, a su «⋯». Al bajar leyendo sube y se va (`barra-escondida`): está pegada encima de
+   lo que se lee, así que nada se mueve; vuelve al subir */
+/* (sus grupos no se encogen: lo que no cabe se ve pasar del borde, y se va al «⋯», en vez de quedar debajo de él) */
+.angosto.enfoque :is(#barra-dia, .det-cab) > .pantalla-barra > :is(.pantalla-vistas, .pantalla-acciones) { flex: none; }
+.angosto.enfoque #barra-dia > .pantalla-barra > .pantalla-nombre:not(.literal) { display: none; }
+.angosto.enfoque-detalle #barra-dia { display: none; }
+.angosto.enfoque #barra-dia { transition: transform .2s ease-out; }
+.angosto.enfoque.barra-escondida #barra-dia { transform: translateY(-100%); }
+
+/* lo que va solo en el teléfono (los actos de una lectura, leer.ts: `actosEnBarra`) */
+.pantalla-boton.solo-angosto:not(:is(.angosto *)) { display: none; }
+/* los actos de una lectura, en su tinta (sin pasar el mouse: es el teléfono); el puesto (relevante o no, en la biblioteca),
+   con la marca de la casa, el fondo tenue de su color, como el botón marcado del pie (boton.css); mientras uno va, los
+   demás esperan */
+.pantalla-accion.leer-acto { color: var(--pantalla-tono, var(--pantalla-boton)); }
+.pantalla-accion.leer-acto.si { background: color-mix(in srgb, var(--pantalla-tono) var(--boton-foco), transparent) content-box; }
+.pantalla-accion.leer-acto.espera { opacity: .4; pointer-events: none; }
+.pantalla-accion.leer-acto.en-curso { opacity: .6; }

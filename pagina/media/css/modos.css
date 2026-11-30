@@ -75,12 +75,54 @@
   .banda-modos .modos-modo:not(.si) .txt { display: none; }
 }
 
-/* en el teléfono, una línea que empuja lo de abajo menos que una fila de la terminal (que mide más o menos 1.15 veces
-   la letra, y una línea de la página 1.3): la banda mide justo una línea, sin la del medio, y la cabecera devuelve parte
-   de su relleno, de .25lh a .15lh arriba y abajo. Suma .8lh, unos 13.5px con la letra de 13 (la fila: 15) */
-.angosto .cabecera:has(> .cab-banda) { padding-block: .15lh; }
-.angosto .cab-banda { block-size: 1lh; margin-top: 0; padding-top: 0; border-top: 0; }
-.angosto .cab-banda :is(.modos-modo, .banda-mundo) { padding-block: .15lh; margin-block: -.15lh; }
+/* en el teléfono, una barra táctil como la fila de arriba (marco.css): del alto de --barra-tactil-alto con su línea abajo
+   (la de arriba es la de la fila). Los modos son una familia, y la campana y el mundo otra: dentro de cada una, cada
+   botón es un blanco de --tactil de alto y del ancho de su ícono con un octavo del tamaño estándar a cada lado (un
+   cuarto entre dos íconos, --celda-junta: tokens.css), y el blanco se reparte al medio entre vecinos. El primer modo
+   arranca en el margen de la pantalla y lo último de la derecha termina en el otro */
+.angosto .cab-banda {
+  align-items: center;
+  gap: 0;
+  block-size: var(--barra-tactil-alto);
+  margin: 0;
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  border-top: 0;
+  border-bottom: var(--borde);
+}
+.angosto .banda-modos { align-items: center; gap: 0; }
+.angosto .cab-banda :is(.modos-modo, .banda-mundo, .banda-silencio):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--celda-junta);
+  block-size: var(--tactil);
+  padding: 0 calc(var(--hueco-cuarto) / 2);
+  margin-block: 0;
+}
+/* el ícono, de su ancho (su `2ch` se mide en la letra de íconos, más angosta que la de la página) */
+.angosto .cab-banda :is(.modos-modo, .banda-silencio, .mundo-boton) > .i { inline-size: auto; }
+.angosto .cab-banda .modos-modo:first-child { padding-inline-start: var(--pantalla-margen); }
+.angosto .cab-banda > :nth-last-child(1 of :not([hidden])) { padding-inline-end: var(--pantalla-margen); }
+.angosto .cab-banda .modos-modo + .modos-modo { margin-inline-start: 0; }
+.angosto .cab-banda .banda-mundo:not([hidden]) { display: flex; }
+
+/* en una pantalla del dashboard, la barra de la pantalla va en la fila de la banda (web/juntar.ts pone
+   `body.banda-junta`): la banda queda encima de la barra, sin fondo ni línea propia (la línea es la de la barra), y solo
+   lo suyo se aprieta; entre sus dos lados, los botones de la barra (pantalla.css) */
+.angosto.banda-junta header.cabecera { position: relative; z-index: 6; }
+.angosto.banda-junta .cab-banda {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  border-bottom-color: transparent;
+  background: transparent;
+  pointer-events: none;
+
+  & > :not([hidden]), & .modos-modo { pointer-events: auto; }
+  /* para dejarle lugar a la barra, cada modo y el mundo, solo su ícono (en su tinta: el modo puesto, en la suya; el
+     mundo, en la de su mundo), cuadrados; su nombre queda en el globo */
+  & :is(.modos-modo .txt, .mundo-nombre) { display: none; }
+}
 
 /* ── el mundo ── */
 
@@ -148,6 +190,11 @@
    que entre uno y otro, solo aire. Las fuentes, sin cabecera: bajo la línea del buscador, un poco de aire */
 .todo-grupo + .todo-grupo { margin-top: var(--e-2); }
 .todo-fuentes { margin-top: var(--e-1); }
+/* en el teléfono, las filas de borde a borde: su ícono, en el margen de la pantalla (el aire de cada fila), no en el de la
+   pantalla más el suyo */
+.angosto .todo-grupo { margin-inline: calc(-1 * var(--pantalla-margen)); }
+/* (y su ícono, de su ancho: su `2ch` se mide en la letra de íconos, más angosta, y lo corría a la derecha de su ranura) */
+.angosto .todo-icono { inline-size: auto; }
 
 .todo-icono { display: inline-block; inline-size: 2ch; text-align: center; }
 
@@ -189,4 +236,3 @@
   & > .i { display: inline-block; inline-size: 2ch; text-align: center; }
 }
 .banda-silencio:not([hidden]) + .banda-mundo { margin-inline-start: 0; }
-.angosto .banda-silencio { padding-block: .15lh; margin-block: -.15lh; }

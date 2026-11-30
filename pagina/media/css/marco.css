@@ -66,20 +66,18 @@ body[data-cabecera="oculta"] #salir-modo {
   & > #lista { flex: 1; min-height: 0; overflow: auto; }
 }
 
-/* la cabecera (src/telar/web/indice.html): a la izquierda la marca y la versión; al centro, la máquina que sirve esta
-   página y lo que se ve, como se escribe su dirección («laptop:Secretaría», o «laptop ⇢ servidor:Telar» si es de otra
-   máquina); a la derecha, el día en una línea (componentes/jornada.ts) y los botones. Debajo, su segundo nivel, la
-   banda: los modos (táctica, estrategia, foco, todo) y el mundo (modos.css); la línea de abajo, la de siempre, con o
-   sin mundo. Solo la de la página: las pantallas tienen las suyas. El catálogo la dibuja con las mismas clases (/componentes#jornada,
+/* la cabecera (src/telar/web/indice.html): a la izquierda, dónde se está, como una dirección: el logo, la versión, la
+   máquina que se mira y la pantalla, «‹logo›:0.16.0:laptop:proyectos» (componentes/cabecera.ts); al medio, nada; a la
+   derecha, el día en una línea (componentes/jornada.ts) y los botones. Debajo, su segundo nivel, la banda: los modos
+   (táctica, estrategia, foco, todo) y el mundo (modos.css); la línea de abajo, la de siempre, con o sin mundo. Solo la
+   de la página: las pantallas tienen las suyas. El catálogo la dibuja con las mismas clases (/componentes#jornada,
    #modos-mundos).
    Se adapta a su ancho: la cabecera es un contenedor (`@container cabecera`, abajo) y su fila se aprieta en orden:
-   1. la versión que corre, que se ve solo con holgura (está también en el globo de la marca y en ⚙ versión);
-   2. el día en una línea, que se resume (componentes/jornada.ts) y al final se va;
-   3. al centro, la máquina antes que lo que se ve, que se corta con «…»; con poco ancho, viendo algo, la máquina se va;
-   4. la marca, que se resume en «T»;
-   y nunca los botones de la derecha, que llevan a lo principal: miden siempre lo suyo.
-   La fila: los lados (la marca, y los botones) crecen por igual con lo que sobra, así el centro queda al medio mientras
-   quepa; el día no crece, pide su ancho y es lo primero que cede. */
+   1. el día en una línea, que se resume (componentes/jornada.ts) hasta cuánto falta, «25m»;
+   2. la pantalla, que se corta con «…»;
+   3. con poco ancho, la versión, con sus dos puntos (está también en el globo del logo y en ⚙ versión);
+   y nunca el logo, la máquina ni los botones de la derecha. La izquierda crece con lo que sobra: el día queda pegado a
+   los botones. */
 .cabecera {
   grid-column: 1 / -1;
   min-width: 0;
@@ -98,59 +96,45 @@ body[data-cabecera="oculta"] #salir-modo {
   --cabecera-hueco: var(--h-2);
 }
 
-.cab-izq,
-.cab-der { display: flex; flex: 1 0 0; gap: var(--cabecera-hueco); align-items: baseline; min-width: max-content; }
-
-/* los botones: el área que se aprieta va más allá del ícono (todo el alto de la cabecera y medio hueco a cada lado),
-   sin moverlo: el margen negativo lo devuelve a su lugar */
-.cab-der { justify-content: flex-end; gap: 0; margin-right: calc(-1 * var(--h-1)); }
-.cab-der > a { flex: none; padding: var(--e-1) var(--h-1); margin-block: calc(-1 * var(--e-1)); }
-
-/* la máquina y lo que se ve, pegados por los dos puntos («laptop:Telar», como se escribe la dirección); el ⇢ de un hilo
-   de otra máquina, con aire a cada lado («laptop ⇢ servidor:Telar») */
-.cab-donde {
+/* dónde se está: cada parte pegada a la otra por sus dos puntos, tenues. Solo la pantalla cede (con «…»); la versión se
+   va con poco ancho (abajo) */
+.cab-izq {
   display: flex;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   align-items: baseline;
   min-width: 0;
   overflow: hidden;
 
-  /* si no cabe, se corta la máquina antes que lo que se ve (con poco ancho se va: abajo) */
-  & .cab-aqui { flex: 0 1000 auto; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; color: var(--violeta); }
-  & .cab-icono { flex: none; color: var(--dim); }
-  & .cab-icono.otra { margin-inline: var(--h-1); color: var(--amarillo); }
+  & > * { flex: none; }
+  & .cab-sep { color: var(--dim); }
+  & .cab-sep[hidden] { display: none; }
+  & .cab-corre { color: var(--dim); }
+  /* la máquina: la que sirve la página, en violeta; la de un hilo de otra, en amarillo y con ⇢ */
+  & .cab-aqui { color: var(--violeta); }
+  & .cab-aqui.otra { color: var(--amarillo); }
   & .cab-icono[hidden] { display: none; }
-  & .cab-visto { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  & .cab-visto { flex: 0 1 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
 }
 
-/* el día en una línea: pide su ancho (--jornada-ancho) y cede antes que todo lo demás (de ahí el factor enorme: que el
-   centro no ceda ni una fracción de píxel mientras el día pueda), hasta quedar en cuánto falta, «1h 20»; eso no lo
-   suelta. Adentro, lo que muestra lo decide su ancho (jornada.css). Sin calendario, sin reuniones o con el día
-   terminado, no está. Un clic lleva al calendario */
+/* los botones: el área que se aprieta va más allá del ícono (todo el alto de la cabecera y medio hueco a cada lado),
+   sin moverlo: el margen negativo lo devuelve a su lugar */
+.cab-der { display: flex; flex: none; gap: 0; align-items: baseline; justify-content: flex-end; margin-right: calc(-1 * var(--h-1)); }
+.cab-der > a { flex: none; padding: var(--e-1) var(--h-1); margin-block: calc(-1 * var(--e-1)); }
+
+/* el día en una línea: pide su ancho (--jornada-ancho) y cede antes que todo lo demás (de ahí el factor enorme: que la
+   pantalla no ceda ni una fracción de píxel mientras el día pueda), hasta quedar en cuánto falta, «25m»; eso no lo
+   suelta. Adentro, lo que muestra lo decide su ancho (jornada.css). Sin calendario o sin reuniones por delante, no está.
+   Un clic lleva al calendario */
 .cab-jornada { flex: 0 100000 var(--jornada-ancho); min-width: 6ch; cursor: pointer; }
 .cab-jornada:empty,
 .cab-jornada[hidden] { display: none; }
 
-/* la marca, arriba a la izquierda: un hilo de colores que corre despacio (la regla bajo las pestañas del
-   dashboard es el mismo). Con poco ancho queda su inicial, «T» (`.logo-resto` se va) */
-.logo {
-  color: transparent;
-  font-weight: bold;
-  background: linear-gradient(90deg, var(--azul), var(--violeta), var(--rojo), var(--amarillo), var(--verde), var(--cian), var(--azul));
-  background-size: 480px 100%;
-  -webkit-background-clip: text; /* Safari (el iPhone) todavía lo pide con prefijo */
-  background-clip: text;
-  animation: flujo 9s linear infinite;
-}
-
-@keyframes flujo {
-  from { background-position: 0 0; }
-  to { background-position: 480px 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .logo { animation: none; }
-}
+/* el logo de telar (componentes/cabecera.ts: el de la app, una «t» y un cursor), al alto de las mayúsculas, sobre la
+   línea de base, en los colores de la marca */
+.logo { display: inline-flex; align-self: baseline; }
+.logo-svg { display: block; inline-size: 1cap; block-size: 1cap; }
+.logo-t { fill: var(--azul); }
+.logo-c { fill: var(--verde); }
 
 /* a la derecha, tres íconos: las apps (si hay), las máquinas y la configuración. Los modos y el mundo van en la banda,
    debajo (modos.css) */
@@ -161,26 +145,51 @@ body[data-cabecera="oculta"] #salir-modo {
 
 /* lo que la cabecera deja según su ancho (en letras: crece con la letra de la página). 185 caben en un laptop de
    1440px, 98 en una tableta de 768 y 46 a 53 en un teléfono */
-@container cabecera (width < 120ch) {
-  .cab-corre { display: none; }
-}
-
 @container cabecera (width < 64ch) {
   .cab-fila { --cabecera-hueco: var(--h-1); }
 
-  .logo-resto,
+  .cab-sep-corre,
+  .cab-corre,
   .cab-volver .txt { display: none; }
-  .logo-t { text-transform: uppercase; }
-
-  /* viendo algo, el centro es para su nombre: la máquina se va con sus dos puntos, y el ⇢ queda solo si es de otra (el
-     nombre la dice: «⇢ servidor:Telar») */
-  .cab-donde:has(.cab-visto:not(:empty)) :is(.cab-aqui, .cab-icono:not(.otra)) { display: none; }
-  .cab-donde:has(.cab-visto:not(:empty)) .cab-icono.otra { margin-inline-start: 0; }
 }
 
 #modo[hidden] { display: none; }
 /* «‹ hilos», en el celular viendo un hilo (abajo): se aprieta como los botones, en todo el alto de la cabecera */
 .cab-volver { display: none; order: -1; padding: var(--e-1) var(--h-1); margin: calc(-1 * var(--e-1)) calc(-1 * var(--h-1)); }
+
+/* en el teléfono, las dos primeras barras (esta fila y la banda de los modos, modos.css) son táctiles: cada una mide
+   --barra-tactil-alto con su línea abajo, de borde a borde, y lo de adentro va al medio. Cada botón es un blanco de
+   --tactil de alto y al menos de ancho, con el ícono del tamaño de siempre al medio; la letra no cambia. El área segura
+   de arriba (la muesca, la barra de estado de una app instalada que la deja encima) va arriba de la fila, con el fondo
+   de la cabecera, y no cuenta en su alto; las de los lados (acostado), dentro de cada barra, que sus líneas sigan
+   llegando al borde. Lo que va a la izquierda arranca en el margen de la pantalla (--pantalla-margen), la columna de
+   todas las filas: «‹», o el logo en la lista de hilos. Los íconos de la derecha son una familia: juntos, a un cuarto
+   (--celda-junta, tokens.css), y el último termina en el margen de la derecha */
+.angosto header.cabecera { padding: env(safe-area-inset-top, 0px) 0 0; border-bottom: 0; }
+/* un ítem de cabecera (una sección de una lista) también lleva la clase `.cabecera` y toma la regla de arriba: sin línea
+   abajo como antes, pero con el aire de las filas, para que su ícono de plegar caiga en el margen de la pantalla */
+.angosto .cabecera:where(.item) { padding: 0 var(--item-pad-x); border-bottom: 0; }
+.angosto .cab-fila {
+  align-items: center;
+  block-size: var(--barra-tactil-alto);
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  border-bottom: var(--borde);
+}
+.angosto .cab-izq { padding-inline-start: var(--pantalla-margen); }
+.angosto.en-detalle .cab-izq { padding-inline-start: 0; }
+.angosto .cab-der { align-items: center; margin-right: 0; }
+.angosto :is(.cab-der > a:not([hidden]), .cab-volver) {
+  align-items: center;
+  justify-content: center;
+  block-size: var(--tactil);
+  padding: 0;
+  margin: 0;
+}
+.angosto .cab-der > a:not([hidden]) { display: inline-flex; inline-size: var(--celda-junta); }
+.angosto .cab-der > a:nth-last-child(1 of :not([hidden])) { inline-size: calc(var(--celda-junta) + var(--celda-borde)); padding-inline-end: var(--celda-borde); }
+/* «‹»: su blanco desde el borde, de al menos el ancho táctil, con el ícono en el margen */
+.angosto .cab-fila .cab-izq .cab-volver { justify-content: flex-start; min-inline-size: var(--tactil); padding-inline-start: var(--pantalla-margen); }
+.angosto .cab-volver .i { display: inline-block; inline-size: auto; }
 
 
 /* a la derecha: arriba la barra de acciones del hilo que se ve (sus vistas, su carpeta), y abajo sus vistas */
@@ -235,7 +244,7 @@ body[data-cabecera="oculta"] #salir-modo {
     box-sizing: border-box;
     height: var(--pantalla-barra-alto);
     margin: calc(-1 * var(--e-1)) calc(-1 * var(--h-2)) var(--e-1);
-    padding: var(--e-1) var(--h-2);
+    padding: var(--barra-pad-y) var(--h-2);
     overflow: hidden;
     border-bottom: var(--borde);
     white-space: nowrap;
@@ -414,11 +423,16 @@ body[data-arrastra="lado"] #lado { border-left-color: var(--acento); }
 body.angosto { grid-template-columns: 1fr; }
 
 /* en un celular, viendo un hilo, ese lugar es para volver a la lista */
-body.angosto.en-detalle .cab-volver { display: block; }
-body.angosto.en-detalle .logo { display: none; }
+body.angosto.en-detalle .cab-volver { display: inline-flex; }
 
 body.angosto.en-lista #marcos,
 body.angosto.en-detalle #barra { display: none; }
+
+/* el enfoque (web/juntar.ts): leyendo una ficha (una lectura, una tarea) o el detalle de un proyecto, una sola fila arriba,
+   la de la ficha. Sin la cabecera ni la banda (y sin su fila: lo demás, a la de abajo); el área segura de arriba, con el fondo
+   de las barras, sobre la de la ficha. El logo, la máquina, los modos y el mundo vuelven con su «‹» */
+body.angosto.enfoque { grid-template-rows: 1fr; padding-top: env(safe-area-inset-top, 0); background: var(--bg-barra); }
+body.angosto.enfoque > header { display: none; }
 
 /* los glifos de risografía (pagina/src/web/glifos): el campo, en una banda arriba de la pantalla que se ve o detrás
    de todas las vistas, y el glifo de cada hilo en la barra */

@@ -371,15 +371,60 @@ export interface JsonProyecto {
     cliente?: string;
     /** sin cliente, o con uno que es la casa misma (`internos` del perfil): se muestra el nombre, no el cliente */
     interno?: boolean;
-    /** el Estado (o la Etapa) de su tabla de campos, corto; y entero */
+    /** su estado, corto; y entero: el propio, si su documento lo dice (`estado_propio`), y si no el de su tabla de
+     *  campos (el Estado, o la Etapa) */
     estado?: string; estado_completo?: string;
-    /** el área que declara su frontmatter («area: PIA»); "" si no la tiene */
+    /** el estado que la persona escribió en su documento (telar.estado_propio), que manda; null o sin venir si no hay */
+    estado_propio?: JsonEstadoPropio | null;
+    /** lo que dice su fuente sin el estado propio: viene en toda unidad cuyo arquetipo lo declara */
+    estado_fuente?: JsonEstadoFuente;
+    /** el plazo que la persona escribió en su documento (telar.estado_propio): su fin, desde cuándo, si calza con el de su
+     *  fuente, quién es ella y qué fin dice («23-nov»); null o sin venir si no hay */
+    plazo_propio?: JsonPlazoPropio | null;
+    /** el plazo como lo da su fuente, sin el propio (null si no le da uno): viene en toda unidad cuyo arquetipo tiene plazo
+     *  propio */
+    plazo_fuente?: JsonPlazo | null;
+    /** el área que declara su frontmatter («area: Taller»); "" si no la tiene */
     area?: string;
     /** los campos sueltos de su frontmatter, como texto (`{frontmatter:<clave>}`): con qué se agrupan y se describen las
      *  iniciativas (`agrupar_iniciativas` del modo) */
     frontmatter?: Record<string, string>;
     /** su plazo (`telar fechas`, clase plazo): de cuándo a cuándo, en qué etapa va y lo que no cuadra; null si no tiene */
     plazo?: JsonPlazo | null;
+    /** lo que dicen las filas de las tablas de su documento que leen las columnas de los negocios (la de campos y la que
+     *  deja su CRM: monto, etapa, probabilidad, dueño…), por su nombre sin tildes ni mayúsculas («estado en el crm»); sin
+     *  venir si no tiene ninguna */
+    filas?: Record<string, string>;
+    /** lo que viene (de `telar fechas`, lo primero desde hoy que no está hecho ni cancelado): su próxima reunión (un día de
+     *  su cronograma) y su próxima clase (una sesión de un calendario de cursos); sin venir si no tiene nada */
+    proximos?: { reunion?: JsonProximo; clase?: JsonProximo };
+    /** su dirección de objeto (`proyecto:<ruta>`) */
+    direccion?: string;
+    /** si su arquetipo tiene campos que se cambian (telar.campos): la versión de su documento, lo que dice cada campo y
+     *  el porqué de los que no se cambian en ella */
+    version?: string; valores?: Record<string, string>; bloqueados?: Record<string, string>;
+}
+
+/** Algo que viene en una unidad: su día (AAAA-MM-DD), su hora («10:30» o ""), su título y quién (el relator de una
+ *  clase). */
+export interface JsonProximo { inicio: string; hora: string; titulo: string; responsable: string }
+
+/** El estado propio de una unidad: lo escrito (`valor`, `nombre`), su clase (preparacion, curso, pausa, terminada…),
+ *  desde cuándo y por qué; si calza con lo que dice su fuente, quién es (`fuente`: «el PMO») y qué dice. */
+export interface JsonEstadoPropio {
+    valor: string; nombre: string; clase: string; desde: string; por: string;
+    calza: boolean; fuente: string; dice: string;
+}
+
+/** El plazo propio de una unidad: su fin (AAAA-MM-DD), desde cuándo, si calza con el de su fuente, quién es y qué fin
+ *  dice ella. */
+export interface JsonPlazoPropio { fin: string; desde: string; calza: boolean; fuente: string; dice: string }
+
+/** Lo que dice la fuente de una unidad, sin su estado propio: quién es («el PMO»), la fila Estado de su documento
+ *  (corta y entera), su clase (la de su plazo, o la de esa fila), qué dice en palabras y su aviso, aunque un estado
+ *  propio cerrado lo calle. */
+export interface JsonEstadoFuente {
+    quien: string; estado: string; completo: string; clase: string; dice: string; aviso: string;
 }
 
 /** El plazo de una unidad: el de su fuente de fechas (un gestor de proyectos, su cronograma). */
@@ -393,6 +438,9 @@ export interface JsonPlazo {
     avance?: number | null;
     /** lo que no cuadra («venció el 22-oct»); "" si nada */
     aviso?: string;
+    /** lo que avisaba su fuente, si lo propio lo cambió (telar.estado_propio); y su fin, si hay un plazo propio, que es
+     *  entonces `plazo_propio` */
+    aviso_fuente?: string; fin_fuente?: string; plazo_propio?: string;
     fuente?: string; enlace?: string;
 }
 
@@ -405,7 +453,13 @@ export interface JsonVocabulario {
 
 /** Las unidades, y `areas`: el orden en que se muestran las áreas (`areas` del perfil); `fallas`, las fuentes de
  *  fechas que no contestaron al buscar los plazos; `iniciativas`, el vocabulario de sus estados. */
-export type JsonProyectos = { raiz: string; proyectos: JsonProyecto[]; areas?: string[]; fallas?: string[]; iniciativas?: JsonVocabulario };
+export type JsonProyectos = { raiz: string; proyectos: JsonProyecto[]; areas?: string[]; fallas?: string[]; iniciativas?: JsonVocabulario;
+    /** los campos que se cambian en las unidades de cada arquetipo (telar.campos): arquetipo → {campo: su declaración} */
+    campos?: Record<string, Record<string, JsonEditable>>;
+    /** los programas (telar.programas): juntan proyectos y no son uno, así que no van en `proyectos` */
+    programas?: JsonPrograma[] };
+/** Un programa: su ruta, su dirección, lo que escribe un proyecto que es suyo (`clave`, el nombre de su carpeta) y su nombre. */
+export interface JsonPrograma { ruta: string; direccion: string; clave: string; nombre: string; arquetipo: string }
 export async function proyectos(): Promise<Respuesta<JsonProyectos>> {
     const r = await deServe<JsonProyectos>('/proyectos', 30000);
     if (r.datos) recordar('proyectos', r.datos);
@@ -414,11 +468,6 @@ export async function proyectos(): Promise<Respuesta<JsonProyectos>> {
 /** Los proyectos que se leyeron antes de recargar esta pestaña (`recordar`), para mostrarlos mientras se leen de nuevo. */
 export const proyectosRecordados = (): JsonProyectos | undefined => recordado<JsonProyectos>('proyectos')?.valor;
 
-/** `telar proyectos estado`: el estado de una iniciativa, en su ficha (`estado:` y `estado_desde:`), sin commitear.
- *  `cambio`: false si ya estaba en ese estado (contando sus sinónimos), y no se escribió. */
-export const estadoIniciativa = async (ruta: string, estado: string) =>
-    await aServe<{ ruta: string; archivo: string; estado: string; estado_desde: string; antes: string; cambio: boolean }>(
-        'POST', '/proyectos/estado', 15000, { ruta, estado });
 
 /** Los pendientes de los documentos de todas las unidades, tengan hilo o no (sin proveedores: rápido). */
 export const pendientesRepo = async () => await deServe<{ pendientes: JsonFila[] }>('/pendientes?repo=true', 30000);
@@ -538,6 +587,9 @@ export type JsonConfig = {
     resultados?: { clave: string; nombre: string; en: string; pasadas: string }[];
     /** las pestañas del dashboard: su orden y las que no se muestran (`[dashboard]`) */
     dashboard?: { orden: string[]; ocultas: string[] };
+    /** las columnas elegidas de cada lista del dashboard (`[dashboard.columnas]`: `proyectos`, `proyectos_tabla`); la
+     *  que no viene, la de fábrica */
+    columnas?: Record<string, string[]>;
     /** los módulos instalados (`[modulos]`) y lo que aporta cada uno */
     modulos?: { nombre: string; carpeta: string; descripcion: string; aporta: string[]; configurar?: boolean;
         /** sus tipos de objeto que también se buscan en ⌘K (`[objetos.<tipo>] buscador`) */
@@ -675,6 +727,9 @@ export interface JsonAccionPagina {
     mensaje?: string; nombre_hilo?: string; al_hilo?: boolean;
     /** solo su ícono (un nombre de web/iconos.ts), en la barra de la ficha, con `ayuda` al pasar el mouse */
     icono?: string; solo_icono?: boolean; ayuda?: string;
+    /** con `{conexiones}` en su comando: además de las que propone la ficha, cualquier documento del repositorio (una
+     *  nota del grafo que se buscó para vincular) */
+    cualquier_nota?: boolean;
 }
 export interface JsonPagina {
     titulo: string; subtitulo?: string;
@@ -698,6 +753,14 @@ export interface JsonPagina {
     tipos?: JsonTipoArista[];
     /** desde cuándo se está volviendo a procesar ("" si no): la ficha se relee sola hasta que termina */
     procesando?: string;
+    /** lo que la persona respondió a una lectura, cada acto por su lado: si le fue relevante (null: no lo dijo), sus
+     *  comentarios con su fecha y si pidió guardarla (`hecha`: ya está en la biblioteca) */
+    relevante?: { valor: 'si' | 'no'; fecha: string } | null;
+    comentarios?: { fecha: string; texto: string }[];
+    guardada?: { fecha: string; hecha?: boolean } | null;
+    /** el original de una lectura: en markdown para leerlo y comentarlo en el visor (`ruta`, en `maquina` si es de
+     *  otra), en la web (`url`), cuándo se bajó, cuántos hilos de comentarios tiene, o por qué no se pudo (`falla`) */
+    original?: { ruta?: string; maquina?: string; url?: string; falla?: string; fecha?: string; comentarios?: number } | null;
 }
 
 /** Un tipo de arista del grafo: qué es (`que`), en qué se distingue del más cercano, su grupo y su color. */
@@ -715,6 +778,9 @@ export const app = async (clave: string) => await deServe<JsonPagina>(`/apps/${e
 /** Guardar el orden de las pestañas del dashboard: «ahora,revisar,-plan» (con «-», oculta). */
 export const configPestanas = async (valor: string) =>
     await aServe<{ dashboard: { orden: string[]; ocultas: string[] } }>('PUT', '/config/pestanas', 20000, { valor });
+/** Guardar las columnas de una lista del dashboard (`proyectos`, `proyectos_tabla`), en su orden; null, las de fábrica. */
+export const configColumnas = async (lista: string, columnas: string[] | null) =>
+    await aServe<{ columnas: Record<string, string[]> }>('PUT', '/config/columnas', 20000, { lista, columnas });
 /** La ficha de una tarea (`telar tarea`) y correr una de sus acciones, por su número. */
 export async function tarea(id: string, proveedor: string): Promise<Respuesta<JsonPagina>> {
     return await deServe<JsonPagina>(`/tareas/${encodeURIComponent(id)}?proveedor=${encodeURIComponent(proveedor)}`, 40000);
@@ -766,6 +832,8 @@ export interface JsonObjeto {
         /** los valores de un parámetro para elegir en vez de escribir (los productos, los estados) */
         opciones?: Record<string, { valor: string; nombre: string }[]> }[];
     version?: string; maquina?: string;
+    /** los campos que se cambian donde se ven (telar.campos) */
+    editables?: Record<string, JsonEditable>;
 }
 
 /** Una dirección en la ruta de la API: con sus `:`, `/` y `@` a la vista, lo demás escapado. */
@@ -825,6 +893,77 @@ export const avisosDeArchivos = async () =>
  *  donde vive su archivo. */
 export const avisoVisto = async (clave: string, nivel: string, problemas: string[] | null | undefined) =>
     await aServe<{ ok: boolean; error?: string }>('POST', '/avisos/visto', 20000, { clave, nivel, problemas: problemas ?? null });
+
+// ── los campos editables (telar.campos, docs/propuestas/campos-editables.md) ──
+
+/** Un valor de una lista, o una persona que se ofrece. */
+export interface JsonValorCampo { valor: string; nombre?: string; clase?: string }
+/** Un campo que se cambia donde se ve (`editables` de un objeto): su tipo, lo de su tipo, su valor de ahora y, si no se
+ *  cambia aquí, por qué. */
+export interface JsonEditable {
+    /** `referencia`: otra unidad del perfil (un programa); sus `valores` son las unidades a que apunta, ya resueltas */
+    tipo: 'lista' | 'persona' | 'fecha' | 'texto' | 'numero' | 'referencia';
+    nombre: string;
+    valor?: string;
+    /** dónde vive (`{frontmatter:dueno}`, `{campo:Estado}`) */
+    en?: string;
+    plural?: string;
+    vacio?: string;
+    valores?: JsonValorCampo[];
+    sinonimos?: Record<string, string>;
+    /** de una persona: cuál de los valores es quien mira («tú») */
+    yo?: string;
+    min?: number; max?: number; entero?: boolean; unidad?: string; largo?: number;
+    /** de una referencia: los arquetipos a que apunta (sin esto, los programas) */
+    a?: string[];
+    /** su columna en la lista de proyectos se ve de fábrica, antes del nombre (un código) */
+    columna?: 'antes';
+    solo_lectura?: string;
+}
+/** Lo que quedó al cambiar un campo (`POST /objetos/<dirección>/campos/<campo>`). */
+export interface JsonCambiado {
+    direccion: string; campo: string; valor: string; antes: string; version: string;
+    cambio: boolean;
+    /** volvió a como estaba dentro de la ventana de deshacer: sin commit */
+    deshecho: boolean;
+    /** si telar sube el commit solo; si no, queda commiteado y sube con la próxima sincronización */
+    subir: boolean;
+    /** en cuántos segundos va el commit */
+    espera: number;
+    archivo: string;
+}
+/** Cambiar un campo de un objeto con la versión que se leyó. Un 409 trae en `cuerpo` lo que dice ahora (`valor`), la
+ *  `version` y `quien`; un 422 de una lista, sus `valores`. */
+export const cambiarCampo = async (direccion: string, campo: string, valor: string, version: string) =>
+    await aServe<JsonCambiado>('POST', `/objetos/${enRuta(direccion)}/campos/${encodeURIComponent(campo)}`, 20000, { valor, version });
+/** Un commit de campos que no subió (chocó con lo de arriba, falló o apartó lo ajeno). */
+export interface JsonSubidaCampo { archivo: string; relativa: string; estado: string; detalle: string; cuando: string }
+/** `GET /campos/subidas`: los commits de campos que no subieron. */
+export const subidasDeCampos = async () => await deServe<{ subidas: JsonSubidaCampo[] }>('/campos/subidas', 20000);
+/** `POST /campos/subidas/visto`: darlo por visto (deja de salir en la franja). */
+export const subidaVista = async (archivo: string) =>
+    await aServe<{ subidas: JsonSubidaCampo[] }>('POST', '/campos/subidas/visto', 20000, { archivo });
+
+/** Un commit en la lista de un repositorio que no está al día: su hash corto, cuándo (ISO), quién y su título. */
+export interface JsonCommitRepo { commit: string; cuando: string; autor: string; titulo: string }
+/** Un repositorio con su rama de arriba (telar.repos_al_dia): cuántos atrás y cuántos sin subir, los títulos de unos
+ *  cuantos, de cuándo es lo último de arriba y cómo le fue al último fetch. `maquina` "" es esta. */
+export interface JsonRepoAlDia {
+    nombre: string; ruta: string; maquina: string; rama: string; arriba: string;
+    estado: 'al-dia' | 'atras' | 'sin-subir' | 'divergido' | 'sin-arriba';
+    atras: number; sin_subir: number; faltan: JsonCommitRepo[]; propios: JsonCommitRepo[];
+    arriba_cuando: string; arriba_commit: string; revisado: string; intento: string; falla: string;
+}
+export interface JsonReposAlDia { repos: JsonRepoAlDia[]; sincronizar: { tecla: string; nombre: string } | null; fallas: Record<string, string>; cada: number }
+/** `GET /repos/al-dia`: cómo está cada repositorio con el de arriba. `revisar`: además, que traiga lo de arriba de los
+ *  que hace rato no (no se espera: cuando llega, el aviso «repos» de `/eventos`). */
+export const reposAlDia = async (revisar = false) =>
+    await deServe<JsonReposAlDia>(`/repos/al-dia${revisar ? '?revisar=true' : ''}`, 20000);
+/** Lo que pasó al traer: `estado` traido, al-dia, divergido, pisaria (con `archivos`), ocupado, sin-arriba o fallo. */
+export interface JsonTraido { ok: boolean; estado: string; detalle: string; llegaron?: number; archivos?: string[]; sincronizar?: { tecla: string; nombre: string } | null }
+/** `POST /repos/traer`: traer lo de arriba a un repositorio que va solo atrás (`git merge --ff-only`). */
+export const reposTraer = async (repo: string, maquina = '') =>
+    await aServe<JsonTraido>('POST', '/repos/traer', 90000, { repo, maquina });
 
 export async function esperas(tipos: string[] = []): Promise<Respuesta<JsonEsperas>> {
     return await deServe<JsonEsperas>(`/esperas${tipos.length ? `?${tipos.map(t => `tipo=${encodeURIComponent(t)}`).join('&')}` : ''}`, 30000);
@@ -1072,6 +1211,25 @@ export interface JsonAdonde {
 }
 export const adonde = async (direccion: string, fila?: FilaConocida) =>
     await aServe<JsonAdonde>('POST', '/actuar/adonde', 60000, { direccion, ...(fila ? { fila } : {}) });
+
+/** La conversación sobre una cosa de la página (telar.servicios.conversar): el hilo donde se conversa, desde cuándo y cómo
+ *  se la nombró. */
+export interface JsonLigada { hilo: string; desde?: string; sobre?: string }
+/** Lo escrito, a la conversación de una cosa (`POST /conversar`): `llave`, la de su barra; la cosa (`direccion`, `fila`,
+ *  `contexto`) solo cuenta la primera vez, cuando se abre su hilo. */
+export interface PedidoConversar {
+    llave: string; nota: string; direccion?: string; fila?: FilaConocida; contexto?: ContextoLibre;
+    /** cómo se llama la cosa (el título del hilo nuevo) y cómo se la nombra en el encuadre («esta lectura») */
+    nombre?: string; sobre?: string;
+}
+/** `como`: abierto (un hilo nuevo, `nueva`), o lo de la instrucción (enviado, retomado, por el bus) */
+export interface JsonConversado { llave: string; hilo: string; maquina?: string; como: string; nueva?: boolean; prompt?: string; desde?: string; aviso?: string }
+/** Las cosas que tienen una conversación, por la llave de su barra (`GET /conversar`). */
+export const conversaciones = async () => await aServe<{ conversaciones: Record<string, JsonLigada> }>('GET', '/conversar', 20000);
+export const conversar = async (p: PedidoConversar) => await aServe<JsonConversado>('POST', '/conversar', 90000, p);
+/** La cosa queda sin conversación: la próxima vez se abre otra. */
+export const soltarConversacion = async (llave: string) =>
+    await aServe<{ llave: string; soltada: boolean }>('DELETE', `/conversar?llave=${encodeURIComponent(llave)}`, 20000);
 
 /** Lo último de un hilo (`telar hilo leer`), de esta máquina o de otra por el bus: el JSON tal cual. */
 export async function leerHilo(hilo: string, ultimos: string, maquina = ''): Promise<Salida> {
@@ -1350,12 +1508,13 @@ export const ajusteTerminal = async (clave: 'columnas' | 'posicion' | 'fondo', v
 export interface JsonModos {
     catalogo: { clave: string; grupo: string; nombre: string; opciones: string[]; ayuda: string }[];
     modos: { clave: string; nombre: string; valores: Record<string, string | number>; de_fabrica: boolean; cambiado: boolean;
-        /** sobre cuál de las cuatro se arma; lo que dice su tabla y a qué vuelve cada uno sin ella */
+        /** sobre qué otro modo se arma ("" sobre la base); lo que dice su tabla, a qué vuelve cada uno sin ella y de qué modo
+         *  sale cada ajuste */
         base?: string; propios?: string[]; heredados?: Record<string, string | number>; origenes?: Record<string, string> }[];
 }
 export const modos = async () => await deServe<JsonModos>('/modos', 15000);
-/** Crear o cambiar un modo: `[modos.<clave>]` con esos valores (la tabla entera). De uno propio, `base`: sobre cuál de
- *  los cuatro se arma (sin ella, táctica). */
+/** Crear o cambiar un modo: `[modos.<clave>]` con esos valores (la tabla entera, en su lugar del archivo). De uno propio,
+ *  `base`: sobre qué otro modo se arma (sin ella, sobre la base de todos). */
 export const guardarModo = async (clave: string, valores: Record<string, string | number>, nombre = '', base = '') =>
     await aServe<{ ok: boolean; modos: JsonModos['modos'] }>('PUT', `/modos/${encodeURIComponent(clave)}`, 15000, { valores, nombre, base });
 /** Cambiar solo algunos ajustes de un modo (qué agentes y qué pestañas se ven): esas líneas de `[modos.<clave>]`, lo demás

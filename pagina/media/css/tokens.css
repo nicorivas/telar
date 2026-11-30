@@ -119,6 +119,16 @@
   --tarjeta-titulo: var(--texto);
   --tarjeta-cuerpo: var(--texto-tenue);
   --tarjeta-datos: var(--texto-tenue);
+  /* el campo editable (componentes/campo-editable.ts, campo.css; prototipo): la etiqueta y la pista tenues, el fondo del
+     hover del ítem para decir «se cambia», el de la elegida mientras el editor está abierto, y las líneas de una celda */
+  --campo-etiqueta: var(--texto-tenue);
+  --campo-pista: var(--texto-tenue);
+  --campo-pista-foco: var(--acento);
+  --campo-fondo-hover: var(--item-fondo-hover);
+  --campo-fondo-editando: var(--item-fondo-activa);
+  --campo-linea-celda: var(--linea);
+  --campo-linea-foco: var(--acento);
+  --campo-deshacer: var(--acento);
   /* el círculo (componentes/circulo.ts, circulo.css): sus tres tamaños, del ancho de los de la letra de íconos
      (● de una prioridad es «grande», • es «punto»); su aro; dónde queda en el renglón; y cuánto dura cada cuadro de un
      movimiento */
@@ -146,6 +156,11 @@
   --buscador-linea: var(--linea);
   --buscador-linea-foco: var(--acento);
   --buscador-barra-fondo: transparent;
+
+  /* el globo (web/globo.ts, globo.css): lo que dice cada cosa al pasar el mouse. Más oscuro que las barras, con un borde
+     claro: se lee encima de cualquier cosa */
+  --globo-fondo: color-mix(in srgb, var(--bg-barra), black 25%);
+  --globo-borde: color-mix(in srgb, var(--fg) 35%, var(--bg));
 
   /* la ventana (componentes/ventana.ts, ventana.css): lo que se abre aparte. Es lo único con marco; su fondo, el de las barras */
   --ventana-fondo: var(--bg-barra);
@@ -190,6 +205,16 @@
   --mundos-luz: 12%;
   --mundos-luz-dura: 220ms;
   --mundos-alto: min(70dvh, 46lh);
+
+  /* las animaciones (componentes/animacion.ts, animaciones.css): el interlineado de un panel (como el arte de los mundos:
+     los bloques █ ▀ ▄ se tocan; una fila toma el de la suya) y las cuatro luces de una tinta, cuánto de ella se ve */
+  --animacion-alto: 1.17;
+  --animacion-luz-1: 100%;
+  --animacion-luz-2: 68%;
+  --animacion-luz-3: 44%;
+  --animacion-luz-4: 24%;
+  /* cuánto sube un ícono chico (a la mitad de su tamaño) para quedar al medio de su fila, como una letra */
+  --animacion-icono-alto: .3em;
 
   /* contestar lo que te espera (componentes/contestar.ts, contestar.css): un poco más ancha que una ventana de un campo */
   --contestar-ancho: 72ch;
@@ -256,14 +281,11 @@
   --carga-conversacion: color-mix(in srgb, var(--dim) 55%, var(--superficie));
 
   /* el día en una línea (componentes/jornada.ts, jornada.css): la reunión en el acento (el azul de las citas del
-     calendario); lo propio (un bloque, el almuerzo), tenue; lo libre que viene, la pista; lo que ya pasó, lleno y tenue
-     (como una barra de carga); ahora, en el color del texto. En palabras: lo libre en el color de lo bueno, y en el del
-     cuidado si queda poco */
+     calendario); lo propio (un bloque, el almuerzo), tenue; lo que viene, la pista (lo que ya pasó no se dibuja). En
+     palabras: cuánto falta para la próxima en el color de lo bueno, y en el del cuidado si queda poco */
   --jornada-reunion: var(--acento);
   --jornada-bloque: color-mix(in srgb, var(--texto-tenue) 60%, var(--superficie));
   --jornada-libre: var(--linea);
-  --jornada-hecho: color-mix(in srgb, var(--texto-tenue) 45%, var(--superficie));
-  --jornada-ahora: var(--texto);
   --jornada-libre-texto: var(--exito);
   --jornada-poco: var(--atencion);
 
@@ -275,6 +297,12 @@
   /* la cabecera de un submenú (ARCHIVO dentro de HILOS): una fila, en la tinta de las cabeceras */
   --item-submenu: var(--item-cabecera);
 }
+
+/* la celda junta y el aire antes de la primera (abajo), registradas como largos: se miden en la letra de la caja que
+   las declara (la raíz, el cuerpo del teléfono), no en la de quien las usa. Un ícono que es un enlace (`a.i`) lleva la
+   letra de íconos, sin dígitos: ahí `ch` vale media letra y la ranura saldría más angosta */
+@property --celda-junta { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --celda-borde { syntax: "<length>"; inherits: true; initial-value: 0px; }
 
 /* la densidad de fábrica, «compacta»: las medidas del ítem */
 :root,
@@ -291,6 +319,21 @@
      íconos sueltos, sin celda, el cuadrado entero */
   --entre-celdas: 1em;
   --entre-iconos: calc(var(--item-alto) * 1em);
+  /* la escala de huecos entre íconos: un cuarto, la mitad y el entero del tamaño estándar, el cuadrado de una fila (el
+     de --entre-iconos: en el escritorio, una línea; en el teléfono, el blanco táctil, densidades.css). Un cuarto entre
+     los íconos de una misma familia (las flechas ← →, los actos de una lectura, los íconos de la cabecera, los modos);
+     la mitad o el entero entre familias, con su corte si la barra lo tiene. --celda-junta es el ancho de un botón de
+     ícono junto a los de su familia: su ranura y un octavo a cada lado, así que entre dos íconos queda el cuarto y el
+     blanco se reparte al medio; --celda-borde, el aire de una barra antes de la primera, para que su ícono caiga en el
+     margen de la pantalla (--pantalla-margen). Hoy solo los usa el teléfono: el escritorio sigue con el cuadrado */
+  --hueco-entero: var(--entre-iconos);
+  --hueco-medio: calc(var(--hueco-entero) / 2);
+  --hueco-cuarto: calc(var(--hueco-entero) / 4);
+  --celda-junta: calc(var(--item-ranura) + var(--hueco-cuarto));
+  --celda-borde: calc(var(--pantalla-margen) - var(--hueco-cuarto) / 2);
+  /* el lugar de la marca de una celda que se cambia (gira, ✓, ⚠), al final de su texto: un cuadrado del alto de la fila;
+     en el teléfono, de una línea (la fila mide tres: densidades.css) */
+  --celda-marca: calc(var(--item-alto) * 1em);
   /* entre los íconos del inicio y el título; y cuánto se corre el título por cada nivel de un hijo */
   --item-texto-sangria: .5ch;
   --item-hondo: 2ch;
@@ -302,6 +345,18 @@
      borde); y el alto de su barra, una fila con un cuarto de línea arriba y abajo, y su línea */
   --pantalla-margen: var(--item-pad-x);
   --pantalla-barra-alto: calc(1lh + 2 * var(--e-1) + 1px);
+  /* el aire arriba y abajo de la línea de una barra (la de una pantalla, un buscador, una sección, un pie): un cuarto
+     de línea; en el teléfono, lo que centra la línea en el blanco táctil (densidades.css) */
+  --barra-pad-y: var(--e-1);
+  /* en el teléfono, una barra con botones que se aprietan con el dedo: un blanco táctil (--tactil) de alto y su línea.
+     El blanco es la barra de una pantalla con una línea de aire arriba y abajo en vez de un cuarto (tres líneas de la
+     letra de la página, --tam × --alto: 50.7px con la de 13; en --tam y no en lh, que dentro de una fila táctil ya mide
+     tres), y nunca menos de 48px, el mínimo de Android (48dp; iOS pide 44pt), por si la letra es chica. Cada
+     botón de una barra así es un blanco de ese alto y de al menos ese ancho, con su ícono al medio: lo que va a cada
+     lado de una ranura de íconos (--item-ranura) para que quede centrada en el cuadrado (--tactil-pad) */
+  --tactil: max(48px, calc(var(--tam) * var(--alto) * 3));
+  --barra-tactil-alto: calc(var(--tactil) + 1px);
+  --tactil-pad: calc((var(--tactil) - var(--item-ranura)) / 2);
   /* el aire a los lados de la barra de un buscador: el de una pantalla, salvo donde la caja que lo lleva tiene otro (una
      ventana, el lado de un hilo: lo cambian ahí) */
   --buscador-margen: var(--pantalla-margen);
@@ -319,8 +374,8 @@
   /* el alto de la franja de las partes (componentes/partes.ts) */
   --partes-alto: .5lh;
   /* el día en una línea: lo que pide de ancho en la cabecera, el de su barra con holgura y el alto de la barra fina */
-  --jornada-ancho: 100ch;
-  --jornada-barra: 30ch;
+  --jornada-ancho: 64ch;
+  --jornada-barra: 24ch;
   --jornada-alto: .45em;
   /* la tarjeta: el aire de adentro (arriba y abajo; holgada, más), el que la aparta de la siguiente, cuántas líneas del
      título se ven antes del «…», el hueco entre los datos del pie, y lo que separa el cuerpo y el pie de lo de arriba */

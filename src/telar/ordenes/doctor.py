@@ -614,7 +614,7 @@ def _retirados(ctx) -> list[dict]:
     plan, 18-nov-2026; la pantalla estrategia, 19-nov-2026): un bloque para ir en una (`en`, `dentro`, `aparece =
     "plan"`), que se deja fuera, y `[dashboard] orden` u `ocultas` o las `filas` de un modo que la nombran, que no
     cuentan. Nada se rompe: se avisa para que se borre. El plan como dato (`[resultados.plan]`) sigue, lo usan táctica y
-    el calendario; y el modo estrategia sigue, abre en proyectos."""
+    el calendario. Y lo que nombra un modo que no hay (`_modos_que_no_hay`)."""
     import re
 
     from telar.config import PESTANAS_RETIRADAS
@@ -636,6 +636,22 @@ def _retirados(ctx) -> list[dict]:
             if clave in PESTANAS_RETIRADAS:
                 salida.append(_r("vistas", AVISO, f"[modos.{modo}] filas nombra «{clave}», {PESTANAS_RETIRADAS[clave]}, que"
                                  " ya no está: no cuenta", f"sácala de filas (o quita la línea: lo de fábrica ya no la tiene)"))
+    salida += _modos_que_no_hay(cfg)
+    return salida
+
+
+def _modos_que_no_hay(cfg) -> list[dict]:
+    """Lo que nombra un modo que no hay: la `base` de uno propio (se arma sobre la base de todos) y los `modos` de un
+    mundo (no cuentan). Pasa con táctica y estrategia desde que no vienen de fábrica, en una configuración que no los
+    tiene como tablas propias; o con uno que se borró. Nada se rompe: se avisa."""
+    from telar import modos as mod_modos
+
+    salida = [_r("vistas", AVISO, f"[modos.{modo}] base = «{base}», que no es un modo: se arma sobre la base de todos",
+                 f"escribe [modos.{base}] (táctica y estrategia, con su tabla, en docs/configuracion.md) o quita la línea")
+              for modo, base in mod_modos.bases_raras(getattr(cfg, "modos", None) or {}).items()]
+    salida += [_r("vistas", AVISO, f"[mundos.{mundo}] modos nombra «{modo}», que no es un modo: no cuenta",
+                  f"escribe [modos.{modo}] (táctica y estrategia, con su tabla, en docs/configuracion.md) o sácalo de la lista")
+               for mundo, modo in tuple(getattr(cfg, "mundos_modos_raros", ()) or ())]
     return salida
 
 

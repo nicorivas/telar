@@ -3,7 +3,7 @@
 //
 //   ┌ pestañas: gestión 50 · concentración 16 ─────────────────── (componentes/pestanas.ts) ┐
 //   │ las tarjetas (corren solas)                                                           │
-//   ├ las acciones de la elegida ───────────────────────────────── (componentes/casillas.ts) ┤
+//   ├ las acciones de la elegida ──────────────────── (pie-elegido.ts: componentes/casillas.ts) ┤
 //   ├ la barra de mensaje: escribirle a su hilo, a otro o a un agente ── (web/mensaje.ts) ───┤
 //   └───────────────────────────────────────────────────────────────────────────────────────┘
 //
@@ -26,7 +26,7 @@
 import * as cli from '../../cli';
 import { esc } from '../../estilo';
 import { C, I } from '../../web/iconos';
-import { casillas, type Casilla, type Rapida } from '../../componentes/casillas';
+import { type Casilla, type Rapida } from '../../componentes/casillas';
 import { circulo } from '../../componentes/circulo';
 import { pestanas } from '../../componentes/pestanas';
 import { barra as barraMensaje } from '../../web/mensaje';
@@ -39,6 +39,7 @@ import { fechasDeSiempre, iso, piezasTarea } from './fila-tarea';
 import { type Accion, type Pantalla, type Tablero } from './pantalla';
 import { asignar, llevarPendiente, marcarHecha, reagendar } from './tareas';
 import { nombreCorto } from './unidad';
+import { pieElegido } from './pie-elegido';
 
 type Modo = 'gestion' | 'concentracion';
 type Fila = ReturnType<typeof pendientes>[number];
@@ -198,11 +199,12 @@ export class PantallaFoco implements Pantalla {
         // abajo, en filas propias: las acciones de la elegida (mientras una va a telar, lo dice) y la barra de mensaje, con
         // ella como contexto
         if (elegida) {
-            h.push(`<div class="foco-acciones">${casillas({ grupos: this.gruposDe(elegida), accion: 'foco-soltar', ocupadas: !!this.haciendo,
-                haciendo: this.haciendo ? `${circulo({ mov: 'gira' })} ${esc(this.haciendo)}` : '' })}</div>`);
+            // (pie-elegido.ts: el mismo pie que el del proyecto elegido)
             const id = elegida.fila.id || elegida.ref;
-            h.push(barraMensaje({ direccion: elegida.fila.direccion ?? '', fila: elegida.fila, sobre: id,
-                alEnviar: () => this.t.tareas.olvidarFicha(elegida.fila.proveedor ?? '', id) }));
+            h.push(pieElegido({ grupos: this.gruposDe(elegida), accion: 'foco-soltar', ocupadas: !!this.haciendo,
+                haciendo: this.haciendo ? `${circulo({ mov: 'gira' })} ${esc(this.haciendo)}` : '' },
+                barraMensaje({ direccion: elegida.fila.direccion ?? '', fila: elegida.fila, sobre: id,
+                    alEnviar: () => this.t.tareas.olvidarFicha(elegida.fila.proveedor ?? '', id) })));
         }
         h.push('</div>');
         // su ↻ relee las tareas y lo dice mientras (el del núcleo releería el día entero, sin decir nada)

@@ -42,6 +42,12 @@
     & b { color: var(--amarillo); text-transform: uppercase; }
   }
 
+  /* en el teléfono, el menú es una fila de pestañas táctil, de borde a borde, y las que no caben van a su «⋯»
+     (componentes/pestanas.ts); el menú de la izquierda no está. En otra parte, las pestañas no están */
+  .config-pestanas { display: none; }
+  .config-pestanas:is(.angosto *) { display: flex; margin: calc(-1 * var(--e-1)) calc(-1 * var(--pantalla-margen)) var(--e-2); }
+  .config:is(.angosto *) .config-menu { display: none; }
+
   /* angosto (un celular): el menú arriba, en una fila */
   @container (max-width: 620px) {
     .config { grid-template-columns: 1fr; }

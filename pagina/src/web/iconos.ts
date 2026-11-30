@@ -51,6 +51,11 @@ export const I = {
     planeta: '\u{e22e}',
     // lo que llega (el modo de las entradas: el WhatsApp, las lecturas): la bandeja, el mismo glifo de desarchivar
     bandeja: '\u{eb09}',
+    // lo que la persona dice y lo que dice otra fuente no calzan (un estado a mano distinto del de su gestor de
+    // proyectos): el de comparar dos versiones
+    desacuerdo: '\u{eae1}',
+    // las columnas de una lista (cuáles se ven y en qué orden): el de la disposición del editor, paneles lado a lado
+    columnas: '\u{eae3}',
 } as const;
 
 /** La etapa de un plazo (la fase que dice su fuente) como la clase de trabajo que hay en ella: preparar (la lista),

@@ -201,6 +201,15 @@ class MarcasDeUnaViñeta(unittest.TestCase):
                          [("Mandar la propuesta", "Ana Pérez", "2026-10-14"), ("sin nadie", "", "")])
 
 
+class EnlacesAlLimpiar(unittest.TestCase):
+    def test_un_enlace_queda_como_su_texto(self):
+        self.assertEqual(lectura.limpiar("Faro (sitio: [faro.example](https://faro.example/))"),
+                         "Faro (sitio: faro.example)")
+
+    def test_una_url_con_parentesis_no_deja_el_resto_colgando(self):
+        self.assertEqual(lectura.limpiar("[Faro](https://x.example/Faro_(empresa)) del Valle"), "Faro del Valle")
+
+
 class TituloSinEscapes(unittest.TestCase):
     """Un título escrito con escapes de markdown (`# 01\\. …`, para que el número no abra una lista) se lee como se ve:
     sin las barras, en la ficha y en el nombre de todas las vistas."""

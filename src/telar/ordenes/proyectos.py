@@ -26,7 +26,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from telar import lectura, objetos
+from telar import estado_propio, lectura, objetos
 from telar.agente import lanzar
 from telar.ordenes import _comun
 
@@ -93,6 +93,56 @@ def frontmatter_de(documento: Path) -> dict[str, str]:
     return campos
 
 
+#: las filas de una tabla que leen las columnas de los negocios en el dashboard (proyectos › comercial,
+#: pagina/src/vistas/dashboard/negocios.ts, `FILAS`): por su nombre sin tildes, mayúsculas ni negritas. Están en la tabla
+#: de campos de su documento o en la que deja ahí su CRM (una región que regenera un script).
+FILAS_NEGOCIO = frozenset({
+    "monto", "valor", "moneda", "etapa", "etapa en el crm", "probabilidad", "dueno", "dueno comercial", "responsable",
+    "ultima actividad", "cierre esperado", "fecha de cierre esperada", "fecha de cierre", "estado en el crm",
+    "organizacion", "creado", "razon de perdida",
+})
+#: lo más largo que se lleva de una de esas filas
+LARGO_FILA = 160
+
+
+def _sin_markdown(texto: str) -> str:
+    """Una celda en texto: un enlace, su texto; sin negritas, cursivas ni código."""
+    texto = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", texto)
+    return re.sub(r"\s+", " ", re.sub(r"(\*\*|__|`)", "", texto)).strip()
+
+
+def filas_de(documento: Path) -> dict[str, str]:
+    """Lo que dicen las filas de las tablas del documento que se llaman como FILAS_NEGOCIO («| Monto | 400 CLF |»):
+    su nombre normalizado → su celda de al lado, en texto. Fuera de los bloques de código; si una fila está en dos
+    tablas, la de más abajo (la región de un CRM va después de la tabla de campos). Sin las vacías ni «—». {} si no
+    tiene ninguna."""
+    from telar.iniciativas import normalizar
+
+    try:
+        texto = documento.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return {}
+    salida: dict[str, str] = {}
+    en_codigo = False
+    for linea in texto.splitlines():
+        cuerpo = linea.strip()
+        if cuerpo.startswith(("```", "~~~")):
+            en_codigo = not en_codigo
+            continue
+        if en_codigo or not cuerpo.startswith("|"):
+            continue
+        partes = cuerpo.split("|")
+        if len(partes) < 4:
+            continue
+        clave = re.sub(r"\s+", " ", normalizar(_sin_markdown(partes[1])).replace("_", " ")).strip()
+        if clave not in FILAS_NEGOCIO:
+            continue
+        valor = _sin_markdown(partes[2])
+        if valor and valor not in ("—", "-") and len(valor) <= LARGO_FILA:
+            salida[clave] = valor
+    return salida
+
+
 def area_de(documento: Path) -> str:
     """El `area:` del frontmatter del documento («area: Norte»), o "" si no la declara."""
     return frontmatter_de(documento).get("area", "")
@@ -116,7 +166,9 @@ def corto(estado: str, largo: int = 24) -> str:
     return texto if len(texto) <= largo else texto[: largo - 1].rstrip() + "…"
 
 
-def listar(ctx, tel) -> list[dict]:
+def listar(ctx, tel, plazos: dict[str, dict] | None = None) -> list[dict]:
+    """Las unidades del perfil, en filas de `telar proyectos --json`. Con `plazos` (ruta → su plazo, de
+    telar.servicios.proyectos), cada una lleva el suyo (`plazo`, None si no tiene)."""
     raiz = Path(ctx.config.raiz)
     unidades = lectura.indice(ctx.perfil, raiz)
     vinculos = tel.estado.vinculos()
@@ -126,7 +178,7 @@ def listar(ctx, tel) -> list[dict]:
     salida = []
     for relativa, (arquetipo, documento) in unidades.items():
         ficha = _comun.leer_ficha(documento, arquetipo, fuente)
-        nombre = lectura.etiqueta(arquetipo.etiqueta, ficha) or Path(relativa).name
+        nombre = lectura.etiqueta(arquetipo.etiqueta, ficha, ctx.perfil.internos) or Path(relativa).name
         campos = (getattr(ficha, "secciones", {}) or {}).get("campos") or {}
         estado = str(campos.get("Estado") or campos.get("Etapa") or "").strip()
         mtime = reciente(raiz / relativa)
@@ -145,16 +197,23 @@ def listar(ctx, tel) -> list[dict]:
             # el Estado (o la Etapa, en un deal) de su tabla de campos: corto, y entero aparte
             "estado": corto(estado),
             "estado_completo": vigente(estado),
-            # el área que declara el frontmatter del documento («area: PIA»); "" si no la tiene
+            # el área que declara el frontmatter del documento («area: Taller»); "" si no la tiene
             "area": fm.get("area", ""),
             # los campos sueltos de su frontmatter, como texto (`{frontmatter:<clave>}`): con qué se agrupan y se
             # describen las iniciativas en el dashboard (`agrupar_iniciativas` de un modo)
             "frontmatter": fm,
+            # las filas de sus tablas que leen las columnas de los negocios (el monto, la etapa de su CRM…), si tiene
+            **({"filas": filas} if (filas := filas_de(documento)) else {}),
             "arquetipo": arquetipo.nombre,
+            **({"programa": True} if arquetipo.programa else {}),
             "modificado": datetime.fromtimestamp(mtime, timezone.utc).isoformat() if mtime else None,
             "hilo": hilo,
             "vivo": bool(hilo) and hilo in tel.vivos,
         })
+        if plazos is not None:
+            salida[-1]["plazo"] = plazos.get(relativa)
+        # el estado que la persona escribió en su documento manda (telar.estado_propio), y se dice si calza con el plazo
+        estado_propio.aplicar(salida[-1], arquetipo, salida[-1].get("plazo"))
     salida.sort(key=lambda p: p["nombre"].casefold())
     return salida
 
@@ -182,7 +241,7 @@ def abrir(ctx, tel, relativa: str, *, texto: str = "", nuevo: bool = False) -> d
     carpeta = raiz / relativa
     texto = texto or mensaje(
         ctx.config.agente.proyecto,
-        nombre=lectura.etiqueta(arquetipo.etiqueta, ficha) or Path(relativa).name,
+        nombre=lectura.etiqueta(arquetipo.etiqueta, ficha, ctx.perfil.internos) or Path(relativa).name,
         ruta=relativa,
         carpeta=str(carpeta),
         documento=str(documento),
@@ -278,7 +337,8 @@ def main(argv: list[str], ctx) -> int:
             fecha = (x["modificado"] or "")[:10]
             marca = "●" if x["vivo"] else "·" if x["hilo"] else " "
             print(f"{marca} {nombre:<{ancho}}  {fecha}  " + _comun.tenue(f"{x['arquetipo']} · {x['ruta']}"))
-        print(_comun.tenue(f"{len(lista)} unidades · ● con hilo abierto · telar proyectos abrir <ruta>"))
+        programas = f" · {_comun.plural(len(r.programas), 'programa')} aparte" if r.programas else ""
+        print(_comun.tenue(f"{len(lista)} unidades{programas} · ● con hilo abierto · telar proyectos abrir <ruta>"))
         return 0
 
     from telar.servicios import ErrorDeServicio

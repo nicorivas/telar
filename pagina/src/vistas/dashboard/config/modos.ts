@@ -25,7 +25,6 @@ import * as temas from '../../../componentes/temas';
 import * as ma from '../../../web/mundos-agentes';
 import { rayaMundo, selectorMundos } from './mundos';
 import * as ui from '../../../web/ui';
-import { MODOS as ACTITUDES } from '../../../componentes/modos-mundos';
 import type { FabricaSeccion, Contexto } from './seccion';
 import { I } from '../../../web/iconos';
 import * as filasModo from '../../../web/modos-pestanas';
@@ -57,8 +56,8 @@ const resumen = (m: modos.Modo): string => {
 /** Los agentes residentes, en el orden de la barra (sus secciones del grupo «agentes»). */
 const residentes = () => modelo.secciones.filter(s => s.grupo === 'agentes');
 
-/** El ícono de un modo: el de su actitud (uno propio, el de su base), como en la cabecera. */
-const iconoDe = (m: modos.Modo): string => ACTITUDES.find(a => a.clave === modos.base(m))?.icono ?? I.modo;
+/** El ícono de un modo: el suyo (uno propio sin decirlo, el de su base), como en la banda. */
+const iconoDe = modos.iconoDe;
 
 /** Qué agentes se ven en cada modo. En un computador, la grilla (un agente por fila, un modo por columna, el puesto en
  *  violeta); en el teléfono, que no cabe, los modos arriba para elegir uno y sus agentes debajo. Cada marca es un clic.
@@ -73,7 +72,7 @@ function grillaAgentes(verModo: string, verMundo: string): string[] {
     const conMundos = mundo.declarados().length > 0;
     const suMundo = (a: { clave: string }) => mundo.delAgente(a.clave)?.mundo ?? '';
     /** si el mundo elegido lo deja afuera en ese modo (sin modo: en alguno que no es todo) */
-    const afuera = (a: { clave: string }, m?: modos.Modo) => conMundos && !ma.seVeEn(suMundo(a), verMundo, !!m && modos.base(m) === 'todo');
+    const afuera = (a: { clave: string }, m?: modos.Modo) => conMundos && !ma.seVeEn(suMundo(a), verMundo, !!m && modos.actitud(m) === 'todo');
     const marca = (m: modos.Modo, a: { clave: string; nombre: string }, clase: string, texto = '') => {
         const si = modos.seVeAgente(a.clave, m);
         const fuera = afuera(a, m) ? ` · ${mundo.declarados().find(x => x.clave === verMundo)?.nombre ?? ''} lo deja afuera` : '';
@@ -108,8 +107,8 @@ function grillaAgentes(verModo: string, verMundo: string): string[] {
     return h;
 }
 
-/** De dónde salen las pestañas de un modo, en una línea: de fábrica, de otro modo (táctica, su base), o propias (y a
- *  cuáles vuelve sin su línea). */
+/** De dónde salen las pestañas de un modo, en una línea: de fábrica (las suyas o las de la base), de otro modo (una de
+ *  sus bases), o propias (y a cuáles vuelve sin su línea). */
 function origenFilas(m: modos.Modo, hay: readonly { clave: string; nombre: string }[]): string {
     const o = modos.origen(m, 'filas');
     const nombre = (k: string) => modos.lista().find(x => x.clave === k)?.nombre ?? k;
@@ -196,8 +195,8 @@ export const modosSeccion: FabricaSeccion = ctx => {
             // de un tema, además, cómo es; y los temas son los de la página, con los propios (⚙ temas)
             const como = (o: string) => (a.clave === 'tema' ? temas.de(o)?.descripcion ?? '' : '');
             const opciones = a.clave === 'tema' ? temas.todos().map(t => t.clave) : a.opciones;
-            const e = await ui.elegir(opciones.map(o => ({ label: mostrarValor(a.clave, o),
-                description: [o === actual ? '← ahora' : '', como(o)].filter(Boolean).join(' · '), id: o })),
+            const e = await ui.elegir(opciones.map(o => ({ label: mostrarValor(a.clave, o), ...o === actual ? { marcada: true } : {},
+                description: como(o), id: o })),
                 { titulo: `${a.nombre} · en «${modos.puesto().nombre}»`, placeholder: a.ayuda || 'para este modo, hasta cambiar de modo' });
             if (e) modos.poner(a.clave, e.id);
             return;
@@ -263,7 +262,7 @@ export const modosSeccion: FabricaSeccion = ctx => {
         if (!nombre) return;
         const valores: Record<string, modos.Valor> = {};
         for (const a of modos.ajustes()) { const v = modos.valor(a.clave); if (v !== undefined) valores[a.clave] = v; }
-        // armado sobre la misma actitud que el puesto: hecho en estrategia, sigue siendo de estrategia
+        // armado sobre la misma actitud que el puesto: hecho en foco, sigue siendo de foco
         const r = await cli.guardarModo(nombre, valores, nombre, modos.baseDeNuevo(nombre));
         if (!r.datos) { void ui.falla(`telar: no se pudo: ${r.error ?? 'sin respuesta'}`); return; }
         modos.recibir(r.datos.modos);
@@ -285,7 +284,7 @@ export const modosSeccion: FabricaSeccion = ctx => {
     const seccion = {
         clave: 'modos',
         nombre: 'modos',
-        ayuda: 'los modos de la página (táctica, estrategia, foco, todo): qué dice cada uno, cambiarlos, uno nuevo',
+        ayuda: 'los modos de la página: qué dice cada uno, cambiarlos, uno nuevo',
         // de qué mundo es cada agente (`GET /mundos`), para el cruce de la grilla: llega aparte y repinta solo
         abrir: () => { seccion.pintar(); void mundo.leerDetalle(); return modos.leer(); },
         pintar(): void {

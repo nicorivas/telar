@@ -68,3 +68,14 @@
    nombres a la vista */
 .casillas.arrastrando .casilla-nombre,
 body:has([data-arrastra].arrastrando) .casillas .casilla-nombre { display: inline; }
+
+/* en el teléfono, las acciones del pie de lo elegido van en una fila: los grupos que no caben, a su «⋯» (web/juntar.ts) */
+.angosto .pie-acciones > .casillas { flex-wrap: nowrap; overflow: hidden; }
+.casillas > .fuera { display: none; }
+.angosto .casillas > .juntar-mas { flex: none; }
+/* en el teléfono, las casillas de un grupo son una familia: cada ícono en una celda junta (--celda-junta, tokens.css),
+   a un cuarto del de al lado, con su blanco del alto de la fila repartido al medio; entre grupos, el corte en una celda
+   de un cuarto (la mitad entre ícono e ícono, con su raya al medio), y el «⋯», otra familia, a la mitad */
+.angosto :is(.casilla, .casillas > .juntar-mas) > .i { inline-size: var(--celda-junta); text-align: center; }
+.angosto .casillas > .corte { inline-size: var(--hueco-cuarto); }
+.angosto .casillas > .juntar-mas { padding-inline-start: var(--hueco-cuarto); }

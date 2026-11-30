@@ -121,6 +121,12 @@ class Arquetipo:
     etiqueta: str = ""
     #: de qué repositorio de `[repos]` viene (cargar_todos); "" es el de la raíz
     repo: str = ""
+    #: los campos que se cambian desde telar en una unidad de este tipo (`campos`, telar.campos.Campo): su estado, su
+    #: responsable, su plazo… Vacío: ninguno (el `estado` de una iniciativa sale de `[iniciativas]`, telar.campos)
+    campos: tuple = ()
+    #: si sus unidades son programas (telar.programas): juntan proyectos, y no son uno. No salen en la lista de
+    #: proyectos ni en sus cuentas; siguen siendo objetos (`telar objeto`, su ficha, ⌘K)
+    programa: bool = False
 
     @property
     def por_carpeta(self) -> bool:
@@ -315,7 +321,7 @@ def _arquetipo(nombre: str, cuerpo: object) -> Arquetipo:
     contexto = f"arquetipos.{nombre}"
     cuerpo = _mapa(cuerpo, contexto)
 
-    sobra = set(cuerpo) - {"ruta", "documento", "descripcion", "secciones", "etiqueta"}
+    sobra = set(cuerpo) - {"ruta", "documento", "descripcion", "secciones", "etiqueta", "campos", "programa"}
     if sobra:
         raise ErrorDePerfil(f"{contexto}: claves que telar no conoce: {', '.join(sorted(sobra))}")
 
@@ -327,6 +333,15 @@ def _arquetipo(nombre: str, cuerpo: object) -> Arquetipo:
     documento = _texto(documento, f"{contexto}.documento")
 
     secciones = _mapa(cuerpo.get("secciones", {}), f"{contexto}.secciones")
+    from telar import campos as mod_campos
+
+    try:
+        campos = mod_campos.leer(cuerpo.get("campos"), f"{contexto}.campos")
+    except mod_campos.ErrorDeCampos as e:
+        raise ErrorDePerfil(str(e)) from e
+    programa = cuerpo.get("programa", False)
+    if not isinstance(programa, bool):
+        raise ErrorDePerfil(f"{contexto}.programa: se esperaba true o false")
     return Arquetipo(
         nombre=nombre,
         ruta=ruta,
@@ -334,6 +349,8 @@ def _arquetipo(nombre: str, cuerpo: object) -> Arquetipo:
         descripcion=_texto(cuerpo.get("descripcion", ""), f"{contexto}.descripcion", obligatorio=False),
         etiqueta=_texto(cuerpo.get("etiqueta", ""), f"{contexto}.etiqueta", obligatorio=False),
         secciones=tuple(_seccion(n, c) for n, c in secciones.items()),
+        campos=campos,
+        programa=programa,
     )
 
 

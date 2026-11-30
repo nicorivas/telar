@@ -54,6 +54,10 @@ export interface AccionDePantalla {
     tono?: string;
     /** encendida (un filtro puesto) */
     si?: boolean;
+    /** clases de más, para quien la acomoda (web/juntar.ts: `solo-angosto`, que va solo en el teléfono; `primero`, lo
+     *  último que se va al «⋯»; `familia`, la primera de una familia de íconos, que en el teléfono se aparta de la de
+     *  antes media celda en vez de un cuarto: pantalla.css) */
+    clase?: string;
 }
 
 export interface Barra {
@@ -94,7 +98,7 @@ export function accionDePantalla(a: AccionDePantalla, dato = 'accion'): string {
     // la palabra en su span (.txt): una vista angosta puede esconderla y dejar el ícono (la carpeta de un hilo, en el celular)
     const dentro = a.tecla ? `<kbd>${esc(a.tecla)}</kbd>` : (a.icono ? `<span class="i">${a.icono}</span>` : '') + (a.texto ? `<span class="txt">${a.icono ? ' ' : ''}${esc(a.texto)}</span>` : '');
     const forma = a.texto ? 'palabra' : 'cuadrada';
-    return boton('pantalla-accion', a.accion, a.valor, a.ayuda, dentro, [forma, a.tono ? `tono-${a.tono}` : '', a.si ? 'si' : ''], dato);
+    return boton('pantalla-accion', a.accion, a.valor, a.ayuda, dentro, [forma, a.tono ? `tono-${a.tono}` : '', a.si ? 'si' : '', a.clase ?? ''], dato);
 }
 
 /** La barra de una pantalla, en HTML: a la izquierda el título, a la derecha los botones. Lee solo lo que `Barra`

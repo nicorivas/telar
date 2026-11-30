@@ -85,6 +85,31 @@ class Objeto(BaseModel):
     #: la versión que se leyó: una acción con ella no se hace si el objeto cambió
     version: str = ""
     maquina: str = ""
+    #: los campos que se cambian donde se ven (telar.campos, docs/propuestas/campos-editables.md): cada uno con su tipo,
+    #: sus valores ya resueltos, su `valor` de ahora y, si no se cambia aquí, `solo_lectura` con el porqué. Se cambian
+    #: con `cambiar` (`telar objeto <dirección> campo <campo> <valor>`, `POST /objetos/<dirección>/campos/<campo>`)
+    editables: dict[str, dict] = Field(default_factory=dict)
+
+
+class Cambiado(BaseModel):
+    """Lo que quedó al cambiar un campo (`cambiar`): lo escrito, lo de antes (para deshacer), la versión nueva, si
+    cambió algo, si volvió a como estaba (deshacer dentro de la ventana: sin commit), si se sube solo y en cuántos
+    segundos va el commit (0: ya, o nada que commitear)."""
+
+    direccion: str
+    campo: str
+    valor: str = ""
+    antes: str = ""
+    version: str = ""
+    cambio: bool = False
+    deshecho: bool = False
+    #: si telar sube el commit solo (el repositorio de la raíz); si no, queda commiteado y sube con la sincronización
+    subir: bool = False
+    espera: float = 0
+    #: el archivo que se escribió (relativo a la raíz, si está adentro)
+    archivo: str = ""
+    #: sin ventana de deshacer (la CLI): cómo terminó el commit (commiteado, subido, choque…)
+    commit: str = ""
 
 
 class Objetos(BaseModel):
@@ -285,6 +310,10 @@ class Tipo:
         raise ErrorDeServicio(f"«{self.nombre}» no lista los suyos: se abren de a uno, por su dirección "
                               f"({self.nombre}:<id>)", 404)
 
+    def cambiar(self, ctx, d: Direccion, campo: str, valor, version: str = "", *, diferido: bool = True) -> Cambiado:
+        """Cambia uno de sus `editables` (telar.campos). El tipo que no tiene, lo dice (404)."""
+        raise ErrorDeServicio(f"«{d.tipo}» no tiene campos que se cambien", 404)
+
 
 def _params_de(fn) -> dict[str, str]:
     """Los parámetros de una acción del tipo tarea, sin el objeto ni el reloj: nombre → "" o su defecto."""
@@ -469,9 +498,15 @@ class Idea(Tipo):
                    params={"titulo": i["titulo"], "vence": ""}),
             Accion(nombre="anotar", descripcion="una línea en su historia", params={"texto": ""}),
         ]
+        from telar import campos as mod_campos
+
+        try:
+            editables = mod_campos.de_idea(ctx, i, d)
+        except mod_campos.ErrorDeCampos:
+            editables = {}
         return Objeto(direccion=i["direccion"], tipo="idea", id=f"{i['producto']}/{i['id']}", titulo=i["titulo"],
                       estado=i["estado"], resumen=" ".join(i["cuerpo"].split())[:400], campos=campos, enlaces=enlaces,
-                      acciones=acciones, version=i["version"])
+                      acciones=acciones, version=i["version"], editables=editables)
 
     def ver(self, ctx, d):
         from telar import productos
@@ -502,6 +537,11 @@ class Idea(Tipo):
             raise ErrorDeServicio(str(e), e.codigo) from e
         return Hecho(direccion=str(d), accion=accion, objeto=self._objeto(ctx, i),
                      resultado={"tarea": i["tarea"]} if i.get("tarea") else {})
+
+    def cambiar(self, ctx, d, campo, valor, version="", *, diferido=True):
+        from telar import campos as mod_campos
+
+        return Cambiado(**mod_campos.cambiar_idea(ctx, str(d), campo, valor, version, diferido=diferido))
 
 
 class Hilo(Tipo):
@@ -602,7 +642,8 @@ class Proyecto(Tipo):
     def _lista(ctx) -> list[dict]:
         from telar.servicios import proyectos
 
-        return [x.model_dump() for x in proyectos.lista(ctx).proyectos]
+        # con los programas: no son proyectos (no van en la lista), pero siguen siendo objetos
+        return [x.model_dump() for x in proyectos.lista(ctx, con_campos=False, con_programas=True).proyectos]
 
     def ver(self, ctx, d):
         lista = self._lista(ctx)
@@ -611,11 +652,35 @@ class Proyecto(Tipo):
             or next((x for x in lista if x.get("nombre") == d.id), None)
         if p is None:
             raise ErrorDeServicio(f"el perfil no tiene una unidad «{d.id}» (telar proyectos)", 404)
-        return self._objeto(p, ruta)
+        return self._con_campos(ctx, self._objeto(p, ruta))
 
     def listar(self, ctx):
         """Las unidades del perfil, como `telar proyectos`."""
-        return Objetos(tipo=self.nombre, objetos=[self._objeto(p, p.get("nombre") or "") for p in self._lista(ctx)])
+        from telar import campos
+
+        try:
+            unidades, cache = campos._unidades(ctx), {}
+        except Exception:  # noqa: BLE001 - sin perfil, sin campos (_con_campos lo dice igual)
+            unidades, cache = None, {}
+        return Objetos(tipo=self.nombre, objetos=[self._con_campos(ctx, self._objeto(p, p.get("nombre") or ""), unidades, cache)
+                                                  for p in self._lista(ctx)])
+
+    @staticmethod
+    def _con_campos(ctx, o: Objeto, unidades: dict | None = None, cache: dict | None = None) -> Objeto:
+        """El objeto con sus campos editables y la versión de su documento (telar.campos). Si no se pueden leer (un
+        perfil que no está, un documento roto), va sin ellos: verlo no depende de poder cambiarlo."""
+        from telar import campos
+
+        try:
+            o.editables, o.version = campos.de_unidad(ctx, o.id, unidades=unidades, cache=cache)
+        except Exception:  # noqa: BLE001 - sin campos, se ve igual (de solo lectura)
+            o.editables, o.version = {}, ""
+        return o
+
+    def cambiar(self, ctx, d, campo, valor, version="", *, diferido=True):
+        from telar import campos
+
+        return Cambiado(**campos.cambiar_unidad(ctx, d.id, campo, valor, version, diferido=diferido))
 
     @staticmethod
     def _objeto(p: dict, ruta: str) -> Objeto:
@@ -919,9 +984,11 @@ class DeModulo(Tipo):
     """Un tipo que trae un módulo: `ver` y sus acciones son consultas suyas (telar.servicios.modulos)."""
 
     def __init__(self, modulo: str, nombre: str, ver: str, acciones: tuple, descripcion: str, esperando: str = "",
-                 listar: str = "", plural: str = ""):
+                 listar: str = "", plural: str = "", campos: tuple = ()):
         self.modulo, self.nombre, self._ver, self._acciones, self.descripcion = modulo, nombre, ver, acciones, descripcion
         self._esperando, self._listar = esperando, listar
+        #: los campos que declara su manifiesto ([objetos.X.campos.Y], telar.campos.Campo)
+        self._campos = tuple(campos)
         #: cómo se llaman los suyos juntos, en una lista (`plural` en su [objetos.X]); sin él, el tipo
         self.plural = plural or nombre
 
@@ -936,9 +1003,33 @@ class DeModulo(Tipo):
 
     def ver(self, ctx, d):
         r = self._consultar(ctx, self._ver, {"id": d.id}, d.maquina)
-        datos = {k: v for k, v in r.items() if k in Objeto.model_fields and k not in ("direccion", "tipo", "id")}
+        datos = {k: v for k, v in r.items() if k in Objeto.model_fields and k not in ("direccion", "tipo", "id", "editables")}
         datos.setdefault("acciones", [{"nombre": a} for a in self._acciones])
-        return Objeto(direccion=str(d), tipo=self.nombre, id=d.id, maquina=d.maquina, **datos)
+        o = Objeto(direccion=str(d), tipo=self.nombre, id=d.id, maquina=d.maquina, **datos)
+        if self._campos:
+            from telar import campos as mod_campos
+
+            o.editables = mod_campos.de_modulo(ctx, self._campos, o.campos)
+        return o
+
+    def cambiar(self, ctx, d, campo, valor, version="", *, diferido=True):
+        """Su consulta `escribir` ([objetos.X.campos.Y]): recibe {id, campo, valor, version} y da lo escrito: {valor?,
+        antes?, version?, cambio?}. El valor se revisa antes contra la declaración (422), y lo que no tiene `escribir`
+        no se cambia (403). El módulo escribe lo suyo y su commit es suyo."""
+        from telar import campos as mod_campos
+
+        c = next((x for x in self._campos if x.clave == campo), None)
+        if c is None:
+            raise ErrorDeServicio(f"«{self.nombre}» no tiene un campo «{campo}» que se cambie"
+                                  + (f": {', '.join(x.clave for x in self._campos)}" if self._campos else ""), 404)
+        if c.manda or not c.escribir:
+            raise ErrorDeServicio(f"{c.nombre or c.clave}: " + (f"lo manda {c.manda}: se cambia allá" if c.manda
+                                                                 else "su módulo no dice cómo se escribe"), 403)
+        v = mod_campos.valor_de(c, valor)
+        r = self._consultar(ctx, c.escribir, {"id": d.id, "campo": campo, "valor": v, "version": version}, d.maquina)
+        antes = str(r.get("antes", "") or "")
+        return Cambiado(direccion=str(d), campo=campo, valor=str(r.get("valor", v)), antes=antes,
+                        version=str(r.get("version", "") or ""), cambio=bool(r.get("cambio", True)))
 
     def listar(self, ctx):
         """Su consulta `listar` ([objetos.X] listar = "<orden>"): recibe {"tipo": …} y da {"objetos": [{id, titulo,
@@ -962,8 +1053,13 @@ class DeModulo(Tipo):
                 continue
             datos = {k: v for k, v in o.items() if k in Objeto.model_fields and k not in ("direccion", "tipo", "id", "maquina")}
             datos.setdefault("acciones", [{"nombre": a} for a in self._acciones])
+            datos.pop("editables", None)
             try:
                 salida.append(Objeto(direccion=direccion_de(self.nombre, ident), tipo=self.nombre, id=ident, **datos))
+                if self._campos:
+                    from telar import campos as mod_campos
+
+                    salida[-1].editables = mod_campos.de_modulo(ctx, self._campos, salida[-1].campos)
             except ValidationError as e:
                 fallas.append(f"{direccion_de(self.nombre, ident)}: no tiene la forma de un objeto "
                               f"({e.errors()[0].get('loc', ('?',))[0]})")
@@ -1213,7 +1309,8 @@ def tipos(ctx) -> dict[str, Tipo]:
         for nombre, o in getattr(m, "objetos", {}).items():
             if nombre not in salida:
                 salida[nombre] = DeModulo(m.nombre, nombre, o["ver"], tuple(o.get("acciones", ())), o.get("descripcion", ""),
-                                          o.get("esperando", ""), o.get("listar", ""), o.get("plural", ""))
+                                          o.get("esperando", ""), o.get("listar", ""), o.get("plural", ""),
+                                          tuple(o.get("campos", ())))
     return salida
 
 
@@ -1253,3 +1350,10 @@ def listar(ctx, tipo: str) -> Objetos:
 def hacer(ctx, direccion: str, accion: str, params: dict | None = None, version: str = "") -> Hecho:
     d = leer(direccion)
     return _tipo(ctx, d).hacer(ctx, d, accion, params or {}, version)
+
+
+def cambiar(ctx, direccion: str, campo: str, valor, version: str = "", *, diferido: bool = True) -> Cambiado:
+    """Cambia un campo de un objeto (uno de sus `editables`), con la versión que se leyó (telar.campos). `diferido`:
+    el commit espera a que se cierre la ventana de deshacer (la página); sin eso, va ahora (la CLI)."""
+    d = leer(direccion)
+    return _tipo(ctx, d).cambiar(ctx, d, campo, valor, version, diferido=diferido)

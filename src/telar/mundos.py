@@ -387,9 +387,8 @@ def _escribir(destino: Path, texto: str) -> None:
 def _valor(nombre: str, campo: str, v):
     """Un campo de `[mundos.<nombre>]` como se escribe: las listas, sus textos sin espacios a los lados ni repetidos
     (en un texto, separados por coma); el horario, un texto si es un tramo y una lista si son varios (en un texto,
-    separados por «;», porque un tramo lleva comas: «lun,mié 9-13»); el color, el tema y el arte, un texto; los modos, una lista
-    con sus nombres de antes pasados a los de ahora (`estandar` es `tactica`). Vacío: None, que quita la línea (sin
-    modos, el mundo los tiene todos)."""
+    separados por «;», porque un tramo lleva comas: «lun,mié 9-13»); el color, el tema y el arte, un texto; los modos, una
+    lista. Vacío: None, que quita la línea (sin modos, el mundo los tiene todos)."""
     from telar.config import ErrorDeConfig
 
     if v is None:
@@ -403,10 +402,6 @@ def _valor(nombre: str, campo: str, v):
     if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
         raise ErrorDeConfig(f"mundos.{nombre}.{campo}: se esperaba una lista de textos, llegó {v!r}")
     lista = list(dict.fromkeys(x.strip() for x in v if x.strip()))
-    if campo == "modos":
-        from telar.modos import ALIAS
-
-        lista = list(dict.fromkeys(ALIAS.get(x, x) for x in lista))
     if not lista:
         return None
     return lista[0] if campo == "horario" and len(lista) == 1 else lista

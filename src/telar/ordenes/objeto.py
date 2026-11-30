@@ -4,6 +4,8 @@
     telar objeto hilo:Telar --json
     telar objeto tarea:T366 completar --params '{"nota": "listo"}' [--version V]
     telar objeto hilo:Faro mensaje --params '{"texto": "¿quedó?"}'
+    telar objeto proyecto:iniciativas/faro campo estado "en pausa" [--version V]   cambiar uno de sus campos
+    telar objeto proyecto:iniciativas/faro campo responsable ""                    quitarlo (si se puede)
     telar objeto --tipos                           los tipos que hay, los de fábrica y los de los módulos
     telar objeto tarea --listar                    los de un tipo (también «tarea:»), si el tipo sabe listarlos
     telar objeto --buscar "revisa tarea:T366 y hilo:Faro"   las direcciones que hay en un texto
@@ -12,6 +14,11 @@ Una dirección es `tipo:id`, y `@máquina` cuando importa: `tarea:T366`, `hilo:T
 `proyecto:proyectos/faro`, `archivo:telar:docs/x.md`. Con `--json`, la salida es el objeto (o lo que
 hizo la acción); si no se pudo, `{"error": …, "codigo": …}` (404: no existe; 409: cambió; 422: el pedido no
 sirve).
+
+`campo <campo> <valor>` cambia uno de sus campos editables (los que lista en `editables`, telar.campos): escribe esa
+línea de su documento y nada más, y commitea ese archivo al tiro (la página espera a que se cierre su ventana de
+deshacer); lo sube solo donde telar ya sube solo (el repositorio de la raíz), y si no, queda commiteado. 403: ese campo
+no se cambia aquí (lo dice por qué).
 """
 
 from __future__ import annotations
@@ -30,7 +37,8 @@ def main(argv: list[str], ctx) -> int:
     p = _comun.analizador("objeto", AYUDA)
     p.epilog = __doc__
     p.add_argument("direccion", nargs="?", default="", help="tipo:id, como tarea:T366")
-    p.add_argument("accion", nargs="?", default="", help="una de sus acciones (sin ella, verlo)")
+    p.add_argument("accion", nargs="?", default="", help="una de sus acciones (sin ella, verlo), o «campo»")
+    p.add_argument("resto", nargs="*", default=[], help="con «campo»: el campo y su valor")
     p.add_argument("--params", default="{}", help="los parámetros de la acción, en JSON")
     p.add_argument("--version", default="", help="la versión que se leyó: si cambió, no se hace")
     p.add_argument("--tipos", action="store_true", help="los tipos que hay")
@@ -75,6 +83,22 @@ def main(argv: list[str], ctx) -> int:
         if objetos.es_tipo(o.direccion) and not o.accion:
             raise ErrorDeServicio(f"«{o.direccion}» es un tipo, no un objeto: telar objeto {o.direccion.rstrip(':')} "
                                   "--listar lista los suyos; uno se abre con tipo:id", 422)
+        if o.accion == "campo":
+            if len(o.resto) != 2:
+                raise ErrorDeServicio("campo: ¿cuál y qué? telar objeto <dirección> campo <campo> <valor> (\"\" lo quita)", 422)
+            r = objetos.cambiar(ctx, o.direccion, o.resto[0], o.resto[1], o.version, diferido=False)
+            if o.json:
+                return _comun.escribir_json(r.model_dump(mode="json"))
+            if not r.cambio:
+                print(f"{r.direccion}: {r.campo} ya decía «{r.valor}»")
+                return 0
+            print(f"{r.direccion}: {r.campo}: {r.antes or '—'} → {r.valor or '—'}  " + _comun.tenue(r.archivo))
+            como = {"subido": "commiteado y subido", "commiteado": "commiteado; se sube con la próxima sincronización",
+                    "nada": "sin nada que commitear", "sin-git": "no está en un repositorio git: sin commit"}
+            print(_comun.tenue(f"  {como.get(r.commit, r.commit)}"))
+            return 0 if r.commit not in ("choque", "fallo", "apartado") else 1
+        if o.resto:
+            raise ErrorDeServicio(f"de más: {' '.join(o.resto)} (los parámetros de una acción van en --params)", 422)
         if o.accion:
             try:
                 params = json.loads(o.params)
@@ -116,3 +140,10 @@ def _imprimir(x) -> None:
         print("  enlaces: " + " · ".join(x.enlaces))
     if x.acciones:
         print("  acciones: " + ", ".join(a.nombre for a in x.acciones))
+    for clave, e in x.editables.items():
+        valor = e.get("valor") or e.get("vacio") or "—"
+        if e.get("solo_lectura"):
+            print(_comun.tenue(f"  campo {clave}: {valor}  · no se cambia aquí: {e['solo_lectura']}"))
+            continue
+        posibles = ", ".join(v.get("nombre") or v["valor"] for v in e.get("valores") or [])
+        print(f"  campo {clave}: {valor}" + _comun.tenue(f"  · {e['tipo']}" + (f": {posibles}" if posibles else "")))

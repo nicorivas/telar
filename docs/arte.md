@@ -148,7 +148,9 @@ registrado: que mida el lienzo, que se vea mientras pasa, que avance y que al te
 
 ## Cómo se anima
 
-`web/arte-vivo.ts`: un solo `requestAnimationFrame` para todas las tarjetas, solo mientras la ventana está abierta y la
+`web/arte-vivo.ts`, un uso de lo mismo que mueve las animaciones ([animaciones.md](animaciones.md): `web/vivo.ts` y el latido
+de la página, `web/latido.ts`): un solo `requestAnimationFrame` para todas las tarjetas (y para todo lo que se mueve en la
+página), solo mientras la ventana está abierta y la
 pestaña se ve (cerrada, ningún cuadro más), y el DOM se toca solo cuando cambia el cuadro (a los fps del arte, o del efecto
 mientras pasa). Solo anima lo que se ve: un `IntersectionObserver` dice qué artes están a la vista (con muchos mundos, la
 ventana se desplaza), y los demás ni avanzan ni se dibujan; si no se ve ninguno, ningún `requestAnimationFrame`. Lo que se

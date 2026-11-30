@@ -54,11 +54,26 @@ def lista(ctx, *, proyecto: str = "", desde: date | None = None, hasta: date | N
     if tareas:
         leidas.sumar(_de_tareas(ctx, set(unidades), fallas))
     fallas = [*los_mapas.fallas, *fallas]  # los mapas mal escritos, y los documentos que nombran uno que no hay
-    elegidas = mod_fechas.filtrar(leidas.fechas, proyecto=proyecto, desde=desde, hasta=hasta)
+    # lo propio de cada unidad (telar.estado_propio): el plazo que dice la persona manda sobre el fin de su fuente, y el
+    # de una terminada o descartada a mano no avisa que venció. Antes de filtrar: el fin cambia
+    from telar import estado_propio
+
+    todas = estado_propio.aplicar_a_fechas([f.a_json() for f in leidas.fechas], unidades)
+    elegidas = _filtrar(todas, proyecto=proyecto, desde=desde, hasta=hasta)
     saltadas = leidas.saltadas
     if proyecto.strip("/"):
         saltadas = [x for x in saltadas if x.startswith(f"{proyecto.strip('/')}/")]
-    return Fechas(fechas=[Fecha(**f.a_json()) for f in elegidas], saltadas=saltadas, fallas=fallas)
+    return Fechas(fechas=[Fecha(**f) for f in elegidas], saltadas=saltadas, fallas=fallas)
+
+
+def _filtrar(fechas: list[dict], *, proyecto: str = "", desde: date | None = None, hasta: date | None = None) -> list[dict]:
+    """`telar.fechas.filtrar`, sobre las fechas ya como JSON: las de un proyecto (y lo que tiene adentro) y las que tocan
+    el intervalo, ordenadas por inicio."""
+    proyecto = proyecto.strip("/")
+    salida = [f for f in fechas
+              if (not proyecto or f["proyecto"] == proyecto or f["proyecto"].startswith(f"{proyecto}/"))
+              and (desde is None or f["fin"] >= desde.isoformat()) and (hasta is None or f["inicio"] <= hasta.isoformat())]
+    return sorted(salida, key=lambda f: (f["inicio"], f["fin"], f["proyecto"], f["titulo"]))
 
 
 def _de_tareas(ctx, unidades: set[str], fallas: list[str]):

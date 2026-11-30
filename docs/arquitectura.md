@@ -659,16 +659,16 @@ esperas` (y `GET /esperas`) las junta en una sola lista, sin mover ninguna de su
   más viejo a lo más nuevo, con buscador y filtros por grupo. Su fila en DASHBOARD lleva el número de lo que pregunta
   (los hilos que esperan, las decisiones y las preguntas en las tareas), que la pantalla relee cada minuto y medio
   mientras la página se ve (`PestanaDashboard.cuenta`, en `vistas/hilos.ts`).
-- **También en «táctica»** (`vistas/dashboard/tactica.ts`, la vista de partida del orden por modos; por ahora una pestaña
-  más, la primera de DASHBOARD): su bloque Decidir son las mismas esperas en el orden de la urgencia
+- **También en «táctica»** (`vistas/dashboard/tactica.ts`: la pestaña, la vista del modo táctica en una configuración
+  que lo tiene; de fábrica, la primera de DASHBOARD): su bloque Decidir son las mismas esperas en el orden de la urgencia
   (`vistas/dashboard/urgencia.ts`: alguien espera > vence hoy > el plan la puso hoy > vence esta semana > antigüedad, sin
   la marca de un agente; la deuda no entra), hasta siete filas, en lotes: las preguntas `decide` de un mismo agente, los
   retenidos todos juntos y, de lo demás, lo de una misma clase y un mismo proyecto. Su barra lleva cuántas decisiones
   esperan (todas, no solo las que preguntan). Un lote se contesta en la misma ventana, una tras otra. Las filas de
   tareas (las de las vías y las de Hacer) llevan al pasar el mouse el ícono de fecha de la lista de tareas: mover la fecha
   no contesta lo que espera, que sigue en su vía.
-- **Y la deuda, en el filtro «deuda» de tareas**: lo vencido hace más de 30 días. El modo estrategia (mirar con calma) no
-  tiene pantalla propia: abre en proyectos, con el tablero y las decisiones (módulos tablero y registro) como sus
+- **Y la deuda, en el filtro «deuda» de tareas**: lo vencido hace más de 30 días. El modo estrategia (mirar con calma; un modo
+  de la configuración desde el 26-nov-2026, docs/configuracion.md) no tiene pantalla propia: abre en proyectos, con el tablero y las decisiones (módulos tablero y registro) como sus
   otras pestañas. La pantalla «estrategia», que juntaba esas fuentes en un recorrido, se sacó el 19-nov-2026
   (`telar.config.PESTANAS_RETIRADAS`).
 - **Se contesta en una sola ventana** (`web/contestar.ts`, que dibuja `componentes/contestar.ts` sobre `ventana()` y abre

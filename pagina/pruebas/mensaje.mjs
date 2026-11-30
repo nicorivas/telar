@@ -250,8 +250,8 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
     montar({ direccion: 'tarea:T84', fila: FILA, sobre: 'T84' });
     await dormir(20);
     const nombres = () => MW.opciones(MW.estado('tarea:T84')).map(o => (o.separador ? `[${o.label}]` : o.label));
-    const esperado = ['su hilo · Faro', 'hilo nuevo', '[hilos]', 'Libre', 'Molino', 'Viejo', '[agentes]', 'Cartero', 'Archivista'];
-    assert.deepEqual(nombres(), esperado, 'su hilo, uno nuevo, los hilos (abiertos y recientes primero) y los agentes: los del trabajo y los sin mundo');
+    const esperado = ['conversar sobre esto', 'su hilo · Faro', 'hilo nuevo', '[hilos]', 'Libre', 'Molino', 'Viejo', '[agentes]', 'Cartero', 'Archivista'];
+    assert.deepEqual(nombres(), esperado, 'conversar (web/conversar.ts), su hilo, uno nuevo, los hilos (abiertos y recientes primero) y los agentes: los del trabajo y los sin mundo');
     // ⌘K, en el modo todo, muestra lo de otro mundo (al final); la barra no
     mundo.ordenarSolo(true);
     try {
@@ -268,7 +268,7 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
     assert.deepEqual([op.Libre.color, op.Cartero.color, op['hilo nuevo'].color], ['azul', 'violeta', 'verde']);
     // en personal, lo de personal (y el que pide esconderse, en su mundo, sí)
     mundo.poner('personal');
-    assert.deepEqual(nombres().filter(n => !n.startsWith('su hilo') && n !== 'hilo nuevo'),
+    assert.deepEqual(nombres().filter(n => !n.startsWith('su hilo') && n !== 'hilo nuevo' && n !== 'conversar sobre esto'),
         ['[hilos]', 'Casa', 'Libre', 'Jardín › T12 la poda', '[agentes]', 'Jardín', 'Archivista', 'Huerta'],
         'en personal, lo suyo (el hijo de un agente, como en ⌘K; el agente con su hilo abierto, primero)');
     mundo.poner('trabajo');
@@ -361,7 +361,7 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
     assert.ok(menu, 'un clic en el destino abre la lista');
     const titulo = f => f.querySelector('.item-titulo').textContent;
     const filas = [...menu.querySelectorAll('.item[data-k]')].map(titulo);
-    assert.deepEqual(filas, ['su hilo · Faro', 'hilo nuevo', 'Libre', 'Molino', 'Viejo', 'Cartero', 'Archivista'], 'la lista (ui.menu, filas item()), del mundo puesto');
+    assert.deepEqual(filas, ['conversar sobre esto', 'su hilo · Faro', 'hilo nuevo', 'Libre', 'Molino', 'Viejo', 'Cartero', 'Archivista'], 'la lista (ui.menu, filas item()), del mundo puesto');
     [...menu.querySelectorAll('.item[data-k]')].find(f => titulo(f) === 'Cartero').click();
     await dormir(20);
     assert.equal(q('.mensaje-destino-nombre').textContent, 'Cartero', 'elegido');
@@ -430,6 +430,46 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
         'leídos, al pedido');
 }
 
+// ── 7c. un destino propio de la vista (`propio`: el comentario de una lectura): de entrada, primero en la lista; lo
+//    escrito va a la vista, no a /actuar; si no queda, vuelve con el porqué; y se puede elegir un hilo igual ──
+{
+    MW.olvidar(); sessionStorage.clear(); pedidos.length = 0;
+    const llegados = [];
+    let falla = '';
+    const propio = { nombre: 'comentario', icono: 'C', color: 'violeta', detalle: 'queda en la ficha', placeholder: 'escribe un comentario',
+        dicho: 'guardado en la ficha', enviar: async t => { llegados.push(t); return falla || undefined; } };
+    const c = { contexto: { texto: 'la lectura', titulo: 'Rojas', origen: 'la pestaña «leer»' }, nombre: 'Rojas', llave: 'leer:l:k', a: MW.PROPIO, propio };
+    montar(c);
+    assert.equal(q('.mensaje-destino-nombre').textContent, 'comentario', 'de entrada, el propio');
+    assert.equal(campo().placeholder, 'escribe un comentario', 'con lo que dice su campo');
+    assert.ok(!q('.mensaje').classList.contains('buscando'), 'no espera a nadie');
+    assert.deepEqual(MW.opciones(MW.estado('leer:l:k')).slice(0, 3).map(o => o.valor), [MW.PROPIO, MW.CONVERSAR, MW.NUEVO], 'primero en la lista, y después conversar y uno nuevo');
+    escribir('una frase\ncon dos líneas'); tecla(campo(), 'Enter');
+    await dormir(20);
+    assert.deepEqual(llegados, ['una frase\ncon dos líneas'], 'a la vista, tal cual');
+    assert.ok(!pedidos.some(p => p.ruta === '/api/actuar'), 'no va a ningún hilo');
+    assert.equal(campo().value, '', 'el campo queda vacío');
+    assert.match(q('.mensaje-dijo').textContent, /enviado.*guardado en la ficha/);
+    // no quedó: vuelve, con el porqué
+    falla = 'el proveedor no contestó';
+    escribir('otra'); tecla(campo(), 'Enter');
+    await dormir(20);
+    assert.equal(campo().value, 'otra', 'lo escrito vuelve');
+    assert.match(q('.mensaje-dijo').textContent, /no se envió.*el proveedor no contestó/);
+    // elegir un hilo nuevo: lo escrito va a /actuar, con la lectura de contexto
+    falla = '';
+    const ops = MW.opciones(MW.estado('leer:l:k'));
+    assert.ok(ops.some(o => o.valor === MW.NUEVO));
+    pedidos.length = 0;
+    // (otra barra, que parte en uno nuevo: lo escrito que no se mandó guarda el destino de esa, el propio)
+    MW.olvidar(); sessionStorage.clear(); localStorage.clear();
+    montar({ ...c, a: MW.NUEVO });
+    escribir('conversemos esto'); tecla(campo(), 'Enter');
+    await dormir(20);
+    assert.deepEqual(pedidos.find(p => p.ruta === '/api/actuar')?.cuerpo, { nota: 'conversemos esto', nuevo: true, nombre: 'Rojas', contexto: c.contexto },
+        'con otro destino, la barra de siempre');
+}
+
 // ── 8. la ficha en foco: arriba las pestañas, al medio las tarjetas, abajo las acciones y la barra de mensaje ──
 {
     MW.olvidar();
@@ -446,8 +486,8 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
     const f = new PantallaFoco(tablero);
     f.pintar();
     const i = s => pintado.indexOf(s);
-    assert.ok(i('class="pestanas foco-modos"') >= 0 && i('class="pestanas foco-modos"') < i('foco-cuerpo') && i('foco-cuerpo') < i('foco-acciones')
-        && i('foco-acciones') < i('class="mensaje'), 'de arriba abajo: pestañas, tarjetas, acciones, mensaje');
+    assert.ok(i('class="pestanas foco-modos"') >= 0 && i('class="pestanas foco-modos"') < i('foco-cuerpo') && i('foco-cuerpo') < i('pie-acciones')
+        && i('pie-acciones') < i('class="mensaje'), 'de arriba abajo: pestañas, tarjetas, acciones, mensaje');
     document.body.innerHTML = pintado;
     assert.deepEqual([...document.querySelectorAll('.foco-modos .pestana')].map(p => `${p.dataset.valor}:${p.getAttribute('aria-selected')}:${p.querySelector('.pestana-cuenta').textContent}`),
         ['gestion:true:2', 'concentracion:false:1'], 'gestión abierta, con cuántas hay en cada una');
@@ -466,7 +506,7 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
     // sin tarjetas, ni acciones ni barra
     DIA.pendientes = [];
     f.pintar();
-    assert.ok(!pintado.includes('foco-acciones') && !pintado.includes('class="mensaje'), 'nada que decidir: sin acciones ni barra');
+    assert.ok(!pintado.includes('pie-acciones') && !pintado.includes('class="mensaje'), 'nada que decidir: sin acciones ni barra');
 }
 
 console.log('mensaje: ok');

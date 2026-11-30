@@ -26,3 +26,41 @@
   --tarjeta-pad-y-holgada: 1.5lh;
   --tarjeta-aire: 1lh;
 }
+
+/* el teléfono (body.angosto: un teléfono o una ventana de menos de 700px): toda fila horizontal mide el blanco táctil,
+   se apriete o no, y la densidad elegida da lo mismo (compacta, cómoda o amplia: táctil, con el aire de la compacta).
+   Un solo token, --tactil (tokens.css): las filas de una lista lo toman de --item-alto, que es un interlineado (sin
+   unidad: tres líneas, lo que mide --tactil con una letra de 12.3px o más); las barras, de --pantalla-barra-alto, con
+   su línea, y su línea de texto va al medio (--barra-pad-y). Lo que en tokens.css sale de estas medidas se vuelve a
+   decir aquí: una variable que nombra a otra la lee donde se declara (en la raíz), no donde se usa. Va al final, para
+   ganarle a una densidad puesta en la misma caja (una muestra del catálogo) */
+.angosto,
+.angosto[data-densidad] {
+  --item-alto: calc(var(--alto) * 3);
+  --item-pad-x: 1.5ch;
+  --item-hondo: 2ch;
+  --item-hueco: 1ch;
+  --item-accion-pad: 0ch;
+  --tarjeta-pad-y: .5lh;
+  --tarjeta-pad-y-holgada: 1lh;
+  --tarjeta-aire: .5lh;
+  --entre-iconos: calc(var(--item-alto) * 1em);
+  --celda-marca: calc(var(--alto) * 1em);
+  --boton-celda-x: var(--item-pad-x);
+  --pantalla-margen: var(--item-pad-x);
+  --buscador-margen: var(--pantalla-margen);
+  --pestanas-margen: var(--pantalla-margen);
+  --pestana-pad-x: var(--pantalla-margen);
+  --mensaje-margen: var(--pantalla-margen);
+  --pantalla-barra-alto: var(--barra-tactil-alto);
+  --pestanas-alto: var(--pantalla-barra-alto);
+  --mensaje-alto: var(--pantalla-barra-alto);
+  --barra-pad-y: max(0px, (var(--tactil) - 1lh) / 2);
+  /* la escala de huecos (tokens.css): el tamaño estándar es el blanco táctil, 50.7px con la letra de 13; un cuarto,
+     12.7px, entre los íconos de una familia, y una celda junta mide 28.3px */
+  --hueco-entero: var(--tactil);
+  --hueco-medio: calc(var(--hueco-entero) / 2);
+  --hueco-cuarto: calc(var(--hueco-entero) / 4);
+  --celda-junta: calc(var(--item-ranura) + var(--hueco-cuarto));
+  --celda-borde: calc(var(--pantalla-margen) - var(--hueco-cuarto) / 2);
+}

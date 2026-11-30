@@ -97,139 +97,18 @@ def para_la_pagina(ini) -> dict:
 
 # ── escribir en la ficha ───────────────────────────────────────────────────────────────────────────────────────────
 
-#: una línea `clave: valor` de primer nivel (sin sangría), como la lee telar.ordenes.proyectos.frontmatter_de
-_CLAVE = re.compile(r"^([A-Za-z_][\w-]*)[ \t]*:")
-#: lo que en YAML no puede ir sin comillas al comienzo de un valor
-_INICIO_RARO = set("-?:,[]{}#&*!|>'\"%@`")
-#: palabras que YAML no lee como texto
-_NO_TEXTO = {"true", "false", "yes", "no", "on", "off", "null", "~", "y", "n"}
-
-
-def _final(linea: str) -> tuple[str, str]:
-    """(la línea sin su final, el final: `\\r\\n`, `\\n` o "")."""
-    if linea.endswith("\r\n"):
-        return linea[:-2], "\r\n"
-    if linea.endswith("\n"):
-        return linea[:-1], "\n"
-    return linea, ""
-
-
-def _partir_valor(resto: str) -> tuple[str, str, str]:
-    """Lo que sigue a `clave:` y sus espacios: (el valor como está escrito, sus comillas — `"`, `'` o "" —, lo que va
-    después: espacios y el comentario). Un valor entre comillas termina en su comilla de cierre; uno sin comillas, en
-    el primer « #». Sin valor y con un comentario («estado:   # falta»), el valor es "" y el comentario va después."""
-    if resto.startswith("#"):
-        return "", "", " " + resto
-    if resto[:1] in ('"', "'"):
-        q = resto[0]
-        i = 1
-        while i < len(resto):
-            if q == '"' and resto[i] == "\\":
-                i += 2
-                continue
-            if resto[i] == q:
-                if q == "'" and resto[i + 1:i + 2] == "'":
-                    i += 2
-                    continue
-                return resto[: i + 1], q, resto[i + 1:]
-            i += 1
-        return resto, "", ""  # sin cerrar: se trata como sin comillas, entero
-    m = re.search(r"[ \t]+#", resto)
-    valor = resto[: m.start()] if m else resto
-    sin_espacio = valor.rstrip(" \t")
-    return sin_espacio, "", resto[len(sin_espacio):]
-
-
-def _sin_comillas(valor: str, q: str) -> str:
-    if not q:
-        return valor.strip()
-    dentro = valor[1:-1]
-    return dentro.replace("''", "'") if q == "'" else dentro.replace('\\"', '"').replace("\\\\", "\\")
-
-
-def _necesita_comillas(v: str) -> bool:
-    if not v or v != v.strip() or v[0] in _INICIO_RARO or v.lower() in _NO_TEXTO:
-        return True
-    if ": " in v or " #" in v or v.endswith(":") or "\t" in v:
-        return True
-    return bool(re.fullmatch(r"[-+]?(\d[\d_]*)?\.?\d+([eE][-+]?\d+)?", v))
-
-
-def _con_comillas(v: str, q: str) -> str:
-    """El valor escrito con esas comillas; sin comillas, solo si YAML lo lee como el mismo texto (si no, dobles)."""
-    if q == "'":
-        return "'" + v.replace("'", "''") + "'"
-    if q == '"' or _necesita_comillas(v):
-        return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    return v
-
-
-def _reemplazar(linea: str, valor: str, clave: str) -> tuple[str, str]:
-    """La línea `clave: …` con otro valor, y el que tenía. Queda como estaba lo demás: cómo se escribió la clave y
-    sus espacios, las comillas del valor, el comentario del final y el final de línea. ErrorDeEstado si su valor no es
-    de una línea (un bloque `|`, una lista o un mapa)."""
-    cuerpo, fin = _final(linea)
-    m = re.match(rf"^({re.escape(clave)}[ \t]*:[ \t]*)(.*)$", cuerpo)
-    if not m:  # pragma: no cover - quien llama ya la reconoció
-        raise ErrorDeEstado(f"{clave}: no es una línea «{clave}: valor»")
-    prefijo, resto = m.groups()
-    escrito, q, despues = _partir_valor(resto)
-    if not q and escrito[:1] in ("|", ">", "[", "{", "&", "*", "!"):
-        raise ErrorDeEstado(f"`{clave}:` de su frontmatter no es un valor de una línea ({escrito[:20]}…): no lo toco")
-    if not prefijo.endswith((" ", "\t")):
-        prefijo += " "
-    return prefijo + _con_comillas(valor, q) + despues + fin, _sin_comillas(escrito, q)
-
 
 def con_estado(texto: str, estado: str, desde: str) -> tuple[str, str]:
     """El texto de una ficha con `estado:` y `estado_desde:` cambiados (o agregados), y el estado que decía antes ("" si
-    no decía). Pura: no lee ni escribe. ErrorDeEstado si su frontmatter no deja escribirlo."""
-    bom = "﻿" if texto.startswith("﻿") else ""
-    cuerpo = texto[len(bom):]
-    partes = cuerpo.split("\n")
-    lineas = [p + "\n" for p in partes[:-1]] + ([partes[-1]] if partes[-1] else [])
-    fin = "\r\n" if lineas and lineas[0].endswith("\r\n") else "\n"
-    cierre = None
-    if lineas and _final(lineas[0])[0].rstrip(" \t") == "---":
-        cierre = next((i for i in range(1, len(lineas)) if _final(lineas[i])[0].rstrip(" \t") == "---"), None)
-        if cierre is None:
-            raise ErrorDeEstado("su frontmatter no se cierra (falta el `---` de abajo): no lo toco")
-    if cierre is None:
-        # sin frontmatter: uno nuevo, arriba, con las dos líneas
-        nuevo = f"---{fin}estado: {_con_comillas(estado, '')}{fin}estado_desde: {desde}{fin}---{fin}"
-        return bom + nuevo + cuerpo, ""
+    no decía). Pura: no lee ni escribe (telar.frontmatter.con_valores). ErrorDeEstado si su frontmatter no deja
+    escribirlo."""
+    from telar import frontmatter
 
-    def buscar(clave: str) -> int | None:
-        for i in range(1, cierre):
-            m = _CLAVE.match(lineas[i])
-            if m and m.group(1) == clave:
-                # un valor vacío con líneas con sangría debajo es una lista o un mapa: no es de una línea
-                vacio = not _final(lineas[i])[0][m.end():].split("#", 1)[0].strip()
-                siguiente = lineas[i + 1] if i + 1 < cierre else ""
-                if vacio and siguiente[:1] in (" ", "\t", "-"):
-                    raise ErrorDeEstado(f"`{clave}:` de su frontmatter no es un valor de una línea: no lo toco")
-                return i
-        return None
-
-    i_estado, i_desde = buscar("estado"), buscar("estado_desde")
-    antes = ""
-    if i_estado is not None:
-        lineas[i_estado], antes = _reemplazar(lineas[i_estado], estado, "estado")
-    if i_desde is not None:
-        lineas[i_desde], _ = _reemplazar(lineas[i_desde], desde, "estado_desde")
-    # las que faltan: `estado_desde:` justo después de `estado:`; `estado:` justo antes de `estado_desde:`; las dos, al
-    # final del frontmatter. Con el final de línea de la ficha
-    nueva_estado = f"estado: {_con_comillas(estado, '')}{fin}"
-    nueva_desde = f"estado_desde: {desde}{fin}"
-    if i_estado is not None and i_desde is None:
-        lineas.insert(i_estado + 1, nueva_desde)
-    elif i_estado is None and i_desde is not None:
-        lineas.insert(i_desde, nueva_estado)
-    elif i_estado is None and i_desde is None:
-        # la línea de antes del cierre puede no terminar en un final (un frontmatter sin nada más): no pasa, el cierre
-        # siempre viene después de un `\n`
-        lineas[cierre:cierre] = [nueva_estado, nueva_desde]
-    return bom + "".join(lineas), antes
+    try:
+        nuevo, antes = frontmatter.con_valores(texto, [("estado", estado), ("estado_desde", desde)])
+    except frontmatter.ErrorDeFrontmatter as e:
+        raise ErrorDeEstado(str(e)) from e
+    return nuevo, antes["estado"]
 
 
 def escribir_estado(documento: Path, estado: str, desde: str) -> str:

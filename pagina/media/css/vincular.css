@@ -1,0 +1,133 @@
+/* Vincular una lectura a una nota (componentes/vincular.ts): la ventana donde se arma el vínculo y la frase con que se lee
+   uno hecho. Una sola letra, la de telar, del mismo tamaño en toda la ventana (la de la lectura es de la lectura: la nota
+   destino no la usa, para que no se confunda con ella); lo que distingue es el color (el del tipo: `--c`) y el ícono.
+   Dos bloques, cada uno con su título: la frase (sus campos: campo.css) y «la nota». */
+
+/* más ancha que una de confirmar: la frase y el comienzo de la nota se leen mejor en una línea larga */
+.ventana.vincular {
+  width: min(76ch, 100vw - 2 * var(--ventana-margen));
+
+  & .ventana-cabecera { padding-bottom: var(--e-1); }
+  & .ventana-cuerpo { padding-bottom: var(--e-1); }
+}
+
+/* los rótulos de bloque: la cabecera de una sección de la casa (item.css), de borde a borde */
+.vincular .vinc-rotulo { margin-top: var(--e-1); }
+
+.vinc-bloque { padding: .3lh var(--item-pad-x) .5lh; }
+
+/* la frase: los campos de la casa, con la etiqueta en su columna; la ventana ya da el margen */
+.vinc-campos .campo { padding: 0 var(--item-pad-x); }
+.vinc-la-frase { padding-inline: 0; }
+.vinc-campos .campo.vacio .campo-pista { visibility: visible; color: var(--acento); }
+.vinc-elegir { color: var(--acento); }
+/* el título de la nota entero, aunque ocupe dos líneas: es el destino. Partido, sus líneas con el interlineado del texto
+   (no el de una fila, que en el teléfono es el alto táctil) y la fila, con ese alto como mínimo */
+.vinc-campos .vinc-campo-nota {
+  align-items: start;
+  padding-block: max(0px, (var(--item-alto) - 1.5) * .5em);
+  line-height: 1.5;
+
+  & .campo-valor { white-space: normal; }
+}
+.vinc-tipo { color: var(--c, var(--violeta)); }
+.vinc-que { color: var(--texto-tenue); }
+.vinc-nota { color: var(--titulo, var(--texto)); }
+
+/* el porqué: siempre abierto, a su tamaño; su raya en el color del tipo cuando tiene el foco */
+.campo.vinc-campo-porque {
+  align-items: start;
+  line-height: inherit;
+  cursor: text;
+
+  &,
+  &:hover,
+  &:focus-within { background: none; }
+
+  & .campo-etiqueta { padding-top: .4rem; }
+  & .campo-valor { overflow: visible; white-space: normal; }
+}
+
+textarea.vinc-porque-campo {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(2lh + .8rem);
+  margin: 0;
+  padding: .4rem .8ch;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  color: var(--texto);
+  background: var(--bg-barra);
+  font: inherit;
+  line-height: 1.5;
+  resize: none;
+  box-shadow: inset 2px 0 0 var(--linea);
+  field-sizing: content;
+
+  &:focus { box-shadow: inset 2px 0 0 var(--c, var(--acento)); }
+  &::placeholder { color: var(--texto-tenue); }
+}
+
+.vinc-ancla { margin: .3lh 0 .2lh; color: var(--texto-tenue); }
+
+/* la nota destino: su título, dónde está, su comienzo (tenue y cortado: es contexto, no lo que se lee aquí) y cuántas
+   conexiones ya tiene */
+.vinc-nota-titulo { color: var(--titulo, var(--texto)); font-weight: bold; }
+.vinc-ruta { color: var(--texto-tenue); overflow-wrap: anywhere; cursor: pointer; }
+.vinc-ruta:hover { color: var(--acento); }
+
+.vinc-comienzo {
+  display: -webkit-box;
+  margin-top: .4lh;
+  overflow: hidden;
+  color: var(--texto-tenue);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+
+  & p, & ul, & ol, & li { display: inline; margin: 0; padding: 0; }
+  & p + p::before, & li + li::before { content: " "; }
+  & b, & strong { font-weight: normal; }
+  & code { color: inherit; }
+}
+
+.vinc-cuantas, .vinc-sin-nota { margin-top: .4lh; color: var(--texto-tenue); }
+
+/* el pie: lo que falta, a la izquierda; lo que falló, sobre la banda */
+.vinc-falta { color: var(--texto-tenue); }
+.vinc-falla { padding: 0 var(--item-pad-x) var(--e-1); color: var(--peligro); }
+
+/* la frase de un vínculo (la variante formulario, arriba; la sección «vínculos» de la ficha) */
+.vinc-frase {
+  & .vinc-sujeto, & .vinc-coma { color: var(--texto-tenue); }
+  & .vinc-hueco { color: var(--texto-tenue); }
+  & .vinc-porque { color: var(--texto); }
+}
+
+.vinc-en-vivo { padding: .3lh var(--item-pad-x) .4lh; border-bottom: var(--borde); white-space: normal; }
+.vinc-en-vivo .vinc-frase { white-space: normal; }
+
+/* en el teléfono, la pantalla entera: sin margen ni marco, el pie abajo con sus celdas del alto táctil (boton.css) */
+.angosto dialog.ventana-dialogo.vincular-dialogo {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+
+  & > .ventana { width: 100vw; height: 100dvh; max-height: none; border: 0; box-shadow: none; }
+}
+
+/* la sección «vínculos» de la ficha, al tiro (vistas/dashboard/relaciones.ts): dos grupos con su rótulo, lo vinculado con
+   su frase y lo que se puede vincular; de una propuesta, lo que propone */
+.relaciones.al-tiro {
+  & .rotulo-grupo-rel { margin: 0 0 .3lh; color: var(--texto-tenue); }
+  & .lista-rel + .rotulo-grupo-rel { margin-top: var(--tarjeta-aire, 1lh); }
+  & .rotulo-propone { color: var(--texto-tenue); }
+  /* la frase entera, sin tope de líneas (un bloque: ver tarjeta.css, la holgada), y sin la negrita de un título */
+  & .rel.entra .tarjeta-titulo { display: block; font-weight: normal; -webkit-line-clamp: none; }
+}
+
+/* el rótulo de un bloque, alineado con lo de adentro también en el teléfono */
+.vincular .vinc-rotulo { padding-inline: var(--item-pad-x); }

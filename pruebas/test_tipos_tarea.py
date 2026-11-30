@@ -384,6 +384,16 @@ class LaFichaYSusAcciones(Prueba):
         self.assertNotIn("dueño:", (self.dir / "T84.md").read_text())
 
 
+    def test_tamano_ofrece_los_validos_y_la_ficha_dice_el_de_ahora(self):
+        # la ficha lo elige de una lista (tareas.ts, `elegirTamano`): los que acepta el tipo, y el de ahora en el subtítulo
+        from telar.tipos import tarea as tipo
+        roles = {a.get("rol"): a for a in self.servicio.ficha(self.ctx, "T84").model_dump()["acciones"] if a.get("rol")}
+        self.assertEqual(roles["tamano"]["opciones"], list(tipo.TAMANOS))
+        self.servicio.accion(self.ctx, "T84", rol="tamano", texto="rapida")
+        self.assertIn("rápida", self.servicio.ficha(self.ctx, "T84").model_dump()["subtitulo"].split(" · "))
+        self.servicio.accion(self.ctx, "T84", rol="tamano", texto="larga")
+        self.assertIn("larga", self.servicio.ficha(self.ctx, "T84").model_dump()["subtitulo"].split(" · "))
+
     def test_esperar_y_prioridad_tienen_rol(self):
         self.servicio.accion(self.ctx, "T84", rol="espera", texto="Ramiro")
         self.assertIn("espera: Ramiro", (self.dir / "T84.md").read_text())

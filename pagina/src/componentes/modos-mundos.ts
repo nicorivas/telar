@@ -3,11 +3,12 @@
 // las variantes que se miraron para elegir dónde viven los controles). La cuenta del mundo por horario (`leerHorario`,
 // `mundoAhora`) son funciones puras, con su prueba.
 //
-// · El modo es una actitud, no un día: táctica (decidir y hacer; la vista de partida), estrategia (mirar con calma), foco
-//   (solo la terminal) y todo (ver y buscar todo, sin filtros ni topes; nunca es la de partida). Cada uno dice qué filas
-//   de DASHBOARD se ven, cómo va la barra de hilos, la terminal y los avisos. Se distinguen por su ícono; el puesto va en
-//   violeta, como la vista que se ve en la barra de una pantalla (componentes/pantalla.ts): un modo es una forma de mirar
-//   la página entera.
+// · El modo es una actitud, no un día. De fábrica vienen dos, todo (ver y buscar todo, sin filtros ni topes; el de
+//   partida sin configuración) y foco (solo la terminal); los demás son de la configuración (`[modos.<n>]`), como
+//   táctica (decidir y hacer) y estrategia (mirar con calma), el ejemplo de docs/configuracion.md y de este catálogo.
+//   Cada uno dice qué filas de DASHBOARD se ven, cómo va la barra de hilos, la terminal y los avisos. Se distinguen por su
+//   ícono; el puesto va en violeta, como la vista que se ve en la barra de una pantalla (componentes/pantalla.ts): un
+//   modo es una forma de mirar la página entera.
 // · El mundo es una parte de la vida (`[mundos]`): trabajo, personal… o ambos. Filtra la página entera (la barra, el
 //   número, las listas, el día). Cambia solo con su horario y a mano; a mano dura hasta el próximo cambio del horario.
 //   Se distingue por su color (el suyo, o uno por orden) y lo dice una palabra en él; la línea bajo la cabecera es la
@@ -27,30 +28,36 @@ import { I } from '../web/iconos';
 
 // ───────────────────────── los modos ─────────────────────────
 
+/** Las claves de los modos del ejemplo (`EJEMPLO`: el catálogo y sus muestras). */
 export type ClaveModo = 'tactica' | 'estrategia' | 'foco' | 'todo';
 
+/** Un modo en la banda: su clave, su nombre, su ícono (lo que lo distingue de los otros) y qué es, en una línea (su
+ *  ayuda); si es de fábrica (los de fábrica van en su orden, y los de la configuración entre ellos según el mundo: ver
+ *  `modosAdentro`) y su tecla (⌥⇧ y este número lo pone: su lugar en la lista, del 1 al 9). */
 export interface Modo {
-    clave: ClaveModo;
+    clave: string;
     nombre: string;
-    /** su ícono de la letra: lo que lo distingue de los otros */
     icono: string;
-    /** ⌥⇧ y este número lo pone */
-    tecla: string;
-    /** qué es, en una línea: su ayuda */
     que: string;
+    fabrica?: boolean;
+    tecla?: string;
 }
 
-/** Los cuatro, en su orden: el de las teclas, la cabecera y ⌥⇧M (el siguiente). */
+/** Los de fábrica, en su orden (telar.modos.DE_FABRICA): todo, el de partida sin configuración, y foco. */
 export const MODOS: readonly Modo[] = [
+    { clave: 'todo', nombre: 'todo', icono: I.lista, que: 'ver y buscar todo, sin filtros ni topes', fabrica: true },
+    { clave: 'foco', nombre: 'foco', icono: I.foco, que: 'solo la terminal', fabrica: true },
+];
+
+/** Los cuatro del ejemplo (docs/configuracion.md: táctica y estrategia, como modos propios, y los de fábrica), en el orden
+ *  de esa configuración: el del catálogo, sus teclas y ⌥⇧M. */
+export const EJEMPLO: readonly (Modo & { clave: ClaveModo; tecla: string })[] = [
     { clave: 'tactica', nombre: 'táctica', icono: I.correr, tecla: '1', que: 'decidir y hacer: lo de ahora' },
     { clave: 'estrategia', nombre: 'estrategia', icono: I.capas, tecla: '2', que: 'mirar con calma: proyectos, el tablero y las decisiones' },
-    { clave: 'foco', nombre: 'foco', icono: I.foco, tecla: '3', que: 'solo la terminal' },
-    { clave: 'todo', nombre: 'todo', icono: I.lista, tecla: '4', que: 'ver y buscar todo, sin filtros ni topes' },
+    { ...MODOS[1] as Modo & { clave: ClaveModo }, tecla: '3' },
+    { ...MODOS[0] as Modo & { clave: ClaveModo }, tecla: '4' },
 ];
-export const modo = (clave: string): Modo => MODOS.find(m => m.clave === clave) ?? MODOS[0];
-
-/** El modo al abrir la página: el que estaba puesto, salvo Todo, que nunca es la vista de partida (vuelve a Táctica). */
-export const alAbrir = (puesto: string): ClaveModo => (puesto === 'todo' || !MODOS.some(m => m.clave === puesto) ? 'tactica' : puesto as ClaveModo);
+export const modo = (clave: string): (typeof EJEMPLO)[number] => EJEMPLO.find(m => m.clave === clave) ?? EJEMPLO[0];
 
 // ───────────────────────── el horario de un mundo ─────────────────────────
 
@@ -203,8 +210,8 @@ export function decirTramo(t: TramoHorario): string {
 
 // ───────────────────────── los modos de cada mundo ─────────────────────────
 //
-// Cada mundo dice qué modos tiene (`[mundos.<n>] modos`; sin decirlo, todos): en personal no hacen falta táctica ni
-// estrategia. Mientras rige, la banda muestra solo esos, sus teclas no ponen otros, y si el modo puesto no es de ellos la
+// Cada mundo dice qué modos tiene (`[mundos.<n>] modos`; sin decirlo, todos): en personal no hacen falta los del
+// trabajo. Mientras rige, la banda muestra solo esos, sus teclas no ponen otros, y si el modo puesto no es de ellos la
 // página pasa al que se tuvo ahí la última vez o al primero de su lista; al volver al otro mundo, vuelve el que se tenía
 // ahí. Con ambos, los de los dos juntos.
 
@@ -246,7 +253,7 @@ export function modoAlEntrar(o: { permitidos: readonly string[] | null; existent
 /** Dónde viven los controles: A, en la cabecera; B, en una banda propia bajo ella (la elegida); C, en la barra de hilos. */
 export type Variante = 'a' | 'b' | 'c';
 export const VARIANTES: readonly { clave: Variante; nombre: string; que: string }[] = [
-    { clave: 'a', nombre: 'A · en la cabecera', que: 'los cuatro modos junto a la marca (en el teléfono, solo sus íconos y la palabra del puesto) y el mundo a la derecha, antes de los botones' },
+    { clave: 'a', nombre: 'A · en la cabecera', que: 'los modos junto a la marca (en el teléfono, solo sus íconos y la palabra del puesto) y el mundo a la derecha, antes de los botones' },
     { clave: 'b', nombre: 'B · una banda propia', que: 'el segundo nivel de la cabecera, de borde a borde: los modos a la izquierda y el mundo a la derecha (su nombre y su menú); la cabecera queda con la marca, la máquina y lo que se ve, el día y los botones. En el teléfono también va arriba, en una línea: los íconos de los modos con el puesto en palabra, y el mundo, cortado si no cabe' },
     { clave: 'c', nombre: 'C · en la barra de hilos', que: 'arriba de la barra: el mundo, y los modos como la primera fila de DASHBOARD; la cabecera solo dice el modo y el mundo (para cuando la barra no se ve)' },
 ];
@@ -254,57 +261,44 @@ export const VARIANTES: readonly { clave: Variante; nombre: string; que: string 
 /** El estilo que pone el color de un mundo (`--mundo-c`): el suyo, tenue si es «sin clasificar», nada si es ambos. */
 export const tintaMundo = (m: Mundo | undefined): string => (m ? ` style="--mundo-c: var(--${esc(m.color)})"` : '');
 
-/** Los cuatro modos, en una fila: el ícono de cada uno en su celda, el puesto en violeta y con su nombre; los demás, con
- *  su nombre solo si hay lugar (`.txt`, que la cabecera esconde con poco ancho). Ninguno lleva número. Con `solo`, los
- *  que tiene el mundo puesto (el puesto, siempre). */
-export function modosEnFila(puesto: ClaveModo, o: { clase?: string; propio?: string; solo?: readonly string[] | null } = {}): string {
-    return `<nav class="modos-fila${o.clase ? ` ${o.clase}` : ''}">${modosAdentro(puesto, o)}</nav>`;
+/** Los modos, en una fila: el ícono de cada uno en su celda, el puesto en violeta y con su nombre; los demás, con su
+ *  nombre solo si hay lugar (`.txt`, que la cabecera esconde con poco ancho). Ninguno lleva número. Con `solo`, los que
+ *  tiene el mundo puesto (el puesto, siempre). */
+export function modosEnFila(lista: readonly Modo[], activo: string, o: { clase?: string; solo?: readonly string[] | null;
+    orden?: readonly string[] | null } = {}): string {
+    return `<nav class="modos-fila${o.clase ? ` ${o.clase}` : ''}">${modosAdentro(lista, activo, o)}</nav>`;
 }
 
-/** Un modo propio con su botón en la banda: uno que el mundo puesto nombra en su `modos` (`[mundos.<n>] modos`). Su
- *  ícono, el de su ajuste `icono` (`iconoDeModo`); `que`, su ayuda. */
-export interface PropioEnBanda { clave: string; nombre: string; icono: string; que: string }
-
-/** El ícono de un modo: el de su ajuste `icono` (el nombre de uno de la página: `bandeja`, `libro`…), o el de su base. */
-export function iconoDeModo(nombre: string | undefined, base: string): string {
+/** El ícono de un modo: el de su ajuste `icono` (el nombre de uno de la página: `bandeja`, `libro`…; los de fábrica traen
+ *  el suyo, y uno propio sin decirlo toma el de su base), o, si no dice ninguno que haya, el de un modo. */
+export function iconoDeModo(nombre: string | undefined): string {
     const n = String(nombre ?? '').trim();
-    return (n && Object.prototype.hasOwnProperty.call(I, n) ? (I as Record<string, string>)[n] : '') || modo(base).icono;
+    return (n && Object.prototype.hasOwnProperty.call(I, n) ? (I as Record<string, string>)[n] : '') || I.modo;
 }
 
-/** Lo de adentro de la fila (la cabecera de la página lo pone en su `<nav>`). `puesto`: la actitud del modo puesto (la
- *  suya, o su base si es uno propio); `activo`, su clave (si no se dice, la actitud). `propio`: el nombre del propio que
- *  está puesto, armado sobre `puesto`: va junto a su base cuando no tiene botón propio. `solo`: las actitudes que tiene
- *  el mundo puesto (`modosDelMundo`; null, todas): las demás no van, salvo la del puesto. `propios`: los modos propios
- *  que el mundo nombra, cada uno con su botón; van tras la actitud que los precede en `orden` (los `modos` del mundo,
- *  en su orden), y si ninguna los precede, al principio. Así un mundo con «tactica, estrategia, entradas, foco, todo»
- *  muestra entradas entre estrategia y foco, y las actitudes siguen en su orden de siempre. */
-export function modosAdentro(puesto: ClaveModo, o: { propio?: string; solo?: readonly string[] | null; activo?: string;
-    propios?: readonly PropioEnBanda[]; orden?: readonly string[] | null } = {}): string {
-    const activo = o.activo ?? puesto;
-    const actitudes = MODOS.filter(m => m.clave === puesto || tieneModo(o.solo ?? null, m.clave));
-    const propios = o.propios ?? [];
-    const conBoton = propios.some(p => p.clave === activo);
-    // cada propio, tras la actitud más cercana que lo precede en el orden del mundo (la que está en la fila)
-    const tras = new Map<string, PropioEnBanda[]>();
-    for (const p of propios) {
-        const orden = o.orden ?? [];
-        const i = orden.indexOf(p.clave);
-        const antes = (i < 0 ? [] : orden.slice(0, i)).reverse().find(k => actitudes.some(a => a.clave === k)) ?? '';
+/** Lo de adentro de la fila (la cabecera de la página lo pone en su `<nav>`). `lista`: los modos, en su orden (el de la
+ *  configuración); `activo`, la clave del puesto. `solo`: los que tiene el mundo puesto (`modosDelMundo`; null, todos):
+ *  los demás no van, salvo el puesto. Los de fábrica van en el orden de la lista; cada uno de la configuración, tras el
+ *  de fábrica que lo precede en `orden` (los `modos` del mundo, en su orden; sin `orden`, en la lista), y si ninguno lo
+ *  precede, al principio. Así un mundo con «tactica, estrategia, entradas, foco, todo» los muestra en ese orden, y uno
+ *  con «todo, foco», los de fábrica en el suyo. */
+export function modosAdentro(lista: readonly Modo[], activo: string, o: { solo?: readonly string[] | null;
+    orden?: readonly string[] | null } = {}): string {
+    const vistos = lista.filter(m => m.clave === activo || tieneModo(o.solo ?? null, m.clave));
+    const fijos = vistos.filter(m => m.fabrica);
+    const enLista = vistos.map(m => m.clave);
+    // cada uno de la configuración, tras el de fábrica más cercano que lo precede en el orden del mundo (o en la lista)
+    const tras = new Map<string, Modo[]>();
+    for (const p of vistos.filter(m => !m.fabrica)) {
+        const orden = o.orden?.includes(p.clave) ? o.orden : enLista;
+        const antes = orden.slice(0, orden.indexOf(p.clave)).reverse().find(k => fijos.some(a => a.clave === k)) ?? '';
         tras.set(antes, [...tras.get(antes) ?? [], p]);
     }
-    const boton = (clave: string, nombre: string, icono: string, ayuda: string, si: boolean, extra = '') =>
-        `<a class="modos-modo${si ? ' si' : ''}" data-accion="modos-modo" data-id="${esc(clave)}" title="${esc(ayuda)}">`
-        + `<span class="i">${icono}</span><span class="txt">${esc(nombre)}</span>${extra}</a>`;
-    const dePropio = (p: PropioEnBanda) => boton(p.clave, p.nombre, p.icono, `${p.nombre}: ${p.que}`, p.clave === activo);
-    return [
-        ...(tras.get('') ?? []).map(dePropio),
-        ...actitudes.flatMap(m => {
-            const si = !conBoton && m.clave === puesto;
-            const propio = si && o.propio ? `<span class="modos-propio"> · ${esc(o.propio)}</span>` : '';
-            return [boton(m.clave, m.nombre, m.icono, `${m.nombre}: ${m.que} (⌥⇧${m.tecla})`, si, propio),
-                ...(tras.get(m.clave) ?? []).map(dePropio)];
-        }),
-    ].join('');
+    const boton = (m: Modo) =>
+        `<a class="modos-modo${m.clave === activo ? ' si' : ''}" data-accion="modos-modo" data-id="${esc(m.clave)}" `
+        + `title="${esc(`${m.nombre}: ${m.que}${m.tecla ? ` (⌥⇧${m.tecla})` : ''}`)}">`
+        + `<span class="i">${m.icono}</span><span class="txt">${esc(m.nombre)}</span></a>`;
+    return [...(tras.get('') ?? []), ...fijos.flatMap(m => [m, ...tras.get(m.clave) ?? []])].map(boton).join('');
 }
 
 /** Lo que dice el mundo puesto, en una línea: su nombre en su color y, tenue, hasta cuándo (y si fue a mano). */
@@ -347,8 +341,8 @@ export function opcionesMundo(p: MundoPuesto, mundos: readonly Mundo[], sinClasi
     ];
 }
 
-/** Lo que va en el menú de los modos (el teléfono de la variante A, o la cabecera de la C): los cuatro con su tecla. */
+/** Lo que va en el menú de los modos (el teléfono de la variante A, o la cabecera de la C): los del ejemplo con su tecla. */
 export function opcionesModo(puesto: ClaveModo): { id: string; label: string; description: string; icono: string; color?: string }[] {
-    return MODOS.map(m => ({ id: m.clave, label: m.nombre, icono: m.icono, color: m.clave === puesto ? 'violeta' : undefined,
+    return EJEMPLO.map(m => ({ id: m.clave, label: m.nombre, icono: m.icono, color: m.clave === puesto ? 'violeta' : undefined,
         description: `${m.que} · ⌥⇧${m.tecla}` }));
 }

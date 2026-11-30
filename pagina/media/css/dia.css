@@ -3,7 +3,12 @@
    el dashboard (`.v-dia`), que es un contenedor de su tamaño: «lo que queda del panel» se mide en cqh. */
 
 @scope (.v-dia) {
-  :scope { container-type: size; }
+  /* --pie-hueco: el aire bajo la barra de mensaje del pie de lo elegido (abajo): el alto de una fila (--item-alto) y, en
+     un teléfono con área segura abajo, además esa área (en otro lado vale 0). Lo restan las pantallas que miden lo que
+     queda sobre el pie (proyectos.css) */
+  :scope { container-type: size; --pie-hueco: calc(var(--item-alto) * 1em + env(safe-area-inset-bottom, 0px)); }
+  /* en el teléfono, donde una fila mide tres líneas, el hueco sigue siendo aire de una línea: no es una fila */
+  :scope:is(.angosto *) { --pie-hueco: calc(var(--alto) * 1em + env(safe-area-inset-bottom, 0px)); }
   /* el dashboard se armó con las medidas de siempre del navegador (en su marco, sin el border-box de la página) */
   * { box-sizing: content-box; }
   /* menos la barra de la pantalla: mide --pantalla-barra-alto con su relleno y su línea, como la franja de avisos de al
@@ -13,6 +18,10 @@
   .pantalla-barra { box-sizing: border-box; }
   /* las pestañas y la barra de mensaje miden lo mismo que la barra (pestanas.css, mensaje.css): con su línea adentro */
   .pestanas, .pestana, .mensaje, .mensaje-fila { box-sizing: border-box; }
+  /* en el teléfono, los botones de esas barras también: su ancho (una celda junta, tokens.css) ya cuenta su relleno */
+  :is(.pantalla-boton, .mensaje-destino, .mensaje-conv, .mensaje-enviar):is(.angosto *) { box-sizing: border-box; }
+  /* el encabezado de una tabla, también (encabezado.css): del alto de las filas con línea, con su relleno y su línea */
+  .encabezado { box-sizing: border-box; }
   .buscador-barra { box-sizing: border-box; margin-inline: calc(-1 * var(--pantalla-margen)); }
   #dia > :first-child > .buscador-barra:first-child,
   #dia > :first-child > :first-child > .buscador-barra:first-child { margin-top: calc(-1 * var(--e-1)); }
@@ -35,6 +44,8 @@
   /* un code largo en una fila (una plantilla) se corta con «…»; lo de la derecha (cambiar…) siempre se ve */
   .fila > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .fila > .der { flex: none; margin-left: auto; }
+  /* en el teléfono, una fila mide el blanco táctil (--tactil), con lo suyo al medio; la que es un párrafo, no */
+  .fila:is(.angosto *):not(.dim:not(:has(> :not(code, b, a, em, i, strong)))) { min-height: var(--tactil); align-items: center; }
   .falla { color: var(--rojo); }
   .opcion { margin: 1lh 0; padding-left: 1ch; border-left: 2px solid transparent; }
   .opcion.activa { border-left-color: var(--azul); }
@@ -68,9 +79,6 @@
   .destino { color: var(--magenta); }
   .at { flex: none; width: 1ch; } .at.trabajando { color: var(--azul); } .at.espera { color: var(--amarillo); } .at.termino { color: var(--verde); }
   .nombre { min-width: 20ch; }
-  #globo { position: absolute; z-index: 10; pointer-events: none; white-space: pre-wrap; max-width: min(60ch, calc(100cqw - 3ch));
-           padding: 0 1ch; background: var(--bg); color: var(--fg); border: var(--borde);
-           box-shadow: 0 2px 8px rgb(0 0 0 / 35%); }
   .md-pag p { margin: 0; white-space: normal; } .md-pag ul { margin: 0; padding-left: 2ch; }
   .md-pag code, .texto-pag code { color: var(--verde); }
   /* el esquema de colores de su página (que no declara uno): si no coincide con el de la página de telar (oscuro),
@@ -157,6 +165,9 @@
   #ficha-tarea { --c: var(--verde); }
   .prop { box-shadow: inset 2px 0 0 var(--c); padding: 0 2ch; margin: 1lh 0; }
   .sub-ficha { white-space: normal; overflow-wrap: anywhere; }
+  /* sus campos (web/campos.ts): la prioridad, la fecha, el tamaño, quién la hace y a quién espera, de borde a borde (la
+     fila trae el margen de la pantalla) */
+  #ficha-tarea .campos-ficha { margin: var(--e-2) calc(-1 * var(--pantalla-margen)) 0; }
   /* la estrella y compartir, antes del título de la ficha (como en la lista): apagados en gris, encendidos en su
      color. El título toma lo que queda y se parte adentro, sin empujarlos a otra línea */
   #ficha-tarea .subcab { flex-wrap: nowrap; } #ficha-tarea .subcab b { flex: 1; min-width: 0; }
@@ -248,7 +259,7 @@
   #esperando { margin-inline: calc(-1 * var(--pantalla-margen)); }
   #esperando > .buscador-barra { margin-inline: 0; }
   #esperando-cuenta { color: var(--dim); }
-  .grupo-esperando > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--e-1);
+  .grupo-esperando > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--barra-pad-y);
     border-block: var(--borde); }
   .grupo-esperando + .grupo-esperando { margin-top: .4em; }
   .grupo-esperando:has(> .item.cabecera:last-child) + .grupo-esperando { margin-top: 0; }
@@ -262,16 +273,86 @@
   /* «foco» (foco.ts): la altura entera bajo la barra de la pantalla, en una columna. Arriba, sus pestañas (gestión y
      concentración: componentes/pestanas.ts), una segunda barra de borde a borde; al medio, las tarjetas, que corren solas;
      abajo, en filas propias del alto de las barras y con su línea arriba de borde a borde, las acciones de la elegida
-     (componentes/casillas.ts) y la barra de mensaje (componentes/mensaje.ts). Las de abajo quedan siempre a la vista: son
-     de la tarjeta elegida, la primera si no se eligió otra */
+     (componentes/casillas.ts) y la barra de mensaje (componentes/mensaje.ts): el pie de lo elegido, abajo. Las de abajo
+     quedan siempre a la vista: son de la tarjeta elegida, la primera si no se eligió otra */
   #dia:has(> #foco) { padding-block: 0; }
   #foco { display: flex; flex-direction: column; height: calc(100cqh - var(--pantalla-barra-alto)); }
   #foco > .pestanas { flex: none; margin-inline: calc(-1 * var(--pantalla-margen)); }
   .foco-cuerpo { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-block: .5lh; }
-  #foco .foco-acciones,
-  #foco > .mensaje { flex: none; margin-inline: calc(-1 * var(--pantalla-margen)); }
-  #foco .foco-acciones { box-sizing: border-box; min-height: var(--pantalla-barra-alto); padding: var(--e-1) var(--pantalla-margen);
+  /* en el teléfono, las tarjetas de borde a borde: su círculo, en el margen de la pantalla (el aire de cada una), no en el
+     de la pantalla más el suyo */
+  .foco-cuerpo:is(.angosto *) { margin-inline: calc(-1 * var(--pantalla-margen)); }
+  #foco > .pie-elegido { flex: none; }
+
+  /* el pie de lo elegido (pie-elegido.ts): el de «tareas» y el de proyectos, el mismo. De borde a borde de la pantalla
+     (sale del aire de #dia), con el fondo de la superficie; dos filas con su línea arriba, del alto de las barras: las
+     acciones de lo elegido (componentes/casillas.ts) y la barra de mensaje (componentes/mensaje.ts). Quién lo pega
+     abajo es la pantalla */
+  .pie-elegido { display: flex; flex-direction: column; margin-inline: calc(-1 * var(--pantalla-margen)); background: var(--superficie); }
+  .pie-acciones { box-sizing: border-box; min-height: var(--pantalla-barra-alto); padding: var(--barra-pad-y) var(--pantalla-margen);
     border-top: var(--borde); }
-  /* la banda, con el aire de las tarjetas: su primer ícono, sobre sus círculos */
-  #foco .casillas { padding-inline: var(--item-pad-x); }
+  /* en el teléfono, sus casillas ya son una fila táctil (casillas.css): sin aire arriba ni abajo */
+  .pie-acciones:is(.angosto *) { padding-block: 0; }
+  /* y su primer ícono en el margen de la pantalla, la columna de todas las filas (sus celdas son juntas: casillas.css) */
+  .pie-elegido .casillas:is(.angosto *) { margin-inline: calc(-1 * var(--pantalla-margen)); padding-inline: var(--celda-borde); }
+  /* la banda, con el aire de las filas: su primer ícono, sobre sus círculos */
+  .pie-elegido .casillas { padding-inline: var(--item-pad-x); }
+  /* debajo de la barra de mensaje, un hueco vacío del alto de una fila (más el área segura del teléfono): el campo no
+     queda pegado al borde de la ventana. Con su línea arriba de borde a borde, la de las filas, que lo aparta de la
+     barra; dentro de su alto (border-box), para que el pie no crezca. Sin línea abajo */
+  .pie-elegido::after { content: ""; display: block; box-sizing: border-box; height: var(--pie-hueco); border-top: var(--borde); }
+  /* con botones de palabra (pie-elegido.ts, `pieConBotones`: la ficha de una lectura): la banda de pieBotones, sin su
+     aire ni su línea (ya está la de la fila), del alto de una barra; en el teléfono se reparten el ancho */
+  .pie-elegido.con-botones .pie-acciones { padding: 0; }
+  .pie-elegido .pie-botones { min-height: calc(var(--pantalla-barra-alto) - 1px); margin-top: 0; border-top: 0; }
+  .pie-elegido .pie-botones > .boton { align-items: center; }
+  /* la ficha de una lectura (leer.ts): su pie pegado abajo mientras el texto corre, y sin el aire de abajo de la
+     pantalla (lo último del texto queda sobre el pie, no tapado) */
+  #dia:has(#ficha-tarea > .pie-elegido) { padding-block: 0; }
+  #ficha-tarea > .pie-elegido { position: sticky; bottom: 0; z-index: 3; }
+  /* y de borde a borde de la pantalla, la ficha entera: las líneas de sus secciones llegan a los bordes y el aire va
+     adentro (aquí, en la letra de la página: en la de la lectura, el margen en `em` mediría otra cosa) */
+  #ficha-tarea:has(> #leer) { margin-inline: calc(-1 * var(--pantalla-margen)); }
+  #ficha-tarea:has(> #leer) > .pie-elegido { margin-inline: 0; }
+  /* en el teléfono, una sola fila abajo: la barra de mensaje. Los actos de la lectura van arriba, en íconos en la barra de
+     la pantalla (leer.ts, `actosEnBarra`); y bajo la barra, solo el área segura, sin el aire de una línea */
+  .pie-elegido.con-actos:is(.angosto *) > .pie-acciones { display: none; }
+  #ficha-tarea > .pie-elegido:is(.angosto *) { --pie-hueco: env(safe-area-inset-bottom, 0px); }
+  #ficha-tarea > .pie-elegido:is(.angosto *)::after { border-top: 0; }
+
+  /* la conversación sobre lo elegido (web/conversar.ts): un panel del pie, en el hueco que la barra de mensaje deja
+     antes de ella. En el teléfono, una hoja sobre lo que se lee (abajo). En el escritorio, arriba de las acciones, bajo lo que se lee; y si lo que se lee tiene
+     una columna al lado (los vínculos de una lectura, quietos a la derecha), el panel deja su ancho (`--conv-lado`, lo
+     mide web/conversar.ts) y la columna sigue a su lado: ahí el pie no tiene fondo propio ni toma clics, cada fila el
+     suyo. Su fila, una cabecera de la casa (un ítem) del alto de las barras, con su línea arriba de borde a borde; y,
+     abierto, la conversación (conversacion.css) de su alto, chico o grande, medido en lo que queda de la pantalla */
+  .pie-elegido > .conv { order: -1; }
+  .conv:empty { display: none; }
+  .pie-elegido.con-lado { background: transparent; pointer-events: none; }
+  .pie-elegido.con-lado > *, .pie-elegido.con-lado::after { pointer-events: auto; }
+  .pie-elegido.con-lado > .pie-acciones, .pie-elegido.con-lado::after { background: var(--superficie); }
+  .conv-panel {
+    --conv-alto: min(40cqh, 24lh);
+
+    display: flex;
+    flex-direction: column;
+    margin-inline-end: var(--conv-lado, 0);
+    border-top: var(--borde);
+    background: var(--superficie);
+  }
+  .conv-panel.grande { --conv-alto: 70cqh; }
+  /* en el teléfono, una hoja sobre lo que se lee: sale de arriba del pie sin moverlo (ni lo que se lee), y cerrada no se
+     ve: la abre y la cierra su ícono en la barra de mensaje (web/conversar.ts, `alternar`). Abierta, con su fila arriba
+     (⌃ ⌄ ↗) y la conversación de la mitad de la pantalla, o casi entera */
+  .pie-elegido:is(.angosto *) { position: relative; }
+  .pie-elegido:is(.angosto *) > .conv { order: 0; position: absolute; inset-inline: 0; bottom: 100%; z-index: 4; }
+  .conv-panel.cerrado:is(.angosto *) { display: none; }
+  .conv-panel:is(.angosto *) { --conv-alto: 45cqh; }
+  .conv-panel.grande:is(.angosto *) { --conv-alto: 75cqh; }
+  /* y su fila dice cuántos mensajes; hace cuánto el último, en su globo (no cabe junto a ⌃ ⌄ ↗) */
+  .conv-cuando:is(.angosto *) { display: none; }
+  /* su ícono, en la columna del de la barra de abajo (el destino), con su relleno propio */
+  .conv-panel .conv-fila { box-sizing: border-box; height: var(--pantalla-barra-alto); padding: var(--barra-pad-y) var(--mensaje-margen); cursor: pointer; }
+  .conv-cuerpo { box-sizing: border-box; height: var(--conv-alto); min-height: 0; border-top: var(--borde); }
+  .conv-cuerpo[hidden] { display: none; }
 }

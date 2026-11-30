@@ -13,6 +13,9 @@
 //   escribe (como el buscador). ⏎ envía y ⇧⏎ es una línea nueva, como la caja de la terminal y la de la conversación (la
 //   regla de la casa para lo que se escribe en una fila; en una ventana de varias líneas, ⌘⏎).
 // · enviar, a la derecha: un ícono en su celda, tenue; con algo escrito, en el acento.
+// · la conversación (`conv`, si la cosa tiene una: web/conversar.ts), entre el campo y enviar: su ícono con cuántos
+//   mensajes, que la muestra u oculta. Solo en el teléfono, donde la conversación es una hoja sobre lo que se lee; en el
+//   escritorio la abre y la cierra la fila de su panel.
 // · lo último que se mandó, arriba del campo mientras no se mande otra cosa: el círculo de lo que está en curso (gira
 //   mientras va, lleno al llegar, un aro rojo si falló), a quién fue (su nombre abre su hilo) y cómo le llegó.
 //
@@ -58,6 +61,25 @@ export interface PropsMensaje {
     dijo?: DijoMensaje;
     /** el destino se está buscando (su hilo, que dice telar): la barra se ve, y enviar espera */
     buscando?: boolean;
+    /** la conversación de la cosa, si tiene (web/conversar.ts): el botón que la muestra u oculta */
+    conv?: ConvMensaje;
+}
+
+/** El botón de la conversación: cuántos mensajes tiene (sin número mientras se lee) y si se ve. */
+export interface ConvMensaje {
+    mensajes?: number;
+    /** hay más que los leídos (su número lleva «+») */
+    mas?: boolean;
+    abierta: boolean;
+}
+
+/** El botón que muestra u oculta la conversación: su ícono y, al lado, cuántos mensajes; encendido mientras se ve. */
+export function convMensaje(c: ConvMensaje): string {
+    const n = c.mensajes ? `${c.mensajes}${c.mas ? '+' : ''}` : '';
+    const cuantos = n ? ` (${n} ${n === '1' ? 'mensaje' : 'mensajes'})` : '';
+    return `<a class="mensaje-conv${c.abierta ? ' abierta' : ''}" data-mensaje-conv role="button" tabindex="0" aria-pressed="${c.abierta}"`
+        + ` title="${esc(`${c.abierta ? 'ocultar' : 'ver'} la conversación sobre esto${cuantos}`)}">`
+        + `<span class="i">${I.conversacion}</span>${n ? `<span class="mensaje-conv-n">${esc(n)}</span>` : ''}</a>`;
 }
 
 const VERBO: Record<DijoMensaje['estado'], string> = { enviando: 'enviando a', llego: 'enviado a', error: 'no se envió a' };
@@ -85,6 +107,7 @@ export function barraMensaje(p: PropsMensaje): string {
         + `<span class="i mensaje-destino-icono">${d.icono}</span><span class="mensaje-destino-nombre">${esc(d.nombre)}</span>`
         + `<span class="i mensaje-destino-mas">${I.abierto}</span></a>`
         + `<textarea class="mensaje-campo" rows="1" aria-label="${esc(p.placeholder)}" placeholder="${esc(p.placeholder)}">${esc(p.texto ?? '')}</textarea>`
+        + (p.conv ? convMensaje(p.conv) : '')
         + `<a class="mensaje-enviar${listo ? ' listo' : ''}" data-mensaje-enviar role="button" tabindex="0" aria-label="enviar" title="enviar (⏎)"><span class="i">${I.enviar}</span></a>`
         + '</div></div>';
 }

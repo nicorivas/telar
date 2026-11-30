@@ -152,6 +152,8 @@ def resuelta(ctx) -> ConfigResuelta:
             for s in cfg.secciones
         ] + _agentes(cfg),
         "dashboard": {"orden": list(cfg.dashboard_orden), "ocultas": list(cfg.dashboard_ocultas)},
+        # las columnas elegidas de cada lista (`[dashboard.columnas]`); la que no viene, la de fábrica
+        "columnas": {k: list(v) for k, v in cfg.dashboard_columnas.items()},
         "mundos": mod_mundos.para_la_pagina(cfg),
         "mundos_fuera": getattr(cfg, "mundos_fuera", ""),
         "temas": mod_temas.para_la_pagina(cfg),
@@ -419,6 +421,33 @@ def pestanas(ctx, valor: str) -> Pestanas:
     except ErrorDeConfig as e:
         raise ErrorDeServicio(str(e), 422) from e
     return Pestanas(dashboard={"orden": orden, "ocultas": ocultas}, archivo=str(destino))
+
+
+class Columnas(BaseModel):
+    """Las columnas elegidas de cada lista del dashboard, como quedaron, y en qué archivo."""
+
+    columnas: dict[str, list[str]]
+    archivo: str
+
+
+def columnas(ctx, lista: str, claves: list[str] | None) -> Columnas:
+    """Las columnas de una lista del dashboard (`proyectos`, `proyectos_tabla`), en su orden, escritas en
+    `[dashboard.columnas]`; None vuelve a las de fábrica (borra la línea). Toca solo esa línea."""
+    import tomllib
+
+    from telar.config import LISTAS_CON_COLUMNAS, ErrorDeConfig, _columnas_dashboard, escribir_clave
+    from telar.servicios import ErrorDeServicio
+
+    if lista not in LISTAS_CON_COLUMNAS:
+        raise ErrorDeServicio(f"no hay una lista «{lista}» con columnas: {', '.join(LISTAS_CON_COLUMNAS)}", 422)
+    valor = None if claves is None else list(dict.fromkeys(c.strip() for c in claves if c.strip()))
+    try:
+        destino = escribir_clave("dashboard.columnas", lista, valor, ctx.config.origen)
+        tabla = tomllib.loads(destino.read_text(encoding="utf-8")).get("dashboard", {}).get("columnas", {})
+        ahora = _columnas_dashboard(tabla)
+    except ErrorDeConfig as e:
+        raise ErrorDeServicio(str(e), 422) from e
+    return Columnas(columnas={k: list(v) for k, v in ahora.items()}, archivo=str(destino))
 
 
 class Escrito(BaseModel):

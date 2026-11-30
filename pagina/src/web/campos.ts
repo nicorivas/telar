@@ -1,0 +1,433 @@
+// El campo editable en la página (componentes/campo-editable.ts; docs/propuestas/campos-editables.md): abrir el editor
+// de un campo, guardarlo en telar al tiro (POST /objetos/<dirección>/campos/<campo>, telar.campos), decir cómo va y dejar
+// deshacerlo por 8 segundos.
+//
+// Una pantalla que muestra campos se declara su «superficie» (`usar`): sabe dar un objeto por su dirección (sus
+// `editables`, con su valor y su versión), poner lo que cambió en sus datos y repintarse. Lo demás es de aquí:
+//
+// - **Abrir**: un clic en un campo (o ⏎ o espacio con el foco en él) abre su editor junto al valor: el menú de la casa
+//   para una lista, una persona o una fecha (con su filtro; la de ahora con ✓, y el menú abre en ella); aquí mismo, para
+//   un texto o un número. El círculo de un estado abre el mismo menú junto a él (nunca cicla). Uno que no se cambia
+//   dice por qué.
+// - **Escribir** un texto o un número: ⏎ o ⌘⏎ guardan, si sirve (si no, dice por qué y sigue); ⎋, ⇥ o un clic afuera
+//   dejan lo de antes: no se guarda a medias. En un número, ↑ ↓ suben y bajan de a uno.
+// - **Guardar**: el campo ya dice lo nuevo y su final gira; después, ✓ y la línea de cambio, «cambiado · deshacer», por
+//   8 segundos (⌘Z también). En un repositorio de equipo, «guardado · se sube con la próxima sincronización». Si no se
+//   guardó, vuelve a lo de antes, con el porqué y «reintentar»; si otro lo cambió (409), lo de ahora, de quién, y las dos
+//   salidas: poner el mío (con la versión nueva) o dejar el suyo. Lo último es uno solo: cambiar otra cosa se lleva la
+//   línea de antes.
+// - **La línea va donde se cambió**: bajo el campo en un detalle (`fila`), al pie en una lista o una tabla (`celda`), o
+//   bajo la línea de arriba de un detalle (`cab`, el círculo de «cómo va»).
+//
+// Los clics en lo de un campo (`[data-accion^="campo-"]`) y las teclas sobre un campo los atiende este módulo, en la fase
+// de captura, solo si su objeto es de la superficie: así no llegan a los atajos del dashboard (una letra encarga trabajo
+// de verdad), y el catálogo, que tiene los suyos de mentira, no se toca. Lo prueba npm run prueba:campos, con un DOM y un
+// telar de mentira (`usar(…, { guardar })`). El menú de un editor está aparte (web/campos-menu.ts): el lienzo de un módulo
+// no lo carga, se lo pide a la página.
+
+import type * as cli from '../cli';
+import * as CE from '../componentes/campo-editable';
+import { esc } from '../estilo';
+
+/** Un objeto como lo muestra una pantalla: su dirección, cómo se llama, su versión y sus campos, cada uno con su valor. */
+export interface ObjetoCampos {
+    direccion: string;
+    /** su nombre: el título del editor («estado de Faro») y de la línea al pie («Faro · estado: en pausa») */
+    titulo: string;
+    version: string;
+    editables: Record<string, CE.Editable>;
+}
+
+/** Dónde se cambió: en un detalle (la línea va bajo el campo), en una lista o una tabla (al pie), o en la línea de
+ *  arriba de un detalle (bajo ella). */
+export type Forma = 'fila' | 'celda' | 'cab';
+
+/** Lo que una pantalla le da a los campos que muestra. */
+export interface Superficie {
+    objeto(direccion: string): ObjetoCampos | undefined;
+    /** el valor que se ve cambió (al guardar, al deshacer, al volver de una falla, lo de otro): ponerlo en sus datos; con
+     *  `version`, también la versión nueva del objeto */
+    poner(direccion: string, campo: string, valor: string, version?: string): void;
+    /** volver a dibujar lo que muestra campos: `lista`, también las filas (un estado cambia su círculo), y no solo el
+     *  detalle y el pie */
+    repintar(o: { lista: boolean }): void;
+}
+
+export type Cambiado = cli.JsonCambiado;
+export type Guardar = (direccion: string, campo: string, valor: string, version: string) => Promise<cli.Respuesta<cli.JsonCambiado>>;
+
+/** Quién abre el editor de una lista, una persona o una fecha: el menú de la casa (`elegirValor`), aquí; en el lienzo de
+ *  un módulo, la página (lienzo/componentes.ts). Lo elegido, o undefined. */
+export type AbrirMenu = (c: CE.Campo, valor: string, junto: Element | { x: number; y: number }, titulo: string, yo: string,
+    e: CE.Editable) => Promise<string | undefined>;
+
+/** cuánto se puede deshacer (la ventana de telar es un poco más larga: telar.campos.ESPERA) */
+export const DESHACER_MS = 8000;
+/** cuánto dice la línea «deshecho» */
+const DESHECHO_MS = 3000;
+
+interface Ultimo { k: string; dir: string; campo: string; forma: Forma; cambio: CE.Cambio; hasta: number }
+interface Editando { k: string; dir: string; campo: string; forma: Forma; escrito: string; problema?: string }
+
+const clave = (dir: string, campo: string): string => `${dir}\u0000${campo}`;
+const sel = (dir: string, campo: string): string => `.campo[data-de="${CSS.escape(dir)}"][data-campo="${CSS.escape(campo)}"]`;
+const selCelda = (dir: string, campo: string): string => `.celda[data-de="${CSS.escape(dir)}"][data-campo="${CSS.escape(campo)}"]`;
+
+let sup: Superficie | null = null;
+// cómo se guarda y quién abre el editor los da quien usa los campos (`usar`): en la página, telar (cli.cambiarCampo) y
+// el menú de la casa (web/campos-menu.ts); en el lienzo de un módulo, la página por `window.lienzo.pedir`
+// (lienzo/componentes.ts). Así este archivo no carga ni la API ni las ventanas en el lienzo
+let guardarEn: Guardar = async () => ({ error: 'nadie dijo cómo guardar (campos.usar)' });
+let abrirMenu: AbrirMenu = async () => undefined;
+let avisar: (texto: string) => void = () => {};
+const estados = new Map<string, CE.EstadoCampo>();
+let ultimo: Ultimo | null = null;
+let editando: Editando | null = null;
+/** cuántas veces se guardó: el reloj de una vieja no apaga el ✓ de una nueva */
+let vez = 0;
+let relojLinea: ReturnType<typeof setTimeout> | undefined;
+
+/** La pantalla que muestra campos ahora. `guardar`, otro telar (las pruebas, el catálogo); `avisar`, cómo decir una línea
+ *  que se va sola (el porqué de uno que no se cambia). */
+export function usar(s: Superficie | null, o: { guardar?: Guardar; avisar?: (texto: string) => void; menu?: AbrirMenu } = {}): void {
+    sup = s;
+    if (o.guardar) guardarEn = o.guardar;
+    if (o.avisar) avisar = o.avisar;
+    if (o.menu) abrirMenu = o.menu;
+    instalar();
+}
+
+/** Un ensayo, sin escribir nada (`window.telar.ensayoCampos('bien')` en la consola): lo próximo que se guarde no va a
+ *  telar, y contesta como si `bien` (guardado), `local` (guardado, sin subir: un repositorio de equipo), `falla` (no se
+ *  guardó) o `choque` (otro lo cambió: dice «terminada», de Bruno). Lo cambiado queda solo en la página: se va al releer.
+ *  Lo que dice. */
+export function ensayo(como: 'bien' | 'local' | 'falla' | 'choque' = 'bien'): string {
+    const real = guardarEn;
+    guardarEn = async (dir, campo, valor, version) => {
+        guardarEn = real;
+        await new Promise(r => setTimeout(r, 600));
+        const antes = campoDe(dir, campo)?.valor ?? '';
+        if (como === 'falla') return { error: 'telar no contestó (ensayo: nada se escribió)' };
+        if (como === 'choque') return { error: 'cambió', estado: 409, cuerpo: { valor: 'terminada', version, quien: 'Bruno, hace 2 minutos (ensayo)' } };
+        return { datos: { direccion: dir, campo, valor, antes, version, cambio: true, deshecho: false, subir: como !== 'local', espera: 0, archivo: '' } };
+    };
+    return `lo próximo que guardes es de mentira (${como}): nada se escribe`;
+}
+
+/** Todo de vuelta a como al cargar (las pruebas). */
+export function reiniciar(): void {
+    estados.clear(); ultimo = null; editando = null; vez++;
+    clearTimeout(relojLinea);
+}
+
+/** Un campo del objeto, en la forma del componente, con su valor; undefined si no lo tiene. */
+export function campoDe(dir: string, campo: string): { c: CE.Campo; valor: string; e: CE.Editable; o: ObjetoCampos } | undefined {
+    const o = sup?.objeto(dir);
+    const e = o?.editables[campo];
+    return o && e ? { c: CE.desdeEditable(campo, e), valor: e.valor ?? '', e, o } : undefined;
+}
+
+/** Si lo último que pasó todavía se dice (y no se fue su tiempo). */
+const vigente = (): Ultimo | null => (ultimo && ultimo.hasta > Date.now() ? ultimo : null);
+
+/** La fila de un campo en un detalle, con cómo va y su línea de cambio debajo (si se cambió aquí). `html`, lo que se ve
+ *  en vez del valor (una fecha sin «venció» en un proyecto terminado), salvo mientras se escribe. */
+export function fila(dir: string, campo: string, o: { html?: string } = {}): string {
+    const x = campoDe(dir, campo);
+    if (!x) return '';
+    const k = clave(dir, campo);
+    const u = vigente();
+    // el editor abierto desde aquí (no desde la lista o la línea de arriba: ahí se marca lo suyo)
+    const ed = editando?.k === k && editando.forma === 'fila' ? editando : null;
+    return CE.campoFila({ campo: x.c, valor: x.valor, de: dir, estado: ed ? 'editando' : estados.get(k),
+        ...(u?.k === k && u.forma === 'fila' ? { cambio: u.cambio } : {}),
+        ...(o.html !== undefined && !ed ? { html: o.html } : {}),
+        ...(ed && (x.c.tipo === 'texto' || x.c.tipo === 'numero') ? { escrito: ed.escrito, problema: ed.problema } : {}) });
+}
+
+/** La celda de un campo en una lista o una tabla (componentes/campo-editable.ts, `campoCelda`): un clic (o ⏎ con ella
+ *  elegida) abre su editor junto a ella, y la línea de cambio va al pie. `html`, lo que se ve en vez del valor (la
+ *  palabra de la fila: «lo llevo»); `vacio`, lo que se ve sin valor (el estado del PMO, sin corrección); `elegida`, la del
+ *  teclado. "" si el objeto no tiene ese campo. */
+export function celda(dir: string, campo: string, o: { html?: string; vacio?: string; elegida?: boolean } = {}): string {
+    const x = campoDe(dir, campo);
+    if (!x) return '';
+    const k = clave(dir, campo);
+    const html = o.html ?? (!x.valor && o.vacio !== undefined ? `<span class="campo-vacio">${esc(o.vacio)}</span>` : undefined);
+    return CE.campoCelda({ campo: x.c, valor: x.valor, de: dir, estado: editando?.k === k && editando.forma === 'celda' ? 'editando' : estados.get(k),
+        ...(html !== undefined ? { html } : {}), ...(o.elegida ? { elegida: true } : {}) });
+}
+
+/** Los campos de un objeto en un detalle, en la grilla que comparten; `extra`, filas ya armadas que van después (los
+ *  datos que no se declaran). */
+export function detalle(dir: string, campos: string[], extra: string[] = []): string {
+    return CE.campos([...campos.map(c => fila(dir, c)), ...extra]);
+}
+
+/** La línea de cambio de lo que se cambió en una lista o una tabla (al pie), o en la línea de arriba de un detalle (de
+ *  ese objeto); "" si no hay. */
+export function linea(forma: 'celda' | 'cab', dir?: string): string {
+    const u = vigente();
+    if (!u || u.forma !== forma || (dir && u.dir !== dir)) return '';
+    const x = campoDe(u.dir, u.campo);
+    if (!x) return '';
+    const html = CE.lineaCambio(x.c, u.cambio, { de: u.dir, ...(forma === 'celda' ? { titulo: x.o.titulo } : {}) });
+    return html.replace('class="campo-linea', `class="campo-linea ${forma === 'celda' ? 'al-pie' : 'en-cab'}`);
+}
+
+/** Cómo va un campo (gira, guardado, falla), para una celda o un círculo que lo quiera decir. */
+export const estadoDe = (dir: string, campo: string): CE.EstadoCampo | undefined => estados.get(clave(dir, campo));
+
+// ── repintar sin perder el foco ──
+
+function repintar(lista: boolean, foco?: { dir: string; campo: string; entrada?: boolean }): void {
+    if (!sup) return;
+    const antes = foco ?? focoActual();
+    sup.repintar({ lista });
+    if (!antes) return;
+    const el = document.querySelector<HTMLElement>(sel(antes.dir, antes.campo));
+    if (!el) return;
+    const input = antes.entrada ? el.querySelector<HTMLInputElement>('.campo-input') : null;
+    if (input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
+    else el.focus({ preventScroll: true });
+}
+
+function focoActual(): { dir: string; campo: string; entrada?: boolean } | undefined {
+    const a = document.activeElement as HTMLElement | null;
+    const f = a?.closest<HTMLElement>('.campo[data-de][data-campo]');
+    return f ? { dir: f.dataset.de!, campo: f.dataset.campo!, entrada: a?.classList.contains('campo-input') } : undefined;
+}
+
+// ── guardar y deshacer ──
+
+/** Lo último que pasó, y que se apague solo a su tiempo. */
+function ponerUltimo(u: Ultimo): void {
+    ultimo = u;
+    clearTimeout(relojLinea);
+    if (Number.isFinite(u.hasta)) {
+        const v = vez;
+        relojLinea = setTimeout(() => {
+            if (v !== vez || ultimo !== u) return;
+            ultimo = null;
+            if (estados.get(u.k) === 'guardado') estados.delete(u.k);
+            repintar(false);
+        }, Math.max(0, u.hasta - Date.now()) + 30);
+    }
+}
+
+/** Lo de antes se va: el ✓ o el ⚠ de lo último, y su línea (lo que no se guardó ya volvió a lo de antes). */
+function soltarUltimo(): void {
+    for (const [k, e] of estados) if (e === 'guardado' || e === 'error') estados.delete(k);
+    ultimo = null;
+}
+
+/** Guardar un valor en telar: lo nuevo se ve al tiro, girando; después, guardado (con deshacer), no se guardó o chocó. */
+export async function guardar(dir: string, campo: string, valor: string, forma: Forma): Promise<void> {
+    const x = campoDe(dir, campo);
+    if (!x || !sup) return;
+    const antes = x.valor;
+    if (valor === antes) return;
+    const k = clave(dir, campo);
+    soltarUltimo();
+    const v = ++vez;
+    estados.set(k, 'guardando');
+    sup.poner(dir, campo, valor);
+    repintar(true);
+    const r = await guardarEn(dir, campo, valor, x.o.version);
+    if (v !== vez && estados.get(k) !== 'guardando') return;
+    if (r.datos) {
+        sup.poner(dir, campo, r.datos.valor, r.datos.version);
+        if (!r.datos.cambio) { estados.delete(k); repintar(true); return; }
+        estados.set(k, 'guardado');
+        ponerUltimo({ k, dir, campo, forma, cambio: { antes: r.datos.antes, ahora: r.datos.valor, ...(r.datos.subir ? {} : { local: true }) },
+            hasta: Date.now() + DESHACER_MS });
+    } else if (r.estado === 409) {
+        // otro lo cambió mientras se miraba: se ve lo suyo, y nada se pisó
+        const suyo = String(r.cuerpo?.valor ?? '');
+        sup.poner(dir, campo, suyo, String(r.cuerpo?.version ?? '') || undefined);
+        estados.set(k, 'error');
+        ponerUltimo({ k, dir, campo, forma, hasta: Infinity,
+            cambio: { antes, ahora: valor, choque: { valor: suyo, ...(r.cuerpo?.quien ? { quien: String(r.cuerpo.quien) } : {}) } } });
+    } else {
+        sup.poner(dir, campo, antes);
+        estados.set(k, 'error');
+        ponerUltimo({ k, dir, campo, forma, hasta: Infinity, cambio: { antes, ahora: valor, falla: r.error ?? 'telar no contestó' } });
+    }
+    repintar(true);
+}
+
+/** Deshacer lo último, mientras su línea se ve: vuelve a lo de antes (dentro de la ventana de telar, sin commit). */
+export async function deshacer(): Promise<boolean> {
+    const u = vigente();
+    if (!u || u.cambio.falla || u.cambio.choque || u.cambio.deshecho) return false;
+    const x = campoDe(u.dir, u.campo);
+    if (!x || !sup) return false;
+    const v = ++vez;
+    estados.set(u.k, 'guardando');
+    sup.poner(u.dir, u.campo, u.cambio.antes);
+    ultimo = null;
+    repintar(true);
+    const r = await guardarEn(u.dir, u.campo, u.cambio.antes, x.o.version);
+    if (v !== vez) return true;
+    if (r.datos) {
+        sup.poner(u.dir, u.campo, r.datos.valor, r.datos.version);
+        estados.delete(u.k);
+        ponerUltimo({ ...u, cambio: { ...u.cambio, deshecho: true }, hasta: Date.now() + DESHECHO_MS });
+    } else {
+        // no se pudo volver: sigue lo nuevo, y se dice
+        sup.poner(u.dir, u.campo, u.cambio.ahora);
+        estados.set(u.k, 'error');
+        ponerUltimo({ ...u, hasta: Infinity, cambio: { antes: u.cambio.ahora, ahora: u.cambio.antes, falla: `no se deshizo: ${r.error ?? 'telar no contestó'}` } });
+    }
+    repintar(true);
+    return true;
+}
+
+// ── los editores ──
+
+/** Abrir el editor de un campo: el menú junto a `junto` (una lista, una persona, una fecha) o aquí mismo (un texto, un
+ *  número). Uno que no se cambia dice por qué. */
+export async function editar(dir: string, campo: string, forma: Forma, junto?: Element | { x: number; y: number }): Promise<void> {
+    const x = campoDe(dir, campo);
+    if (!x) return;
+    if (x.c.soloLectura) { avisar(`${x.c.nombre}: ${x.c.soloLectura}`); return; }
+    if (editando) cancelarEscrito(false);
+    const k = clave(dir, campo);
+    if (x.c.tipo === 'texto' || x.c.tipo === 'numero') {
+        editando = { k, dir, campo, forma: 'fila', escrito: x.valor };
+        repintar(false, { dir, campo, entrada: true });
+        document.querySelector<HTMLInputElement>(`${sel(dir, campo)} .campo-input`)?.select();
+        return;
+    }
+    editando = { k, dir, campo, forma, escrito: '' };
+    repintar(false);
+    // junto al valor: el de su fila en un detalle, o su celda en una lista o una tabla (sin ella, el menú caía abajo a la
+    // izquierda, junto al body)
+    const fila = () => document.querySelector(`${sel(dir, campo)} .campo-valor`) ?? document.querySelector(sel(dir, campo));
+    const celda = () => document.querySelector(selCelda(dir, campo));
+    const ancla = junto ?? (forma === 'celda' ? celda() ?? fila() : fila() ?? celda()) ?? document.body;
+    const elegido = await abrirMenu(x.c, x.valor, ancla, `${x.c.nombre} de ${x.o.titulo}`, x.e.yo ?? '', x.e);
+    editando = null;
+    if (elegido === undefined || elegido === x.valor) { repintar(false, forma === 'fila' ? { dir, campo } : undefined); return; }
+    await guardar(dir, campo, elegido, forma);
+    if (forma === 'fila') document.querySelector<HTMLElement>(sel(dir, campo))?.focus({ preventScroll: true });
+}
+
+/** Lo escrito en un texto o un número: si sirve, se guarda (⏎); si no, lo dice debajo y se sigue escribiendo. */
+function terminarEscrito(): void {
+    const ed = editando;
+    const x = ed && campoDe(ed.dir, ed.campo);
+    if (!ed || !x) return;
+    const v = CE.validar(x.c, ed.escrito);
+    if ('problema' in v) { ed.problema = v.problema; repintar(false, { dir: ed.dir, campo: ed.campo, entrada: true }); return; }
+    editando = null;
+    if (v.valor === x.valor) { repintar(false, { dir: ed.dir, campo: ed.campo }); return; }
+    void guardar(ed.dir, ed.campo, v.valor, 'fila').then(() => document.querySelector<HTMLElement>(sel(ed.dir, ed.campo))?.focus({ preventScroll: true }));
+}
+
+/** Soltar lo escrito sin guardar (⎋, ⇥ o un clic afuera): queda lo de antes. `foco`: vuelve al campo. */
+function cancelarEscrito(foco = true): void {
+    const ed = editando;
+    if (!ed) return;
+    editando = null;
+    repintar(false, foco ? { dir: ed.dir, campo: ed.campo } : undefined);
+}
+
+// ── los clics y las teclas ──
+
+let instalado = false;
+
+function instalar(): void {
+    if (instalado || typeof document === 'undefined') return;
+    instalado = true;
+    // en la fase de captura: antes que el dashboard, que mandaría la acción a sus pantallas o la tomaría por un atajo
+    document.addEventListener('click', alClic, true);
+    document.addEventListener('keydown', alTeclear, true);
+    document.addEventListener('input', alEscribir, true);
+    // un clic afuera mientras se escribe deja lo de antes (no se guarda a medias)
+    document.addEventListener('pointerdown', e => {
+        if (!editando) return;
+        const t = e.target as HTMLElement;
+        if (t.closest?.('.campo-input')) return;
+        const x = campoDe(editando.dir, editando.campo);
+        if (x && (x.c.tipo === 'texto' || x.c.tipo === 'numero')) cancelarEscrito(false);
+    }, true);
+}
+
+/** El objeto y el campo de un elemento (`data-de`, `data-campo`), si son de la superficie. */
+function deElemento(el: HTMLElement): { dir: string; campo: string } | undefined {
+    const dir = el.dataset.de ?? '', campo = el.dataset.campo ?? '';
+    return dir && campo && campoDe(dir, campo) ? { dir, campo } : undefined;
+}
+
+function alClic(e: MouseEvent): void {
+    const t = e.target as HTMLElement;
+    if (!t?.closest || t.closest('dialog')) return;
+    if (t.closest('.campo-input')) { e.stopPropagation(); return; }
+    const a = t.closest<HTMLElement>('[data-accion^="campo-"]');
+    const de = a && deElemento(a);
+    if (!a || !de) {
+        // uno que no se cambia, de un objeto de la superficie: un clic dice por qué (en el teléfono no hay globo); un
+        // enlace en su valor (un dato del README, el ↓ de un lienzo) sigue de largo
+        const ro = t.closest<HTMLElement>('.campo.solo-lectura[data-de], .celda.solo-lectura[data-de]');
+        if (ro && sup?.objeto(ro.dataset.de ?? '') && !t.closest('a') && ro.title) { e.stopPropagation(); avisar(ro.title); }
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const u = ultimo;
+    switch (a.dataset.accion) {
+        case 'campo-editar': void editar(de.dir, de.campo, a.classList.contains('celda') ? 'celda' : 'fila'); return;
+        case 'campo-deshacer': void deshacer(); return;
+        case 'campo-reintentar': case 'campo-mio':
+            if (u && u.k === clave(de.dir, de.campo)) { estados.delete(u.k); void guardar(u.dir, u.campo, u.cambio.ahora, u.forma); }
+            return;
+        case 'campo-suyo':
+            if (u && u.k === clave(de.dir, de.campo)) { estados.delete(u.k); ultimo = null; repintar(true); }
+            return;
+    }
+}
+
+function alEscribir(e: Event): void {
+    const t = e.target as HTMLElement;
+    if (!editando || !(t instanceof HTMLInputElement) || !t.classList.contains('campo-input')) return;
+    editando.escrito = t.value;
+    if (editando.problema) editando.problema = undefined;
+}
+
+function alTeclear(e: KeyboardEvent): void {
+    const t = e.target as HTMLElement;
+    if (!t?.closest || t.closest('dialog')) return;
+    // escribiendo un texto o un número: las teclas son del campo (no atajos)
+    if (t instanceof HTMLInputElement && t.classList.contains('campo-input') && editando) {
+        e.stopPropagation();
+        if (e.key === 'Enter') { e.preventDefault(); terminarEscrito(); return; }
+        if (e.key === 'Escape') { e.preventDefault(); cancelarEscrito(); return; }
+        if (e.key === 'Tab') { cancelarEscrito(false); return; }
+        const x = campoDe(editando.dir, editando.campo);
+        if (x?.c.tipo === 'numero' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+            e.preventDefault();
+            const n = Number((t.value || '0').replace(',', '.'));
+            if (!Number.isNaN(n)) { t.value = String(n + (e.key === 'ArrowUp' ? 1 : -1)); editando.escrito = t.value; }
+        }
+        return;
+    }
+    // ⌘Z: deshacer lo último mientras su línea se ve (no si se escribe en otra parte: ahí es del campo)
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && vigente()
+        && !(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable)) {
+        const u = vigente()!;
+        if (!u.cambio.falla && !u.cambio.choque && !u.cambio.deshecho) { e.preventDefault(); e.stopPropagation(); void deshacer(); }
+        return;
+    }
+    // con el foco en un campo: ⏎ o espacio abren su editor; ↑ ↓ pasan al de arriba o al de abajo
+    const f = t.closest<HTMLElement>('.campo[data-de][data-campo]');
+    const de = f && f === t ? deElemento(f) : undefined;
+    if (!f || !de || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); void editar(de.dir, de.campo, 'fila'); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); e.stopPropagation();
+        const todos = [...(f.closest('.campos') ?? document).querySelectorAll<HTMLElement>('.campo[tabindex]')];
+        const i = todos.indexOf(f) + (e.key === 'ArrowDown' ? 1 : -1);
+        todos[Math.max(0, Math.min(todos.length - 1, i))]?.focus();
+    }
+}

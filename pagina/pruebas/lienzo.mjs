@@ -29,6 +29,7 @@ async function pedir(orden, datos, donde, ventana = async () => ({ destino: 'Vig
         abrir: async d => { hecho.push(['abrir', d]); },
         instruccion: async p => { hecho.push(['instruccion', p]); return await ventana(p); },
         opciones: async (p, donde) => { hecho.push(['opciones', p, donde]); return await elige(p); },
+        editar: async (p, donde) => { hecho.push(['editar', p, donde]); return await elige(p); },
     }, r => respuestas.push(r));
     if (p === undefined) return { alServidor: true, hecho, respuestas };
     await p;
@@ -77,14 +78,35 @@ async function pedir(orden, datos, donde, ventana = async () => ({ destino: 'Vig
 
 // 4. lo demás va al servidor (que pide permiso para lo que cambia tus documentos), sin contestar aquí
 {
-    for (const orden of ['fecha', 'idea', 'consulta', 'abrir-enlace', '']) {
+    for (const orden of ['fecha', 'idea', 'campo', 'consulta', 'abrir-enlace', '']) {
         const r = await pedir(orden, { direccion: 'tarea:T84' });
         assert.equal(r.alServidor, true, `${orden} va al servidor`);
         assert.deepEqual(r.hecho, []);
         assert.deepEqual(r.respuestas, []);
     }
-    assert.deepEqual([...LOCALES], ['menu', 'abrir', 'instruccion', 'opciones', 'prosa']);
+    assert.deepEqual([...LOCALES], ['menu', 'abrir', 'instruccion', 'opciones', 'prosa', 'editar']);
     assert.equal(direccionDe({ direccion: ' x:y ' }), 'x:y');
+}
+
+// 4b. editar: el editor de un campo (una lista, una persona, una fecha), que la página abre junto al punto; contesta lo
+//     elegido ({valor}) o null, sin guardar nada (guardar es `campo`, al servidor). Lo que no sirve, se dice
+{
+    const editable = { tipo: 'lista', nombre: 'estado', valores: [{ valor: 'idea', clase: 'idea' }, { valor: 'lanzada' }, 'raro', { valor: '' }], yo: 'Ana' };
+    let r = await pedir('editar', { editable, campo: 'estado', valor: 'idea', titulo: 'estado de Taller' }, { x: 3, y: 4 }, undefined, async () => 'lanzada');
+    assert.equal(r.alServidor, false);
+    const [que, p, donde] = r.hecho[0];
+    assert.equal(que, 'editar');
+    assert.deepEqual(p, { editable: { tipo: 'lista', nombre: 'estado', valores: [{ valor: 'idea', clase: 'idea' }, { valor: 'lanzada' }], yo: 'Ana' },
+        clave: 'estado', valor: 'idea', titulo: 'estado de Taller' }, 'lo que no es un valor se deja fuera');
+    assert.deepEqual(donde, { x: 3, y: 4 });
+    assert.deepEqual(r.respuestas, [{ ok: true, datos: { valor: 'lanzada' } }]);
+    r = await pedir('editar', { editable }, undefined, undefined, async () => undefined);
+    assert.deepEqual(r.respuestas, [{ ok: true, datos: null }], 'sin elegir: null');
+    for (const malo of [{}, { editable: { tipo: 'texto', nombre: 'x' } }, { editable: { tipo: 'lista', nombre: 'x', valores: [] } }]) {
+        r = await pedir('editar', malo);
+        assert.equal(r.respuestas[0].ok, false, JSON.stringify(malo));
+        assert.deepEqual(r.hecho, []);
+    }
 }
 
 // 5. instruccion: abre la ventana con el contexto (un texto, o {texto, titulo, direccion}), el destino pedido y lo escrito;
@@ -141,11 +163,11 @@ async function pedir(orden, datos, donde, ventana = async () => ({ destino: 'Vig
 //     el lienzo recibe el índice de la elegida, o null si se cerró sin elegir. El lienzo no pone HTML: solo textos, un
 //     ícono (un carácter) y una tinta de la página
 {
-    const ops = [{ nombre: 'ideas', ayuda: '3', icono: '\u{eb17}', color: 'azul' }, { nombre: 'tablero' }, { nombre: 'viejo', apagada: true, ayuda: 'no se puede' }];
+    const ops = [{ nombre: 'ideas', ayuda: '3', icono: '\u{eb17}', color: 'azul' }, { nombre: 'tablero', marcada: true }, { nombre: 'viejo', apagada: true, ayuda: 'no se puede' }];
     const r = await pedir('opciones', { opciones: ops, titulo: 'vistas', x: 5, y: 6 }, { x: 105, y: 206 }, undefined, async () => 1);
     assert.equal(r.alServidor, false, 'no va al servidor ni pide permiso: solo muestra');
     assert.deepEqual(r.hecho, [['opciones', { titulo: 'vistas', opciones: [
-        { label: 'ideas', description: '3', icono: '\u{eb17}', color: 'azul' }, { label: 'tablero' },
+        { label: 'ideas', description: '3', icono: '\u{eb17}', color: 'azul' }, { label: 'tablero', marcada: true },
         { label: 'viejo', description: 'no se puede', apagada: true }] }, { x: 105, y: 206 }]], 'como las del menú de la casa, junto al punto');
     assert.deepEqual(r.respuestas, [{ ok: true, datos: { indice: 1 } }], 'el índice de la elegida');
     // sin elegir (⎋, un clic afuera), o un índice que no es de ellas: null

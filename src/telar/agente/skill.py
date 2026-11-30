@@ -285,9 +285,10 @@ pisen mientras trabajan; los choques no desaparecen, se juntan al fusionar. Lo d
    día, pásale lo nuevo de tu rama: pídele `git merge <tu rama>` en su worktree.
 5. **Revisar antes de fusionar**: `git -C <su worktree> log --oneline <tu rama>..` y
    `git -C <su worktree> diff <tu rama>...` (tres puntos: solo lo suyo), y que las pruebas pasen en su worktree: su
-   «listo» dice el commit en que pasó la suite completa; si su rama sigue ahí (`git -C <su worktree> rev-parse
-   --short HEAD`), no la repitas, y córrela una vez en tu carpeta después de fusionar. Lo que no te convence,
-   pídeselo a él: no lo arregles en tu rama.
+   «listo» dice qué corrió y en qué commit (los tipos y las pruebas de lo tocado; la suite completa, si tocó lo que
+   ella prueba); si su rama sigue ahí (`git -C <su worktree> rev-parse --short HEAD`), no lo repitas, y corre las
+   pruebas juntas una vez en tu carpeta después de fusionar. Lo que no te convence, pídeselo a él: no lo arregles en
+   tu rama.
 6. **Fusionar**: `telar hilo fusionar «Calendario» [--mensaje "…"]`. Prueba la fusión sin tocar nada: si choca, dice
    en qué archivos y tu carpeta queda igual; pídele al hijo `git merge <tu rama>` en su worktree, que resuelva y
    commitee, y vuelve a fusionar. Lo compilado que el repositorio declara (`merge=telar-compilado` en
@@ -316,9 +317,11 @@ pisen mientras trabajan; los choques no desaparecen, se juntan al fusionar. Lo d
 - Lo que git no versiona no está en el worktree. Los `node_modules` de la carpeta del padre ya vienen enlazados
   (`telar hilo hijo --rama` lo hace al crearlo); lo demás (el entorno de Python), el `CLAUDE.md` o
   `docs/desarrollar.md` del repositorio dice cómo tenerlo.
-- **Las pruebas**: mientras iteras, solo las afectadas (el archivo de pruebas de lo que tocaste). La suite completa,
-  una vez, antes del «listo», con todo commiteado; y en el mensaje, el commit en que pasó (`git rev-parse --short
-  HEAD`): así el padre no la repite.
+- **Las pruebas, una sola regla**: mientras iteras, solo las afectadas (el archivo de pruebas de lo que tocaste).
+  Antes del «listo», con todo commiteado: los tipos y las pruebas de lo tocado; la suite completa solo si tocaste lo
+  que ella prueba (en telar: Python, o algo que Python lee), y no en tu máquina si el repositorio tiene cómo correrla
+  en otra (en telar, `scripts/suite-servidor`, una orden; `docs/desarrollar.md`, «La suite»). En el mensaje, qué
+  corriste y en qué commit pasó (`git rev-parse --short HEAD`): así el padre no lo repite.
 - Lo compilado que el repositorio declara (`merge=telar-compilado` en `.gitattributes`) no es un choque tuyo: si es lo
   único que choca con la rama del padre, no hagas `git merge` ni le pidas nada; `telar hilo fusionar` lo vuelve a
   generar. Si traes la rama del padre por otra cosa, el driver se queda con tu versión de lo compilado: vuelve a
@@ -330,8 +333,16 @@ pisen mientras trabajan; los choques no desaparecen, se juntan al fusionar. Lo d
   commitéala en tu rama. No toques el CHANGELOG ni la mandes en el mensaje: al fusionar, telar la pasa a
   `[Unreleased]`. Si el repositorio no lo declara, mándala en tu mensaje al padre.
 - Si levantas un servidor para probar, en un puerto propio, y lo apagas al terminar.
-- **Al terminar**: todo commiteado (con tu fragmento del CHANGELOG, si va), la suite completa pasando, y un mensaje al
-  padre: qué hiciste, cómo se prueba, en qué commit pasó la suite y qué quedó afuera.
+- **En el repositorio de telar** (lo fijo que antes repetía cada encargo):
+  - mide y fotografía la página con `python3 scripts/medir.py … --sesion <tu rama>`: la primera corrida deja la página
+    y el navegador vivos y las siguientes tardan la mitad; las capturas esconden solas la ventana de WhatsApp y las
+    que tapan (`--sin-modal`, de fábrica con `--captura`), sin JS tuyo. Al terminar, `medir.py --cerrar <tu rama>`
+    (si no, se cierra sola a los 15 min sin uso o cuando termina tu sesión);
+  - medir de a uno: una corrida a la vez, nunca en paralelo, y con `--esperar-carga 8` en vez de un bucle de `uptime`;
+  - en el dashboard nunca se teclea: sus letras son atajos que encargan trabajo de verdad; solo clics y JS;
+  - telar es público: nada de nombres de personas ni rutas de la casa en el código, las pruebas o el CHANGELOG.
+- **Al terminar**: todo commiteado (con tu fragmento del CHANGELOG, si va), las pruebas de arriba pasando, y un mensaje
+  al padre: qué hiciste, cómo se prueba, qué pruebas corriste y en qué commit pasaron, y qué quedó afuera.
 """
 
 SKILL_COMENTARIOS = f"""---

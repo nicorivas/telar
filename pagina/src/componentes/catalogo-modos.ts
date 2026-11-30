@@ -16,11 +16,12 @@ import { I } from '../web/iconos';
 import { item } from './item';
 import { barra as barraPantalla } from './pantalla';
 import { jornada } from './jornada';
+import { izquierda } from './cabecera';
 import { tactica, barraTactica } from './tactica';
 import { BARRA, DIA_EJEMPLO, JORNADA_EJEMPLO } from './muestras';
 import { todo, barraTodo, type PropsTodo } from './todo';
 import {
-    MODOS, VARIANTES, SIN_CLASIFICAR, modo as modoDe, modosEnFila, mundoBoton, opcionesMundo, opcionesModo, decirMundo,
+    EJEMPLO as MODOS, VARIANTES, SIN_CLASIFICAR, modo as modoDe, modosEnFila, mundoBoton, opcionesMundo, opcionesModo, decirMundo,
     decirTramo, tintaMundo, mundoAhora, leerTramo, cuando, type ClaveModo, type Variante, type MundoPuesto,
 } from './modos-mundos';
 import {
@@ -65,12 +66,12 @@ function diaDe(v: Vista): string {
     return jornada({ ...JORNADA_EJEMPLO, ahora, tramos: DIA_EJEMPLO });
 }
 
-const logo = '<span class="logo"><span class="logo-t">t</span><span class="logo-resto">elar</span></span><span class="dim cab-corre">0.13.0</span>';
 const botones = (mas = '') => `<div class="cab-der">${mas}<a class="config i" title="apps">${I.apps}</a><a class="config i" title="máquinas">${I.maquinas}</a>`
     + `<a class="config i" title="configuración">${I.config}</a></div>`;
 
-/** Lo que dice la cabecera al medio: la máquina y, si se mira un hilo, cuál. */
-const donde = (visto = '') => `<div class="cab-donde"><b class="cab-aqui">laptop</b>${visto ? `<span class="cab-icono">:</span><span class="cab-visto">${esc(visto)}</span>` : ''}</div>`;
+/** Dónde se está, a la izquierda de la cabecera (componentes/cabecera.ts): la máquina y lo que se mira (un hilo, o la
+ *  pestaña). */
+const donde = (visto = '') => izquierda({ version: '0.16.0', maquina: 'laptop', pantalla: visto || 'táctica' });
 
 /** El modo y el mundo en una sola marca (la cabecera de la variante C, y el teléfono): el ícono del modo en violeta y el
  *  nombre del mundo en su color. Un clic abre el menú de los modos. */
@@ -90,22 +91,22 @@ function cabecera(v: Vista, visto = ''): string {
     const mundo = mundos.length ? mundoBoton(v.puesto, mundos, v.e.hora, 'cab-mundo') : '';
     const volver = `<a class="cab-volver"><span class="i">${I.atras}</span><span class="txt"> hilos</span></a>`;
     if (v.r.variante === 'a') {
-        return `${abre}<div class="cab-izq">${logo}${volver}${modosEnFila(v.r.modo, { clase: 'cab-modos' })}</div>`
-            + `${v.tel ? '' : donde(visto)}<div class="cab-jornada">${diaDe(v)}</div>${botones(mundo)}</div></header>`;
+        return `${abre}<div class="cab-izq">${volver}${donde(visto)}${modosEnFila(MODOS, v.r.modo, { clase: 'cab-modos' })}</div>`
+            + `<div class="cab-jornada">${diaDe(v)}</div>${botones(mundo)}</div></header>`;
     }
     if (v.r.variante === 'b') {
         // la banda, adentro de la cabecera: su segundo nivel (como en la página, src/telar/web/indice.html)
-        return `${abre}<div class="cab-izq">${logo}${volver}</div>${donde(visto)}<div class="cab-jornada">${diaDe(v)}</div>${botones()}</div>`
+        return `${abre}<div class="cab-izq">${volver}${donde(visto)}</div><div class="cab-jornada">${diaDe(v)}</div>${botones()}</div>`
             + `${banda(v)}</header>`;
     }
-    return `${abre}<div class="cab-izq">${logo}${volver}</div>${donde(visto)}<div class="cab-jornada">${diaDe(v)}</div>${botones(marca(v))}</div></header>`;
+    return `${abre}<div class="cab-izq">${volver}${donde(visto)}</div><div class="cab-jornada">${diaDe(v)}</div>${botones(marca(v))}</div></header>`;
 }
 
 /** La banda de la variante B, el segundo nivel de la cabecera: los modos a la izquierda y el mundo a la derecha (su
  *  nombre, hasta cuándo; un clic, su menú). Las mismas clases que la de la página. */
 function banda(v: Vista): string {
     const mundos = mundosDe(v);
-    return `<div class="cab-banda">${modosEnFila(v.r.modo, { clase: 'banda-modos' })}`
+    return `<div class="cab-banda">${modosEnFila(MODOS, v.r.modo, { clase: 'banda-modos' })}`
         + `${mundos.length ? `<span class="banda-mundo">${mundoBoton(v.puesto, mundos, v.e.hora, 'banda-mundo-boton')}</span>` : ''}</div>`;
 }
 
@@ -118,7 +119,7 @@ function arribaDeLaBarra(v: Vista): string {
         inicio: [{ html: `<span class="mundo-raya"${tintaMundo(mu)}></span>` }],
         tituloHtml: `<span class="mundo-nombre${mu ? '' : ' ambos'}"${tintaMundo(mu)}>${esc(d.nombre)}</span>`,
         sufijo: d.como ? [{ texto: `· ${d.como}`, tono: 'tenue' }] : [], fijas: [{ accion: 'modos-mundo', icono: I.abierto, ayuda: 'elegir otro mundo' }] }) : '';
-    return `<div class="modos-arriba">${filaMundo}${modosEnFila(v.r.modo, { clase: 'barra-modos' })}</div>`;
+    return `<div class="modos-arriba">${filaMundo}${modosEnFila(MODOS, v.r.modo, { clase: 'barra-modos' })}</div>`;
 }
 
 /** Lo que el mundo deja afuera de la barra: una fila al final de HILOS, plegada, que lo cuenta (y lo abre). */
@@ -400,7 +401,7 @@ rutas = ["casa/"]`;
 
 /** Cómo se pasa de los modos de hoy: lo que se lee igual, lo que cambia de lugar. */
 const MIGRA: [string, string][] = [
-    ['«estándar» (el de fábrica)', 'es táctica: <code>[modos.estandar]</code> se lee como <code>[modos.tactica]</code>, y lo que este navegador tenía puesto («telar.modo»: estandar) pasa a táctica'],
+    ['«estándar» (el de fábrica)', 'fue táctica hasta el 26-nov-2026, cuando táctica y estrategia dejaron de venir de fábrica: hoy <code>[modos.estandar]</code> es un modo propio más, sobre la base de todos'],
     ['«foco»', 'sigue igual: <code>[modos.foco]</code>, ⌥⇧F y el ◧ de salir (que ahora dice también el mundo)'],
     ['un modo propio con <code>etiquetas</code>', 'su filtro es un mundo: si hay un <code>[mundos.&lt;etiqueta&gt;]</code>, ponerlo pone táctica con ese mundo; si no, sigue filtrando los hilos por etiqueta, como hoy, y ⚙ modos ofrece pasarlo a <code>[mundos]</code>'],
     ['las etiquetas de un hilo', 'siguen (<code>telar hilo etiquetas</code>), y un mundo puede declararlas (<code>[mundos.trabajo] etiquetas = ["trabajo"]</code>): un hilo con esa etiqueta es de ese mundo aunque su carpeta no lo diga. Así lo que hoy está etiquetado a mano no se pierde'],
@@ -436,8 +437,8 @@ barra = "plegada"                # lo que «oficina» cambiaba de la disposició
         + '<div class="modos-figs"><figure class="modos-fig"><figcaption class="dim">antes</figcaption>'
         + `<pre class="modos-config">${esc(antes)}</pre></figure><figure class="modos-fig"><figcaption class="dim">después (lo que ⚙ modos propondría escribir)</figcaption>`
         + `<pre class="modos-config">${esc(despues)}</pre></figure></div>`
-        + parrafo('En el selector, los modos propios que se migran se ven así mientras tanto: «oficina = táctica · trabajo». Lo que queda por decidir al '
-            + 'implementarlo: si <code>[modos.estandar]</code> se renombra solo la primera vez que se guarda un modo, o se deja hasta que la persona lo cambie.')
+        + parrafo('En el selector, los modos propios que se migran se ven así mientras tanto: «oficina = táctica · trabajo». Desde el 26-nov-2026 de '
+            + 'fábrica vienen solo todo y foco: táctica y estrategia, las de este prototipo, son modos de la configuración (docs/configuracion.md).')
         + '</section>';
 }
 

@@ -14,9 +14,16 @@
 // no se entiende, al final, con lo que dice. El círculo se llena con lo que avanzó por ese camino; en pausa, un aro tenue;
 // perdido, apagado. Un negocio no tiene plazo: al final va cuándo se tocó su carpeta (lo que se enfría se ve) y cuántos
 // pendientes tiene.
+//
+// Lo del final son columnas que se eligen (el ícono «columnas» de la barra, como en los proyectos: columnas-proyecto.ts),
+// de su catálogo (`catalogoNegocios`): las de siempre, lo que dice su CRM en las filas de su ficha (el monto y su
+// moneda, la etapa, la probabilidad, el dueño, la última actividad, el cierre esperado y, si las trae, el estado en el
+// CRM, la organización, cuándo se creó y la razón de pérdida) y lo común. Se guardan en `[dashboard.columnas] comercial`.
 
 import type * as cli from '../../cli';
 import { barraBuscar } from '../../componentes/buscador';
+import { type CeldasFila, type Columna, celda as celdaCol, columnaPlazo, comunes, encabezadoColumnas, filaColumnas, largo, partir } from './columnas-proyecto';
+import { diaCorto, hoyIso } from './plazo-proyecto';
 import { item, type Pieza } from '../../componentes/item';
 import { orden, type OpcionOrden } from '../../componentes/orden';
 import { seccion, separador } from '../../componentes/seccion';
@@ -54,13 +61,87 @@ function senal(etapa: EtapaNegocio, ayuda: string): Pieza {
     return { circulo: { lleno }, ...tono ? { tono } : {}, ayuda };
 }
 
-/** Una fila, un ítem: su círculo, el cliente adelante y el nombre, y al final cuándo se tocó y cuántos pendientes (ceden
- *  antes que el nombre, como en proyectos: proyectos.css); su ⋯, al pasar el mouse. */
-function filaNegocio(p: cli.JsonProyecto, etapa: EtapaNegocio, sel: string, pend: number | undefined, orden: number): string {
+// ───────────────────────── sus columnas ─────────────────────────
+
+/** Lo que se lee de un negocio en las filas de las tablas de su ficha (`filas` de `telar proyectos --json`: la de campos
+ *  y la región que deja su CRM), por cada nombre que puede tener la fila (sin tildes ni mayúsculas), el primero que
+ *  esté. */
+const FILAS: Record<string, readonly string[]> = {
+    monto: ['monto', 'valor'], moneda: ['moneda'], etapa: ['etapa en el crm', 'etapa'], probabilidad: ['probabilidad'],
+    dueno: ['dueno', 'dueno comercial', 'responsable'], actividad: ['ultima actividad'],
+    cierre: ['cierre esperado', 'fecha de cierre esperada', 'fecha de cierre'],
+    crm: ['estado en el crm'], organizacion: ['organizacion'], creado: ['creado'], perdida: ['razon de perdida'],
+};
+
+/** Lo que dice la fila de un negocio para una columna (`FILAS`); "" si su ficha no la tiene. */
+export const filaNegocio = (p: cli.JsonProyecto, k: string): string => (FILAS[k] ?? []).map(n => p.filas?.[n] ?? '').find(Boolean) ?? '';
+
+/** El monto de un negocio y su moneda, de su fila Monto («4.780 CLF», «UF 990», «$ 12.000.000») y, si la tiene, de su
+ *  fila Moneda; sin un número («sin monto cargado»), sin monto. */
+export function montoDe(p: cli.JsonProyecto): { monto: string; moneda: string } {
+    const m = filaNegocio(p, 'monto');
+    const monto = (/\d[\d.,]*/.exec(m)?.[0] ?? '').replace(/[.,]$/, '');
+    const moneda = filaNegocio(p, 'moneda') || (monto ? /(?:^|\s)([A-Z]{2,4}|US\$|\$|€)(?=\s|$)/.exec(m.replace(monto, ' '))?.[1] ?? '' : '');
+    return { monto, moneda };
+}
+
+/** Una fecha de una fila: AAAA-MM-DD, corta («19-nov»); otra cosa, tal cual. */
+const fecha = (x: string): string => (/^\d{4}-\d{2}-\d{2}/.test(x) ? diaCorto(x.slice(0, 10)) : x);
+
+/** El catálogo de columnas de los negocios (proyectos › comercial), en el orden en que las ofrece el menú: las de
+ *  siempre (cuándo se tocó y cuántos pendientes, como antes: `propia`), lo que dice su CRM (las de la región que no
+ *  todos traen, solo si alguno las trae) y lo común (el plazo, el hilo, el arquetipo y los campos de su perfil). Los
+ *  anchos, de lo más largo que dicen. */
+export function catalogoNegocios(lista: readonly cli.JsonProyecto[], decl: Record<string, Record<string, cli.JsonEditable>> = {}): Columna[] {
+    const declaran = (k: string) => lista.some(p => decl[p.arquetipo]?.[k]);
+    const valores = (k: string) => lista.map(p => filaNegocio(p, k));
+    const hay = (k: string) => valores(k).some(Boolean);
+    const personas = ['responsable', 'dueno', 'gestor'].filter(declaran);
+    const texto = (clave: string, nombre: string, ayuda: string, min: number, tope: number, ver: (x: string) => string = x => x): Columna => ({
+        clave, nombre, ayuda, clase: `${clave}-n`, ancho: largo(valores(clave).map(ver), min, tope),
+        celda: f => ({ html: esc(ver(filaNegocio(f.p, clave))) }),
+    });
+    const montos = lista.map(montoDe);
+    return [
+        // las de siempre, con su envoltorio de antes: se ven igual
+        { clave: 'tocado', nombre: 'tocado', ayuda: 'cuándo se tocó su carpeta: lo que se enfría se ve', clase: 'cuando-p', ancho: 13, propia: true,
+          celda: f => {
+              const tocado = f.p.modificado ? haceCorto(f.p.modificado) : '';
+              return { html: `<span class="cuando-p" title="${esc(f.p.modificado ? `su carpeta se tocó ${f.p.modificado.slice(0, 16).replace('T', ' ')}` : 'sin fecha')}">${esc(tocado ? `hace ${tocado}` : '')}</span>` };
+          } },
+        { clave: 'pendientes', nombre: 'tareas', ayuda: 'cuántos pendientes: sus tareas y las casillas de su documento', clase: 'tareas-p', ancho: 3, propia: true, icono: I.lista,
+          celda: f => ({ html: `<span class="tareas-p" title="pendientes: sus tareas y las casillas de su documento">${f.pend || ''}</span>` }) },
+        // lo que dice su CRM, en las filas de su ficha
+        { ...texto('etapa', 'etapa', 'la etapa en su CRM (la fila «Etapa» de su ficha)', 5, 24), icono: I.etapa },
+        { clave: 'monto', nombre: 'monto', ayuda: 'cuánto vale, sin la moneda (la fila «Monto» de su ficha)', clase: 'monto-n',
+          ancho: largo(montos.map(m => m.monto), 5, 14), celda: f => ({ html: esc(montoDe(f.p).monto) }) },
+        { clave: 'moneda', nombre: 'moneda', ayuda: 'la moneda de su monto', clase: 'moneda-n',
+          ancho: largo(montos.map(m => m.moneda), 3, 6), celda: f => ({ html: esc(montoDe(f.p).moneda) }) },
+        texto('probabilidad', 'probabilidad', 'qué tan probable es que se gane, según su CRM', 4, 6, x => (/^\d+$/.test(x.trim()) ? `${x.trim()}%` : x)),
+        // quién lo lleva: el campo que declara su perfil (se cambia aquí), o lo que dice su ficha
+        { clave: 'dueno', nombre: 'dueño', ayuda: 'quién lo lleva: el campo de su perfil, o la fila «Dueño» de su ficha', clase: 'dueno-n', icono: I.persona,
+          ancho: largo(valores('dueno'), 6, 20), marca: personas.length > 0,
+          celda: (f, c) => ({ html: c.responsable?.(f.p) || esc(filaNegocio(f.p, 'dueno')) }) },
+        { ...texto('actividad', 'última actividad', 'lo último que se hizo con él, según su CRM', 6, 16, fecha), icono: I.fecha },
+        { ...texto('cierre', 'cierre esperado', 'cuándo se espera cerrarlo, según su CRM', 6, 16, fecha), icono: I.fecha },
+        ...hay('crm') ? [texto('crm', 'en el CRM', 'si está abierto, ganado o perdido en su CRM', 4, 12)] : [],
+        ...hay('organizacion') ? [texto('organizacion', 'organización', 'la organización en su CRM', 6, 24)] : [],
+        ...hay('creado') ? [{ ...texto('creado', 'creado', 'cuándo se creó en su CRM', 6, 8, fecha), icono: I.fecha }] : [],
+        ...hay('perdida') ? [texto('perdida', 'razón de pérdida', 'por qué se perdió, según su CRM', 6, 28)] : [],
+        columnaPlazo(declaran('plazo')),
+        ...comunes(lista, decl).filter(c => c.clave !== 'tocado'),
+    ];
+}
+
+/** Una fila, un ítem: su círculo, las columnas de antes del nombre (un código, si se eligen), el cliente adelante y el
+ *  nombre, y al final las columnas elegidas (de fábrica, cuándo se tocó y cuántos pendientes: ceden antes que el nombre,
+ *  como en proyectos: proyectos.css); su ⋯, al pasar el mouse. */
+function filaNegocioHtml(p: cli.JsonProyecto, etapa: EtapaNegocio, sel: string, pend: number | undefined, orden: number,
+    cols: readonly Columna[], antes: readonly Columna[], celdas: CeldasFila, hoy: string): string {
     const cliente = p.cliente && !p.interno && p.nombre.startsWith(p.cliente) ? p.cliente : '';
     const resto = cliente ? p.nombre.slice(cliente.length).replace(/^\s+/, '') : sinCasa(p);
     const dice = p.estado_completo || p.estado || 'su documento no dice en qué va';
-    const tocado = p.modificado ? haceCorto(p.modificado) : '';
+    const fc = filaColumnas(p, pend, hoy);
     return item({
         clases: ['proy', 'negocio'],
         accion: 'proy-sel',
@@ -71,10 +152,10 @@ function filaNegocio(p: cli.JsonProyecto, etapa: EtapaNegocio, sel: string, pend
         apagada: etapa === 'perdido',
         ayuda: `${p.ruta}\n${dice}${p.hilo ? `\nhilo: ${p.hilo}${p.vivo ? '' : ' (dormido)'}` : ''}`,
         inicio: [senal(etapa, dice)],
-        prefijo: cliente ? [{ texto: cliente, ayuda: `cliente: ${cliente}` }] : [],
+        prefijo: [...antes.length ? [{ html: `<span class="proy-antes">${antes.map(c => celdaCol(c, fc, celdas, 'comercial', true)).join('')}</span>` }] : [],
+            ...cliente ? [{ texto: cliente, ayuda: `cliente: ${cliente}` }] : []],
         ...cliente ? { tituloHtml: `<span class="tono-tenue">${esc(resto)}</span>` } : { titulo: resto },
-        meta: { html: `<span class="cuando-p" title="${esc(p.modificado ? `su carpeta se tocó ${p.modificado.slice(0, 16).replace('T', ' ')}` : 'sin fecha')}">${esc(tocado ? `hace ${tocado}` : '')}</span>`
-            + `<span class="tareas-p" title="pendientes: sus tareas y las casillas de su documento">${pend || ''}</span>` },
+        ...cols.length ? { meta: { html: cols.map(c => celdaCol(c, fc, celdas, 'comercial')).join('') } } : {},
         menu: { accion: 'proy-menu', icono: I.menu, datos: { valor: p.ruta }, ayuda: 'acciones de este negocio' },
     });
 }
@@ -87,16 +168,36 @@ const ORDENES_N: OpcionOrden[] = [
     { clave: 'pend', icono: I.lista, ayuda: 'pendientes: los que más tienen arriba' },
 ];
 
+/** Lo que ordena un clic en el encabezado de una columna de los negocios: lo mismo que su orden (`ORDENES_N`): cuándo se
+ *  tocó (lo que las filas llevan en `data-plazo`) y cuántos pendientes. */
+const ORDEN_COL_N: Record<string, string> = { tocado: 'plazo', pendientes: 'pend' };
+const COMO_ORDENA_N: Record<string, string> = Object.fromEntries(ORDENES_N.map(o => [o.clave, o.ayuda]));
+
+/** Lo que pide la lista de negocios para sus columnas: las elegidas (`[dashboard.columnas] comercial`), los campos que
+ *  declara cada arquetipo (sus columnas `campo:`) y sus celdas que se cambian (proyectos.ts, `celdas`). */
+export interface OpcionesNegocios {
+    elegidas?: readonly string[];
+    declaraciones?: Record<string, Record<string, cli.JsonEditable>>;
+    celdas?: CeldasFila;
+}
+
 /** La lista de negocios: el buscador con su orden y una sección por etapa, cada una con su separador y su cabecera
  *  (`neg:<etapa>`, lo que se pliega y se recuerda en la página). */
-export function htmlNegocios(lista: readonly cli.JsonProyecto[], sel: string, cuentas?: ReadonlyMap<string, number>): string[] {
+export function htmlNegocios(lista: readonly cli.JsonProyecto[], sel: string, cuentas?: ReadonlyMap<string, number>, o: OpcionesNegocios = {}): string[] {
+    // las elegidas (`[dashboard.columnas] comercial`; sin elección, las de siempre), partidas por el nombre
+    const { antes, despues: cols } = partir(catalogoNegocios(lista, o.declaraciones), 'comercial', o.elegidas);
+    const hoy = hoyIso();
     const por = new Map<EtapaNegocio, cli.JsonProyecto[]>(ETAPAS_NEGOCIO.map(([k]) => [k, []]));
     // lo corto del Estado (lo de antes de la primera coma o el primer punto: «Prospecto · ya hubo propuesta» es un
     // prospecto), y si no dice, lo entero
     for (const p of lista) por.get(etapaNegocio(p.estado || p.estado_completo))!.push(p);
     const h: string[] = [barraBuscar({ id: 'buscar-p', atajo: '/', placeholder: 'negocios', ayuda: `buscar en los ${lista.length} · ⏎ abre el primero · ⎋ borra`,
         cuenta: { id: 'proyectos-cuenta' }, claseBarra: 'proy-herr', herramientas: orden({ grupo: 'proyectos', accion: 'proy-orden', opciones: ORDENES_N, activa: '' }) }),
-    '<div id="proyectos" class="negocios">'];
+    '<div id="proyectos" class="negocios">',
+    // los nombres de las columnas (componentes/encabezado.ts), alineados con las filas; un clic en el de una que ordena
+    // (el nombre, cuándo se tocó, los pendientes) ordena por ella, como su orden de la barra
+    ...lista.length ? [encabezadoColumnas({ vista: 'comercial', antes, despues: cols, ranuras: 1, comoOrdena: COMO_ORDENA_N, ordenDe: c => ORDEN_COL_N[c.clave],
+        titulo: { nombre: 'negocio', ayuda: 'el cliente y el nombre', orden: 'nombre' } })] : []];
     let n = 0;
     for (const [etapa, titulo] of ETAPAS_NEGOCIO) {
         const xs = [...por.get(etapa)!].sort((a, b) => (b.modificado ?? '').localeCompare(a.modificado ?? '') || a.nombre.localeCompare(b.nombre));
@@ -105,7 +206,7 @@ export function htmlNegocios(lista: readonly cli.JsonProyecto[], sel: string, cu
         h.push(separador({ sec, orden: String(n++) }));
         h.push(seccion({ clave: sec, titulo, cuenta: xs.length, ayuda: `${titulo}: según el Estado de su documento`, abierta: true, accion: 'proy-seccion',
             clases: ['proy-sec-cab'], datos: { sec, orden: String(n++) },
-            filas: () => xs.map(p => filaNegocio(p, etapa, sel, cuentas?.get(p.ruta), n++)).join('') }));
+            filas: () => xs.map(p => filaNegocioHtml(p, etapa, sel, cuentas?.get(p.ruta), n++, cols, antes, o.celdas ?? {}, hoy)).join('') }));
     }
     if (!lista.length) h.push('<div class="vacio">ningún negocio en este mundo</div>');
     h.push('<div id="proyectos-vacio" class="vacio" hidden></div></div>');

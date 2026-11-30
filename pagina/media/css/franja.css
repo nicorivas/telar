@@ -20,7 +20,7 @@
   align-items: baseline;
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
-  padding: var(--e-1) var(--pantalla-margen);
+  padding: var(--barra-pad-y) var(--pantalla-margen);
   overflow: hidden;
   border-bottom: var(--borde);
   color: var(--franja-c, var(--texto-tenue));
@@ -115,6 +115,18 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
 .franja-boton:hover { text-decoration: underline; }
 .franja-boton.ir { color: var(--texto-tenue); }
 .franja-vacia { padding: 0 var(--pantalla-margen); color: var(--texto-tenue); }
+
+/* en el teléfono, la lista de borde a borde y sin aire propio; en cada aviso, lo que se aprieta en el alto táctil (--tactil):
+   el título, de una línea, con su texto al medio (si se parte, crece), y la fila de las acciones, cada una un blanco de
+   ese alto. Lo de en medio (qué pasa, qué hacer) se lee: va como está. Sin acciones, abajo el mismo aire que arriba */
+.angosto {
+  .franja-lista { width: 100%; max-width: none; padding: 0; border-inline: 0; }
+  .franja-aviso { padding: 0 var(--pantalla-margen); }
+  .franja-aviso:not(:has(.franja-aviso-acc)) { padding-bottom: var(--barra-pad-y); }
+  .franja-aviso-tit { box-sizing: border-box; min-height: var(--tactil); padding-block: var(--barra-pad-y); }
+  .franja-aviso-acc { margin-top: 0; }
+  .franja-boton { display: inline-flex; align-items: center; min-height: var(--tactil); }
+}
 
 /* el punto, donde la franja no se ve: dentro del botón que la muestra, después de lo suyo */
 .franja-punto { margin-left: .5ch; }

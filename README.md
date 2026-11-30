@@ -88,8 +88,9 @@ whether either is wired.
 ## The page
 
 `telar serve --web` (the service `telar instalar` sets up) is where most of it happens, on a laptop or a phone: the
-threads in a sidebar, each one's terminal and conversation, and a dashboard. The page is arranged by **modes** —
-táctica (what to do now, and what the agents are waiting for you to decide), estrategia, foco and todo — and by
+threads in a sidebar, each one's terminal and conversation, and a dashboard. The page is arranged by **modes** — two
+come built in, todo (see and search everything) and foco (just the terminal), and you add your own, like táctica (what
+to do now, and what the agents are waiting for you to decide) and estrategia (docs/configuracion.md has both) — and by
 **worlds**: which part of your life something belongs to (work, personal), each ruling on its own schedule, so a
 shared screen shows only what belongs to the one in force. ⌘K finds any thread, task, project or document. Idle
 threads **sleep**: their agent closes and their window stays, and opening one or writing to it wakes it, on this

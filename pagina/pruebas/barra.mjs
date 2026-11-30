@@ -712,7 +712,7 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
     const cab = regla('.item.cabecera');
     assert.match(cab, /box-sizing: border-box;/, 'la cabecera: el alto incluye el relleno y la línea');
     assert.match(cab, /height: var\(--pantalla-barra-alto\);/, 'la cabecera: del alto del token');
-    assert.match(cab, /padding-block: var\(--e-1\);/, 'la cabecera: un cuarto de línea arriba y abajo, el texto al medio');
+    assert.match(cab, /padding-block: var\(--barra-pad-y\);/, 'la cabecera: el aire de una barra arriba y abajo (un cuarto de línea; en el teléfono, lo que la centra), el texto al medio');
     assert.match(cab, /border-bottom: var\(--borde\);/, 'la cabecera: con su línea abajo');
     assert.match(regla('.sep + .item.cabecera'), /height: calc\(var\(--pantalla-barra-alto\) \+ 1px\);/, 'con la línea de arriba, un píxel más');
     const sinArriba = regla('.item.cabecera + .sep + .item.cabecera');

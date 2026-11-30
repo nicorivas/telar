@@ -34,7 +34,10 @@ entidad (la ficha, foco, la fila de la lista) lo trae de vuelta; mandarla bien l
 viva la página.
 
 Lo que se manda es una línea: `/skill lo escrito [contexto: título · dirección · estado; más con telar objeto
-<dirección>]`. A un hilo o a un agente no se le manda su propio contexto, solo lo pedido. Lo que se manda sobre una
+<dirección>]`. De un proyecto (también un negocio o una iniciativa), el contexto dice además lo que hace falta para
+entenderlo sin abrir nada: su carpeta, su estado entero (el propio y lo que dice su fuente: «Terminado · a mano desde
+2026-11-26 · el PMO dice: desarrollo»; el de una iniciativa, de su frontmatter, con quién la lleva), su plazo y su hilo
+(27-nov, con la barra de mensaje del detalle de un proyecto). A un hilo o a un agente no se le manda su propio contexto, solo lo pedido. Lo que se manda sobre una
 tarea queda en su historia, como una nota («instrucción a «Faro»: /tarea revisa el índice»; decidido el 13-nov con la
 persona: lo hacía «escribirle a Claude», y ahora vale para toda instrucción sobre una tarea, venga de donde venga).
 

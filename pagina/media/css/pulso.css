@@ -14,7 +14,7 @@
   align-items: baseline;
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
-  padding: var(--e-1) var(--pantalla-margen);
+  padding: var(--barra-pad-y) var(--pantalla-margen);
   overflow: hidden;
   border-bottom: var(--borde);
   color: var(--texto);

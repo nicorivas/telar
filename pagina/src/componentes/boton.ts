@@ -54,6 +54,9 @@ export interface Boton {
     /** lo que explica, al pasar el mouse */
     ayuda?: string;
     estado?: EstadoBoton;
+    /** lo que ya está hecho y sigue así (de dos que se excluyen, el elegido: «relevante» o «no»): la celda entera en el
+     *  tenue de su color, quieta, y `aria-pressed` */
+    marcado?: boolean;
 }
 
 /** La primera letra, en minúscula («Borrar» → «borrar»; «T84» queda). */
@@ -80,7 +83,8 @@ export function boton(b: Boton): string {
     const texto = b.simbolo
         ? `<span class="boton-texto boton-simbolo"><span class="i">${esc(b.simbolo)}</span>${b.corto ? `<span class="boton-corto">${esc(b.corto)}</span>` : ''}</span>`
         : `<span class="boton-texto">${nombre}</span>`;
-    return `<button type="button" class="boton tono-${tono}${estado}"${b.accion !== undefined ? ` data-accion="${esc(b.accion)}"` : ''}`
+    const marcado = b.marcado === undefined ? '' : ` aria-pressed="${b.marcado}"`;
+    return `<button type="button" class="boton tono-${tono}${estado}${b.marcado ? ' marcado' : ''}"${marcado}${b.accion !== undefined ? ` data-accion="${esc(b.accion)}"` : ''}`
         + `${b.valor !== undefined ? ` data-valor="${esc(b.valor)}"` : ''}${datos}${color}`
         + `${tecla ? ` data-tecla="${esc(tecla)}" aria-keyshortcuts="${esc(atajo(tecla))}"` : ''}${b.simbolo ? ` aria-label="${nombre}"` : ''}`
         + `${ayuda ? ` title="${esc(ayuda)}"` : ''}${apagado ? ' disabled' : ''}>`

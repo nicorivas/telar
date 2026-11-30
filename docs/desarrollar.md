@@ -50,7 +50,7 @@ que lo cambia). Lo que escribe en la ficha, `pruebas/test_iniciativas_estado.py`
 La pantalla de proyectos (`vistas/dashboard/proyectos.ts`, `media/css/proyectos.css`), lo que arregló su auditoría
 (`docs/propuestas/auditoria-proyectos.md`): que en una columna el detalle se suelte (la regla del `@container` va después
 de la de `#proy-det`); que la lista sea de ítems y secciones de la casa, de borde a borde, sin la columna del estado, con
-el orden en el buscador, el área y los cerrados en la fila de filtros y lo que cede antes que el nombre (un contenedor en
+el orden y los filtros (el área, plegada; «ver cerrados» y «no calza con …», un ícono con su cuenta) a la derecha en la barra del buscador, sin fila aparte, y lo que cede antes que el nombre (un contenedor en
 la lista); y en la página, con un DOM (happy-dom), plegar una sección (se recuerda, y buscando se abre lo que calza), los
 separadores, los cerrados, ordenar y el ⋯. Y sus subvistas: los negocios (comercial: la etapa de cada uno, sus secciones
 y su fila) y las iniciativas (interno: el próximo paso que sale de su README; las ideas, plegadas de entrada; «me toca» y
@@ -58,8 +58,41 @@ y su fila) y las iniciativas (interno: el próximo paso que sale de su README; l
 derecha, cómo va en una línea) y el divisor de alto completo; en una columna, el detalle como pantalla propia (elegir uno
 lo abre, un repintado lo deja y su «‹» vuelve a la lista); y su cuerpo (las secciones del resumen como las de una
 pantalla, el README entero con la prosa compartida y sin su frontmatter, las casillas sin la ranura del código, el CSS
-en tokens y colores semánticos): `npm run prueba:proyectos`. Lo demás de interno (mi papel, el próximo paso en la fila, sin las
-terminadas ni las descartadas), en `npm run prueba:componentes`. Que cada casilla de un documento salga una vez aunque varios hilos
+en tokens y colores semánticos; las celdas que se cambian, el estado, quién lo lleva y el plazo, en la tabla extendida y en
+las iniciativas, con su teclado de grilla, →, ← →, ⏎, ⎋ y ↑ ↓ en la misma columna; y los datos del detalle como campos,
+los declarados primero y los del README con su candado, sin repetir; y el estado propio: el que la persona escribió
+manda en la sección, el círculo, el plazo sin «venció», la tabla y el detalle, la marca tenue y el filtro «no calza con
+…», dos con el mismo plazo cada una con el suyo, y lo que pone la página al cambiarlo, sin releer; y el plazo propio: el
+fin que manda, el «venció» por el suyo y no en un terminado, el desacuerdo, uno a mano sin plazo de la fuente, y el
+detalle; y las columnas que se eligen, `vistas/dashboard/columnas-proyecto.ts`: el catálogo, las de fábrica, las elegidas en su orden y de su ancho, cortadas con su globo, un campo en su celda y la grilla de la tabla; y las de comercial e interno, cada una con su catálogo, de fábrica como siempre, el monto de su fila, el código antes del nombre, el estado de una iniciativa en palabras y su programa): `npm run prueba:proyectos`. Lo que se guarda (`[dashboard.columnas]`, `PUT /config/columnas`) y las filas de un negocio que leen sus columnas (`filas` de `telar proyectos --json`), `pruebas/test_columnas.py`.
+Los encabezados de sus cuatro listas (`componentes/encabezado.ts`, `media/css/encabezado.css`, su página en
+`/componentes#encabezado`: alineados con sus celdas, de su ancho, cortados o con el ícono de la columna, y el orden donde
+la columna ordena) y el globo de la casa (`web/globo.ts`: el `title` de lo que esté bajo el mouse, al instante, también
+de lo pintado después, y `.title` que sigue leyendo lo suyo con el mouse encima), en la misma prueba; el componente,
+también en `npm run prueba:componentes`. En la página, el globo se ve sin mover el mouse con un `mouseover` por JS sobre
+el elemento (`medir.py --js`, con sus `clientX` y `clientY`). La barra de mensaje al pie del detalle (la de la ficha de una tarea, con la dirección de la unidad), en la misma prueba; el contexto que lleva un proyecto (su estado entero, su plazo, su hilo), `pruebas/test_actuar.py`.
+Del lado de telar (lo que manda en `telar proyectos --json`, `telar fechas` y `telar objeto`, lo que dice la fuente, la
+ruta compartida, un terminado que ya no avisa y el plazo propio), `pruebas/test_estado_propio.py`. Lo demás de interno (mi papel, el próximo paso en la fila, sin las
+terminadas ni las descartadas), en `npm run prueba:componentes`.
+El campo editable (prototipo, `componentes/campo-editable.ts`, `/componentes#campo-editable`;
+[propuestas/campos-editables.md](propuestas/campos-editables.md)): cómo se lee cada valor, lo que ofrece cada editor
+(la de ahora con ✓, «quitar», las fechas rápidas y lo escrito leído como fecha), lo que se valida, el teclado de una
+tabla, sus dos formas en cada estado, su CSS, `marcada` y `placeholder` en el menú de la casa (con un DOM) y, en la
+pestaña viva del catálogo, elegir, guardar de mentira y deshacer, el aviso de lo que no subió y el campo de verdad
+(`web/campos.ts`, con un DOM, una superficie y un telar de mentira: el menú junto al valor con la de ahora marcada,
+guardar con la versión, ⌘Z, el choque y sus dos salidas, la falla y reintentar, «se sube con la próxima
+sincronización», la línea al pie desde una lista, un número aquí mismo con ⏎, ⎋ y un clic afuera que deja lo de antes,
+otra persona escrita a mano, ↑ ↓ entre los campos y el porqué de uno que no se cambia): `npm run prueba:campos`. En la
+página, sin escribir nada, `window.telar.ensayoCampos('bien')` en la consola (también `local`, `falla` y `choque`): lo
+próximo que se guarde en un campo es de mentira. Los campos de la ficha de una tarea (lo que su proveedor deja cambiar,
+su valor del subtítulo, guardar con la acción de su rol y «none» para quitar, el choque) y el tamaño con la ✓ de la de
+ahora, en `npm run prueba:tamano`. En el lienzo de un módulo (`C.campos`, `editar` y `campo`), en
+`npm run prueba:lienzo` y `prueba:lienzo-componentes`.
+Del lado de telar (la declaración en el perfil, `[iniciativas]`, productos.yaml y un módulo; `editables` y `version` de
+un objeto y de `telar proyectos --json`; escribir una línea del frontmatter o una celda con versión; el commit de solo
+ese archivo al cerrarse la ventana de deshacer, ninguno si se deshizo, subirlo solo en la raíz y no en un repositorio de
+equipo, lo que choca al subir; la CLI y la API), `pruebas/test_campos.py`, con repositorios de juguete y su origen
+desnudo. Que cada casilla de un documento salga una vez aunque varios hilos
 estén en su carpeta, en `pruebas/test_ordenes.py`.
 Lo que se lee de un archivo arrastrado a la terminal (sus rutas, cómo se citan): `npm run prueba:arrastre`.
 La pestaña «te esperan» (sus grupos, sus filas, el número de la barra, soltar y descartar un retenido desde su fila y descartarlos todos desde su grupo): `npm run prueba:esperas`.
@@ -90,6 +123,19 @@ los botones (vistas y acciones), sin cuentas, fechas ni estados (lo que resume v
 que nadie arme una barra a mano: `npm run prueba:pantalla`. En la página, todas las pantallas:
 `python3 scripts/medir.py todas pestanas --js "window.telar.revisarBarra()"` (su título, su globo y lo que lleva de más,
 que debe ser `[]`).
+La izquierda de la cabecera de la página (`componentes/cabecera.ts`, y la de verdad en `src/telar/web/indice.html`):
+«‹logo›:0.16.0:laptop:proyectos», el logo igual en los dos, nada al medio, y su script en un DOM con una API de mentira
+(la pantalla, un hilo de otra máquina, «hilos» en la lista del teléfono) y, en el teléfono, la fila como barra táctil
+(`--barra-tactil-alto`, con su línea y sus botones de `--tactil`; [propuestas/movil-barras.md](propuestas/movil-barras.md)), y que
+en el teléfono toda fila y toda barra midan el blanco táctil con cualquier densidad (densidades.css): `npm run prueba:cabecera`.
+Lo que el teléfono junta en una fila (`web/juntar.ts`: la barra de la pantalla en la banda de los modos; y `web/desborde.ts`,
+lo que no cabe a un «⋯» de su fila, con las medidas de mentira en un DOM) y su CSS; y el enfoque al leer (una ficha con «‹»
+o el detalle de un proyecto: sin la cabecera ni la banda, la barra sola arriba con lo `primero` al final del «⋯», y que se
+esconda al bajar leyendo y vuelva al subir): `npm run prueba:juntar`. En la
+página, `python3 scripts/medir.py dashboard proyectos --telefono --captura`. El día en una línea
+de la cabecera (`componentes/jornada.ts`: de ahora en adelante, cuánto falta para la próxima y su nombre cortado), en
+`npm run prueba:componentes`. En la página, sin un calendario, `window.telar.ensayoJornada('en una
+reunión')` en la consola (también `antes de una`, `un nombre largo` y los demás momentos de `componentes/muestras.ts`).
 Quién se ve en la barra de hilos (`vistas/hilos-familia.ts`, y la barra de verdad dibujada en Node con hilos de mentira):
 que el hilo que se mira suba con su familia (sus padres y sus descendientes, de aquí y de otras máquinas; el agente de un
 hijo suyo) aunque el mundo o el modo lo dejen afuera, que en «de personal» cada hijo vaya bajo su padre, que el «↳» y la
@@ -101,7 +147,7 @@ ningún ícono alargue una fila: `npm run prueba:barra`.
 Qué agentes residentes se ven en un modo (`agentes`: vacío, todos; «-», ninguno) y lo que deja un clic en la grilla de
 ⚙ modos; y qué pestañas ve (`filas`, `web/modos-pestanas.ts`): lo que deja un clic en su fila de ⚙ modos (dónde entra la
 que se agrega, cuándo vuelve a lo heredado, nunca ninguna) y las que quedan en un mundo, la unión de las de sus modos:
-`npm run prueba:modos`. Que la fila del modo puesto cambie la barra al tiro y mande solo esa línea, en
+`npm run prueba:modos`, también la banda en el teléfono, una barra táctil como la fila de la cabecera. Que la fila del modo puesto cambie la barra al tiro y mande solo esa línea, en
 `npm run prueba:modos-mundo`; lo que la API escribe y lo que niega (una pestaña que no hay), `pruebas/test_modos.py`.
 Los modos de cada mundo (`[mundos.<n>] modos`): cuáles tiene el puesto (con ambos, la unión), a cuál se entra y a cuál se
 vuelve, que las teclas no pongan otros, la banda solo con los suyos y lo que deja un clic en la fila «modos» de
@@ -128,6 +174,14 @@ que llega con la ventana abierta, con un DOM, un `requestAnimationFrame` y un `I
 `npm run prueba:mundos-ventana`. Lo que
 entrega telar (`[mundos.<n>] arte`, `GET /arte`), `pruebas/test_arte.py`. En la página, `window.telar.mundos()` la abre (o la
 cierra) como ⌘M; cómo hacer un arte, [arte.md](arte.md).
+Las animaciones (componentes/animacion.ts, su colección en componentes/animaciones/, lo vivo en web/animaciones.ts sobre
+web/vivo.ts y web/latido.ts): lo que el motor niega al registrar, los parámetros leídos de un `data-*`, la grilla y su
+HTML, el ruido con semilla; cada animación de la colección en una fila y en un panel (el tamaño exacto, el mismo cuadro en
+el mismo instante, otra semilla otro dibujo, que se mueva, la velocidad, el cuadro quieto, lo de una sola vez y cuánto
+tarda un cuadro grande: `MEDIR=1` lo imprime); y, con un DOM, un `requestAnimationFrame`, un `IntersectionObserver` y un
+canvas de mentira, una viva en un elemento, un panel en canvas (solo las filas que cambian), «reducir movimiento»,
+`data-t`, una de una vez que deja de pedir cuadros, lo declarativo y un solo `requestAnimationFrame` para todas y el arte de
+los mundos: `npm run prueba:animaciones`. Cómo hacer una, [animaciones.md](animaciones.md).
 Que una tarea marcada hecha no vuelva (el día que se ve y sus relecturas, `vistas/dashboard/dia.ts`): lo leído antes de
 marcarla no la trae, la relectura de después no se pierde tras una que iba desde antes, y si el cierre falla queda y se
 dice por qué, con un fetch de mentira que la prueba contesta cuando quiere: `npm run prueba:dia`.
@@ -217,9 +271,11 @@ La franja de avisos (arriba de la barra de hilos: el estado del sistema y de los
 lo que se avisa, `web/avisos.ts`; lo que mira la conexión, la sesión y las otras máquinas, `web/vigia.ts`): su orden, lo que
 dice tranquila, el «+N», la lista, el punto, lo que se va solo, lo que quedó detenido sin que nada lo diga (un mensaje
 retenido o un hilo en la pregunta de confiar, `web/detenidos.ts`) y lo que dice un archivo de aviso (`[avisos]`, y lo visto,
-`web/avisos-archivos.ts`), `npm run prueba:avisos`; y en la página, sin que nada falle,
-`window.telar.ensayoAvisos('varios')` en la consola (también `sin-conexion`, `fuente` y `ninguno`, que los quita; con `true` de
-segundo argumento, la lista abierta).
+`web/avisos-archivos.ts`) y los repositorios que no están al día (atrás, divergido, sin subir, de otra máquina, «traer» y el
+atajo que sincroniza, `web/repos-al-dia.ts`), `npm run prueba:avisos`; y en la página, sin que nada falle,
+`window.telar.ensayoAvisos('varios')` en la consola (también `sin-conexion`, `fuente`, `repos` y `ninguno`, que los quita; con `true` de
+segundo argumento, la lista abierta). Del lado de telar (el fetch con tope, sin red y colgado, las cuentas, traer y lo que git
+se niega a pisar, `[al_dia]` y la API), `pruebas/test_repos_al_dia.py`, con repositorios de juguete y su origen desnudo.
 La línea del pulso, debajo de la franja (la última pasada sin ver de un resultado con `pasadas`; el componente,
 `componentes/pulso.ts`; lo que lee y marca visto, `web/pulso.ts`): lo que dice la línea, lo que lleva la ventana y lo que
 pide a la API, con un fetch de mentira (lo que cambió y su causa, la pasada sin cambios), y lo mismo con cada mundo puesto
@@ -227,7 +283,17 @@ pide a la API, con un fetch de mentira (lo que cambió y su causa, la pasada sin
 `npm run prueba:pulso` (también que la línea mida `--pantalla-barra-alto`, como la franja, en el teléfono también); y en la página, con pasadas de mentira de los dos mundos, vistas con el mundo puesto, y sin marcar
 nada, `window.telar.ensayoPulso()` en la consola (`false`, solo la línea). El mundo de cada cosa y lo visto por mundo, del lado de telar: `pruebas/test_pasadas.py`.
 El orden de una pestaña de lectura (lo de la persona, la prioridad, lo más nuevo arriba; sin tope; sin esos campos, el
-del proveedor) y cómo se ve la prioridad en su fila y en su ficha: `npm run prueba:leer`. Lo que lee telar de cada fila
+del proveedor) y cómo se ve la prioridad en su fila y en su ficha: `npm run prueba:leer`. La ficha de una lectura (`vistas/dashboard/leer.ts`,
+`media/css/leer.css`), con un DOM (happy-dom) y un fetch de mentira: su jerarquía (el título, de dónde viene, por qué
+está aquí y el original arriba; una sección por cosa con su cabecera, lo del curador con su primer párrafo, los
+comentarios con su fecha, «más» plegada), el original en el visor, en la web o sin copia, los tres actos por su `rol`
+(relevante o no sin porqué y marcado, vincular y quitar al tiro una conexión sola, guardar aparte; uno a la vez), lo
+que dice el campo del comentario, plegar una sección y recordarlo, una ficha sin roles con sus acciones tal cual, y las
+notas del grafo de su repositorio; y la ventana de vincular (`componentes/vincular.ts`, `vistas/dashboard/vincular.ts`, `media/css/vincular.css`, su prototipo en `/componentes#vincular`): la frase como campos, la nota rotulada, lo que falta, vincular, quitar y cancelar, y «vínculos» con la frase de cada uno: `npm run prueba:leer-ficha`. La barra de mensaje con un destino propio de la vista
+(el comentario), en `npm run prueba:mensaje`; lo que telar acepta en `{conexiones}` con `cualquier_nota` y los campos de
+los actos, `pruebas/test_ordenes.py`. En la página, con un feed de juguete y sin tocar el de verdad:
+`scripts/medir.py` le pasa su entorno a la página y esta a sus proveedores, así que una variable que el proveedor lea
+para apuntar a un feed de juguete llega hasta él. Lo que lee telar de cada fila
 (`prioridad`, `de`, `fecha`, también dentro de `campos`): `pruebas/test_tareas.py` (`DeYFecha`) y
 `pruebas/test_ordenes.py` (`VistaDeLectura`).
 Los hilos dormidos (telar.dormir) en la página (`web/dormidos.ts`): qué hilo es lo que se muestra, cuándo uno que se
@@ -266,6 +332,18 @@ foco de arriba abajo (pestañas, tarjetas, acciones, mensaje): `npm run prueba:m
 ni otra letra, solo tokens) y que el catastro de pestañas del catálogo diga la verdad, en `npm run prueba:componentes`.
 En la página, `window.telar.barraMensaje({ contexto, a })` da el HTML de una barra para ponerla donde sea y probarla de
 verdad: lo que se envía, sale (a un hilo de juguete, nunca a uno de verdad).
+«Conversar sobre esto» (`web/conversar.ts`: el destino «conversar» de la barra y su panel en el pie de lo elegido): lo que
+se pliega de un mensaje de la persona (el contexto y el encuadre que telar agrega), la fila del panel (cuántos mensajes,
+hace cuánto, ⌃ ⌄ ↗ según su alto), y con un DOM y un telar de mentira, en una lectura y en «tareas», lo que manda
+(`POST /conversar` con la cosa de contexto), el panel en su hueco con la conversación y lo enviado tenue, que repintar
+deje el mismo panel, abrirlo, agrandarlo y cerrarlo, otra cosa sin el suyo, la conversación como destino de entrada
+cuando ya hay una, y el ensayo: `npm run prueba:conversar`. Del lado de telar (abrir el hilo sin foco en la carpeta de
+la cosa, ligarlo, escribirle después sin el contexto, abrir otro si el suyo ya no está, renombrar y soltar, la API),
+`pruebas/test_conversar.py`. En el teléfono (también en `npm run prueba:conversar`): cerrada de entrada, con su alto aparte,
+y el ícono de la barra de mensaje con cuántos mensajes, que la abre al alto de la última vez y la cierra; al enviar, se abre
+sola. Los actos de una lectura en la barra de arriba (`actosEnBarra`), en `npm run prueba:leer-ficha`. En la página, sin
+hilos de verdad, `window.telar.ensayoConversar('abierta')` (también
+`cerrada` y `grande`) pone una conversación de juguete en la barra a la vista: lo que se le escriba no sale de la página.
 
 Las pruebas de Python se corren como el CI: con telar instalado con `pip install -e '.[serve,bus,pruebas]'`
 (sin los extras, las de la API y el bus se saltan), `python -m unittest discover -s pruebas` (escritas como
@@ -306,6 +384,50 @@ Necesita telar instalado editable (`uv tool install --editable '.[serve,bus]'`):
 código del repositorio. Los tipos de la página: `npm run tipos` en `pagina/`. Lo que se commitea en
 `src/telar/web/` es lo que sale de `npm run navegador`, y el CI lo comprueba.
 
+## La suite: en el servidor, `scripts/suite-servidor`
+
+**Cuándo.** Mientras se trabaja, solo las pruebas de lo tocado. Antes de dar algo por listo: los tipos (`npm run
+tipos`) y las `prueba:*` de lo tocado; **la suite completa solo si se tocó Python o algo que Python lee** (lo que está
+bajo `src/telar`, `pruebas/`, `pyproject.toml`, `ejemplo/`, un `modulo.toml`…). Un cambio de solo CSS o TypeScript no la
+necesita. Y no en el laptop, que comparten los hilos: en el servidor, con una orden.
+
+```
+scripts/suite-servidor                       # todo: Python, los tipos, lo compilado y las prueba:* del CI
+scripts/suite-servidor --solo-python         # solo Python (pytest con xdist, y compileall como el CI)
+scripts/suite-servidor --solo-pagina         # los tipos, lo compilado y las prueba:* del CI
+scripts/suite-servidor prueba:leer tipos     # solo esas partes (python, tipos, compilado o una prueba:*)
+scripts/suite-servidor --dry-run             # qué haría, sin conectarse
+```
+
+Copia esta carpeta con rsync a `~/suite/<rama>/arbol` en el servidor (lo que git versiona y lo nuevo sin ignorar; sin
+`.git`, `node_modules` ni lo que `.gitignore` ignora; lo sin commitear también va, y la línea final lo dice), y corre
+allá este mismo archivo (`--en-servidor`) por ssh, con un tope (`--tope`, 20 min). Allá, el venv con las dependencias
+de `pyproject.toml` y sus extras `serve,bus,pruebas`, y los `node_modules` de `pagina/package-lock.json`, viven en
+`~/suite/.entornos/<py|node>-<hash>`: se rehacen solo si cambia el hash de su archivo (o la versión de Python o de
+Node), y sirven a todas las ramas, porque telar no se instala en el venv (corre con `PYTHONPATH=src`). Python corre en
+paralelo con la página; la salida completa de cada parte queda en `~/suite/<rama>/registro/<hora>/` (las últimas 5
+corridas), y aquí vuelve una línea por parte, con la cola de lo que falló:
+
+```
+suite-servidor · mi-rama @ 3047f7e9 · telar:~/suite/mi-rama
+  ✓ python      3371 passed, 10 skipped, … in 90.25s · pytest, repartida con xdist  (91 s)
+  ✓ tipos       pasó  (12 s)
+  ✓ compilado   src/telar/web es lo que sale de compilar  (15 s)
+  ✓ prueba:*    45 de 45 pasaron (en 2 a la vez)  (45 s)
+  todo pasó en 110 s (rsync 9 s; entornos: venv reusado, node_modules reusado) · la salida completa: telar:~/suite/…
+```
+
+Sale con 0 si todo pasó, 1 si algo falló y 3 si no pudo correr. Cada corrida borra las carpetas `~/suite/<rama>` de
+este repositorio cuyas ramas ya no existen aquí (las marca un `.suite-servidor`; lo que no lo tiene no se toca) y los
+entornos que nadie usa hace tres días. Medido el 29-nov-2026: 155 s en frío (la primera copia, 48 s, y los entornos
+por hacer), 110 s en caliente (rsync 9 s); casi todo es pytest (unos 97 s en los 4 procesos del servidor, contra 25 s
+en el laptop). El servidor es
+`TELAR_SUITE_HOST` (o `--host`; de fábrica `telar`, un nombre de `~/.ssh/config`), la carpeta `TELAR_SUITE_DIR` (de
+fábrica `suite`, en el hogar de allá) y el ssh `TELAR_SUITE_SSH` (de fábrica `ssh`). Lo que no hace, a propósito: nada
+de tuberías largas por ssh ni base64 (rsync y una orden con su respuesta en una línea), y cada ssh con su conexión propia
+(`ControlPath=none`): a través de la conexión maestra de `~/.ssh/config` (`ControlPersist`), rsync copiaba todo y no
+terminaba nunca. Sin servidor, `pruebas/test_suite_servidor.py` la prueba en seco y contra un ssh de mentira.
+
 ## Comprobar en el navegador: `scripts/medir.py`
 
 Para ver si un cambio de la página quedó como se quería (el alto de una barra, dónde cae un botón, cómo se ve en el
@@ -320,15 +442,16 @@ python3 scripts/medir.py todas -s .pantalla-barra -s .franja          # el rect�
 python3 scripts/medir.py calendario proyectos -s .pantalla-barra -e height,padding-top
 python3 scripts/medir.py config:modos hilo:Faro/lectura --captura      # y una PNG de cada pantalla
 python3 scripts/medir.py todas -s .franja --telefono --json            # como un teléfono, en JSON
-python3 scripts/medir.py tactica --js "window.telar.ensayoAvisos('varios')" -s .franja --captura
+python3 scripts/medir.py modo:tactica --js "window.telar.ensayoAvisos('varios')" -s .franja --captura
 python3 scripts/medir.py --lista                                        # las pantallas que la página tiene hoy
 ```
 
 Las pantallas van en orden y el estado pasa de una a la otra (un modo puesto sigue puesto). Se nombran sin que
 importen tildes ni mayúsculas:
 
-- **un modo**: `tactica`, `estrategia`, `foco`, `todo` (o `modo:<clave>`): el clic en la banda de modos (estrategia
-  abre en proyectos, la primera de sus filas: no tiene pantalla propia);
+- **un modo**: los de fábrica por su nombre, `todo` y `foco`; los de la configuración con `modo:<clave>`
+  (`modo:tactica`, `modo:estrategia`: `tactica` sola es la pestaña): el clic en la banda de modos, que pone el modo y
+  lleva a su vista, la primera de sus filas;
 - **una pestaña del dashboard**, por su nombre, su clave o su acción: `calendario`, `te esperan`, `tareas`, `correo`,
   `bloque:correo` (o `pestana:<x>`). Si el modo puesto no la muestra, pone «todo» primero. `pestanas`: todas las que
   tiene el dashboard ese día (las de los módulos y los proveedores también);
@@ -338,8 +461,9 @@ importen tildes ni mayúsculas:
   del ancho del navegador hasta que alguien lo mire de nuevo. Para abrir la conversación en un laptop sin montar la
   terminal, medir angosta la ventana un momento (angosta, la página abre la conversación) y la vuelve al ancho;
 - **un archivo**: `arch:<ruta>`; **un objeto**: `obj:<dirección>` (`obj:tarea:T84`); `dashboard`;
-- **`todas`**: los cuatro modos, cada pestaña (en el modo todo), config, el README en el visor, la conversación del hilo
-  que lo corre (`TELAR_HILO`, si hay) y foco al final (foco muestra lo último que se miró).
+- **`todas`**: todo, cada pestaña (en el modo todo), config, el README en el visor, la conversación del hilo que lo corre
+  (`TELAR_HILO`, si hay) y foco al final (foco muestra lo último que se miró). Los modos de la configuración, con
+  `modo:<clave>`.
 
 Lo que mide: con `-s <css>` (se repite), el rectángulo (`getBoundingClientRect`) del primer elemento que calza y se
 ve (`--todos`: hasta 20), cuántos calzan y si se ve; con `-e height,padding-top,--pantalla-barra-alto` (una variable
@@ -358,7 +482,7 @@ arch:/…/README.md  0.5 s  · todo · arch:/…/README.md
 http://100.x.y.z:18857 · 1440×900 · 19 pantallas en 38.9 s
 ```
 
-La espera es la justa, nunca un `sleep`: después de cada clic espera a que la pantalla esté (el modo puesto en `body`,
+La espera es la justa, nunca un `sleep`: después de cada clic espera a que la pantalla esté (el botón del modo puesto,
 la fila de la pestaña activa, la vista del hilo a la vista) y a que la página se calme (150 ms sin cambios en el DOM y
 sin `fetch` en vuelo). Lo que nunca se calma (una terminal, una lista que se relee) se mide a los 2,5 s de estar, y la
 línea dice «sin calma». Cada paso tiene su tope (`--paso`, 10 s) y la corrida el suyo (`--total`, 90 s); una pantalla
@@ -366,6 +490,25 @@ que no llega se dice y se sigue con la siguiente. Sale con 0 si todas llegaron, 
 pudo (la página no levantó, el navegador no contestó, el tope total). `todas` con dos selectores tarda unos 40 s (19
 pantallas) en un MacBook Air M2: casi todo es la página leyendo sus datos. Con `--url` mide una página que ya corre, sin
 levantar otra.
+
+**La sesión viva**: con `--sesion <nombre>` (la rama), la primera corrida levanta la página y el navegador y los deja
+vivos, a cargo de un guardián de fondo; las siguientes solo recargan y navegan. Antes de recargar esperan a que lo
+editado esté compilado (esbuild, los estilos) y, si cambió Python, a que el servidor se haya reiniciado; si esbuild
+terminó con errores, lo dicen. Entre corridas la pestaña queda en blanco (una página que anima gasta aunque nadie la
+mire). El laptop y el teléfono van en navegadores aparte de la misma sesión (el modo teléfono
+de agent-browser no se deshace). La sesión se cierra con `--cerrar <nombre>` (`--cerrar todas`, las de la máquina),
+cuando termina su dueño (quien llamó a medir, saltándose las shells y python: el agente; `--dueno <pid>` para otro) o
+a los `--inactiva` minutos sin uso (15); y la de un guardián que murió sin cerrar la limpia la corrida siguiente, como
+lo demás. Sus archivos, en `$TMPDIR/telar-medir-<uid>/sesiones/` (`<nombre>.log` dice por qué se cerró). Medido el
+29-nov-2026 con `proyectos -s .pantalla-barra`: 10 a 11 s sin sesión, 8,6 s la primera con sesión y 4,3 s las
+siguientes.
+
+**Lo que tapa**: con `--captura`, de fábrica se esconden las ventanas que salen solas (la de un chat de WhatsApp,
+`ventana-modulo-dialogo`, y las que se abren quietas): con CSS, sin cerrarlas, porque cerrarla sería aplazarla, y eso
+es del módulo. `--con-modal` las deja; `--sin-modal` las esconde también sin captura. **La pestaña de un proveedor o un
+módulo** (`leer`, `tablero`, `decisiones`) aparece cuando él contesta: se la espera hasta `--tope-pestana` (15 s) antes
+de decir que no está. **La carga**: `--esperar-carga 8` espera, antes de empezar, a que la carga de 1 minuto baje de 8,
+hasta `--tope-carga` (180 s); la línea final dice cuánto esperó, o que midió igual.
 
 Sin red ni navegador, `pruebas/test_medir.py` prueba sus opciones, los nombres, que lo que da por sabido de la página
 siga ahí (los modos, las pestañas de fábrica, las vistas de un hilo y los atributos que aprieta: si cambian, falla ahí
@@ -388,9 +531,10 @@ Lo que medir usa, para quien maneje la página con agent-browser o desde la cons
   `hover` de agent-browser (el mouse de verdad: :hover, el foco que lo sigue, el arte que se acelera).
 - **Las vistas de un hilo**: con el hilo a la vista, `#acciones [data-accion="vista"][data-valor="lectura"]` (o `term`,
   `conv`) y `.click()`. La que se ve es la sección `#vistas > [data-p="<vista>:<hilo>"]` sin `hidden`.
-- **Los modos**: `#modos-fila [data-accion="modos-modo"][data-id="foco"]` y `.click()` (`tactica`, `estrategia`, `foco`,
-  `todo`); el puesto lleva `.si`, y `document.body.dataset.modo` dice su base. Poner un modo lleva a su vista; foco, al
-  último hilo que se miró.
+- **Los modos**: `#modos-fila [data-accion="modos-modo"][data-id="foco"]` y `.click()` (los de fábrica, `todo` y `foco`, y
+  los de la configuración por su clave); el puesto lleva `.si`, y `document.body.dataset.modo` dice su actitud (el de
+  fábrica sobre el que se arma, foco o todo; sin ninguno, no está). Poner un modo lleva a su vista; foco, al último hilo
+  que se miró.
 - **Las pestañas**: son las filas `[data-accion="dash"]` del grupo DASHBOARD de la barra; su `data-id` es
   `JSON.stringify([acción, valor])` (`["calendario",""]`, `["bloque","correo"]`, `["foco",""]` es «tareas») y su `title`
   empieza por el nombre. Un `.click()` la abre y la activa lleva `.activa`. Solo están las del modo puesto: el modo todo
@@ -451,8 +595,8 @@ páginas que hay:
   que la muestra. En «estados», cada escena en cada tema; en «en la página», `#avisos/ver/<escena>[/abierta|/plegada|/hilo]`
   la muestra como la página entera, al ancho de la ventana (así se sacan las capturas); en «de dónde sale», quién pone cada
   aviso, cuándo se va y dónde se decía antes.
-- **el día en una línea** (`componentes/jornada.ts`, `media/css/jornada.css`): cuánto libre queda hasta la próxima reunión y
-  qué viene después, con la jornada en una barra; en «estados», un día de mentira en cada momento y ancho, y «en la
+- **el día en una línea** (`componentes/jornada.ts`, `media/css/jornada.css`): de ahora en adelante, cuánto falta para la
+  próxima reunión y su nombre cortado (o cuánto le queda a la de ahora), con lo que queda de la jornada en una barra; en «estados», un día de mentira en cada momento y ancho, y «en la
   cabecera», como se ve arriba de la página en el laptop y en el teléfono. En la página lo pone `web/jornada.ts`.
 - **botones** (`componentes/boton.ts`, `media/css/boton.css`; sus teclas en `web/botonera.ts`; lo del catálogo en
   `componentes/catalogo-botones.ts`): «la tecla en el pie», la forma elegida el 22-nov-2026 (docs/propuestas/componentes.md,
@@ -514,6 +658,13 @@ páginas que hay:
   y los de la raíz) en su tarjeta, animado; en «probar uno», un arte escrito como un archivo de la raíz y al lado su
   tarjeta, animada mientras se escribe ([arte.md](arte.md)).
 
+- **animaciones** (fundamentos; `componentes/catalogo-animaciones.ts`, el motor en `componentes/animacion.ts`,
+  [animaciones.md](animaciones.md)): «la colección», cada una en una fila de lista y en un panel que se agranda
+  arrastrando su esquina, con los controles de sus parámetros y el código para copiarlos (se guardan en el navegador); «en
+  la barra», la barra de hilos de hoy y con animaciones, lado a lado, en cada tema; «en cada tema»; y «el motor».
+  `#animaciones/ver/<clave>` muestra una a pantalla completa (`/tam=18`, la letra más grande; `/t=1.5`, quieta en ese
+  instante, también en las otras pestañas: así se sacan las capturas) y `#animaciones/ver/diez`, diez filas a la vez.
+
 Arriba se eligen los temas y las densidades que se comparan (una columna por cada par) y el ancho: el de la barra
 en un computador, o el de un teléfono (sin mouse: el ⋯ se ve siempre). Con `scripts/dev.py`, cambiar un token o una
 regla y guardar recarga el catálogo.
@@ -571,7 +722,10 @@ fusiona él (`telar hilo fusionar «X»`); el método general está en la skill 
   `--no-project`, no.
 - **Probar la página**: `python3 scripts/dev.py --puerto 187NN`, un puerto por hijo (el 18780 es el de siempre), y
   apagarlo al terminar. Usa los datos de verdad, como siempre. Para medirla o fotografiarla, `scripts/medir.py`
-  («Comprobar en el navegador»), que se busca su puerto y apaga todo al terminar.
+  («Comprobar en el navegador»), que se busca su puerto y apaga todo al terminar; con `--sesion <rama>`, de una
+  corrida a la otra, y `--cerrar <rama>` al terminar. De a una corrida a la vez.
+- **Las pruebas antes del «listo»**: los tipos y las `prueba:*` de lo tocado; la suite completa solo si se tocó Python
+  o algo que Python lee, y en el servidor: `scripts/suite-servidor` («La suite»).
 - **Lo compilado** (`src/telar/web/app.js`, `componentes.js`, `marco.css`) choca cada vez que dos ramas tocan la
   página, y no se resuelve a mano. `.gitattributes` los marca (`merge=telar-compilado`) y `.telar/compilados.yaml` dice
   cómo se generan (`npm run navegador` en `pagina/`) y de qué fuentes (`pagina/src/`, `media/`, `scripts/`…). Así,

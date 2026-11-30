@@ -77,6 +77,10 @@ ver = "hola"
                                         # una fuente de telar buscar y de Todo)
 # plural = "saludos"                    # opcional: cómo se llaman juntos en una lista
 # buscador = true                       # opcional, con listar: también se buscan en ⌘K, en su grupo
+# [objetos.saludo.campos.tono]         # opcional: un campo que se cambia donde se ve (telar.campos), con
+# tipo = "lista"                        # la consulta que lo escribe (configuracion.md, «tipos de objeto»)
+# valores = ["formal", "cercano"]
+# escribir = "tono"
 
 [ventanas]                              # ventanas que pide abrir en la página cuando ocurre algo (abajo, «Sus ventanas»)
 consulta = "pendientes"                 # una consulta suya: da las que quiere abrir ahora, con el mundo puesto
@@ -136,7 +140,11 @@ cabecera.addEventListener('click', e => {
 ```
 
 Las props son las de la página (`pagina/src/componentes/pestanas.ts`, `buscador.ts` y `filtros.ts`, y su página en
-/componentes). Lo que hacen solos, sin que el lienzo lo repita: las pestañas que no caben van a un «⋯» al dibujarse y al
+/componentes). El orden de la lista va a la derecha en la misma barra, después de los filtros, como en proyectos:
+`C.orden({ grupo: 'lista', accion: 'orden', activa, opciones: [{ clave: 'fecha', icono: C.iconos.fecha, ayuda: 'la
+revisión más cercana' }] })` (`componentes/orden.ts`, desde la versión 4 de los componentes); un clic en una opción le
+llega con `data-accion` y `data-id` (`lista:fecha`), y otro en la que rige vuelve al orden de siempre, si el lienzo lo
+atiende así. Lo que hacen solos, sin que el lienzo lo repita: las pestañas que no caben van a un «⋯» al dibujarse y al
 cambiar el ancho (repintar la cabecera entera está bien: la fila nueva se acomoda sola), con su teclado (← → Inicio Fin
 ⏎); el ✕ del buscador lo borra y avisa con un `input`; el «⋯» y un grupo de filtros plegado abren el menú de la página
 (`window.lienzo.pedir("opciones")`, que el lienzo también puede usar con `C.elegir(opciones, ancla, titulo)`), y lo elegido
@@ -152,6 +160,33 @@ permiso: no cambia nada), así que markdown-it no va en cada lienzo; sin el fron
 del archivo, relativa a la raíz: sus enlaces relativos abren ese archivo en el visor de la página (uno a una carpeta, su
 README), uno a un título (`#…`) baja hasta él, y uno de afuera no se sigue (el lienzo no tiene red). Con `version` 2 o
 más; un telar que no lo dibuja da el texto tal cual, en la misma prosa.
+
+**Los campos de telar.** Lo que un lienzo muestra de un objeto con campos que se cambian (el estado de una idea, quién
+lleva un producto: `editables` de [contratos.md](contratos.md), «telar objeto», y por tipo en `telar productos --json`)
+se cambia donde se ve, como en la página ([propuestas/campos-editables.md](propuestas/campos-editables.md)), con
+`C.campos` (versión 3 de los componentes). El lienzo se declara la superficie de sus objetos y dibuja cada campo:
+
+```js
+const K = C && C.version >= 3 ? C.campos : null;
+K.usar({
+    objeto: d => ({ direccion: d, titulo: 'Versión corta', version: idea.version,
+                    editables: { estado: { ...declarado.estado, valor: idea.estado } } }),
+    poner: (d, campo, valor, version) => { idea.estado = valor; if (version) idea.version = version; },
+    repintar: () => pintar(),
+}, { avisar: t => aviso(t) });
+caja.innerHTML = K.detalle(direccion, ['estado', 'valor'])   // filas «etiqueta · valor», en su grilla
+    + K.celda(direccion, 'estado')                           // o la celda de una lista
+    + `<div class="pie">${K.linea('celda')}</div>`;           // lo último que se cambió en una lista, y su deshacer
+```
+
+Un clic en un campo (o ⏎ con el foco en él) abre su editor: el de una lista, una persona o una fecha lo dibuja la página
+junto al valor (`window.lienzo.pedir("editar", {editable, campo, valor, titulo, x, y})`, sin permiso: no cambia nada, y
+contesta `{valor}` o null); un texto o un número se escribe en el lienzo. Lo elegido se guarda con
+`window.lienzo.pedir("campo", {direccion, campo, valor, version})`, que necesita `[permisos] ordenes = ["campo"]` y la
+concesión de la persona, como `idea`; un error vuelve con su `codigo` y, en un 409, su `cuerpo` (lo que dice ahora, la
+versión y quién). `C.campos` hace lo demás: cómo va, la línea de cambio con deshacer 8 segundos (y ⌘Z), el choque con sus
+dos salidas y el teclado. `K.campoFila(props)` arma a mano una fila que no se cambia (`campo.soloLectura`, con su porqué)
+en la misma grilla. Con la versión 3 o más; un telar más viejo no trae `campos`, y el lienzo dibuja lo de antes.
 
 Desplegar en este orden: primero telar, después el módulo. Un telar sin componentes ignora el campo, y el lienzo que
 mira `window.lienzo.componentes` antes de usarlos dibuja lo de antes; un módulo viejo no los pide y queda igual.

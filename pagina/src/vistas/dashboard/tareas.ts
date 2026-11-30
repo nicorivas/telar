@@ -13,12 +13,15 @@ import * as cli from '../../cli';
 import { esc, limpiarMd } from '../../estilo';
 import { DESTRUYE } from '../../componentes/boton';
 import { modelo } from '../../modelo';
+import { barra as barraMensaje, PROPIO } from '../../web/mensaje';
 import { DEUDA_DIAS, Dia, esDeuda, grupoAreas, grupoDuenos, leidoProveedores, olvidarDia, ordenLectura, pendientes, salio, yo, type Pendiente } from './dia';
 import { ICONOS, ROL_ICONO, deBarra, deTitulo, esEscribir, iconoDeTitulo } from './barra-tarea';
 import { fechasDeSiempre, filaTarea, iso } from './fila-tarea';
 import * as leer from './leer';
 import { nombreCorto } from './unidad';
 import { type Accion, BARRA_DE, type EnBarra, type Pantalla, type Tablero, abrirEnlace } from './pantalla';
+import type * as CE from '../../componentes/campo-editable';
+import * as campos from '../../web/campos';
 
 // La barra de la ficha (las acciones con un rol conocido como íconos, la estrella y compartir junto al título) es la
 // misma de Contestar: barra-tarea.ts. Las del subtítulo salen de ella solo si `subtituloFicha` las pudo poner ahí.
@@ -83,24 +86,27 @@ export async function elegirFecha(titulo: string, o: { conHoy?: boolean } = {}):
 
 /** Lo que dice de `rol` el subtítulo de la ficha de una tarea («activa · P1 · vence … · espera a Ana · la hace
  *  Leo»), sin la palabra de adelante: la prioridad, a quién espera, quién la hace. '' si no lo dice. */
-function enSubtitulo(subtitulo: string, rol: string): string {
+function enSubtitulo(subtitulo: string, rol: string, opciones: string[] = []): string {
     const partes = subtitulo.split(' · ');
     if (rol === 'prioridad') return partes.find(x => /^P\d$/.test(x)) ?? '';
+    // el tamaño va suelto y con su tilde («rápida»): el de las opciones que nombra
+    if (rol === 'tamano') return opciones.find(o => partes.some(x => sinTilde(x) === o)) ?? '';
     const antes = ({ espera: 'espera a ', dueno: 'la hace ' } as Record<string, string>)[rol];
     const x = antes ? partes.find(y => y.startsWith(antes)) : undefined;
     return x ? x.slice(antes.length) : '';
 }
 
 /** El valor de una acción que se elige en vez de escribirse, según su `rol`: la fecha en el calendario, quién la
- *  hace o a quién espera de la lista de personas, la prioridad de las que ofrece el proveedor. Lo de ahora sale
+ *  hace o a quién espera de la lista de personas, la prioridad y el tamaño de los que ofrece el proveedor. Lo de ahora sale
  *  del subtítulo de la ficha. undefined si se cancela; null si esa acción no tiene selector. */
 async function elegirPorRol(a: cli.JsonAccionPagina, titulo: string, subtitulo: string): Promise<string | undefined | null> {
-    const actual = enSubtitulo(subtitulo, a.rol ?? '');
+    const actual = enSubtitulo(subtitulo, a.rol ?? '', a.opciones ?? []);
     switch (a.rol) {
         case 'fecha': return elegirFecha(titulo);
         case 'dueno': return elegirDueno(titulo, actual, a.opciones ?? [], yo.persona);
         case 'espera': return elegirEspera(titulo, actual, a.opciones ?? []);
         case 'prioridad': return elegirPrioridad(titulo, actual, a.opciones ?? []);
+        case 'tamano': return elegirTamano(titulo, actual, a.opciones ?? []);
         default: return null;
     }
 }
@@ -153,7 +159,7 @@ export async function correrAccion(id: string, proveedor: string, p: cli.JsonPag
     const a = p.acciones?.[k];
     if (!a) return undefined;
     let texto = '';
-    // la fecha, quién la hace, a quién espera, la prioridad: con su selector, no un campo de texto
+    // la fecha, quién la hace, a quién espera, la prioridad, el tamaño: con su selector, no un campo de texto
     const elegido = await elegirPorRol(a, nombreTarea(id, p.titulo), p.subtitulo ?? '');
     if (elegido === undefined) return undefined;
     if (elegido !== null) {
@@ -195,7 +201,8 @@ export async function elegirDueno(titulo: string, actual: string, opciones: stri
         { label: '', separador: true },
         { label: 'otra persona…', valor: '' },
     ];
-    for (const it of items) if (it.valor !== undefined && it.valor && (it.valor === actual || (it.valor === 'none' && !actual))) it.description = `${it.description ?? ''} ← ahora`.trim();
+    // la de ahora, con su ✓ (`marcada`): el menú abre en ella
+    for (const it of items) if (it.valor !== undefined && it.valor && (it.valor === actual || (it.valor === 'none' && !actual))) it.marcada = true;
     const e = await ui.elegir(items, { titulo: titulo, placeholder: 'quién hace esta tarea' });
     if (!e) return undefined;
     if (e.valor) return e.valor;
@@ -208,9 +215,9 @@ export async function elegirDueno(titulo: string, actual: string, opciones: stri
 async function elegirEspera(titulo: string, actual: string, opciones: string[]): Promise<string | undefined> {
     type Item = Opcion & { valor?: string };
     const items: Item[] = [
-        { label: 'nadie', description: actual ? 'deja de esperar: vuelve a ser tuya' : 'no espera a nadie ← ahora', valor: 'none' },
+        { label: 'nadie', description: actual ? 'deja de esperar: vuelve a ser tuya' : 'no espera a nadie', valor: 'none', ...actual ? {} : { marcada: true } },
         { label: '', separador: true },
-        ...opciones.map(o => ({ label: o, valor: o, description: o === actual ? '← ahora' : undefined })),
+        ...opciones.map(o => ({ label: o, valor: o, ...o === actual ? { marcada: true } : {} })),
         { label: '', separador: true },
         { label: 'otra persona…', valor: '' },
     ];
@@ -225,9 +232,75 @@ async function elegirEspera(titulo: string, actual: string, opciones: string[]):
 async function elegirPrioridad(titulo: string, actual: string, opciones: string[]): Promise<string | undefined> {
     const items = opciones.map((o, i) => ({
         label: o, valor: o,
-        description: [i === 0 ? 'la más alta' : i === opciones.length - 1 ? 'la más baja' : '', o === actual ? '← ahora' : ''].filter(Boolean).join(' '),
+        description: i === 0 ? 'la más alta' : i === opciones.length - 1 ? 'la más baja' : '', ...o === actual ? { marcada: true } : {},
     }));
     return (await ui.elegir(items, { titulo, placeholder: 'qué prioridad tiene' }))?.valor;
+}
+
+const sinTilde = (t: string): string => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Lo que se dice de cada tamaño que ofrece el proveedor (los de tipos/tarea.py, TAMANOS): cuánto toma. */
+const TAMANO: Record<string, { label: string; description: string }> = {
+    rapida: { label: 'rápida', description: 'media hora o menos: se despacha entre otras cosas' },
+    larga: { label: 'larga', description: 'horas o días: necesita un bloque propio' },
+};
+
+/** Elegir cuánto toma una tarea, de los tamaños que ofrece el proveedor, con el de ahora marcado. Devuelve el valor
+ *  para la acción, o undefined si se cancela. */
+export async function elegirTamano(titulo: string, actual: string, opciones: string[]): Promise<string | undefined> {
+    const items = opciones.map(o => ({
+        label: TAMANO[o]?.label ?? o, valor: o,
+        description: TAMANO[o]?.description ?? '', ...o === actual ? { marcada: true } : {},
+    }));
+    return (await ui.elegir(items, { titulo, placeholder: 'cuánto toma' }))?.valor;
+}
+
+/** Lo del subtítulo de la ficha que no es uno de sus campos (su estado, el primero, y los de `claves`): su proyecto y lo
+ *  que diga su proveedor de más. */
+export function restoDelSubtitulo(subtitulo: string, claves: string[]): string {
+    const tiene = new Set(claves);
+    return subtitulo.split(' · ').filter((x, i) => !(i === 0
+        || (tiene.has('prioridad') && /^P\d$/.test(x)) || (tiene.has('vence') && x.startsWith('vence '))
+        || (tiene.has('espera') && x.startsWith('espera a ')) || (tiene.has('dueno') && x.startsWith('la hace '))
+        || (tiene.has('tamano') && Object.keys(TAMANO).includes(sinTilde(x))))).join(' · ');
+}
+
+/** La acción de cada campo de la ficha de una tarea: su rol en el proveedor. */
+const ROL_DE_CAMPO: Record<string, string> = { prioridad: 'prioridad', vence: 'fecha', tamano: 'tamano', dueno: 'dueno', espera: 'espera' };
+
+/** Los campos de la ficha de una tarea (web/campos.ts, con el editor de la casa junto al valor): lo que su proveedor deja
+ *  cambiar con una acción de rol conocido, cada uno con su valor, que dice el subtítulo de la ficha («activa · P1 · rápida
+ *  · vence 2026-12-04 · espera a Ana · la hace Leo»): la prioridad, la fecha, el tamaño, quién la hace y a quién espera.
+ *  Y su estado, que se ve y no se cambia aquí: se cambia con sus acciones (✓ hecha, descartar, esperar a…), que tienen su
+ *  confirmación y lo que pasa después. `roles`: de cada campo, la acción que lo cambia (su número en la ficha). */
+export function camposDeFicha(p: cli.JsonPagina, persona = ''): { editables: Record<string, CE.Editable>; roles: Record<string, number> } {
+    const partes = (p.subtitulo ?? '').split(' · ');
+    const acciones = p.acciones ?? [];
+    const de = (rol: string) => acciones.findIndex(a => a.rol === rol);
+    const tras = (antes: string) => partes.find(x => x.startsWith(antes))?.slice(antes.length) ?? '';
+    const editables: Record<string, CE.Editable> = {};
+    const roles: Record<string, number> = {};
+    const poner = (clave: string, rol: string, e: CE.Editable) => { const k = de(rol); if (k >= 0) { editables[clave] = e; roles[clave] = k; } };
+    if (partes[0]) {
+        editables.estado = { tipo: 'lista', nombre: 'estado', valor: partes[0], valores: [{ valor: partes[0] }],
+            solo_lectura: 'se cambia con sus acciones: ✓ hecha, descartar o esperar a… (en la barra)' };
+    }
+    const prioridad = acciones[de('prioridad')];
+    poner('prioridad', 'prioridad', { tipo: 'lista', nombre: 'prioridad', plural: 'prioridades', valor: partes.find(x => /^P\d$/.test(x)) ?? '',
+        valores: (prioridad?.opciones ?? []).map(o => ({ valor: o })) });
+    poner('vence', 'fecha', { tipo: 'fecha', nombre: 'fecha', valor: tras('vence ') });
+    const tamano = acciones[de('tamano')];
+    poner('tamano', 'tamano', { tipo: 'lista', nombre: 'tamaño', plural: 'tamaños', vacio: 'sin tamaño',
+        valor: (tamano?.opciones ?? []).find(o => partes.some(x => sinTilde(x) === o)) ?? '',
+        valores: (tamano?.opciones ?? []).map(o => ({ valor: o, ...(TAMANO[o] ? { nombre: TAMANO[o].label } : {}) })) });
+    const yoMismo = persona ? persona[0].toUpperCase() + persona.slice(1) : '';
+    const personas = (rol: string) => (acciones[de(rol)]?.opciones ?? []).map(o => ({ valor: o }));
+    poner('dueno', 'dueno', { tipo: 'persona', nombre: 'la hace', vacio: 'sin asignar', valor: tras('la hace '), valores: personas('dueno'),
+        ...(yoMismo ? { yo: yoMismo } : {}) });
+    poner('espera', 'espera', { tipo: 'persona', nombre: 'espera a', vacio: 'nadie', valor: tras('espera a '), valores: personas('espera') });
+    // el tamaño se puede quitar solo si su proveedor lo deja (los de telar: rápida o larga, o ninguno)
+    if (editables.tamano && !editables.tamano.valor) delete editables.tamano.vacio;
+    return { editables, roles };
 }
 
 /** El responsable de una tarea, desde su fila: la acción del proveedor con `rol: dueno`. */
@@ -320,7 +393,7 @@ export async function marcarHecha(valor: string): Promise<boolean> {
 
 /** La pestaña «tareas», la ficha de una tarea y las pestañas de proveedor (un feed): la lista, la ficha abierta y
  *  las propuestas decididas en esta pasada. También las acciones de una fila de tarea, donde sea que se muestre. */
-export class PantallaTareas implements Pantalla {
+export class PantallaTareas implements Pantalla, campos.Superficie {
     readonly pantallas = ['revisar', 'tarea', 'pestana'] as const;
     /** la ficha no: lo escrito en ella se perdería cada minuto */
     readonly conReloj = ['revisar', 'pestana'] as const;
@@ -340,6 +413,8 @@ export class PantallaTareas implements Pantalla {
     private lectura: leer.Contexto | null = null;
     /** la próxima relectura de una ficha que se está volviendo a procesar */
     private releerProcesando = 0;
+    /** el acto de la lectura que se está haciendo (su rol): su botón gira y los demás esperan */
+    private actoEnCurso = '';
     /** lo que la lista pone en su barra (cuántas y cuándo se leyeron): lo arma tablaTareas */
     private barraLista: EnBarra = {};
     /** fichas ya pedidas: una pestaña de proveedor puede estar lejos (el feed se pide por ssh
@@ -347,6 +422,8 @@ export class PantallaTareas implements Pantalla {
     private readonly fichas = new Map<string, { pagina: cli.JsonPagina; hora: number }>();
     /** la ficha abierta: de qué proveedor, su id y su ref (con la que se lleva al hilo) */
     private ficha?: { proveedor: string; id: string; ref: string; pagina?: cli.JsonPagina; aviso?: string };
+    /** lo que se ve de un campo de la ficha mientras se guarda (web/campos.ts): hasta releerla */
+    private puestos = new Map<string, string>();
     /** las propuestas ya decididas en esta pasada: ← → las saltan aunque el día no se haya releído (los bloques
      *  tampoco las muestran vivas) */
     readonly decididas = new Set<string>();
@@ -365,10 +442,15 @@ export class PantallaTareas implements Pantalla {
         'instruccion-ficha': () => this.instruccionFicha(),
         'accion-tarea': v => v && this.accionTarea(Number(v)),
         'tarea-principal': () => {
+            // en una lectura con su original en markdown, ⏎ lo abre en el visor (donde se comenta), no la web
+            if (this.esLectura() && leer.abrirOriginal(this.ficha?.pagina)) return;
             const i = (this.ficha?.pagina?.acciones ?? []).findIndex(a => a.principal);
             if (i >= 0) return this.accionTarea(i);
         },
         'tarea-siguiente': () => this.otraPropuesta(1),
+        // un acto de la lectura desde la barra (el teléfono: leer.ts, `actosEnBarra`): aprieta el suyo del pie, que sabe lo
+        // que ya está marcado, lo que está en curso y con qué se vincula
+        'leer-rol': v => { if (v) document.querySelector<HTMLElement>(`#ficha-tarea .pie-elegido [data-leer-rol="${CSS.escape(v)}"]`)?.click(); },
         'tarea-anterior': () => this.otraPropuesta(-1),
         'menu-tarea': (v, m) => v && this.menuTarea(v, m.donde),
         // la instrucción desde una fila de cualquier lista de tareas (fila-tarea.ts): la misma ventana que la ficha
@@ -453,7 +535,9 @@ export class PantallaTareas implements Pantalla {
         const f = this.ficha, c = this.lectura;
         // la de la ficha que se ve: mientras se lee otra, la anterior no va
         if (!f || !c || c.clave !== `leer:${f.proveedor}:${f.id}`) { ui.estado('la lectura todavía se está leyendo', 3000); return; }
-        const escrito = (document.getElementById('leer-porque') as HTMLTextAreaElement | null)?.value ?? '';
+        // lo escrito sin mandar en la barra de los comentarios
+        const escrito = [...document.querySelectorAll<HTMLElement>('.mensaje[data-mensaje]')].find(x => x.dataset.mensaje === c.clave)
+            ?.querySelector<HTMLTextAreaElement>('.mensaje-campo')?.value ?? '';
         const nombre = this.t.nombrePestana(this.fichaDesde) || this.pestana;
         const { abrir, NUEVO } = await import('../../web/instruccion');
         const r = await abrir({ ...leer.paraUnHilo(c, escrito, nombre), a: NUEVO });
@@ -690,6 +774,58 @@ export class PantallaTareas implements Pantalla {
         return true;
     }
 
+    // ── los campos de la ficha (web/campos.ts): esta pantalla es su superficie mientras se ve una ficha ──
+
+    objeto(dir: string): campos.ObjetoCampos | undefined {
+        const f = this.ficha;
+        if (!f?.pagina || dir !== `tarea:${f.id}`) return undefined;
+        const { editables } = camposDeFicha(f.pagina, yo.persona);
+        for (const [k, v] of this.puestos) if (editables[k]) editables[k] = { ...editables[k], valor: v };
+        // su título ya trae el id («T129 · Plan de datos…»); si no, se lo pone
+        const titulo = f.pagina.titulo ? (f.pagina.titulo.startsWith(f.id) ? f.pagina.titulo : `${f.id} · ${f.pagina.titulo}`) : f.id;
+        return { direccion: dir, titulo, version: f.pagina.version ?? '', editables };
+    }
+
+    poner(dir: string, campo: string, valor: string): void {
+        if (this.ficha && dir === `tarea:${this.ficha.id}`) this.puestos.set(campo, valor);
+    }
+
+    repintar(): void {
+        if (this.t.pantalla === 'tarea' && this.ficha) this.pintarFicha();
+    }
+
+    /** Guardar un campo de la ficha: la acción de su rol, con lo elegido («none» quita a quién espera o quién la hace),
+     *  sobre la versión de la ficha; después, la ficha releída, con su versión nueva. Si la tarea cambió desde que se
+     *  leyó, el 409 de la casa, con lo que dice ahora. */
+    private async guardarCampo(dir: string, campo: string, valor: string, version: string): Promise<cli.Respuesta<cli.JsonCambiado>> {
+        const f = this.ficha;
+        if (!f?.pagina || dir !== `tarea:${f.id}`) return { error: 'esa tarea ya no es la que se ve' };
+        const { editables, roles } = camposDeFicha(f.pagina, yo.persona);
+        const k = roles[campo];
+        if (k === undefined) return { error: `su proveedor no deja cambiar ${campo}` };
+        const antes = editables[campo]?.valor ?? '';
+        const texto = !valor && (campo === 'dueno' || campo === 'espera') ? 'none' : valor;
+        const r = await cli.accionTarea(f.id, f.proveedor, k, texto, version);
+        const releida = await cli.tarea(f.id, f.proveedor);
+        this.puestos.clear();
+        if (releida.datos && this.ficha?.id === f.id) {
+            this.ficha.pagina = releida.datos;
+            this.fichas.set(`${f.proveedor}:${f.id}`, { pagina: releida.datos, hora: Date.now() });
+        }
+        if (!r.datos) {
+            if (/cambió desde que se leyó/.test(r.error ?? '') && releida.datos) {
+                return { error: r.error, estado: 409, cuerpo: { valor: camposDeFicha(releida.datos, yo.persona).editables[campo]?.valor ?? '',
+                    version: releida.datos.version ?? '' } };
+            }
+            return { error: r.error ?? 'no se pudo' };
+        }
+        olvidarDia();
+        void this.t.actualizar(true);
+        const ahora = releida.datos ? camposDeFicha(releida.datos, yo.persona).editables[campo]?.valor ?? valor : valor;
+        return { datos: { direccion: dir, campo, valor: ahora, antes, version: releida.datos?.version ?? '', cambio: true, deshecho: false,
+            subir: true, espera: 0, archivo: '' } };
+    }
+
     private pintarFicha(): void {
         const f = this.ficha;
         if (!f) return;
@@ -709,7 +845,16 @@ export class PantallaTareas implements Pantalla {
         // su globo; «escribirle a Claude» es el ícono de la instrucción. ⏎ es la principal; las demás van numeradas en
         // orden (primero las de palabra, después las de ícono), y el número es su tecla
         const puestas = new Set(ICONOS);
-        const subtitulo = p.subtitulo ? this.subtituloFicha(p, puestas) : '';
+        // sus campos (web/campos.ts): la prioridad, la fecha, el tamaño, quién la hace y a quién espera se cambian donde
+        // se ven, con el editor de la casa; sus acciones ya no van en la barra ni en el subtítulo
+        const { roles } = camposDeFicha(p, yo.persona);
+        for (const clave of Object.keys(roles)) puestas.add(ROL_DE_CAMPO[clave]);
+        campos.usar(this, { guardar: (d, c, v, ver) => this.guardarCampo(d, c, v, ver), avisar: x => ui.estado(`telar: ${x}`, 6000),
+            menu: async (c, valor, junto, titulo, yo_) => (await import('../../web/campos-menu')).elegirValor(c, valor, junto, titulo, yo_) });
+        const dir = `tarea:${f.id}`;
+        const datos = campos.detalle(dir, ['estado', ...Object.keys(roles)].filter(k => campos.campoDe(dir, k)));
+        // con sus campos, el subtítulo dice solo lo que no es uno de ellos (su proyecto): lo demás ya está en sus filas
+        const subtitulo = !p.subtitulo ? '' : datos ? esc(restoDelSubtitulo(p.subtitulo, Object.keys(roles))) : this.subtituloFicha(p, puestas);
         this.t.teclas.clear();
         let n = 0;
         const acciones = (p.acciones ?? []).map((a, k) => ({ a, k }));
@@ -732,6 +877,7 @@ export class PantallaTareas implements Pantalla {
         const color = p.bloques.find(b => b.destacado)?.color;
         this.t.pintar(...this.marcoFicha([`<div class="subcab">${iconos.length ? `<span class="iconos-t">${iconos.join('')}</span>` : ''}<b>${esc(p.titulo)}</b></div>`,
             subtitulo ? `<div class="sub-ficha dim">${subtitulo}</div>` : '',
+            datos ? `<div class="campos-ficha">${datos}</div>` : '',
             botones.length ? `<div class="acciones-t">${botones.join('')}</div>` : '',
             ...this.t.paginas.html(p.bloques)], color, donde, enBarra));
     }
@@ -774,26 +920,75 @@ export class PantallaTareas implements Pantalla {
             anterior: ant ? { titulo: filaDe(ant.id)?.texto ?? ant.id } : undefined,
             anotado: this.anotadas.get(f.id),
             clave: `leer:${f.proveedor}:${f.id}`,
+            ocupado: this.actoEnCurso,
         };
         this.lectura = ctx;
+        // al pie, los actos y la barra de mensaje: de entrada deja un comentario en la ficha (si la ficha sabe comentar), o
+        // sigue la conversación sobre ella si ya tiene una (web/conversar.ts: su panel, sobre la barra); también puede
+        // abrir esa conversación o mandar lo escrito a un hilo nuevo, a otro o a un agente, con la lectura de contexto
+        const pestana = this.t.nombrePestana(this.fichaDesde) || this.pestana;
+        const deHilo = leer.paraUnHilo(ctx, '', pestana);
+        const comenta = leer.indiceRol(p, leer.ROL.comentar) >= 0;
+        const mensaje = barraMensaje({ llave: ctx.clave, contexto: deHilo.contexto, nombre: deHilo.nombre, sobre: 'esta lectura',
+            conversar: { sobre: `la lectura «${deHilo.titulo}»` },
+            ...(comenta ? { a: PROPIO, propio: { nombre: 'comentario', icono: I.escribir, color: C.agente,
+                detalle: 'queda en la ficha, con su fecha',
+                placeholder: leer.placeholderComentario(p), dicho: 'guardado en la ficha, con su fecha',
+                enviar: (texto: string) => this.actoLectura(leer.ROL.comentar, { texto }) } } : {}) });
         this.t.teclas.clear();
         // las acciones de solo ícono (volver a procesar), en la barra, con su ayuda; mientras corre, tenue
         const iconos: AccionDePantalla[] = (p.acciones ?? []).map((a, k) => ({ a, k })).filter(({ a }) => a.solo_icono).map(({ a, k }) => ({
             accion: 'accion-tarea', valor: String(k), icono: (I as Record<string, string>)[a.icono ?? ''] ?? I.accion, tono: 'violeta', si: !!p.procesando,
             ayuda: p.procesando ? `${a.nombre}: ya va, desde las ${p.procesando}` : (a.ayuda || a.nombre) }));
-        const [cuerpo, barra] = this.marcoFicha([leer.html(ctx)], '', i >= 0 && lista.length > 1 ? { i, n: lista.length } : undefined, iconos);
+        const [cuerpo, barra] = this.marcoFicha([leer.html(ctx), leer.pie(ctx, mensaje)], '', i >= 0 && lista.length > 1 ? { i, n: lista.length } : undefined, iconos,
+            leer.actosEnBarra(ctx));
         this.t.pintar(cuerpo, barra);
         const raiz = document.getElementById('ficha-tarea');
-        if (raiz) leer.montar(raiz, ctx, (k, texto, conexiones) => void this.accionTarea(k, texto, conexiones));
+        if (raiz) leer.montar(raiz, ctx, { correr: (k, texto, conexiones) => void this.accionTarea(k, texto, conexiones),
+            acto: (rol, o) => this.actoLectura(rol, o) });
         // volviendo a procesar (un agente rehace la ficha, y tarda minutos): se relee sola hasta que termina
         clearTimeout(this.releerProcesando);
         if (p.procesando) this.releerProcesando = window.setTimeout(() => void this.releerFicha(f.proveedor, f.id), 10000);
     }
 
+    /** Un acto de la lectura abierta, por su rol (leer.ts: relevante o no, comentar, vincular o quitar, guardar), cada
+     *  uno por su cuenta: corre su acción con lo escrito o la conexión, y la ficha se relee y se repinta con lo que
+     *  quedó, sin pasar a la siguiente. Devuelve por qué no se pudo, o undefined si quedó. Uno a la vez. */
+    private async actoLectura(rol: string, o: { texto?: string; conexiones?: string } = {}): Promise<string | undefined> {
+        const f = this.ficha;
+        const p = f?.pagina;
+        const k = leer.indiceRol(p, rol);
+        if (!f || !p || k < 0) return 'la ficha no tiene esa acción';
+        if (this.actoEnCurso) return 'espera: todavía va lo anterior';
+        this.actoEnCurso = rol;
+        // los botones del pie dicen que va (un comentario lo dice su barra; un vínculo, su tarjeta)
+        if (rol !== leer.ROL.comentar && rol !== leer.ROL.vincular && rol !== leer.ROL.desvincular) this.pintarFicha();
+        let hecho: Awaited<ReturnType<typeof correrAccion>>;
+        try {
+            hecho = await correrAccion(f.id, f.proveedor, p, k, { escrito: o.texto ?? '', conexiones: o.conexiones });
+        } finally {
+            this.actoEnCurso = '';
+        }
+        const error = !hecho ? 'no se hizo' : !hecho.r.datos ? hecho.r.error ?? 'no se pudo' : undefined;
+        if (error && /cambió desde que se leyó/.test(error)) void this.releerFicha(f.proveedor, f.id);
+        // la relevancia y guardar deciden sobre el ítem: ← → lo saltan en esta pasada
+        if (!error && (rol === leer.ROL.si || rol === leer.ROL.no || rol === leer.ROL.guardar)) this.decididas.add(f.id);
+        this.fichas.delete(`${f.proveedor}:${f.id}`);
+        const releida = error ? undefined : await cli.tarea(f.id, f.proveedor);
+        if (releida?.datos) this.fichas.set(`${f.proveedor}:${f.id}`, { pagina: releida.datos, hora: Date.now() });
+        if (!error) { olvidarDia(); void this.t.actualizar(true); }
+        if (this.t.pantalla === 'tarea' && this.ficha?.id === f.id) {
+            this.ficha.pagina = releida?.datos ?? this.ficha.pagina;
+            this.pintarFicha();
+        }
+        return error;
+    }
+
     /** La ficha en su marco: arriba, volver a la lista de donde se abrió (lo mismo que ⎋), las acciones de la tarea que
-     *  son íconos (`iconos`, y la instrucción) y pasar a otra propuesta; abajo, todo lo de la tarea. Igual mientras se
-     *  lee y si no se pudo leer. */
-    private marcoFicha(cuerpo: string[], color = '', donde?: { i: number; n: number }, iconos: AccionDePantalla[] = []): [string[], EnBarra] {
+     *  son íconos (`iconos`, y la instrucción), pasar a otra propuesta y lo que va después (`despues`: los actos de una
+     *  lectura, solo en el teléfono); abajo, todo lo de la tarea. Igual mientras se lee y si no se pudo leer. */
+    private marcoFicha(cuerpo: string[], color = '', donde?: { i: number; n: number }, iconos: AccionDePantalla[] = [],
+        despues: AccionDePantalla[] = []): [string[], EnBarra] {
         const origen = this.fichaDesde === 'fuera' && this.fuera ? this.fuera.nombre
             : this.t.nombrePestana(this.fichaDesde.replace(/^(bloque:[^:]*):.*$/, '$1'));
         // la tinta de la pestaña de donde se abrió: la de un feed (leer), la de un bloque (el correo), la de tareas
@@ -812,9 +1007,12 @@ export class PantallaTareas implements Pantalla {
                         : 'instrucción: mandársela a su hilo, a uno nuevo, a otro o a un agente, con una skill o lo que le pidas' }] : []),
                 ...(donde ? [
                     // cuál de cuántas, en su globo: la barra no lleva cuentas
-                    { accion: 'tarea-anterior', icono: I.anterior, ayuda: `la anterior (←) · esta es la ${donde.i + 1} de ${donde.n}` },
-                    { accion: 'tarea-siguiente', icono: I.adelante, ayuda: `la siguiente (→) · esta es la ${donde.i + 1} de ${donde.n}` },
+                    // (en el teléfono, de lo último que se va al «⋯»: web/juntar.ts)
+                    { accion: 'tarea-anterior', icono: I.anterior, ayuda: `la anterior (←) · esta es la ${donde.i + 1} de ${donde.n}`, clase: 'primero familia' },
+                    { accion: 'tarea-siguiente', icono: I.adelante, ayuda: `la siguiente (→) · esta es la ${donde.i + 1} de ${donde.n}`, clase: 'primero' },
                 ] : []),
+                // los actos de una lectura, en íconos: solo en el teléfono (leer.ts, `actosEnBarra`)
+                ...despues,
             ],
         };
         // sin recuadro: la ficha no se abre aparte, es la pantalla (la gramática visual: un marco es para una ventana)
@@ -828,11 +1026,14 @@ export class PantallaTareas implements Pantalla {
      *  lista. Los roles que quedaron puestos se suman a `puestas`. */
     private subtituloFicha(p: cli.JsonPagina, puestas: Set<string>): string {
         let texto = esc(p.subtitulo ?? '');
+        // lo que ya es un campo (arriba, en sus filas) no se pincha aquí: el subtítulo solo lo dice
+        const yaPuesto = new Set(puestas);
         const f = this.ficha;
         const d = this.t.dia();
         const fila = f && d ? pendientes(d).find(q => q.fila.proveedor === f.proveedor && (q.fila.id || q.ref) === f.id) : undefined;
         /** `dicho`: cómo lo escribe el proveedor, si se sabe; `otro`: lo que va al final si no aparece */
         const pinchar = (rol: string, dicho: string, otro: string, ayuda: string) => {
+            if (yaPuesto.has(rol)) return;
             const k = (p.acciones ?? []).findIndex(a => a.rol === rol);
             const i = dicho ? texto.indexOf(dicho) : -1;
             if (k < 0 || (i < 0 && !otro)) return;

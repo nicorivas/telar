@@ -31,54 +31,109 @@ class Proyectos(BaseModel):
     #: el vocabulario de estados de las iniciativas (`[iniciativas]`, telar.iniciativas.para_la_pagina): `estados`,
     #: `sinonimos`, `clases` y `fuentes`
     iniciativas: dict = Field(default_factory=dict)
+    #: los campos que se cambian en las unidades de cada arquetipo que los tiene (telar.campos.por_tipo): arquetipo →
+    #: {campo: su declaración, con las personas ya resueltas}; cada una de esas unidades lleva `version`, `valores` (lo
+    #: que dice cada campo) y `bloqueados` (el porqué de los que no se cambian en ella)
+    campos: dict = Field(default_factory=dict)
+    #: los programas (telar.programas): unidades que juntan proyectos y no son uno, aparte de `proyectos` (no van en la
+    #: lista, ni en la tabla, ni en sus cuentas): {ruta, direccion, clave (lo que escribe un proyecto que es suyo), nombre,
+    #: arquetipo}
+    programas: list[dict] = Field(default_factory=list)
 
 
 #: cuál plazo gana si una unidad trae varios: el que está en curso, después el que viene, después el que terminó
 _RANGO = {"en-curso": 0, "pendiente": 1, "hecho": 2, "cancelado": 3}
 
 
-def plazos(ctx) -> tuple[dict[str, dict], list[str]]:
+#: lo próximo de una unidad que se muestra en su fila (`proximos`): su clase de `telar fechas` → la clave
+#: con que va. Un evento es un día de su cronograma (una reunión, un taller, un kickoff: lo que su documento fecha en un
+#: solo día); una sesión, una clase de un curso (un calendario de cursos, ligado al proyecto por su mapa)
+_PROXIMOS = {"evento": "reunion", "sesion": "clase"}
+
+
+def _sin_enlaces(texto: str) -> str:
+    """Un título en texto: un enlace de markdown, su texto; sin negritas."""
+    import re
+
+    return re.sub(r"\s+", " ", re.sub(r"\*\*|__", "", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", texto))).strip()
+
+
+def plazos(ctx, proximos: dict[str, dict] | None = None, *, hoy: date | None = None) -> tuple[dict[str, dict], list[str]]:
     """El plazo de cada unidad (`telar fechas`, clase `plazo`): ruta → {inicio, fin, estado, etapa, avance, aviso,
     fuente, enlace}, y las fuentes que fallaron. Sin las tareas de los proveedores: un plazo no es una tarea, y
-    preguntarles demora."""
+    preguntarles demora. Con `proximos`, de la misma lectura, lo que viene de cada una (`_PROXIMOS`): ruta →
+    {reunion, clase}, cada una {inicio, hora, titulo, responsable}, la primera desde `hoy` que no está hecha ni
+    cancelada."""
     from telar.servicios import fechas
 
     r = fechas.lista(ctx, tareas=False)
     salida: dict[str, dict] = {}
+    desde = (hoy or date.today()).isoformat()
     for f in r.fechas:
         d = f.model_dump()
+        if proximos is not None and d.get("proyecto") and (k := _PROXIMOS.get(d.get("clase", ""))) \
+                and d.get("estado") not in ("hecho", "cancelado") and str(d.get("inicio") or "") >= desde:
+            ya = proximos.setdefault(d["proyecto"], {}).get(k)
+            if ya is None or (d["inicio"], d.get("hora") or "99") < (ya["inicio"], ya["hora"] or "99"):
+                proximos[d["proyecto"]][k] = {"inicio": d["inicio"], "hora": d.get("hora") or "",
+                                              "titulo": _sin_enlaces(str(d.get("titulo") or "")),
+                                              "responsable": str(d.get("responsable") or "")}
         if d.get("clase") != "plazo" or not d.get("proyecto"):
             continue
         actual = salida.get(d["proyecto"])
         clave = (_RANGO.get(d.get("estado", ""), 9), -date.fromisoformat(d["fin"]).toordinal())
         if actual is None or clave < (_RANGO.get(actual["estado"], 9), -date.fromisoformat(actual["fin"]).toordinal()):
             salida[d["proyecto"]] = {k: d.get(k) for k in ("inicio", "fin", "estado", "etapa", "avance", "aviso",
-                                                            "fuente", "enlace")}
+                                                            "aviso_fuente", "fin_fuente", "plazo_propio", "fuente", "enlace") if k in d}
     return salida, list(r.fallas)
 
 
-def lista(ctx) -> Proyectos:
+def lista(ctx, *, con_campos: bool = True, con_programas: bool = False) -> Proyectos:
+    """Las unidades, con su plazo, su mundo y (con `con_campos`) lo que se cambia en ellas (telar.campos.por_tipo). Los
+    programas (telar.programas) van aparte, en `programas`; con `con_programas`, también entre las unidades (los objetos
+    `proyecto:`, que siguen siéndolo)."""
     from telar.ordenes import _comun
     from telar.ordenes.proyectos import listar
 
     tel = _comun.tejer(ctx, con_ficha=False)
-    unidades = listar(ctx, tel)
+    # de la misma lectura de fechas, lo próximo de cada una: su próxima reunión y su próxima clase (las columnas de la
+    # página)
+    proximos: dict[str, dict] = {}
     try:
-        de_cada, fallas = plazos(ctx)
+        de_cada, fallas = plazos(ctx, proximos)
     except Exception as e:  # noqa: BLE001 - sin plazos la lista sirve igual; se dice por qué
         de_cada, fallas = {}, [f"fechas: {type(e).__name__}: {e}"]
+    # con su plazo, y su estado propio con lo que dice su plazo (telar.estado_propio)
+    unidades = listar(ctx, tel, de_cada)
+    for u in unidades:
+        if u["ruta"] in proximos:
+            u["proximos"] = proximos[u["ruta"]]
+    # los programas van aparte: juntan proyectos, no son uno (telar.programas)
+    hay_programas = any(u.get("programa") for u in unidades)
+    if not con_programas:
+        unidades = [u for u in unidades if not u.get("programa")]
     from telar import mundos
 
     hay_mundos = bool(mundos.declarados(ctx.config))
     for u in unidades:
-        u["plazo"] = de_cada.get(u["ruta"])
         # su mundo, por su carpeta (con `[mundos]`): la página muestra los del mundo puesto
         if hay_mundos:
             u["mundo"] = mundos.de_ruta(ctx.config, u["ruta"])
-    from telar import iniciativas
+    from telar import campos, iniciativas
 
+    por_tipo = {}
+    if con_campos:
+        try:
+            por_tipo = campos.por_tipo(ctx, unidades)
+        except Exception as e:  # noqa: BLE001 - sin campos la lista sirve igual (de solo lectura); se dice por qué
+            fallas.append(f"campos: {type(e).__name__}: {e}")
+    progs = []
+    if hay_programas:
+        from telar import programas
+
+        progs = [{k: v for k, v in p.items() if k != "sinonimos"} for p in programas.de(ctx)]
     return Proyectos(raiz=str(ctx.config.raiz), proyectos=unidades, areas=list(ctx.perfil.areas), fallas=fallas,
-                     iniciativas=iniciativas.para_la_pagina(ctx.config.iniciativas))
+                     iniciativas=iniciativas.para_la_pagina(ctx.config.iniciativas), campos=por_tipo, programas=progs)
 
 
 class EstadoCambiado(BaseModel):

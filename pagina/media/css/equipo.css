@@ -18,7 +18,7 @@
 .eq-cab {
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
-  padding: var(--e-1) var(--item-pad-x);
+  padding: var(--barra-pad-y) var(--item-pad-x);
   overflow: hidden;
   color: var(--titulo);
   white-space: nowrap;
@@ -33,7 +33,7 @@
   padding-top: var(--e-1);
 
   & .sep { margin-top: .4em; }
-  & .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); padding-block: var(--e-1); border-bottom: var(--borde); }
+  & .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); padding-block: var(--barra-pad-y); border-bottom: var(--borde); }
   & .sep + .item.cabecera { height: calc(var(--pantalla-barra-alto) + 1px); border-top: var(--borde); }
   & > .item.cabecera:first-child { border-top: 0; }
 }

@@ -22,14 +22,23 @@
 //
 // Una nota que no se puede leer no se puede conectar, y la tarjeta lo dice en vez de mostrarla vacía: una ruta que no
 // está en el repositorio, o una carpeta sin documento (`documentoDeCarpeta`: la misma regla que el servidor). Al pasar
-// por una, se ilumina en el texto su frase (la de una nombrada, donde se la nombra), en el color de su tipo. Lo elegido
-// viaja con la acción que lleva `{conexiones}` en su comando («guardar en la biblioteca»), y lo que se va eligiendo
-// sobrevive a recargar la página (web/guardado.ts).
+// por una, se ilumina en el texto su frase (la de una nombrada, donde se la nombra), en el color de su tipo.
+//
+// Dos maneras de que entre, según lo que ofrezca la ficha:
+// - **al tiro** (la ficha trae una acción `vincular`, desde el 28-nov-2026): las tarjetas no se expanden; van en dos
+//   grupos (`htmlAlTiro`: lo vinculado, con la frase del vínculo; lo que se puede vincular) y un clic abre la ventana de
+//   vincular (vincular.ts), que la manda en ese momento, sola, con su tipo y su porqué, o la quita; lo que está
+//   vinculado lo dice la ficha (`elegida`), no la página. Además de las propuestas y las nombradas, una nota del grafo
+//   que se buscó para vincular (`buscada`, leer.ts);
+// - **al guardar** (una ficha de antes): lo elegido viaja con la acción que lleva `{conexiones}` en su comando
+//   («guardar en la biblioteca»).
+// En las dos, el tipo y el porqué que se van escribiendo sobreviven a recargar la página (web/guardado.ts).
 
 import * as cli from '../../cli';
 import { circulo } from '../../componentes/circulo';
 import type { Pieza } from '../../componentes/item';
 import { listaTarjetas, tarjeta } from '../../componentes/tarjeta';
+import { colorTipo, frase } from '../../componentes/vincular';
 import { esc } from '../../estilo';
 import * as guardado from '../../web/guardado';
 import * as ui from '../../web/ui';
@@ -47,7 +56,12 @@ export interface Relacion {
     ruta: string;
     /** por qué no se puede leer ni conectar: no está en el repositorio, o es una carpeta sin documento */
     ilegible?: string;
+    /** una nota del grafo que se buscó para vincular (ni la propone la ficha ni la nombra el texto) */
+    buscada?: boolean;
 }
+
+/** Vincular y quitar al tiro (la ficha trae `vincular`): quien monta la ficha los hace (leer.ts). */
+export interface AlTiro { vincular: (r: Relacion) => void; quitar: (r: Relacion) => void }
 
 /** Una nota que nombra el texto, como la escribe, y si se la nombra en el texto (no solo en los temas): entonces es su
  *  frase, la que se ilumina. */
@@ -76,14 +90,16 @@ const TOPE_PUNTOS = 30;
 type Guardada = { ruta?: string; nota: string; entra: boolean; tipo: string; porque: string };
 
 /** Las de la ficha y, después, las otras notas que nombra el texto (`nombradas`, las que no van ya propuestas), con lo
- *  que se eligió aquí antes de guardar (si quedó: sobrevive a recargar la página). */
-export function leer(p: cli.JsonPagina, clave: string, nombradas: Nombrada[] = []): Relacion[] {
+ *  que se eligió aquí antes de guardar (si quedó: sobrevive a recargar la página). `alTiro`: si entra o no lo dice la
+ *  ficha (`elegida`), y de lo escrito aquí solo vuelven el tipo y el porqué de las que no están vinculadas. */
+export function leer(p: cli.JsonPagina, clave: string, nombradas: Nombrada[] = [], alTiro = false): Relacion[] {
     const guardadas = guardado.leer<Guardada[]>(`${clave}:relaciones`) ?? [];
     const de = (ruta: string) => guardadas.find(x => (x.ruta ?? x.nota) === ruta);
     const propuestas: Relacion[] = (p.conexiones ?? []).map(c => {
-        const g = de(c.nota);
-        return { nota: c.nota, ruta: c.nota, titulo: c.titulo || nombreDe(c.nota), ancla: c.ancla ?? '', tipo: g?.tipo ?? c.tipo,
-            porque: g?.porque ?? c.porque ?? '', entra: g ? g.entra : c.elegida === true };
+        // una vinculada lleva lo que dice la ficha; una sin vincular, lo que se dejó escrito aquí
+        const g = alTiro && c.elegida === true ? undefined : de(c.nota);
+        return { nota: c.nota, ruta: c.nota, titulo: c.titulo || nombreDe(c.nota), ancla: c.ancla ?? '', tipo: g?.tipo || c.tipo,
+            porque: g?.porque ?? c.porque ?? '', entra: alTiro ? c.elegida === true : g ? g.entra : c.elegida === true };
     });
     // una carpeta nombrada que resulta ser el documento de otra ya se quita al leerla (leer.ts)
     const vistas = new Set(propuestas.map(r => r.ruta));
@@ -91,19 +107,29 @@ export function leer(p: cli.JsonPagina, clave: string, nombradas: Nombrada[] = [
         .map(n => {
             const g = de(n.ruta);
             return { nota: esCarpeta(n.ruta) ? '' : n.ruta, ruta: n.ruta, titulo: nombreDe(n.ruta), ancla: n.enTexto ? n.ruta : '',
-                tipo: g?.tipo ?? '', porque: g?.porque ?? '', entra: !!g?.entra, nombrada: true };
+                tipo: g?.tipo ?? '', porque: g?.porque ?? '', entra: !alTiro && !!g?.entra, nombrada: true };
         });
     return [...propuestas, ...otras];
+}
+
+/** Lo que se dejó escrito aquí (el tipo y el porqué) de las que se agregan después de leer: las buscadas en el grafo. */
+export function retomar(rels: Relacion[], clave: string): void {
+    const guardadas = guardado.leer<Guardada[]>(`${clave}:relaciones`) ?? [];
+    for (const r of rels) {
+        if (!r.buscada) continue;
+        const g = guardadas.find(x => (x.ruta ?? x.nota) === r.ruta);
+        if (g) { r.tipo ||= g.tipo; r.porque ||= g.porque; }
+    }
 }
 
 /** Si se puede conectar: se sabe su documento y se puede leer. */
 const conectable = (r: Relacion) => !!r.nota && !r.ilegible;
 /** Si ya puede entrar: conectable, con tipo y porqué. */
-const completa = (r: Relacion) => conectable(r) && !!r.tipo && !!r.porque.trim();
+export const completa = (r: Relacion) => conectable(r) && !!r.tipo && !!r.porque.trim();
 /** Lo que le falta para entrar, en palabras («el tipo y el porqué»); '' si nada. */
 const faltaDe = (r: Relacion) => [r.tipo ? '' : 'el tipo', r.porque.trim() ? '' : 'el porqué'].filter(Boolean).join(' y ');
 
-function anotar(rels: Relacion[], clave: string): void {
+export function anotar(rels: Relacion[], clave: string): void {
     guardado.guardar(`${clave}:relaciones`, rels.map(r => ({ ruta: r.ruta, nota: r.nota, entra: r.entra, tipo: r.tipo, porque: r.porque })));
 }
 
@@ -113,20 +139,58 @@ export const elegidas = (rels: Relacion[]) => rels.filter(r => r.entra && comple
 
 const tipoDe = (tipos: cli.JsonTipoArista[], t: string) => tipos.find(x => x.tipo === t);
 /** El color de un tipo: el que dice su vocabulario, o violeta (el de las conexiones en el resto de la página). */
-export const colorDe = (tipos: cli.JsonTipoArista[], t: string) => tipoDe(tipos, t)?.color || 'violeta';
+export const colorDe = colorTipo;
+
+/** Cómo se dibujan: `alTiro`, vincular manda en el momento (y lo dice así); `enCurso`, la ruta de la que se está
+ *  vinculando o quitando. */
+export interface Como { alTiro?: boolean; enCurso?: string }
 
 /** Las conexiones, en HTML: una tarjeta por cada una. `notas`: lo que se sabe de la nota de cada una (leer.ts).
  *  `fuera`: las que traen una frase que no está en el texto de la ficha (la sacaron del original): esa frase va citada,
- *  porque no hay dónde iluminarla. `abierta`: la expandida (-1: ninguna). */
+ *  porque no hay dónde iluminarla. `abierta`: la expandida (-1: ninguna). Al tiro, sin ninguna, dice cómo se vincula. */
 export function html(rels: Relacion[], tipos: cli.JsonTipoArista[], notas: (r: Relacion) => DeLaNota, fuera = new Set<number>(),
-    abierta = -1): string {
-    if (!rels.length) return '';
+    abierta = -1, como: Como = {}): string {
+    if (!rels.length) return como.alTiro ? '<div class="ayuda">ninguna propuesta: «vincular» (abajo, o el + de arriba) busca una nota tuya en el grafo</div>' : '';
+    if (como.alTiro) return htmlAlTiro(rels, tipos, notas, como);
     const n = elegidas(rels).length;
     const total = rels.filter(r => !r.ilegible).length;
     const cuenta = n ? `entran ${n} de ${total}` : `ninguna de ${total}, todavía`;
-    const tarjetas = rels.map((r, i) => tarjetaDe(r, i, tipos, notas(r), fuera.has(i), i === abierta));
+    const tarjetas = rels.map((r, i) => tarjetaDe(r, i, tipos, notas(r), fuera.has(i), i === abierta, como));
     return `<section class="relaciones"><div class="rotulo">conexiones <span class="cuenta-rel">${cuenta}</span></div>`
         + `${listaTarjetas(tarjetas, 'lista-rel')}</section>`;
+}
+
+/** Al tiro (la ficha trae `vincular`): dos grupos, cada uno con su rótulo. Arriba, las vinculadas, cada una con la frase
+ *  del vínculo («esta lectura ● complementa El eslabón…, porque …»: componentes/vincular.ts, la misma de la ventana);
+ *  abajo, las que se pueden vincular (las que propone la ficha, con lo que propone, y las que nombra el texto). Un clic
+ *  en cualquiera abre la ventana de vincular (leer.ts), donde se fija o se cambia el tipo y el porqué, o se quita. */
+function htmlAlTiro(rels: Relacion[], tipos: cli.JsonTipoArista[], notas: (r: Relacion) => DeLaNota, como: Como): string {
+    const hecha = (r: Relacion) => r.entra && completa(r);
+    const tarjetas = (f: (r: Relacion) => boolean) => rels.flatMap((r, i) => (f(r) ? [tarjetaAlTiro(r, i, tipos, notas(r), como)] : []));
+    const si = tarjetas(hecha), no = tarjetas(r => !hecha(r));
+    const grupo = (rotulo: string, ts: string[], clase: string) => ts.length
+        ? `<div class="rotulo rotulo-grupo-rel">${rotulo} <span class="cuenta-rel">${ts.length}</span></div>${listaTarjetas(ts, `lista-rel ${clase}`)}` : '';
+    return `<section class="relaciones al-tiro">${grupo('vinculada a', si, 'vinculadas')}${grupo('para vincular', no, 'por-vincular')}</section>`;
+}
+
+/** Una tarjeta, al tiro. Vinculada: el círculo lleno en el color de su tipo y la frase entera. Sin vincular: el aro, el
+ *  título de la nota, lo que dice y, de una propuesta, lo que propone la ficha. Una que no se puede leer, solo lo dice. */
+function tarjetaAlTiro(r: Relacion, i: number, tipos: cli.JsonTipoArista[], de: DeLaNota, como: Como): string {
+    if (r.ilegible) return tarjetaDe(r, i, tipos, de, false, false, como);
+    const titulo = de.titulo || r.titulo;
+    const enCurso = como.enCurso === r.ruta;
+    const marcaHtml = `<span class="marca-rel" style="color: var(--${enCurso ? 'violeta' : r.entra ? esc(colorDe(tipos, r.tipo)) : 'dim'})">`
+        + `${circulo(enCurso ? { mov: 'gira' } : { lleno: r.entra && completa(r) ? 1 : 0 })}</span>`;
+    const base = { inicio: [{ html: marcaHtml }], datosHtml: { rel: String(i), 'rel-abrir': String(i) },
+        ayuda: r.entra ? 'un clic: cambiar el tipo o el porqué, o quitarlo' : 'un clic: vincularla, con el tipo y el porqué' };
+    if (r.entra && completa(r)) {
+        return tarjeta({ ...base, tituloHtml: frase({ nota: { ruta: r.nota, titulo }, tipo: r.tipo, porque: r.porque, tipos }),
+            clases: ['rel', 'entra', r.nombrada ? 'nombrada' : ''] });
+    }
+    const propone = !r.nombrada && r.tipo
+        ? `<div class="linea-rel"><span class="rotulo-propone">propone</span> ${frase({ tipo: r.tipo, porque: r.porque, tipos, nota: { ruta: r.nota, titulo } }, { sujeto: false, nota: false })}</div>` : '';
+    return tarjeta({ ...base, titulo, cuerpoHtml: (de.resumen ? `<div class="resumen-rel">${de.resumen}</div>` : '') + propone,
+        datos: puntos(de.conexiones), clases: ['rel', r.nombrada ? 'nombrada' : ''] });
 }
 
 /** Un punto por cada conexión que la nota ya tiene en el grafo (hasta un tope; las demás, contadas). */
@@ -138,9 +202,12 @@ function puntos(k: number | undefined): Pieza[] {
 
 /** El círculo del inicio: lleno en el color de su tipo, entra; un aro, no. Un clic lo cambia (si le falta algo, abre
  *  la tarjeta para ponérselo). */
-function marca(r: Relacion, i: number, tipos: cli.JsonTipoArista[]): string {
+function marca(r: Relacion, i: number, tipos: cli.JsonTipoArista[], como: Como = {}): string {
     const entra = r.entra && completa(r);
-    const ayuda = entra ? 'conectada: un clic, y no entra al grafo'
+    if (como.enCurso === r.ruta) return `<span class="marca-rel" style="color: var(--violeta)">${circulo({ mov: 'gira' })}</span>`;
+    const ayuda = como.alTiro
+        ? entra ? 'vinculada: un clic la quita' : completa(r) ? 'un clic: vincularla ahora' : `para vincularla le falta ${faltaDe(r)}: un clic la abre`
+        : entra ? 'conectada: un clic, y no entra al grafo'
         : completa(r) ? 'un clic: conectarla (entra al grafo al guardar)'
         : `para conectarla le falta ${faltaDe(r)}: un clic la abre`;
     return `<a class="marca-rel" data-rel-marcar="${i}" title="${esc(ayuda)}" style="color: var(--${entra ? esc(colorDe(tipos, r.tipo)) : 'dim'})">`
@@ -156,7 +223,7 @@ function enUnaLinea(r: Relacion, tipos: cli.JsonTipoArista[]): string {
 
 /** Una conexión, como tarjeta. Plegada: el círculo, el título de la nota, lo que dice y la relación en una línea, y los
  *  puntos al pie. Expandida: la nota para leerla, y la relación para crearla. Una que no se puede leer, solo lo dice. */
-function tarjetaDe(r: Relacion, i: number, tipos: cli.JsonTipoArista[], de: DeLaNota, fuera: boolean, abierta: boolean): string {
+function tarjetaDe(r: Relacion, i: number, tipos: cli.JsonTipoArista[], de: DeLaNota, fuera: boolean, abierta: boolean, como: Como = {}): string {
     if (r.ilegible) {
         // una carpeta que está (sin documento) se puede mirar en el visor; una ruta que no está, no
         const ruta = esCarpeta(r.ruta) && !/no está/.test(r.ilegible)
@@ -169,11 +236,11 @@ function tarjetaDe(r: Relacion, i: number, tipos: cli.JsonTipoArista[], de: DeLa
             datosHtml: { rel: String(i) },
         });
     }
-    const plegada = (de.resumen ? `<div class="resumen-rel">${de.resumen}</div>` : '') + enUnaLinea(r, tipos);
+    const plegada = (de.resumen ? `<div class="resumen-rel">${de.resumen}</div>` : '') + (como.alTiro && !r.entra ? '' : enUnaLinea(r, tipos));
     return tarjeta({
-        inicio: [{ html: marca(r, i, tipos) }],
+        inicio: [{ html: marca(r, i, tipos, como) }],
         titulo: de.titulo || r.titulo,
-        cuerpoHtml: abierta ? (de.nota ?? '<div class="ayuda">leyendo la nota…</div>') + detalle(r, i, tipos, fuera) : plegada,
+        cuerpoHtml: abierta ? (de.nota ?? '<div class="ayuda">leyendo la nota…</div>') + detalle(r, i, tipos, fuera, como) : plegada,
         datos: abierta ? [] : puntos(de.conexiones),
         activa: abierta,
         holgada: abierta,
@@ -182,22 +249,25 @@ function tarjetaDe(r: Relacion, i: number, tipos: cli.JsonTipoArista[], de: DeLa
     });
 }
 
-/** «conectar», o, conectada, que lo está y «quitar». Sin tipo o sin porqué, «conectar» dice qué le falta. */
-function accionRel(r: Relacion, i: number, tipos: cli.JsonTipoArista[]): string {
+/** «conectar», o, conectada, que lo está y «quitar». Sin tipo o sin porqué, «conectar» dice qué le falta. Al tiro:
+ *  «vincular» y «vinculada», y mientras va, que va. */
+function accionRel(r: Relacion, i: number, tipos: cli.JsonTipoArista[], como: Como = {}): string {
     const col = esc(colorDe(tipos, r.tipo));
+    const [verbo, hecho] = como.alTiro ? ['vincular', 'vinculada'] : ['conectar', 'conectada'];
+    if (como.enCurso === r.ruta) return `<div class="accion-rel"><span class="tenue">${circulo({ mov: 'gira', tam: 'chico' })} ${r.entra ? 'quitando…' : 'vinculando…'}</span></div>`;
     if (r.entra && completa(r)) {
-        return `<div class="accion-rel"><span class="conectada" style="color: var(--${col})" title="entra al grafo al guardar">conectada</span>`
-            + ` <a class="quitar-rel" data-rel-marcar="${i}" title="que no entre al grafo">quitar</a></div>`;
+        return `<div class="accion-rel"><span class="conectada" style="color: var(--${col})" title="${como.alTiro ? 'queda en la ficha; entra al grafo con la nota, si la guardas en la biblioteca' : 'entra al grafo al guardar'}">${hecho}</span>`
+            + ` <a class="quitar-rel" data-rel-marcar="${i}" title="${como.alTiro ? 'quitar el vínculo' : 'que no entre al grafo'}">quitar</a></div>`;
     }
     const falta = faltaDe(r);
     return `<div class="accion-rel"><a class="conectar-rel${falta ? ' incompleta' : ''}" data-rel-conectar="${i}" style="--c: var(--${col})"`
-        + ` title="${falta ? `le falta ${esc(falta)}` : 'entra al grafo al guardar'}">conectar</a>`
+        + ` title="${falta ? `le falta ${esc(falta)}` : como.alTiro ? 'vincularla ahora: queda en la ficha (y en el grafo con la nota, si la guardas)' : 'entra al grafo al guardar'}">${verbo}</a>`
         + `${falta ? ` <span class="falta-rel">falta ${esc(falta)}</span>` : ''}</div>`;
 }
 
 /** Lo de la relación, al final de la tarjeta expandida: el tipo (un clic lo cambia), el porqué en su campo, dónde se
  *  apoya en el texto, y conectarla. */
-function detalle(r: Relacion, i: number, tipos: cli.JsonTipoArista[], fuera: boolean): string {
+function detalle(r: Relacion, i: number, tipos: cli.JsonTipoArista[], fuera: boolean, como: Como = {}): string {
     const t = tipoDe(tipos, r.tipo);
     const fila = (rotulo: string, valor: string) => `<div class="fila-rel"><span class="rotulo-rel">${rotulo}</span>${valor}</div>`;
     const tipo = r.tipo
@@ -211,7 +281,7 @@ function detalle(r: Relacion, i: number, tipos: cli.JsonTipoArista[], fuera: boo
         : r.nombrada ? fila('en el texto', `<a data-rel-ir="${i}" title="llevarme ahí">donde la nombra</a>`)
         : fila('en el texto', `<a class="ancla-rel" data-rel-ir="${i}" title="llevarme ahí">«${esc(r.ancla.replace(/`/g, ''))}»</a>`);
     return `<div class="detalle-rel">${fila('relación', tipo)}<div class="fila-rel campo-rel"><span class="rotulo-rel">por qué</span>${porque}</div>`
-        + `${ancla}${accionRel(r, i, tipos)}</div>`;
+        + `${ancla}${accionRel(r, i, tipos, como)}</div>`;
 }
 
 /** El rango de la frase en el texto de la ficha (sus párrafos y sus ítems), o undefined si no está. */
@@ -261,7 +331,7 @@ export function iluminar(raiz: HTMLElement, ancla: string, color = 'violeta', ir
 /** Atiende un clic en las conexiones: marcar, conectar, cambiar el tipo, o ir a su frase. Devuelve si era suyo;
  *  `repintar` las dibuja de nuevo con lo cambiado, que ya quedó guardado, y `abrir` expande una tarjeta. */
 export function clic(e: MouseEvent, raiz: HTMLElement, rels: Relacion[], tipos: cli.JsonTipoArista[], clave: string,
-    repintar: () => void, abrir: (i: number) => void): boolean {
+    repintar: () => void, abrir: (i: number) => void, alTiro?: AlTiro): boolean {
     const t = e.target as Element;
     const listo = () => { e.preventDefault(); e.stopPropagation(); };
     const cambio = () => { anotar(rels, clave); repintar(); };
@@ -271,7 +341,8 @@ export function clic(e: MouseEvent, raiz: HTMLElement, rels: Relacion[], tipos: 
     if (tp) {
         listo();
         const r = rels[Number(tp.dataset.relTipo)];
-        void cambiarTipo(r, rels, tipos).then(si => { if (si) cambio(); });
+        // al tiro, el tipo nuevo de una vinculada se manda en el momento
+        void cambiarTipo(r, rels, tipos).then(si => { if (!si) return; cambio(); if (alTiro && r.entra && completa(r)) alTiro.vincular(r); });
         return true;
     }
     const cn = t.closest<HTMLElement>('[data-rel-conectar]');
@@ -279,6 +350,7 @@ export function clic(e: MouseEvent, raiz: HTMLElement, rels: Relacion[], tipos: 
         listo();
         const i = Number(cn.dataset.relConectar);
         const r = rels[i];
+        if (completa(r) && alTiro) { anotar(rels, clave); alTiro.vincular(r); return true; }
         if (completa(r)) { r.entra = true; cambio(); return true; }
         // le falta algo: lo que falta, primero el tipo
         if (!r.tipo) void cambiarTipo(r, rels, tipos).then(si => { if (si) { cambio(); enfocarPorque(raiz, i); } });
@@ -290,8 +362,8 @@ export function clic(e: MouseEvent, raiz: HTMLElement, rels: Relacion[], tipos: 
         listo();
         const i = Number(m.dataset.relMarcar);
         const r = rels[i];
-        // a una que no tiene con qué entrar, el círculo la abre para ponérselo
-        if (!completa(r)) { abrir(i); return true; }
+        // a una que no tiene con qué entrar, el círculo la abre para ponérselo; al tiro, siempre (la ventana vincula y quita)
+        if (!completa(r) || alTiro) { abrir(i); return true; }
         r.entra = !r.entra;
         cambio();
         return true;
@@ -311,7 +383,7 @@ const enfocarPorque = (raiz: HTMLElement, i: number) => raiz.querySelector<HTMLT
 /** Lo que se escribe en el campo del porqué: queda (sobrevive a recargar), y la tarjeta dice al tiro si ya se puede
  *  conectar, sin dibujarse de nuevo (el campo no pierde el cursor). ⏎ no parte la línea: conecta, si se puede.
  *  `cambio`: cuando cambia si entra (lo cuenta la acción que guarda). */
-export function escribir(raiz: HTMLElement, rels: Relacion[], tipos: cli.JsonTipoArista[], clave: string, cambio: () => void): void {
+export function escribir(raiz: HTMLElement, rels: Relacion[], tipos: cli.JsonTipoArista[], clave: string, cambio: () => void, alTiro?: AlTiro): void {
     const de = (e: Event) => {
         const c = (e.target as Element).closest<HTMLTextAreaElement>('[data-rel-campo]');
         return c ? { c, i: Number(c.dataset.relCampo) } : undefined;
@@ -320,8 +392,8 @@ export function escribir(raiz: HTMLElement, rels: Relacion[], tipos: cli.JsonTip
         const tj = raiz.querySelector<HTMLElement>(`.rel[data-rel="${i}"]`);
         const r = rels[i];
         if (!tj || !r) return;
-        tj.querySelector('.accion-rel')?.replaceWith(dom(accionRel(r, i, tipos)));
-        tj.querySelector('.marca-rel')?.replaceWith(dom(marca(r, i, tipos)));
+        tj.querySelector('.accion-rel')?.replaceWith(dom(accionRel(r, i, tipos, { alTiro: !!alTiro })));
+        tj.querySelector('.marca-rel')?.replaceWith(dom(marca(r, i, tipos, { alTiro: !!alTiro })));
         tj.classList.toggle('entra', r.entra && completa(r));
     };
     raiz.addEventListener('input', e => {
@@ -341,6 +413,8 @@ export function escribir(raiz: HTMLElement, rels: Relacion[], tipos: cli.JsonTip
         e.preventDefault();
         e.stopPropagation();
         const r = rels[x.i];
+        // al tiro, ⏎ la vincula, o, si ya está, la vuelve a mandar con el porqué corregido
+        if (completa(r) && alTiro) { anotar(rels, clave); alTiro.vincular(r); return; }
         if (!r.entra && completa(r)) { r.entra = true; anotar(rels, clave); cambio(); }
     });
 }
@@ -354,7 +428,7 @@ function dom(html: string): Element {
 
 /** Desde qué tipo parte el selector de una nombrada que todavía no tiene: el que más usan las propuestas de la ficha
  *  (el primero de ellos, si empatan). Sin propuestas, desde el comienzo del vocabulario. */
-function tipoInicial(rels: Relacion[]): string {
+export function tipoInicial(rels: Relacion[]): string {
     const cuantas = new Map<string, number>();
     for (const r of rels) if (!r.nombrada && r.tipo) cuantas.set(r.tipo, (cuantas.get(r.tipo) ?? 0) + 1);
     let mejor = '';
@@ -362,16 +436,23 @@ function tipoInicial(rels: Relacion[]): string {
     return mejor;
 }
 
-/** El vocabulario por grupos, partiendo en el tipo de ahora, con lo que es cada uno y en qué se distingue. Devuelve si
- *  quedó un tipo elegido. */
-async function cambiarTipo(r: Relacion, rels: Relacion[], tipos: cli.JsonTipoArista[]): Promise<boolean> {
-    if (!tipos.length) { void ui.aviso('telar: la ficha no trae el vocabulario de tipos'); return false; }
+/** El vocabulario, por grupos, como opciones de un menú: lo que es cada uno y en qué se distingue del más cercano (elegir
+ *  el tipo obliga a hacerse la pregunta). */
+export function opcionesTipos(tipos: cli.JsonTipoArista[]): (ui.Opcion & { tipo?: string })[] {
     const opciones: (ui.Opcion & { tipo?: string })[] = [];
     let grupo = '';
     for (const x of tipos) {
         if (x.grupo && x.grupo !== grupo) { grupo = x.grupo; opciones.push({ label: x.grupo, separador: true }); }
         opciones.push({ label: x.tipo, description: x.que, detail: x.distingue ? `distingue: ${x.distingue.replace(/`/g, '')}` : '', color: x.color || 'violeta', tipo: x.tipo });
     }
+    return opciones;
+}
+
+/** El vocabulario por grupos, partiendo en el tipo de ahora, con lo que es cada uno y en qué se distingue. Devuelve si
+ *  quedó un tipo elegido. */
+async function cambiarTipo(r: Relacion, rels: Relacion[], tipos: cli.JsonTipoArista[]): Promise<boolean> {
+    if (!tipos.length) { void ui.aviso('telar: la ficha no trae el vocabulario de tipos'); return false; }
+    const opciones = opcionesTipos(tipos);
     const desde = r.tipo || tipoInicial(rels);
     const inicial = opciones.findIndex(o => o.tipo === desde);
     const elegido = await ui.elegir(opciones, { titulo: `cómo se relaciona esta lectura con «${r.titulo}»`,

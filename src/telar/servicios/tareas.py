@@ -195,12 +195,24 @@ def notas_nombradas(pagina: dict) -> list[str]:
     return [r for r in salida if not r.startswith(("/", "~"))]
 
 
+def _documento_suelto(nota: str, raiz: Path) -> bool:
+    """Si `nota` es un documento (.md) del repositorio: una ruta desde la raíz, sin salirse de ella, que está."""
+    if not nota.lower().endswith(".md") or nota.startswith(("/", "~")):
+        return False
+    try:
+        destino = (raiz / nota).resolve()
+        return destino.is_relative_to(raiz.resolve()) and destino.is_file()
+    except OSError:
+        return False
+
+
 def _conexiones(pagina: dict, a: dict, elegidas: list | None, raiz: Path) -> str:
     """Las relaciones elegidas para `{conexiones}` (la ficha de una lectura, docs/contratos.md), en JSON: una lista de
     `{nota, tipo, porque, titulo}`. Cada una es de las que la ficha propone (`conexiones`; sin tipo o sin porqué, los
-    propuestos), o el documento de una nota que nombra su texto (`notas_nombradas`, `documento_de`), y entonces con
-    tipo y porqué; y en los dos casos, una nota que está en el repositorio (`raiz`). El tipo, de su vocabulario (`tipos`,
-    si lo trae). Sin elegidas, `[]`: no conectar ninguna también es una respuesta."""
+    propuestos), o el documento de una nota que nombra su texto (`notas_nombradas`, `documento_de`), o, si la acción lo
+    dice (`cualquier_nota`: vincular una nota del grafo que se buscó), cualquier documento .md del repositorio; las dos
+    últimas, con tipo y porqué. En todos los casos, una nota que está en el repositorio (`raiz`). El tipo, de su
+    vocabulario (`tipos`, si lo trae). Sin elegidas, `[]`: no conectar ninguna también es una respuesta."""
     propuestas = {c.get("nota"): c for c in pagina.get("conexiones") or [] if isinstance(c, dict)}
     nombradas = notas_nombradas(pagina)
     documentos = {d for n in nombradas if (d := documento_de(n, raiz))}
@@ -208,11 +220,14 @@ def _conexiones(pagina: dict, a: dict, elegidas: list | None, raiz: Path) -> str
     salida: list[dict] = []
     for c in elegidas or []:
         nota = c.get("nota") if isinstance(c, dict) else None
-        if not isinstance(nota, str) or (nota not in propuestas and nota not in documentos):
+        libre = isinstance(nota, str) and a.get("cualquier_nota") is True and _documento_suelto(nota, raiz)
+        if not isinstance(nota, str) or (nota not in propuestas and nota not in documentos and not libre):
             if isinstance(nota, str) and nota in nombradas:
                 doc = documento_de(nota, raiz)
                 raise ErrorDeServicio(f"«{a['nombre']}»: {nota} es una carpeta; su documento es {doc}" if doc else
                                       f"«{a['nombre']}»: {nota} no tiene un documento (README.md, index.md o un solo .md)", 422)
+            if isinstance(nota, str) and a.get("cualquier_nota") is True:
+                raise ErrorDeServicio(f"«{a['nombre']}»: {nota} no es un documento .md del repositorio", 422)
             raise ErrorDeServicio(f"«{a['nombre']}»: {nota if isinstance(nota, str) else c!r} no es una de las conexiones que propone la ficha ni una nota que nombre su texto", 422)
         if not (raiz / nota).exists():
             raise ErrorDeServicio(f"«{a['nombre']}»: {nota} no está en el repositorio", 422)

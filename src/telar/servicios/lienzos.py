@@ -9,6 +9,9 @@ orden en su `[permisos] ordenes`, y (3) la persona se la concedió (telar.conces
 con `permiso` dice qué preguntar; la página pregunta y la anota (`POST /permisos`). Lo que se puede pedir así está en
 `ORDENES`: una a una, a medida que hagan falta.
 
+`campo` cambia un campo editable de un objeto (telar.campos), como la página: con la versión que se leyó, y si cambió,
+el 409 con lo que dice ahora (la página se lo pasa al lienzo en el error: `codigo` y `cuerpo`).
+
 Aparte, `consulta`: el lienzo le pregunta a **su propio módulo** una de sus consultas (`[ordenes.<verbo>]` con
 `consulta = true`), `pedir("consulta", {"verbo": "leer", "params": {…}})`. No pide permiso: es el mismo código del
 módulo que ya dibujó la página, que lee o cambia lo suyo (su estado, no tus documentos: eso son las órdenes de telar de
@@ -64,8 +67,19 @@ def _idea(ctx, d: dict) -> dict:
         raise ErrorDeServicio(str(e), e.codigo) from e
 
 
+def _campo(ctx, d: dict) -> dict:
+    """Cambiar un campo de un objeto, como `POST /objetos/<dirección>/campos/<campo>` (telar.campos): `{direccion, campo,
+    valor, version}`. El commit espera a que se cierre la ventana de deshacer, como desde la página."""
+    from telar import objetos
+
+    return objetos.cambiar(ctx, str(d.get("direccion") or ""), str(d.get("campo") or ""), d.get("valor"),
+                           str(d.get("version") or ""), diferido=True).model_dump(mode="json")
+
+
 #: lo que un lienzo puede pedir: la orden (como se declara en `[permisos] ordenes`) → qué hace y en palabras
 ORDENES = {
+    "campo": (_campo, "cambiar los campos de tus proyectos, productos e ideas donde se ven (su estado, quién los lleva, su "
+                      "plazo): esa línea de su documento, con su commit al rato (telar objeto … campo)"),
     "fecha": (_fecha, "cambiar fechas donde viven: las celdas de los cronogramas en tus documentos, la fecha de tus "
                       "tareas (telar fecha)"),
     "idea": (_idea, "crear y mover las ideas de tus productos (un archivo por idea en la carpeta de cada producto), "

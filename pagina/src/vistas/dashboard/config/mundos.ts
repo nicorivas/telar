@@ -26,7 +26,7 @@ import * as cli from '../../../cli';
 import * as mundo from '../../../web/mundo';
 import * as ma from '../../../web/mundos-agentes';
 import * as ui from '../../../web/ui';
-import { decirMundo, decirTramo, tintaMundo, MODOS as ACTITUDES, type TramoHorario } from '../../../componentes/modos-mundos';
+import { decirMundo, decirTramo, tintaMundo, type TramoHorario } from '../../../componentes/modos-mundos';
 import * as hs from '../../../componentes/horario-editor';
 import { arte, arteDeMundo, artes, alRegistrar } from '../../../componentes/arte';
 import { leerArtes } from '../../../web/mundos-ventana';
@@ -75,10 +75,10 @@ export function selectorTemas(nombre: string, elegido: string): string {
 const modosQueHay = (d: cli.JsonMundos): { clave: string; nombre: string }[] =>
     d.modos ?? modosPagina.lista().map(m => ({ clave: m.clave, nombre: m.nombre }));
 
-/** El ícono de un modo: el de su actitud (uno propio, el de aquella sobre la que se arma). */
+/** El ícono de un modo: el suyo (uno propio sin decirlo, el de su base), como en la banda. */
 const iconoModo = (clave: string): string => {
     const m = modosPagina.lista().find(x => x.clave === clave);
-    return ACTITUDES.find(a => a.clave === (m ? modosPagina.base(m) : clave))?.icono ?? I.modo;
+    return m ? modosPagina.iconoDe(m) : I.modo;
 };
 
 /** Los modos que tiene un mundo, dichos: «todos», o sus nombres en su orden y al que entra la página. */
@@ -333,9 +333,9 @@ export const mundosSeccion: FabricaSeccion = ctx => {
             // la de otro mundo se puede elegir, pero se dice: dos del mismo color no se distinguen
             const deOtro = (c: string) => d.mundos.find(x => x.nombre !== nombre && x.color === c)?.nombre;
             const opciones = [
-                ...d.tintas.map(c => ({ id: c, label: c, color: c, icono: c === m.color_propio ? I.hecha : ' ',
+                ...d.tintas.map(c => ({ id: c, label: c, color: c, icono: ' ', ...c === m.color_propio ? { marcada: true } : {},
                     description: deOtro(c) ? `la de ${deOtro(c)}` : '' })),
-                { id: '', label: 'por orden', icono: m.color_propio ? ' ' : I.hecha,
+                { id: '', label: 'por orden', icono: ' ', ...m.color_propio ? {} : { marcada: true },
                     description: `el primero libre${m.color_propio ? '' : `: ahora ${m.color}`}` },
             ];
             const inicial = Math.max(0, opciones.findIndex(o => o.id === m.color_propio));
@@ -366,8 +366,8 @@ export const mundosSeccion: FabricaSeccion = ctx => {
 
     const elegirFuera = async () => {
         const fuera = mundo.deFuera();
-        const opciones = [...mundo.declarados().map(m => ({ id: m.clave, label: m.nombre, color: m.color, icono: m.clave === fuera ? I.hecha : ' ' })),
-            { id: '', label: 'ambos', icono: fuera ? ' ' : I.hecha, description: 'la página no filtra' }];
+        const opciones = [...mundo.declarados().map(m => ({ id: m.clave, label: m.nombre, color: m.color, ...m.clave === fuera ? { marcada: true } : {} })),
+            { id: '', label: 'ambos', ...fuera ? {} : { marcada: true }, description: 'la página no filtra' }];
         const e = await ui.elegir(opciones, { titulo: 'fuera de todo horario', placeholder: 'el que se pone cuando ningún horario rige' });
         if (e) falla(await mundo.ponerFuera(e.id));
     };

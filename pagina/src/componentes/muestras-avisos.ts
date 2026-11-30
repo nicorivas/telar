@@ -69,6 +69,25 @@ export const AVISOS: Record<string, AvisoFranja> = {
         detalle: 'respaldo, en servidor · medido a las 11:05.', hacer: 'El informe dice qué pasa y qué hacer. Abrirlo lo da por visto.',
         ir: 'el informe', acciones: [VISTO],
     },
+    campo: {
+        clave: 'campos:/casa/iniciativas/faro/README.md', nivel: 'falla', icono: I.alerta,
+        texto: 'no subió: iniciativas/faro/README.md choca con lo de arriba', cuando: 'hace 2 min',
+        detalle: 'el rebase chocó en iniciativas/faro/README.md: otro cambió la misma línea.',
+        hacer: 'El cambio quedó commiteado en esta máquina. Ábrelo, júntalo con lo de arriba (o /sincronizar) y dalo por visto.',
+        ir: 'ver', acciones: [{ id: 'visto', texto: '✓ visto', ayuda: 'ya lo arreglé: deja de salir' }],
+    },
+    repo: {
+        clave: 'repos::equipo', nivel: 'aviso', icono: I.git, texto: 'equipo: 24 atrás', cuando: 'hace 40 min',
+        detalle: 'Lo último de arriba (origin/main) es de hoy a las 11:05. Faltan: «fichas de los clientes nuevos», «renombra las iniciativas», «cierra la propuesta», «minuta del lunes» y 20 más.',
+        hacer: 'Traer avanza la rama con lo de arriba (git merge --ff-only): lo sin commitear no se toca y, si algo se pisaría, no trae nada y lo dice.',
+        acciones: [{ id: 'traer', texto: 'traer', ayuda: 'trae los 24 commits de arriba (git merge --ff-only)' }],
+    },
+    repoDiverge: {
+        clave: 'repos::notas', nivel: 'falla', icono: I.git, texto: 'notas: 2 atrás · 3 sin subir', cuando: 'hace 2 h',
+        detalle: 'Lo último de arriba (origin/main) es de hoy a las 09:50. Faltan: «agenda de diciembre» y «otra minuta». Sin subir: «estado de faro», «plazo de molino» y «responsable de encuesta».',
+        hacer: 'Tiene commits de aquí y de arriba: juntarlos pide rebasar, y eso no se hace desde aquí. «⟳ sincronizar» lo junta y lo sube.',
+        acciones: [{ id: 'sincronizar', texto: '⟳ sincronizar', ayuda: 'encarga «⟳ sincronizar», como su tecla (n) en el dashboard' }],
+    },
     maquina: {
         clave: 'maquina:servidor', nivel: 'nota', icono: I.remoto, texto: 'servidor sin noticias', cuando: 'hace 3 h',
         detalle: 'Su última foto es de hace 3 h: sus hilos se ven como estaban.',
@@ -84,6 +103,10 @@ export const ESCENAS: readonly { clave: string; nombre: string; nota: string; av
         nota: 'La API no contesta hace más de 15 s (un reinicio, que dura menos, no se dice). Rojo, y solo ella. Lo que necesita a telar (una fuente, una terminal) se calla mientras tanto: la falla es la misma. Vuelve sola.' },
     { clave: 'fuente', nombre: 'una fuente que falla', avisos: [AVISOS.calendario],
         nota: 'El calendario no contestó: el resto del día sí. Antes se decía arriba de cada pantalla del dashboard («caído · calendario»); ahora, aquí. Un clic en el aviso lleva a ⚙ calendario.' },
+    { clave: 'campo', nombre: 'un campo que no subió', avisos: [AVISOS.campo],
+        nota: 'Un campo cambiado desde la página (el estado de una iniciativa) se commiteó al cerrarse su ventana de deshacer, y al subirlo chocó con lo de arriba (web/campos-subidas.ts). El commit queda en esta máquina; «ver» abre el archivo y ✓ lo da por visto.' },
+    { clave: 'repos', nombre: 'repositorios que no están al día', avisos: [AVISOS.repo, AVISOS.repoDiverge],
+        nota: 'Un repositorio que va atrás del suyo de arriba (la página muestra una copia vieja), o con commits que no subieron (web/repos-al-dia.ts). Solo atrás, «traer» avanza la rama sin tocar lo sin commitear; si divergió, no se trae: el aviso ofrece el atajo que sincroniza.' },
     { clave: 'varios', nombre: 'varios avisos', avisos: [AVISOS.maquina, AVISOS.version, AVISOS.calendario, AVISOS.terminal, AVISOS.dos, AVISOS.pagina, AVISOS.retenido, AVISOS.confiar, AVISOS.archivo, AVISOS.archivoMal],
         nota: 'Lo más grave a la vista, con «+9»; un clic abre la lista entera, de lo más grave a lo menos, cada uno con qué hacer y adónde lleva. Un hilo abierto aquí y en otra máquina, que antes era un ícono en su fila, también va aquí.' },
 ];

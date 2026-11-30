@@ -348,7 +348,7 @@ const texto = l => l.replace(/^.*?<span class="pulso-texto">/s, '').replace(/<\/
     for (const [nombre, r] of [['la línea del pulso', linea], ['la franja, su vecina', franja]]) {
         assert.match(r, /^\s*height: var\(--pantalla-barra-alto\);/m, `${nombre}: del alto del token`);
         assert.match(r, /^\s*box-sizing: border-box;/m, `${nombre}: el alto incluye el relleno y la línea`);
-        assert.match(r, /^\s*padding: var\(--e-1\) /m, `${nombre}: un cuarto de línea arriba y abajo, el texto al medio`);
+        assert.match(r, /^\s*padding: var\(--barra-pad-y\) /m, `${nombre}: el aire de una barra arriba y abajo (un cuarto de línea; en el teléfono, lo que la centra en el blanco), el texto al medio`);
         assert.match(r, /^\s*border-bottom: var\(--borde\);/m, `${nombre}: con su línea abajo`);
     }
     assert.doesNotMatch(linea, /line-height/, 'la línea del pulso no cambia su interlineado: 1lh del token es el suyo');

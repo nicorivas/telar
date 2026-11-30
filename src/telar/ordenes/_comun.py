@@ -540,7 +540,7 @@ def _con_ficha(hilo: Hilo, ctx, unidades: dict[str, tuple[Arquetipo, Path]]) -> 
     fuente = fuente_ficha(ctx.config)
     ficha = leer_ficha(documento, arquetipo, fuente)
     if ficha is not None:
-        ficha = replace(ficha, etiqueta=lectura.etiqueta(arquetipo.etiqueta, ficha))
+        ficha = replace(ficha, etiqueta=lectura.etiqueta(arquetipo.etiqueta, ficha, ctx.perfil.internos))
     return replace(hilo, arquetipo=arquetipo.nombre, ficha=ficha)
 
 

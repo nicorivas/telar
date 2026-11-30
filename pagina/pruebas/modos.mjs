@@ -6,7 +6,7 @@
 // Corre en Node: npm run prueba:modos
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -56,17 +56,38 @@ assert.equal(alternar('vigia, viejo', 'agente:cartero', TODOS), 'vigia, cartero'
 // 5. sin agentes, nada que elegir: todos
 assert.equal(alternar('', 'agente:vigia', []), '');
 
-// 6. «nuevo modo…» se arma sobre la actitud del puesto: hecho en estrategia o en foco, sobre ella; en táctica, sin
-// base (es la de siempre); en uno propio, sobre la base de ese. Si se llama como uno de fábrica, ninguna: no la lleva
+// 6. «nuevo modo…» se arma sobre la actitud del puesto (el de fábrica sobre el que se arma, de base en base): hecho en
+// foco o en todo, sobre ese; en uno que se arma sobre la base de todos (táctica, en una configuración que la tiene), sin
+// base. Si se llama como uno de fábrica, ninguna: no la lleva
 {
     const de = clave => modos.lista().find(m => m.clave === clave);
-    assert.equal(modos.baseDeNuevo('revision', de('estrategia')), 'estrategia');
+    assert.deepEqual(modos.lista().map(m => m.clave), ['todo', 'foco'], 'de fábrica, solo todo y foco');
     assert.equal(modos.baseDeNuevo('lectura', de('foco')), 'foco');
-    assert.equal(modos.baseDeNuevo('lectura', de('tactica')), '');
-    const propio = { clave: 'casa', nombre: 'casa', base: 'estrategia', valores: {}, de_fabrica: false, cambiado: true };
-    assert.equal(modos.baseDeNuevo('casa-2', propio), 'estrategia');
-    assert.equal(modos.baseDeNuevo('foco', de('estrategia')), '');
-    assert.equal(modos.baseDeNuevo('estandar', de('estrategia')), '');
+    assert.equal(modos.baseDeNuevo('lectura', de('todo')), 'todo');
+    const propio = (clave, base) => ({ clave, nombre: clave, base, valores: {}, de_fabrica: false, cambiado: true });
+    assert.equal(modos.baseDeNuevo('casa-2', propio('casa', 'foco')), 'foco');
+    assert.equal(modos.baseDeNuevo('lectura', propio('tactica', '')), '');
+    assert.equal(modos.baseDeNuevo('lectura', propio('revision', 'estrategia')), '', 'sobre uno que no hay: sin actitud');
+    assert.equal(modos.baseDeNuevo('foco', de('todo')), '');
+    assert.equal(modos.baseDeNuevo('todo', de('foco')), '');
+    assert.deepEqual([modos.actitud(de('foco')), modos.actitud(propio('casa', 'todo')), modos.actitud(propio('t', ''))], ['foco', 'todo', '']);
+    // el de partida es el primero de la lista, y cada uno tiene la tecla de su lugar
+    assert.equal(modos.partida(), 'todo');
+    assert.deepEqual([modos.tecla(de('todo')), modos.tecla(de('foco')), modos.tecla(propio('otro', ''))], ['1', '2', '']);
+    assert.equal(modos.queEs(propio('casa', 'foco')), 'sobre foco');
+    assert.equal(modos.queEs(propio('tactica', '')), 'de la configuración');
+    // lo que no dice un modo, de la base (no de otro modo): sin la API, la de telar.modos.BASE
+    assert.equal(modos.valor('filas'), '*', 'el puesto sin nada guardado: todo');
+    assert.equal(modos.BASE.filas, 'tactica, calendario');
+    // de dónde sale un ajuste sin su línea: de fábrica (el modo mismo o la base) o de una de sus bases
+    const con = origenes => ({ ...propio('x', ''), origenes });
+    assert.deepEqual(['filas', 'barra', 'tema'].map(a => modos.origen(con({ filas: 'x', barra: '', tema: 'tactica' }), a)),
+        ['fabrica', 'fabrica', 'tactica']);
+    // la terminal de `[terminal]`: la de un modo que no la dice, ni él ni su fábrica ni sus bases
+    const terminal = (o, propios = []) => modos.terminalDeConfig({ ...con({ columnas: '', posicion: '', fondo: '', ...o }), propios });
+    assert.equal(terminal({}), true);
+    assert.equal(terminal({ columnas: 'foco' }), false, 'foco dice la suya');
+    assert.equal(terminal({}, ['posicion']), false, 'la dice su tabla');
 }
 
 // 7. las pestañas de un modo (`filas`): las que nombra, en su orden («tareas» es «revisar»); `*` o nada, todas
@@ -126,6 +147,38 @@ assert.equal(alternar('', 'agente:vigia', []), '');
     for (const k of HAY) assert.ok(f.icono(k), k);
     assert.notEqual(f.icono('bloque:gantt'), f.icono('pestana:leer'));
     assert.equal(f.icono('tareas'), f.icono('revisar'));
+}
+
+// ── la banda en el teléfono: una barra táctil como la fila de la cabecera (prueba:cabecera), del alto de
+//    --barra-tactil-alto con su línea abajo, de borde a borde y sin la de arriba (es la de la fila); cada modo, la campana
+//    y el mundo, un blanco de --tactil de alto y de ancho su ícono con un octavo del tamaño estándar a cada lado (los modos,
+//    una familia, a un cuarto: docs/propuestas/movil-barras.md, «Los huecos»), el primero y el último con su ícono en el
+//    margen de la pantalla, y lo escondido sigue escondido. Medido en la
+//    página (iPhone 14): scripts/medir.py dashboard --telefono -s .cab-banda -s .modos-modo --todos -e height ──
+{
+    const css = readFileSync(path.join(aqui, '..', 'media', 'css', 'modos.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const regla = sel => {
+        const m = css.match(new RegExp(`^${sel.replace(/[.()>:[\]+]/g, c => `\\${c}`)} \\{([^}]*)\\}`, 'm'));
+        assert.ok(m, `modos.css: ${sel}`);
+        return m[1];
+    };
+    const banda = regla('.angosto .cab-banda');
+    assert.match(banda, /block-size: var\(--barra-tactil-alto\);/, 'la banda: del alto de la barra táctil, como la fila');
+    assert.match(banda, /border-bottom: var\(--borde\);/, 'con su línea abajo');
+    assert.match(banda, /border-top: 0;/, 'la de arriba es la de la fila');
+    assert.match(banda, /margin: 0;/, 'de borde a borde, sin el margen del escritorio');
+    assert.match(banda, /align-items: center;/);
+    const boton = regla('.angosto .cab-banda :is(.modos-modo, .banda-mundo, .banda-silencio):not([hidden])');
+    assert.match(boton, /min-inline-size: var\(--celda-junta\);/, 'cada uno, al menos una celda junta');
+    assert.match(boton, /block-size: var\(--tactil\);/, 'y del alto del blanco');
+    assert.match(boton, /padding: 0 calc\(var\(--hueco-cuarto\) \/ 2\);/, 'un octavo a cada lado: un cuarto entre ícono e ícono');
+    assert.match(regla('.angosto .cab-banda .modos-modo:first-child'), /padding-inline-start: var\(--pantalla-margen\);/, 'el primer modo, en el margen');
+    assert.match(regla('.angosto .cab-banda > :nth-last-child(1 of :not([hidden]))'), /padding-inline-end: var\(--pantalla-margen\);/, 'lo último, hasta el otro');
+    assert.match(regla('.angosto .cab-banda .modos-modo + .modos-modo'), /margin-inline-start: 0;/, 'pegados');
+    assert.doesNotMatch(css, /\.15lh/, 'nada de la banda apretada de antes');
+    // el escritorio, como estaba
+    assert.match(regla('.cab-banda'), /margin: var\(--e-1\) calc\(-1 \* var\(--h-1\)\) 0;/);
+    assert.match(regla('.cab-banda'), /border-top: var\(--borde\);/);
 }
 
 console.log('prueba:modos ok');

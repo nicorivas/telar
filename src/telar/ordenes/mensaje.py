@@ -395,7 +395,7 @@ def _persona(ctx) -> str:
 
 def _sugerir(ctx, d, alla: list[str]) -> str:
     """Lo que se le dice a quien nombró un hilo que no está en esa máquina: si es la persona escribiendo desde un
-    terminal (`nico@laptop`, el remitente de lo que ella manda), que no tiene casilla; si no, los parecidos de allá."""
+    terminal (`ana@laptop`, el remitente de lo que ella manda), que no tiene casilla; si no, los parecidos de allá."""
     if d.id == _persona(ctx):
         return (f". «{d.id}@{d.maquina}» es tu persona escribiendo desde un terminal: no tiene casilla. Lo que es para "
                 "ella, díselo en tu respuesta")

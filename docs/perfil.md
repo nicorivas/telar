@@ -60,8 +60,10 @@ internos: [Taller, Interno]          # los «clientes» que son la casa misma: e
 
 `areas` y `internos` son opcionales. Un área que `areas` no nombra va después, por cuántos proyectos tiene. Un
 proyecto cuyo cliente (el `{campo:Cliente}` de su etiqueta) está en `internos`, o que no tiene, se muestra por su
-nombre sin ese prefijo: «Taller · Plan anual» es «Plan anual», no «Taller». Con varios repositorios, se juntan
-las de todos, las del repo más profundo primero.
+nombre sin ese prefijo: «Taller · Plan anual» es «Plan anual», no «Taller». Así lo arma telar mismo (el `nombre`
+de `telar proyectos --json`, los hilos, los productos): la casa no va delante, y si el título también la nombra
+(«Plan anual — Taller») se le saca, salvo que sea todo el título. Con varios repositorios, se juntan las de todos, las
+del repo más profundo primero.
 
 El frontmatter de cada unidad también se lee (`telar proyectos --json` lo trae, en `frontmatter`): un modo agrupa por
 uno de sus campos las unidades que llama iniciativas (`agrupar_iniciativas = "{frontmatter:programa}"`,
@@ -90,6 +92,8 @@ varias: proyectos, notas, clientes.
 | `descripcion` | no | una línea, para que la interfaz pueda decir qué es esto |
 | `etiqueta` | no (el título) | cómo se llama una unidad en pantalla: `{titulo}` y `{campo:Clave}`, una fila de la tabla de campos. Ver abajo. |
 | `secciones` | no | qué se lee del documento |
+| `campos` | no | lo que se cambia desde telar en una unidad de este tipo: su estado, su responsable, su plazo. Ver abajo. |
+| `programa` | no (`false`) | si sus unidades son **programas**: juntan proyectos y no son uno. Ver «Los programas», abajo. |
 
 La ruta tiene que ser relativa y no salir de la raíz: un `..` o un `/` inicial es
 un error. telar solo lee dentro del repositorio que lo invitó.
@@ -118,6 +122,113 @@ De un campo queda solo el nombre: sin lo que va entre paréntesis y cortado en l
 primera raya, coma o punto y coma. Si un valor ya está dentro de otro no se repite (con
 el título «Molino — Campaña de Ideas», el cliente «Molino» sobra), y un marcador
 vacío se lleva su separador. Sin `etiqueta`, se muestra el título del documento.
+
+**Un código.** El código de una unidad es un dato suyo, no parte de su nombre: se declara como un campo de texto en la
+fila de su tabla, con lo que cuenta como sin código, y su columna va antes del nombre:
+
+```yaml
+proyecto:
+  campos:
+    codigo: { tipo: texto, nombre: código, en: "{campo:Código}", columna: antes, vacios: [Pendiente, Por asignar, Por definir, —] }
+```
+
+### Los programas
+
+Un programa es una colección de proyectos (o de iniciativas): tiene su carpeta, su documento y su dirección
+(`proyecto:<ruta>`), pero no es un proyecto. Lo declara su arquetipo con `programa: true`: sus unidades no salen en la
+lista de proyectos, ni en su tabla, ni en sus cuentas (`telar proyectos` los cuenta aparte, y `--json` los trae en
+`programas`), y siguen siendo objetos: `telar objeto`, su ficha y ⌘K los abren como a cualquiera. Por ahora no hay una
+vista de programas.
+
+Para que una sola carpeta sea un programa sin moverla de donde está (entre las iniciativas, por ejemplo), un arquetipo
+cuya `ruta` es esa carpeta, declarado **antes** del que también la abarca (gana el primero que la reconoce):
+
+```yaml
+arquetipos:
+  programa:
+    descripcion: Un conjunto de iniciativas, no una.
+    ruta: "iniciativas/club-lectura/"        # una carpeta, sin comodines
+    programa: true
+  iniciativa:
+    ruta: "iniciativas/*/"                   # también la abarca: va después
+    campos:
+      programa: { tipo: referencia, vacio: sin programa }
+```
+
+Cada proyecto dice a qué programa pertenece con un campo `referencia` (abajo): se ve como la columna «programa» en el
+menú de columnas y se cambia en su celda y en su detalle, con el mismo editor. Lo que se escribe en su frontmatter es la
+clave del programa, el nombre de su carpeta (`programa: club-lectura`), lo mismo con que un modo agrupa las iniciativas
+(`agrupar_iniciativas = "{frontmatter:programa}"`, [configuracion.md](configuracion.md)); si dos programas tienen
+carpetas que se llaman igual, su ruta en su repositorio. Lo que se muestra es su nombre (su etiqueta, o su título). Su
+ruta escrita en vez de su clave también vale.
+
+### Los campos que se cambian
+
+Lo que la página deja cambiar donde se ve (un dato del detalle de un proyecto, una celda de la tabla) lo declara el
+arquetipo, no cada pantalla ([propuestas/campos-editables.md](propuestas/campos-editables.md)):
+
+```yaml
+iniciativa:
+  ruta: "iniciativas/*/"
+  campos:
+    responsable: { tipo: persona, vacio: sin responsable, en: "{frontmatter:dueno}" }
+    plazo: { tipo: fecha, vacio: sin plazo }
+    horas: { tipo: numero, min: 0, max: 400, unidad: h }
+    paso: { tipo: texto, nombre: próximo paso, largo: 80, vacio: sin próximo paso }
+    etapa: { tipo: lista, valores: [diseño, piloto, operación], en: "{campo:Etapa}" }
+    funcion: { tipo: texto, manda: la persona }      # se ve, no se cambia: espera su confirmación
+```
+
+| Clave | Qué es |
+|---|---|
+| `tipo` | `lista`, `persona`, `fecha` (AAAA-MM-DD), `texto`, `numero` o `referencia`. De fábrica, `texto`; `paso: texto` basta. |
+| `nombre` | su etiqueta, en minúscula («próximo paso»); sin ella, la clave |
+| `valores` | los de una lista, en su orden: textos, o `{valor, nombre, clase}` cuando lo escrito y lo que se lee no son lo mismo; `clase` es la señal (`idea`, `preparacion`, `curso`, `pausa`, `terminada`, `descartada`). En una persona, las que se ofrecen siempre. |
+| `sinonimos` | lo escrito que vale como uno de los valores (`{ activo: en curso }`): se muestra como el suyo, y elegirlo escribe el suyo |
+| `vacio` | cómo se lee sin valor («sin responsable»). Con esto se puede quitar; sin esto, es obligatorio |
+| `en` | dónde vive: `{frontmatter:x}`, una línea del frontmatter (de fábrica, la de su nombre), o `{campo:X}`, la celda de al lado de `X` en la tabla de campos del documento. Otra cosa (`{ruta:-2}`) se ve, no se cambia |
+| `manda` | otra fuente lo manda («el PMO»): se ve, no se cambia, y su globo dice «lo manda el PMO: se cambia allá» |
+| `min`, `max`, `entero`, `unidad` | de un número |
+| `largo` | de un texto: cuántas letras, como mucho (de fábrica, 200) |
+| `desde` | la clave del frontmatter que anota el día del cambio (`estado_desde`) |
+| `a` | de una `referencia`: los arquetipos de las unidades a que apunta (un nombre o una lista). Sin `a`, los programas |
+| `vacios` | lo escrito que cuenta como sin valor (`[Pendiente, Por asignar, —]`): se lee como vacío, en todas las vistas |
+| `columna` | `antes`: su columna en la lista de proyectos se ve de fábrica, antes del nombre (un código). Sin esto, no se ve hasta elegirla |
+
+Una **`referencia`** apunta a otra unidad del perfil: sus valores no se declaran, son las unidades de los arquetipos de
+`a` (o los programas, sin `a`), cada una con su clave (el nombre de su carpeta, o su ruta en su repositorio si dos se
+llaman igual) y su nombre. Se elige como una lista: se ve el nombre y se escribe la clave. Una que ya no existe se ve tal
+cual, marcada. Solo vale en los campos de un arquetipo.
+
+**El estado propio.** Un `estado` que el arquetipo declara como lista en el frontmatter, sin `manda`, es el estado propio
+de cada unidad: el que la persona escribe cuando la otra fuente (un gestor de proyectos) está atrasada. Si el documento
+lo dice, manda en todas las vistas (su sección en la lista, su círculo, la tabla, los filtros, el detalle, `telar
+objeto`, `telar fechas`): uno terminado o descartado deja de avisar que su plazo venció. Lo de la otra fuente no se
+esconde: si no calza (por la `clase` de cada valor), la fila lleva una marca tenue y su globo y el detalle dicen qué
+dice ella; el filtro «no calza con …» deja solo esos. Sin él, rige lo de siempre. Es de la carpeta, no de la fuente.
+Un `plazo` (una fecha en el frontmatter, sin `manda`) del mismo arquetipo es su **plazo propio**: manda sobre el fin que
+trae la otra fuente igual que el estado (la columna, el orden, «venció», `telar fechas`, el detalle), con la misma marca
+y el mismo filtro si no calza; si la fuente no le da plazo, va uno «a mano».
+El detalle, en [contratos.md](contratos.md), «`telar proyectos --json`».
+
+```yaml
+proyecto:
+  campos:
+    estado: { tipo: lista, nombre: estado a mano, valores: [por partir, en ejecución, pausado, terminado, cerrado],
+              vacio: el del gestor, desde: estado_desde }
+    plazo: { tipo: fecha, nombre: plazo a mano, vacio: el del gestor, desde: plazo_desde }
+    gestor: { tipo: persona, en: "{campo:Gestor}", manda: el gestor }   # «el gestor dice: …»
+```
+
+El `estado` de una iniciativa (una unidad que un modo llama así) sale de `[iniciativas]` de la configuración sin
+declarar nada: una lista con su vocabulario, sus sinónimos y sus clases, que anota `estado_desde`, y que no se cambia
+en una ficha con `estado_fuente:`. Si el arquetipo declara su propio `estado`, vale ese.
+
+Escribir cambia esa línea (o esa celda) y nada más del documento: los comentarios, las comillas y el orden quedan. Un
+valor de bloque o una lista no se toca. Las personas que se ofrecen son las que declara el campo, las que ya están en
+ese campo en las unidades del mismo arquetipo, las de `personas:` en `.telar/equipo.yaml` del repositorio y las de
+`[equipo.personas]` de la configuración; la página ofrece además «otra persona…», escrita a mano. En un repositorio de
+equipo, lo que espera la confirmación de alguien no se declara (o se declara con `manda`).
 
 El título se lee como se ve, sin las barras con que markdown escapa la puntuación:
 `# 01\. Reconocimiento` (la barra evita que el número abra una lista) es «01.
@@ -400,6 +511,12 @@ ideas:                           # todo opcional: estos son los valores de fábr
   area_tareas: ""                # el `area` de las tareas que nacen de una idea ("" la de fábrica)
 ```
 
+`campos` puede ser también un mapa, con la forma de los campos de un arquetipo (arriba, «Los campos que se cambian»):
+`responsable: {tipo: persona, vacio: sin responsable}`, `valor: {tipo: lista, valores: [alto, medio, bajo]}`. Entonces
+`campos.estado.valores` hace de `estados` y los `valores` de cada lista, de `opciones`. En lista, `opciones` dice cuáles
+son listas, `responsable` es una persona y los demás son texto; `origen` lo pone telar y no se cambia. El `titulo` de
+una idea se cambia sin declararlo (un texto que no se deja vacío); declararlo en el mapa le cambia la forma.
+
 Cada idea es un archivo en la carpeta de su producto (`<producto>/backlog/I03.md`) con frontmatter de campos sueltos
 (`titulo`, `estado`, los de `campos`, `creada`), su texto y su `## Historia`; se puede editar a mano. telar la
 escribe con versión (no pisa un cambio ajeno) y cambia solo las líneas de los campos que cambian, más una línea en
@@ -410,8 +527,9 @@ o `telar productos desde-tarea T84 <producto>`): nace la idea con su título y s
 tarea queda descartada diciendo adónde fue; si la tarea no se puede cerrar, la idea no queda. Al revés, una idea
 abre tareas operativas (`telar productos tarea idea:… "título"`, o en su menú): con `proyecto` en su producto y
 `origen` en la idea, que las muestra mientras sigan abiertas y las anota en su historia. Una idea es también un
-objeto (`telar objeto idea:<producto>/I03`): moverla, abrir una tarea, anotar. No commitea: lo escrito queda en el árbol de
-trabajo del repositorio. Un `productos.yaml` mal escrito va a las `fallas` de `telar productos`.
+objeto (`telar objeto idea:<producto>/I03`): moverla, abrir una tarea, anotar. Eso no commitea: lo escrito queda en el árbol de
+trabajo del repositorio. Un campo cambiado como campo (`telar objeto idea:… campo estado priorizada`, o desde la
+página) sí: ese archivo, al cerrarse la ventana de deshacer, como los de un proyecto. Un `productos.yaml` mal escrito va a las `fallas` de `telar productos`.
 
 ## Varios repositorios
 

@@ -12,6 +12,7 @@ línea para que nadie crea que su perfil se está leyendo cuando no.
 
 from __future__ import annotations
 
+from telar import campos as mod_campos
 from telar.ordenes import _comun
 
 AYUDA = "Mostrar el perfil del repositorio y qué documentos alcanza."
@@ -44,6 +45,8 @@ def main(argv: list[str], ctx) -> int:
                         "ruta": a.ruta,
                         "documento": a.documento,
                         "por_carpeta": a.por_carpeta,
+                        # si sus unidades son programas (telar.programas): no salen en la lista de proyectos
+                        "programa": a.programa,
                         "documentos": [
                             _comun.ruta_relativa(d, raiz) for d in a.documentos(raiz)
                         ],
@@ -57,6 +60,8 @@ def main(argv: list[str], ctx) -> int:
                             }
                             for s in a.secciones
                         ],
+                        # los campos que se cambian desde telar (telar.campos): su declaración, sin valores
+                        "campos": {c.clave: mod_campos.declaracion(c) for c in a.campos},
                     }
                     for a in perfil.arquetipos
                 ],
@@ -85,7 +90,7 @@ def main(argv: list[str], ctx) -> int:
         documentos = alcance[a.nombre]
         print()
         cuantos = _comun.plural(len(documentos), "documento")
-        print(f"  {_comun.fuerte(a.nombre)}  {_comun.tenue(a.ruta)}  ({cuantos})")
+        print(f"  {_comun.fuerte(a.nombre)}  {_comun.tenue(a.ruta)}  ({cuantos}{' · programas' if a.programa else ''})")
         if a.descripcion:
             print(f"    {a.descripcion}")
         for s in a.secciones:
@@ -93,6 +98,8 @@ def main(argv: list[str], ctx) -> int:
                 filter(None, [s.tipo, "requerida" if s.requerida else "", f"máx {s.maximo}" if s.maximo else ""])
             )
             print(f"    {s.nombre:<12} {_comun.tenue(marcas)}")
+        if a.campos:
+            print(f"    {'campos':<12} " + _comun.tenue(", ".join(f"{c.clave} ({c.tipo})" for c in a.campos)))
         if o.documentos:
             for d in documentos:
                 print(f"      {_comun.ruta_relativa(d, raiz)}")

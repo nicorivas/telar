@@ -97,6 +97,10 @@ jobs:
         working-directory: pagina
       - run: npm run prueba:rutinas
         working-directory: pagina
+      - run: npm run prueba:campos
+        working-directory: pagina
+      - run: npm run prueba:tamano
+        working-directory: pagina
       - run: npm run prueba:contestar
         working-directory: pagina
       - run: npm run prueba:dia
@@ -127,6 +131,10 @@ jobs:
         working-directory: pagina
       - run: npm run prueba:pantalla
         working-directory: pagina
+      - run: npm run prueba:cabecera
+        working-directory: pagina
+      - run: npm run prueba:juntar
+        working-directory: pagina
       - run: npm run prueba:dormidos
         working-directory: pagina
       - run: npm run prueba:alcance
@@ -139,9 +147,15 @@ jobs:
         working-directory: pagina
       - run: npm run prueba:mundos-ventana
         working-directory: pagina
+      - run: npm run prueba:animaciones
+        working-directory: pagina
       - run: npm run prueba:leer
         working-directory: pagina
       - run: npm run prueba:leer-hilo
+        working-directory: pagina
+      - run: npm run prueba:leer-ficha
+        working-directory: pagina
+      - run: npm run prueba:conversar
         working-directory: pagina
       - run: npm run prueba:temas
         working-directory: pagina

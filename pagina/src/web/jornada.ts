@@ -2,8 +2,8 @@
 // calendario que la página ya lee: la agenda de hoy de `telar hoy` (vistas/dashboard/dia.ts, con su caché: a los
 // proveedores se les pregunta cada cinco minutos), cada evento con lo que es (clases.ts: una cita con otras personas es
 // una reunión; un bloque propio o la rutina, no) y lo que la persona respondió a la invitación (`respuesta`: lo
-// rechazado no cuenta; lo sin responder sí, con su marca; el componente decide cómo se dibuja). Se repinta al cambiar el minuto y al volver a la página. Sin
-// calendario declarado, sin reuniones o con el día terminado, el lugar queda vacío y la cabecera no lo muestra
+// rechazado no cuenta; lo sin responder sí, con su marca; el componente decide cómo se dibuja). Se repinta al cambiar el minuto (el «en 25m» se pone al día solo) y al volver a la página. Sin
+// calendario declarado o sin reuniones por delante, el lugar queda vacío y la cabecera no lo muestra
 // (marco.css). Un clic lleva al calendario del dashboard. Con un mundo puesto (web/mundo.ts), los eventos de ese mundo y
 // los sin clasificar: el día del trabajo no se ve en lo personal.
 

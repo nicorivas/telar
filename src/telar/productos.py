@@ -18,7 +18,7 @@ from datetime import date
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 ARCHIVO = Path(".telar") / "productos.yaml"
 ESTADOS = ["idea", "evaluando", "priorizada", "en-curso", "lanzada", "descartada"]
@@ -47,6 +47,31 @@ class Ideas(BaseModel):
     opciones: dict[str, list[str]] = Field(default_factory=lambda: {"valor": list(NIVELES), "esfuerzo": list(NIVELES)})
     #: el `area` de las tareas que nacen de una idea (la de las tareas de quien usa telar: "" es la de fábrica)
     area_tareas: str = ""
+    #: `campos` escrito como mapa (campo → su forma, telar.campos): la declaración de cada uno, tal cual. Con él,
+    #: `campos` queda con sus nombres (sin `estado`), `estados` sale de `campos.estado.valores` y `opciones` de los
+    #: `valores` de cada lista
+    declarados: dict = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _campos_como_mapa(cls, datos):
+        if not isinstance(datos, dict) or not isinstance(datos.get("campos"), dict):
+            return datos
+        mapa = datos["campos"]
+        datos = {**datos, "campos": [str(k) for k in mapa if k != "estado"], "declarados": mapa}
+
+        def nombres(valores) -> list[str]:
+            return [str(v.get("valor") if isinstance(v, dict) else v) for v in valores]
+
+        estado = mapa.get("estado")
+        if isinstance(estado, dict) and isinstance(estado.get("valores"), list):
+            datos["estados"] = nombres(estado["valores"])
+        opciones = dict(datos.get("opciones") or {})
+        for k, v in mapa.items():
+            if k != "estado" and isinstance(v, dict) and v.get("tipo") == "lista" and isinstance(v.get("valores"), list):
+                opciones[str(k)] = nombres(v["valores"])
+        datos["opciones"] = opciones
+        return datos
 
 
 class Declaracion(BaseModel):
@@ -90,9 +115,13 @@ def declaraciones(config) -> tuple[list[Declaracion], list[str]]:
             p = datos["productos"]
             if not p.get("arquetipo"):
                 raise ValueError("falta productos.arquetipo")
-            salida.append(Declaracion(repo=relativa, arquetipo=str(p["arquetipo"]), nombre=str(p.get("nombre") or "productos"),
-                                      campos={str(k): str(v) for k, v in (p.get("campos") or {}).items()},
-                                      ideas=Ideas(**(datos.get("ideas") or {}))))
+            d = Declaracion(repo=relativa, arquetipo=str(p["arquetipo"]), nombre=str(p.get("nombre") or "productos"),
+                            campos={str(k): str(v) for k, v in (p.get("campos") or {}).items()},
+                            ideas=Ideas(**(datos.get("ideas") or {})))
+            from telar import campos as mod_campos
+
+            mod_campos.de_ideas(d)  # que su declaración de campos se entienda (ErrorDeCampos es un ValueError)
+            salida.append(d)
         except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
             fallas.append(f"{nombre}: {e}")
     return salida, fallas
@@ -165,9 +194,12 @@ def listar(ctx) -> dict:
     from telar.ordenes import _comun
     from telar.tipos.carpeta import NoExiste
 
+    from telar import campos as mod_campos
+
     encontrados, decl, fallas = _productos(ctx)
     fuente = _comun.fuente_ficha(ctx.config)
     productos = []
+    unidades, cache = lectura.indice(ctx.perfil, Path(ctx.config.raiz)), {}
     for d, ruta, arquetipo, documento in encontrados:
         ficha = _comun.leer_ficha(documento, arquetipo, fuente)
         partes = ruta[len(d.repo) + 1:].split("/") if d.repo else ruta.split("/")
@@ -179,15 +211,36 @@ def listar(ctx) -> dict:
                 ideas.append(_idea(ruta, d, r, version))
             except (NoExiste, ValueError) as e:
                 fallas.append(f"{ruta}/{d.ideas.carpeta}/{id}.md: {e}")
+        # lo que se cambia del producto mismo (su estado, quién lo lleva: los campos de su arquetipo, telar.campos)
+        try:
+            editables, version = mod_campos.de_unidad(ctx, ruta, unidades=unidades, cache=cache)
+        except Exception as e:  # noqa: BLE001 - sin sus campos, el producto se ve igual
+            editables, version = {}, ""
+            fallas.append(f"{ruta}: sus campos: {e}")
         productos.append({
             "ruta": ruta, "direccion": f"proyecto:{ruta}", "repo": d.repo,
-            "titulo": lectura.etiqueta(arquetipo.etiqueta, ficha) or Path(ruta).name,
+            "titulo": lectura.etiqueta(arquetipo.etiqueta, ficha, ctx.perfil.internos) or Path(ruta).name,
             "campos": {k: _campo(v, ficha=ficha, documento=documento, partes=partes) for k, v in d.campos.items()},
-            "ideas": ideas,
+            "ideas": ideas, "editables": editables, "version": version,
         })
     productos.sort(key=lambda p: p["titulo"].casefold())
     _con_tareas(ctx, productos, fallas)
-    return {"declaraciones": [x.model_dump() for x in decl], "productos": productos, "fallas": fallas}
+    return {"declaraciones": [_con_editables(ctx, x) for x in decl], "productos": productos, "fallas": fallas}
+
+
+def _con_editables(ctx, d: Declaracion) -> dict:
+    """La declaración como JSON, con `ideas.editables`: los campos que se cambian en sus ideas (telar.campos), sin
+    valores y con las personas ya resueltas, para que una tabla sepa sus columnas sin pedir cada idea."""
+    from telar import campos as mod_campos
+
+    salida = d.model_dump()
+    try:
+        cache: dict = {}
+        salida["ideas"]["editables"] = {k: mod_campos.sin_valor(e) for k, e in
+                                        mod_campos.de_idea(ctx, {"estado": "", "campos": {}}, d, cache).items()}
+    except Exception:  # noqa: BLE001 - sin editables, las ideas se cambian como antes
+        salida["ideas"]["editables"] = {}
+    return salida
 
 
 def _con_tareas(ctx, productos: list[dict], fallas: list[str]) -> None:
@@ -216,7 +269,7 @@ def opciones(ctx) -> list[dict[str, str]]:
 
     encontrados, _, _ = _productos(ctx)
     fuente = _comun.fuente_ficha(ctx.config)
-    salida = [{"valor": ruta, "nombre": lectura.etiqueta(a.etiqueta, _comun.leer_ficha(doc, a, fuente)) or Path(ruta).name}
+    salida = [{"valor": ruta, "nombre": lectura.etiqueta(a.etiqueta, _comun.leer_ficha(doc, a, fuente), ctx.perfil.internos) or Path(ruta).name}
               for _, ruta, a, doc in encontrados]
     return sorted(salida, key=lambda x: x["nombre"].casefold())
 

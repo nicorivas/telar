@@ -1,4 +1,4 @@
-/* Generado por pagina/scripts/navegador.mjs desde pagina/media/css (tokens, temas, densidades, iconos, base, componentes, prosa, circulo, item, tarjeta, casillas, orden, buscador, seccion, filtros, ventana, boton, mundos, contestar, ventanas, pantalla, pestanas, mensaje, franja, pulso, partes, jornada, tactica, equipo, marco, web, hilos, dia, plan, proyectos, ahora, configuracion, periodicos, documento, objeto, compartir, lectura, leer, conversacion, terminal, catalogo, modos): no editar aquí. */
+/* Generado por pagina/scripts/navegador.mjs desde pagina/media/css (tokens, temas, densidades, iconos, base, componentes, prosa, circulo, item, campo, tarjeta, casillas, orden, encabezado, globo, buscador, seccion, filtros, ventana, boton, mundos, animaciones, contestar, vincular, ventanas, pantalla, pestanas, mensaje, franja, pulso, partes, jornada, tactica, equipo, marco, web, hilos, dia, plan, proyectos, ahora, configuracion, periodicos, documento, objeto, compartir, lectura, leer, conversacion, terminal, catalogo, modos): no editar aquí. */
 @layer base, vistas;
 @layer base {
 /* Los tokens: todo lo que decide cómo se ve la página, en tres capas.
@@ -122,6 +122,16 @@
   --tarjeta-titulo: var(--texto);
   --tarjeta-cuerpo: var(--texto-tenue);
   --tarjeta-datos: var(--texto-tenue);
+  /* el campo editable (componentes/campo-editable.ts, campo.css; prototipo): la etiqueta y la pista tenues, el fondo del
+     hover del ítem para decir «se cambia», el de la elegida mientras el editor está abierto, y las líneas de una celda */
+  --campo-etiqueta: var(--texto-tenue);
+  --campo-pista: var(--texto-tenue);
+  --campo-pista-foco: var(--acento);
+  --campo-fondo-hover: var(--item-fondo-hover);
+  --campo-fondo-editando: var(--item-fondo-activa);
+  --campo-linea-celda: var(--linea);
+  --campo-linea-foco: var(--acento);
+  --campo-deshacer: var(--acento);
   /* el círculo (componentes/circulo.ts, circulo.css): sus tres tamaños, del ancho de los de la letra de íconos
      (● de una prioridad es «grande», • es «punto»); su aro; dónde queda en el renglón; y cuánto dura cada cuadro de un
      movimiento */
@@ -149,6 +159,11 @@
   --buscador-linea: var(--linea);
   --buscador-linea-foco: var(--acento);
   --buscador-barra-fondo: transparent;
+
+  /* el globo (web/globo.ts, globo.css): lo que dice cada cosa al pasar el mouse. Más oscuro que las barras, con un borde
+     claro: se lee encima de cualquier cosa */
+  --globo-fondo: color-mix(in srgb, var(--bg-barra), black 25%);
+  --globo-borde: color-mix(in srgb, var(--fg) 35%, var(--bg));
 
   /* la ventana (componentes/ventana.ts, ventana.css): lo que se abre aparte. Es lo único con marco; su fondo, el de las barras */
   --ventana-fondo: var(--bg-barra);
@@ -193,6 +208,16 @@
   --mundos-luz: 12%;
   --mundos-luz-dura: 220ms;
   --mundos-alto: min(70dvh, 46lh);
+
+  /* las animaciones (componentes/animacion.ts, animaciones.css): el interlineado de un panel (como el arte de los mundos:
+     los bloques █ ▀ ▄ se tocan; una fila toma el de la suya) y las cuatro luces de una tinta, cuánto de ella se ve */
+  --animacion-alto: 1.17;
+  --animacion-luz-1: 100%;
+  --animacion-luz-2: 68%;
+  --animacion-luz-3: 44%;
+  --animacion-luz-4: 24%;
+  /* cuánto sube un ícono chico (a la mitad de su tamaño) para quedar al medio de su fila, como una letra */
+  --animacion-icono-alto: .3em;
 
   /* contestar lo que te espera (componentes/contestar.ts, contestar.css): un poco más ancha que una ventana de un campo */
   --contestar-ancho: 72ch;
@@ -259,14 +284,11 @@
   --carga-conversacion: color-mix(in srgb, var(--dim) 55%, var(--superficie));
 
   /* el día en una línea (componentes/jornada.ts, jornada.css): la reunión en el acento (el azul de las citas del
-     calendario); lo propio (un bloque, el almuerzo), tenue; lo libre que viene, la pista; lo que ya pasó, lleno y tenue
-     (como una barra de carga); ahora, en el color del texto. En palabras: lo libre en el color de lo bueno, y en el del
-     cuidado si queda poco */
+     calendario); lo propio (un bloque, el almuerzo), tenue; lo que viene, la pista (lo que ya pasó no se dibuja). En
+     palabras: cuánto falta para la próxima en el color de lo bueno, y en el del cuidado si queda poco */
   --jornada-reunion: var(--acento);
   --jornada-bloque: color-mix(in srgb, var(--texto-tenue) 60%, var(--superficie));
   --jornada-libre: var(--linea);
-  --jornada-hecho: color-mix(in srgb, var(--texto-tenue) 45%, var(--superficie));
-  --jornada-ahora: var(--texto);
   --jornada-libre-texto: var(--exito);
   --jornada-poco: var(--atencion);
 
@@ -278,6 +300,12 @@
   /* la cabecera de un submenú (ARCHIVO dentro de HILOS): una fila, en la tinta de las cabeceras */
   --item-submenu: var(--item-cabecera);
 }
+
+/* la celda junta y el aire antes de la primera (abajo), registradas como largos: se miden en la letra de la caja que
+   las declara (la raíz, el cuerpo del teléfono), no en la de quien las usa. Un ícono que es un enlace (`a.i`) lleva la
+   letra de íconos, sin dígitos: ahí `ch` vale media letra y la ranura saldría más angosta */
+@property --celda-junta { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --celda-borde { syntax: "<length>"; inherits: true; initial-value: 0px; }
 
 /* la densidad de fábrica, «compacta»: las medidas del ítem */
 :root,
@@ -294,6 +322,21 @@
      íconos sueltos, sin celda, el cuadrado entero */
   --entre-celdas: 1em;
   --entre-iconos: calc(var(--item-alto) * 1em);
+  /* la escala de huecos entre íconos: un cuarto, la mitad y el entero del tamaño estándar, el cuadrado de una fila (el
+     de --entre-iconos: en el escritorio, una línea; en el teléfono, el blanco táctil, densidades.css). Un cuarto entre
+     los íconos de una misma familia (las flechas ← →, los actos de una lectura, los íconos de la cabecera, los modos);
+     la mitad o el entero entre familias, con su corte si la barra lo tiene. --celda-junta es el ancho de un botón de
+     ícono junto a los de su familia: su ranura y un octavo a cada lado, así que entre dos íconos queda el cuarto y el
+     blanco se reparte al medio; --celda-borde, el aire de una barra antes de la primera, para que su ícono caiga en el
+     margen de la pantalla (--pantalla-margen). Hoy solo los usa el teléfono: el escritorio sigue con el cuadrado */
+  --hueco-entero: var(--entre-iconos);
+  --hueco-medio: calc(var(--hueco-entero) / 2);
+  --hueco-cuarto: calc(var(--hueco-entero) / 4);
+  --celda-junta: calc(var(--item-ranura) + var(--hueco-cuarto));
+  --celda-borde: calc(var(--pantalla-margen) - var(--hueco-cuarto) / 2);
+  /* el lugar de la marca de una celda que se cambia (gira, ✓, ⚠), al final de su texto: un cuadrado del alto de la fila;
+     en el teléfono, de una línea (la fila mide tres: densidades.css) */
+  --celda-marca: calc(var(--item-alto) * 1em);
   /* entre los íconos del inicio y el título; y cuánto se corre el título por cada nivel de un hijo */
   --item-texto-sangria: .5ch;
   --item-hondo: 2ch;
@@ -305,6 +348,18 @@
      borde); y el alto de su barra, una fila con un cuarto de línea arriba y abajo, y su línea */
   --pantalla-margen: var(--item-pad-x);
   --pantalla-barra-alto: calc(1lh + 2 * var(--e-1) + 1px);
+  /* el aire arriba y abajo de la línea de una barra (la de una pantalla, un buscador, una sección, un pie): un cuarto
+     de línea; en el teléfono, lo que centra la línea en el blanco táctil (densidades.css) */
+  --barra-pad-y: var(--e-1);
+  /* en el teléfono, una barra con botones que se aprietan con el dedo: un blanco táctil (--tactil) de alto y su línea.
+     El blanco es la barra de una pantalla con una línea de aire arriba y abajo en vez de un cuarto (tres líneas de la
+     letra de la página, --tam × --alto: 50.7px con la de 13; en --tam y no en lh, que dentro de una fila táctil ya mide
+     tres), y nunca menos de 48px, el mínimo de Android (48dp; iOS pide 44pt), por si la letra es chica. Cada
+     botón de una barra así es un blanco de ese alto y de al menos ese ancho, con su ícono al medio: lo que va a cada
+     lado de una ranura de íconos (--item-ranura) para que quede centrada en el cuadrado (--tactil-pad) */
+  --tactil: max(48px, calc(var(--tam) * var(--alto) * 3));
+  --barra-tactil-alto: calc(var(--tactil) + 1px);
+  --tactil-pad: calc((var(--tactil) - var(--item-ranura)) / 2);
   /* el aire a los lados de la barra de un buscador: el de una pantalla, salvo donde la caja que lo lleva tiene otro (una
      ventana, el lado de un hilo: lo cambian ahí) */
   --buscador-margen: var(--pantalla-margen);
@@ -322,8 +377,8 @@
   /* el alto de la franja de las partes (componentes/partes.ts) */
   --partes-alto: .5lh;
   /* el día en una línea: lo que pide de ancho en la cabecera, el de su barra con holgura y el alto de la barra fina */
-  --jornada-ancho: 100ch;
-  --jornada-barra: 30ch;
+  --jornada-ancho: 64ch;
+  --jornada-barra: 24ch;
   --jornada-alto: .45em;
   /* la tarjeta: el aire de adentro (arriba y abajo; holgada, más), el que la aparta de la siguiente, cuántas líneas del
      título se ven antes del «…», el hueco entre los datos del pie, y lo que separa el cuerpo y el pie de lo de arriba */
@@ -526,11 +581,49 @@
   --tarjeta-aire: 1lh;
 }
 
+/* el teléfono (body.angosto: un teléfono o una ventana de menos de 700px): toda fila horizontal mide el blanco táctil,
+   se apriete o no, y la densidad elegida da lo mismo (compacta, cómoda o amplia: táctil, con el aire de la compacta).
+   Un solo token, --tactil (tokens.css): las filas de una lista lo toman de --item-alto, que es un interlineado (sin
+   unidad: tres líneas, lo que mide --tactil con una letra de 12.3px o más); las barras, de --pantalla-barra-alto, con
+   su línea, y su línea de texto va al medio (--barra-pad-y). Lo que en tokens.css sale de estas medidas se vuelve a
+   decir aquí: una variable que nombra a otra la lee donde se declara (en la raíz), no donde se usa. Va al final, para
+   ganarle a una densidad puesta en la misma caja (una muestra del catálogo) */
+.angosto,
+.angosto[data-densidad] {
+  --item-alto: calc(var(--alto) * 3);
+  --item-pad-x: 1.5ch;
+  --item-hondo: 2ch;
+  --item-hueco: 1ch;
+  --item-accion-pad: 0ch;
+  --tarjeta-pad-y: .5lh;
+  --tarjeta-pad-y-holgada: 1lh;
+  --tarjeta-aire: .5lh;
+  --entre-iconos: calc(var(--item-alto) * 1em);
+  --celda-marca: calc(var(--alto) * 1em);
+  --boton-celda-x: var(--item-pad-x);
+  --pantalla-margen: var(--item-pad-x);
+  --buscador-margen: var(--pantalla-margen);
+  --pestanas-margen: var(--pantalla-margen);
+  --pestana-pad-x: var(--pantalla-margen);
+  --mensaje-margen: var(--pantalla-margen);
+  --pantalla-barra-alto: var(--barra-tactil-alto);
+  --pestanas-alto: var(--pantalla-barra-alto);
+  --mensaje-alto: var(--pantalla-barra-alto);
+  --barra-pad-y: max(0px, (var(--tactil) - 1lh) / 2);
+  /* la escala de huecos (tokens.css): el tamaño estándar es el blanco táctil, 50.7px con la letra de 13; un cuarto,
+     12.7px, entre los íconos de una familia, y una celda junta mide 28.3px */
+  --hueco-entero: var(--tactil);
+  --hueco-medio: calc(var(--hueco-entero) / 2);
+  --hueco-cuarto: calc(var(--hueco-entero) / 4);
+  --celda-junta: calc(var(--item-ranura) + var(--hueco-cuarto));
+  --celda-borde: calc(var(--pantalla-margen) - var(--hueco-cuarto) / 2);
+}
+
 /* La letra de íconos de la página (Codicons, de Nerd Fonts): la escribe scripts/iconos.py con solo los que se
    usan (web/iconos.ts). No editar aquí. Un ícono va con la clase `.i`, o solo: la letra de la página la tiene
    como respaldo, así que un código de íconos se ve en cualquier texto. Cada ícono mide dos letras de la página
    (Menlo): queda en la grilla del monoespaciado, sin columnas. */
-@font-face { font-family: iconos; src: url("data:font/woff2;base64,d09GMgABAAAAADIEAAwAAAAAUggAADGyAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAjAAIBBEICoGQTPRMATYCJAOBcAuBcAAEIAUGByAbR0KzAzFsHMATD94bUT3Ky/7rA24MwRrYf4QY4rUMoOAxVIPVCtXXUe1leMpEExUs9g0Y1q/RDrE9yfrPjOE4zi2Mo3dcrsEc5lIqRkgyC/VUF3286p5ZWDiCJ9KVK34Oz7utpyZgXTlKUCtAcaSWa5QDxA8CAi5AXKgMNcEF4l5gKh9Nd8OWWbk7LaysfaOlZdPGvtG+24Ggm90XGw5CXshzEqNcc139/8ec9kmyDHmSLDspLQILCgMlOzPcsqR3cfbY7BUITkSn3dPnwgI9+DtdfTcFppjty7Qs1Of9pirZQ8k3DCAVCC2dHLcc/Brg2foxDA0FYCdFChRZOjkeJinQ196gqr0/O0PsrRpCKp+iMd8qQrp7j5AUQqFwFikpj5EWow3/v07fVfoolwiWpePfOqwdpqunl/iB5TzJzjnPCsFRnIJsF+QC0PTHMk1/eo6THNkpSJ9RRRx79s4dthXIYsx1gIw2PENQ0k+pn/1m93TVLtqVAYpJKhif9wvCWGtsIRGIFCndYOlPB4I7dHdmX45ILDYkJiE/NuxeraudeZ7/a/f/ekhYzzcMGDI+OHQwZh09u74YbLwWEHsldDX/0vlMJEr85/mJ/J8uyy0oLa+uV7XB3X1794/OnF7wZ/wN/9y/9t5/jfaH9BRVLCVjYTM8e462ceXOV6hIXHxpsuSSK1WhVrMe/UYcN2bKjDO6qCu6rpeSfuvb++p9wofn+UtO0s5ykldSeVXVkbKxu16f2D3nT/krs19Ox1RSGJvm5Y7ZiEmy2b7pyUkXpP8bJN0Nawzo16tHl06wDmrNGtSqUa5MPrksO2VIFSMSS5hQO3xej+F2OR12m9ViRv/2d7/2tte96lEPutP1TnS8XY031vGOdaC+etpdQ1Xll11aKZOBTQ3wnmDof7ldORDKZKVALCVKh1zulAxamaNc6KVcBTCVJWMp9b9ZDjCXVa168eI613sdVQBbbIM9wnCUu1s3fLrXfb7GvQB33A9PHIW3PKEZ+OJp6kae8sfbCTivT/mM8/uKb7jQ+BygePxrKBHvoWT5L/oKpeJ/QZnIoGwUhXKlmC0WXN5JncwVncIpXdlpnc5Vx4wA1aPsUCPKBTVLeZQPakUFoG5UCOpFJaB+VBUalBqqUec0NgdoHLWCJlEPaFrqp/7QLBoELaIh0DIaC62iCdA6mgptotnQNloC7UrLtBzaRxugY7QFOkXboHNpp3ZBl2gPdIuOQvfSBV2EHtEV6BVdh97RS+gTCfpGv6Ff9D/0z/uYMKDeJ1DCYwwkAavOpAa/BgnhDBryGo0HZ/DQIS+cQcNeE1SDM3wOp2rEtGza/+M+YMRIH59sOUi6mMx/X26SkIuaoTnZQt8idQgfurlu3+8GxCZ64VyAzdZiySHRSDFv3zw6TxdjuZYtZzJKDJxNY2s74oXHjATZPOINu7l5taMEQLKjSDEydOFRUvnXqPIBii2QIs+cv7czUhF5jJ6iXvhKJV8hlhZbOXrm0gfqtw+cMVipiozz5SWtnvN8qOI5z0JwacTlygpwRL6nnCws6Oc8e+W5Y73E//xXlBUvvzmllOSZfs42q3POG4DnjZbasuT2FXrtM18qGz5aVQv1x1wJoaVavRs+AJxR8yWYyBEvsrF+thbkFbP3woqHPjjOqpEl6rcLvv4VtSxXSqnqRJWXY/FSOEXgfaqC17yah54+XphURdZ+83JePQlRFPH8Z93cFTFBICav4atyVTTVwnZo5bltw2ag/IBXTJZl/uyiAHh6udJ4HdSvG9UN2VbCnVc/TVjEBzgrX/zyFy/ZjfESOKLKSwn/uaJKXi80K7NGYlEuT2Bx6ZkLI67u3ctvXx4tg4Jc4JkX4m3ng/UzFwV+JQEtTRRybIjzxK1ZEyeIoNIfhedMGbpZ4RCLBQpUsusDDp014BQoSE62fA72s/2J2l+XEEhYF4O9VBqBfcgDmyA8TxDBQVNA2dC2FAX2bQEZqo5O3jMQnZsQznTTglJgKhIXB7EqwEBEo40NEdzPmLgeYv3WQI7F9IIUxgJIq7m8VhQdAJ7iyPXGlqMfJTWeoF4LOPItIMh22+s/vgHn0iNQYGSnd1QXCwgpw8prLrCdEQHYucSW8zmPMJ7bn0DrXOVY5Yp+Z/3BsAtYzWWWBdgQtwbB2TqYYSwxQkHluKDiCqKbvJsxZsP5xd879kkq16Nq1gNM8KBye1X1JRhmP3x4cx+7CPJN6LU/2VlqzqMfrz8QMAi+8FqzHw7302HQN6+tXsP6ntpYU5tr25sbmEy0itlp6zE0H93NnBwhimiSw4APKJAsFxxJWcqwOPFMI3Bg/iUL5zHzeehFfJ7buVAZMJovw4MMqoKhC3nTKzZ25+0p2JcRe74M0rHlbitcTi0qjWu9rH5cjBLqIH2GO1HgbXuOwitv2cN3IA0b1vfYkYLAHAXsp5udYLtO1ptsZuNtU+YWFNY45AhZWbDQYCcCBqaw6Ms062fqGWBNTCVi9AldSCYGe9e4qeiMCwGeNo00wHXTiWnsxEOpQLPN5c2uMdGix5BQc72ddaeDCIy9DL3jrgRlsT2JwjfOw7TSwWehgHUyZ9vA03Unyw6mbSk/NOTcpBuVR3J2NfCKOR3ZO7N2DL84+eYgHWluTiPB0nY4K2mj551gaESezX0MrWcjO2E2YwprjxN0JgATbIhfy02der1hRMfwTB0TtKtRXWgvZ/MR18GwErLvYEqs5sWR5I3AJakSJJGJYzGy03qXc7VCh5PO8IvDO372Q3dg+t2qo1SO6JDT7oy7Ar2mI9AJZ6XteF4cAZ6iA1wjEM3YIVBFZ6HCWHuAJFFhguMtqASKCpwHiYW3o6zAraby/w39S3qfOaJEvP3PSS6oXCKZamZ9Dvx16NGyr4joIk23a6eUaVKjV3ZXqR3m7oK7H7C+KwMewJ4p7L449GU4KPdPDvf3jvfKQ+Sa1M7ekO9NtSG4flSLU9obKym7TCXGVAC/26b9CdaMPZVO285WZuxKW0xG9U2mMBlmRWXRj4TPVlOGLIywSg1pp53p6dTuYu87suumeESO/QnSdBpP6Yk5TgSP8JKxZzYHUFmNEGIVX5U1f++vqGSl+r57ssrXZoyHioPQa7n5qHEfp8Hh1grP6Qle/vYatY31RxdGXgdJFKOJXhGJRd9k5Fa8WiKsiBefFV4xyEljYKCA46JdBxAbLiKAnxTsg9lZSVsszxTG8xi8o0UeIgHxTaPqKXDGTFLHCBoE/deN6OCIAhlTF3DPINJEy4WACCMI2IV3daPjw9l61G9ERlivVwFFvPGNHPSttPkXTrlt0N/QMBPtCLxiYQcx59PvgmHGPSmbCPLgkr+NCM5bb+2EjBlNxDGZBMGSqIPJ3f6Su/WgRLQBksdoErUElR9JcBiQTOUoJef95NpCGcB+TrNheLopzw5uqRi4QcsgChxXXuWnCM7VuxzKN1BjxP2rQCYj1tPIHZSeR1X/uxkMWorC213oUbwrIpCNqulisSSNSFwoNXS+K6BUe+uLDWmTn9jKSGbGbuSV0Jar0Xh/XE3wSxb7aehqYd/sZ5g0+Ly3p3Ko/JIR4zL4g6BeD8hTJWzsPBU+d2PD7cM6n3AwJKtcwCJvRjfDCC/HMmeezB2XHCNsSY5OJ71/apqit0Z0VEvjG+2JO75AeQm3Xv8Ird8DbPM8MPX2C1Ui9awzf+ValBia4BeJWPyvbupkhdN6feh3xpb2vZUxnRIclaClSqw33A+xQh4ihsW1xZu0D21Jhl5bbmp3k+s85CM0DSWHec3v1xBCz22w5VYTkb2+f/PYRHSD2MnY1quwE18a7sD0YLJjb6GmvpvOu+CsU5avnKc4wsFRUZcnNHKVn9JEohMmU4/QY5TUFxzOi8wuamF2Ud/juFLLiGY9mdPnpueEW99wsG5dPzskLjLwlZgy7hLu0UHmGvf22kTU9mMtq99qlputxnRTv8O39Pw4i2/oWv1D5ooPPGTTd1MMs9HdsHb1BTQA2Edlo/j4aqGpIzgnSCF8VoExrXCE7fYgwiv0Jhaq+6WIH+KkOlcY6XLJkygNqo4qlXvFcKoT1JYJSwwwfnjXZZKxZqBeZF7TX5QcliNtgCCubFxsCTb9hOqTioucBtUO/gaI2BEEOvR5+vTYBI4pU/ZT+jNeOWlM7T4tsUVN6oi5KMVpsYAyOGxoi0rDREMwHkKU3iw9lKOqgZGUlMBl7NPKkvvDH7GQmTBhia9lynoSawRRuI+kF2VEV7/QtXJpRJJiIhiujf6YHLlMW7QJv6LRtfEaO+yJVNDW8xNwK7vmBHdPX39vwrVpd8adUDXHp5r8n603P7YKRwEwHaMqAAOkmWUNSrX233ieSy67KQJrDLdtJUb6I1Paf7w+ThnaZG30z2zdi1TlcEPaMK+JtjIhif2K3LP3d3yIZYoFlpvMZFipr3a289kPp98VCOXSeZXr72SGYRrxG0d+VHS2anj9/Eu9bertiR/8e9qdSsVy9fu+Xjzk5wPUxI0DRgQGhvN/K4vIrpiC7zrIgMkoiYmXWFs2cN1gOVNMDN2YToLOa6uY7Gui98jcuQnCDbgmifIb1wVet5qipNpyyM4d0fqeJb0N/UzN+0M3l7KLZxmKtrdTm1E8tPjfxo8Me138kPL5/89Jq6G+XmBu/PwVs2z3c75o6G+IOqKN4isoM2AowDrBkmh2rmceLTM9EKCOeeaqTBII7++X3Nnvw9FnztCA/DRBBHU+S8Vwi22u7W6vyvXNfmM721mfbm2otZ3u1g7ddhtu063Dqtk2a2aTbNlVu2PXxIbf8usHDY3bU417DuvzoYrDE69PPlt18Gm7a+ehBttIt2twzHGKLqybDsfTNiDLapgmd93UXVKsxfXqp43dck5kyDk8t6sWnZetRA96DbNTlbAuYVPKpsQXP0aKvf8/SiK2OA6u/QnXbN1d0olpENY7//reGNOtbxFYj757AgyzL46/OvV8SbPvvpy/t3B/4npZhrOEdQk07gXAcZ/AXJ/v46tcg1/PHO3evqmp6uWuIrU7PPCayE5NJUVFWYneUMxHYZ7Vfsz8LcgaV5s4RBs+Mub/Y7o63NvD3WaLPqrMcANJYqSP9HwMByIarFjnfzkCA6U63KvjK/vpiTrf1O6SGfNRXTm2YUQHLwxuqg828LCuNFkRBW75neWtN12KPqV3RSQ8cJWngihnNkEDYuo0qfeXbXrYtZ4QMqTTr8tk5VGkT8i7vGhte3P1J48B5rS3fltqJiv+OZs8Hlf03UrCA+3meCKvLTG180TT+8CEEQxsCWCAO77TNzp1R8ZuWvOA2pKFZ/VTvMXljqHL3yi0Eo2t/ajcj6nb/f4wXSHcD+PJlhiSsr7MFGPROFCUEGVrKkA1Ryno9pJHsbAJTvsPTvYhMKtih9pFmuC19+g0Mdg393tI6poRg10i2Hm+PW4xTGJfxwl20i5CUK+BRgoiHjhxPQ7p3Y32nkQBYjzuERmHP2Wn3RDo9JZy69/p3vPVtlZMjiMJkCju7R+GKFDuHcSkFni6qDOg+A62um/clHODtv8holqSMei33Q0uTiQ635G9e1Ef4zpLtUcXUEdG09lLN5jKwq0pzpXXDAy/6BnR8WXuPEiou2D0u+ALf1/HM/mecZ9OzLXP3LB6/LE+kxJH2qSlEGXne9iN3vda/O8ZnTGmXix/dn9HS54NXi0d9IG81fQE9sMWkmu0NTDzraReIwfKyC8RqTGD26D7zWGvYboeCf4Jz4ddyJQ9KvaH0vbM7RmbKg5PRPXcx7r+naHnW+j1RQeSyPnsh4TUYNqW9I3lhwa8aumhavptziiT05hwQn9EV1K5ztkblV7IZN8tbR8Uoip1c8qmgrYC/SePMxQpmeW+vD2QReRbkdSBlZmA8CS/kyQdnrPgJURUpz7tQtL8F2J0kp5+63ZpHUNVHCTq85TiXgVLH0kAeKqJ2iWayin6aPrxUD18fzbORYGskb1+cpyYnB5/mboYRndP/uEe0e5AuNdE5WZ45KYJRTXpfQ+RJm3QgWHe+PsqLVtv0HeqyXDzQ1eYn3uMwMMut3Jpu/exW78ljxb/ibekzcUxALgfI8cF1YNAulWyvXrQfIZpstujEBEXR1Ag6Cj1KZYhwpRKi2durSX45658f/N99nGrdhtDL8DT+5RYoahWmuQa5wxTD4T9vSZhccb6L9t7MS85TSU1SuM81thH/f9Nz35Vxvc5sXm2XWjywmN18k99DZogG54XwtCLZ+OYm7etJHeDam5kU5jHvfySGMv9Oa2Nvoaepl6m4Zsty9ZkUfLyDUMMIg32t9xnnrA6E/LF5YE1UJtND06ODo0eHTx6dOgoEN80giCnRKeEtLc+n56kPS54F4OQydlvxfZJdvFUamKMd5FPSc1kosaBnZvLcIa28C04mKSJbs7umJjdnO7xVg+FZ4FKRCKalmHemcwdsQAF2pW7i9sJ+1JuLKf6+jXQe/qa6E10ThmnYm03ktFLaw5rqOT7qz9LbDM2ebhjN/sa4rKTtzrh7Hm312/MzfOuSc5THyLR7Dh2XEGBrXFWYEJwgtBX5JOFzEFKturpRQOm+W0in1/J5xNJP8xVz/1AbK8aGzP8Z2RMP5N/3Qb7HVTkhYczGHlaFIkvCBOjqLVyxsdIz9DIhOD4lF3aD19F3qGBSjbbXeFGC84Z6PjfSKk0/Wj6DfkfKPM8xHdlukew7GO2cBCxSLo33XszB8tdy/2O/1jH30QILaQx/uuUimVFZmFCSopR8erC+Oi4yJJSSiU+yqhodTE1hSosNltdbEUXMJJXFxmVHDpUiihEJjMSaeYlG4oCJYHiYhvrkMVF+n8lqVQdsUWe992+k7wbH6IzM6Oj0IjN4vOjYmh8zOLWzV5R0XHiaDFR/Lj536NkchZbrGQyp7UuJJeD+In0N/9JNbriszFhbe6z7GfGBmuXgHyFUj2XDnVJ51xO9CpUZVVtrEzgzxhreU+WbHkfUjzQOG1RQAQQExg6QVBOdonP8PBTZ3Y/FdTz+yd5/r56TFa6VrYCAA29qTzAAREoLiSCQDERQfeiENIrwQuN9pTWkXGKARJ9JEujOSfyonXcc7hr2B8bO52eoZOinA2MZ1pfIp8jzlafqaEv0x+SH4Y+OtU017gOQgzVMKTPrmPVBk3NIxqrw2rpgdX08rDIRhfstqpkVbEGAXN9zImikqKio8kvrhCUVEzyxNEiqS453p1NZzPYWdKurgehJM1irP43y9b8dkt8L61trH1yx/Nd3y3deTzfTnN4WpL94fRvp+hb2oYuLX23a/uzjqmOiSXxbTFgoiVNjQ56IfNnTuko+g71zS0ODWT9eZ3ulD6l3qGlucFBP0R35rQO0neobm21LrWuIhc1vHrTVEiutq6wBqVfJTcZ5yeVPP6Vq/E8HiN07pZc4vls8sbNMqaePi1Uq6cPormph9B76PvCcwvnToX+Dn1KeL/vWsf3d1JuJb9DvkHclPbE5NfmVpAPhRxAjiCOu494HBGpUhs70zSig84HnYy70lXYCmYlM0HRfNB52fl28PWgn3r2qlQ60jzpgtV5q/3Sc7Win8Q31jxd87LwbNHC5cyaUBijtWjGGdtWz6nnZnG0ORooPvePFj/MrA2vaWI1Mv0gGpjYBqz6fXhtCyxt0cSvAI1GGlU1dUrvn3H9CX09vVP4TFqoHkelpARM0/PeBknHj3s/i5Ay8vgxSRMBxRTmJ3BpgNvk/j5x0po1yaamaQKt1uyWakg1cH3bz1sXYs/FSubF9MrHv6T/IvnT/w//4Uv7FnhnQ0e1tNimkjWrBUn9WsS3b53ov/Ql+CvxbcKviQ13L9tONnMhaiHyZ58fvev21w2D0smmySmxvRxWAcRjWBPVBjQaYGhtBFk3U8Z8TKdPteimTgMbMV0obH9yncG4/qS9lrwr6f3tHXjMS14UpoV9LQEvJjrMlY5gIUMJFAK3BslEhNtTHaBH4iA5RoGhJEMpmEJM0feOX2KigzbDKVTvGE/uTz8P/P/rtcMROIp9OCIcKWlcuTk97GzUUEBaQ1zzG3T5piKEfUe4QZ4eeJwvGo9H+2Hx4ZDRau3q0LxItpHvsdNEopjGorNkq8vNOadcIGhLWMeASYEy1OB7ZrhML11GZ9FY0p+Ip48F8hAUcZpkC9FYPRDMC7TjFyXqEPgX1Lfmtck31PvWhxIbT5d0+wnN7KyJpbAHpUUZHZg2HYDD7DYQXE9heAmrQ8qIidvF14gdmRfzcoiihFpl34WsCX3wqAbzxx+WVkGCspr4LdgCHNYvrol8cXgPTyC+4Lq8Zw8wbBvsYg91laiuPXcHdzz8LWQ59KfH/oPLfsi93p3NKdhBg4MRg0a1EUMobdgQsUSACjeTlhMejz0euDxyeay/oZorr6VvZf+s+3vd/arlyrJlgUYfouirg2EjdDYmGxdhHSF6ityKcNK9Of2apsIBFaoEyn96p2NZo4f5H/Mx4/f0cK5UvH+fIxymBGvNlzUq2QpQ04Kj1gBQMqI8foFGVpCTohML+wd8qmLxs4esXXQtHYRSLGqZLxRPgz/pyf4iKVzfjvi5T9becqJYCRHEz24bnz98gQtFgcoNh56d7vz1NLW8bgr8qut8pmPXhgHD64fViOGsCsMLwyKy7ld0v9quPwukKyUMuopOJ8B0eiudwbblEjCDHNrS9E0CvreqzTcmEQiJiaOjuztSxCmSXa0pKcKUtpDmkNjuXsTom+9jd4+OJgomCNKmqkoBob/LTny5pelyU9O/TfLGy6E2TYSh3aBxepOSTg2ahlisexBFNASYlHthEGv6fnYGAI6yFeAotnOE41cAbFajkGql4M/H3t5C0cS4eOJ7obSV4vGgv4B07Hvx2LhQFATkL+43lkWhLjMzkSMAAKYkifGAG/H7nRuyO9czhfGJSZVARSnFJ4CC6688u/SOYmqci50K4sQxyQpiXlDt2o51za5NLpmi9OSA+h1VWpfD7r2RH3cIXmbt2fNcfKxZL0mCZd2cj1/B7u1mGR5tF917SCfOuOS7ZrnKOEwOK9smm5C99sHG5n0kNuNSGmbBf9JTAxqnfrLnJWqXZ18nkelYiygpyyorQzz8gYaKh/5avAsMnU7KZDtqTz3ifPNisY5GctKpdDpdq+70jK5TF/9kelo1PaWZ7pyGp1ungcvizfswEry/lX9RkX9VfgX5FokZfN6/YpCECg3V41hUQ3FlcRXWbdawZZfVblZp7bkbUdcjV1webes91H/YesXmmfhHyfWzmRaJlEDUO06Pru8M9k/cXzufZjz1Hd6IwGbjOdZ9qGncOnw21tMG5xTM4QSpEDvYCTsyo4RELhSWCTl0a6pj0qpsA5lTSgURlMha7JvtmshxEFpF2EbnBucmkciEMwaj66lfpF/AkjCEBbZygtI53zlMQEtFlLwL5nDKOZygUBsEXj0MGqeWH6hh36RTfQ9iAsRjCGIOs3qol+0i4BhaJ1vr+PHnHndqtVR1wk6HL+jwqFXbqla1wjpcQj1HyTM6wLAW1qgAOlwyCkXhftYv9EchwKt0OtEi9w1f70N4w4ABo+iAa6SB2tVZ+xdJGTfBQKd4bEF1EK5ZG+CCs/u4cKg5G25OmAURein9LY8JMlS9KI24LTg6h8amMYuB2jyJ8zK2CmljoF+V+OxwZL0+2Pw5I2vwoEwnWH6ar3jm+H7Pe7/3g+/ZeqT3u2UL4vuh9w4G0qzN6Hzp8r0Bmb+2cvTEQzKpTCplLV9YYp7d5fu+GwOmic6XUFZTvePZRCHVV1UDjw6J77O8jUGYPy9BV1MF0sZ1HZmf4Y+TNhj7GpTrk9okMhEUlm8b3zQ2vGl66xEgQ4P1Q1g+R9t5gSF3lWeHuJi5//6Ffd8I3ngli2paarkLsoig33uXV6ukjL/cvfP7wFcz1/MOahxZVVpZenJGT29SqxgeeRvFiebmIeqMS02UvBg+p3B9odmt8m2ZLrJSjP/+fqGUycTIMJnOEidxYmBCoIyqpWaJnISOFK5AYllv1ehUCyOdr6xDy9DSzVCv48hBjCeFagWKXOTdc3NYLXp2QiT29ZP4+eGePzbNzMnKyoqKSWvYGj9IKUfW4n2M8/g8HqdofYHZzXKXnX8RPUixiBFukYXJchI6i1TaSUGZ2XB2ttApbWtIVF6RyRHjgzEq38RYUlxIpln2+p3Y0F6Yo4k5hDmAKSwoKjAfee9xbgGrRs/NiWS+vpIQCXhjU7H7Y532Hz48cmRk5PDl5Lj4ffvGZcKRowZ6cpgT/42/752ySNW0SwoQjz+pPnxQvyy4WHz5vPySAtTnazS3R/aUeWfdg6gwBMlWABNqg+miIYB6AEH+e1cZG5Vte9C2FnMJYsNU9hKVSdOsoiPoTyFIOTIM1iol/wMU+L+OevKSECBOxJQYBrGXHYXe+vwJUKuYxIR1X7vBj71xZYiybo/fHiIXG0J783ZX65s3VKI1j7hvNi/NuL198baKb6qscK1yzfp17k+3avf1RU/eCpLvv7Xc+OR1SfXZGx7/3VsqEReDi+JFr6eYEt3JV67yk29c7aaiwzDRnBhCDIFIfPN24iYRVzX37/1/XQtCmgQp7e23FqG6C/BoSQBAgYA4Ml3GC3xly/JEaw7/dPgHg+36/r8U/lK0889XKbFL4x1jHY+3r/g/dX6+bVJ9sl30c9qtlyFzyFmkm2Rb2k7duT9d/x0oK6H8vb185W3yr6mfyF9D+q70XgYbL+pdFnHXd97CNuy6LDNBewNDKNjsIMBKJE50hnOXprNLJlXbtdq223bYpmekpTlqHDt0DI1U6PHMV5bpKXSpVXuctIyfnRp5zDY2NDXlJJ50md1plC+lAo7388qqkirIypJKbRSXnFDwvOS/qqHiqurqCJC8FQDp5vFv51ZXjmnJHBOgOctSA4iyCoZJimcvHmVBEEAqJIiIaSLi8dTpaY+UKZgKKYKAIbcd1Cz6hzeikSP+vhJhontGjjz/yf23S7c1HdkS3D/Ybxs3PdTaYnr5OQC1+dLfd2Zc6C4PZ/72WVA82vLo9f9wi2wFbAE8Ug9TSuGska3J5FBa8rDHsuC1teisbcJEtowj7ce9nw3ZFaJGDvgiyBZhuPTQFGZ+mfQRheUTHS5HJ2HrtiaIEj+OpJunm0O4O//WGKPCi906Y/Axt6DeNnGbaNPCkxIfpIQgIAhDyWKKfaZ9FlaegKWQIJIDx656XbNxU2DJVnK4LYPAMHYRJ94kvCS87DliMlpzJSw9N+e3qf7QcWwCG6kKKgwqUoQzJ+z3blsGG54m4wF5K0Z4j8QfiGUw7MuUizoyHSAMUC/OcgsKvfXNS6cKlGZkL/Xh2JRs7gp4pdNfzC90A0x06oZ3Te+am940vUVvaHonAu/qX9dhMBoKLNCLDWhjGjNuS1KHktFVJi2Vdnqkzns833e7F4ssxWTlIenMPdb9qnVUPA9lRA+HTKMSrj+hAdyQ1zoW2m773/UPYsJVdzy+Hcn1RHZlcHtBZpGU0UXqtC7KL7ZWNOKGBkKR0TkTWXnR3w/KBxXzjtqfGV+aerXTnOc/0Z9teUv/r/Ons47dit78+BkQMW0fIMzOyOluWomkXaTRLLwsaAVcKivtTbk5ATXZjtesfSyp1MtsqqWLdcoWEBl6OJpKcWGzWbvYFPZFKuUHeW+Fj1jBFoxSTcq7qCxqENsn+uCr8kpXXx4vmDh3xA/Jo9rjF/RPHchQrKNS1m4t3B8g5bKzMRJMEi4JSw2TZEeGCRyFzo9CMNmJRo2Hu7Qz1xk9gGbX1S0pbZa1El0E5GIpCp4pwFPUxk/nyCbuDN0RT5Qbagao9okT9MyJrwMWq1ArwFQp2a2mm7j99Nbd1f1/B1JRCcBsKyLIYFkoCqx5glDPgq0cSKfKJWUTyUqSsgZfQ5KTcnKhHEhNgSlaUYY4XY2HxWKxCNZ1ponSxDAeURaVHJlcgtHOmf+1cQ5fR1KE5OeQ8kgssyjtrHlpa5l6Fl9DVoYos4i5pNqL6hxSLomUT1LU4WtrnuWS8kJaKGqk01y7Bl9UicUiEWJwo6hUgOZAsNaQAHWAI6zWt1Sa2elEQ0BLJdEea8Phi+40X207ulWAW29bTXpAK32wNccF2x/nmu/d1JbULTt4r9kZIdyUtulk3KD/ZXYotMqjAaMBOsPkwfsA2fJt9xfUCeRw0OGg4pLdg6TFjpa2sNrtgxuk6358solDzETsRCa6Ctz8OP485E5EhkuKm4jr3sTtx/fh46rja/BD+D33TxDuvOpXYT6vK7vy7juef5J5srlXhE+keQI6Gazd8BVi5f4YCxjiL5FGoSqqbAVQvUKqktye/hw/tXzsDwI/k91mb4IapAkBOUnLCw4YJp+b9ctn5QqCw/FHDfGGVqMHhg/UaesCW9tDLDoE2QMYtAn8t2T543ht2bTEM2AKM37qiRyCHqkeAdP8Xb02XVP43SnN3DL61E7xZ51gFeyLh/O0eSmJlq6mA+biRb+Vz2KGvT8jYM86S9xb7ESGH/Gz9WDBIMfSUv24bJdjIvkX98p7rSRu7hC0Vfy51gdHw4OOMFBvUIV7xbMcI5z86BetGZblnctaR2648s9+Tj/tT2V4DNWctuHP+pgQ+KI/je0Y7phIO1jQfrDKsv4DXhQe8sd/IxnhGSP/fQgn4+P/qDdtBIN6SGDLlVSFAGRRFZm/72Qjb18mQLDCDbYA8pJEPf0MglY9aDvQcfix+WnV6RXzjsO7hh+uCoUeTMPTjptu1SQk1GFqMR/Emvu1U5lTEwDNWWoOnkUDDHVqNVVXzwjSATM8HCEa6oznkx0dQVgFbxQB+hsasUHl3FQ4HM6wjj9NkH2jwYSsgE0Nbo4stY4UDqhvs32EDaOvOkxtUbeOQy7fqYHji7lLI2w+nz0S+WaEhWXi8tcpjfVUeiobd2u3hXvn7po7oB32/r7nd6v4rXufhbECI+9GLpm9NX2dfyH/4rmac7Uvsa9wD6kPqIcH9/dGP4i8y/4Mzd4oLhRcAY3Tkpy0CZzGUj8VCp1W+iwokqYhKPV/dCdhIi1bea69cuqU5gbXcyGQe7tz/ETFp/1fPpWcHJ5eZ2E1rnybg0HLfikct7QwndzvNgHbWMNTfJHEBTLjr+fTPOjusWZx6z1o7rT1fDM+fQY9Fc8MWNVuhFjTENSarIKmmax/Tuv6oF01fHK0jlI4OnZ+6HM9iHJmHlNjHkEJTZkx39TpqOzkqFVrbSAYObMIMKEpJmsQYk1B7wGNtRYVPoUdrYHyWXkqvSdc8AdnO6zzBXpqT43zD1i7C85vIEODdYcdZWfHWuGQRzh0F6nOTl587MtdyJyRIKQuTVVcfMHOVRpDH4khZwAtPlgg1eVwEk6nu+sb3ZVfPDJSnEaOCGGnm6dt4LskuNmm2KZaCa1SjnhotgRGRm73e7noaIl8SWRZi0FNp0QGQFcXQFyPnRcCOccCUHFH/enu9LauK6C0e6UuiWVuT4eWkbJEIyg7+f1RtmNClA09Cg+cqC/KGn9JCFo2/CvHuLqMjbv6YBQpm5eTHSXO4e+fklOGc1peroPo+s/HdL+jhu78ZuNpD4kH2zYS/nx/90mai1Qmckp1ZEUxWNvSHJNzs7IMNVwTkw0ewuM3OMry7bSt2wRF8x1QTLStJWK8uLCk8OiR/PyEBItSdLGLAss8VsrGMbAR9kgTkbH5BhuhUlPcHmRKE0WJYuT7h8MW0cb5cuNE0/3Mj8wn+/qWOWTCj2Lhwo2HPO7Dh3MtLyuZ126JRQu3fnPwQfsWZzK2m5hup6eBtQpkMF+5Aqj8AIO+NqC6foF6D1tnRw2WK0xOomtgsQyll2VkJBbDML1lanyYGGUUdn1m5wJbHbU6nZQp2qlJwdQFgU6b4fCQo1anEMzQ6qaSps7bWFoQNnbDWns/B56+pzuWnHQw5Wj95f0Eh0cFRCZEp0DEo0mCI25yCIJEATjVDs1sX69pI7OJ5SNOqA/vX+8DGXrpZ9orR0Hj1JIKPQpBh6iUWkuol6vuFEW6Snc6M7h+UjAE9p/I5ySDYyeOVwJw9MQj+UQwWgHixlPbhXYDdhl0rEpKEgjaOwTCJKGm7dIloBiPJa2jb+7cWMZoInDvIZ082QfyDtEEkufvhr0pS9rrvhfWST0H9IadhQSfrssZZtt3F9iTfzj06dOhw3TGI0VFBYVHDkMJAtcvSSSa1fUMwPBPEslKoi5MN0dRK383d09nvoGAZ4evG7Lj6Qn4dhi7ts3DVjXOWEOr2KFYcoCFZL2+NchHSKoriwGiqrIqggiKq6osLq5+NzaoLqleVV1V/V91mEM5a2ozXd9A/9/qf/8pGwRB2ue/ZNJK/e1WFszPHIvy3dZqJorEhEURhDuYQZEB5PKmh35sXxY2BsfL7/u1Lx+dbZ7pEeUd6xHix/hRWd7tAnkwLHkbE1GpKNT8zP0vdxqD4wjSbbqCgvI5uWZbhAffPAOd7W95cDwc14fpH3ENmE4tt6iihoCmh9DRaOpwiwZ1EaAhUNNIjhr4kRrWqlseafahVD3S3oFb8Z0hxCbuMk2rYytQb+gLPv99qjYkBcr8L2B/SdDTvwOPxodvayvrhtI3dzDS0pQfUL29VVtrsN+YlRXhAFe9q4VQjS8NK6p5+6Y6D6omlNq0t1TblFsrQxSkpKTERFKWSuvyY4J2qeCKacW1715XZ5PrbCsIIH5qXG6vVOTby9DioAWFfCEgBa/AZusX6cst8oKW945wmCnbPcn91LAkD/E27rRKDz4nVywESdCZdgq9Qn0FPq/+1gaJfRK4LBY3zjst2PrCDhIe0JqQJGpCpV09aFhCKwFgRAPEGQZDZKIZlUo8XYoHQ9Qw9MnSXZ+7S353/fIXr2Lorph4RLxLHCBfsURcGmB/hkuLgz5LPoD+/mJnfE587q7NrZurQypJ22vrPOlH9scdiD9p+b1FRWNVo0du0t7EwePUUcqU64SrTHOkNY9Eo6jGw0qrvSq9Gu0a7WJk0VIz0bDYn0UgK9sn9v7OIO2d/6oCR3b/fF388w2hKDomZwXAgFkG7dNswB13XSzigFCCLV4nYNjcbE2wRqN2gCYK1puafAQMp+H4V9IWFTDUtWgAImpcowLOn/6EO+ENXBWdtJCVTpUKVnVCg4Xxqmp0qMCk3QG3wqS0b61joeBQEeu/ybKapKRAKFREeRgXx7a9/SXooR9nB2FcJtZovwll3/7HYuV51lhA65Sw/ca5FRSXyvbZS63wNz379Fvf+3/fpz0Z894bxval0JrOsbIxO/nsWlANZriLNb5ICyQQuGmeTw8cGj74q2c6qEHZetxdWrztvgUVHX7sRIxlTMTgIHL7mqWppSnsze8zZtJuKW5gp+7Ij3XN9tWIk0+uiS8LG6bqJmzum0QA1sxJZpTxPfxk/WR9+tWMa8gnq8rvlC0tlS+WAXSnVdcAQLh3dRUOdpUTBwcc6q/TQiJYATxZcXz5EOq6u7yy7FAbOZRf2cmuxyt6EjBNbwT1Wk5d3tNd2d3TBPcxG1mNqjjj3SxYTZX6ONakjqV/AzMarMZqWuSknl56VT8UmSQo72W6nh6DNG3ZzXP75wBxVd3HSwrEKb5ccPHlB7Xqw6sLhZeK5BfyLz0PW1Vx+aL8ogK42yilO5dGzvNjyxX/flb+81l4vWFzy3P1qxcNL+qtVlkZvGh5pW6y8aWBIRaMr3r5o6WXhAzf/SMbn+de9CDJJaApzVmJ588VFIDZoz2ylxEItSW9ygsbpfk73ePeOzOTSFX8K6rZkM/fZPtpk6fGf3Jhb0uLy7D7YORHktSfJS+PGc5kGGab18j7Or8hcjFySCCICrDWfFEWVESQ1pE6Uxa4jizqhuYOSmz+V1/tl3OD7skmKuCNv6R099y587egq1h6OsTCXQ0UKMUTY7WCupDycxQmWnvSnEG5+i3OF+1r5ZSZ+V/QVfPwgwoq5iqF20K9sDc1S5n6+9XAJBw55kpz0NVfDRQbw6+WsENWBDs6MgN7daWiZOHYERFR9juhq74elx3BioyQ2l8FpOi+Pn8JBmFr/2mVyF5a0D3H/Uy3wMmCSbv2k7GXUm63lJZvL/2aJ791W9UHwGqc9HkhL0tmRyFuY7sE8WT23JFZib20TlRTUBCKtrExDy0VaLJEQkY/NfMMGto6VBMzQLy+2BhV2B0V1V1ItsaIZWeA+MI87UXdRP3EUjCelZvLAm19Fv4OsW68YeIFzUK4Nux8wI5VK2FntvujwFrzxooSKeJMSQnBrjS8q5t1k7Rb9GTojHXmCVET48tQ3uJiXlq37q6ISsDKzWXdDDC1kQQHaxfOu1xYaHl16ODh+R/PUdtXPFCX63fjxsFDY+MxRAAM93+ciRobW0eB6JSulYbwZH98XIS9B8OLhOo9dWX5zFh1kn+EHzseHxsgQxNJ1Z+yvHJs72so8GX7RvBxuO68/6czIpn+G+Mi8BndyWWx8bw4MDVVvnNHREBkEmbjUEJm/YCP3m7nbu7Puq3Ov33T/9If7t+q+5nb7ez0F/fbx8C2n53vbHN+6GxTdtr6wxyoMjtrflY8IB7aIxkQnUGfmT6zx7SB1tJc5Fo+AXM7OFwtDx4rdy5uaSbXmw6dmVGEKObn95yx/ChhUJwV/aQNggnPm89Pz3/cfKafbyjPT7FfDw1TR+sfnbj9ylyuhgOPP6obBZucntPsDu6mXGAc8AW1BmUP3xZeL59Gvdp6aADHsf/qx3wRnQbovAuA/6lAxFpzYHAou8yiNNlgVU5wzX7RYBDYaYO2IxaPi5eeB9b5ka+1D+jHrTHX0CI9kBQb09PEmqtuAS7EDTfI/cejvmOcXJI7ZDgbs4P2OpD97tTVdGHfAvzu4BNuBjlNOPIsEnKn38s+FgKLFMyh1y1NltgRK8B5KFziYFiXI6yO9VqpP3kET0nE3JjhHq9IfjZHRwk44X+jO5dlAAAA") format('woff2'); }
+@font-face { font-family: iconos; src: url("data:font/woff2;base64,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") format('woff2'); }
 .i { font-family: iconos, monospace; font-style: normal; font-weight: normal; }
 
 /* La base de todas las vistas: la página, la letra (--letra, --tam, --peso y --alto los pone
@@ -982,11 +1075,15 @@ a.codigo { text-decoration: underline dotted; text-underline-offset: 3px; }
   &::before { display: none; }
   & > .item-accion { opacity: 1; translate: none; }
   & .item-accion:not(.item-menu) { display: none; }
-  & .item-menu { padding-inline: max(1ch, var(--item-accion-pad)); }
+  /* su celda ya es el blanco táctil (la fila mide --tactil: densidades.css), con el ⋯ al medio: sin aire de más */
+  & .item-menu { padding-inline: 0; }
 }
 
 /* el ⋯ solo, sin las de antes (escondidas): sin el espacio de entre íconos (también el de una tarjeta, tarjeta.css) */
 .angosto :is(.item-acciones, .tarjeta-acciones) > .item-accion.item-menu { margin-inline-start: 0; }
+/* el último ícono de la fila termina en el margen de la pantalla, la columna de todas las filas: su celda sigue siendo
+   el blanco táctil, con el ícono a su final en vez de al medio */
+.angosto :is(.item-fin, .item-acciones, .tarjeta-acciones) > .item-accion.cuadrada:nth-last-child(1 of :not([hidden], .fuera)) { text-align: end; }
 
 /* variantes: qué es la fila */
 .item.enlace .item-texto { color: var(--item-enlace); }
@@ -1054,6 +1151,172 @@ a.codigo { text-decoration: underline dotted; text-underline-offset: 3px; }
     border-left: 1px solid var(--corte, var(--item-separador));
     content: "";
   }
+}
+/* en el teléfono, cada celda ya es un blanco táctil con su ícono al medio y aire a los lados: el corte es solo su raya,
+   en un carácter (una celda cuadrada de tres líneas apartaba dos grupos un tercio de la pantalla) */
+.angosto .corte { inline-size: 1ch; }
+
+/* El campo editable (src/componentes/campo-editable.ts; prototipo, /componentes#campo-editable): un valor que se cambia
+   donde se ve. Sin @scope y en la capa base, como el ítem: lo puede usar cualquier pantalla. Todo sale de los tokens
+   --campo-… (tokens.css); las medidas, de la densidad (el alto de fila del ítem y el margen de la pantalla).
+
+   (a) en un detalle, filas en una grilla que comparten:
+       ┌ .campo-etiqueta ─┬ .campo-valor ─────────────────────────┬ .campo-fin ┐
+       │ estado           │ ◐ en curso                            │     ⌄      │   ⌄ abre una lista, ✎ se escribe aquí,
+       │                  │ cambiado · deshacer        .campo-linea│            │   🔒 no se cambia (y dice por qué)
+       └──────────────────┴───────────────────────────────────────┴────────────┘
+   (b) en una tabla, .celda: la de la columna, con su línea de abajo cuando se la elige */
+
+.campos {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  column-gap: var(--h-2);
+}
+
+/* una fila de borde a borde: el fondo del hover llega a la línea de la columna, como un ítem */
+.campo {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  padding: 0 var(--pantalla-margen);
+  line-height: var(--item-alto);
+  color: var(--texto);
+  cursor: pointer;
+  outline: none;
+
+  /* se puede cambiar: el fondo del hover y la pista al final; con el foco del teclado, la pista en el acento */
+  &:hover,
+  &.hover,
+  &:focus,
+  &.foco { background: var(--campo-fondo-hover); }
+
+  &:is(:hover, .hover, :focus, .foco) .campo-pista { visibility: visible; }
+  &:is(:focus, .foco) .campo-pista { color: var(--campo-pista-foco); }
+
+  /* el editor abierto (el menú junto a la fila, o el texto aquí mismo): la fila queda marcada, como la elegida */
+  &.editando { background: var(--campo-fondo-editando); }
+  &.editando .campo-pista { visibility: visible; color: var(--campo-pista-foco); }
+
+  /* uno que no se cambia: sin fondo ni clic; al pasar el mouse, el candado, y su porqué en el globo */
+  &.solo-lectura { cursor: default; }
+  &.solo-lectura:is(:hover, .hover) { background: none; }
+  &.solo-lectura:is(:hover, .hover) .campo-candado { visibility: visible; }
+}
+
+.campo-etiqueta { color: var(--campo-etiqueta); white-space: nowrap; }
+
+.campo-valor {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* el final, en su celda cuadrada (la grilla de los íconos): la pista, cómo va lo guardado o el candado */
+.campo-fin {
+  inline-size: calc(var(--item-alto) * 1em);
+  text-align: center;
+
+  & .i { line-height: 1; }
+}
+
+.campo-pista,
+.campo-candado { color: var(--campo-pista); visibility: hidden; }
+.campo-candado { color: var(--texto-apagado); }
+
+/* lo que acompaña al valor: su señal (el círculo de un estado, el ícono de un área), lo vacío y lo relativo */
+.campo-senal { margin-inline-end: 1ch; }
+.campo-vacio,
+.campo-tenue { color: var(--texto-tenue); }
+
+/* un texto o un número, aquí mismo: sin borde, con la línea de abajo en el acento (la del buscador con el foco), dibujada
+   adentro para que la fila no crezca */
+.campo-entrada {
+  display: flex;
+  align-items: baseline;
+  gap: 1ch;
+  min-width: 0;
+  box-shadow: inset 0 -1px 0 var(--campo-linea-foco);
+}
+
+/* del ancho de lo escrito (la unidad, justo después); sin `field-sizing`, el de `size` */
+.campo-input {
+  flex: 0 1 auto;
+  min-width: 4ch;
+  max-width: 100%;
+  field-sizing: content;
+  padding: 0;
+  font: inherit;
+  line-height: inherit;
+  color: var(--texto);
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.campo-unidad { color: var(--texto-tenue); }
+
+/* debajo del valor, en la columna del valor: lo que no está bien de lo escrito, y la línea de cambio */
+.campo-problema,
+.campo > .campo-linea { grid-column: 2 / -1; line-height: var(--item-alto); white-space: normal; }
+
+/* la línea de cambio: lo que pasó con lo último que se cambió («cambiado · deshacer», el porqué de una falla, el choque
+   con otro). Sus salidas, en palabras del acento */
+.campo-linea {
+  color: var(--texto-tenue);
+
+  & a { color: var(--campo-deshacer); cursor: pointer; }
+  & a:hover { text-decoration: underline; }
+  &.tono-peligro { color: var(--peligro); }
+  &.tono-atencion { color: var(--atencion); }
+  & .i { line-height: 1; }
+}
+
+/* en una tabla, al pie: de borde a borde, con su línea arriba */
+.campo-linea.al-pie {
+  padding: 0 var(--pantalla-margen);
+  line-height: var(--item-alto);
+  border-top: var(--borde);
+}
+
+/* (b) la celda: la que se cambia, con su línea de abajo tenue al pasar el mouse; la elegida (← →, o el editor abierto
+   junto a ella), en el acento. La fila ya pone su fondo. Al final, un lugar guardado para su marca (gira, ✓, ⚠, el
+   candado de una que no se cambia): que aparezca no corre la columna */
+.celda {
+  position: relative;
+  min-width: 0;
+  padding-inline-end: var(--celda-marca);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &.editable { cursor: pointer; }
+  &.editable:hover,
+  &.editable.hover { box-shadow: inset 0 -1px 0 var(--campo-linea-celda); }
+
+  &.elegida,
+  &.editando { color: var(--texto); box-shadow: inset 0 -1px 0 var(--campo-linea-foco); }
+
+  &.editando { background: var(--campo-fondo-editando); }
+  &.solo-lectura { cursor: default; }
+  &.solo-lectura:is(:hover, .hover) .campo-candado { visibility: visible; }
+
+  & > .campo-fin { position: absolute; inset-block: 0; inset-inline-end: 0; inline-size: var(--celda-marca); }
+  & .campo-entrada { box-shadow: none; }
+}
+
+/* en el menú del editor (ui.menu), lo escrito que no se entiende (una fecha que no existe): en rojo, donde irían las filas */
+.ventana .m-problema { padding: 0 var(--item-pad-x); color: var(--peligro); }
+
+/* en un celular no hay mouse: la pista y el candado se ven siempre */
+.angosto .campo :is(.campo-pista, .campo-candado) { visibility: visible; }
+/* el final termina en el margen de la pantalla, como el último ícono de las otras filas: su celda sigue del alto de la
+   fila, con el ícono a su final */
+.angosto .campo > .campo-fin { text-align: end; }
+
+@media (prefers-reduced-motion: reduce) {
+  .campo-fin .circulo { animation: none; }
 }
 
 /* La tarjeta (src/componentes/tarjeta.ts): un ítem que no se corta, en tres partes. Lleva también `.item`, así que el
@@ -1243,6 +1506,17 @@ a.codigo { text-decoration: underline dotted; text-underline-offset: 3px; }
 .casillas.arrastrando .casilla-nombre,
 body:has([data-arrastra].arrastrando) .casillas .casilla-nombre { display: inline; }
 
+/* en el teléfono, las acciones del pie de lo elegido van en una fila: los grupos que no caben, a su «⋯» (web/juntar.ts) */
+.angosto .pie-acciones > .casillas { flex-wrap: nowrap; overflow: hidden; }
+.casillas > .fuera { display: none; }
+.angosto .casillas > .juntar-mas { flex: none; }
+/* en el teléfono, las casillas de un grupo son una familia: cada ícono en una celda junta (--celda-junta, tokens.css),
+   a un cuarto del de al lado, con su blanco del alto de la fila repartido al medio; entre grupos, el corte en una celda
+   de un cuarto (la mitad entre ícono e ícono, con su raya al medio), y el «⋯», otra familia, a la mitad */
+.angosto :is(.casilla, .casillas > .juntar-mas) > .i { inline-size: var(--celda-junta); text-align: center; }
+.angosto .casillas > .corte { inline-size: var(--hueco-cuarto); }
+.angosto .casillas > .juntar-mas { padding-inline-start: var(--hueco-cuarto); }
+
 /* El orden (componentes/orden.ts): el grupo de la banda de herramientas que ordena una lista. Su ícono padre y sus
    opciones, cada uno en su celda cuadrada del alto de la fila (como los botones de un ítem, item.css), con un cuadrado
    vacío entre ícono e ícono, entre dos cortes en el púrpura del orden. La banda que lo contiene (.herram) es de la lista que lo usa. La máquina de la barra
@@ -1261,6 +1535,93 @@ body:has([data-arrastra].arrastrando) .casillas .casilla-nombre { display: inlin
 .ord { color: var(--texto-tenue); cursor: pointer; }
 .ord:hover { color: var(--texto); }
 .ord.si { color: var(--titulo); }
+
+/* El encabezado de una tabla (componentes/encabezado.ts): la fila de los nombres de sus columnas. Del alto de las filas
+   con línea (el de la cabecera de una sección, --pantalla-barra-alto), con su línea abajo de borde a borde, en la tinta
+   tenue. Cada nombre, en una celda del ancho de su columna (sus clases y su ancho son los de sus celdas: quien lo usa
+   los pone), que el nombre no agranda: lo que no cabe se corta con «…», o va el ícono de la columna (`.con-icono`); el
+   nombre entero, en el globo. El que ordena, al pasar el mouse en la tinta del texto; el que rige (`.si`), en el color
+   del orden puesto, el mismo de orden.css. */
+
+.encabezado {
+  box-sizing: border-box;
+  color: var(--texto-tenue);
+  border-bottom: var(--borde);
+}
+
+/* la forma ítem: una fila de la lista, sin su fondo al pasar el mouse ni su clic */
+.item.encabezado {
+  box-sizing: border-box;
+  height: var(--pantalla-barra-alto);
+  padding-block: var(--barra-pad-y);
+  color: var(--texto-tenue);
+  cursor: default;
+
+  &:hover { background: none; }
+
+  & .item-meta { color: inherit; }
+}
+
+/* la forma grilla: cada nombre es una celda de la grilla de la tabla; no la ensancha (su ancho no cuenta al medir la
+   columna), salvo lo de un ícono */
+.encabezado-grilla {
+  padding-block: var(--barra-pad-y);
+  line-height: var(--item-alto);
+
+  & > .enc-celda { contain: inline-size; min-width: calc(var(--item-alto) * 1em); }
+}
+
+.enc-celda {
+  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  /* con ícono, van los dos y se ve uno: la palabra, o el ícono si ella no cabe (`.con-icono`). La palabra escondida sigue
+     midiéndose (componentes/encabezado.ts, `acomodar`) */
+  position: relative;
+  & > .i { line-height: 1; }
+  &:not(.con-icono) > .enc-icono { display: none; }
+  &.con-icono > .enc-nombre { position: absolute; visibility: hidden; }
+
+  &.ordena { cursor: pointer; }
+  &.ordena:hover { color: var(--texto); }
+  &.si { color: var(--titulo); }
+}
+
+/* El globo de la casa (web/globo.ts): lo que dice cada cosa al pasar el mouse, al instante, en vez del `title` del
+   navegador. Negro (--globo-fondo), con borde claro (--globo-borde) y dos franjas de ░ por sombra, una a la derecha y
+   otra abajo, como el del módulo productos; con la letra de la página. Encima de todo: también de un menú junto al
+   puntero (que no está en la capa de arriba); dentro de una ventana modal va dentro de ella (web/globo.ts). No recibe el
+   mouse: nunca tapa lo que se apunta. */
+
+#globo {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(60ch, calc(100vw - 3ch));
+  padding: 0 1ch;
+  margin: 0;
+  border: 1px solid var(--globo-borde);
+  background: var(--globo-fondo);
+  color: var(--texto);
+  font: var(--peso) var(--tam) / var(--alto) var(--letra), iconos, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  --globo-sombra: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16' preserveAspectRatio='none'%3E%3Ctext x='0' y='12.5' font-family='Menlo,monospace' font-size='13' fill='%23cdd6f4' fill-opacity='.32'%3E%E2%96%91%3C/text%3E%3C/svg%3E") 0 0 / 1ch 1lh, rgb(0 0 0 / 75%);
+
+  &[hidden] { display: none; }
+
+  &::before,
+  &::after { position: absolute; background: var(--globo-sombra); content: ""; }
+
+  /* la franja de la derecha, desde media línea abajo del borde de arriba hasta la de abajo */
+  &::before { top: .5lh; right: calc(-1ch - 1px); bottom: calc(-.5lh - 1px); width: 1ch; }
+
+  /* la de abajo, desde una celda a la derecha del borde izquierdo */
+  &::after { right: -1px; bottom: calc(-.5lh - 1px); left: 1ch; height: .5lh; }
+}
 
 /* El buscador (componentes/buscador.ts): la lupa, el campo sin borde, y al final la cuenta, la tecla que lo enfoca y el ✕.
    Sin texto de ayuda adentro: su placeholder es un espacio, que no se ve y deja `:placeholder-shown`. Entre la lupa y el
@@ -1342,7 +1703,7 @@ body:has([data-arrastra].arrastrando) .casillas .casilla-nombre { display: inlin
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
   min-width: 0;
-  padding: var(--e-1) var(--buscador-margen);
+  padding: var(--barra-pad-y) var(--buscador-margen);
   overflow: hidden;
   border-bottom: 1px solid var(--buscador-linea);
   background: var(--buscador-barra-fondo);
@@ -1357,10 +1718,42 @@ body:has([data-arrastra].arrastrando) .casillas .casilla-nombre { display: inlin
   align-items: center;
 }
 
+/* en el teléfono, la barra mide el blanco táctil (--pantalla-barra-alto, densidades.css) y todo se aprieta en su alto
+   entero: el campo y lo que lo acompaña, estirados, con la línea de texto al medio */
 .angosto .buscador-barra {
-  height: auto;
   padding-block: 0;
-  line-height: var(--item-alto);
+
+  & > .buscador { align-self: stretch; align-items: center; }
+  & > .buscador > input.buscar { align-self: stretch; }
+  & > .buscador-herramientas { align-self: stretch; line-height: var(--item-alto); }
+  /* la cuenta, la última de la fila: termina en el margen de la pantalla, como el último ícono de las demás */
+  & .buscador-cuenta { padding-inline-end: 0; }
+}
+
+/* en el teléfono, un buscador con herramientas (los filtros, el orden) va en una sola fila con ellas, sin bajarlas a otro
+   renglón: vacío y sin el foco, es solo su lupa, un blanco táctil desde el borde con la lupa en el margen de la pantalla
+   (apretarla abre el campo); con el foco, el campo ocupa
+   la fila y las herramientas esperan; con algo escrito y sin el foco, el campo se angosta y vuelven */
+.angosto .buscador-barra:has(> .buscador-herramientas) {
+  flex-wrap: nowrap;
+
+  & > .buscador { flex: 1 1 0; min-width: var(--tactil); }
+  & > .buscador-herramientas { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; overflow: hidden; }
+  & > .buscador-herramientas .filtros { flex-wrap: nowrap; }
+
+  & > .buscador:not(:focus-within, .enfocado, :has(> input.buscar:not(:placeholder-shown))) {
+    flex: none;
+    inline-size: auto;
+    min-inline-size: var(--tactil);
+    margin-inline-start: calc(-1 * var(--buscador-margen));
+    padding-inline-start: var(--buscador-margen);
+    justify-content: flex-start;
+
+    & > input.buscar { flex: 0 0 0; inline-size: 0; padding: 0; }
+    & > :is(.buscador-cuenta, .buscador-atajo) { display: none; }
+  }
+
+  &:has(> .buscador:is(:focus-within, .enfocado)) > .buscador-herramientas { display: none; }
 }
 
 /* La sección de lista (componentes/seccion.ts): lo que lleva un grupo de la barra entre su cabecera y sus filas. Con @scope,
@@ -1376,9 +1769,8 @@ body:has([data-arrastra].arrastrando) .casillas .casilla-nombre { display: inlin
   /* la cabecera: del alto estándar de las filas con línea (--pantalla-barra-alto, como la franja y el pulso de arriba y
      la barra de la pantalla de al lado), un cuarto de línea arriba y abajo y su línea abajo; la que lleva además la de
      arriba, un píxel más, para que entre línea y línea quede lo mismo */
-  .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); padding-block: var(--e-1); border-bottom: var(--borde); }
-  .sep + .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); }
-  .sep + .item.cabecera { border-top: var(--borde); }
+  .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); padding-block: var(--barra-pad-y); border-bottom: var(--borde); }
+  .sep + .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); border-top: var(--borde); }
   .item.cabecera + .sep { display: none; }
   .item.cabecera + .sep + .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
   /* las herramientas de un grupo (HILOS, ARCHIVO), bajo su cabecera: la barra del buscador (buscador.css), del alto de
@@ -1388,6 +1780,14 @@ body:has([data-arrastra].arrastrando) .casillas .casilla-nombre { display: inlin
      HILOS, ver las máquinas): orden.css */
   .herram { --buscador-margen: var(--item-pad-x); }
   .vacia { color: var(--texto-tenue); padding: 0 var(--item-pad-x) 0 calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria)); }
+}
+
+/* en el teléfono, la cabecera de un grupo mide lo que cualquier barra (--pantalla-barra-alto: el blanco táctil y una
+   línea), también la que lleva la línea de arriba (va dentro del alto), y sin el aire de entre grupos: en el escritorio
+   ese aire aparta un grupo del de arriba en filas de una línea; con filas de tres, sumaba un sexto de fila de más */
+.angosto :is(#barra, .barra-de-muestra, .proy-lista) {
+  .sep { margin-top: 0; }
+  .sep + .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); }
 }
 
 /* Los filtros (componentes/filtros.ts): grupos de opciones en palabras, cada una con su cuenta, la que rige en el
@@ -1440,6 +1840,29 @@ body:has([data-arrastra].arrastrando) .casillas .casilla-nombre { display: inlin
 .filtros-abrir { color: var(--texto-tenue); }
 .plegado:hover > .filtros-nombre,
 .plegado:hover > .filtros-abrir { color: var(--texto); }
+
+/* solo el ícono (`icono`), como los filtros del tablero: en la letra de íconos y en su tinta (`--filtros-tinta`); su
+   cuenta, como la de una palabra, y en el acento la que rige. En cero, el ícono también se apaga */
+.filtros-op.con-icono > .filtros-op-nombre { color: var(--filtros-tinta, inherit); }
+.filtros-op.con-icono.cero > .filtros-op-nombre { color: var(--texto-apagado); }
+
+/* en el teléfono, los filtros van en una fila sin partirse (lo que no cabe, plegado: un grupo plegado es un combobox): el
+   padre en una celda de una línea (solo dice qué son). Las opciones de un grupo son una familia: cada una, un blanco
+   táctil de alto y de ancho lo suyo con un octavo del tamaño estándar a cada lado (un cuarto entre una y otra,
+   --hueco-cuarto: tokens.css), y el blanco repartido al medio; entre grupos, la mitad. La última termina en el margen de
+   la pantalla (el de la barra del buscador) */
+.angosto .filtros {
+  --filtros-padre: calc(var(--alto) * 1em);
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+}
+.angosto .filtros-grupo { flex: none; flex-wrap: nowrap; align-items: center; }
+.angosto .filtros-grupo:not(.plegado) > .filtros-op { min-inline-size: var(--celda-junta); align-self: stretch; padding-inline: calc(var(--hueco-cuarto) / 2); }
+.angosto .filtros-grupo.plegado { padding-inline: calc(var(--hueco-cuarto) / 2); }
+.angosto .filtros-grupo + .filtros-grupo { margin-inline-start: var(--hueco-cuarto); }
+.angosto .filtros > .filtros-grupo:last-child:not(.plegado) > .filtros-op:last-child,
+.angosto .filtros > .filtros-grupo.plegado:last-child { padding-inline-end: 0; }
 
 /* La ventana (componentes/ventana.ts): el marco de lo que se abre aparte, encima de la página. Tres lugares (`centrada`, `arriba`,
    `junto`) que solo cambian dónde cae y cuánto ocupa; lo que lleva (cabecera, campo, cuerpo, pie) es lo mismo. Una ventana es lo
@@ -1600,6 +2023,15 @@ dialog.ventana-dialogo.sobre-modal::backdrop { background: none; }
   & .m-fila .item.apagada .item-ranura, & .m-fila .item.apagada .item-titulo { color: var(--texto-tenue); }
 }
 
+/* en el teléfono, los rótulos de grupo de una lista de ventana (el menú, elegir, ⌘K) son filas como las demás: del blanco
+   táctil, con su texto al medio (las filas ya lo son: `item()`, con --item-alto de densidades.css) */
+.angosto .ventana :is(.e-sep, .m-sep, .b-grupo) {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--tactil);
+  padding-block: 0;
+}
+
 /* El botón con texto (componentes/boton.ts): «la tecla en el pie», la forma elegida el 22-nov-2026. El pie de una
    ventana es una banda, tras un espacio que la aparta del contenido (--boton-pie-aire) y una línea de borde a borde,
    partida en celdas, una por botón, con una línea entre una y otra que baja hasta el borde de la ventana; cada celda dice
@@ -1633,6 +2065,8 @@ dialog.ventana-dialogo.sobre-modal::backdrop { background: none; }
   &.tono-callado { --c: var(--boton-callado); --c-foco: var(--boton-foco-callado); }
   &:not(:disabled):hover, &.es-hover { background: var(--boton-hover); }
   &:not(:disabled):focus, &.es-foco { background: color-mix(in srgb, var(--c-foco) var(--boton-foco), transparent); }
+  /* lo elegido que sigue así (`marcado`: relevante o no): el tenue de su color, quieto, como el foco pero sin irse */
+  &.marcado { background: color-mix(in srgb, var(--c) var(--boton-foco), transparent); }
   &:disabled { color: var(--boton-apagado); cursor: default; }
 }
 .boton-tecla { color: var(--boton-tecla); }
@@ -1819,6 +2253,61 @@ dialog.ventana-dialogo.sobre-modal::backdrop { background: none; }
   .mt-arte,
   .mt-tecla { transition: none; }
 }
+
+/* Las animaciones (componentes/animacion.ts; lo vivo, web/animaciones.ts): letras en la grilla de la página, en la letra
+   de la página, cada una con la tinta de un token del tema y una de cuatro luces. Una caja `.animacion` lleva una
+   `.an-fila` por fila, y en cada una tramos `<i class="c3 k2">`: c, la tinta (el orden de TINTAS); k, la luz (sin k, la
+   entera). Nada de fondos (se ve lo que hay detrás: una fila con su hover, una ventana), nada que se mueva por CSS (lo que
+   se mueve es de letras) y ninguna esquina redondeada.
+   · En una fila, toma el interlineado de su fila (cabe en el alto de un ítem); en un panel, el suyo (--animacion-alto).
+   · La luz es la tinta mezclada con transparente: sirve sobre cualquier fondo de cualquier tema.
+   · Un ícono (componentes/animaciones/iconos.ts) va en la letra de íconos, que la caja tiene después de la suya: uno
+     ancho, entero (mide dos letras); uno chico, en un tramo `.ic`, a la mitad (mide una letra: ahí un blanco son dos).
+   · Con dos capas en dos planos (web/animaciones.ts), cada una en su `.an-capa`: la de atrás debajo, la de adelante
+     encima (y corrida media celda, con `left` y `top` en línea). */
+
+.animacion {
+  position: relative;
+  display: block;
+  /* lo de adentro no mueve nada de afuera: cambiar un cuadro no recalcula la página */
+  contain: content;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--letra), iconos, monospace;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  color: var(--texto-tenue);
+  white-space: pre;
+  user-select: none;
+  pointer-events: none;
+}
+.animacion[data-escala-viva="panel"] { line-height: var(--animacion-alto); }
+.animacion[data-escala-viva="fila"] { height: 1lh; }
+.animacion .an-fila { display: block; height: 1lh; overflow: hidden; contain: strict; }
+/* un panel se dibuja en un canvas del tamaño de su grilla (web/animaciones.ts) */
+.animacion .an-lienzo-canvas { display: block; }
+.animacion .an-capa { position: relative; }
+.animacion .an-atras { position: absolute; inset: 0; }
+
+.animacion i {
+  font-style: normal;
+  color: color-mix(in srgb, var(--an-c) var(--an-k, var(--animacion-luz-1)), transparent);
+}
+.animacion i.ic { font-size: 50%; vertical-align: var(--animacion-icono-alto); }
+.animacion .c0 { --an-c: var(--texto); }
+.animacion .c1 { --an-c: var(--texto-tenue); }
+.animacion .c2 { --an-c: var(--texto-apagado); }
+.animacion .c3 { --an-c: var(--acento); }
+.animacion .c4 { --an-c: var(--titulo); }
+.animacion .c5 { --an-c: var(--exito); }
+.animacion .c6 { --an-c: var(--atencion); }
+.animacion .c7 { --an-c: var(--peligro); }
+.animacion .c8 { --an-c: var(--remoto); }
+.animacion .c9 { --an-c: var(--agente); }
+.animacion .c10 { --an-c: currentcolor; }
+.animacion .k1 { --an-k: var(--animacion-luz-2); }
+.animacion .k2 { --an-k: var(--animacion-luz-3); }
+.animacion .k3 { --an-k: var(--animacion-luz-4); }
 
 /* Contestar lo que te espera (componentes/contestar.ts, web/contestar.ts): la ventana que se abre desde «te esperan». Arriba
    el resumen (con la palabra de su clase en su color), lo plegado, las opciones como filas que se eligen (el círculo: aro,
@@ -2208,6 +2697,140 @@ dialog.ventana-dialogo.con-ficha > .ventana { max-height: calc(100dvh - 4vh - 2 
   }
 }
 
+/* Vincular una lectura a una nota (componentes/vincular.ts): la ventana donde se arma el vínculo y la frase con que se lee
+   uno hecho. Una sola letra, la de telar, del mismo tamaño en toda la ventana (la de la lectura es de la lectura: la nota
+   destino no la usa, para que no se confunda con ella); lo que distingue es el color (el del tipo: `--c`) y el ícono.
+   Dos bloques, cada uno con su título: la frase (sus campos: campo.css) y «la nota». */
+
+/* más ancha que una de confirmar: la frase y el comienzo de la nota se leen mejor en una línea larga */
+.ventana.vincular {
+  width: min(76ch, 100vw - 2 * var(--ventana-margen));
+
+  & .ventana-cabecera { padding-bottom: var(--e-1); }
+  & .ventana-cuerpo { padding-bottom: var(--e-1); }
+}
+
+/* los rótulos de bloque: la cabecera de una sección de la casa (item.css), de borde a borde */
+.vincular .vinc-rotulo { margin-top: var(--e-1); }
+
+.vinc-bloque { padding: .3lh var(--item-pad-x) .5lh; }
+
+/* la frase: los campos de la casa, con la etiqueta en su columna; la ventana ya da el margen */
+.vinc-campos .campo { padding: 0 var(--item-pad-x); }
+.vinc-la-frase { padding-inline: 0; }
+.vinc-campos .campo.vacio .campo-pista { visibility: visible; color: var(--acento); }
+.vinc-elegir { color: var(--acento); }
+/* el título de la nota entero, aunque ocupe dos líneas: es el destino. Partido, sus líneas con el interlineado del texto
+   (no el de una fila, que en el teléfono es el alto táctil) y la fila, con ese alto como mínimo */
+.vinc-campos .vinc-campo-nota {
+  align-items: start;
+  padding-block: max(0px, (var(--item-alto) - 1.5) * .5em);
+  line-height: 1.5;
+
+  & .campo-valor { white-space: normal; }
+}
+.vinc-tipo { color: var(--c, var(--violeta)); }
+.vinc-que { color: var(--texto-tenue); }
+.vinc-nota { color: var(--titulo, var(--texto)); }
+
+/* el porqué: siempre abierto, a su tamaño; su raya en el color del tipo cuando tiene el foco */
+.campo.vinc-campo-porque {
+  align-items: start;
+  line-height: inherit;
+  cursor: text;
+
+  &,
+  &:hover,
+  &:focus-within { background: none; }
+
+  & .campo-etiqueta { padding-top: .4rem; }
+  & .campo-valor { overflow: visible; white-space: normal; }
+}
+
+textarea.vinc-porque-campo {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(2lh + .8rem);
+  margin: 0;
+  padding: .4rem .8ch;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  color: var(--texto);
+  background: var(--bg-barra);
+  font: inherit;
+  line-height: 1.5;
+  resize: none;
+  box-shadow: inset 2px 0 0 var(--linea);
+  field-sizing: content;
+
+  &:focus { box-shadow: inset 2px 0 0 var(--c, var(--acento)); }
+  &::placeholder { color: var(--texto-tenue); }
+}
+
+.vinc-ancla { margin: .3lh 0 .2lh; color: var(--texto-tenue); }
+
+/* la nota destino: su título, dónde está, su comienzo (tenue y cortado: es contexto, no lo que se lee aquí) y cuántas
+   conexiones ya tiene */
+.vinc-nota-titulo { color: var(--titulo, var(--texto)); font-weight: bold; }
+.vinc-ruta { color: var(--texto-tenue); overflow-wrap: anywhere; cursor: pointer; }
+.vinc-ruta:hover { color: var(--acento); }
+
+.vinc-comienzo {
+  display: -webkit-box;
+  margin-top: .4lh;
+  overflow: hidden;
+  color: var(--texto-tenue);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+
+  & p, & ul, & ol, & li { display: inline; margin: 0; padding: 0; }
+  & p + p::before, & li + li::before { content: " "; }
+  & b, & strong { font-weight: normal; }
+  & code { color: inherit; }
+}
+
+.vinc-cuantas, .vinc-sin-nota { margin-top: .4lh; color: var(--texto-tenue); }
+
+/* el pie: lo que falta, a la izquierda; lo que falló, sobre la banda */
+.vinc-falta { color: var(--texto-tenue); }
+.vinc-falla { padding: 0 var(--item-pad-x) var(--e-1); color: var(--peligro); }
+
+/* la frase de un vínculo (la variante formulario, arriba; la sección «vínculos» de la ficha) */
+.vinc-frase {
+  & .vinc-sujeto, & .vinc-coma { color: var(--texto-tenue); }
+  & .vinc-hueco { color: var(--texto-tenue); }
+  & .vinc-porque { color: var(--texto); }
+}
+
+.vinc-en-vivo { padding: .3lh var(--item-pad-x) .4lh; border-bottom: var(--borde); white-space: normal; }
+.vinc-en-vivo .vinc-frase { white-space: normal; }
+
+/* en el teléfono, la pantalla entera: sin margen ni marco, el pie abajo con sus celdas del alto táctil (boton.css) */
+.angosto dialog.ventana-dialogo.vincular-dialogo {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+
+  & > .ventana { width: 100vw; height: 100dvh; max-height: none; border: 0; box-shadow: none; }
+}
+
+/* la sección «vínculos» de la ficha, al tiro (vistas/dashboard/relaciones.ts): dos grupos con su rótulo, lo vinculado con
+   su frase y lo que se puede vincular; de una propuesta, lo que propone */
+.relaciones.al-tiro {
+  & .rotulo-grupo-rel { margin: 0 0 .3lh; color: var(--texto-tenue); }
+  & .lista-rel + .rotulo-grupo-rel { margin-top: var(--tarjeta-aire, 1lh); }
+  & .rotulo-propone { color: var(--texto-tenue); }
+  /* la frase entera, sin tope de líneas (un bloque: ver tarjeta.css, la holgada), y sin la negrita de un título */
+  & .rel.entra .tarjeta-titulo { display: block; font-weight: normal; -webkit-line-clamp: none; }
+}
+
+/* el rótulo de un bloque, alineado con lo de adentro también en el teléfono */
+.vincular .vinc-rotulo { padding-inline: var(--item-pad-x); }
+
 /* La ventana que pide un módulo (componentes/ventana-modulo.ts, web/ventanas.ts): lo que llegó a un chat de foco, para
    responder o aplazar. Es la ventana de la casa (ventana.css, contestar.css): aquí, sus líneas, la caja de responder y su
    estado quieto. Lo que distingue es el color: lo de antes, tenue; lo nuevo, en el del texto, bajo una raya; lo mío, verde.
@@ -2321,7 +2944,7 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
   min-width: 0;
-  padding: var(--e-1) var(--pantalla-margen);
+  padding: var(--barra-pad-y) var(--pantalla-margen);
   overflow: hidden;
   border-bottom: var(--borde);
   background: var(--pantalla-barra-fondo);
@@ -2383,6 +3006,78 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
 .pantalla-accion.tono-verde { --pantalla-tono: var(--verde); }
 .pantalla-accion.tono-rojo { --pantalla-tono: var(--rojo); }
 .pantalla-accion.tono-cian { --pantalla-tono: var(--cian); }
+
+/* en el teléfono, cada botón de la barra es un blanco táctil (--tactil) de alto, con su ícono al medio, y de ancho una
+   celda junta (--celda-junta, tokens.css): sus vistas son una familia y sus acciones otra, con un cuarto del tamaño
+   estándar entre ícono e ícono y el blanco repartido al medio entre vecinos. Entre familias (las vistas y las acciones;
+   una acción con `familia`, como la primera de las flechas ← → o de los actos de una lectura), la mitad: la primera de
+   la familia nueva lleva el cuarto de más como relleno, así que su blanco llega hasta la de antes. «‹» arranca en el
+   margen de la pantalla y el último botón termina en el otro (los dos, con su blanco hasta el borde). La barra los
+   estira a su alto entero. Los que no caben van a su «⋯» (web/juntar.ts: `.fuera`) */
+.angosto .pantalla-barra { align-items: stretch; gap: 0; padding-block: 0; }
+.angosto .pantalla-barra > .pantalla-nombre { align-self: center; }
+.angosto :is(.pantalla-vistas, .pantalla-acciones) { align-items: stretch; }
+.angosto .pantalla-boton { display: inline-flex; align-items: center; justify-content: center; }
+/* uno de palabra con su ícono (la tabla extendida, la carpeta de un hilo): en el teléfono, solo el ícono, cuadrado; la
+   palabra queda en su globo */
+.angosto .pantalla-boton.palabra:has(> .i) > .txt { display: none; }
+.angosto :is(.pantalla-boton.cuadrada, .pantalla-boton.palabra:has(> .i)) { flex: none; inline-size: var(--celda-junta); min-inline-size: 0; padding-inline: 0; }
+.angosto .pantalla-boton.cuadrada + .pantalla-boton.cuadrada { margin-inline-start: 0; }
+.angosto :is(.pantalla-boton.familia, .pantalla-barra > .juntar-mas, .pantalla-vistas + .pantalla-acciones > .pantalla-boton:nth-child(1 of :not(.fuera))) {
+  inline-size: calc(var(--celda-junta) + var(--hueco-cuarto));
+  padding-inline-start: var(--hueco-cuarto);
+}
+/* «‹» al comienzo: su blanco desde el borde, de al menos el ancho táctil, con el ícono en el margen (la columna del «‹»
+   de la cabecera) */
+.angosto .pantalla-barra > .pantalla-boton.cuadrada:first-child {
+  inline-size: auto;
+  min-inline-size: var(--tactil);
+  justify-content: flex-start;
+  margin-inline-start: calc(-1 * var(--pantalla-margen));
+  padding-inline-start: var(--pantalla-margen);
+}
+/* el último, hasta el borde de la derecha (la barra, sin relleno a ese lado: así lo que mide web/desborde.ts es el
+   borde): su ícono termina en el margen */
+.angosto:not(.banda-junta) .pantalla-barra { padding-inline-end: 0; }
+.angosto:not(.banda-junta) .pantalla-barra > .pantalla-boton:nth-last-child(1 of :not(.fuera, [hidden])),
+.angosto:not(.banda-junta) .pantalla-barra > :is(.pantalla-vistas, .pantalla-acciones):nth-last-child(1 of :not([hidden]))
+    > .pantalla-boton:nth-last-child(1 of :not(.fuera, [hidden])) {
+  inline-size: calc(var(--celda-junta) + var(--celda-borde));
+  padding-inline-end: var(--celda-borde);
+
+  &:is(.familia, .juntar-mas, .pantalla-vistas + .pantalla-acciones > :nth-child(1 of :not(.fuera))) { inline-size: calc(var(--celda-junta) + var(--hueco-cuarto) + var(--celda-borde)); }
+}
+.pantalla-barra .pantalla-boton.fuera { display: none; }
+
+/* junta con la banda de los modos (modos.css, `body.banda-junta`): sin su título, que ya dice la cabecera de la página, y
+   sus botones entre los dos lados de la banda (lo que mide cada uno, --banda-izq y --banda-der), apartados de cada uno
+   por un cuarto más: otra familia, a la mitad */
+.angosto.banda-junta #barra-dia > .pantalla-barra {
+  padding-inline: calc(var(--banda-izq, 0px) + var(--hueco-cuarto)) calc(var(--banda-der, 0px) + var(--hueco-cuarto));
+
+  & > .pantalla-nombre { display: none; }
+}
+
+/* el enfoque (web/juntar.ts, marco.css): la barra de la ficha es la única fila de arriba. Sin su título (lo dice lo que se
+   lee; uno tal cual, el nombre de un proyecto, se queda), y con sus botones hasta el borde de la derecha, como «‹» desde
+   el de la izquierda: lo que no cabe, a su «⋯». Al bajar leyendo sube y se va (`barra-escondida`): está pegada encima de
+   lo que se lee, así que nada se mueve; vuelve al subir */
+/* (sus grupos no se encogen: lo que no cabe se ve pasar del borde, y se va al «⋯», en vez de quedar debajo de él) */
+.angosto.enfoque :is(#barra-dia, .det-cab) > .pantalla-barra > :is(.pantalla-vistas, .pantalla-acciones) { flex: none; }
+.angosto.enfoque #barra-dia > .pantalla-barra > .pantalla-nombre:not(.literal) { display: none; }
+.angosto.enfoque-detalle #barra-dia { display: none; }
+.angosto.enfoque #barra-dia { transition: transform .2s ease-out; }
+.angosto.enfoque.barra-escondida #barra-dia { transform: translateY(-100%); }
+
+/* lo que va solo en el teléfono (los actos de una lectura, leer.ts: `actosEnBarra`) */
+.pantalla-boton.solo-angosto:not(:is(.angosto *)) { display: none; }
+/* los actos de una lectura, en su tinta (sin pasar el mouse: es el teléfono); el puesto (relevante o no, en la biblioteca),
+   con la marca de la casa, el fondo tenue de su color, como el botón marcado del pie (boton.css); mientras uno va, los
+   demás esperan */
+.pantalla-accion.leer-acto { color: var(--pantalla-tono, var(--pantalla-boton)); }
+.pantalla-accion.leer-acto.si { background: color-mix(in srgb, var(--pantalla-tono) var(--boton-foco), transparent) content-box; }
+.pantalla-accion.leer-acto.espera { opacity: .4; pointer-events: none; }
+.pantalla-accion.leer-acto.en-curso { opacity: .6; }
 
 /* Las pestañas (componentes/pestanas.ts): una fila del alto de las barras (--pestanas-alto, el de la barra de una
    pantalla), con su línea abajo de borde a borde y el aire de una pantalla a los lados. La abierta, con la superficie de
@@ -2516,7 +3211,7 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
   gap: 0 var(--h-1);
   box-sizing: border-box;
   min-height: calc(var(--mensaje-alto) - 1px);
-  padding: var(--e-1) var(--mensaje-margen);
+  padding: var(--barra-pad-y) var(--mensaje-margen);
 }
 
 /* el destino: su ícono y su nombre en su tinta (style="--mensaje-c"), y la flecha tenue; al pasar, el fondo del hover */
@@ -2616,6 +3311,50 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
 .mensaje-dijo.estado-llego .mensaje-dijo-circulo { color: var(--exito); }
 .mensaje-dijo.estado-error { color: var(--peligro); }
 
+/* la conversación de la cosa (componentes/mensaje.ts, `convMensaje`): su ícono y cuántos mensajes, que la muestra u
+   oculta; encendido, en el acento, mientras se ve. Solo en el teléfono: en el escritorio la abre la fila de su panel */
+.mensaje-conv {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0 .5ch;
+  height: 1lh;
+  min-inline-size: calc(var(--item-alto) * 1em);
+  color: var(--mensaje-boton);
+  cursor: pointer;
+  outline: none;
+
+  &:hover,
+  &:focus-visible { color: var(--texto); }
+  &.abierta { color: var(--acento); }
+}
+
+.mensaje-conv:not(:is(.angosto *)) { display: none; }
+
+/* en el teléfono, cada botón de la fila es un blanco táctil (--tactil) de alto y al menos de ancho (sale del aire de la
+   fila: no la agranda, y con varias líneas escritas se queda en la última); el destino, solo su ícono (su nombre va en
+   su globo y en la lista que abre), con su blanco desde el borde de la izquierda y el ícono en el margen de la pantalla,
+   como «‹» arriba; enviar, hasta el borde de la derecha, con el ícono terminando en el otro margen. La conversación y
+   enviar son una familia: juntos, a un cuarto (--celda-junta, tokens.css) */
+.angosto .mensaje-fila { padding-inline: 0; }
+.angosto :is(.mensaje-destino, .mensaje-conv, .mensaje-enviar) {
+  height: var(--tactil);
+  min-inline-size: var(--tactil);
+  margin: calc(-1 * var(--barra-pad-y)) 0;
+  padding: 0;
+  justify-content: center;
+}
+.angosto .mensaje-destino { justify-content: flex-start; padding-inline-start: var(--pantalla-margen); }
+.angosto .mensaje-enviar { justify-content: flex-end; padding-inline-end: var(--pantalla-margen); }
+.angosto .mensaje-conv { min-inline-size: var(--celda-junta); }
+.angosto .mensaje-conv + .mensaje-enviar {
+  justify-content: center;
+  min-inline-size: calc(var(--celda-junta) + var(--celda-borde));
+  padding-inline-end: var(--celda-borde);
+}
+.angosto :is(.mensaje-destino-nombre, .mensaje-destino-mas) { display: none; }
+
 /* La franja de avisos (componentes/franja.ts): arriba de la barra de hilos, del alto de la barra de una pantalla
    (--pantalla-barra-alto, con su fondo y su línea abajo), así que su línea calza con la de la pantalla de al lado. Lo más
    grave en su color (--franja-c, por su nivel) y con su ícono; «+N», tenue. Tranquila, solo un texto tenue. A la
@@ -2638,7 +3377,7 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
   align-items: baseline;
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
-  padding: var(--e-1) var(--pantalla-margen);
+  padding: var(--barra-pad-y) var(--pantalla-margen);
   overflow: hidden;
   border-bottom: var(--borde);
   color: var(--franja-c, var(--texto-tenue));
@@ -2734,6 +3473,18 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
 .franja-boton.ir { color: var(--texto-tenue); }
 .franja-vacia { padding: 0 var(--pantalla-margen); color: var(--texto-tenue); }
 
+/* en el teléfono, la lista de borde a borde y sin aire propio; en cada aviso, lo que se aprieta en el alto táctil (--tactil):
+   el título, de una línea, con su texto al medio (si se parte, crece), y la fila de las acciones, cada una un blanco de
+   ese alto. Lo de en medio (qué pasa, qué hacer) se lee: va como está. Sin acciones, abajo el mismo aire que arriba */
+.angosto {
+  .franja-lista { width: 100%; max-width: none; padding: 0; border-inline: 0; }
+  .franja-aviso { padding: 0 var(--pantalla-margen); }
+  .franja-aviso:not(:has(.franja-aviso-acc)) { padding-bottom: var(--barra-pad-y); }
+  .franja-aviso-tit { box-sizing: border-box; min-height: var(--tactil); padding-block: var(--barra-pad-y); }
+  .franja-aviso-acc { margin-top: 0; }
+  .franja-boton { display: inline-flex; align-items: center; min-height: var(--tactil); }
+}
+
 /* el punto, donde la franja no se ve: dentro del botón que la muestra, después de lo suyo */
 .franja-punto { margin-left: .5ch; }
 .franja-punto:empty { display: none; }
@@ -2754,7 +3505,7 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
   align-items: baseline;
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
-  padding: var(--e-1) var(--pantalla-margen);
+  padding: var(--barra-pad-y) var(--pantalla-margen);
   overflow: hidden;
   border-bottom: var(--borde);
   color: var(--texto);
@@ -2859,11 +3610,11 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
   &.activa { box-shadow: inset 0 -2px var(--texto); }
 }
 
-/* El día en una línea (componentes/jornada.ts): una barra fina que es la jornada entera y una línea de texto, «libre
-   1h 20 → 11:30 Daily · 13:00 Comité». Es un contenedor: lo que se ve lo decide el ancho que le dan, de más a menos
-   (abajo). Sin esquinas; lo que se distingue, por color: la reunión en su azul (la que no ha respondido, solo su borde,
-   como la cita sin aceptar del calendario), lo propio tenue, lo libre que viene en la pista, lo que ya pasó lleno y
-   tenue (como una barra de carga), ahora en el color del texto. Sus tokens, --jornada-… (tokens.css). */
+/* El día en una línea (componentes/jornada.ts), de ahora en adelante: una barra fina que va de ahora al fin de la
+   jornada y una línea de texto, «en 1h 20m Revisión de diseño». Es un contenedor: lo que se ve lo decide el ancho que le
+   dan, de más a menos (abajo). Sin esquinas; lo que se distingue, por color: la reunión en su azul (la que no ha
+   respondido, solo su borde, como la cita sin aceptar del calendario), lo propio tenue, lo que viene en la pista. Sus
+   tokens, --jornada-… (tokens.css). */
 
 .jornada {
   min-width: 0;
@@ -2878,8 +3629,7 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
   min-width: 0;
 }
 
-/* la barra: la pista es lo libre que viene; lo que ya pasó se llena; cada tramo en su color; ahora, una raya del alto
-   de la línea */
+/* la barra: la pista es lo que viene; cada tramo en su color */
 .jornada-barra {
   position: relative;
   flex: none;
@@ -2887,26 +3637,15 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
   block-size: var(--jornada-alto);
   background: var(--jornada-libre);
 
-  & :is(.j-hecho, .j-tramo, .j-ahora) { position: absolute; inset-block: 0; }
-  & .j-hecho { inset-inline-start: 0; background: var(--jornada-hecho); }
-  & .j-tramo { min-inline-size: 1px; }
+  & .j-tramo { position: absolute; inset-block: 0; min-inline-size: 1px; }
   & .j-tramo.reunion { background: var(--jornada-reunion); }
   & .j-tramo:is(.bloque, .rutina) { background: var(--jornada-bloque); }
-  & .j-tramo.reunion.pasado { background: color-mix(in srgb, var(--jornada-reunion) 40%, transparent); }
-  /* la que no ha respondido, hueca: lo que tiene debajo (la pista, lo ya pasado, otra reunión) se ve adentro */
+  /* la que no ha respondido, hueca: lo que tiene debajo (la pista, otra reunión) se ve adentro */
   & .j-tramo.reunion.sin-responder { background: transparent; box-shadow: inset 0 0 0 1px var(--jornada-reunion); }
-  & .j-tramo.reunion.sin-responder.pasado { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--jornada-reunion) 40%, transparent); }
-  & .j-tramo:is(.bloque, .rutina).pasado { background: transparent; }
-
-  & .j-ahora {
-    inset-block: calc(-.5lh + var(--jornada-alto) / 2);
-    inline-size: 2px;
-    margin-inline-start: -1px;
-    background: var(--jornada-ahora);
-  }
 }
 
-/* las palabras que unen, tenues; las horas y los nombres, en el texto; cuánto dura, en el color de lo que es */
+/* «en» y «queda», tenues; el nombre, en el texto; cuánto falta, en el color de lo que es (para la próxima, el de lo
+   libre; en una reunión, el suyo; con poco, el del cuidado) */
 .jornada-texto {
   flex: 0 1 auto;
   min-width: 0;
@@ -2914,37 +3653,32 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
   color: var(--texto-tenue);
   text-overflow: ellipsis;
 
-  & .j-hora,
   & .j-luego { color: var(--texto); }
-  & .j-mas,
-  & .j-mas .j-hora,
   & .j-sin { color: var(--texto-tenue); }
   & .libre { color: var(--jornada-libre-texto); }
   & .reunion { color: var(--jornada-reunion); }
   & .poco { color: var(--jornada-poco); }
 }
 
-/* de más a menos ancho: primero se va lo que viene más tarde y la barra se angosta; después el nombre de lo que sigue
-   y las palabras («1h 20 → 11:30»); después la barra; después hasta cuándo («1h 20»); y al final todo */
-@container jornada (width < 72ch) {
-  .jornada-fila { --jornada-barra: 16ch; }
-  .j-mas { display: none; }
+/* de más a menos ancho: primero la barra se angosta; después se va el nombre («en 1h 20m»); después la barra; después
+   «en» y «queda» («1h 20m»); y al final todo */
+@container jornada (width < 52ch) {
+  .jornada-fila { --jornada-barra: 12ch; }
 }
 
-@container jornada (width < 46ch) {
-  .jornada-fila { --jornada-barra: 10ch; }
-  .jornada-texto :is(.j-que, .j-luego) { display: none; }
+@container jornada (width < 34ch) {
+  .jornada-texto .j-luego { display: none; }
 }
 
-@container jornada (width < 25ch) {
+@container jornada (width < 20ch) {
   .jornada-barra { display: none; }
 }
 
-@container jornada (width < 14ch) {
-  .j-hasta { display: none; }
+@container jornada (width < 9ch) {
+  .jornada-texto .j-que { display: none; }
 }
 
-@container jornada (width < 5ch) {
+@container jornada (width < 4ch) {
   .jornada-fila { visibility: hidden; }
 }
 
@@ -3157,7 +3891,7 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
 .eq-cab {
   box-sizing: border-box;
   height: var(--pantalla-barra-alto);
-  padding: var(--e-1) var(--item-pad-x);
+  padding: var(--barra-pad-y) var(--item-pad-x);
   overflow: hidden;
   color: var(--titulo);
   white-space: nowrap;
@@ -3172,7 +3906,7 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
   padding-top: var(--e-1);
 
   & .sep { margin-top: .4em; }
-  & .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); padding-block: var(--e-1); border-bottom: var(--borde); }
+  & .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); padding-block: var(--barra-pad-y); border-bottom: var(--borde); }
   & .sep + .item.cabecera { height: calc(var(--pantalla-barra-alto) + 1px); border-top: var(--borde); }
   & > .item.cabecera:first-child { border-top: 0; }
 }
@@ -3260,20 +3994,18 @@ body[data-cabecera="oculta"] #salir-modo {
   & > #lista { flex: 1; min-height: 0; overflow: auto; }
 }
 
-/* la cabecera (src/telar/web/indice.html): a la izquierda la marca y la versión; al centro, la máquina que sirve esta
-   página y lo que se ve, como se escribe su dirección («laptop:Secretaría», o «laptop ⇢ servidor:Telar» si es de otra
-   máquina); a la derecha, el día en una línea (componentes/jornada.ts) y los botones. Debajo, su segundo nivel, la
-   banda: los modos (táctica, estrategia, foco, todo) y el mundo (modos.css); la línea de abajo, la de siempre, con o
-   sin mundo. Solo la de la página: las pantallas tienen las suyas. El catálogo la dibuja con las mismas clases (/componentes#jornada,
+/* la cabecera (src/telar/web/indice.html): a la izquierda, dónde se está, como una dirección: el logo, la versión, la
+   máquina que se mira y la pantalla, «‹logo›:0.16.0:laptop:proyectos» (componentes/cabecera.ts); al medio, nada; a la
+   derecha, el día en una línea (componentes/jornada.ts) y los botones. Debajo, su segundo nivel, la banda: los modos
+   (táctica, estrategia, foco, todo) y el mundo (modos.css); la línea de abajo, la de siempre, con o sin mundo. Solo la
+   de la página: las pantallas tienen las suyas. El catálogo la dibuja con las mismas clases (/componentes#jornada,
    #modos-mundos).
    Se adapta a su ancho: la cabecera es un contenedor (`@container cabecera`, abajo) y su fila se aprieta en orden:
-   1. la versión que corre, que se ve solo con holgura (está también en el globo de la marca y en ⚙ versión);
-   2. el día en una línea, que se resume (componentes/jornada.ts) y al final se va;
-   3. al centro, la máquina antes que lo que se ve, que se corta con «…»; con poco ancho, viendo algo, la máquina se va;
-   4. la marca, que se resume en «T»;
-   y nunca los botones de la derecha, que llevan a lo principal: miden siempre lo suyo.
-   La fila: los lados (la marca, y los botones) crecen por igual con lo que sobra, así el centro queda al medio mientras
-   quepa; el día no crece, pide su ancho y es lo primero que cede. */
+   1. el día en una línea, que se resume (componentes/jornada.ts) hasta cuánto falta, «25m»;
+   2. la pantalla, que se corta con «…»;
+   3. con poco ancho, la versión, con sus dos puntos (está también en el globo del logo y en ⚙ versión);
+   y nunca el logo, la máquina ni los botones de la derecha. La izquierda crece con lo que sobra: el día queda pegado a
+   los botones. */
 .cabecera {
   grid-column: 1 / -1;
   min-width: 0;
@@ -3292,59 +4024,45 @@ body[data-cabecera="oculta"] #salir-modo {
   --cabecera-hueco: var(--h-2);
 }
 
-.cab-izq,
-.cab-der { display: flex; flex: 1 0 0; gap: var(--cabecera-hueco); align-items: baseline; min-width: max-content; }
-
-/* los botones: el área que se aprieta va más allá del ícono (todo el alto de la cabecera y medio hueco a cada lado),
-   sin moverlo: el margen negativo lo devuelve a su lugar */
-.cab-der { justify-content: flex-end; gap: 0; margin-right: calc(-1 * var(--h-1)); }
-.cab-der > a { flex: none; padding: var(--e-1) var(--h-1); margin-block: calc(-1 * var(--e-1)); }
-
-/* la máquina y lo que se ve, pegados por los dos puntos («laptop:Telar», como se escribe la dirección); el ⇢ de un hilo
-   de otra máquina, con aire a cada lado («laptop ⇢ servidor:Telar») */
-.cab-donde {
+/* dónde se está: cada parte pegada a la otra por sus dos puntos, tenues. Solo la pantalla cede (con «…»); la versión se
+   va con poco ancho (abajo) */
+.cab-izq {
   display: flex;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   align-items: baseline;
   min-width: 0;
   overflow: hidden;
 
-  /* si no cabe, se corta la máquina antes que lo que se ve (con poco ancho se va: abajo) */
-  & .cab-aqui { flex: 0 1000 auto; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; color: var(--violeta); }
-  & .cab-icono { flex: none; color: var(--dim); }
-  & .cab-icono.otra { margin-inline: var(--h-1); color: var(--amarillo); }
+  & > * { flex: none; }
+  & .cab-sep { color: var(--dim); }
+  & .cab-sep[hidden] { display: none; }
+  & .cab-corre { color: var(--dim); }
+  /* la máquina: la que sirve la página, en violeta; la de un hilo de otra, en amarillo y con ⇢ */
+  & .cab-aqui { color: var(--violeta); }
+  & .cab-aqui.otra { color: var(--amarillo); }
   & .cab-icono[hidden] { display: none; }
-  & .cab-visto { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  & .cab-visto { flex: 0 1 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; }
 }
 
-/* el día en una línea: pide su ancho (--jornada-ancho) y cede antes que todo lo demás (de ahí el factor enorme: que el
-   centro no ceda ni una fracción de píxel mientras el día pueda), hasta quedar en cuánto falta, «1h 20»; eso no lo
-   suelta. Adentro, lo que muestra lo decide su ancho (jornada.css). Sin calendario, sin reuniones o con el día
-   terminado, no está. Un clic lleva al calendario */
+/* los botones: el área que se aprieta va más allá del ícono (todo el alto de la cabecera y medio hueco a cada lado),
+   sin moverlo: el margen negativo lo devuelve a su lugar */
+.cab-der { display: flex; flex: none; gap: 0; align-items: baseline; justify-content: flex-end; margin-right: calc(-1 * var(--h-1)); }
+.cab-der > a { flex: none; padding: var(--e-1) var(--h-1); margin-block: calc(-1 * var(--e-1)); }
+
+/* el día en una línea: pide su ancho (--jornada-ancho) y cede antes que todo lo demás (de ahí el factor enorme: que la
+   pantalla no ceda ni una fracción de píxel mientras el día pueda), hasta quedar en cuánto falta, «25m»; eso no lo
+   suelta. Adentro, lo que muestra lo decide su ancho (jornada.css). Sin calendario o sin reuniones por delante, no está.
+   Un clic lleva al calendario */
 .cab-jornada { flex: 0 100000 var(--jornada-ancho); min-width: 6ch; cursor: pointer; }
 .cab-jornada:empty,
 .cab-jornada[hidden] { display: none; }
 
-/* la marca, arriba a la izquierda: un hilo de colores que corre despacio (la regla bajo las pestañas del
-   dashboard es el mismo). Con poco ancho queda su inicial, «T» (`.logo-resto` se va) */
-.logo {
-  color: transparent;
-  font-weight: bold;
-  background: linear-gradient(90deg, var(--azul), var(--violeta), var(--rojo), var(--amarillo), var(--verde), var(--cian), var(--azul));
-  background-size: 480px 100%;
-  -webkit-background-clip: text; /* Safari (el iPhone) todavía lo pide con prefijo */
-  background-clip: text;
-  animation: flujo 9s linear infinite;
-}
-
-@keyframes flujo {
-  from { background-position: 0 0; }
-  to { background-position: 480px 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .logo { animation: none; }
-}
+/* el logo de telar (componentes/cabecera.ts: el de la app, una «t» y un cursor), al alto de las mayúsculas, sobre la
+   línea de base, en los colores de la marca */
+.logo { display: inline-flex; align-self: baseline; }
+.logo-svg { display: block; inline-size: 1cap; block-size: 1cap; }
+.logo-t { fill: var(--azul); }
+.logo-c { fill: var(--verde); }
 
 /* a la derecha, tres íconos: las apps (si hay), las máquinas y la configuración. Los modos y el mundo van en la banda,
    debajo (modos.css) */
@@ -3355,26 +4073,51 @@ body[data-cabecera="oculta"] #salir-modo {
 
 /* lo que la cabecera deja según su ancho (en letras: crece con la letra de la página). 185 caben en un laptop de
    1440px, 98 en una tableta de 768 y 46 a 53 en un teléfono */
-@container cabecera (width < 120ch) {
-  .cab-corre { display: none; }
-}
-
 @container cabecera (width < 64ch) {
   .cab-fila { --cabecera-hueco: var(--h-1); }
 
-  .logo-resto,
+  .cab-sep-corre,
+  .cab-corre,
   .cab-volver .txt { display: none; }
-  .logo-t { text-transform: uppercase; }
-
-  /* viendo algo, el centro es para su nombre: la máquina se va con sus dos puntos, y el ⇢ queda solo si es de otra (el
-     nombre la dice: «⇢ servidor:Telar») */
-  .cab-donde:has(.cab-visto:not(:empty)) :is(.cab-aqui, .cab-icono:not(.otra)) { display: none; }
-  .cab-donde:has(.cab-visto:not(:empty)) .cab-icono.otra { margin-inline-start: 0; }
 }
 
 #modo[hidden] { display: none; }
 /* «‹ hilos», en el celular viendo un hilo (abajo): se aprieta como los botones, en todo el alto de la cabecera */
 .cab-volver { display: none; order: -1; padding: var(--e-1) var(--h-1); margin: calc(-1 * var(--e-1)) calc(-1 * var(--h-1)); }
+
+/* en el teléfono, las dos primeras barras (esta fila y la banda de los modos, modos.css) son táctiles: cada una mide
+   --barra-tactil-alto con su línea abajo, de borde a borde, y lo de adentro va al medio. Cada botón es un blanco de
+   --tactil de alto y al menos de ancho, con el ícono del tamaño de siempre al medio; la letra no cambia. El área segura
+   de arriba (la muesca, la barra de estado de una app instalada que la deja encima) va arriba de la fila, con el fondo
+   de la cabecera, y no cuenta en su alto; las de los lados (acostado), dentro de cada barra, que sus líneas sigan
+   llegando al borde. Lo que va a la izquierda arranca en el margen de la pantalla (--pantalla-margen), la columna de
+   todas las filas: «‹», o el logo en la lista de hilos. Los íconos de la derecha son una familia: juntos, a un cuarto
+   (--celda-junta, tokens.css), y el último termina en el margen de la derecha */
+.angosto header.cabecera { padding: env(safe-area-inset-top, 0px) 0 0; border-bottom: 0; }
+/* un ítem de cabecera (una sección de una lista) también lleva la clase `.cabecera` y toma la regla de arriba: sin línea
+   abajo como antes, pero con el aire de las filas, para que su ícono de plegar caiga en el margen de la pantalla */
+.angosto .cabecera:where(.item) { padding: 0 var(--item-pad-x); border-bottom: 0; }
+.angosto .cab-fila {
+  align-items: center;
+  block-size: var(--barra-tactil-alto);
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  border-bottom: var(--borde);
+}
+.angosto .cab-izq { padding-inline-start: var(--pantalla-margen); }
+.angosto.en-detalle .cab-izq { padding-inline-start: 0; }
+.angosto .cab-der { align-items: center; margin-right: 0; }
+.angosto :is(.cab-der > a:not([hidden]), .cab-volver) {
+  align-items: center;
+  justify-content: center;
+  block-size: var(--tactil);
+  padding: 0;
+  margin: 0;
+}
+.angosto .cab-der > a:not([hidden]) { display: inline-flex; inline-size: var(--celda-junta); }
+.angosto .cab-der > a:nth-last-child(1 of :not([hidden])) { inline-size: calc(var(--celda-junta) + var(--celda-borde)); padding-inline-end: var(--celda-borde); }
+/* «‹»: su blanco desde el borde, de al menos el ancho táctil, con el ícono en el margen */
+.angosto .cab-fila .cab-izq .cab-volver { justify-content: flex-start; min-inline-size: var(--tactil); padding-inline-start: var(--pantalla-margen); }
+.angosto .cab-volver .i { display: inline-block; inline-size: auto; }
 
 
 /* a la derecha: arriba la barra de acciones del hilo que se ve (sus vistas, su carpeta), y abajo sus vistas */
@@ -3429,7 +4172,7 @@ body[data-cabecera="oculta"] #salir-modo {
     box-sizing: border-box;
     height: var(--pantalla-barra-alto);
     margin: calc(-1 * var(--e-1)) calc(-1 * var(--h-2)) var(--e-1);
-    padding: var(--e-1) var(--h-2);
+    padding: var(--barra-pad-y) var(--h-2);
     overflow: hidden;
     border-bottom: var(--borde);
     white-space: nowrap;
@@ -3608,11 +4351,16 @@ body[data-arrastra="lado"] #lado { border-left-color: var(--acento); }
 body.angosto { grid-template-columns: 1fr; }
 
 /* en un celular, viendo un hilo, ese lugar es para volver a la lista */
-body.angosto.en-detalle .cab-volver { display: block; }
-body.angosto.en-detalle .logo { display: none; }
+body.angosto.en-detalle .cab-volver { display: inline-flex; }
 
 body.angosto.en-lista #marcos,
 body.angosto.en-detalle #barra { display: none; }
+
+/* el enfoque (web/juntar.ts): leyendo una ficha (una lectura, una tarea) o el detalle de un proyecto, una sola fila arriba,
+   la de la ficha. Sin la cabecera ni la banda (y sin su fila: lo demás, a la de abajo); el área segura de arriba, con el fondo
+   de las barras, sobre la de la ficha. El logo, la máquina, los modos y el mundo vuelven con su «‹» */
+body.angosto.enfoque { grid-template-rows: 1fr; padding-top: env(safe-area-inset-top, 0); background: var(--bg-barra); }
+body.angosto.enfoque > header { display: none; }
 
 /* los glifos de risografía (pagina/src/web/glifos): el campo, en una banda arriba de la pantalla que se ve o detrás
    de todas las vistas, y el glifo de cada hilo en la barra */
@@ -3898,7 +4646,12 @@ dialog.mudanza {
    el dashboard (`.v-dia`), que es un contenedor de su tamaño: «lo que queda del panel» se mide en cqh. */
 
 @scope (.v-dia) {
-  :scope { container-type: size; }
+  /* --pie-hueco: el aire bajo la barra de mensaje del pie de lo elegido (abajo): el alto de una fila (--item-alto) y, en
+     un teléfono con área segura abajo, además esa área (en otro lado vale 0). Lo restan las pantallas que miden lo que
+     queda sobre el pie (proyectos.css) */
+  :scope { container-type: size; --pie-hueco: calc(var(--item-alto) * 1em + env(safe-area-inset-bottom, 0px)); }
+  /* en el teléfono, donde una fila mide tres líneas, el hueco sigue siendo aire de una línea: no es una fila */
+  :scope:is(.angosto *) { --pie-hueco: calc(var(--alto) * 1em + env(safe-area-inset-bottom, 0px)); }
   /* el dashboard se armó con las medidas de siempre del navegador (en su marco, sin el border-box de la página) */
   * { box-sizing: content-box; }
   /* menos la barra de la pantalla: mide --pantalla-barra-alto con su relleno y su línea, como la franja de avisos de al
@@ -3908,6 +4661,10 @@ dialog.mudanza {
   .pantalla-barra { box-sizing: border-box; }
   /* las pestañas y la barra de mensaje miden lo mismo que la barra (pestanas.css, mensaje.css): con su línea adentro */
   .pestanas, .pestana, .mensaje, .mensaje-fila { box-sizing: border-box; }
+  /* en el teléfono, los botones de esas barras también: su ancho (una celda junta, tokens.css) ya cuenta su relleno */
+  :is(.pantalla-boton, .mensaje-destino, .mensaje-conv, .mensaje-enviar):is(.angosto *) { box-sizing: border-box; }
+  /* el encabezado de una tabla, también (encabezado.css): del alto de las filas con línea, con su relleno y su línea */
+  .encabezado { box-sizing: border-box; }
   .buscador-barra { box-sizing: border-box; margin-inline: calc(-1 * var(--pantalla-margen)); }
   #dia > :first-child > .buscador-barra:first-child,
   #dia > :first-child > :first-child > .buscador-barra:first-child { margin-top: calc(-1 * var(--e-1)); }
@@ -3930,6 +4687,8 @@ dialog.mudanza {
   /* un code largo en una fila (una plantilla) se corta con «…»; lo de la derecha (cambiar…) siempre se ve */
   .fila > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .fila > .der { flex: none; margin-left: auto; }
+  /* en el teléfono, una fila mide el blanco táctil (--tactil), con lo suyo al medio; la que es un párrafo, no */
+  .fila:is(.angosto *):not(.dim:not(:has(> :not(code, b, a, em, i, strong)))) { min-height: var(--tactil); align-items: center; }
   .falla { color: var(--rojo); }
   .opcion { margin: 1lh 0; padding-left: 1ch; border-left: 2px solid transparent; }
   .opcion.activa { border-left-color: var(--azul); }
@@ -3963,9 +4722,6 @@ dialog.mudanza {
   .destino { color: var(--magenta); }
   .at { flex: none; width: 1ch; } .at.trabajando { color: var(--azul); } .at.espera { color: var(--amarillo); } .at.termino { color: var(--verde); }
   .nombre { min-width: 20ch; }
-  #globo { position: absolute; z-index: 10; pointer-events: none; white-space: pre-wrap; max-width: min(60ch, calc(100cqw - 3ch));
-           padding: 0 1ch; background: var(--bg); color: var(--fg); border: var(--borde);
-           box-shadow: 0 2px 8px rgb(0 0 0 / 35%); }
   .md-pag p { margin: 0; white-space: normal; } .md-pag ul { margin: 0; padding-left: 2ch; }
   .md-pag code, .texto-pag code { color: var(--verde); }
   /* el esquema de colores de su página (que no declara uno): si no coincide con el de la página de telar (oscuro),
@@ -4052,6 +4808,9 @@ dialog.mudanza {
   #ficha-tarea { --c: var(--verde); }
   .prop { box-shadow: inset 2px 0 0 var(--c); padding: 0 2ch; margin: 1lh 0; }
   .sub-ficha { white-space: normal; overflow-wrap: anywhere; }
+  /* sus campos (web/campos.ts): la prioridad, la fecha, el tamaño, quién la hace y a quién espera, de borde a borde (la
+     fila trae el margen de la pantalla) */
+  #ficha-tarea .campos-ficha { margin: var(--e-2) calc(-1 * var(--pantalla-margen)) 0; }
   /* la estrella y compartir, antes del título de la ficha (como en la lista): apagados en gris, encendidos en su
      color. El título toma lo que queda y se parte adentro, sin empujarlos a otra línea */
   #ficha-tarea .subcab { flex-wrap: nowrap; } #ficha-tarea .subcab b { flex: 1; min-width: 0; }
@@ -4143,7 +4902,7 @@ dialog.mudanza {
   #esperando { margin-inline: calc(-1 * var(--pantalla-margen)); }
   #esperando > .buscador-barra { margin-inline: 0; }
   #esperando-cuenta { color: var(--dim); }
-  .grupo-esperando > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--e-1);
+  .grupo-esperando > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--barra-pad-y);
     border-block: var(--borde); }
   .grupo-esperando + .grupo-esperando { margin-top: .4em; }
   .grupo-esperando:has(> .item.cabecera:last-child) + .grupo-esperando { margin-top: 0; }
@@ -4157,18 +4916,88 @@ dialog.mudanza {
   /* «foco» (foco.ts): la altura entera bajo la barra de la pantalla, en una columna. Arriba, sus pestañas (gestión y
      concentración: componentes/pestanas.ts), una segunda barra de borde a borde; al medio, las tarjetas, que corren solas;
      abajo, en filas propias del alto de las barras y con su línea arriba de borde a borde, las acciones de la elegida
-     (componentes/casillas.ts) y la barra de mensaje (componentes/mensaje.ts). Las de abajo quedan siempre a la vista: son
-     de la tarjeta elegida, la primera si no se eligió otra */
+     (componentes/casillas.ts) y la barra de mensaje (componentes/mensaje.ts): el pie de lo elegido, abajo. Las de abajo
+     quedan siempre a la vista: son de la tarjeta elegida, la primera si no se eligió otra */
   #dia:has(> #foco) { padding-block: 0; }
   #foco { display: flex; flex-direction: column; height: calc(100cqh - var(--pantalla-barra-alto)); }
   #foco > .pestanas { flex: none; margin-inline: calc(-1 * var(--pantalla-margen)); }
   .foco-cuerpo { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-block: .5lh; }
-  #foco .foco-acciones,
-  #foco > .mensaje { flex: none; margin-inline: calc(-1 * var(--pantalla-margen)); }
-  #foco .foco-acciones { box-sizing: border-box; min-height: var(--pantalla-barra-alto); padding: var(--e-1) var(--pantalla-margen);
+  /* en el teléfono, las tarjetas de borde a borde: su círculo, en el margen de la pantalla (el aire de cada una), no en el
+     de la pantalla más el suyo */
+  .foco-cuerpo:is(.angosto *) { margin-inline: calc(-1 * var(--pantalla-margen)); }
+  #foco > .pie-elegido { flex: none; }
+
+  /* el pie de lo elegido (pie-elegido.ts): el de «tareas» y el de proyectos, el mismo. De borde a borde de la pantalla
+     (sale del aire de #dia), con el fondo de la superficie; dos filas con su línea arriba, del alto de las barras: las
+     acciones de lo elegido (componentes/casillas.ts) y la barra de mensaje (componentes/mensaje.ts). Quién lo pega
+     abajo es la pantalla */
+  .pie-elegido { display: flex; flex-direction: column; margin-inline: calc(-1 * var(--pantalla-margen)); background: var(--superficie); }
+  .pie-acciones { box-sizing: border-box; min-height: var(--pantalla-barra-alto); padding: var(--barra-pad-y) var(--pantalla-margen);
     border-top: var(--borde); }
-  /* la banda, con el aire de las tarjetas: su primer ícono, sobre sus círculos */
-  #foco .casillas { padding-inline: var(--item-pad-x); }
+  /* en el teléfono, sus casillas ya son una fila táctil (casillas.css): sin aire arriba ni abajo */
+  .pie-acciones:is(.angosto *) { padding-block: 0; }
+  /* y su primer ícono en el margen de la pantalla, la columna de todas las filas (sus celdas son juntas: casillas.css) */
+  .pie-elegido .casillas:is(.angosto *) { margin-inline: calc(-1 * var(--pantalla-margen)); padding-inline: var(--celda-borde); }
+  /* la banda, con el aire de las filas: su primer ícono, sobre sus círculos */
+  .pie-elegido .casillas { padding-inline: var(--item-pad-x); }
+  /* debajo de la barra de mensaje, un hueco vacío del alto de una fila (más el área segura del teléfono): el campo no
+     queda pegado al borde de la ventana. Con su línea arriba de borde a borde, la de las filas, que lo aparta de la
+     barra; dentro de su alto (border-box), para que el pie no crezca. Sin línea abajo */
+  .pie-elegido::after { content: ""; display: block; box-sizing: border-box; height: var(--pie-hueco); border-top: var(--borde); }
+  /* con botones de palabra (pie-elegido.ts, `pieConBotones`: la ficha de una lectura): la banda de pieBotones, sin su
+     aire ni su línea (ya está la de la fila), del alto de una barra; en el teléfono se reparten el ancho */
+  .pie-elegido.con-botones .pie-acciones { padding: 0; }
+  .pie-elegido .pie-botones { min-height: calc(var(--pantalla-barra-alto) - 1px); margin-top: 0; border-top: 0; }
+  .pie-elegido .pie-botones > .boton { align-items: center; }
+  /* la ficha de una lectura (leer.ts): su pie pegado abajo mientras el texto corre, y sin el aire de abajo de la
+     pantalla (lo último del texto queda sobre el pie, no tapado) */
+  #dia:has(#ficha-tarea > .pie-elegido) { padding-block: 0; }
+  #ficha-tarea > .pie-elegido { position: sticky; bottom: 0; z-index: 3; }
+  /* y de borde a borde de la pantalla, la ficha entera: las líneas de sus secciones llegan a los bordes y el aire va
+     adentro (aquí, en la letra de la página: en la de la lectura, el margen en `em` mediría otra cosa) */
+  #ficha-tarea:has(> #leer) { margin-inline: calc(-1 * var(--pantalla-margen)); }
+  #ficha-tarea:has(> #leer) > .pie-elegido { margin-inline: 0; }
+  /* en el teléfono, una sola fila abajo: la barra de mensaje. Los actos de la lectura van arriba, en íconos en la barra de
+     la pantalla (leer.ts, `actosEnBarra`); y bajo la barra, solo el área segura, sin el aire de una línea */
+  .pie-elegido.con-actos:is(.angosto *) > .pie-acciones { display: none; }
+  #ficha-tarea > .pie-elegido:is(.angosto *) { --pie-hueco: env(safe-area-inset-bottom, 0px); }
+  #ficha-tarea > .pie-elegido:is(.angosto *)::after { border-top: 0; }
+
+  /* la conversación sobre lo elegido (web/conversar.ts): un panel del pie, en el hueco que la barra de mensaje deja
+     antes de ella. En el teléfono, una hoja sobre lo que se lee (abajo). En el escritorio, arriba de las acciones, bajo lo que se lee; y si lo que se lee tiene
+     una columna al lado (los vínculos de una lectura, quietos a la derecha), el panel deja su ancho (`--conv-lado`, lo
+     mide web/conversar.ts) y la columna sigue a su lado: ahí el pie no tiene fondo propio ni toma clics, cada fila el
+     suyo. Su fila, una cabecera de la casa (un ítem) del alto de las barras, con su línea arriba de borde a borde; y,
+     abierto, la conversación (conversacion.css) de su alto, chico o grande, medido en lo que queda de la pantalla */
+  .pie-elegido > .conv { order: -1; }
+  .conv:empty { display: none; }
+  .pie-elegido.con-lado { background: transparent; pointer-events: none; }
+  .pie-elegido.con-lado > *, .pie-elegido.con-lado::after { pointer-events: auto; }
+  .pie-elegido.con-lado > .pie-acciones, .pie-elegido.con-lado::after { background: var(--superficie); }
+  .conv-panel {
+    --conv-alto: min(40cqh, 24lh);
+
+    display: flex;
+    flex-direction: column;
+    margin-inline-end: var(--conv-lado, 0);
+    border-top: var(--borde);
+    background: var(--superficie);
+  }
+  .conv-panel.grande { --conv-alto: 70cqh; }
+  /* en el teléfono, una hoja sobre lo que se lee: sale de arriba del pie sin moverlo (ni lo que se lee), y cerrada no se
+     ve: la abre y la cierra su ícono en la barra de mensaje (web/conversar.ts, `alternar`). Abierta, con su fila arriba
+     (⌃ ⌄ ↗) y la conversación de la mitad de la pantalla, o casi entera */
+  .pie-elegido:is(.angosto *) { position: relative; }
+  .pie-elegido:is(.angosto *) > .conv { order: 0; position: absolute; inset-inline: 0; bottom: 100%; z-index: 4; }
+  .conv-panel.cerrado:is(.angosto *) { display: none; }
+  .conv-panel:is(.angosto *) { --conv-alto: 45cqh; }
+  .conv-panel.grande:is(.angosto *) { --conv-alto: 75cqh; }
+  /* y su fila dice cuántos mensajes; hace cuánto el último, en su globo (no cabe junto a ⌃ ⌄ ↗) */
+  .conv-cuando:is(.angosto *) { display: none; }
+  /* su ícono, en la columna del de la barra de abajo (el destino), con su relleno propio */
+  .conv-panel .conv-fila { box-sizing: border-box; height: var(--pantalla-barra-alto); padding: var(--barra-pad-y) var(--mensaje-margen); cursor: pointer; }
+  .conv-cuerpo { box-sizing: border-box; height: var(--conv-alto); min-height: 0; border-top: var(--borde); }
+  .conv-cuerpo[hidden] { display: none; }
 }
 
 /* El calendario, con los bloques del plan del día (vistas/dashboard/plan.ts). scripts/navegador.mjs
@@ -4342,11 +5171,23 @@ dialog.mudanza {
   .proy-lista { min-width: 0; container: proy-lista / inline-size; }
   /* la barra del buscador ya está fuera del aire de la pantalla: va de borde a borde de su columna */
   .proy-lista > .buscador-barra { margin-inline: 0; }
-  /* los filtros (componentes/filtros.ts), en su fila bajo el buscador, con el aire de las filas y el mismo arriba que
-     abajo (como en «tareas»): el primer separador no suma el suyo */
-  .proy-filtros { margin: var(--e-2) var(--pantalla-margen); }
+  /* la barra del buscador con los filtros (componentes/filtros.ts) y el orden a la derecha, como en productos y el
+     tablero: sin una fila aparte. Si no caben junto a lo escrito (una lista angosta, el teléfono), bajan a un segundo
+     renglón de la misma barra, a la derecha: lo escrito siempre se ve */
+  .proy-lista > .buscador-barra.proy-herr { box-sizing: border-box; height: auto; min-height: var(--pantalla-barra-alto); flex-wrap: wrap; }
+  .proy-herr:not(:is(.angosto *)) > .buscador { flex: 1 0 24ch; }
+  .proy-herr:not(:is(.angosto *)) > .buscador-herramientas { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; min-width: 0;
+    margin-inline-start: auto; }
+  /* y si tampoco caben en su renglón, los filtros se parten por grupos (filtros.css) */
+  .proy-herr .filtros { flex: 0 1 auto; }
+  /* en el teléfono, en una sola fila (buscador.css: la lupa y los filtros; filtros.css): sin el segundo renglón */
+  .proy-lista > .buscador-barra.proy-herr:is(.angosto *) { box-sizing: border-box; height: var(--pantalla-barra-alto); flex-wrap: nowrap; }
   :is(#proyectos, #iniciativas) > .sep:first-child { margin-top: 0; }
-  /* sin filtros (los negocios), la primera cabecera va pegada a la barra del buscador: la línea de ella la aparta */
+  /* el encabezado de la lista (componentes/encabezado.ts: los nombres de sus columnas, alineados con sus celdas), arriba,
+     pegado a la barra del buscador: su línea de abajo aparta la primera sección, que no lleva la suya */
+  :is(#proyectos, #iniciativas) > .encabezado + .sep { margin-top: 0; }
+  :is(#proyectos, #iniciativas) > .encabezado + .sep + .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
+  /* la primera cabecera va pegada a la barra del buscador: la línea de ella la aparta */
   .proy-lista > .buscador-barra + :is(#proyectos, #iniciativas) > .sep:first-child + .item.cabecera {
     box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
   .proy-lista > .vacio { padding-inline: var(--pantalla-margen); }
@@ -4355,9 +5196,27 @@ dialog.mudanza {
      calzan de una fila a otra, el plazo y cuántos pendientes (de una iniciativa, quién la lleva y cuántos) */
   .proy-lista .item-meta { display: flex; gap: 0 var(--item-hueco); }
   .proy-lista .item .cuando-p { width: 13ch; }
+  /* las columnas elegidas de un proyecto (columnas-proyecto.ts): cada una del ancho de su valor más largo (lo pone la
+     fila); lo que no cabe, cortado con «…» y entero en su globo */
+  .proy-lista .item .col-p { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proy-lista .item .col-p.tenue { color: var(--texto-apagado); }
+  .proy-lista .item .col-p > .celda { display: block; }
+  .proy-lista .item .col-p:is(.avance-p, .tocado-p, .monto-n, .probabilidad-n) { text-align: right; }
+  /* el estado de una iniciativa en palabras (interno): su círculo, un espacio y la palabra */
+  .proy-lista .item .col-p.estado-i .senal { margin-inline-end: 1ch; }
+  /* las de antes del nombre (un código: `nombre` entre las elegidas), al comienzo del texto, cada una de su ancho para
+     que el nombre empiece en el mismo lugar en todas las filas; tenues, como las del final, y no ceden */
+  .proy-lista .item .proy-antes { display: inline-flex; gap: 0 var(--item-hueco); vertical-align: bottom; margin-right: var(--item-hueco); }
+  .proy-lista .item .proy-antes > .col-p { color: var(--texto-tenue); }
   .proy-lista .item .cuando-p.tono-atencion { color: var(--atencion); }
   .proy-lista .item .tareas-p { width: 3ch; text-align: right; }
   .proy-lista .item .dueno-i { width: 12ch; overflow: hidden; text-overflow: ellipsis; }
+  /* quién la lleva y su plazo, celdas que se cambian (campo.css, web/campos.ts): del ancho de su columna, y su línea de
+     abajo al pasar el mouse o elegida con el teclado */
+  .proy-lista .item :is(.dueno-i, .plazo-i) > .celda { display: block; }
+  /* con su lugar para la marca (gira, ✓, ⚠) al final, que no le quita letras a la palabra */
+  .proy-lista .item :is(.dueno-i:has(> .celda), .dueno-i.con-celda) { width: calc(12ch + var(--celda-marca)); }
+  .proy-lista .item .plazo-i { width: calc(6ch + var(--celda-marca)); }
   /* una sección plegada en la página (vista.ts) deja sus filas escondidas: el separador que sigue se va y la cabecera
      de abajo usa la línea de la de arriba, como en la barra (seccion.css) */
   .proy-lista .sep[hidden] + .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
@@ -4371,7 +5230,7 @@ dialog.mudanza {
   /* lo primero que cede, cuando la lista se angosta: cuántos pendientes y quién la lleva, y en la barra del buscador el
      orden y la tabla extendida (lo buscado necesita su lugar, y la tabla no cabe); después, el plazo. El nombre nunca */
   @container proy-lista (max-width: 52ch) {
-    .proy-lista .item :is(.tareas-p, .dueno-i) { display: none; }
+    .proy-lista .item :is(.tareas-p, .dueno-i, .col-p.cede) { display: none; }
     .proy-herr :is(.orden, .corte.de-orden) { display: none; }
   }
 
@@ -4388,9 +5247,10 @@ dialog.mudanza {
   .proy-dos.extendida { grid-template-columns: minmax(0, 1fr); }
   .proy-dos.extendida :is(#proy-det, .proy-divisor) { display: none; }
   .proy-dos.extendida .proy-lista { overflow-x: auto; }
-  .proy-dos.extendida #proyectos { display: grid; column-gap: var(--entre-celdas);
-    grid-template-columns: calc(var(--item-pad-x) + var(--item-ranura)) minmax(24ch, max-content) max-content max-content max-content
-      max-content max-content fit-content(28ch) max-content calc(var(--item-ranura) + var(--item-pad-x)); }
+  .proy-dos.extendida #proyectos { display: grid; column-gap: var(--entre-celdas); }
+  /* sus columnas, las elegidas (columnas-proyecto.ts, `grillaTabla`): la fila las trae en `grid-template-columns`, cada
+     una de su ancho; el nombre se lleva lo que sobra (y sigue en otra línea si no le alcanza). Lo que no cabe en una
+     celda se corta con «…», entero en su globo */
   .proy-dos.extendida #proyectos > :not(.proy, .proy-cols) { grid-column: 1 / -1; }
   .proy-dos.extendida #proyectos > :is(.proy, .proy-cols) { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1;
     align-items: start; padding: 0; }
@@ -4400,24 +5260,47 @@ dialog.mudanza {
   /* su ⋯, como en la lista: al pasar el mouse o en la elegida */
   .proy-dos.extendida .proy .menu-fila { visibility: hidden; }
   .proy-dos.extendida .proy:is(:hover, .activa) .menu-fila { visibility: visible; }
-  .proy-dos.extendida :is(.proy, .proy-cols) :is(.que, .aviso-p) { white-space: normal; }
-  .proy-dos.extendida .proy :is(.estado-p, .etapa, .inicio-p, .cuando-p, .area-p, .tareas-p) { color: var(--texto-tenue); white-space: nowrap; }
+  .proy-dos.extendida :is(.proy, .proy-cols) .que { white-space: normal; }
+  .proy-dos.extendida :is(.proy, .proy-cols) > .col-p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proy-dos.extendida .proy > .col-p { color: var(--texto-tenue); }
+  .proy-dos.extendida .proy > .col-p.tenue { color: var(--texto-apagado); }
+  .proy-dos.extendida .proy > .col-p:is(.avance-p, .tocado-p) { text-align: right; }
+  /* una celda que se cambia (el estado, quién lo lleva, el plazo: campo.css), en la tinta del texto: se distingue de lo
+     que solo se lee */
+  .proy-dos.extendida .proy .celda { display: block; color: var(--texto); }
+  .proy-dos.extendida .proy .celda.solo-lectura { color: inherit; }
   .proy-dos.extendida .proy .estado-p.tenue { color: var(--texto-apagado); }
   .proy-dos.extendida .proy .cuando-p.tono-atencion, .proy-dos.extendida .proy .aviso-p { color: var(--atencion); }
+  /* que el estado a mano no calza con su fuente: tenue y en una línea, cortado con «…» (entero en su globo); debajo de
+     lo que no cuadra, si lo hay */
+  .proy-dos.extendida .proy .aviso-p > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .proy-dos.extendida .proy .aviso-p .desacuerdo-p { color: var(--texto-tenue); }
   .proy-dos.extendida .proy .tareas-p { text-align: right; }
   .proy-dos.extendida .proy .resto { color: var(--texto-tenue); }
   .proy-dos.extendida .proy.cerrado { color: var(--texto-tenue); }
-  /* los nombres de las columnas: el clic ordena por esa, y la que ordena va en la tinta del orden elegido */
-  .proy-cols { color: var(--texto-tenue); }
-  .proy-cols [data-orden-p] { cursor: pointer; }
-  .proy-cols [data-orden-p]:hover { color: var(--texto); }
-  .proy-cols .activo { color: var(--titulo); }
+  /* los nombres de las columnas (componentes/encabezado.ts, encabezado.css), una fila de la grilla: cada uno del ancho de
+     su columna, que no agranda (salvo lo de un ícono, si la columna está vacía) */
+  .proy-dos.extendida .proy-cols > .enc-celda { min-width: calc(var(--item-alto) * 1em); }
+  /* del alto de las filas con línea, como en la lista (la grilla les quita el relleno a sus filas) */
+  .proy-dos.extendida #proyectos > .proy-cols { padding-block: var(--e-1); }
   /* el detalle del elegido, a la derecha del divisor: quieto mientras la lista corre, bajo la barra de la pantalla, con
      su propio scroll si no cabe. Arriba su cabecera y abajo la pestaña que se ve (vista.ts, `data-ver`): el resumen, los
      pendientes o el documento */
   #proy-det { position: sticky; top: var(--pantalla-barra-alto); max-height: calc(100cqh - var(--pantalla-barra-alto));
     overflow-y: auto; min-width: 0; white-space: normal; }
-  .det-vacio { padding: var(--e-1) var(--pantalla-margen); }
+  /* al pie de la pantalla, con uno elegido, el pie de lo elegido (pie-elegido.ts: el de «tareas»): sus acciones y la
+     barra de mensaje, de borde a borde, debajo de la lista y del detalle, pegado abajo mientras la lista corre (ocupa su
+     lugar: lo último de la lista no queda tapado). Con él, la grilla y el detalle se acortan lo que mide (dos filas del
+     alto de las barras y el hueco de abajo, --pie-hueco), para que el detalle termine encima de él */
+  #proy-pie:has(.pie-elegido) { position: sticky; bottom: 0; z-index: 2; }
+  #dia:has(#proy-pie .pie-elegido) .proy-dos { min-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco) - var(--e-1)); }
+  #dia:has(#proy-pie .pie-elegido) #proy-det { max-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+  /* en la tabla extendida no hay detalle: tampoco pie */
+  .proy-dos.extendida ~ #proy-pie { display: none; }
+  /* sin elegido (o cerrado con su ✕), sin detalle: la lista a todo el ancho, sin divisor, como en productos. Gana a la
+     de «interno» (más específica) */
+  .proy-dos:not(:has(#proy-det .det-cab)) { grid-template-columns: minmax(0, 1fr); }
+  .proy-dos:not(:has(#proy-det .det-cab)) > :is(.proy-divisor, #proy-det) { display: none; }
   /* arriba, quedándose al bajar: su barra (componentes/pantalla.ts, la de cada pantalla: el nombre tal cual, cortado, y
      sus íconos), cómo va y las pestañas, cada una de borde a borde de la columna */
   .det-cab { position: sticky; top: 0; z-index: 1; background: var(--superficie); }
@@ -4427,13 +5310,19 @@ dialog.mudanza {
   #proy-det .pantalla-barra > [data-accion="proy-volver"] { display: none; }
   /* cómo va: una fila del alto de las demás, con el círculo en su ranura (la de la lista) y el texto en una línea,
      cortado con «…» (entero en su globo) */
-  .det-va { display: flex; align-items: baseline; padding: var(--e-1) var(--item-pad-x); line-height: var(--item-alto); white-space: nowrap;
+  .det-va { display: flex; align-items: baseline; padding: var(--barra-pad-y) var(--item-pad-x); line-height: var(--item-alto); white-space: nowrap;
     color: var(--texto-tenue); }
   .det-va-marca { flex: none; width: var(--item-ranura); text-align: center; }
   .det-va-marca .i { line-height: 1; }
   .det-va-texto { min-width: 0; padding-left: var(--item-texto-sangria); overflow: hidden; text-overflow: ellipsis; }
   .det-va b { color: var(--texto); font-weight: normal; }
   .det-va .tono-atencion { color: var(--atencion); }
+  /* lo cambiado desde «cómo va» (el estado de una iniciativa) y su deshacer: debajo, donde empieza su texto */
+  .det-cab > .campo-linea.en-cab { padding: 0 var(--item-pad-x) var(--e-1) calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria));
+    line-height: var(--item-alto); }
+  /* al pie de la lista, lo último que se cambió en ella (el estado de una iniciativa) y su deshacer: queda a la vista al
+     bajar */
+  #campos-pie:not(:empty) { position: sticky; bottom: 0; z-index: 1; background: var(--superficie); }
   /* sus pestañas (componentes/pestanas.ts): al pie de la cabecera, de borde a borde de la columna, con el aire de las
      filas */
   .pestanas.det-pest { --pestana-pad-x: var(--item-pad-x); }
@@ -4453,10 +5342,10 @@ dialog.mudanza {
      entero */
   .recorte:not(.entero) { max-height: 6lh; overflow: hidden; }
   .mas { display: block; color: var(--acento); cursor: pointer; }
-  /* los datos de su ficha: el campo apagado, el valor al lado */
-  .det-datos { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--h-2); margin: 0; }
-  .det-datos dt { color: var(--texto-tenue); }
-  .det-datos dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  /* los datos: cada uno un campo (campo.css, web/campos.ts), de borde a borde de la columna como un ítem (el campo trae el
+     margen de la pantalla adentro) */
+  .det-campos :is(.campos) { margin-inline: calc(-1 * var(--pantalla-margen)); }
+  .det-campos .det-mas > summary { line-height: var(--item-alto); }
   .det-mas > summary { color: var(--texto-tenue); cursor: pointer; list-style: none; }
   .det-mas > summary::-webkit-details-marker { display: none; }
   .det-pie { margin-top: var(--e-3); color: var(--texto-tenue); }
@@ -4494,8 +5383,20 @@ dialog.mudanza {
     .proy-divisor, .proy-dos:not(.viendo-detalle) #proy-det, #proy-det:not(:has(.det-cab)),
     .proy-dos.viendo-detalle:has(#proy-det .det-cab) .proy-lista { display: none; }
     #proy-det { position: static; max-height: none; overflow: visible; }
+    /* la pantalla propia del detalle: de su alto entero bajo la barra, y el pie de lo elegido al pie de la pantalla; en
+       la lista, sin pie (como «tareas», el pie es del que se ve) */
+    #dia:has(#proy-pie .pie-elegido) #proy-det:has(> .det-cab) { max-height: none; min-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+    .proy-dos:not(.viendo-detalle) ~ #proy-pie { display: none; }
     .det-cab { top: var(--pantalla-barra-alto); }
+    /* en el enfoque del teléfono (web/juntar.ts, `enfoque-detalle`): la barra de la pantalla se va con la cabecera, y la
+       del detalle, con su «‹», es la de arriba */
+    #dia:has(#proy-pie .pie-elegido) #proy-det:has(> .det-cab):is(.enfoque-detalle *) { min-height: calc(100cqh - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+    .det-cab:is(.enfoque-detalle *) { top: 0; }
     #proy-det .pantalla-barra > [data-accion="proy-volver"] { display: inline-block; }
+    /* en el teléfono, un blanco táctil con su ícono al medio, como los demás botones (pantalla.css) */
+    #proy-det .pantalla-barra > [data-accion="proy-volver"]:is(.angosto *) { display: inline-flex; }
+    /* aquí se sale del detalle con «‹», que deja lo elegido: la ✕ sobra */
+    #proy-det .pantalla-acciones > [data-accion="proy-cerrar"] { display: none; }
   }
 }
 
@@ -4564,6 +5465,12 @@ dialog.mudanza {
 
     & b { color: var(--amarillo); text-transform: uppercase; }
   }
+
+  /* en el teléfono, el menú es una fila de pestañas táctil, de borde a borde, y las que no caben van a su «⋯»
+     (componentes/pestanas.ts); el menú de la izquierda no está. En otra parte, las pestañas no están */
+  .config-pestanas { display: none; }
+  .config-pestanas:is(.angosto *) { display: flex; margin: calc(-1 * var(--e-1)) calc(-1 * var(--pantalla-margen)) var(--e-2); }
+  .config:is(.angosto *) .config-menu { display: none; }
 
   /* angosto (un celular): el menú arriba, en una fila */
   @container (max-width: 620px) {
@@ -5526,7 +6433,7 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     gap: var(--h-2);
     align-items: baseline;
     height: var(--pantalla-barra-alto);
-    padding: var(--e-1) var(--h-2);
+    padding: var(--barra-pad-y) var(--h-2);
     overflow: hidden;
     border-bottom: var(--borde);
     white-space: nowrap;
@@ -5561,7 +6468,7 @@ dialog.ventana-dialogo.ventana-documento.lectura {
       width: 100%;
       height: var(--pantalla-barra-alto);
       margin: 0;
-      padding: var(--e-1) 0;
+      padding: var(--barra-pad-y) 0;
       border-bottom: var(--borde);
       text-align: center;
     }
@@ -5777,7 +6684,7 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     gap: var(--h-2);
     align-items: baseline;
     height: var(--pantalla-barra-alto);
-    padding: var(--e-1) var(--h-2);
+    padding: var(--barra-pad-y) var(--h-2);
 
     & > .doc-lado-pliegue { width: auto; height: auto; margin-left: auto; padding: 0; border-bottom: 0; }
   }
@@ -5965,79 +6872,88 @@ dialog.ventana-dialogo.ventana-documento.lectura {
 
 /* La ficha de una lectura (vistas/dashboard/leer.ts): un ítem de una pestaña con `vista = "lectura"`, para leerlo con
    calma. Dos registros, cada uno de un solo tamaño: el del texto (con serifa, más grande, un ancho de lectura) y el de
-   telar alrededor (la letra de la terminal, en su tamaño: de dónde viene, los rótulos, las notas, los botones). Dentro
-   de cada uno, lo que importa se distingue por color y peso, no por tamaño. Ancho, el texto y al lado, quieto, el
-   margen con sus conexiones; angosto, una columna. scripts/navegador.mjs lo junta en src/telar/web/marco.css. */
+   telar alrededor (la letra de la terminal, en su tamaño: de dónde viene, las cabeceras de sección, las notas, los
+   botones). Dentro de cada uno, lo que importa se distingue por color y peso, no por tamaño.
+
+   Arriba el título, de dónde viene, por qué está aquí y el original; después una sección por cosa (el resumen, lo que
+   anota el curador, los vínculos, los comentarios, más), cada una con su cabecera de la casa (componentes/seccion.ts,
+   un ítem con la flecha de plegar) entre dos líneas de borde a borde. Ancho, todo en la columna del texto y los vínculos
+   al lado, quietos, tras su línea; angosto, una columna. Al pie, pegado abajo, el pie de lo elegido con los actos y la
+   barra de los comentarios (dia.css). scripts/navegador.mjs lo junta en src/telar/web/marco.css. */
 
 @scope (.leer) {
   :scope {
     --tam-leer: 18px;
     --ancho-leer: 60ch;
-    /* el aire a los lados: donde cuelga la raya de una anotación */
-    --aire-leer: clamp(.6rem, 4cqw, 3rem);
+    /* el aire a los lados del texto: donde cuelga la raya de una anotación */
+    --aire-leer: clamp(.8rem, 4cqw, 3rem);
 
     display: grid;
-    grid-template-columns: minmax(0, var(--ancho-leer)) minmax(24ch, 32ch);
-    gap: 0 5ch;
+    grid-template-columns: minmax(0, 1fr) minmax(30ch, 38ch);
     align-items: start;
-    justify-content: center;
     box-sizing: border-box;
-    padding: 2.2rem var(--aire-leer) 5rem;
     color: var(--fg);
     font-family: var(--serifa);
-    line-height: 1.65;
     white-space: normal;
   }
+
+  /* en el teléfono, el aire de los lados es el margen de la pantalla, la columna de todas las filas (en px: la ficha lleva
+     otra letra, y el margen se mide en la de la página; --celda-borde y --hueco-cuarto ya lo están, tokens.css) */
+  :scope:is(.angosto *) { --aire-leer: calc(var(--celda-borde) + var(--hueco-cuarto) / 2); }
 
   /* el dashboard fuerza un solo tamaño (dia.css, `#dia *`, con un id): la lectura tiene el suyo, con su id */
   :scope#leer { font-size: var(--tam-leer) !important; }
 
   * { box-sizing: border-box; }
 
-  /* el registro de telar: la letra de la terminal, en su tamaño */
+  /* el registro de telar: la letra de la terminal, en su tamaño (y lo de adentro lo hereda) */
   .rotulo,
-  .dateline,
-  .procedencia,
+  .porque-aqui,
+  .fuente-leer,
+  .original-leer,
   .procesando,
   .relaciones,
   .anotado,
-  .decidir,
   .ayuda,
   .seguir,
-  .fuentes,
-  .margen-leer,
+  .el-resto,
+  .cuando-com,
+  .mas-leer,
   a.nota {
     font-family: var(--letra), iconos, monospace;
     line-height: 1.5;
   }
 
-  :scope#leer :is(.rotulo, .dateline, .procedencia, .procesando, .anotado, .decidir, .ayuda, .seguir, .fuentes, .margen-leer, a.nota, .prosa code, .relaciones) {
+  :scope#leer :is(.item, .rotulo, .porque-aqui, .fuente-leer, .original-leer, .procesando, .anotado, .ayuda, .seguir, .el-resto,
+    .cuando-com, .mas-leer, a.nota, .prosa code, .relaciones) {
     font-size: var(--tam) !important;
   }
+
+  /* las filas de la casa (las cabeceras de sección, las tarjetas de los vínculos): su letra, y su alto de línea el suyo */
+  .item { font-family: var(--letra), iconos, monospace; }
+  .sec-leer > .item.cabecera { line-height: var(--item-alto); }
 
   :scope#leer .seguir .que { font-size: var(--tam-leer) !important; }
 
   .i { font-family: iconos, var(--letra), monospace; }
   a { color: var(--acento); text-decoration: none; cursor: pointer; }
   a:hover { text-decoration: underline; }
+  .tenue { color: var(--dim); }
 
-  /* la columna de lectura: el texto, la respuesta y lo que sigue; el margen, al lado */
-  .texto-leer,
-  .respuesta-leer,
-  .seguir { grid-column: 1; }
+  /* todo en la columna del texto; los vínculos, al lado */
+  > :not(.margen-leer) { grid-column: 1; min-width: 0; }
 
-  /* arriba: el carril y los temas, el título y de dónde viene; tranquilo */
-  .cab-leer { margin-bottom: 2.4rem; }
-  .dateline { display: flex; flex-wrap: wrap; gap: 0 1.5ch; color: var(--dim); }
-  .dateline .carril { font-weight: bold; }
-  .dateline .marca { display: inline-flex; align-items: center; gap: .6ch; }
-  .dateline .tema + .tema::before { color: var(--dim); content: "· "; }
-  .dateline a.tema { color: var(--dim); text-decoration: underline dotted; }
-  .dateline a.tema:hover,
-  .dateline a.tema.abierta { color: var(--acento); }
+  /* arriba: el título (lo primero, en la letra del texto), de dónde viene (una línea, tenue), por qué está aquí (el
+     carril en su color y su prioridad, en una línea) y el original. Al ancho de lectura, centrado */
+  .cab-leer {
+    width: 100%;
+    max-width: calc(var(--ancho-leer) + 2 * var(--aire-leer));
+    margin-inline: auto;
+    padding: 1.6rem var(--aire-leer) 1.3rem;
+  }
 
   h1 {
-    margin: .6rem 0 .5rem;
+    margin: 0 0 .5rem;
     color: var(--fg);
     font: inherit;
     font-weight: 700;
@@ -6045,15 +6961,49 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     text-wrap: balance;
   }
 
-  .procedencia { color: var(--dim); }
-  .procedencia .original { white-space: nowrap; }
+  .fuente-leer { overflow: hidden; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+  .porque-aqui { display: flex; flex-wrap: wrap; align-items: baseline; color: var(--dim); }
+  .porque-aqui .carril { font-weight: bold; }
+  .porque-aqui .marca { display: inline-flex; align-items: center; gap: .6ch; }
+  .punto { color: var(--dim); white-space: pre; }
+  .original-leer { display: flex; flex-wrap: wrap; gap: .2rem 2ch; margin-top: .55rem; }
+  .original-leer .original { font-weight: bold; }
+  .original-leer .web { color: var(--dim); }
+  .original-leer .com-original { color: var(--violeta); }
+  .original-leer .web:hover { color: var(--acento); }
+  .sin-copia { color: var(--atencion); }
 
-  /* el texto */
-  .bloque-leer { margin: 0 0 2rem; }
-  .bloque-leer .rotulo { margin-bottom: .5rem; color: var(--dim); }
+  /* volviendo a procesar: arriba de todo, con el círculo que gira, en la tinta de lo que trabaja */
+  .procesando { margin-bottom: 1rem; color: var(--dim); }
+
+  /* cada sección: su cabecera entre dos líneas de borde a borde, del alto de las barras; plegada, solo la cabecera (la
+     línea de abajo la pone la que sigue) */
+  .sec-leer > .item.cabecera {
+    box-sizing: border-box;
+    height: calc(var(--pantalla-barra-alto) + 1px);
+    padding-block: var(--barra-pad-y);
+    border-top: var(--borde);
+    border-bottom: var(--borde);
+  }
+
+  .sec-leer.plegada > .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); border-bottom: 0; }
+  .sec-leer.plegada > .sec-cuerpo { display: none; }
+
+  .sec-cuerpo {
+    width: 100%;
+    max-width: calc(var(--ancho-leer) + 2 * var(--aire-leer));
+    margin-inline: auto;
+    padding: .9rem var(--aire-leer) 1.3rem;
+  }
+
+  /* el texto, con su interlineado holgado (solo el texto: lo que mide en `lh` alrededor, las barras de la pantalla,
+     sigue con el de la página) */
+  .prosa,
+  .texto-com { line-height: 1.65; }
 
   .prosa {
     & p { margin: 0 0 1.05em; }
+    & p:last-child, & ul:last-child { margin-bottom: 0; }
     & ul { margin: 0 0 1.05em; padding-left: 1.3em; }
     & li { margin: .25em 0; }
     & b { font-weight: 700; }
@@ -6061,21 +7011,22 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     & code { color: var(--cian); font-family: var(--letra), monospace; }
   }
 
-  /* lo que el curador escribe para ti, con la raya de su color */
+  /* lo que el curador anota para ti: su cabecera en el color de su carril, y la raya en el aire de al lado del texto */
   .anotacion {
-    position: relative;
+    & > .item.cabecera .item-titulo { color: var(--c); }
+    & .sec-cuerpo { position: relative; }
 
-    /* la raya va en el aire de al lado, para que el texto siga alineado con el título */
-    &::before {
+    & .sec-cuerpo::before {
       position: absolute;
-      inset: .25em auto .25em -1.4rem;
+      inset: calc(.9rem + .25em) auto 1.3rem calc(var(--aire-leer) - 1.2rem);
       width: 2px;
       background: var(--c);
       content: "";
     }
-
-    & .rotulo { color: var(--c); }
   }
+
+  /* lo que el curador escribió de más: a un clic */
+  .el-resto { display: inline-block; margin-top: .6rem; }
 
   /* una nota de la casa que nombra el texto: se abre al lado (o, angosto, ahí mismo) */
   a.nota {
@@ -6090,10 +7041,41 @@ dialog.ventana-dialogo.ventana-documento.lectura {
   a.nota:hover { text-decoration: none; background: color-mix(in srgb, var(--acento) 22%, transparent); }
   a.nota.abierta:hover { background: var(--acento); }
 
+  /* los comentarios: cada uno con su fecha arriba, tenue, y su texto en la letra de la lectura */
+  .comentarios-leer {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    & li + li { margin-top: .9rem; }
+  }
+
+  .cuando-com { color: var(--dim); }
+  .texto-com { overflow-wrap: anywhere; }
+  .texto-com p { margin: 0 0 .6em; }
+  .texto-com p:last-child { margin: 0; }
+
+  /* lo que ya se respondió, en una ficha de antes */
+  .anotado { color: var(--verde); overflow-wrap: anywhere; }
+  .ayuda { margin: 0; color: var(--dim); }
+
+  /* más: un rótulo tenue y su valor por fila */
+  .mas-leer {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: .35rem 2ch;
+  }
+
+  .fila-mas { display: contents; }
+  .rotulo-mas { color: var(--dim); }
+  .valor-mas { overflow-wrap: anywhere; }
+  .mas-leer a.tema { color: var(--fg); text-decoration: underline dotted; }
+  .mas-leer a.tema:hover,
+  .mas-leer a.tema.abierta { color: var(--acento); }
+
   .fuentes {
     margin: 0;
     padding: 0;
-    color: var(--dim);
     list-style: none;
 
     & li { overflow-wrap: anywhere; }
@@ -6101,54 +7083,14 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     & a:hover { color: var(--acento); }
   }
 
-  /* al final, lo que se piensa después de leer: la caja del porqué y la respuesta, sin números ni apuro */
-  .respuesta-leer {
-    margin: 1rem 0 2rem;
-    padding-top: 1.4rem;
-    box-shadow: inset 0 1px 0 var(--linea);
-
-    & .rotulo { margin-bottom: .6rem; color: var(--dim); }
-  }
-
-  /* lo que ya se respondió: queda a la vista, en el color del carril */
-  .anotado { margin-bottom: .6rem; color: var(--c, var(--verde)); overflow-wrap: anywhere; }
-
-  textarea {
-    display: block;
-    width: 100%;
-    padding: .7rem .9rem;
-    border: 0;
-    border-radius: 0;
-    color: var(--fg);
-    background: var(--bg-barra);
-    font: inherit;
-    line-height: 1.55;
-    resize: vertical;
-    box-shadow: inset 2px 0 0 var(--linea);
-  }
-
-  textarea:focus { outline: none; box-shadow: inset 2px 0 0 var(--c, var(--acento)); }
-  textarea::placeholder { color: var(--dim); font-style: italic; }
-
-  .decidir { display: flex; flex-wrap: wrap; gap: .4rem 3ch; margin-top: .8rem; }
-
-  .decision {
-    color: var(--fg);
-
-    &.si { color: var(--verde); }
-    &.no { color: var(--rojo); }
-  }
-
-  .ayuda { margin: .5rem 0 0; color: var(--dim); }
-
   /* lo que sigue: el título del próximo, para pasar cuando se quiera; respondido, en la tinta del enlace */
   .seguir {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     gap: .6rem 3ch;
-    padding-top: 1.4rem;
-    box-shadow: inset 0 1px 0 var(--linea);
+    padding: 1rem calc(var(--aire-leer)) 1.4rem;
+    border-top: var(--borde);
 
     & .rotulo { color: var(--dim); }
     & .que { color: var(--fg); font-family: var(--serifa); }
@@ -6199,29 +7141,31 @@ dialog.ventana-dialogo.ventana-documento.lectura {
 
   .mas-conexiones { display: inline-block; margin: .3lh 0; color: var(--dim); }
 
-  /* el margen: al lado del texto, quieto mientras se lee, bajo la barra de la pantalla (que también queda arriba) */
+  /* los vínculos: al lado del texto, quietos mientras se lee, bajo la barra de la pantalla y sobre el pie, tras su línea
+     de alto completo; su cabecera arriba, sin la línea de arriba (ya está la de la barra) */
+  /* en la letra de telar y con el interlineado de la página: su `top` y su alto se miden en barras (--pantalla-barra-alto,
+     en `lh`) */
+  :scope#leer .margen-leer { font-family: var(--letra), iconos, monospace; font-size: var(--tam) !important; }
+
   .margen-leer {
-    grid-row: 1 / span 3;
+    grid-row: 1 / span 9;
     grid-column: 2;
     position: sticky;
-    top: 2.6rem;
-    max-height: calc(100cqh - 4rem);
-    padding: .2rem 0 1rem 2ch;
+    top: var(--pantalla-barra-alto);
+    min-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco));
+    max-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco));
     overflow: auto;
-    box-shadow: inset 1px 0 0 var(--linea);
+    border-left: var(--borde);
+
+    & > .sec-leer > .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
+    & .sec-cuerpo { max-width: none; padding: .8rem 1.4ch 1rem; }
   }
 
-  /* sin nada que llevar al grafo, no hay margen: el texto solo, al centro */
-  &.sin-notas { grid-template-columns: minmax(0, var(--ancho-leer)); }
+  /* sin nada que llevar al grafo, no hay margen: el texto solo, al ancho entero */
+  &.sin-notas { grid-template-columns: minmax(0, 1fr); }
 
-  /* volviendo a procesar: arriba de todo, con el círculo que gira, en la tinta de lo que trabaja */
-  .procesando { margin-bottom: 1.4rem; color: var(--dim); }
-
-  /* «conexiones» (relaciones.ts): una tarjeta por cada una, las propuestas y las otras notas que nombra el texto;
-     ninguna entra si no se elige */
+  /* «vínculos» (relaciones.ts): una tarjeta por cada una, las propuestas y las otras notas que nombra el texto */
   .relaciones {
-    margin-bottom: 1.6lh;
-
     & > .rotulo { margin-bottom: .3lh; color: var(--dim); }
     & .cuenta-rel { margin-left: 1ch; color: var(--fg); }
     /* lo que le falta a una nota nombrada para entrar (su tipo, su porqué): la pregunta, en la tinta de lo apagado */
@@ -6229,9 +7173,9 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     & a.por-elegir:hover { color: var(--acento); }
   }
 
-  /* cada tarjeta: el círculo (lleno: entra; aro: no), el título de la nota, lo que dice (su resumen, en el color del
-     texto, hasta tres líneas: es lo que más se lee), la relación en una línea (el tipo en su color, y su porqué, tenue)
-     y los puntos. Las que nombra el texto van después de las propuestas, con más aire entre unas y otras */
+  /* cada tarjeta: el círculo (lleno: vinculada; aro: no), el título de la nota, lo que dice (su resumen, en el color
+     del texto, hasta tres líneas: es lo que más se lee), la relación en una línea (el tipo en su color, y su porqué,
+     tenue) y los puntos. Las que nombra el texto van después de las propuestas, con más aire entre unas y otras */
   .lista-rel {
     & .rel:not(.nombrada) + .rel.nombrada { margin-top: var(--tarjeta-aire); }
     /* un punto por cada conexión que la nota ya tiene: se ve cuál ya es un centro */
@@ -6261,7 +7205,7 @@ dialog.ventana-dialogo.ventana-documento.lectura {
   .detalle-rel {
     margin-top: 1lh;
     padding-top: .6lh;
-    box-shadow: inset 0 1px 0 var(--linea);
+    border-top: var(--borde);
 
     & .fila-rel { margin-bottom: .35lh; }
     & .rotulo-rel { margin-right: 1ch; color: var(--dim); }
@@ -6270,16 +7214,27 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     & .ancla-rel { color: var(--dim); font-style: italic; }
   }
 
-  /* el porqué: el campo de la caja de «tu lectura», a su tamaño */
+  /* el porqué: un campo a su tamaño */
   textarea.porque-campo {
+    display: block;
+    width: 100%;
     min-height: calc(2lh + .8rem);
     padding: .4rem .8ch;
+    border: 0;
+    border-radius: 0;
+    color: var(--fg);
+    background: var(--bg-barra);
+    font: inherit;
     line-height: 1.5;
     resize: none;
+    box-shadow: inset 2px 0 0 var(--linea);
     field-sizing: content;
   }
 
-  /* conectar: en el color de su tipo; sin tipo o sin porqué, apagado y con lo que le falta. Conectada, lo dice */
+  textarea.porque-campo:focus { outline: none; box-shadow: inset 2px 0 0 var(--c, var(--acento)); }
+  textarea.porque-campo::placeholder { color: var(--dim); font-style: italic; }
+
+  /* vincular: en el color de su tipo; sin tipo o sin porqué, apagado y con lo que le falta. Vinculada, lo dice */
   .accion-rel { margin-top: .5lh; }
   .conectar-rel { color: var(--c, var(--acento)); font-weight: bold; }
   .conectar-rel.incompleta { color: var(--dim); font-weight: normal; }
@@ -6297,22 +7252,27 @@ dialog.ventana-dialogo.ventana-documento.lectura {
   .prosa::highlight(ancla-magenta) { background: color-mix(in srgb, var(--magenta) 28%, transparent); }
   .prosa::highlight(ancla-violeta) { background: color-mix(in srgb, var(--violeta) 28%, transparent); }
 
-  /* angosto (el celular, o el panel chico): una columna, con el margen entre el texto y la respuesta */
+  /* angosto (el celular, o el panel chico): una columna, en el orden del HTML: el texto, los vínculos (con su línea de
+     arriba, como toda sección), los comentarios, más y lo que sigue */
   @container (width < 820px) {
-    :scope { display: block; max-width: calc(var(--ancho-leer) + 2 * var(--aire-leer)); margin: 0 auto; }
+    :scope { display: block; }
 
     .margen-leer {
       position: static;
+      min-height: 0;
       max-height: none;
-      padding: 1.4rem 0 0;
       overflow: visible;
-      box-shadow: inset 0 1px 0 var(--linea);
+      border-left: 0;
+
+      & > .sec-leer > .item.cabecera { height: calc(var(--pantalla-barra-alto) + 1px); border-top: var(--borde); }
+      & .sec-cuerpo { max-width: calc(var(--ancho-leer) + 2 * var(--aire-leer)); padding: .9rem var(--aire-leer) 1.3rem; }
     }
   }
 
   @container (width < 520px) {
-    :scope { --tam-leer: 17px; padding-top: 1.2rem; }
-    .anotacion::before { left: -.8ch; }
+    :scope { --tam-leer: 17px; }
+    .cab-leer { padding-top: 1.1rem; }
+    .anotacion .sec-cuerpo::before { left: calc(var(--aire-leer) - .8ch); }
   }
 }
 
@@ -6341,6 +7301,48 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     overscroll-behavior: contain;
 
     & > * { max-width: 100ch; margin-inline: auto; }
+  }
+  /* en el teléfono, el aire de los lados es el margen de la pantalla: el círculo de quién habló, en la columna de todas
+     las filas (como el de una tarjeta) */
+  .turnos:is(.angosto *) { padding-inline: max(var(--pantalla-margen), env(safe-area-inset-left)) max(var(--pantalla-margen), env(safe-area-inset-right)); }
+
+  /* en el teléfono, cada fila del pie (las teclas; la caja con enviar) mide el blanco táctil, y cada tecla es un
+     cuadrado de ese alto: el pie, sin aire propio arriba ni abajo (el área segura de abajo sigue), y el campo con una
+     línea de texto al medio de su fila (--barra-pad-y, densidades.css) */
+  footer:is(.angosto *) {
+    --celda: var(--tactil);
+
+    padding-block: 0 env(safe-area-inset-bottom);
+
+    & .escribir textarea { padding-block: var(--barra-pad-y); }
+    /* las teclas, en una fila sin correr de lado: las que no caben, a su «⋯» (web/juntar.ts), una tecla más */
+    & .teclas { overflow: hidden; }
+    & .teclas > .fuera { display: none; }
+    & .teclas > .juntar-mas {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      inline-size: var(--celda);
+      block-size: var(--celda);
+      color: var(--item-accion);
+      cursor: pointer;
+    }
+
+    /* de borde a borde, como las barras: lo primero de cada fila, en el margen de la pantalla, y lo último terminando en
+       el otro. Las teclas de contestar son una familia y la voz, las skills y su «⋯» otra: cada tecla, una celda junta
+       (--celda-junta, tokens.css), a un cuarto de la de al lado, con el blanco del alto de la fila repartido al medio; su
+       glifo, del tamaño de los íconos de las otras barras (la celda ya no deja aire de más) */
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+
+    & :is(.teclas, .escribir) .i { font-size: inherit; }
+    & .teclas { padding-inline: var(--celda-borde); }
+    & .teclas > :is(button, .juntar-mas) { inline-size: var(--celda-junta); }
+    & .teclas > button.voz { inline-size: auto; padding-inline: calc(var(--hueco-cuarto) / 2); }
+    /* el círculo de lo enviado, en una celda junta: al medio de la ranura del margen, como el círculo de un ítem */
+    & .escribir { padding-inline-start: var(--celda-borde); }
+    & .escribir .dijo { inline-size: var(--celda-junta); }
+    & .escribir button.enviar { inline-size: var(--tactil); justify-content: flex-end; padding-inline-end: var(--pantalla-margen); }
   }
 
   /* todo con la misma letra: lo secundario se distingue por color, nunca por tamaño */
@@ -6426,6 +7428,13 @@ dialog.ventana-dialogo.ventana-documento.lectura {
 
     /* lo enviado que todavía no aparece en la conversación: tenue, hasta que llega */
     &.pendiente { opacity: .55; }
+
+    /* lo que telar le agregó a un mensaje de la persona (el contexto de una instrucción, el encuadre de una conversación
+       sobre algo: web/conversacion.ts, `separarContexto`): plegado bajo lo que escribió, tenue; abierto, corre por dentro */
+    & .contexto { margin-top: var(--e-1); color: var(--texto-tenue); white-space: normal; }
+    & .contexto > summary { cursor: pointer; }
+    & .contexto > summary:hover { color: var(--texto); }
+    & .contexto-texto { max-block-size: 16lh; overflow-y: auto; white-space: pre-wrap; }
 
     /* lo que hace el agente ahora: una línea gris, cortada con «…» si no cabe; en la ranura, un punto */
     &.herramienta {
@@ -6900,6 +7909,9 @@ body.catalogo {
   /* contestar: cada ventana arriba de su celda, del ancho de la celda; «abrir» la abre de verdad */
   .cat-contestar .cat-grilla { align-items: start; row-gap: var(--e-2); }
   .cat-contestar .ventana.contestar { width: 100%; }
+  /* vincular: igual, cada ventana arriba de su celda y de su ancho */
+  .cat-vincular .cat-grilla { align-items: start; row-gap: var(--e-2); }
+  .cat-vincular .ventana.vincular { width: 100%; }
   /* la ventana de mundos (catalogo-mundos.ts): cada estado, con una ventana por tema, lado a lado si caben; los artes y
      «probar uno», del tema de la primera columna */
   .cat-mundos-estado { margin: var(--e-3) 0 var(--e-1); font-size: inherit; font-weight: normal; }
@@ -6924,6 +7936,83 @@ body.catalogo {
   }
   .cat-probar-lado { display: flex; flex-direction: column; gap: var(--e-1); }
   .cat-probar-ventana { width: calc(var(--mundos-tarjeta-ancho) + 2px); }
+  /* las animaciones (catalogo-animaciones.ts): cada una con su fila y su panel a la izquierda y sus controles a la
+     derecha; el panel se agranda arrastrando su esquina (la animación se vuelve a dibujar a su tamaño) */
+  .an-indice { display: flex; flex-wrap: wrap; gap: 0 var(--h-2); margin: 0 0 var(--e-2); }
+  .an-ficha { margin: 0 0 var(--e-3); padding-top: var(--e-2); border-top: var(--borde); }
+  .an-ficha h3 { margin: 0 0 var(--e-1); font-size: inherit; font-weight: normal; color: var(--titulo); }
+  .an-porque { max-width: 110ch; margin: 0 0 var(--e-2); }
+  .an-cuerpo { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: start; }
+  .an-vistas { display: flex; flex: 1 1 64ch; flex-direction: column; gap: var(--e-1); min-width: 0; max-width: 110ch; }
+  .an-rotulo span { color: var(--texto-apagado); }
+  .an-muestra-fila { border: var(--borde); }
+  .an-muestra-panel { padding: 0; }
+  .an-muestra-comparar { padding: 0; border: 0; }
+  .an-comparar { display: grid; gap: var(--e-1) var(--h-2); }
+  .an-comparar-celda { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+  .an-comparar-celda .an-muestra-fila { border: var(--borde); border-bottom: 0; }
+  .an-comparar-celda .an-panel { resize: none; }
+  .an-panel {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 12ch;
+    min-height: 2lh;
+    max-width: 100%;
+    overflow: hidden;
+    border: var(--borde);
+    resize: both;
+  }
+  .an-lienzo { height: 100%; }
+  .an-controles { display: flex; flex: 0 1 46ch; flex-direction: column; gap: 0; min-width: 30ch; }
+  .an-param { display: flex; gap: var(--h-1); align-items: center; min-height: 1.6lh; }
+  .an-param-nombre { flex: none; width: 12ch; color: var(--texto-tenue); }
+  .an-param input[type="range"] { flex: 1 1 auto; min-width: 8ch; accent-color: var(--acento); }
+  .an-param output { flex: none; width: 6ch; color: var(--texto); text-align: right; }
+  .an-param :is(select, input[type="text"]) {
+    min-width: 0;
+    padding: 0 var(--h-1);
+    border: var(--borde);
+    border-radius: 0;
+    background: transparent;
+    color: var(--texto);
+    font: inherit;
+  }
+  .an-param input[type="text"] { flex: 1 1 auto; }
+  .an-param input[type="checkbox"] { accent-color: var(--acento); }
+  .an-botones { display: flex; gap: var(--h-2); margin: var(--e-1) 0; }
+  .an-boton { color: var(--acento); cursor: pointer; }
+  .an-codigo {
+    margin: 0;
+    padding: var(--e-1) var(--h-1);
+    overflow-x: auto;
+    border: var(--borde);
+    color: var(--texto-tenue);
+    white-space: pre;
+  }
+  .an-item .an-en-fila,
+  .an-item > .animacion { flex: 1 1 0; min-width: 4ch; margin-inline-start: var(--h-1); }
+  /* en la barra: la de hoy y la de con animación, lado a lado, del ancho de la barra */
+  .an-barras { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: start; }
+  .an-barra-tema { width: 300px; }
+  .an-muestra-barra { border: var(--borde); }
+  .an-vacia { height: 3lh; margin: 0 var(--h-1); }
+  .an-vacia-hoy { padding: 0 var(--h-2); }
+  /* en cada tema: una grilla, una fila por animación y una columna por tema */
+  .an-temas { display: grid; gap: var(--e-1) var(--h-2); align-items: start; overflow-x: auto; }
+  .an-temas-nombre { padding-top: var(--e-1); color: var(--titulo); }
+  .an-muestra-tema { border: var(--borde); }
+  .an-muestra-tema .an-panel { border: 0; border-top: var(--borde); resize: none; }
+  /* una sola, a pantalla completa (#animaciones/ver/<clave>): su fila arriba, el panel en todo lo demás */
+  .an-muestra-entera { padding: 0; }
+  .an-entera { display: flex; flex-direction: column; box-sizing: border-box; height: 100vh; }
+  .an-entera-cab { padding: var(--e-1) var(--h-2); border-bottom: var(--borde); }
+  .an-entera-filas { border-bottom: var(--borde); }
+  .an-entera-barra { width: 300px; border-right: var(--borde); border-bottom: var(--borde); }
+  .an-entera-panel { flex: 1 1 auto; min-height: 0; }
+  .an-tabla { border-collapse: collapse; }
+  .an-tabla :is(th, td) { padding: 0 var(--h-2) 0 0; text-align: left; vertical-align: top; }
+  .an-tabla th { color: var(--texto-tenue); font-weight: normal; }
+
   /* los botones (catalogo-botones.ts): cada ventana del ancho de su celda; cada forma, con su juicio y «probar» */
   .cat-botones .cat-grilla { align-items: start; row-gap: var(--e-1); }
   .cat-botones .cat-nombre { padding-top: .5lh; white-space: normal; cursor: default; }
@@ -7120,7 +8209,6 @@ body.catalogo {
   .cat-cabs { display: flex; flex-direction: column; gap: var(--e-1); align-items: flex-start; margin-bottom: var(--e-3); overflow-x: auto; }
   .cat-cab-marco { flex: none; border: var(--borde); }
   .cat-cab.en-detalle .cab-volver { display: block; }
-  .cat-cab.en-detalle .logo { display: none; }
   .muestra.cat-jornada { padding: var(--e-1) var(--h-1); background: var(--bg-barra); }
 
   .cat-anchos { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: flex-start; }
@@ -7151,7 +8239,7 @@ body.catalogo {
      barra de hilos: su cabecera del alto de las filas con línea, con su línea arriba y abajo de borde a borde; tras una
      plegada, sin aire ni línea arriba */
   .cat-rut > .filtros { margin: .5lh var(--pantalla-margen); }
-  .grupo-rutinas > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--e-1);
+  .grupo-rutinas > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--barra-pad-y);
     border-block: var(--borde); }
   .grupo-rutinas + .grupo-rutinas { margin-top: .4em; }
   .grupo-rutinas:has(> .item.cabecera:last-child) + .grupo-rutinas { margin-top: 0; }
@@ -7222,6 +8310,56 @@ body.catalogo {
   .modos-terminal { inline-size: 110ch; max-inline-size: 100%; white-space: pre-wrap; }
   .modos-terminal .dim { color: var(--texto-tenue); }
   .modos-terminal .cursor span { color: var(--cursor); }
+
+  /* el campo editable (prototipo, catalogo-campos.ts): las muestras en sus dos formas, el editor quieto junto al campo,
+     la tabla de muestra (sus columnas, una grilla que comparten las filas, como la tabla extendida de proyectos) y la
+     pestaña viva */
+  .cat-ce-h { margin: var(--e-3) 0 var(--e-1); color: var(--titulo); font-weight: normal; }
+  .cat-campos { padding: var(--e-1) 0; }
+  .cat-ce-junto { grid-column: 2 / -1; padding: 0 var(--pantalla-margen) var(--e-1); }
+  .cat-ce-junto.en-tabla { grid-column: 3 / -1; }
+  .cat-ce-junto > .ventana.junto { position: static; width: min(40ch, 100%); margin: 0; box-shadow: var(--ventana-sombra-junto); }
+  .cat-ce-tabla {
+    display: grid;
+    grid-template-columns: var(--item-ranura) minmax(8ch, 1fr) repeat(4, max-content) calc(var(--item-alto) * 1em);
+    column-gap: var(--entre-celdas);
+    padding: 0 var(--pantalla-margen);
+    overflow-x: auto;
+    line-height: var(--item-alto);
+    outline: none;
+  }
+  .cat-ce-fila { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; margin: 0 calc(-1 * var(--pantalla-margen)); padding: 0 var(--pantalla-margen); cursor: pointer; }
+  .cat-ce-fila:is(:hover, .hover) { background: var(--item-fondo-hover); }
+  .cat-ce-fila.activa { background: var(--item-fondo-activa); }
+  .cat-ce-tabla:focus .cat-ce-fila.activa { box-shadow: var(--item-marca-activa); }
+  .cat-ce-cab { color: var(--texto-tenue); cursor: default; }
+  .cat-ce-cab:hover { background: none; }
+  .cat-ce-circulo { text-align: center; cursor: pointer; }
+  .cat-ce-circulo .campo-senal { margin: 0; }
+  .cat-ce-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-ce-menu-fila { color: var(--texto-tenue); text-align: center; visibility: hidden; }
+  .cat-ce-fila:is(:hover, .activa) .cat-ce-menu-fila { visibility: visible; }
+  .cat-ce-control { display: flex; flex-wrap: wrap; gap: 0 var(--h-1); align-items: baseline; margin: var(--e-2) 0; }
+  .cat-ce-vivo { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: start; }
+  .cat-ce-vivo > .muestra { width: 640px; }
+  .cat-ce-vivo > .muestra:last-child { width: 480px; }
+  .cat-ce-vivo > .muestra.angosto { width: 390px; }
+  .cat-ce-pantalla { padding: 0; }
+  .cat-ce-teclas,
+  .cat-ce-catastro { border-collapse: collapse; }
+  .cat-ce-teclas :is(th, td),
+  .cat-ce-catastro :is(th, td) { padding: 0 var(--h-1); text-align: left; vertical-align: top; border-bottom: var(--borde); }
+  .cat-ce-teclas th,
+  .cat-ce-catastro th { color: var(--titulo); font-weight: normal; }
+  .cat-ce-tecla { color: var(--acento); white-space: nowrap; }
+  .cat-ce-codigo { margin: 0; padding: var(--e-1) var(--h-1); max-width: 100ch; overflow-x: auto; border: var(--borde); white-space: pre; }
+  /* el encabezado de tabla (componentes/encabezado.ts): sus filas de muestra, con las columnas al final de cada una, de su
+     ancho; y la grilla, cada fila una fila de ella (subgrid) */
+  .cat-enc .item-meta { display: flex; gap: 0 var(--item-hueco); }
+  .cat-enc-celda { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat-enc-grilla { display: grid; column-gap: var(--entre-celdas); padding-inline: var(--item-pad-x); }
+  .cat-enc-grilla > * { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; line-height: var(--item-alto); }
+  .cat-enc-grilla > * > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 body.catalogo.cat-entera { min-height: 100vh; }
@@ -7303,12 +8441,54 @@ body.catalogo.cat-entera { min-height: 100vh; }
   .banda-modos .modos-modo:not(.si) .txt { display: none; }
 }
 
-/* en el teléfono, una línea que empuja lo de abajo menos que una fila de la terminal (que mide más o menos 1.15 veces
-   la letra, y una línea de la página 1.3): la banda mide justo una línea, sin la del medio, y la cabecera devuelve parte
-   de su relleno, de .25lh a .15lh arriba y abajo. Suma .8lh, unos 13.5px con la letra de 13 (la fila: 15) */
-.angosto .cabecera:has(> .cab-banda) { padding-block: .15lh; }
-.angosto .cab-banda { block-size: 1lh; margin-top: 0; padding-top: 0; border-top: 0; }
-.angosto .cab-banda :is(.modos-modo, .banda-mundo) { padding-block: .15lh; margin-block: -.15lh; }
+/* en el teléfono, una barra táctil como la fila de arriba (marco.css): del alto de --barra-tactil-alto con su línea abajo
+   (la de arriba es la de la fila). Los modos son una familia, y la campana y el mundo otra: dentro de cada una, cada
+   botón es un blanco de --tactil de alto y del ancho de su ícono con un octavo del tamaño estándar a cada lado (un
+   cuarto entre dos íconos, --celda-junta: tokens.css), y el blanco se reparte al medio entre vecinos. El primer modo
+   arranca en el margen de la pantalla y lo último de la derecha termina en el otro */
+.angosto .cab-banda {
+  align-items: center;
+  gap: 0;
+  block-size: var(--barra-tactil-alto);
+  margin: 0;
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  border-top: 0;
+  border-bottom: var(--borde);
+}
+.angosto .banda-modos { align-items: center; gap: 0; }
+.angosto .cab-banda :is(.modos-modo, .banda-mundo, .banda-silencio):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--celda-junta);
+  block-size: var(--tactil);
+  padding: 0 calc(var(--hueco-cuarto) / 2);
+  margin-block: 0;
+}
+/* el ícono, de su ancho (su `2ch` se mide en la letra de íconos, más angosta que la de la página) */
+.angosto .cab-banda :is(.modos-modo, .banda-silencio, .mundo-boton) > .i { inline-size: auto; }
+.angosto .cab-banda .modos-modo:first-child { padding-inline-start: var(--pantalla-margen); }
+.angosto .cab-banda > :nth-last-child(1 of :not([hidden])) { padding-inline-end: var(--pantalla-margen); }
+.angosto .cab-banda .modos-modo + .modos-modo { margin-inline-start: 0; }
+.angosto .cab-banda .banda-mundo:not([hidden]) { display: flex; }
+
+/* en una pantalla del dashboard, la barra de la pantalla va en la fila de la banda (web/juntar.ts pone
+   `body.banda-junta`): la banda queda encima de la barra, sin fondo ni línea propia (la línea es la de la barra), y solo
+   lo suyo se aprieta; entre sus dos lados, los botones de la barra (pantalla.css) */
+.angosto.banda-junta header.cabecera { position: relative; z-index: 6; }
+.angosto.banda-junta .cab-banda {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  border-bottom-color: transparent;
+  background: transparent;
+  pointer-events: none;
+
+  & > :not([hidden]), & .modos-modo { pointer-events: auto; }
+  /* para dejarle lugar a la barra, cada modo y el mundo, solo su ícono (en su tinta: el modo puesto, en la suya; el
+     mundo, en la de su mundo), cuadrados; su nombre queda en el globo */
+  & :is(.modos-modo .txt, .mundo-nombre) { display: none; }
+}
 
 /* ── el mundo ── */
 
@@ -7376,6 +8556,11 @@ body.catalogo.cat-entera { min-height: 100vh; }
    que entre uno y otro, solo aire. Las fuentes, sin cabecera: bajo la línea del buscador, un poco de aire */
 .todo-grupo + .todo-grupo { margin-top: var(--e-2); }
 .todo-fuentes { margin-top: var(--e-1); }
+/* en el teléfono, las filas de borde a borde: su ícono, en el margen de la pantalla (el aire de cada fila), no en el de la
+   pantalla más el suyo */
+.angosto .todo-grupo { margin-inline: calc(-1 * var(--pantalla-margen)); }
+/* (y su ícono, de su ancho: su `2ch` se mide en la letra de íconos, más angosta, y lo corría a la derecha de su ranura) */
+.angosto .todo-icono { inline-size: auto; }
 
 .todo-icono { display: inline-block; inline-size: 2ch; text-align: center; }
 
@@ -7417,6 +8602,5 @@ body.catalogo.cat-entera { min-height: 100vh; }
   & > .i { display: inline-block; inline-size: 2ch; text-align: center; }
 }
 .banda-silencio:not([hidden]) + .banda-mundo { margin-inline-start: 0; }
-.angosto .banda-silencio { padding-block: .15lh; margin-block: -.15lh; }
 
 }

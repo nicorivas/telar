@@ -248,13 +248,19 @@ export class Dashboard implements Tablero {
         if (!modos.cambiar('todo')) void ui.estado('telar: este mundo no tiene el modo todo (⚙ mundos › modos)', 4000);
     }
 
-    /** La vista del modo puesto: la pestaña de su primera fila en DASHBOARD (táctica; proyectos en estrategia; todo). Si
+    /** La vista del modo puesto: la pestaña de su primera fila en DASHBOARD (la primera de las que nombra; en todo, la
+     *  primera de ⚙ pestañas). Si
      *  el modo no tiene ninguna que se vea, la de siempre. */
     async irAModo(): Promise<void> {
         const [primera] = this.pestanasVisibles();
         if (primera) await this.irAPestana(primera[1], primera[2]);
         else this.alFrente();
     }
+
+    /** El nombre de lo que se ve, el de su barra (la pestaña, «configuración», la sección o la app): la pantalla de la
+     *  cabecera de la página (componentes/cabecera.ts). Antes de la primera pintada, el de la pestaña. */
+    nombreVisto(): string { return this.visto || BARRA_DE[this.actual]?.[0] || this.actual; }
+    private visto = '';
 
     /** La pestaña que se ve (su clave): la ficha de una tarea es de la pestaña de donde se abrió, una conversación
      *  de su sección. La barra marca su fila. */
@@ -346,7 +352,14 @@ export class Dashboard implements Tablero {
         };
     }
 
-    private async lanzarAtajo(tecla: string): Promise<void> {
+    /** Lo que llegó de arriba a un repositorio (web/repos-al-dia.ts): el día y, si se ve, la lista de proyectos se releen. */
+    async traidoDeArriba(): Promise<void> {
+        if (this.pantalla === 'proyectos') await this.proyectos.abrir();
+        await this.actualizar(true);
+    }
+
+    /** Encargar un atajo (`[atajos]`): su tecla, el botón de su pestaña o un aviso que lo ofrece (web/repos-al-dia.ts). */
+    async lanzarAtajo(tecla: string): Promise<void> {
         const nombre = this.atajos.find(a => a.tecla === tecla)?.nombre ?? tecla;
         // apretarla dos veces seguidas encargaba lo mismo dos veces (y el agente lo hacía dos veces)
         const antes = this.atajosLanzados.get(tecla);
@@ -423,9 +436,11 @@ export class Dashboard implements Tablero {
         const dentro = this.actual === 'bloque' ? this.bloques.dentroDelAbierto() : '';
         const deFija = dentro ? BARRA_DE[PESTANA_DE_SECCION[dentro] as NombrePantalla] ?? [dentro, ''] : undefined;
         const [nombre, color] = deFija ?? [b.nombre ?? BARRA_DE[this.actual]?.[0] ?? '', b.color ?? BARRA_DE[this.actual]?.[1] ?? ''];
+        this.visto = nombre;
         // la configuración no se relee: lo que se ve es lo que se escribe
         const releer = b.sinReleer || this.actual === 'config' ? []
-            : [{ accion: 'refrescar', icono: I.releer, ayuda: `volver a leer lo que se ve (r)${b.leido ? `\n${b.leido}` : ''}` }];
+            // ↻ es su propia familia: en el teléfono, a media celda de las acciones (pantalla.css)
+            : [{ accion: 'refrescar', icono: I.releer, ayuda: `volver a leer lo que se ve (r)${b.leido ? `\n${b.leido}` : ''}`, clase: 'familia' }];
         const html = barraPantalla({
             volver: b.volver,
             nombre,
@@ -506,7 +521,12 @@ export class Dashboard implements Tablero {
                 { menu: (d, donde) => entidades.menuDe(d, donde), abrir: d => ui.abrirDireccion(d),
                     instruccion: p => this.instruccionDeLienzo(p, m.valor ?? ''),
                     // el menú de la casa con lo que trae el lienzo (sus pestañas que no caben, un filtro plegado): el índice
-                    opciones: async (p, donde) => (await ui.menu(p.opciones.map((o, i) => ({ ...o, i })), donde, p.titulo))?.i },
+                    opciones: async (p, donde) => (await ui.menu(p.opciones.map((o, i) => ({ ...o, i })), donde, p.titulo))?.i,
+                    // el editor de un campo (web/campos.ts): lo elegido vuelve al lienzo, que lo guarda con `campo`
+                    editar: async (p, donde) => {
+                        const [{ elegirValor }, CE] = await Promise.all([import('../../web/campos-menu'), import('../../componentes/campo-editable')]);
+                        return elegirValor(CE.desdeEditable(p.clave, p.editable), p.valor, donde ?? { x: 40, y: 40 }, p.titulo, p.editable.yo ?? '');
+                    } },
                 r => this.panel?.responderLienzo(id, r));
             if (local) { await local; return; }
             const respuesta = await this.paginas.pedir(m.valor ?? '', m.accion ?? '', datos);

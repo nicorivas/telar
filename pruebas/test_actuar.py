@@ -27,6 +27,25 @@ class ElPrompt(Prueba):
         self.assertTrue(prompt_de(o, skill="/pm").startswith("/pm [contexto:"))
 
 
+    def test_un_proyecto_dice_su_estado_entero_su_plazo_y_su_hilo(self):
+        # lo que da `telar objeto proyecto:…`: el estado propio y lo que dice su fuente (resumen), el plazo y el hilo
+        o = {"titulo": "Cliente · Faro", "direccion": "proyecto:p/faro", "tipo": "proyecto", "id": "p/faro", "estado": "Terminado",
+             "resumen": "Terminado · a mano desde 2026-11-26 · el PMO dice: desarrollo, venció el 23-nov",
+             "campos": {"plazo": {"inicio": "2026-10-01", "fin": "2026-11-23", "etapa": "desarrollo", "aviso": "venció el 23-nov"}},
+             "enlaces": ["hilo:Faro%40costa"]}
+        self.assertEqual(prompt_de(o, nota="revisa la carpeta"),
+                         "revisa la carpeta [contexto: Cliente · Faro · proyecto:p/faro · carpeta p/faro · estado Terminado · a mano desde "
+                         "2026-11-26 · el PMO dice: desarrollo, venció el 23-nov · plazo 2026-10-01 → 2026-11-23, desarrollo, venció el 23-nov"
+                         " · hilo «Faro@costa»; más con `telar objeto proyecto:p/faro`]")
+        # sin plazo ni hilo, solo su estado; un plazo sin fin conocido, desde cuándo
+        self.assertNotIn("plazo", prompt_de({**o, "campos": {}, "enlaces": []}, nota="x"))
+        self.assertIn("plazo desde 2026-10-01", prompt_de({**o, "campos": {"plazo": {"inicio": "2026-10-01", "fin": "2026-10-01"}}}, nota="x"))
+        # una iniciativa: su estado y quién la lleva, de su frontmatter
+        ini = {"titulo": "Club", "direccion": "proyecto:i/club", "tipo": "proyecto", "id": "i/club", "estado": "", "resumen": "",
+               "campos": {"frontmatter": {"estado": "idea", "estado_desde": "2026-11-18", "dueno": "Ana Pérez"}}}
+        self.assertIn("· carpeta i/club · estado idea desde 2026-11-18 · dueño Ana Pérez;", prompt_de(ini, nota="x"))
+
+
 class LoQueSeRechaza(Prueba):
     def setUp(self):
         super().setUp()
@@ -219,6 +238,45 @@ class SuHilo(Prueba):
         self.assertTrue(llevar.call_args.kwargs["donde"])
         self.assertEqual((d.destino, d.como, d.carpeta, d.nuevo, d.propio), ("Secretaría", "agente", "trabajo/faro", True, False))
         self.assertIn("tarea:T84", d.contexto)
+
+    def test_un_proyecto_que_nunca_tuvo_hilo_va_al_agente_de_los_pendientes(self):
+        """La regla de una tarea sin hilo: lo que se le pide a un proyecto sin ningún hilo vinculado (ni vivo ni
+        dormido) se le encarga al agente de los pendientes; con uno, es el suyo; sin ese agente, se le abre uno."""
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from telar.servicios import actuar as mod
+
+        agente = SimpleNamespace(nombre="Secretaría", clave="secretaria")
+        casos = (({}, agente, ("Secretaría", "agente")),
+                 ({"faro": "p/faro"}, agente, ("faro", "hilo")),           # vivo
+                 ({"faro 1": "p/faro"}, agente, ("", "abrir")),            # dormido: se le abre el suyo
+                 ({}, None, ("", "abrir")))                                # sin agente de los pendientes
+        for vinculos, general, esperado in casos:
+            tel = SimpleNamespace(estado=SimpleNamespace(vinculos=lambda v=vinculos: v), vivos={"faro"})
+            with mock.patch("telar.objetos.ver", return_value=self._objeto(tipo="proyecto", id="p/faro", titulo="Faro")), \
+                    mock.patch("telar.ordenes._comun.tejer", return_value=tel), \
+                    mock.patch("telar.ordenes.pendiente._agente_general", return_value=general):
+                d = mod.adonde(SimpleNamespace(), "proyecto:p/faro")
+            self.assertEqual((d.destino, d.como, d.carpeta), (*esperado, "p/faro"))
+
+    def test_lo_que_se_le_manda_a_un_proyecto_sin_hilo_se_le_encarga_al_agente(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from telar.servicios import actuar as mod
+
+        agente = SimpleNamespace(nombre="Secretaría", clave="secretaria")
+        tel = SimpleNamespace(mux=None, viva=True, aviso="", estado=SimpleNamespace(vinculos=dict), vivos=set())
+        with mock.patch("telar.objetos.ver", return_value=self._objeto(tipo="proyecto", id="p/faro", titulo="Faro")), \
+                mock.patch("telar.ordenes._comun.tejer", return_value=tel), \
+                mock.patch("telar.ordenes.pendiente._agente_general", return_value=agente), \
+                mock.patch("telar.ordenes.pendiente.destino_elegido", return_value=(None, None, agente)) as elegido, \
+                mock.patch("telar.servicios.encargos.encargar") as encargar:
+            r = mod.actuar(SimpleNamespace(), "proyecto:p/faro", nota="revisa")
+        self.assertEqual(elegido.call_args.args[2], "Secretaría")
+        self.assertEqual(encargar.call_args.args[1], "Secretaría")
+        self.assertEqual((r.destino, r.como), ("Secretaría", "encargado"))
 
     def test_adonde_de_un_hilo_es_el_mismo(self):
         from types import SimpleNamespace

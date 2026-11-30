@@ -1,16 +1,20 @@
 // La pantalla de proyectos responde en qué estamos: qué proyectos hay en ejecución y cómo van, cuáles parten pronto, y
 // cuántos negocios vienen detrás. A la izquierda, la lista de los proyectos (qué es un proyecto lo dice el modo:
 // `proyectos`, los arquetipos del perfil), en secciones por su estado efectivo (en ejecución, por partir, en cierre,
-// pausado, terminado, cerrado): el que se corrigió a mano en su documento, o el de su plazo, o el que dice su documento.
+// pausado, terminado, cerrado): el que la persona escribió a mano en su documento (su estado propio, telar.estado_propio:
+// manda), o el de su plazo, o el que dice su documento. Si el propio no calza con el de su fuente (el PMO), la fila lo
+// marca, tenue, y su globo dice qué dice la fuente; el filtro «no calza con …» deja solo esos, para ir a corregirla.
 // Lo que está en su fase de cierre sale de «en ejecución». Cada fila es un ítem (componentes/item.ts) y cada sección una
 // seccion(), las piezas de la barra de hilos: cómo va cada uno sale de su plazo (`telar fechas`, clase plazo: el de un
 // gestor de proyectos o su cronograma): la fase, de a cuartos, en un círculo (componentes/senales.ts, `fase`), la etapa,
-// el fin y lo que no cuadra. Arriba, el buscador con el orden (como en «tareas») y la fila de filtros (el área y los
-// cerrados); el ↔ la muestra como tabla extendida, con sus columnas en palabras. A la derecha, el elegido: arriba cómo
-// va, y abajo tres pestañas: el resumen (lo que pide atención antes que lo que explica, sacado de los títulos de su
+// el fin y lo que no cuadra. Arriba, una sola barra, como en productos y el tablero: el buscador y, a su derecha, los
+// filtros (el área, «ver cerrados», «no calza con …») y el orden; el ↔ la muestra como tabla extendida, con sus columnas
+// en palabras. A la derecha, el elegido: arriba cómo va, y abajo tres pestañas: el resumen (lo que pide atención antes que lo que explica, sacado de los títulos de su
 // README: readme.ts), sus pendientes (las viñetas de su documento y las tareas que dicen ser suyas) y su README plegado
 // por secciones, que se abren con un clic. Como el calendario, dos columnas; la derecha se cambia sola (un mensaje
-// `parcial`), sin repintar la lista, que no debe perder ni el scroll ni lo buscado. Debajo de los proyectos, aparte, las
+// `parcial`), sin repintar la lista, que no debe perder ni el scroll ni lo buscado. Con uno elegido, al pie de la
+// pantalla entera, de borde a borde, el pie de lo elegido, el mismo de «tareas» (pie-elegido.ts): lo que se le hace
+// (su README, su hilo, consolidar, su ⋯) y la barra de mensaje sobre él. Debajo de los proyectos, aparte, las
 // iniciativas (el trabajo propio, sin cliente: las unidades que el modo llama `iniciativas`), por programa
 // (iniciativas.ts); el → de su cabecera las deja solas. Arriba se dibuja; abajo, PantallaProyectos, el estado y las
 // acciones.
@@ -32,23 +36,31 @@ import * as cli from '../../cli';
 import { disco } from '../../disco';
 import { esc, haceCorto, limpiarMd, normalizar } from '../../estilo';
 import { barra, type VistaDePantalla } from '../../componentes/pantalla';
+import { barra as barraMensaje } from '../../web/mensaje';
+import type { Casilla } from '../../componentes/casillas';
 import { modelo } from '../../modelo';
 import * as rutas from '../../rutas';
 import { Dia, Pendiente, conLoSalido, esMia, generacionDeAhora, olvidarDia, pendientes, yo } from './dia';
-import { htmlNegocios } from './negocios';
+import { catalogoNegocios, htmlNegocios } from './negocios';
 import { type Accion, type EnBarra, type Pantalla, type Tablero, abrirEnlace } from './pantalla';
 import { elegirDueno } from './tareas';
 import { filaTarea } from './fila-tarea';
+import { pieElegido } from './pie-elegido';
 import * as readme from './readme';
 import { sinCasa, unidadDe } from './unidad';
 import { pestanas } from '../../componentes/pestanas';
+import * as CE from '../../componentes/campo-editable';
+import * as campos from '../../web/campos';
 import { type Proximo, type Vocabulario, SIN_VOCABULARIO, cerradaIniciativa, claseDe, comoVaIniciativa, estadoDe, filtrosIniciativas, htmlIniciativas, programas,
-    agrupar, vocabularioDe } from './iniciativas';
-import { type Seccion, NOMBRE_SECCION as NOMBRE, SECCIONES, aManoDesde, cuandoDe, diaCorto, efectivo, enCierre, esCerrado, hoyIso, ordenarSeccion, porQue,
-    seccionDe, senalFase } from './plazo-proyecto';
+    agrupar, catalogoIniciativas, nombresProgramas, vocabularioDe } from './iniciativas';
+import { type CeldasFila, type Columna, type FilaColumnas, type VistaColumnas, LISTA_DE, NOMBRE as LUGAR_NOMBRE, NOMBRE_VISTA, catalogo, ordenProximo, celda as celdaCol, deFabrica, grillaTabla, ordenDe, partir,
+    ofrecidas, encabezadoColumnas } from './columnas-proyecto';
+import { type Seccion, NOMBRE_SECCION as NOMBRE, SECCIONES, aMano, aManoDesde, cerradoAMano, conEstadoPropio, conPlazoPropio, cuandoDe, desacuerdo, diaCorto, efectivo, enCierre, esCerrado,
+    hoyIso, ordenarSeccion, porQue, seccionDe, senalFase } from './plazo-proyecto';
 
 // lo del estado efectivo y el plazo vive en plazo-proyecto.ts (puro, con su prueba); lo de siempre, desde aquí
 export { type Seccion, SECCIONES, diaCorto, enCierre, esCerrado, seccionDe } from './plazo-proyecto';
+export { type CeldasFila } from './columnas-proyecto';
 
 
 /** El color del estado según de qué tipo es: en marcha, por ganar, trabado o terminado. */
@@ -107,21 +119,29 @@ function deFila(p: cli.JsonProyecto, sec: Seccion, hoy: string) {
     const aviso = pl?.aviso ?? '';
     const pq = porQue(p, sec, hoy);
     const cuando = cuandoDe(sec, pl, aManoDesde(p), hoy);
+    // el estado propio que no calza con su fuente: lo que ella dice («el PMO dice: desarrollo, venció el 23-nov»)
+    const otro = desacuerdo(p);
     // del aviso, lo que no dice ya el plazo («venció 22-oct» está en su fecha)
     const avisoX = aviso.split(' · ').filter(a => !/^venci/.test(a)).join(' · ');
     // el cliente adelante; lo demás del nombre, después. El de la casa (`internos`) no: va el nombre sin él
     const cliente = p.cliente && !p.interno && p.nombre.startsWith(p.cliente) ? p.cliente : '';
     const fecha = p.modificado ?? '';
     return {
-        pl, aviso, avisoX, pq, cuando, cliente,
+        pl, aviso, avisoX, pq, cuando, cliente, otro,
+        /** lo que leen las columnas (columnas-proyecto.ts) */
+        col: (pend: number | undefined): FilaColumnas => ({ p, sec, pend, porQue: pq, cuando, avisoX, otro }),
         resto: cliente ? p.nombre.slice(cliente.length).replace(/^\s+/, '') : sinCasa(p),
-        ayuda: `${p.ruta}${fecha ? `\nmodificado ${fecha.slice(0, 16).replace('T', ' ')}` : ''}${p.hilo ? `\nhilo: ${p.hilo}${p.vivo ? '' : ' (dormido)'}` : ''}${aviso ? `\n${aviso}` : ''}`,
+        ayuda: `${p.ruta}${fecha ? `\nmodificado ${fecha.slice(0, 16).replace('T', ' ')}` : ''}${p.hilo ? `\nhilo: ${p.hilo}${p.vivo ? '' : ' (dormido)'}` : ''}${aviso ? `\n${aviso}` : ''}${otro ? `\n${otro}` : ''}`,
         // lo que ordena cada columna (vista.ts, `aplicarProyectos`): el nombre, la fase (de 0 a 1), la fecha que se ve,
         // cuántos pendientes; y lo que se busca
         datos: (pend: number | undefined, orden: number): Record<string, string> => ({
             valor: p.ruta, unidad: areaDe(p), pend: pend ? String(pend) : '',
             texto: normalizar(`${p.nombre} ${p.ruta} ${p.arquetipo} ${NOMBRE[sec]} ${pl?.etapa ?? ''} ${p.estado ?? ''} ${p.area ?? ''}`),
             sec, orden: String(orden), nombre: normalizar(p.nombre), fase: typeof pl?.avance === 'number' ? String(pl.avance) : '', plazo: cuando.iso,
+            // lo que viene (columnas-proyecto.ts): su día y su hora, para ordenar por esas columnas
+            ...p.proximos ? { reunion: ordenProximo(p, 'reunion'), clase: ordenProximo(p, 'clase'), proximo: ordenProximo(p, 'proximo') } : {},
+            // el filtro «no calza con …» (vista.ts)
+            ...otro ? { desacuerdo: '1' } : {},
         }),
     };
 }
@@ -131,12 +151,13 @@ function deFila(p: cli.JsonProyecto, sec: Seccion, hoy: string) {
  *  se lleva lo que sobra; al final, lo que no cuadra, el plazo y cuántos pendientes tiene, que ceden antes que el nombre
  *  cuando la lista se angosta (proyectos.css), y su ⋯, que aparece al pasar el mouse. El estado no va: lo dice la
  *  cabecera de su sección. */
-function filaProyecto(p: cli.JsonProyecto, sec: Seccion, sel: string, pend: number | undefined, hoy: string, orden: number): string {
+function filaProyecto(p: cli.JsonProyecto, sec: Seccion, sel: string, pend: number | undefined, hoy: string, orden: number,
+    cols: readonly Columna[], celdas: CeldasFila = {}, antes: readonly Columna[] = []): string {
     const f = deFila(p, sec, hoy);
+    const fc = f.col(pend);
     const senal = senalFase(sec, f.pl, p.estado_completo);
     const fase: Pieza | null = senal ? { ...senal, ayuda: [NOMBRE[sec], senal.ayuda, f.pq.ayuda].filter(Boolean).join('\n') } : null;
     const etapa: Pieza | null = f.pl?.etapa ? { icono: iconoEtapa(f.pl.etapa), tono: 'tenue', ayuda: `etapa: ${f.pl.etapa}` } : null;
-    const c = f.cuando;
     return item({
         clases: ['proy', ...sec === 'cerrado' ? ['cerrado'] : []],
         accion: 'proy-sel',
@@ -145,35 +166,38 @@ function filaProyecto(p: cli.JsonProyecto, sec: Seccion, sel: string, pend: numb
         apagada: sec === 'cerrado',
         ayuda: f.ayuda,
         inicio: [fase, etapa],
-        prefijo: f.cliente ? [{ texto: f.cliente, ayuda: `cliente: ${f.cliente}` }] : [],
+        // las columnas de antes del nombre (un código), de su ancho para que se alineen; después, el cliente
+        prefijo: [...antes.length ? [{ html: `<span class="proy-antes">${antes.map(col => celdaCol(col, fc, celdas, 'lista', true)).join('')}</span>` }] : [],
+            ...f.cliente ? [{ texto: f.cliente, ayuda: `cliente: ${f.cliente}` }] : []],
         // con cliente, lo demás del nombre va tenue: lo que distingue a uno de otro es el cliente
         ...f.cliente ? { tituloHtml: `<span class="tono-tenue">${esc(f.resto)}</span>` } : { titulo: f.resto },
-        aviso: f.avisoX ? { icono: I.alerta, tono: 'atencion', ayuda: f.avisoX } : undefined,
-        meta: { html: `<span class="cuando-p${c.vencido ? ' tono-atencion' : ''}" title="${esc(c.ayuda)}">${esc(c.texto)}</span>`
-            + `<span class="tareas-p" title="pendientes: sus tareas y las casillas de su documento">${pend || ''}</span>` },
+        // lo que no cuadra según su fuente, en el de cuidado; si no, que el estado propio no calza con ella, tenue
+        aviso: f.avisoX ? { icono: I.alerta, tono: 'atencion', ayuda: [f.avisoX, f.otro].filter(Boolean).join('\n') }
+            : f.otro ? { icono: I.desacuerdo, tono: 'tenue', ayuda: f.otro } : undefined,
+        // las columnas elegidas (columnas-proyecto.ts; las de fábrica, el plazo y cuántos pendientes), cada una de su ancho
+        ...cols.length ? { meta: { html: cols.map(col => celdaCol(col, fc, celdas, 'lista')).join('') } } : {},
         menu: { accion: 'proy-menu', icono: I.menu, datos: { valor: p.ruta }, ayuda: 'acciones de este proyecto' },
     });
 }
 
-/** Una fila de la tabla extendida (el ↔ de las herramientas): a lo ancho, sin el detalle, con todas las columnas y en
- *  palabras: la fase, el nombre, el estado efectivo (tenue si nadie lo confirma), la etapa, cuándo partió, el plazo, el
- *  área, lo que no cuadra, cuántos pendientes y su ⋯. Las columnas, una grilla que comparten las filas (proyectos.css). */
-function filaTabla(p: cli.JsonProyecto, sec: Seccion, sel: string, pend: number | undefined, hoy: string, orden: number): string {
+
+/** Una fila de la tabla extendida (una vista de la barra): a lo ancho, sin el detalle, en palabras: la fase, el nombre
+ *  (cliente y título), las columnas elegidas (columnas-proyecto.ts; las de fábrica: el estado efectivo, quién lo lleva,
+ *  la etapa, cuándo partió, el plazo, el área, lo que no cuadra y cuántos pendientes) y su ⋯. Las columnas, una grilla
+ *  que comparten las filas (`grillaTabla`, proyectos.css). Un campo que su arquetipo declara se cambia en su celda con un
+ *  clic, o con → y ⏎ desde la fila elegida (vista.ts). */
+function filaTabla(p: cli.JsonProyecto, sec: Seccion, sel: string, pend: number | undefined, hoy: string, orden: number,
+    cols: readonly Columna[], celdas: CeldasFila = {}, antes: readonly Columna[] = []): string {
     const f = deFila(p, sec, hoy);
     const senal = senalFase(sec, f.pl, p.estado_completo);
     const marca = senal?.circulo
         ? `<span class="senal${senal.tono ? ` tono-${senal.tono}` : ''}"${senal.ayuda ? ` title="${esc(senal.ayuda)}"` : ''}>${circulo(senal.circulo)}</span>` : '';
     const datos = Object.entries(f.datos(pend, orden)).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
     const nombre = f.cliente ? `<span class="cliente">${esc(f.cliente)}</span> <span class="resto">${esc(f.resto)}</span>` : esc(f.resto);
-    const c = f.cuando;
+    const fc = f.col(pend);
     return `<div class="fila clic proy${p.ruta === sel ? ' activa' : ''}${sec === 'cerrado' ? ' cerrado' : ''}" data-accion="proy-sel"${datos} title="${esc(f.ayuda)}">`
-        + `<span class="at">${marca}</span><span class="que">${nombre}</span>`
-        + `<span class="estado-p${f.pq.supuesto ? ' tenue' : ''}" title="${esc(f.pq.ayuda)}">${esc(NOMBRE[sec])}</span>`
-        + `<span class="etapa">${esc(f.pl?.etapa ?? '')}</span>`
-        + `<span class="inicio-p">${f.pl ? esc(diaCorto(f.pl.inicio)) : ''}</span>`
-        + `<span class="cuando-p${c.vencido ? ' tono-atencion' : ''}" title="${esc(c.ayuda)}">${esc(c.texto)}</span>`
-        + `<span class="area-p">${esc(p.area ?? '')}</span><span class="aviso-p tono-atencion">${esc(f.avisoX)}</span>`
-        + `<span class="tareas-p" title="pendientes: sus tareas y las casillas de su documento">${pend || ''}</span>`
+        + `<span class="at">${marca}</span>${antes.map(c => celdaCol(c, fc, celdas, 'tabla', true)).join('')}<span class="que">${nombre}</span>`
+        + cols.map(c => celdaCol(c, fc, celdas, 'tabla')).join('')
         + `<span class="menu-fila menu-col" data-accion="proy-menu" data-valor="${esc(p.ruta)}" title="acciones de este proyecto">${I.menu}</span></div>`;
 }
 
@@ -200,13 +224,14 @@ export const SUBVISTA: Record<Subvista, [string, string]> = {
 };
 const esSubvista = (v: string | undefined): v is Subvista => !!v && v in SUBVISTA;
 
-/** Las columnas de la tabla extendida que se ordenan: la clave (el `data-` de cada fila que la ordena), su nombre y cómo
- *  ordena. Por estado es el orden de siempre: en secciones, y dentro de cada una, el suyo (`ordenar`). */
-export const COLUMNAS_P: [string, string, string][] = [
-    ['nombre', 'proyecto', 'nombre, alfabético'], ['estado', 'estado', 'estado efectivo, en secciones (el orden de siempre)'],
-    ['fase', 'etapa', 'etapa, de la primera a la última'], ['plazo', 'plazo', 'la fecha que se ve: lo más antiguo arriba'],
-    ['pend', 'tareas', 'pendientes: los que más tienen arriba'],
-];
+/** Cómo ordena un clic en el nombre de una columna de la tabla extendida, por lo que ordena (el `data-` de cada fila; la
+ *  columna lo dice en su `orden`: columnas-proyecto.ts). Por estado es el orden de siempre: en secciones, y dentro de
+ *  cada una, el suyo (`ordenar`). */
+export const COMO_ORDENA: Record<string, string> = {
+    nombre: 'nombre, alfabético', estado: 'estado efectivo, en secciones (el orden de siempre)', fase: 'etapa, de la primera a la última',
+    plazo: 'la fecha que se ve: lo más antiguo arriba', pend: 'pendientes: los que más tienen arriba',
+    proximo: 'lo que viene: lo más cercano arriba', reunion: 'la próxima reunión: la más cercana arriba', clase: 'la próxima clase: la más cercana arriba',
+};
 
 /** El orden de la lista (componentes/orden.ts), en la barra del buscador: las mismas columnas que la tabla, cada una un
  *  ícono. Otro clic en la que rige vuelve al orden de siempre, por estado y en secciones. */
@@ -219,17 +244,22 @@ const ORDENES_P: OpcionOrden[] = [
 
 /** Lo que dice la cabecera de cada sección al pasar el mouse. */
 const AYUDA_SECCION: Record<Seccion, string> = {
-    curso: 'en ejecución: su plazo va, o su documento lo dice', partir: 'por partir: su plazo empieza más adelante',
+    curso: 'en ejecución: a mano, por su plazo o por su documento', partir: 'por partir: su plazo empieza más adelante',
     cierre: 'en cierre: su plazo está en la fase de cierre', pausado: 'pausados', terminado: 'terminados: les falta cerrarse',
     cerrado: 'cerrados: se ven con el filtro «cerrados» o buscando',
 };
 
-/** Los filtros de la lista (componentes/filtros.ts), en su fila bajo el buscador: el área que declara cada documento
+/** Los filtros de la lista (componentes/filtros.ts), a la derecha en la barra del buscador, antes del orden: el área que declara cada documento
  *  (aparece con al menos dos), plegada como en «tareas» (se elige una vez y se deja): se ve lo que rige, «todas» si no
  *  rige ninguna, y en su menú «todas» primero y las áreas en el orden del perfil (`areas`), las que no nombra después,
- *  por cuántas tienen; y junto a ella, «cerrados», que los muestra. Qué rige y cuántas deja cada opción lo pone la
+ *  por cuántas tienen; junto a ella, «ver cerrados», que los muestra (como las descartadas de productos); y si hay estados a mano que no calzan con su fuente,
+ *  «no calza con el PMO», que deja solo esos. Esos dos son un ícono con su cuenta (✓✓ 36, el de comparar 6), con la
+ *  palabra en su globo, como los del tablero: así caben más sin otro renglón. Qué rige y cuántas deja cada opción lo pone la
  *  página (vista.ts, `aplicarProyectos`). */
 export function filtrosProyectos(lista: cli.JsonProyecto[], areas: string[], cerrados: number): string {
+    // los que tienen estado propio y no calza con su fuente, y quién es ella («el PMO»: la de más)
+    const otros = lista.filter(p => desacuerdo(p));
+    const quien = [...contar(otros.map(p => p.estado_propio?.fuente || 'su fuente'))].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
     const valores = contar(lista.map(areaDe));
     const orden = [...areas, 'sin área'];
     const lugar = (v: string) => { const i = orden.indexOf(v); return i < 0 ? orden.length : i; };
@@ -241,8 +271,22 @@ export function filtrosProyectos(lista: cli.JsonProyecto[], areas: string[], cer
                 .map(([v, n]) => ({ clave: v, nombre: v, cuenta: n, ayuda: v === 'sin área' ? 'los que no declaran área' : `los del área ${v}` })),
         ] });
     }
-    if (cerrados) grupos.push({ clave: 'cerrados', nombre: 'cerrados', activa: '', opciones: [{ clave: 'si', nombre: 'cerrados', cuenta: cerrados, ayuda: 'mostrar los cerrados' }] });
+    // los cerrados, como las descartadas de productos: «ver» también esos. Un ícono con su cuenta, como los filtros del
+    // tablero (la palabra, en su globo): el doble visto de la etapa cerrada
+    if (cerrados) grupos.push({ clave: 'ver', nombre: 'ver', activa: '', activas: [], opciones: [{ clave: 'cerrados', nombre: 'cerrados', cuenta: cerrados,
+        icono: ETAPA_I.cerrado, tinta: 'verde', ayuda: 'ver también los cerrados' }] });
+    // y los que no calzan con su fuente, con el mismo ícono que los marca en su fila
+    if (otros.length) grupos.push({ clave: 'desacuerdo', nombre: `no calza con ${quien}`, activa: '', opciones: [{ clave: 'si', nombre: `no calza con ${quien}`,
+        cuenta: otros.length, icono: I.desacuerdo, tinta: 'amarillo',
+        ayuda: `solo los que tienen un estado a mano distinto del que dice ${quien}: lo que hay que corregir allá` }] });
     return filtros({ accion: 'proy-filtro', clase: 'proy-filtros', grupos });
+}
+
+/** Las columnas de la lista y de la tabla: las elegidas (`[dashboard.columnas]`, por su lista: `proyectos`,
+ *  `proyectos_tabla`; la que no está, las de fábrica) y los campos que declara cada arquetipo (sus columnas `campo:`). */
+export interface OpcionesColumnas {
+    elegidas?: Record<string, readonly string[]>;
+    declaraciones?: Record<string, Record<string, cli.JsonEditable>>;
 }
 
 /** La lista de la izquierda: las herramientas (buscar y el orden), los filtros y las filas, cada
@@ -250,31 +294,28 @@ export function filtrosProyectos(lista: cli.JsonProyecto[], areas: string[], cer
  *  mostrar los cerrados ocurre en la página (`aplicarProyectos`, vista.ts); elegir una fila pide su detalle. `tabla`: la
  *  tabla extendida, con los nombres de sus columnas y sus filas a lo ancho. */
 export function htmlListaProyectos(lista: cli.JsonProyecto[], sel: string, cuentas?: Map<string, number>, areas: string[] = [],
-    buscables = lista.length, tabla = false): string[] {
+    buscables = lista.length, tabla = false, celdas: CeldasFila = {}, o: OpcionesColumnas = {}): string[] {
+    const vista: VistaColumnas = tabla ? 'tabla' : 'lista';
+    // las elegidas, partidas por el nombre: las de antes (un código) y las de después
+    const { antes, despues: cols } = partir(catalogo(lista, o.declaraciones), vista, o.elegidas?.[LISTA_DE[vista]]);
     const hoy = hoyIso();
     const por = new Map<Seccion, cli.JsonProyecto[]>(SECCIONES.map(([k]) => [k, []]));
     for (const p of lista) por.get(seccionDe(p, hoy))!.push(p);
     const cerrados = por.get('cerrado')!.length;
     const h: string[] = [barraBuscar({ id: 'buscar-p', atajo: '/', placeholder: buscables > lista.length ? 'proyectos e iniciativas' : 'proyectos',
         ayuda: `buscar en los ${buscables} · ⏎ abre el primero · ⎋ borra`, cuenta: { id: 'proyectos-cuenta' }, claseBarra: 'proy-herr',
-        herramientas: orden({ grupo: 'proyectos', accion: 'proy-orden', opciones: ORDENES_P, activa: '' }) }),
-    filtrosProyectos(lista, areas, cerrados),
-    '<div id="proyectos">'];
-    if (tabla) {
-        // los nombres de las columnas, alineados con las filas: el clic ordena por esa (la que ordena, en el acento); otro
-        // clic, o «estado», vuelve al orden de siempre
-        const col = (k: string, clase: string) => {
-            const [, nombre, como] = COLUMNAS_P.find(c => c[0] === k)!;
-            return `<span class="${clase}" data-orden-p="${k}" title="${esc(`ordenar por ${como}${k === 'estado' ? '' : ' (otra vez: por estado)'}`)}">${nombre}</span>`;
-        };
-        const solo = (clase: string, nombre: string, ayuda: string) => `<span class="${clase}" title="${esc(ayuda)}">${nombre}</span>`;
-        h.push(`<div class="fila proy-cab proy-cols"><span class="at"></span>${col('nombre', 'que')}${col('estado', 'estado-p')}${col('fase', 'etapa')}`
-            + solo('inicio-p', 'inicio', 'cuándo partió (o parte)') + col('plazo', 'cuando-p') + solo('area-p', 'área', 'el área que declara su documento')
-            + solo('aviso-p', 'aviso', 'lo que no cuadra, según su fuente') + `${col('pend', 'tareas-p')}<span class="menu-col"></span></div>`);
-    }
+        // a la derecha, como en productos y el tablero: los filtros y el orden (si no caben junto a lo escrito, bajan a un
+        // segundo renglón de la misma barra: proyectos.css)
+        herramientas: filtrosProyectos(lista, areas, cerrados) + orden({ grupo: 'proyectos', accion: 'proy-orden', opciones: ORDENES_P, activa: '' }) }),
+    // la tabla, su grilla: la de sus columnas (proyectos.css pone el resto)
+    tabla ? `<div id="proyectos" style="grid-template-columns: ${grillaTabla(cols, antes)}">` : '<div id="proyectos">'];
+    // los nombres de las columnas (componentes/encabezado.ts), alineados con las filas: el clic en uno que ordena, ordena
+    // por esa (la que ordena, en el color del orden puesto); otro clic, o «estado», vuelve al orden de siempre
+    h.push(encabezadoColumnas({ vista, antes, despues: cols, ranuras: 2, comoOrdena: COMO_ORDENA,
+        titulo: { nombre: 'proyecto', ayuda: 'el cliente y el nombre', orden: 'nombre' } }));
     // cada sección con su cabecera adelante, y todas las filas con su lugar de siempre (`data-orden`): ordenadas por una
     // columna, van sueltas, sin secciones
-    const fila = tabla ? filaTabla : filaProyecto;
+    const fila = (p: cli.JsonProyecto, s: Seccion, se: string, pe: number | undefined, ho: string, o: number) => (tabla ? filaTabla : filaProyecto)(p, s, se, pe, ho, o, cols, celdas, antes);
     let orden_ = 0;
     for (const [sec, titulo] of SECCIONES) {
         const xs = ordenarSeccion(sec, por.get(sec)!, p => p.plazo, p => p.nombre);
@@ -336,12 +377,19 @@ export interface ReadmeVisto { entrada: ParteVista | null; partes: ParteVista[];
 
 export interface DetalleProyecto {
     p: cli.JsonProyecto;
+    /** su dirección de objeto, y los campos que se cambian en él (telar.campos, los de su arquetipo), en su orden: los
+     *  dibuja web/campos.ts */
+    direccion?: string;
+    campos?: string[];
     /** es una iniciativa (de los arquetipos que el modo llama así): cómo va lo dice su frontmatter, con este campo de
      *  programa y el vocabulario de sus estados (iniciativas.ts) */
-    iniciativa?: { campo: string; voc?: Vocabulario };
+    iniciativa?: { campo: string; voc?: Vocabulario; programas?: ReadonlyMap<string, string> };
     pendientes: Pendiente[] | null;   // null: todavía leyendo
     aviso: string;
     readme: ReadmeVisto | null | '';   // null: todavía leyendo; "": no tiene
+    /** la barra de mensaje sobre él (web/mensaje.ts, `barra`: la misma de la tarjeta elegida en «tareas»), ya dibujada:
+     *  va en el pie de la pantalla (`htmlPieProyecto`) */
+    mensaje?: string;
 }
 
 /** Un README, partido (readme.ts) y dibujado con el markdown de la página: `bloque` para un texto, `linea` para el
@@ -370,22 +418,28 @@ export function verReadme(texto: string, bloque: (md: string) => string, linea: 
 /** Cómo va, la primera fila del cuerpo del detalle, en una línea (entera en su globo): el círculo de su fase, en su
  *  ranura como en la lista, y su estado efectivo (y si es a mano, desde cuándo) y su plazo: la etapa, de cuándo a cuándo,
  *  lo que no cuadra y el enlace a su fuente. De una iniciativa, lo suyo (iniciativas.ts, `comoVaIniciativa`). */
-function htmlComoVa(p: cli.JsonProyecto, iniciativa?: { campo: string; voc?: Vocabulario }): string {
+function htmlComoVa(p: cli.JsonProyecto, iniciativa?: { campo: string; voc?: Vocabulario; programas?: ReadonlyMap<string, string> }): string {
     let marca: string, dice: string[];
     if (iniciativa) {
-        const c = comoVaIniciativa(p, iniciativa.campo, iniciativa.voc);
+        const c = comoVaIniciativa(p, iniciativa.campo, iniciativa.voc, iniciativa.programas);
         [marca, dice] = [c.peso, c.partes];
     } else {
         const sec = seccionDe(p);
-        const mano = /a mano[^·]*/.exec(p.estado_completo ?? '')?.[0]?.trim() ?? '';
+        const mano = aMano(p);
+        const otro = desacuerdo(p);
         const pl = p.plazo;
-        const senal = typeof pl?.avance === 'number' ? S.fase(pl.avance, pl.aviso ?? '') : null;
+        // el círculo de su sección, como en la lista: pausado o terminado (a mano, también) no dice su fase
+        const senal = senalFase(sec, pl, p.estado_completo);
         marca = senal?.circulo ? `<span class="senal${senal.tono ? ` tono-${senal.tono}` : ''}">${circulo(senal.circulo)}</span>` : '';
         dice = [`<b>${esc(NOMBRE[sec])}</b>${mano ? ` <span class="dim">${esc(mano)}</span>` : ''}`];
+        // lo que dice su fuente, si no calza: para ir a corregirlo allá
+        if (otro) dice.push(`<span class="dim desacuerdo-p"><span class="i">${I.desacuerdo}</span> ${esc(otro)}</span>`);
         if (!pl) dice.push(`<span class="dim">sin plazo${p.estado_completo && !efectivo(p.estado ?? '') ? `; su documento dice «${esc(p.estado_completo)}»` : ''}</span>`);
         else {
-            if (pl.etapa) dice.push(esc(pl.etapa));
+            // la etapa, si no la dijo ya lo de su fuente
+            if (pl.etapa && !otro) dice.push(esc(pl.etapa));
             dice.push(pl.fin > pl.inicio ? `${esc(diaCorto(pl.inicio))} → ${esc(diaCorto(pl.fin))}` : `desde ${esc(diaCorto(pl.inicio))}`);
+            // lo que no cuadra; el plazo de uno terminado a mano ya no vence (y lo que decía, va en lo de su fuente)
             if (pl.aviso) dice.push(`<span class="tono-atencion">${esc(pl.aviso)}</span>`);
             if (pl.enlace) dice.push(`<a data-accion="proy-enlace" data-valor="${esc(pl.enlace)}" title="${esc(pl.enlace)}">${esc(pl.fuente || 'su fuente')}</a>`);
         }
@@ -426,14 +480,57 @@ function htmlResumen(d: DetalleProyecto): string {
     if (d.readme === null) h.push(seccionResumen('qué es', '<div class="vacio">leyendo…</div>'));
     else if (r?.falla) h.push(`<div class="vacio falla">${esc(r.falla)}</div>`);
     else if (r?.entrada) h.push(seccionResumen('qué es', recorte('re', r.entrada.html, p.ruta)));
-    if (r?.datos.length) {
-        const dl = (xs: [string, string][]) => `<dl class="det-datos" data-base="${esc(p.ruta)}">${xs.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
-        h.push(seccionResumen('datos', dl(r.datos.slice(0, 6))
-            + (r.datos.length > 6 ? `<details class="det-mas" data-k="datos"><summary>${r.datos.length - 6} más</summary>${dl(r.datos.slice(6))}</details>` : '')));
-    }
+    const datos = htmlDatos(d);
+    if (datos) h.push(seccionResumen('datos', datos));
     h.push(`<div class="det-pie">${[p.area, p.arquetipo, p.ruta].filter(Boolean).map(x => esc(x ?? '')).join(' · ')}`
         + `${p.modificado ? ` · tocado ${esc(haceCorto(p.modificado))}` : ''}</div></div>`);
     return h.join('');
+}
+
+/** «&amp;» → «&»: un texto que ya viene escapado (el campo de un dato del README), para escaparlo una vez al dibujarlo. */
+const sinEsc = (h: string): string => h.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+
+/** Los datos del detalle, cada uno un campo (componentes/campo-editable.ts, web/campos.ts): primero los que declara su
+ *  arquetipo (su estado, su responsable, su plazo…), que se cambian aquí; después los de su README que no son de esos, y
+ *  su plazo si no se declara: se ven, no se cambian, y su globo dice dónde. Los seis primeros a la vista; los demás, en
+ *  «N más». "" si no tiene ninguno. */
+function htmlDatos(d: DetalleProyecto): string {
+    const { p } = d;
+    const dir = d.direccion ?? '';
+    const claves = dir ? (d.campos ?? []).filter(k => campos.campoDe(dir, k)) : [];
+    // las filas de su tabla de campos que ya son un campo declarado (`{campo:Estado}`) no van dos veces
+    // (y un dato de su README que se llama como un campo, «Dueño» y `dueno`, tampoco)
+    const enTabla = new Set(claves.flatMap(k => {
+        const x = campos.campoDe(dir, k);
+        return [/^\{campo:(.+)\}$/.exec(x?.e.en ?? '')?.[1] ?? '', k, x?.c.nombre ?? ''].filter(Boolean).map(n => normalizar(n));
+    }));
+    const soloVer = (clave: string, nombre: string, porque: string, html: string, tipo: CE.TipoCampo = 'texto', valor = '') =>
+        CE.campoFila({ campo: { clave, nombre, tipo, soloLectura: porque }, valor, html: html || undefined, de: dir });
+    const otras: string[] = [];
+    if (!claves.includes('plazo') && p.plazo?.fin) {
+        otras.push(soloVer('plazo', 'plazo', `lo dice ${p.plazo.fuente || 'su cronograma'} (telar fechas): se cambia allá`,
+            cerradoAMano(p) ? esc(CE.fechaCorta(p.plazo.fin)) : '', 'fecha', p.plazo.fin));
+    }
+    (d.readme && !d.readme.falla ? d.readme.datos : []).forEach(([k, v], i) => {
+        const nombre = sinEsc(k);
+        if (enTabla.has(normalizar(nombre)) || (normalizar(nombre) === 'plazo' && !claves.includes('plazo') && p.plazo?.fin)) return;
+        otras.push(soloVer(`readme-${i}`, nombre, 'su perfil no lo declara: se cambia en su README', v));
+    });
+    // una fecha de un terminado o descartado a mano va sin «venció hace 4d»; el plazo propio sin valor dice el de su
+    // fuente («el del PMO · lun 23 nov»)
+    const comoSeVe = (k: string): string | undefined => {
+        const x = campos.campoDe(dir, k);
+        if (!x || x.c.tipo !== 'fecha') return undefined;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(x.valor)) return cerradoAMano(p) ? esc(CE.fechaCorta(x.valor)) : undefined;
+        const pf = k === 'plazo' ? p.plazo_fuente : null;
+        return pf?.fin ? `<span class="campo-vacio">${esc(x.c.vacio ?? 'el de su fuente')} · ${esc(CE.fechaCorta(pf.fin))}</span>` : undefined;
+    };
+    const filas = [...claves.map(k => campos.fila(dir, k, { html: comoSeVe(k) })), ...otras];
+    if (!filas.length) return '';
+    const vista = filas.slice(0, Math.max(6, claves.length));
+    const mas = filas.slice(vista.length);
+    return `<div class="det-campos" data-base="${esc(p.ruta)}">${CE.campos(vista)}`
+        + (mas.length ? `<details class="det-mas" data-k="datos"><summary>${mas.length} más</summary>${CE.campos(mas)}</details>` : '') + '</div>';
 }
 
 /** Los pendientes: todos (pedirle a un agente que revise cuáles ya se hicieron es un ícono de la barra). */
@@ -457,25 +554,43 @@ function htmlDocumento(d: DetalleProyecto): string {
     return `<div class="det-pane" data-pane="documento">${cuerpo}</div>`;
 }
 
+/** Lo que se le hace al proyecto elegido, en el pie de la pantalla (pie-elegido.ts, como la tarjeta elegida de
+ *  «tareas»): abrir su README; ir a su hilo (o retomarlo, o abrirle uno con el agente); consolidar sus pendientes; y su
+ *  ⋯. Cada una en su grupo (un corte entre ellas, como en «tareas»), un ícono en el color de lo que hace con su nombre en el globo; un clic, `proy-pie` con su valor. */
+export function accionesProyecto(p: cli.JsonProyecto): Casilla[][] {
+    const ir = p.vivo ? 'ir a su hilo' : p.hilo ? 'retomar su hilo' : 'abrir con el agente';
+    const ayudaIr = p.hilo ? `«${p.hilo}»${p.vivo ? '' : ' (dormido)'}` : 'un hilo nuevo, con el agente cargando el proyecto';
+    return [
+        [{ valor: 'readme', nombre: 'abrir su README', icono: I.documento, color: C.ir, ayuda: `${p.ruta}/README.md` }],
+        [{ valor: 'hilo', nombre: ir, icono: I.agente, color: C.agente, ayuda: ayudaIr }],
+        [{ valor: 'consolidar', nombre: 'consolidar sus pendientes', icono: I.consolidar, color: C.hecho,
+           ayuda: 'un agente revisa cada uno abierto del README, busca si ya se hizo y marca lo hecho con su prueba (/consolidar)' }],
+        [{ valor: 'menu', nombre: 'más', icono: I.menu, color: C.otro, ayuda: 'la carpeta, copiar la ruta, archivar su hilo' }],
+    ];
+}
+
+/** El pie de la pantalla con un proyecto elegido (pie-elegido.ts, el mismo de «tareas»): sus acciones y la barra de
+ *  mensaje sobre él. Sin elegido, nada (como «tareas» sin tarjeta). */
+export function htmlPieProyecto(d: DetalleProyecto | undefined): string {
+    return d ? pieElegido({ grupos: accionesProyecto(d.p), accion: 'proy-pie' }, d.mensaje ?? '') : '';
+}
+
 /** La columna derecha: arriba, quedándose, su barra (componentes/pantalla.ts: el nombre, tal cual y cortado con «…»,
- *  entero en su globo; a la derecha, íconos: ir a su hilo o retomarlo, consolidar sus pendientes, abrir su README y su
- *  ⋯), cómo va en una línea y las pestañas; abajo, la pestaña que se ve: el resumen, los pendientes o el documento. */
-export function htmlDetalleProyecto(d: DetalleProyecto | undefined, que = 'un proyecto'): string {
-    if (!d) return `<div class="vacio det-vacio">elige ${que} a la izquierda</div>`;
+ *  entero en su globo, y su ✕), cómo va en una línea y las pestañas; abajo, la pestaña que se ve: el resumen, los
+ *  pendientes o el documento. Lo que se le hace y la barra de mensaje van en el pie de la pantalla (`htmlPieProyecto`). */
+export function htmlDetalleProyecto(d: DetalleProyecto | undefined): string {
+    // sin elegido, nada: la lista ocupa el ancho entero (proyectos.css, `.proy-dos` sin `.det-cab`)
+    if (!d) return '';
     const { p } = d;
     const n = d.pendientes?.length ?? 0;
-    const ir = p.vivo ? 'ir a su hilo' : p.hilo ? 'retomar su hilo' : 'abrir con el agente';
-    const ayudaIr = p.hilo ? `${ir}: «${p.hilo}»${p.vivo ? '' : ' (dormido)'}` : `${ir}: un hilo nuevo, con el agente cargando el proyecto`;
     // en una columna (el teléfono) el detalle es una pantalla propia: «‹» vuelve a la lista (en dos, no se ve: proyectos.css)
     const cab = barra({ volver: { accion: 'proy-volver', icono: I.atras, ayuda: 'volver a la lista (⎋)' },
         nombre: p.nombre, literal: true, ayuda: `${p.nombre}\n${p.ruta}`, acciones: [
-        { accion: 'proyecto', valor: p.ruta, icono: I.agente, tono: C.agente, ayuda: ayudaIr },
-        { accion: 'proy-consolidar', valor: p.ruta, icono: I.consolidar, tono: C.hecho,
-          ayuda: 'consolidar sus pendientes: un agente revisa cada uno abierto del README, busca si ya se hizo y marca lo hecho con su prueba (/consolidar)' },
-        { accion: 'abrir-ruta', valor: `${p.ruta}/README.md`, icono: I.documento, tono: C.ir, ayuda: 'abrir su README' },
-        { accion: 'proy-menu', valor: p.ruta, icono: I.menu, ayuda: 'más: la carpeta, copiar la ruta, archivar su hilo' },
+        // ✕: lo deja sin elegir y la lista vuelve al ancho entero (en una columna no se ve: ahí está «‹»)
+        { accion: 'proy-cerrar', icono: I.cerrar, ayuda: 'cerrar el detalle (⎋)' },
     ] });
-    return `<div class="det-cab" data-mismo="${esc(p.ruta)}">${cab}${htmlComoVa(p, d.iniciativa)}`
+    // lo cambiado desde «cómo va» (el círculo del estado de una iniciativa), con su deshacer, justo debajo
+    return `<div class="det-cab" data-mismo="${esc(p.ruta)}">${cab}${htmlComoVa(p, d.iniciativa)}${d.direccion ? campos.linea('cab', d.direccion) : ''}`
         // sus pestañas (componentes/pestanas.ts): la abierta la marca la página (vista.ts, `aplicarDetalle`), sin repintar
         + pestanas({ nombre: 'proyecto', activa: '', clases: ['det-pest'],
             pestanas: PESTANAS.map(k => ({ valor: k, nombre: k, datos: { pest: k }, ...(k === 'pendientes' && n ? { cuenta: n } : {}) })) }) + '</div>'
@@ -484,7 +599,7 @@ export function htmlDetalleProyecto(d: DetalleProyecto | undefined, que = 'un pr
 
 /** La pestaña de proyectos: la lista, el elegido y su detalle, y las viñetas pendientes de los documentos. Las
  *  otras pantallas le preguntan de qué proyecto es algo y qué tiene pendiente («ahora», la columna de «tareas»). */
-export class PantallaProyectos implements Pantalla {
+export class PantallaProyectos implements Pantalla, campos.Superficie {
     readonly pantallas = ['proyectos'] as const;
     /** la lista no cambia con el reloj: repintarla cada minuto solo movería el scroll */
     readonly conReloj = [] as const;
@@ -494,6 +609,10 @@ export class PantallaProyectos implements Pantalla {
     private areas: string[] = [];
     /** el vocabulario de estados de las iniciativas (`[iniciativas]`): con él, su estado se cambia desde la lista */
     vocabulario: Vocabulario = SIN_VOCABULARIO;
+    /** los campos que se cambian en las unidades de cada arquetipo (telar.campos, `campos` de `GET /proyectos`) */
+    private declaraciones: Record<string, Record<string, cli.JsonEditable>> = {};
+    /** los programas (`programas` de `GET /proyectos`): no van en la lista; dan el nombre de los grupos de iniciativas */
+    private programas: Map<string, string> = new Map();
     private aviso = '';
     /** las fuentes de fechas que no contestaron: sin ellas, esos proyectos van sin plazo */
     private fallas: string[] = [];
@@ -515,6 +634,9 @@ export class PantallaProyectos implements Pantalla {
     private casillas = new Map<string, string>();
     /** la tabla extendida (↔, una vista de la barra): a lo ancho, sin el detalle; elegir un proyecto vuelve a la lista */
     private tabla = false;
+    /** las columnas elegidas de la lista y de la tabla (`[dashboard.columnas]`, de `GET /config`): la que no está, las de
+     *  fábrica (columnas-proyecto.ts) */
+    private columnas: Record<string, string[]> = {};
 
     readonly acciones: Record<string, Accion> = {
         // la pestaña: la subvista que se veía
@@ -526,15 +648,30 @@ export class PantallaProyectos implements Pantalla {
             return this.t.pantalla === 'proyectos' ? this.pintar() : this.abrir();
         },
         'proyecto': v => v && this.abrirProyecto(v),
+        // ✕ en la barra del detalle (o ⎋): sin elegido, la lista a todo el ancho
+        'proy-cerrar': () => { this.sel = ''; this.det = undefined; this.pintar(); },
         'proy-sel': v => { if (!v) return; if (this.tabla) { this.tabla = false; this.sel = v; this.pintar(); } return this.ver(v); },
         // ir a uno desde otra pantalla: a la subvista donde está
         'proy-ir': v => { if (v) { this.sel = v; this.vista = this.subvistaDe(v); return this.abrir(); } },
         // las iniciativas, desde otra pantalla (todo): su subvista
         'proy-iniciativas': () => { this.vista = 'interno'; return this.abrir(); },
         'proy-menu': (v, m) => v && entidades.menuDe(`proyecto:${v}`, m.donde),
-        // el estado de una iniciativa: un menú con el vocabulario, junto a donde se hizo clic
-        'ini-estado': (v, m) => v && this.cambiarEstado(v, m.donde),
+        // el estado de una iniciativa: el menú de su campo (web/campos.ts), junto a donde se hizo clic; desde la lista, la
+        // línea de cambio va al pie, y desde «cómo va» del detalle, debajo de ella
+        'ini-estado': (v, m) => v && this.cambiarEstado(v, m.donde, 'celda'),
+        'ini-estado-cab': (v, m) => v && this.cambiarEstado(v, m.donde, 'cab'),
         'proy-consolidar': v => v && this.consolidar(v),
+        // las acciones del elegido, en el pie de la pantalla (`accionesProyecto`)
+        'proy-pie': (v, m) => {
+            const ruta = this.det?.p.ruta;
+            if (!ruta) return;
+            if (v === 'readme') return modelo.raiz && !ruta.includes('..') ? abrirEnlace(rutas.unir(modelo.raiz, ruta, 'README.md')) : undefined;
+            if (v === 'hilo') return this.abrirProyecto(ruta);
+            if (v === 'consolidar') return this.consolidar(ruta);
+            if (v === 'menu') return entidades.menuDe(`proyecto:${ruta}`, m.donde);
+        },
+        // el ícono «columnas» de la barra: cuáles se ven en la lista (o en la tabla) y en qué orden
+        'proy-columnas': (_v, m) => this.elegirColumnas(m.donde),
         'proy-enlace': (v, m) => v && this.enlaceReadme(v, String(m.datos ?? '')),
         'menu-vineta': (v, m) => v && this.menuVineta(v, m.donde),
     };
@@ -553,7 +690,7 @@ export class PantallaProyectos implements Pantalla {
     async asegurar(): Promise<boolean> {
         if (this.lista) return false;
         const r = await cli.proyectos();
-        if (r.datos) { this.lista = r.datos.proyectos; this.areas = r.datos.areas ?? []; this.vocabulario = vocabularioDe(r.datos.iniciativas); }
+        if (r.datos) { this.lista = r.datos.proyectos; this.areas = r.datos.areas ?? []; this.vocabulario = vocabularioDe(r.datos.iniciativas); this.declaraciones = r.datos.campos ?? {}; this.programas = nombresProgramas(r.datos.programas); }
         return !!r.datos;
     }
 
@@ -574,7 +711,7 @@ export class PantallaProyectos implements Pantalla {
         this.casillas.clear();
         // recargada (un despliegue): la lista de antes mientras llega la de ahora, en vez de la pantalla vacía
         const antes = this.lista ? undefined : cli.proyectosRecordados();
-        if (antes) { this.lista = antes.proyectos; this.areas = antes.areas ?? []; this.vocabulario = vocabularioDe(antes.iniciativas); }
+        if (antes) { this.lista = antes.proyectos; this.areas = antes.areas ?? []; this.vocabulario = vocabularioDe(antes.iniciativas); this.declaraciones = antes.campos ?? {}; this.programas = nombresProgramas(antes.programas); }
         if (!this.lista) this.pintar('leyendo los proyectos…');
         else if (antes) this.pintar();
         // los pendientes de los documentos se piden en paralelo: la lista no los espera
@@ -591,10 +728,18 @@ export class PantallaProyectos implements Pantalla {
             else if (cuentas) this.t.panel?.cuentasProyectos(Object.fromEntries(cuentas));
             if (this.sel) void this.ver(this.sel, false);
         });
+        // las columnas elegidas, de la configuración (la misma en cualquier navegador): si cambiaron, se repinta
+        void cli.config().then(c => {
+            const cols = c.datos?.columnas ?? {};
+            if (!c.datos || JSON.stringify(cols) === JSON.stringify(this.columnas)) return;
+            this.columnas = cols;
+            if (this.t.pantalla === 'proyectos' && this.lista) this.pintar();
+        });
         const r = await cli.proyectos();
         if (r.datos) {
             this.lista = r.datos.proyectos; this.areas = r.datos.areas ?? []; this.fallas = r.datos.fallas ?? [];
             this.vocabulario = vocabularioDe(r.datos.iniciativas);
+            this.declaraciones = r.datos.campos ?? {}; this.programas = nombresProgramas(r.datos.programas);
         }
         else this.aviso = r.error ?? 'telar proyectos no contestó';
         if (this.sel && !this.lista?.some(p => p.ruta === this.sel)) { this.sel = ''; this.det = undefined; }
@@ -639,7 +784,8 @@ export class PantallaProyectos implements Pantalla {
         this.sel = ruta;
         const previo = this.det?.p.ruta === ruta ? this.det.readme : null;
         this.det = { p, pendientes: this.pendientesDe(ruta), aviso: this.pendRepoAviso, readme: releer ? null : previo,
-            ...this.esIniciativa(ruta) ? { iniciativa: { campo: modos.campoIniciativas(this.iniciativas()), voc: this.vocabulario } } : {} };
+            direccion: this.direccionDe(p), campos: Object.keys(this.declaraciones[p.arquetipo] ?? {}), mensaje: this.mensajeDe(p),
+            ...this.esIniciativa(ruta) ? { iniciativa: { campo: modos.campoIniciativas(this.iniciativas()), voc: this.vocabulario, programas: this.programas } } : {} };
         this.pintarDetalle();
         if (!releer && previo !== null) return;
         const readme = await this.readmeHtml(ruta);
@@ -649,7 +795,17 @@ export class PantallaProyectos implements Pantalla {
     }
 
     private pintarDetalle(): void {
+        // la barra de mensaje, al día (el destino que eligió, lo último que mandó): la arma web/mensaje.ts por su dirección
+        if (this.det) this.det.mensaje = this.mensajeDe(this.det.p);
         this.t.parcial('proy-det', htmlDetalleProyecto(this.det));
+        this.t.parcial('proy-pie', htmlPieProyecto(this.det));
+    }
+
+    /** La barra de mensaje sobre una unidad (web/mensaje.ts, la misma de la ficha de una tarea): con su dirección
+     *  (`proyecto:<ruta>`, también un negocio o una iniciativa), lo escrito va con su contexto (telar actuar: su nombre,
+     *  su carpeta, su estado entero, su plazo y su hilo), a su hilo, a otro, a uno nuevo o a un agente. */
+    private mensajeDe(p: cli.JsonProyecto): string {
+        return barraMensaje({ direccion: this.direccionDe(p), sobre: sinCasa(p) || p.nombre });
     }
 
     /** El README de una unidad, partido por secciones y dibujado (verReadme). "" si no tiene. */
@@ -717,34 +873,106 @@ export class PantallaProyectos implements Pantalla {
         if (e) await e.hacer();
     }
 
-    /** Cambiar el estado de una iniciativa: un menú con el vocabulario (el de ahora, marcado), y lo elegido se escribe en
-     *  su ficha (`estado:` y `estado_desde:`, sin commitear). Una que manda otra fuente no lo ofrece: lo dice. Lo escrito
-     *  se pone en la lista que ya está, sin volver a leerla: la fila y el detalle se repintan al tiro. */
-    async cambiarEstado(ruta: string, donde?: { x: number; y: number }): Promise<void> {
+    /** Cambiar el estado de una iniciativa: el menú de su campo (web/campos.ts), con el vocabulario de `[iniciativas]` y la
+     *  de ahora marcada; lo elegido se guarda al tiro en su ficha (`estado:` y `estado_desde:`, con su versión) y se puede
+     *  deshacer por unos segundos. Una que manda otra fuente no lo ofrece: lo dice. `forma`: dónde va la línea de cambio
+     *  (al pie de la lista, o bajo «cómo va» en el detalle). */
+    async cambiarEstado(ruta: string, donde?: { x: number; y: number }, forma: campos.Forma = 'celda'): Promise<void> {
         const p = this.lista?.find(x => x.ruta === ruta);
         if (!p) return;
-        const voc = this.vocabulario;
-        const e = estadoDe(p, voc);
-        const nombre = sinCasa(p);
-        if (e.fuente) { void ui.estado(`telar: el estado de «${nombre}» lo manda ${e.fuente}: se cambia allá`, 6000); return; }
-        if (!voc.estados.length) { void ui.estado('telar: no hay un vocabulario de estados ([iniciativas] estados, en la configuración)', 6000); return; }
-        type Item = Opcion & { estado: string };
-        const actual = e.fuera ? '' : e.valor;
-        const items: Item[] = voc.estados.map(x => ({
-            label: x, estado: x, senal: S.enLinea(S.estadoIniciativa(claseDe(x, voc))),
-            ...x === actual ? { description: e.escrito && e.escrito !== x ? `ahora (su ficha dice «${e.escrito}»)` : 'ahora' } : {},
-        }));
-        const titulo = `estado de ${nombre}${e.fuera ? ` · dice «${e.escrito}», fuera del vocabulario` : ''}`;
-        const elegido = await ui.menu(items, donde, titulo);
-        if (!elegido || elegido.estado === actual) return;
-        const r = await cli.estadoIniciativa(ruta, elegido.estado);
-        if (!r.datos) { void ui.falla(`telar: ${r.error ?? 'no pude cambiar su estado'}`); return; }
-        const d = r.datos;
-        void ui.estado(d.cambio ? `telar: ${d.archivo} · estado: ${d.antes || '—'} → ${d.estado} (sin commitear)` : `telar: ya estaba en «${d.estado}»`, 6000);
-        if (d.cambio) p.frontmatter = { ...p.frontmatter, estado: d.estado, estado_desde: d.estado_desde };
+        this.usarCampos();
+        const dir = this.direccionDe(p);
+        if (!campos.campoDe(dir, 'estado')) {
+            const e = estadoDe(p, this.vocabulario);
+            void ui.estado(e.fuente ? `telar: el estado de «${sinCasa(p)}» lo manda ${e.fuente}: se cambia allá`
+                : 'telar: no hay un vocabulario de estados ([iniciativas] estados, en la configuración)', 6000);
+            return;
+        }
+        await campos.editar(dir, 'estado', forma, donde);
+    }
+
+    // ── los campos que se cambian (web/campos.ts): esta pantalla es su superficie ──
+
+    /** La dirección de objeto de una unidad (`proyecto:<ruta>`). */
+    private direccionDe(p: cli.JsonProyecto): string { return p.direccion || `proyecto:${p.ruta}`; }
+
+    /** El campo de su arquetipo que hace de su estado, de quién lo lleva o de su plazo, si declara uno: `estado`; la
+     *  primera persona (`responsable`, `dueno` o `gestor`, si están); `plazo`, o la primera fecha. */
+    private campoDeRol(p: cli.JsonProyecto, rol: 'estado' | 'responsable' | 'plazo'): string | undefined {
+        const decl = this.declaraciones[p.arquetipo];
+        if (!decl) return undefined;
+        const de = (tipo: string, preferidas: string[]) => preferidas.find(k => decl[k]?.tipo === tipo) ?? Object.keys(decl).find(k => decl[k].tipo === tipo);
+        return rol === 'estado' ? (decl.estado ? 'estado' : undefined) : rol === 'plazo' ? de('fecha', ['plazo']) : de('persona', ['responsable', 'dueno', 'gestor']);
+    }
+
+    /** Las celdas que se cambian en las filas (web/campos.ts): el estado, quién la lleva y el plazo de cada unidad cuyo
+     *  arquetipo los declara. El plazo, solo si se cambia aquí: uno que manda otra fuente (el PMO) va como siempre. */
+    celdas(): CeldasFila {
+        const de = (p: cli.JsonProyecto, rol: 'estado' | 'responsable' | 'plazo') => {
+            const k = this.campoDeRol(p, rol);
+            return k ? { dir: this.direccionDe(p), k } : undefined;
+        };
+        return {
+            estado: (p, vacio) => { const x = de(p, 'estado'); return x ? campos.celda(x.dir, x.k, { vacio }) || null : null; },
+            responsable: (p, html) => { const x = de(p, 'responsable'); return x ? campos.celda(x.dir, x.k, html === undefined ? {} : { html }) || null : null; },
+            // sin plazo, una raya tenue: «sin plazo» en cada fila sería ruido (su globo dice qué es)
+            // con plazo propio (telar.estado_propio), la celda dice lo de la columna («→ 15-dic», «venció 1-dic», «desde
+            // 26-nov»: el propio, o el de su fuente), y un clic cambia el propio
+            plazo: (p, texto) => {
+                const x = de(p, 'plazo');
+                if (!x || campos.campoDe(x.dir, x.k)?.c.soloLectura) return null;
+                return campos.celda(x.dir, x.k, p.plazo_fuente !== undefined ? { html: texto ? esc(texto) : '<span class="campo-vacio">—</span>' } : { vacio: '—' }) || null;
+            },
+            // un campo que declara su arquetipo, en su columna (`campo:<clave>`): el mismo del detalle
+            // antes del nombre (`vacio`), uno sin valor que no se cambia aquí (su ficha no tiene la fila) va en blanco, sin candado
+            campo: (p, k, vacio) => (!this.declaraciones[p.arquetipo]?.[k] ? null
+                : vacio !== undefined && !p.valores?.[k] && p.bloqueados?.[k] ? ''
+                : campos.celda(this.direccionDe(p), k, vacio === undefined ? {} : { vacio }) || null),
+        };
+    }
+
+    private porDireccion(dir: string): cli.JsonProyecto | undefined {
+        return this.lista?.find(p => this.direccionDe(p) === dir);
+    }
+
+    /** Que los campos que se ven sean los de esta pantalla. */
+    usarCampos(): void {
+        campos.usar(this, { avisar: t => ui.estado(`telar: ${t}`, 6000), guardar: cli.cambiarCampo,
+            menu: async (c, valor, junto, titulo, yo) => (await import('../../web/campos-menu')).elegirValor(c, valor, junto, titulo, yo) });
+    }
+
+    objeto(dir: string): campos.ObjetoCampos | undefined {
+        const p = this.porDireccion(dir);
+        const decl = p && this.declaraciones[p.arquetipo];
+        if (!p || !decl) return undefined;
+        const editables = Object.fromEntries(Object.entries(decl).map(([k, e]): [string, cli.JsonEditable] =>
+            [k, { ...e, valor: p.valores?.[k] ?? '', ...(p.bloqueados?.[k] ? { solo_lectura: p.bloqueados[k] } : {}) }]));
+        return { direccion: dir, titulo: sinCasa(p) || p.nombre, version: p.version ?? '', editables };
+    }
+
+    poner(dir: string, campo: string, valor: string, version?: string): void {
+        const p = this.porDireccion(dir);
+        if (!p) return;
+        p.valores = { ...p.valores, [campo]: valor };
+        if (version) p.version = version;
+        // el estado propio (telar.estado_propio) manda en su sección, su círculo, su plazo y sus filtros: al tiro
+        if (campo === 'estado' && p.estado_fuente) conEstadoPropio(p, valor, this.declaraciones[p.arquetipo]?.[campo]);
+        // y el plazo propio, en su columna, su orden, su «venció» y el detalle
+        if (campo === 'plazo' && p.plazo_fuente !== undefined) conPlazoPropio(p, valor);
+        // lo que se lee de su frontmatter (el estado de una iniciativa, su círculo y su sección) va con lo escrito
+        const fm = /^\{frontmatter:([^}]+)\}$/.exec(this.declaraciones[p.arquetipo]?.[campo]?.en ?? '')?.[1];
+        if (fm) {
+            const nuevo = { ...p.frontmatter };
+            if (valor) nuevo[fm] = valor; else delete nuevo[fm];
+            p.frontmatter = nuevo;
+        }
+    }
+
+    repintar(o: { lista: boolean }): void {
         if (this.t.pantalla !== 'proyectos') return;
-        this.pintar();
-        if (this.sel === ruta) void this.ver(ruta, false);
+        if (o.lista) { this.pintar(); return; }
+        if (this.det) this.pintarDetalle();
+        this.t.parcial('campos-pie', campos.linea('celda'));
     }
 
     /** De qué proyecto es un pendiente: la carpeta que dice la tarea, o la del documento de donde salió,
@@ -903,27 +1131,108 @@ export class PantallaProyectos implements Pantalla {
         if (cargando) { h.push(`<div class="fila dim">${esc(cargando)}</div>`); this.t.pintar(h, barra); return; }
         const cuentas = this.cuentasPendientes();
         let izquierda: string[];
-        let que = 'un proyecto';
         if (vista === 'interno') {
             const inis = this.iniciativas();
             const campo = modos.campoIniciativas(inis);
-            const o = { sel: this.sel, cuentas, voc: this.vocabulario, esMia, ...this.pendRepo ? { proximos: this.proximos(inis) } : {} };
+            this.usarCampos();
+            const o = { sel: this.sel, cuentas, voc: this.vocabulario, esMia, celdas: this.celdas(), programas: this.programas,
+                elegidas: this.columnas[LISTA_DE.interno], declaraciones: this.declaraciones, ...this.pendRepo ? { proximos: this.proximos(inis) } : {} };
             void this.leerCasillas(inis);
             const vivas = htmlIniciativas(inis, campo, o);
             izquierda = [barraBuscar({ id: 'buscar-p', atajo: '/', placeholder: 'iniciativas', ayuda: `buscar en las ${inis.length} · ⏎ abre la primera · ⎋ borra`,
-                cuenta: { id: 'proyectos-cuenta' }, claseBarra: 'proy-herr' }), filtrosIniciativas(inis, campo, o),
+                cuenta: { id: 'proyectos-cuenta' }, claseBarra: 'proy-herr', herramientas: filtrosIniciativas(inis, campo, o) }),
                 vivas || '<div class="vacio">ninguna iniciativa viva en este mundo</div>'];
-            que = 'una iniciativa';
         } else if (vista === 'comercial') {
-            izquierda = htmlNegocios(this.negocios(), this.sel, cuentas);
-            que = 'un negocio';
-        } else izquierda = htmlListaProyectos(lista, this.sel, cuentas, this.areas, lista.length, this.tabla);
+            this.usarCampos();
+            izquierda = htmlNegocios(this.negocios(), this.sel, cuentas, { elegidas: this.columnas[LISTA_DE.comercial], declaraciones: this.declaraciones, celdas: this.celdas() });
+        } else {
+            // los campos de las celdas son de esta pantalla antes de dibujarlas
+            this.usarCampos();
+            izquierda = htmlListaProyectos(lista, this.sel, cuentas, this.areas, lista.length, this.tabla, this.celdas(),
+                { elegidas: this.columnas, declaraciones: this.declaraciones });
+        }
+        // las columnas: cuáles se ven y en qué orden (un menú de la casa), en la lista, en la tabla o en la subvista que se ve
+        barra.acciones = [{ accion: 'proy-columnas', icono: I.columnas, tono: C.cambiar,
+            ayuda: `las columnas ${NOMBRE_VISTA[this.vistaColumnas()]}: cuáles se ven y en qué orden` }];
         const tabla = this.tabla && vista === 'clientes';
         const det = this.sel && this.subvistaDe(this.sel) === vista ? this.det : undefined;
         // entre la lista y el detalle, el divisor: una línea propia, de alto completo (proyectos.css)
+        // al pie de la lista, lo último que se cambió en ella (el estado de una iniciativa) y su deshacer (web/campos.ts)
+        this.usarCampos();
         h.push(`<div class="proy-dos${tabla ? ' extendida' : ''}" data-vista="${vista}"><div class="proy-lista">`, ...izquierda,
-            `</div><div class="proy-divisor"></div><div id="proy-det">${htmlDetalleProyecto(det, que)}</div></div>`);
+            `<div id="campos-pie">${campos.linea('celda')}</div>`,
+            `</div><div class="proy-divisor"></div><div id="proy-det">${htmlDetalleProyecto(det)}</div></div>`,
+            // al pie de la pantalla, de borde a borde: lo que se le hace al elegido y la barra de mensaje (como «tareas»)
+            `<div id="proy-pie">${htmlPieProyecto(det)}</div>`);
         this.t.pintar(h, barra);
+    }
+
+    /** Las columnas de la lista (o de la tabla, si es la que se ve): un menú de la casa con las que se ven, marcadas y
+     *  en su orden, y después las demás del catálogo (columnas-proyecto.ts). Una que no se ve se suma al final; una que
+     *  se ve abre lo que se hace con ella (un lugar antes, uno después, quitarla); «las de fábrica» vuelve a las de
+     *  siempre. Cada cambio se guarda al tiro en la configuración (`[dashboard.columnas]`), la lista se repinta y el
+     *  menú vuelve a abrirse donde estaba, hasta ⎋. */
+    private async elegirColumnas(donde?: { x: number; y: number }): Promise<void> {
+        type Item = Opcion & { hacer?: 'sumar' | 'mover' | 'fabrica'; clave?: string };
+        for (;;) {
+            const vista = this.vistaColumnas();
+            const lista = LISTA_DE[vista];
+            const cat = ofrecidas(this.catalogoDe(vista), vista);
+            // en su orden, con el lugar del nombre: lo que va antes de él se ve antes del nombre
+            const ahora = ordenDe(cat, vista, this.columnas[lista]);
+            const fabrica = !this.columnas[lista];
+            const items: Item[] = [
+                { label: 'a la vista', separador: true },
+                ...ahora.map((k, i): Item => (k === LUGAR_NOMBRE
+                    ? { label: 'nombre', marcada: true, hacer: 'mover', clave: k, description: `${i + 1}ª · fijo: lo de arriba va antes del nombre` }
+                    : { label: cat.find(c => c.clave === k)!.nombre, marcada: true, hacer: 'mover', clave: k,
+                        description: `${i + 1}ª · ${ahora.indexOf(LUGAR_NOMBRE) > i ? 'antes del nombre · ' : ''}mover o quitar` })),
+                { label: 'otras', separador: true },
+                ...cat.filter(c => !ahora.includes(c.clave)).map((c): Item => ({ label: c.nombre, description: c.ayuda, hacer: 'sumar', clave: c.clave })),
+                { label: '', separador: true },
+                { label: 'las de fábrica', icono: I.deshacer, color: C.cambiar, hacer: 'fabrica', apagada: fabrica,
+                  description: fabrica ? 'son las que se ven' : deFabrica(cat, vista).map(k => (k === LUGAR_NOMBRE ? 'nombre' : cat.find(c => c.clave === k)?.nombre ?? k)).join(', ') },
+            ];
+            const e = await ui.menu(items, donde, `columnas ${NOMBRE_VISTA[vista]}`);
+            if (!e?.hacer) return;
+            let nuevas: string[] | null = [...ahora];
+            if (e.hacer === 'fabrica') nuevas = null;
+            else if (e.hacer === 'sumar') nuevas.push(e.clave!);
+            else {
+                const i = ahora.indexOf(e.clave!);
+                type Mov = Opcion & { a: number | null };
+                const movs: Mov[] = [
+                    ...i > 0 ? [{ label: 'un lugar antes', icono: I.subir, color: C.cambiar, a: i - 1 }] : [],
+                    ...i < ahora.length - 1 ? [{ label: 'un lugar después', icono: I.abierto, color: C.cambiar, a: i + 1 }] : [],
+                    // el nombre no se quita: se mueve su lugar
+                    ...e.clave === LUGAR_NOMBRE ? [] : [{ label: 'quitarla', icono: I.cerrar, color: C.quitar, a: null }],
+                ];
+                const m = await ui.menu(movs, donde, e.label);
+                if (!m) continue;
+                nuevas.splice(i, 1);
+                if (m.a !== null) nuevas.splice(m.a, 0, e.clave!);
+            }
+            // el nombre primero es lo de siempre: no se guarda (así una lista de antes sigue igual)
+            if (nuevas && nuevas[0] === LUGAR_NOMBRE) nuevas = nuevas.slice(1);
+            const r = await cli.configColumnas(lista, nuevas);
+            if (!r.datos) { void ui.falla(`telar: no pude guardar las columnas: ${r.error ?? 'sin respuesta'}`); return; }
+            this.columnas = r.datos.columnas;
+            if (this.t.pantalla === 'proyectos') this.pintar();
+        }
+    }
+
+    /** De qué vista son las columnas que se eligen: las de la subvista que se ve (en clientes, la lista o la tabla). */
+    private vistaColumnas(): VistaColumnas {
+        const v = this.visible();
+        return v === 'comercial' || v === 'interno' ? v : this.tabla ? 'tabla' : 'lista';
+    }
+
+    /** El catálogo de columnas de una vista: el de los proyectos, el de los negocios o el de las iniciativas. */
+    private catalogoDe(vista: VistaColumnas): Columna<never>[] {
+        if (vista === 'comercial') return catalogoNegocios(this.negocios(), this.declaraciones);
+        if (vista === 'interno') return catalogoIniciativas(this.iniciativas(), modos.campoIniciativas(this.iniciativas()),
+            { voc: this.vocabulario, declaraciones: this.declaraciones, programas: this.programas });
+        return catalogo(this.proyectos(), this.declaraciones);
     }
 
     /** Los proyectos que muestra la lista: los arquetipos que el modo llama proyectos (`proyectos`); si no dice,

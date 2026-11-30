@@ -63,7 +63,7 @@ CASILLA_ESPERA = 1.0
 #: hilo, una tarea, una nota) y se atienden de a uno por verbo, en orden, como antes: dos que leen y reescriben
 #: el mismo archivo a la vez podrían perder uno de los cambios
 SOLO_LEEN = ("leer", "resultado", "resultado-sin-ver", "proveedor", "notas", "serie", "archivo-leer", "hilo-revisar", "codigos",
-             "contexto", "avisos-archivo", "replica-estado", "mudanza-progreso")
+             "contexto", "avisos-archivo", "replica-estado", "mudanza-progreso", "repos-al-dia")
 #: lo que puede esperar en cada suscripción antes de que nats-py descarte (y avise «slow consumer»): el
 #: de fábrica es medio millón de mensajes o 128 MB, que es memoria sin tope si una se queda pegada
 PENDIENTES_MSGS = 2_000
@@ -606,6 +606,7 @@ class Nodo:
                           ("replica-cerrar", self._replica_cerrar),
                           ("codigos", self._codigos), ("contexto", self._contexto),
                           ("avisos-archivo", self._avisos_archivo), ("avisos-visto", self._avisos_visto),
+                          ("repos-al-dia", self._repos_al_dia), ("repos-traer", self._repos_traer),
                           ("comentarios", self._comentarios), ("borradores", self._borradores)):
             await self._suscribir(nc, rpc(verbo), cb, en_fila=verbo not in SOLO_LEEN)
 
@@ -1899,6 +1900,18 @@ class Nodo:
         from telar import avisos
 
         await self._responder(m, lambda p: avisos.visto_para_otra(self.config, p))
+
+    async def _repos_al_dia(self, m) -> None:
+        """Cómo están los repositorios de esta máquina con los de arriba, para la página de otra (telar.repos_al_dia)."""
+        from telar import repos_al_dia
+
+        await self._responder(m, lambda p: repos_al_dia.para_otra(self.config, p))
+
+    async def _repos_traer(self, m) -> None:
+        """Traer lo de arriba a un repositorio de esta máquina que va solo atrás, que pide la página de otra."""
+        from telar import repos_al_dia
+
+        await self._responder(m, lambda p: repos_al_dia.traer_para_otra(self.config, p))
 
     async def _aviso(self, m) -> None:
         """Un aviso en la pantalla de esta máquina, que manda otra (telar.entrega)."""

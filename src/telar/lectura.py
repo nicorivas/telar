@@ -57,11 +57,16 @@ def id_en(texto: str) -> re.Match | None:
     return m
 
 
+#: un enlace markdown: `[texto](url)`, con la url que puede traer un nivel de paréntesis adentro
+#: («…/Faro_(empresa)»): cortar en el primer «)» dejaba el resto colgando
+_ENLACE = re.compile(r"\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)")
+
+
 def limpiar(texto: str) -> str:
     """Saca el adorno de markdown que estorba para leer: negritas, enlaces, comentarios. Un `*` o un `_` escapado
     (`\\*`) es el signo y no un adorno: no abre ni cierra una cursiva, y no se corta al final."""
     texto = re.sub(r"<!--.*?-->", "", texto, flags=re.S)
-    texto = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", texto)
+    texto = _ENLACE.sub(r"\1", texto)
     texto = re.sub(r"(?<!\\)\*\*(.+?)(?<!\\)\*\*", r"\1", texto)
     texto = re.sub(r"(?<![\w\\])[_*](\S.*?\S)(?<!\\)[_*](?!\w)", r"\1", texto)
     texto = re.sub(r"^[\s`*_>]+", "", texto).rstrip()
@@ -494,16 +499,21 @@ _MARCADOR = re.compile(r"\{([^{}]+)\}")
 _SEPARADORES = "·—–-|:/"
 
 
-def etiqueta(plantilla: str, ficha) -> str:
+def etiqueta(plantilla: str, ficha, internos=()) -> str:
     """El nombre para mostrar de una unidad, según la `etiqueta` de su arquetipo.
 
     `{titulo}` es el título de la ficha y `{campo:Cliente}` una fila de su tabla de
-    campos. Tres reglas, cada una contra un nombre feo que salía:
+    campos. Cinco reglas, cada una contra un nombre feo que salía:
 
-    - De un campo queda solo el nombre: sin paréntesis y cortado en la primera raya, coma o
+    - Un enlace markdown `[texto](url)` se lee como su texto.
+    - De un campo queda solo el nombre: sin paréntesis (enteros, con lo que lleven adentro, y
+      uno sin cerrar hasta el final) y cortado en la primera raya, coma o
       punto y coma. «Aguas del Valle (agua desalada; Puerto Sur…)» es «Aguas del Valle».
     - Si un valor ya está dentro de otro, no se repite: con el título «Molino — Campaña
       de Ideas», el cliente «Molino» sobra.
+    - Un campo que nombra a la casa misma (uno de `internos`, los del perfil) no se pone: en
+      lo interno, «{campo:Cliente} · {titulo}» es solo el título. Si el título también la
+      nombra («Plan anual — Taller»), se le saca, salvo que no quede nada.
     - Un marcador vacío se lleva su separador: sin cliente, «{campo:Cliente} · {titulo}»
       es solo el título.
 
@@ -516,6 +526,8 @@ def etiqueta(plantilla: str, ficha) -> str:
     if not plantilla:
         return titulo
     campos = (getattr(ficha, "secciones", {}) or {}).get("campos") or {}
+    casa = {x.casefold() for x in internos}
+    de_la_casa: list[str] = []
 
     def valor(marcador: str) -> str:
         marcador = marcador.strip()
@@ -523,10 +535,14 @@ def etiqueta(plantilla: str, ficha) -> str:
             return titulo
         if marcador.startswith("campo:"):
             crudo = str(campos.get(marcador[len("campo:"):].strip(), "") or "")
-            sin_parentesis = re.sub(r"\s*\([^)]*\)?", "", crudo)
+            sin_parentesis = _sin_parentesis(_sin_enlaces(crudo))
             # un campo trae a veces su explicación pegada: «Molino, Gerencia de…»,
             # «Minera del Norte — grupo minero». El nombre es lo de antes.
-            return re.split(r"\s+[—–]\s+|;|,", sin_parentesis)[0].strip()
+            nombre = re.split(r"\s+[—–]\s+|;|,", sin_parentesis)[0].strip()
+            if nombre.casefold() in casa:
+                de_la_casa.append(nombre)
+                return ""
+            return nombre
         return ""
 
     marcadores = _MARCADOR.findall(plantilla)
@@ -537,12 +553,39 @@ def etiqueta(plantilla: str, ficha) -> str:
     campos_puestos = [v for m, v in valores.items() if m.startswith("campo:") and v]
     if "titulo" in valores and campos_puestos:
         valores["titulo"] = _sin_menciones(valores["titulo"], campos_puestos)
+    if valores.get("titulo") and de_la_casa:
+        # la casa no va delante, y tampoco repetida en el título; pero un título que es solo ella se queda
+        valores["titulo"] = _sin_menciones(valores["titulo"], de_la_casa) or valores["titulo"]
     texto = _MARCADOR.sub(lambda mm: valores.get(mm.group(1), ""), plantilla)
     # los separadores que quedaron huérfanos al vaciarse un marcador
     sep = re.escape(_SEPARADORES)
     texto = re.sub(rf"^[\s{sep}]+|[\s{sep}]+$", "", texto)
     texto = re.sub(rf"\s+([{sep}])(?:\s*[{sep}])+\s+", r" \1 ", texto)
     return re.sub(r"\s{2,}", " ", texto).strip()
+
+
+def _sin_enlaces(texto: str) -> str:
+    """Cada enlace markdown queda como su texto: «[Faro](https://faro.cl)» es «Faro»."""
+    return _ENLACE.sub(lambda m: m.group(1), texto)
+
+
+def _sin_parentesis(texto: str) -> str:
+    """El texto sin lo que va entre paréntesis, contando la anidación: «X (grupo (Y)) Z» es
+    «X Z». Un paréntesis que no se cierra se lleva todo lo que sigue, y uno que cierra sin
+    abrir se deja. Se come el espacio de antes de cada paréntesis."""
+    partes: list[str] = []
+    hondo = 0
+    for letra in texto:
+        if letra == "(":
+            if hondo == 0:
+                while partes and partes[-1].isspace():
+                    partes.pop()
+            hondo += 1
+        elif letra == ")" and hondo:
+            hondo -= 1
+        elif hondo == 0:
+            partes.append(letra)
+    return "".join(partes)
 
 
 def _sin_menciones(titulo: str, nombres: list[str]) -> str:
@@ -554,7 +597,7 @@ def _sin_menciones(titulo: str, nombres: list[str]) -> str:
     cliente, queda vacío: la etiqueta dice el cliente una vez."""
     def mismo(tramo: str, nombre: str) -> bool:
         # sin lo que va entre paréntesis: «Faro (vía un tercero)» nombra a Faro
-        pt, pn = _plano(re.sub(r"\s*\([^)]*\)?", "", tramo)).strip(), _plano(nombre).strip()
+        pt, pn = _plano(_sin_parentesis(_sin_enlaces(tramo))).strip(), _plano(nombre).strip()
         return len(pt) >= 3 and re.search(rf"\b{re.escape(pt)}\b", pn) is not None
 
     # «Faro: Jornadas…», «Faro, sistema de…» — el cliente antes de dos puntos o coma

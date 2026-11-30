@@ -66,7 +66,7 @@ class Opciones(comun.Prueba):
         self.assertIn("ANCHOxALTO", self.falla("proyectos", "-s", "a", "--ventana", "grande"))
         self.assertIn("not allowed", self.falla("proyectos", "-s", "a", "--ventana", "800x600", "--telefono"))
         self.assertIn("más que 0", self.falla("proyectos", "-s", "a", "--paso", "0"))
-        self.assertIn("no es un modo", self.falla("modo:calma", "-s", "a"))
+        self.assertIn("no es la clave de un modo", self.falla("modo:dos palabras", "-s", "a"))
         self.assertIn("la vista de un hilo", self.falla("hilo:Faro/mapa", "-s", "a"))
         self.assertIn("falta el nombre", self.falla("hilo:", "-s", "a"))
         self.assertIn("tipo:id", self.falla("obj:T84", "-s", "a"))
@@ -82,8 +82,11 @@ class Nombres(comun.Prueba):
         return [p.nombre for p in medir.resolver(list(n), hilo)]
 
     def test_modos_sin_tildes_ni_mayusculas(self):
-        self.assertEqual(self.nombres("Táctica", "ESTRATEGIA", "foco", "modo:todo"),
-                         ["modo:tactica", "modo:estrategia", "modo:foco", "modo:todo"])
+        # los de fábrica por su nombre; los de la configuración, con modo: («tactica» sola es la pestaña)
+        self.assertEqual(self.nombres("TODO", "foco", "modo:Táctica", "modo:estrategia", "tactica"),
+                         ["modo:todo", "modo:foco", "modo:tactica", "modo:estrategia", "pestana:tactica"])
+        with self.assertRaises(ValueError):
+            medir.resolver(["modo:no vale"])
 
     def test_pestanas_config_hilos_y_archivos(self):
         self.assertEqual(self.nombres("calendario", "te esperan", "pestana:bloque:correo", "bloque:correo"),
@@ -101,7 +104,7 @@ class Nombres(comun.Prueba):
 
     def test_todas(self):
         sin = self.nombres("todas")
-        self.assertEqual(sin[:4], ["modo:tactica", "modo:estrategia", "modo:todo", "pestanas"])
+        self.assertEqual(sin[:2], ["modo:todo", "pestanas"])
         self.assertIn("config", sin)
         self.assertTrue(any(n.startswith("arch:") and n.endswith("README.md") for n in sin))
         self.assertFalse(any(n.startswith("hilo:") for n in sin))
@@ -153,7 +156,7 @@ class LoQueDeclaraLaPagina(comun.Prueba):
         self.assertIn('id="modos-fila"', indice)
         self.assertIn('id="vistas"', indice)
         self.assertIn('id="acciones"', indice)
-        self.assertIn('data-accion="modos-modo" data-id="${esc(clave)}"', leer(PAGINA / "componentes" / "modos-mundos.ts"))
+        self.assertIn('data-accion="modos-modo" data-id="${esc(m.clave)}"', leer(PAGINA / "componentes" / "modos-mundos.ts"))
         self.assertIn("accion: 'dash', id: JSON.stringify([p.accion, p.valor])", leer(PAGINA / "vistas" / "hilos.ts"))
         self.assertIn("accion: 'vista', valor: v.clave", app)
         self.assertIn("window.telar = { ...(window.telar ?? {}), mostrar,", app)
@@ -161,6 +164,11 @@ class LoQueDeclaraLaPagina(comun.Prueba):
         self.assertIn("s.dataset.p = clave;", app)
         self.assertIn('class="config-op', leer(PAGINA / "vistas" / "dashboard" / "config" / "configuracion.ts"))
         self.assertIn('<div class="config">', leer(PAGINA / "vistas" / "dashboard" / "config" / "configuracion.ts"))
+
+    def test_las_ventanas_que_esconde_sin_modal(self):
+        self.assertIn("clase: 'ventana-modulo-dialogo'", leer(PAGINA / "web" / "ventanas.ts"))
+        self.assertIn("d.classList.add('quieta')", leer(PAGINA / "web" / "ventana.ts"))
+        self.assertIn("dialog.ventana-modulo-dialogo", medir.SIN_MODAL_CSS)
 
     def test_la_llave_y_lo_que_dice_dev(self):
         self.assertIn(f'COOKIE = "{medir.COOKIE}"', leer(RAIZ / "src" / "telar" / "api_web.py"))
@@ -210,6 +218,8 @@ DEV_FALSO = textwrap.dedent('''\
     puerto = int(sys.argv[sys.argv.index("--puerto") + 1])
     nieto = subprocess.Popen(["sleep", "300"], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     open(os.environ["FALSO_NIETO"], "w").write(str(nieto.pid))
+    if os.environ.get("FALSO_ARRANQUES"):
+        open(os.environ["FALSO_ARRANQUES"], "a").write(f"{{os.getpid()}}\\n")
     print("20:00:00 app.js y componentes.js listo", flush=True)
     print(f"telar serve: la página en http://127.0.0.1:{{puerto}} (con la llave de ...)", flush=True)
     class H(http.server.BaseHTTPRequestHandler):
@@ -231,7 +241,9 @@ def huerfano() -> int:
     return int(r.stdout.strip())
 
 
-class Limpia(comun.Prueba):
+class ConFalsos(comun.Prueba):
+    """Un agent-browser, un dev.py y una llave de mentira, en una carpeta temporal que se borra."""
+
     def setUp(self):
         super().setUp()
         self.tmp = Path(tempfile.mkdtemp(prefix="medir-"))
@@ -246,13 +258,18 @@ class Limpia(comun.Prueba):
         (self.tmp / "sesiones").mkdir()
         (self.tmp / "config" / "telar").mkdir(parents=True)
         (self.tmp / "config" / "telar" / "panel.llave").write_text(LLAVE + "\n")
+        self.arranques = self.tmp / "arranques"
         self.antes = {k: os.environ.get(k) for k in ("FALSO_LOG", "FALSO_NIETO", "AGENT_BROWSER_SOCKET_DIR", "FALSO_FALLA",
-                                                      "FALSO_CUELGA", "FALSO_CLOSE_NO", "XDG_CONFIG_HOME")}
-        os.environ.update(FALSO_LOG=str(self.log), FALSO_NIETO=str(self.nieto),
+                                                      "FALSO_CUELGA", "FALSO_CLOSE_NO", "XDG_CONFIG_HOME", "FALSO_ARRANQUES")}
+        os.environ.update(FALSO_LOG=str(self.log), FALSO_NIETO=str(self.nieto), FALSO_ARRANQUES=str(self.arranques),
                           AGENT_BROWSER_SOCKET_DIR=str(self.tmp / "sesiones"), XDG_CONFIG_HOME=str(self.tmp / "config"))
         self.addCleanup(self.volver)
 
     def volver(self):
+        # un guardián de sesión que haya quedado (una prueba que falló a medias): que cierre
+        for f in (self.estado / "sesiones").glob("*.json") if (self.estado / "sesiones").is_dir() else []:
+            with contextlib.suppress(OSError, ValueError):
+                os.kill(int(json.loads(f.read_text())["guardian"]), 9)
         for k, v in self.antes.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -282,7 +299,11 @@ class Limpia(comun.Prueba):
         self.assertFalse(medir.vivo(nieto), "quedó viva la página (un nieto de dev.py)")
         self.assertEqual(list((self.tmp / "sesiones").glob("*.pid")), [], "quedó vivo el navegador")
         self.assertEqual(list(self.estado.glob("*.json")), [], "quedó su archivo de estado")
+        self.assertEqual(list(self.estado.glob("sesiones/*.json")), [], "quedó el archivo de una sesión")
 
+
+
+class Limpia(ConFalsos):
     def test_falla_al_entrar_y_limpia(self):
         os.environ["FALSO_FALLA"] = "wait"
         r, salida, _ = self.correr("proyectos", "-s", ".x", "--paso", "2")
@@ -334,6 +355,180 @@ class Limpia(comun.Prueba):
         self.assertFalse(medir.vivo(resto) or medir.vivo(daemon))
         self.assertTrue((self.estado / f"{os.getppid()}.json").exists())
         self.assertIn("close", [o["args"][-1] for o in self.ordenes() if "medir-999999" in o["args"]])
+
+
+def esperar_que(condicion, tope: float = 15.0) -> bool:
+    hasta = time.monotonic() + tope
+    while time.monotonic() < hasta:
+        if condicion():
+            return True
+        time.sleep(0.1)
+    return condicion()
+
+
+class SesionViva(ConFalsos):
+    """--sesion: la primera corrida levanta la página y el navegador y los deja vivos; las siguientes solo recargan y
+    navegan. Se cierran con --cerrar, cuando termina su dueño o cuando nadie los usa, y lo de un guardián muerto lo
+    limpia la corrida siguiente."""
+
+    def setUp(self):
+        super().setUp()
+        self.dueno = subprocess.Popen(["sleep", "300"], stdin=subprocess.DEVNULL)
+        self.addCleanup(self.matar_dueno)
+
+    def matar_dueno(self):
+        if self.dueno.poll() is None:
+            self.dueno.kill()
+        self.dueno.wait()
+
+    def con_sesion(self, *argv: str, sesion: str = "prueba") -> tuple[int, str]:
+        r, salida, _ = self.correr("proyectos", "-s", ".x", "--sesion", sesion, "--dueno", str(self.dueno.pid), *argv)
+        return r, salida
+
+    def json_sesion(self, nombre: str = "prueba") -> dict:
+        return json.loads((self.estado / "sesiones" / f"{nombre}.json").read_text())
+
+    def cerrada(self, nombre: str = "prueba") -> bool:
+        return not (self.estado / "sesiones" / f"{nombre}.json").exists()
+
+    def test_la_segunda_corrida_reusa_y_cerrar_apaga_todo(self):
+        r, salida = self.con_sesion()
+        self.assertEqual(r, 0, salida)
+        self.assertIn("sesión prueba (nueva", salida)
+        d = self.json_sesion()
+        self.assertTrue(medir.vivo(d["guardian"]))
+        self.assertEqual(d["dueno"], self.dueno.pid)
+        self.assertTrue(medir.vivo(int(self.nieto.read_text())), "la página tiene que seguir viva")
+        self.assertTrue((self.tmp / "sesiones" / "medir-prueba-escritorio.pid").exists(), "y el navegador también")
+        antes = len(self.ordenes())
+
+        r, salida = self.con_sesion()
+        self.assertEqual(r, 0, salida)
+        self.assertIn("sesión prueba (reusada", salida)
+        self.assertEqual(len(self.arranques.read_text().split()), 1, "levantó la página otra vez")
+        nuevas = self.ordenes()[antes:]
+        # sin la llave de nuevo ni cerrar el navegador: recarga y navega
+        self.assertFalse(any("manifest.webmanifest" in " ".join(o["args"]) for o in nuevas))
+        self.assertTrue(any(o["args"][-1].endswith("/") and "open" in o["args"] for o in nuevas))
+        self.assertNotIn("close", [o["args"][-1] for o in nuevas])
+        # y la deja en blanco al terminar: una página que anima gasta aunque nadie la mire
+        self.assertEqual(nuevas[-1]["args"][-1], "about:blank")
+        self.assertFalse(any(LLAVE in o["stdin"] for o in nuevas))
+
+        # el teléfono, en su propio navegador (el modo teléfono no se deshace), en la misma página
+        r, salida, _ = self.correr("proyectos", "-s", ".x", "--sesion", "prueba", "--telefono")
+        self.assertEqual(r, 0, salida)
+        self.assertIn("navegador nuevo", salida)
+        self.assertEqual(len(self.arranques.read_text().split()), 1)
+        self.assertTrue((self.tmp / "sesiones" / "medir-prueba-telefono.pid").exists())
+
+        r, salida, _ = self.correr("--cerrar", "prueba")
+        self.assertEqual(r, 0)
+        self.assertIn("cerré la sesión «prueba»", salida)
+        self.assertFalse(medir.vivo(d["guardian"]))
+        self.nada_vivo()
+        _, salida, _ = self.correr("--cerrar", "prueba")
+        self.assertIn("no hay una sesión «prueba»", salida)
+
+    def test_muere_con_su_dueno(self):
+        r, salida = self.con_sesion()
+        self.assertEqual(r, 0, salida)
+        self.matar_dueno()
+        self.assertTrue(esperar_que(self.cerrada), "la sesión siguió viva sin su dueño")
+        self.nada_vivo()
+        self.assertIn("terminó su dueño", (self.estado / "sesiones" / "prueba.log").read_text())
+
+    def test_muere_sin_uso(self):
+        r, salida = self.con_sesion("--inactiva", "0.05")  # 3 s
+        self.assertEqual(r, 0, salida)
+        self.assertTrue(medir.vivo(int(self.nieto.read_text())))
+        self.assertTrue(esperar_que(self.cerrada, 20), "la sesión siguió viva sin uso")
+        self.nada_vivo()
+        self.assertIn("min sin uso", (self.estado / "sesiones" / "prueba.log").read_text())
+
+    def test_un_guardian_muerto_lo_limpia_la_siguiente(self):
+        r, salida = self.con_sesion()
+        self.assertEqual(r, 0, salida)
+        g = self.json_sesion()["guardian"]
+        os.kill(g, 9)
+        self.assertTrue(esperar_que(lambda: not medir.vivo(g), 5))
+        self.assertTrue(medir.vivo(int(self.nieto.read_text())), "sin su guardián, la página queda huérfana")
+        limpiados = medir.limpiar_restos(str(self.ab), self.estado)
+        self.assertIn("sesiones/prueba.json", limpiados)
+        self.nada_vivo()
+
+    def test_otra_copia_no_la_usa(self):
+        r, salida = self.con_sesion()
+        self.assertEqual(r, 0, salida)
+        f = self.estado / "sesiones" / "prueba.json"
+        d = json.loads(f.read_text())
+        f.write_text(json.dumps({**d, "raiz": "/otra/copia"}))
+        r, salida = self.con_sesion()
+        self.assertEqual(r, 3)
+        self.assertIn("sirve otra copia", salida)
+        f.write_text(json.dumps(d))
+        self.correr("--cerrar", "prueba")
+        self.nada_vivo()
+
+
+class SesionOpciones(comun.Prueba):
+    def analizar(self, *argv: str):
+        with contextlib.redirect_stderr(io.StringIO()):
+            return medir.analizar(list(argv))
+
+    def test_sin_modal_de_fabrica_en_las_capturas(self):
+        self.assertTrue(self.analizar("proyectos", "--captura").sin_modal)
+        self.assertFalse(self.analizar("proyectos", "--captura", "--con-modal").sin_modal)
+        self.assertFalse(self.analizar("proyectos", "-s", ".x").sin_modal)
+        self.assertTrue(self.analizar("proyectos", "-s", ".x", "--sin-modal").sin_modal)
+        self.assertIn("medir-sin-modal", medir.accion("1", sin_modal=True))
+        self.assertNotIn("medir-sin-modal", medir.accion("1"))
+
+    def test_cerrar_no_pide_pantallas_y_los_nombres(self):
+        o = self.analizar("--cerrar", "rama-x")
+        self.assertEqual((o.cerrar, o.recorrido), ("rama-x", []))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            medir.analizar(["proyectos", "-s", "x", "--sesion", "con espacio"])
+        self.assertIn("el nombre de una sesión", err.getvalue())
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            medir.analizar(["proyectos", "-s", "x", "--sesion", "a", "--url", "http://x"])
+
+    def test_la_pestana_se_espera_hasta_su_tope(self):
+        lista = medir.pasos(medir.Pantalla("pestana", "leer"), False, medir.ESCRITORIO, tope_pestana=12)
+        con_tope = [p for p in lista if len(p) > 3]
+        self.assertEqual(len(con_tope), 1)
+        self.assertEqual(con_tope[0][3]["tope"], 12)
+        self.assertIn("después de 12 s", con_tope[0][3]["si_no"])
+
+    def test_esperar_la_carga(self):
+        from unittest import mock
+
+        with mock.patch.object(medir.os, "getloadavg", side_effect=[(9.5, 0, 0), (9.0, 0, 0), (4.0, 0, 0)]):
+            k = medir.esperar_carga(8, 10, dormir=0)
+        self.assertEqual((k["antes"], k["despues"], k["bajo"]), (9.5, 4.0, True))
+        with mock.patch.object(medir.os, "getloadavg", return_value=(12.0, 0, 0)):
+            k = medir.esperar_carga(8, 0.05, dormir=0.01)
+        self.assertFalse(k["bajo"])
+        with mock.patch.object(medir.os, "getloadavg", return_value=(1.0, 0, 0)):
+            self.assertEqual(medir.esperar_carga(8, 10)["espera_s"], 0)
+
+    def test_el_dueno_se_salta_las_shells(self):
+        for de_paso in ("sh", "-zsh", "bash", "python3", "python3.12", "timeout", "env", "uv"):
+            self.assertTrue(medir.DE_PASO.match(de_paso), de_paso)
+        for no in ("claude", "node", "tmux", "sleep"):
+            self.assertFalse(medir.DE_PASO.match(no), no)
+        # una shell con un proceso adentro: desde el de adentro, es él; desde la shell, sube
+        sh = subprocess.Popen(["sh", "-c", "sleep 30; true"])
+        self.addCleanup(lambda: (sh.kill(), sh.wait()))
+        hijo = 0
+        hasta = time.monotonic() + 5
+        while not hijo and time.monotonic() < hasta:
+            hijo = int((subprocess.run(["pgrep", "-P", str(sh.pid)], capture_output=True, text=True).stdout.split() or [0])[0])
+        self.assertEqual(medir.dueno_automatico(hijo), (hijo, "sleep"))
+        pid, nombre = medir.dueno_automatico(sh.pid)
+        self.assertNotEqual(pid, sh.pid)
+        self.assertFalse(nombre and medir.DE_PASO.match(nombre))
 
 
 if __name__ == "__main__":
