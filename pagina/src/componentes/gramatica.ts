@@ -208,7 +208,7 @@ export const DERIVADAS: Derivada[] = [
     { uso: 'un proyecto con algo que no cuadra', conceptos: ['parte', 'de-alerta'], dibujo: [de(S.fase(.75, 'venció'))], por: 'un cuidado: venció sin cerrarse, o lleva más horas que las del plan; lo dice su ayuda', antes: 'nada: «Activo» igual' },
     { uso: 'la etapa de un proyecto (su columna)', conceptos: [], dibujo: [], por: 'qué clase de trabajo hay en ella, un ícono de la letra: preparar (la lista), partir (el cohete), desarrollar (las herramientas), cerrar (el paquete: se entrega), cerrado (el doble visto). Cuánto avanzó lo dice el círculo de su fase; la palabra, al pasar y en la tabla extendida', antes: 'la etapa en palabras, en una columna de 11 letras' },
     { uso: 'sin prioridad', conceptos: ['punto'], dibujo: [de(S.prioridad(0))], por: 'está, sin cuánto', antes: 'un punto de la letra' },
-    { uso: 'un hilo dormido (su agente se cerró por estar quieto; abrirlo o escribirle lo despierta)', conceptos: ['aro', 'grande', 'tenue', 'diana'],
+    { uso: 'un hilo dormido (su agente se cerró por estar quieto; el ⏎ de su modal o escribirle lo despierta)', conceptos: ['aro', 'grande', 'tenue', 'diana'],
         dibujo: [de(S.dormido()), de(S.dormido(true))],
         por: 'falta: detenido, como un proyecto pausado; tenue, porque su agente no corre. Si terminó y no lo has visto, su diana, tenue: lo que dejó se sigue diciendo',
         antes: 'nada: el agente quedaba abierto' },

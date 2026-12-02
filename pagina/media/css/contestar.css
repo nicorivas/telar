@@ -29,7 +29,7 @@ dialog.ventana-dialogo {
 .ventana.contestar {
   width: min(var(--contestar-ancho), 100vw - 2 * var(--ventana-margen));
 
-  & .ventana-cabecera { padding-block: var(--e-2) var(--e-1); }
+  & .ventana-cabecera { padding-bottom: var(--e-1); }
 
   /* de una tarea, su barra (vistas/dashboard/barra-tarea.ts): la estrella y compartir delante del título, como en su
      ficha (dia.css, .icono-t), y lo demás al final, con los botones de una barra de pantalla (pantalla.css). Mientras

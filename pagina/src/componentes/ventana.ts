@@ -17,6 +17,8 @@ export type LugarVentana = 'centrada' | 'arriba' | 'junto';
 export interface PropsVentana {
     lugar?: LugarVentana;
     titulo?: string;
+    /** el título ya armado, en vez de `titulo` (el del hilo dormido: el nombre se corta y el verbo no) */
+    tituloHtml?: string;
     /** lo que explica el título, tenue */
     ayuda?: string;
     /** HTML ya armado: junto al título, delante (el estado de lo que muestra: la estrella de una tarea) */
@@ -41,7 +43,8 @@ export const pieVentana = (acciones: Boton[]): string => pieBotones(acciones);
 
 export function ventana(p: PropsVentana): string {
     const parte = (clase: string, html: string | undefined) => html ? `<div class="ventana-${clase}">${html}</div>` : '';
-    const titulo = p.titulo ? `<div class="ventana-titulo">${esc(p.titulo)}</div>` : '';
+    const dentro = p.tituloHtml ?? (p.titulo ? esc(p.titulo) : '');
+    const titulo = dentro ? `<div class="ventana-titulo">${dentro}</div>` : '';
     // con íconos o herramientas, el título va en una línea con ellos: los íconos delante, las herramientas al final
     const linea = p.iconos || p.herramientas || p.junto
         ? `<div class="ventana-linea">${p.iconos ? `<span class="ventana-iconos">${p.iconos}</span>` : ''}${titulo || '<span class="ventana-titulo"></span>'}`

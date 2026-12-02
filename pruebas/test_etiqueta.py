@@ -22,7 +22,7 @@ class LaEtiqueta(Prueba):
                          "Grupo Arrayán · Adopción IA")
 
     def test_sin_parentesis_ni_lo_que_sigue_a_una_raya_o_coma(self):
-        self.assertEqual(etiqueta(PLANTILLA, ficha("Reportes", Cliente="Aguas del Valle (agua desalada; Puerto Sur)")),
+        self.assertEqual(etiqueta(PLANTILLA, ficha("Reportes", Cliente="Aguas del Valle (sanitaria; Puerto Sur)")),
                          "Aguas del Valle · Reportes")
         self.assertEqual(etiqueta(PLANTILLA, ficha("Ideas", Cliente="Minera del Norte — grupo minero")),
                          "Minera del Norte · Ideas")
@@ -32,7 +32,7 @@ class LaEtiqueta(Prueba):
                          "Casa Lumbre · Ideas")
 
     def test_parentesis_con_un_enlace_adentro_se_quita_entero(self):
-        self.assertEqual(etiqueta(PLANTILLA, ficha("Ideas", Cliente="Faro (firma digital; [faro.example](https://faro.example/))")),
+        self.assertEqual(etiqueta(PLANTILLA, ficha("Ideas", Cliente="Faro (imprenta; [faro.example](https://faro.example/))")),
                          "Faro · Ideas")
         self.assertEqual(etiqueta(PLANTILLA, ficha("Ideas", Cliente="Faro (ya cliente: [Programa de IA, Faro](../faro/README.md))")),
                          "Faro · Ideas")
@@ -56,10 +56,10 @@ class LaEtiqueta(Prueba):
                          "Molino · Ideas")
 
     def test_si_el_titulo_ya_nombra_al_cliente_va_primero_y_no_se_repite(self):
-        self.assertEqual(etiqueta(PLANTILLA, ficha("Molino — Campaña de Ideas", Cliente="Molino")),
-                         "Molino · Campaña de Ideas")
-        self.assertEqual(etiqueta(PLANTILLA, ficha("Reportabilidad con IA — Mar Azul", Cliente="Mar Azul")),
-                         "Mar Azul · Reportabilidad con IA")
+        self.assertEqual(etiqueta(PLANTILLA, ficha("Molino — Concurso de ideas", Cliente="Molino")),
+                         "Molino · Concurso de ideas")
+        self.assertEqual(etiqueta(PLANTILLA, ficha("Informes con IA — Mar Azul", Cliente="Mar Azul")),
+                         "Mar Azul · Informes con IA")
 
     def test_el_cliente_escrito_distinto_en_el_titulo_tampoco_se_repite(self):
         self.assertEqual(etiqueta(PLANTILLA, ficha("Plan de datos — Banco Faro", Cliente="Banco Faro Sur")),
@@ -68,14 +68,14 @@ class LaEtiqueta(Prueba):
                          "Faro · Gestión del conocimiento")
 
     def test_el_cliente_con_una_aclaracion_entre_parentesis_tambien_se_quita(self):
-        self.assertEqual(etiqueta(PLANTILLA, ficha("Licitación de cursos — Faro (vía OTIC)", Cliente="Faro")),
-                         "Faro · Licitación de cursos")
+        self.assertEqual(etiqueta(PLANTILLA, ficha("Licitación de talleres — Faro (vía un tercero)", Cliente="Faro")),
+                         "Faro · Licitación de talleres")
 
     def test_el_cliente_con_dos_puntos_al_comienzo_o_con_coma_al_final(self):
         self.assertEqual(etiqueta(PLANTILLA, ficha("Faro: Jornadas de Finanzas", Cliente="Faro")),
                          "Faro · Jornadas de Finanzas")
-        self.assertEqual(etiqueta(PLANTILLA, ficha("Coaching IA en Procesos, Faro", Cliente="Faro")),
-                         "Faro · Coaching IA en Procesos")
+        self.assertEqual(etiqueta(PLANTILLA, ficha("Mentoría en procesos, Faro", Cliente="Faro")),
+                         "Faro · Mentoría en procesos")
 
     def test_un_titulo_que_es_solo_el_cliente_no_se_repite(self):
         self.assertEqual(etiqueta(PLANTILLA, ficha("Faro", Cliente="Faro")), "Faro")

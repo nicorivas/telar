@@ -660,10 +660,10 @@ function reglas(texto) {
     // un código (un campo de texto que su declaración pone antes del nombre, `columna: antes`): de fábrica, antes del
     // nombre; del ancho del más largo que hay; sin código, la celda en blanco y alineada
     {
-        const conCod = [p('faro', { valores: { codigo: 'AFPC3' } }), p('molino', { valores: { codigo: '' } })];
+        const conCod = [p('faro', { valores: { codigo: 'FARO3' } }), p('molino', { valores: { codigo: '' } })];
         const declCod = { proyecto: { codigo: { tipo: 'texto', nombre: 'código', en: '{campo:Código}', columna: 'antes', largo: 200 } } };
         const catCod = P.COL.catalogo(conCod, declCod);
-        assert.equal(catCod.find(c => c.clave === 'campo:codigo').ancho, 'AFPC3'.length, 'del ancho del código más largo, no del que podría tener');
+        assert.equal(catCod.find(c => c.clave === 'campo:codigo').ancho, 'FARO3'.length, 'del ancho del código más largo, no del que podría tener');
         assert.deepEqual(P.COL.deFabrica(catCod, 'lista'), ['campo:codigo', 'nombre', 'plazo', 'pendientes'], 'de fábrica, antes del nombre');
         assert.deepEqual(P.COL.partir(catCod, 'lista').antes.map(c => c.clave), ['campo:codigo']);
         assert.deepEqual(P.COL.partir(catCod, 'lista', ['plazo', 'campo:codigo']).antes, [], 'una lista sin el nombre: el nombre primero, como siempre');
@@ -675,7 +675,7 @@ function reglas(texto) {
         const hl = dom(P.htmlListaProyectos(conCod, '', undefined, [], 2, false, { campo: celdaCod }, { declaraciones: declCod }).join(''));
         const faroCod = hl.querySelector('[data-valor="casa/proyectos/faro"]');
         const antesDe = faroCod.querySelector('.item-texto .proy-antes .col-p[data-col="campo:codigo"]');
-        assert.ok(antesDe && antesDe.textContent === 'AFPC3', 'el código, al comienzo del texto');
+        assert.ok(antesDe && antesDe.textContent === 'FARO3', 'el código, al comienzo del texto');
         assert.ok(antesDe.compareDocumentPosition(faroCod.querySelector('.item-titulo')) & 4, 'antes del nombre');
         assert.ok(!antesDe.classList.contains('cede'), 'y no cede: se lee con el nombre');
         assert.equal(antesDe.getAttribute('style'), 'width: calc(5ch + var(--celda-marca))', 'del mismo ancho en todas, para que se alineen');

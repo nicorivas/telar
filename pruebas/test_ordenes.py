@@ -634,21 +634,17 @@ class Atajos(Orden):
         cfg = mod_config.desde_dict({"atajos": {"m": {"nombre": "⚑ correo", "mensaje": "/correo"}}})
         self.assertEqual([(a.tecla, a.nombre, a.mensaje) for a in cfg.atajos], [("m", "⚑ correo", "/correo")])
 
-    def test_una_tecla_del_dashboard_se_acepta_y_doctor_avisa(self):
-        """La pestaña le gana y el atajo queda con un clic: la configuración carga igual (la «n» de un atajo
-        no puede dejar sin telar a quien la tenía), y doctor lo avisa."""
-        from types import SimpleNamespace
-
+    def test_cualquier_letra_se_acepta_y_doctor_no_regana(self):
+        """Ningún atajo se dispara con una tecla suelta: la letra es solo su clave, y la que era de una pestaña
+        («n») carga igual, sin aviso de doctor (ya no hay letras reservadas)."""
         from telar import config as mod_config
         from telar.ordenes import doctor
 
         cfg = mod_config.desde_dict({"atajos": {"n": {"nombre": "⟳ sincronizar", "mensaje": "/sincronizar"},
                                                 "m": {"nombre": "⚑ correo", "mensaje": "/correo"}}})
         self.assertEqual(sorted(a.tecla for a in cfg.atajos), ["m", "n"])
-        avisos = doctor._atajos(SimpleNamespace(config=cfg))
-        self.assertEqual(len(avisos), 1)
-        self.assertEqual(avisos[0]["estado"], doctor.AVISO)
-        self.assertIn("«n»", avisos[0]["dice"])
+        self.assertFalse(hasattr(doctor, "_atajos"))
+        self.assertFalse(hasattr(mod_config, "TECLAS_RESERVADAS"))
 
     def test_sin_mensaje_es_un_error(self):
         from telar import config as mod_config
@@ -1051,9 +1047,9 @@ class VistaDeLectura(Orden):
 
     def test_config_dice_la_vista_de_cada_pestana(self):
         self._config('pestana = "leer"\ntecla = "l"\nvista = "lectura"\n')
-        self.assertEqual(self.json_de("config", "--json")["pestanas"], [{"nombre": "leer", "tecla": "l", "vista": "lectura"}])
+        self.assertEqual(self.json_de("config", "--json")["pestanas"], [{"nombre": "leer", "tecla": "l", "atajo": "", "vista": "lectura"}])
         self._config('pestana = "leer"\n')
-        self.assertEqual(self.json_de("config", "--json")["pestanas"], [{"nombre": "leer", "tecla": "", "vista": ""}])
+        self.assertEqual(self.json_de("config", "--json")["pestanas"], [{"nombre": "leer", "tecla": "", "atajo": "", "vista": ""}])
 
     def test_llega_todo_con_de_fecha_y_prioridad(self):
         """Un feed largo llega entero a `telar hoy` (telar no lo corta), cada fila con su prioridad (el nivel: alta P1,
@@ -1351,9 +1347,9 @@ class AreaDelFrontmatter(Prueba):
             f = Path(d) / "README.md"
             f.write_text('---\ntitulo: Faro\narea: "Taller"   # la unidad\n---\n\n# Faro\n')
             self.assertEqual(area_de(f), "Taller")
-            f.write_text("---\ntitulo: Faro\n---\n\narea: EIC\n")
+            f.write_text("---\ntitulo: Faro\n---\n\narea: Norte\n")
             self.assertEqual(area_de(f), "")
-            f.write_text("# sin frontmatter\narea: GT\n")
+            f.write_text("# sin frontmatter\narea: Sur\n")
             self.assertEqual(area_de(f), "")
             self.assertEqual(area_de(Path(d) / "no-existe.md"), "")
 

@@ -33,6 +33,7 @@ import * as buscador from '../web/buscador';
 import * as buscadores from '../web/buscadores';
 import * as mensajes from '../web/mensaje';
 import * as pestanasWeb from '../web/pestanas';
+import * as atajosPestanas from '../web/atajos-pestanas';
 import * as buscadorHilos from '../web/buscador-hilos';
 import * as hallados from '../web/hallados';
 import { type Vista, vista, VISTAS } from '../web/vistas-hilo';
@@ -230,9 +231,8 @@ function mostrar(que: string): void {
     barra.dashboardActivo = que === 'dashboard';
     barra.mostrado = que === 'dashboard' ? '' : que;
     barra.refrescar(true);
-    // lo que se mira no se duerme, y abrir uno dormido lo despierta (web/dormidos.ts)
+    // lo que se mira no se duerme (web/dormidos.ts). Mostrar uno dormido no lo despierta: se ve su modal (web/dormido.ts)
     mirador.decir(que, document.hidden);
-    mirador.alMostrar(que, modelo.hilos, barra.otras);
     ubicarCampo();
 }
 
@@ -264,9 +264,8 @@ const hoy = new Dashboard();
 hoy.donde = () => nuevaVista('dashboard');
 hoy.mostrarme = () => mostrar('dashboard');
 const barra = new BarraHilos();
-/** lo que esta página le dice a telar que muestra, y despertar al que se abre dormido (web/dormidos.ts) */
-const mirador = new dormidos.Mirador((pagina, hilo, maquina) => cli.mirando(pagina, hilo, maquina),
-    (hilo, maquina) => cli.despertar(hilo, maquina));
+/** lo que esta página le dice a telar que muestra (web/dormidos.ts) */
+const mirador = new dormidos.Mirador((pagina, hilo, maquina) => cli.mirando(pagina, hilo, maquina));
 setInterval(() => mirador.decir(actual, document.hidden), dormidos.CADA);
 document.addEventListener('visibilitychange', () => mirador.decir(actual, document.hidden, true));
 barra.estado = guardado;
@@ -294,7 +293,11 @@ hoy.alCambiarFoco = () => {
 // las pestañas del dashboard son un grupo de la barra: sus filas, sus cuentas y la que se ve, al día con cada pintada
 barra.pestanasDashboard = () => hoy.pestanas();
 // (también la app: al salir de ella a una pestaña, su fila dejaba de ser la que se ve y seguía marcada)
-hoy.alPintar = () => { barra.pestanaActiva = hoy.pestanaActiva(); barra.appActiva = hoy.appActual; barra.refrescar(); ponerApps(); pintarModos(); if (actual === 'dashboard') { ubicarCampo(); decirDonde(); } };
+// los atajos de teclado de las pestañas (`atajo = "⌥W"`, web/atajos-pestanas.ts): desde cualquier lugar, aunque el
+// dashboard no se haya abierto todavía; se leen al arrancar y con cada pintada (la configuración pudo cambiar)
+atajosPestanas.montar(pestana => { mostrar('dashboard'); void hoy.irAPestanaNombrada(pestana, true, '', true); });
+void cli.config().then(r => atajosPestanas.poner(r.datos));
+hoy.alPintar = () => { const cfg = hoy.config(); if (cfg) atajosPestanas.poner(cfg); barra.pestanaActiva = hoy.pestanaActiva(); barra.appActiva = hoy.appActual; barra.refrescar(); ponerApps(); pintarModos(); if (actual === 'dashboard') { ubicarCampo(); decirDonde(); } };
 // cambiar de modo puede prender, apagar o mover el campo
 modos.alCambiar(() => ubicarCampo());
 modelo.cambio.event(() => barra.refrescar());
@@ -326,7 +329,7 @@ buscador.registrar({
     clave: 'dashboard', nombre: 'dashboard', orden: 3, color: 'cian',
     resultados: () => [
         ...hoy.pestanas().map((p, i) => ({
-            titulo: p.nombre, icono: I.ventana, detalle: p.tecla ? `pestaña · ${p.tecla}` : 'pestaña', claves: p.clave, peso: 40 - i,
+            titulo: p.nombre, icono: I.ventana, detalle: p.atajo ? `pestaña · ${p.atajo}` : 'pestaña', claves: p.clave, peso: 40 - i,
             abrir: () => { mostrar('dashboard'); return hoy.irAPestana(p.accion, p.valor); },
         })),
         ...hoy.seccionesConfig().map(c => ({
@@ -356,6 +359,9 @@ buscador.registrar({
         { titulo: 'agente nuevo', icono: I.nuevo, detalle: 'un agente residente: su carpeta', claves: 'nuevo crear', abrir: () => ui.orden('telar.agenteNuevo') },
         { titulo: 'máquinas', icono: I.maquinas, detalle: 'tus máquinas y los servidores', claves: 'servidores maquinas', abrir: () => { location.href = '/maquinas'; } },
         { titulo: 'actualizar la lista', icono: I.releer, detalle: 'volver a leer los hilos', claves: 'refrescar', abrir: () => ui.orden('telar.actualizar') },
+        // los atajos de [atajos]: ninguno tiene tecla (una letra suelta no encarga trabajo), y los de «hoy», ni botón
+        ...hoy.atajosDeclarados().map(a => ({ titulo: a.nombre, icono: I.agente, detalle: a.descripcion || a.mensaje,
+            claves: `atajo encargar ${a.mensaje}`, abrir: () => hoy.lanzarAtajo(a.tecla) })),
         // con módulos que piden ventanas (un chat de foco): no molestar, en esta máquina (también el ícono de la banda)
         ...ventanas.hay ? [{ titulo: ventanas.silencio.a_mano ? 'que vuelvan a salir las ventanas' : 'no molestar', icono: I.silencio,
             detalle: ventanas.silencio.a_mano ? 'ahora en silencio: las de los módulos esperan' : 'que no salga ninguna ventana de un módulo',
@@ -542,6 +548,8 @@ const otras = async () => {
         .map(e => ({ nombre: e.nombre, en_linea: e.en_linea, edad: e.edad, fuera: !e.en_linea && !!r.datos?.al_dia,
             cola: e.cola ?? [], hechos: e.hechos ?? [], hilos: e.hilos.filter(h => !h.remoto), archivados: e.archivados ?? [] }));
     vigia.espejos(nuevas);
+    // el modal de un hilo que duerme allá sale de su foto (web/dormidos.ts)
+    dormidos.fotos.poner(nuevas);
     // la edad cambia en cada lectura: lo que se compara para redibujar es lo demás (fuera o no, y desde cuándo lo dice su
     // ayuda, que se rehace al redibujar por otra cosa)
     const firma = (l: typeof barra.otras) => JSON.stringify(l.map(m => ({ ...m, edad: m.en_linea ? 0 : Math.round((m.edad ?? 0) / 600) })));
@@ -712,6 +720,10 @@ declare global {
             /** lo próximo que se guarde en un campo editable no va a telar: contesta `bien`, `local`, `falla` o `choque`
              *  (web/campos.ts), y nada se escribe */
             ensayoCampos?: (como?: 'bien' | 'local' | 'falla' | 'choque') => Promise<string>;
+            /** la terminal que se ve, con el modal de un hilo dormido de mentira (web/dormido.ts): `sin-actividad`, `pedido`,
+             *  `yendose` o `falla`; despertar no llama a telar (espera un segundo y sale bien, o con `falla` no). `quitar` lo
+             *  deshace */
+            ensayoDormido?: (caso?: string, nombre?: string) => Promise<string>;
             /** la barra de mensaje a la vista con una conversación de juguete (web/conversar.ts): `abierta`, `cerrada` (su
              *  fila) o `grande`; lo que se le escriba no sale de la página */
             ensayoConversar?: (como?: 'abierta' | 'cerrada' | 'grande') => Promise<string>;
@@ -734,6 +746,7 @@ function revisarBarra(): { titulo: string; ayuda: string; fuera: string[] } | nu
 window.telar = { ...(window.telar ?? {}), mostrar, ponerMundo: mundo.poner, barraMensaje: mensajes.barra, revisarBarra,
     ventanas: { revisar: () => ventanas.revisar(), silenciar: si => ventanas.silenciar(si), abierta: () => ventanas.abierta?.v.titulo ?? '' }, mundos: () => mundosVentana.abrir(opcionesMundos), vista: cambiarVista, ensayoAvisos: franja.ensayo, ensayoPulso: pulso.ensayo,
     ensayoCampos: async como => (await import('../web/campos')).ensayo(como),
+    ensayoDormido: async (caso, nombre) => (await import('../web/dormido')).ensayo(caso, nombre),
     ensayoConversar: async como => (await import('../web/conversar')).ensayo(como),
     ensayoMudanza: async (maquina, falla) => { const { ensayo } = await import('../web/mudanza'); await ensayo(maquina, falla); },
     ensayoSeguir: async (aqui, falla) => { const { ensayoSeguir } = await import('../web/mudanza'); await ensayoSeguir(aqui, falla); },

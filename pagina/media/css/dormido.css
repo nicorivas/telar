@@ -1,0 +1,87 @@
+/* El modal de un hilo dormido (componentes/dormido.ts; lo pone sobre la terminal web/dormido.ts). Una capa que tapa el
+   área entera de la terminal: de fondo, una animación del motor en panel (animaciones.css), sobre el fondo del tema; encima,
+   una ventana de la casa (ventana.css), centrada en horizontal y a un tercio del alto: lo que sobra arriba es la mitad de
+   lo que sobra abajo, así cae alta en una pantalla grande y no se sale en una chica. Sin esquinas redondeadas. */
+
+.dormido-capa {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* la animación llena la capa (un canvas del tamaño de su grilla: web/animaciones.ts lo mide) */
+.dormido-fondo { position: absolute; inset: 0; }
+
+.dormido-lugar {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  padding: var(--ventana-margen);
+  overflow: auto;
+
+  &::before { content: ""; flex: 1 1 0; }
+  &::after { content: ""; flex: 2 1 0; }
+  & > .ventana { flex: none; }
+}
+
+.ventana-dormido {
+  & .ventana-cabecera { padding-bottom: var(--e-1); }
+  & .ventana-cuerpo { padding: var(--e-1) var(--item-pad-x) 0; }
+  /* el que se está yendo no tiene pie: abajo, el mismo aire que arriba (ventana.css) */
+  &.yendose { padding-bottom: var(--ventana-aire); }
+  & p { margin: 0; }
+  /* lo importante primero, en una línea: «nombre» duerme. Si no cabe, se corta el nombre con «…» (entero, en el globo);
+     las comillas y el verbo se ven siempre. Justo debajo, tenue, desde cuándo y por qué, en una línea que se parte por
+     palabras (y por donde sea, si una no cabe): nada se sale de la ventana ni se arma en columna */
+  & .ventana-titulo { overflow: hidden; container: dormido-titulo / inline-size; }
+  & .dormido-nombre-linea { display: flex; min-width: 0; white-space: nowrap; }
+  & .dormido-comilla { flex: none; }
+  & .dormido-nombre { flex: 0 1 auto; min-width: 1ch; overflow: hidden; text-overflow: ellipsis; }
+  & .dormido-verbo { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+  & .ventana-ayuda { overflow-wrap: anywhere; }
+  /* la mudanza en una ventana angosta (un panel de terminal chico): «se está yendo a servidor» no cabe junto al nombre;
+     antes que cortar adónde va, pasa a su propia línea (partida por palabras si hace falta) y el nombre se queda con
+     la primera */
+  @container dormido-titulo (width < 36ch) {
+    &.yendose .dormido-nombre-linea { flex-wrap: wrap; }
+    &.yendose .dormido-nombre { max-width: calc(100% - 1ch); }
+    &.yendose .dormido-verbo { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+  }
+  & .dormido-aro { display: inline-flex; align-items: center; }
+
+  & .dormido-texto {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 3lh;
+    max-height: 12lh;
+    margin-top: var(--e-2);
+    padding: .3lh 1ch;
+    border: 1px solid var(--linea);
+    border-radius: 0;
+    outline: none;
+    background: transparent;
+    color: var(--texto);
+    font: inherit;
+    resize: vertical;
+
+    &:focus { border-color: var(--acento); }
+    &::placeholder { color: var(--texto-tenue); }
+    &:disabled { color: var(--texto-tenue); }
+  }
+
+  & .dormido-problema { margin-top: var(--e-1); color: var(--peligro); overflow-wrap: anywhere; }
+}
+
+/* en el teléfono: la ventana, del ancho con el margen de las ventanas; el campo y el botón, del alto táctil (la letra, la
+   de siempre: como la caja de la terminal) */
+.angosto {
+  & .ventana-dormido { width: 100%; }
+  & .ventana-dormido .dormido-texto { min-height: var(--tactil); }
+  & .ventana-dormido .boton { min-height: var(--tactil); }
+}

@@ -141,10 +141,10 @@ class LoQueDeclaraLaPagina(comun.Prueba):
     def test_las_pestanas_de_fabrica(self):
         fuente = leer(PAGINA / "vistas" / "dashboard" / "panel.ts")
         bloque = fuente[fuente.index("private todasLasPestanas"):].split("return todas;", 1)[0]
-        claves = tuple(re.findall(r"^\s*\['([^']+)', '[^']*', '[^']*', '[^']*', '[^']*'\]", bloque, re.M))
+        claves = tuple(re.findall(r"^\s*\['([^']+)', '[^']*', '[^']*', '[^']*'\]", bloque, re.M))
         self.assertEqual(claves, medir.PESTANAS_DE_FABRICA)
         # «tareas» es la acción «foco» (medir la busca por su nombre, su clave o su acción)
-        self.assertIn("['revisar', 'foco', '', 'tareas', 'v']", bloque)
+        self.assertIn("['revisar', 'foco', '', 'tareas']", bloque)
 
     def test_las_vistas_de_un_hilo(self):
         fuente = leer(PAGINA / "web" / "vistas-hilo.ts")

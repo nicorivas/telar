@@ -227,8 +227,9 @@ def _commitear(rutas: list[Path], mensaje: str, repo: Path | None) -> Resultado:
     if r.returncode != 0:
         res.estado, res.detalle = "fallo", (r.stderr or r.stdout).strip()[-300:]
         return res
-    # ¿cambió algo de lo pedido? (`diff --cached` limitado a esas rutas)
-    if _git(repo, "diff", "--cached", "--quiet", "--", *rel).returncode == 0:
+    # ¿cambió algo de lo pedido? (`diff --cached` limitado a esas rutas). Sin renombres: con ellos, `--quiet` da por
+    # igual una carpeta que solo se movió (un agente a `_eliminados/`) y no se commiteaba nada
+    if _git(repo, "diff", "--cached", "--quiet", "--no-renames", "--", *rel).returncode == 0:
         res.estado, res.detalle = "nada", "no hay cambios en esas rutas"
         return res
     r = _git(repo, "commit", "-q", "--no-verify", "-m", mensaje, "--", *rel, *excluir)

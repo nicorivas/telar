@@ -135,9 +135,11 @@ export interface JsonHilo {
     /** si espera a la persona, qué pide y de qué clase (`permiso`, `pregunta`, `confiar`: detenido en la pregunta de
      *  Claude Code de confiar en una carpeta, antes de arrancar), si se sabe; null si no */
     espera?: { clase: string; pide: string } | null;
-    /** si duerme (telar.dormir): su agente se cerró por estar quieto y su ventana espera; abrirlo lo despierta. `desde`,
-     *  hora local ISO («" "» si duerme en otra máquina y no se sabe); null si no duerme */
-    dormido?: { desde: string; conversacion: string } | null;
+    /** si duerme (telar.dormir): su agente se cerró por estar quieto y su ventana espera; abrirlo no lo despierta. `desde`,
+     *  hora local ISO («" "» si duerme en otra máquina y no se sabe); `porque`, lo que dice su ventana («llevaba 30 min sin
+     *  actividad», «lo pidieron»; "" o sin venir si no se sabe); `cede`, la máquina adonde se está yendo (telar.mudanza: no
+     *  despierta aquí). null si no duerme */
+    dormido?: { desde: string; conversacion: string; porque?: string; cede?: string } | null;
     /** la ventana de aquí de uno de otra máquina (`remoto`) que está fuera de línea (telar.alcance): `false`, y su atención
      *  y si duerme son de antes de que se fuera; sin eso, no viene */
     alcanzable?: boolean;
@@ -488,13 +490,14 @@ export interface JsonAgenteConfig {
     proyecto: string; proyecto_por_defecto: string;
 }
 
-/** Una tecla del dashboard que abre un hilo con el agente haciendo algo (`[atajos.m]`). */
+/** Un atajo del dashboard que abre un hilo con el agente haciendo algo (`[atajos.m]`). `tecla` es su clave: ya no se aprieta. */
 export interface JsonAtajo { tecla: string; nombre: string; mensaje: string; descripcion: string; en?: string }
 
 /** Una sección del día que llena un comando (`[bloques.<clave>]`). */
-/** `en`: "" es una pestaña propia del dashboard; «plan», arriba del plan. `tecla`: la de su pestaña. */
+/** `en`: "" es una pestaña propia del dashboard; «plan», arriba del plan. `tecla`: se acepta y no se usa. */
 /** `en`: arriba de otra pestaña («plan»); `dentro`: una subpestaña de una de las fijas («proyectos») */
-export interface JsonBloque { clave: string; nombre: string; color: string; tecla?: string; dentro?: string }
+/** `atajo`: el de teclado que abre su pestaña («⌥W»: web/atajos-pestanas.ts), solo si vale; "" ninguno. */
+export interface JsonBloque { clave: string; nombre: string; color: string; tecla?: string; dentro?: string; atajo?: string }
 
 /** `telar bloque <clave> --item <id>`: el detalle de un ítem (el cuerpo de un correo), al abrirlo. */
 export async function bloqueItem(clave: string, id: string): Promise<Respuesta<{ texto: string }>> {
@@ -578,7 +581,7 @@ export async function bloque(clave: string): Promise<Respuesta<JsonPagina>> {
 }
 
 /** Una pestaña de proveedor (un feed): su tecla y cómo se ve su ficha (`vista`: «lectura», o vacío, la de una tarea). */
-export interface JsonPestana { nombre: string; tecla: string; vista?: string }
+export interface JsonPestana { nombre: string; tecla: string; vista?: string; atajo?: string }
 /** La configuración resuelta (`/config`). */
 export type JsonConfig = {
     calendario: JsonCalendario; agente: JsonAgenteConfig; hilos: { directorios: string[]; tope: number };
@@ -680,6 +683,13 @@ export interface JsonSeccion {
     /** la de un agente que vive en otra máquina y cuya carpeta todavía no está en esta (una raíz atrasada): esa máquina,
      *  que lo trae en su foto. Sin casa aquí (`home` false); su hilo se abre allá */
     maquina?: string;
+    /** la de un agente que esta máquina acaba de pedirle crear a `maquina` (donde viven los agentes), antes de que
+     *  llegue la foto de allá: se abre allá como cualquiera; su carpeta llega a esta al sincronizar */
+    recien?: boolean;
+    /** la de un agente con su carpeta solo aquí, que vive en otra máquina (`vive_en`) cuya foto no lo trae: qué pasa y
+     *  qué hacer, en una línea llana. Abrirlo y encargarle algo no pueden funcionar (van allá); eliminarlo, sí */
+    solo_aqui?: string;
+    vive_en?: string;
 }
 
 export function enSeccion(s: JsonSeccion, hilo: string): boolean {
@@ -1331,14 +1341,18 @@ export const abrirAgente = async (agente: string, maquina = '') =>
     await aServe<{ ok: boolean; hilo: string; hecho: string }>('POST', '/agentes/abrir', 60000, { agente, maquina });
 /** `telar config`, `[agente] nombre`: con qué se abren los hilos y los agentes (claude-code o ninguno). */
 export const motorAgentes = (valor: string) => ajusteConfig('motor', valor);
-/** Los agentes eliminados de esta máquina, que se pueden traer de vuelta. */
+/** Los agentes eliminados que se pueden traer de vuelta: los de esta máquina (su `carpeta`) y los que se eliminaron en
+ *  otra cuyo movimiento todavía no llega a esta (`maquina`, sin carpeta). */
 export const agentesEliminados = async () =>
-    await deServe<{ eliminados: { clave: string; nombre: string; carpeta: string }[] }>('/agentes/eliminados', 15000);
-export const restaurarAgente = async (agente: string) =>
-    await aServe<{ codigo: number; salida: string; error: string }>('POST', '/agentes/restaurar', 30000, { agente });
-/** Un agente residente nuevo en esta máquina (`POST /agentes/nuevo`): su carpeta, y `[agentes] carpeta` si faltaba. */
+    await deServe<{ eliminados: { clave: string; nombre: string; carpeta: string; maquina?: string }[] }>('/agentes/eliminados', 15000);
+/** Traer de vuelta a un eliminado (`POST /agentes/restaurar`): aquí, o en `maquina` (la que lo eliminó). */
+export const restaurarAgente = async (agente: string, maquina = '') =>
+    await aServe<{ ok: boolean; clave: string; nombre: string; carpeta: string }>('POST', '/agentes/restaurar', 120000, { agente, maquina });
+/** Un agente residente nuevo (`POST /agentes/nuevo`) donde viven los agentes: aquí, o en la máquina de `[agentes] en`
+ *  (`maquina`, por el bus; si no responde, no se crea nada). Su carpeta queda commiteada y subida. */
 export const nuevoAgente = async (nombre: string, para = '') =>
-    await aServe<{ clave: string; nombre: string; carpeta: string; configurado: boolean }>('POST', '/agentes/nuevo', 30000, { nombre, para });
+    await aServe<{ clave: string; nombre: string; carpeta: string; configurado: boolean; maquina?: string }>(
+        'POST', '/agentes/nuevo', 120000, { nombre, para });
 /** La ficha de un agente para la barra de la derecha (`GET /agentes/del-hilo`): su definición, su CLAUDE.md, su
  *  último relevo y el peso de su conversación (`aqui`: si vive en esta máquina; si no, esas dos no se saben). */
 export interface JsonFichaAgente {

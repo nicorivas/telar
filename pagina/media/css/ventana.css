@@ -1,8 +1,14 @@
 /* La ventana (componentes/ventana.ts): el marco de lo que se abre aparte, encima de la página. Tres lugares (`centrada`, `arriba`,
    `junto`) que solo cambian dónde cae y cuánto ocupa; lo que lleva (cabecera, campo, cuerpo, pie) es lo mismo. Una ventana es lo
    único con marco en la gramática visual (lo que se abre aparte); su fondo es el de la barra, no el de una lista. Como el
-   `<dialog>` real pone su propio lugar y su fondo de atrás, aquí se dibuja solo lo de adentro. */
+   `<dialog>` real pone su propio lugar y su fondo de atrás, aquí se dibuja solo lo de adentro.
+   El aire de arriba (--ventana-aire): la primera línea no va pegada al borde, sea la cabecera, el cuerpo o el campo. Es
+   un espacio antes de todo (el ::before de la columna), así vale igual para cualquier primera parte y ninguna le pone
+   padding-top por su cuenta. Medio hueco de la casa (tokens.css): en el escritorio, media fila; en el teléfono, medio
+   blanco táctil (densidades.css). Una ventana que pida más lo cambia a --hueco-entero en su clase; una que ya trae su
+   propia barra arriba, a 0. */
 .ventana {
+  --ventana-aire: var(--hueco-medio);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -14,8 +20,9 @@
   &.centrada { width: min(var(--ventana-ancho), 100%); }
   &.arriba { width: min(var(--ventana-ancho-ancha), 100%); }
   &.junto { width: min(var(--ventana-ancho-chica), 100%); box-shadow: var(--ventana-sombra-junto); }
+  &::before { content: ""; flex: none; height: var(--ventana-aire); }
 }
-.ventana-cabecera { padding: var(--item-pad-y, 0) var(--item-pad-x) 0; }
+.ventana-cabecera { padding: 0 var(--item-pad-x); }
 .ventana-titulo { color: var(--titulo); font-weight: bold; }
 /* el título con íconos delante (el estado de lo que muestra) o herramientas al final (lo que se le hace) */
 .ventana-linea { display: flex; align-items: baseline; gap: 0 var(--h-1); min-width: 0; }
@@ -42,6 +49,8 @@
   padding-bottom: .3em;
   & .ventana-cabecera { padding-bottom: var(--e-1); }
   & .ventana-cuerpo { padding: var(--e-1) var(--item-pad-x) 0; }
+  /* sin título (un aviso con botones), el texto va primero: el aire de arriba ya lo aparta del borde */
+  & > .ventana-cuerpo:first-child { padding-top: 0; }
   & p { margin: 0; white-space: pre-wrap; }
   & input:not(.buscar) {
     box-sizing: border-box;

@@ -59,6 +59,7 @@ def main(argv: list[str], ctx) -> int:
     revisiones += _agentes(ctx)
     revisiones += _agentes_de_otras(ctx)
     revisiones += _disparadores(ctx)
+    revisiones += _atajos_de_pestanas(ctx)
     revisiones += _deseado(ctx)
     revisiones += _estado(ctx)
     revisiones += _vinculos(ctx, abiertos)
@@ -842,6 +843,31 @@ def _disparadores(ctx) -> list[dict]:
     return salida
 
 
+def _atajos_de_pestanas(ctx) -> list[dict]:
+    """Los atajos de las pestañas del dashboard (`atajo = "⌥W"`, telar.atajos_pestana): falla el que no vale (sin
+    modificador, uno que el navegador se guarda o que ya es de telar) y el que repite el de otra pestaña. La página no
+    los escucha. Sin atajos, nada."""
+    from telar import atajos_pestana as ap
+
+    declarados = ap.declarados(ctx.config)
+    salida, de_quien = [], {}
+    for d in declarados:
+        problema = ap.problema(d.escrito)
+        if problema:
+            salida.append(_r("atajos", FALLA, f"[{d.donde}] atajo: {problema}", "dale otro, como «⌥W», o sácalo"))
+            continue
+        n = ap.normalizar(d.escrito)
+        if n in de_quien:
+            salida.append(_r("atajos", FALLA, f"[{d.donde}] atajo: «{n}» ya es de [{de_quien[n]}]: abre esa",
+                             "dale otro a una de las dos"))
+            continue
+        de_quien[n] = d.donde
+    if declarados and not salida:
+        salida.append(_r("atajos", OK, ", ".join(f"{ap.normalizar(d.escrito)} {d.pestana.split(':', 1)[-1]}"
+                                                 for d in declarados)))
+    return salida
+
+
 def _fuera_del_crontab(de_reloj) -> list[str]:
     """Los disparadores de reloj activos que no tienen su línea en el bloque de telar del crontab. Sin `crontab`, o
     si no se puede leer, ninguno: no se sabe."""
@@ -1069,16 +1095,7 @@ def _proveedores(ctx) -> list[dict]:
         ]
     activos = [p for p in declarados if p.activo]
     if not activos:
-        return [*_atajos(ctx), _r("proveedores", OK, "ninguno activo")]
-    # la tecla de una pestaña de proveedor no puede ser una del dashboard ni la de un atajo
-    from telar.config import TECLAS_RESERVADAS
-
-    de_atajos = {a.tecla for a in ctx.config.atajos}
-    for p in activos:
-        tecla = str(p.opciones.get("tecla") or "")
-        if tecla and (len(tecla) != 1 or tecla in TECLAS_RESERVADAS or tecla in de_atajos):
-            return [_r("proveedores", FALLA, f"{p.nombre}: la tecla «{tecla}» ya la usa el dashboard o un atajo",
-                       "elige otra en [proveedores.%s] tecla" % p.nombre)]
+        return [_r("proveedores", OK, "ninguno activo")]
     # cómo se ve la ficha de una pestaña de proveedor: la de una tarea (sin `vista`) o `lectura`
     avisos = []
     for p in activos:
@@ -1097,7 +1114,7 @@ def _proveedores(ctx) -> list[dict]:
         except Exception:  # noqa: BLE001 - un proveedor roto se reporta, no revienta doctor
             alcance = "no supo decir qué toca"
         lineas.append(_r("proveedor", OK, f"{pr.nombre}: {alcance}"))
-    return [*_atajos(ctx), *avisos, *lineas]
+    return [*avisos, *lineas]
 
 
 def _tareas_del_tipo(ctx) -> list[dict]:
@@ -1122,20 +1139,6 @@ def _tareas_del_tipo(ctx) -> list[dict]:
                              "telar objeto tarea:<id> abriría otra tarea, o ninguna",
                              f"pon en [proveedores.{p.nombre}] carpeta la misma de [tipos.tarea]"))
     return salida
-
-
-def _atajos(ctx) -> list[dict]:
-    """Un atajo con una tecla del dashboard (o de una pestaña de bloque o proveedor) no se rompe: la pestaña
-    le gana y el atajo queda con un clic. Pero probablemente no es lo que se quería: se avisa."""
-    from telar.config import TECLAS_RESERVADAS
-
-    ocupadas = set(TECLAS_RESERVADAS) | {str(p.opciones.get("tecla") or "") for p in ctx.config.proveedores.values()}
-    ocupadas |= {b.tecla for b in getattr(ctx.config, "bloques", ()) if getattr(b, "tecla", "")}
-    choques = sorted(a.tecla for a in ctx.config.atajos if a.tecla in ocupadas)
-    if not choques:
-        return []
-    return [_r("atajos", AVISO, f"la tecla de {', '.join(f'«{t}»' for t in choques)} es de una pestaña: el atajo va con un clic",
-               "cámbiale la tecla en [atajos], si lo quieres con tecla")]
 
 
 def _ganchos_vivos(ctx) -> list[dict]:

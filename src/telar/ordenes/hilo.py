@@ -44,7 +44,7 @@ Todo lo que se le hace a un hilo suelto vive aquí, con un verbo por operación:
                                            (el nodo lo hace solo tras `[hilos] dormir_tras` sin actividad: telar.dormir);
                                            con --seco, por qué cada hilo de aquí se dormiría o no
     telar hilo despertar [--texto "…"] [--maquina M]   retomar su agente con ese primer mensaje: el de uno dormido,
-                                           en su ventana (abrirlo, o que le llegue algo, también lo despierta); el de
+                                           en su ventana (un ⏎ en ella, o que le llegue algo, también; mirarlo no); el de
                                            uno cerrado o archivado, con su conversación. El de otra máquina (--maquina,
                                            o la que dice el bus), por el bus a su nodo; si esa máquina está fuera de
                                            línea, queda en cola y se hace cuando vuelva (telar.alcance)

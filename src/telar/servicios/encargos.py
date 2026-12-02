@@ -92,11 +92,25 @@ def donde_vive(ctx, agente: str) -> str:
     return "" if en in ("", "aqui") else en
 
 
+def _no_solo_aqui(ctx, agente: str) -> None:
+    """409 si el agente vive en otra máquina cuya foto dice que allá no está su carpeta (está solo aquí): el encargo
+    quedaría en su casilla sin que nadie lo abra nunca. Sin foto de allá, no se sabe: pasa."""
+    alla = donde_vive(ctx, agente)
+    if not alla:
+        return
+    from telar.servicios import agentes as servicio_agentes
+
+    a = _agente(ctx, agente)
+    if servicio_agentes.solos_aqui(ctx.config, [a]).get(a.clave):
+        raise ErrorDeServicio(servicio_agentes._solo_aqui_error(ctx, a.clave, alla), 409)
+
+
 def encargar(ctx, agente: str, texto: str) -> Encargo:
     from telar import bus as mod_bus
 
     if not texto.strip():
         raise ErrorDeServicio("¿qué le encargo? el texto está vacío", 422)
+    _no_solo_aqui(ctx, agente)
     if mod_bus.hay_bus(ctx.config):
         try:
             return por_el_bus(ctx, agente, texto)

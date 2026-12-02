@@ -66,6 +66,21 @@ class Commit(Prueba):
         self.assertEqual(res.estado, "commiteado")
         self.assertNotIn("uno.md", sh(self.a, "ls-files"))
 
+    def test_una_carpeta_que_solo_se_movio_se_commitea(self):
+        # con detección de renombres, `diff --cached --quiet` daba por igual una carpeta movida sin cambios (un agente
+        # a `_eliminados/`): «nada que commitear» y el movimiento no llegaba a la otra copia
+        (self.a / "carpeta").mkdir()
+        (self.a / "carpeta" / "x.md").write_text("x\n")
+        self.commit(self.a, ["carpeta"])
+        (self.a / "_aparte").mkdir()
+        shutil.move(str(self.a / "carpeta"), str(self.a / "_aparte" / "carpeta"))
+        res = self.commit(self.a, ["carpeta", "_aparte/carpeta"])
+        self.assertEqual(res.estado, "subido", res.detalle)
+        self.assertEqual(sh(self.a, "status", "--porcelain"), "")
+        sh(self.b, "pull", "-q")
+        self.assertTrue((self.b / "_aparte" / "carpeta" / "x.md").is_file())
+        self.assertFalse((self.b / "carpeta").exists())
+
     def test_lo_ya_borrado_con_git_rm_tambien_entra(self):
         sh(self.a, "rm", "-q", "uno.md")
         (self.a / "nuevo.md").write_text("n\n")

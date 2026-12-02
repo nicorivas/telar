@@ -8,6 +8,127 @@ disagree. Up to 0.1.13 the VS Code extension shared the version number.
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-02
+
+**No stray key starts work anymore.** The dashboard tabs lost their letters and `[atajos]` shortcuts no longer fire
+from a bare key: they run with a click, from ⌘K or with `telar atajo`. In their place, **a tab can have a shortcut
+with a modifier** (`atajo = "⌥W"`) that opens it from anywhere on the page. **A sleeping thread shows a modal over an
+animation**, and opening it no longer wakes it. **Creating, deleting and restoring a resident agent works across
+machines**: the agent is created where agents live, and a deletion reaches every copy of the repository. Smaller
+changes: do not disturb is just the crossed-out bell, the house tooltip is short, and modals have room at the top.
+
+### Added
+
+- **A dashboard tab can have a keyboard shortcut.** `atajo = "⌥W"` in the table where the tab lives (`[bloques.x]`,
+  `[vistas.x]` with `aparece = "pestana"`, a provider with `pestana`, or `[modulos.x]`) opens it from anywhere on the
+  page: with the focus in a thread's terminal, in a text field or nowhere. The page listens in the capture phase by
+  `code`, with exactly those modifiers, and swallows the key, so neither the terminal nor the field gets the «∑» that
+  ⌥W types on macOS. The tooltip of its row in the left bar says it («whatsapp · ⌥W»), and so does ⌘K. It opens the
+  tab even if the current mode hides it, and does nothing if the tab is not there.
+- **`[modulos.<name>]` without `carpeta` adjusts an installed module.** With only `atajo` (or `activo`), it sets the
+  shortcut of a module installed with `telar modulos`, whose entry lives in `modulos.toml`. If no such module is
+  installed it does nothing, so uninstalling one never breaks the configuration; `telar doctor` says so.
+- **`telar doctor` checks the tab shortcuts.** It fails on one without a modifier (a single key never opens anything
+  again), one the browser keeps (⌘W, ⌘T, ⌘N, ⌘Q, ⌘L, ⌘R), one telar already uses (⌥B, ⌥T, ⌥L, ⌥C, ⌘K, ⌘M, ⌥⇧ with a
+  number) and the same one on two tabs. The page only gets the valid ones.
+- **A sleeping thread's terminal shows a modal over an animated background.** In the page, the terminal of a thread
+  whose agent was put to sleep is covered by an engine animation (one per thread: its seed comes from the thread's
+  name) and, on top, a house window centred horizontally at a third of the height. It says it in two lines: «name»
+  sleeps (a name that does not fit is cut with «…», whole in the tooltip, and «sleeps» always shows), and below, dim,
+  since when and why (`desde las 12:19 · 30 min sin actividad`). Then a field for the first message and «despertar»
+  (⏎). Waking goes through `POST /despertar` with that text, the same as ⏎ in its tmux pane; if it fails the modal says
+  why and stays. A thread moving to another machine says where it goes and what happens if the handoff fails, with no
+  field or button. Nothing in the modal overflows at any width. The animation is chosen in one place
+  (`ANIMACION_DORMIDO`, `componentes/dormido.ts`); it respects reduced motion and stops when not visible. Outside the
+  page the pane shows the same text as before. In the catalog: `/componentes#dormido`. In the console:
+  `window.telar.ensayoDormido(caso, nombre)`.
+- **A thread sleeping on another machine shows the same modal.** The snapshot (`GET /espejos`) now carries `sueno`
+  (`desde`, `porque`, `cede`; never the conversation), and the modal wakes it there through `POST /despertar` with its
+  machine, with a longer grace (90 s) because that snapshot arrives later. A snapshot from an older telar has no
+  `sueno`: its waiting pane shows, as before.
+- **`telar hilos --json` says why a thread sleeps and whether it is leaving.** `dormido` now carries `porque` (the same
+  words as its pane: «llevaba 30 min sin actividad», «lo pidieron») and `cede` (the machine it is moving to).
+
+### Changed
+
+- **Opening a sleeping thread no longer wakes it.** Selecting or showing it in the page, ⌘K, a new terminal
+  (`telar mirar`) and `telar ir` (`POST /ir`) only show it: the page shows its modal with the field empty, ready and
+  focused, and tmux shows its waiting pane. It wakes only when asked: the modal's ⏎ or button, the ⏎ in its pane,
+  `telar hilo despertar` or `retomar`, or a bus message or a task that reaches it. After waking from the modal there is
+  a 20 s grace, which ends as soon as the list says it is awake.
+- **No `[atajos]` shortcut fires from a bare key anymore.** A shortcut hands real work to an agent, and a letter pressed
+  by accident used to do it. Shortcuts run with a click on their button (the agent icon, no letter), from ⌘K (all of
+  them, including the `en = "hoy"` ones that have no button) or with `telar atajo <key>`. The table key
+  (`[atajos.m]`) stays as the shortcut's name, so existing configurations load unchanged. The bare keys left in the
+  dashboard only open or reload: `r`, `o` and `c`.
+- **An agent whose folder is only on this machine says so, and is not offered what cannot work.** Its row in AGENTES
+  shows a warning sign and, in its tooltip, one plain line: its folder is only here, so it cannot be opened or given
+  work, and to use it, push its folder to the shared repository; or delete it. The row opens its home instead of
+  trying to open it elsewhere, its menu shows «open» disabled with that reason and offers deleting it, the agents
+  view hides «encargar» and «ir a su hilo», the instruction window does not list it, its object has no `encargar`
+  action, and `encargar` answers 409 with the reason instead of leaving a task nobody would pick up. Editing the
+  configuration by hand stays as the last resort, at the end of the error when opening it.
+- **Do not disturb is just the crossed-out bell in the band.** It no longer shows its reason («en reunión») or how many
+  windows wait as text, nor turns the accent color: it keeps the dim gray of the plain bell so it does not stand out.
+  The reason, until when and how many wait move to the tooltip; on the phone it keeps its touch height.
+- **Modals no longer start flush against their top border.** Every window of the house (`componentes/ventana.ts`) opens
+  with half a standard gap (`--ventana-aire`, `--hueco-medio`) before its first part, whether that is the header, the
+  body or the search field: half a row on the desktop, half a touch target on the phone. A window that brings its own
+  bar (the document viewer) sets it to 0; the header overrides that added their own top padding are gone.
+
+### Removed
+
+- **The dashboard tabs no longer have a letter.** The DASHBOARD rows in the left bar lost the key shown on their right
+  (n, t, v, p, a, and the `tecla` of a block or a provider tab), and so did their tooltip and the ⌘K finder; pressing
+  those letters no longer jumps to a tab, since a stray key changed screens by accident. `r`, `o`, `c`, ⌘K, ⌥⇧ with a
+  number, ⎋ and ← → are unchanged.
+- **The reserved letters.** With no tab letters left, `TECLAS_RESERVADAS` is gone: any character can name an `[atajos]`
+  entry, and `telar doctor` no longer warns about one on a letter that belonged to a tab, nor fails a provider's
+  `tecla`. The `tecla` of `[bloques]`, `[vistas]` and `[proveedores]` is still accepted and ignored.
+
+### Fixed
+
+- **A thread's tooltip no longer fills the screen.** Its status and each pending item take one tooltip line, cut at a
+  word boundary with «…»; only open items are listed (in progress first), up to five, then «+N pendientes». Done
+  items are left out.
+- **The house tooltip has a maximum height.** At most 40% of the window or 16 lines, whichever is smaller; the rest is
+  cut with «…», so no long text (a task, a remote thread's summary) can cover the page again.
+- **Creating an agent leaves one that works, on the machine where agents live.** `telar agentes nuevo` (and **+ new**
+  in AGENTS) used to create the folder on the machine where it was pressed, even when `[agentes] en` named another:
+  the new agent was born "only here", with ⚠, and could not be opened or given work. Now it is created where agents
+  live: here, or on that machine, asked over the bus like delete and restore; an `[agentes.<folder>] en = "aqui"`
+  already in this configuration keeps it here. Its folder is committed and pushed (that path only), so it reaches
+  the other copies of the repository. AGENTS shows it right away on both machines, ready to open: on the machine that
+  asked, from a "vivo" mark until the other machine's snapshot or the folder itself arrives. If the other machine does
+  not answer, nothing is created, there or here, and the error says why and how to keep it here instead.
+- **Deleting an agent works wherever its folder is.** An agent created on one machine and never pushed, while
+  `[agentes] en` points to another, could not be deleted: the request went to the other machine, which did not have it,
+  and the error asked to move it first or edit the configuration by hand. Now, if the machine where agents live answers
+  that it does not have it and the folder is here, it is deleted here (folder to `_eliminados`, the mark, its threads
+  archived, and no commit if it was never tracked); if it is in both, the machine where agents live still decides; if
+  the folder is only on another machine, the request goes there. Restoring brings it back where its folder was left.
+- **Deleting a resident agent now deletes it on every machine, instead of leaving it grey.** The agent's folder moved to
+  `_eliminados/` only in the copy of the repository where it lived, without a commit: the other machine still had the
+  folder and listed it, and its snapshot (`telar.espejo`) brought it back to the first one as an agent "on the other
+  machine" with no thread open, greyed out in AGENTES, in ⌘K and among the message bar's destinations. Now
+  `telar agentes eliminar` commits and pushes the move like `git mv` (only the files git tracked; untracked ones move
+  with the folder and stay untracked) and leaves an "eliminado" mark in the
+  machine's state; the mark travels in its snapshot (`agentes_marcas`) and every machine honours it (in `descubrir`,
+  the AGENTES section, `telar agentes`, the agents view and the snapshot it publishes) until its copy of the repository
+  pulls the move. Deleting from another machine's page also marks it there, and the page drops it at once. Its
+  periodic jobs that hand work to it are skipped instead of failing. The machine's own `[agentes.<clave>]` is saved in
+  its state, no longer inside the folder that goes to the repository. A folder in `_eliminados/` deleted by an older
+  telar, with no mark, counts as deleted too (any mark left by deleting or restoring wins over it), unless a live
+  agent here has its name.
+- **`telar agentes restaurar` brings an agent back on every machine.** It commits and pushes the move back and leaves a
+  newer "vivo" mark, which wins over the old one; an agent deleted on another machine whose move has not arrived yet
+  is listed among the deleted ones with that machine, and restoring it is asked of that machine over the bus.
+- **`telar commit` of a folder that was only moved committed nothing.** `git diff --cached --quiet` with rename
+  detection treats a pure rename as no change, so it answered "nothing to commit"; the check now runs without renames.
+- **An agent whose folder is on this machine but who lives on another one no longer shows greyed out.** AGENTES only
+  looked for its thread in this machine's list; now it also takes its live thread from the other machine's snapshot,
+  once, as it already did for an agent whose folder had not arrived yet.
+
 ## [0.17.0] — 2026-11-30
 
 **Fields can be changed where they are shown.** An object type declares which of its fields can change (a state, an

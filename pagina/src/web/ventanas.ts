@@ -413,15 +413,16 @@ export class Vigia {
 
 const CAMPANA = '\u{eaa2}', SILENCIO = '\u{ec08}';
 
-/** El HTML del silencio en la banda: la campana (tenue, sin silencio) o tachada con por qué y cuántas esperan. */
+/** El HTML del silencio en la banda: la campana, o la campana tachada; las dos tenues y solas, sin texto (que no destaque).
+ *  Por qué, hasta cuándo y cuántas esperan van en el globo. */
 export function silencioHtml(v: Pick<Vigia, 'enSilencio' | 'cuantas' | 'silencio'>): { html: string; ayuda: string; si: boolean } {
     const por = v.enSilencio();
     if (!por) return { html: `<span class="i">${CAMPANA}</span>`, si: false,
         ayuda: 'las ventanas de los módulos (un chat de foco) salen solas\nclic: no molestar (en esta máquina, hasta que lo apagues)' };
     const n = v.cuantas;
-    return { si: true, html: `<span class="i">${SILENCIO}</span><span class="txt"> ${por}${n ? ` · ${n}` : ''}</span>`,
+    return { si: true, html: `<span class="i">${SILENCIO}</span>`,
         ayuda: `${por}: ninguna ventana sale${n ? `; ${n} ${n === 1 ? 'espera' : 'esperan'} y salen al terminar` : ''}`
-            + (v.silencio.a_mano ? '\nclic: que vuelvan a salir' : '\nmientras dura la reunión del calendario') };
+            + (v.silencio.a_mano ? '\nhasta que lo apagues; clic: que vuelvan a salir' : '\nmientras dura la reunión del calendario') };
 }
 
 /** Poner el ícono en su lugar de la banda y tenerlo al día. */

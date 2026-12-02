@@ -248,7 +248,7 @@ class Nodo:
         def ficha_de(nombre: str, vivo: bool, residente: str = "", ventana: str = "") -> dict:
             atencion, desde = atenciones.get(nombre, (None, None))
             return {"nombre": nombre, "maquina": self.yo, "vivo": vivo, "residente": residente,
-                    # si duerme (telar.dormir): su ventana sigue, sin agente; abrirlo o escribirle lo despierta
+                    # si duerme (telar.dormir): su ventana sigue, sin agente; despertarlo o escribirle lo retoma
                     "dormido": vivo and nombre in dormidos,
                     "atencion": atencion.value if atencion else "ninguna",
                     "desde": desde.isoformat(timespec="seconds") if desde else "",
@@ -806,6 +806,13 @@ class Nodo:
             firma = (firma, sorted((p["maquina"], p["hilo"]) for p in dormir.paginas(self.config)))
         except Exception:  # noqa: BLE001 - sin poder leerlas, la firma de los hilos
             pass
+        # y las marcas de los agentes eliminados aquí: la otra máquina deja de mostrarlo al tiro, no en 30 s
+        try:
+            from telar import espejo as mod_espejo
+
+            firma = (firma, sorted((k, m["estado"], m["cuando"]) for k, m in mod_espejo.marcas_de(self.config).items()))
+        except Exception:  # noqa: BLE001
+            pass
         if self.vueltas % ESPEJO_CADA == 1 or firma != getattr(self, "firma_foto", None):
             self.firma_foto = firma
             foto = await asyncio.to_thread(self.foto)
@@ -1319,7 +1326,8 @@ class Nodo:
                 self.anotar(f"lo que se mira aquí: {type(e).__name__}: {e}")
                 mirando = None
             return espejo.foto(tel, maquina=self.yo, version_telar=__version__, web=self.web, mirando=mirando,
-                               vista=dormir.sufijo_vista(), agentes=espejo.agentes_de(self.config))
+                               vista=dormir.sufijo_vista(), agentes=espejo.agentes_de(self.config),
+                               marcas=espejo.marcas_de(self.config))
         except Exception as e:  # noqa: BLE001
             self.anotar(f"la foto del espejo no salió: {type(e).__name__}: {e}")
             return None
@@ -1728,24 +1736,11 @@ class Nodo:
         await self._responder(m, lambda p: encargo.atender(self.ctx, p))
 
     async def _agentes(self, m) -> None:
-        """Los agentes que viven aquí con su estado (telar.servicios.agentes), para la página de otra máquina; con
-        `rotar`, rotar ya la conversación de uno; con `eliminar`, eliminarlo (sus hilos al archivo, su carpeta aparte)."""
-        from telar.servicios import ErrorDeServicio
+        """Lo que otra máquina le pide a los agentes que viven aquí (telar.servicios.agentes.atender): su estado, rotar,
+        abrir, eliminar, restaurar o crear uno."""
         from telar.servicios import agentes as servicio
 
-        def hacer(p):
-            try:
-                if p.get("rotar"):
-                    return servicio.rotar_aqui(self.ctx, str(p["rotar"]))
-                if p.get("abrir"):
-                    return servicio.abrir_aqui(self.ctx, str(p["abrir"]))
-                if p.get("eliminar"):
-                    return servicio.eliminar_aqui(self.ctx, str(p["eliminar"]))
-                return {"ok": True, "agentes": servicio.estado_local(self.ctx)}
-            except ErrorDeServicio as e:
-                return {"ok": False, "error": str(e), "codigo": e.codigo}
-
-        await self._responder(m, hacer)
+        await self._responder(m, lambda p: servicio.atender(self.ctx, p))
 
     async def _tipo(self, m) -> None:
         """`telar tipo …` corrido aquí, para otra máquina: leer, crear o cambiar los objetos de un tipo que

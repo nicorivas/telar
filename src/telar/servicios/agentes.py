@@ -126,7 +126,8 @@ def lista(ctx) -> Agentes:
 
     salida = estado_local(ctx)
     problemas = []
-    vistos = {x["agente"]["clave"] for x in salida}
+    # los eliminados (su marca) no salen, aunque la máquina que todavía tiene su carpeta los mande
+    vistos = {x["agente"]["clave"] for x in salida} | set(mod_agentes.eliminados_marcados(ctx.config))
     otros = [a for a in mod_agentes.descubrir(ctx.config) if a.clave not in vistos]
     maquinas = sorted({a.en or ctx.config.agentes_en for a in otros} - {"", "aqui"})
     respondieron = set()
@@ -141,14 +142,16 @@ def lista(ctx) -> Agentes:
                     salida.append({**x, "maquina": maquina, "aqui": False})
         else:
             problemas.append(f"{maquina}: {r.get('error', 'no respondió')}")
-    # los que no aparecen en ninguna, con lo que dice su definición: o su máquina no respondió (sin noticias), o
-    # respondió sin él entre los suyos: su carpeta está solo aquí (`solo_aqui`, qué pasa y qué hacer)
+    # los que no aparecen en ninguna, con lo que dice su definición: o su máquina respondió sin él entre los suyos (o
+    # no respondió, pero su foto dice que allá no está): su carpeta está solo aquí (`solo_aqui`, qué pasa y qué hacer);
+    # o no respondió y no se sabe (sin noticias)
+    solos = solos_aqui(ctx.config, [a for a in otros if a.clave not in vistos])
     for a in otros:
         if a.clave not in vistos:
             maquina = a.en or ctx.config.agentes_en
             x = {"agente": mod_agentes.como_json(a), "maquina": maquina, "aqui": False, "vivo": False,
                  "atencion": "ninguna", "conversacion": None, "rotacion": "", "relevo": None, "encargos": []}
-            if maquina in respondieron:
+            if maquina in respondieron or solos.get(a.clave) == maquina:
                 x["solo_aqui"] = solo_aqui(ctx, a.clave, maquina)
             else:
                 x["sin_noticias"] = True
@@ -190,7 +193,7 @@ def rotar_aqui(ctx, hilo: str) -> dict:
 def rotar(ctx, hilo: str, maquina: str = "") -> dict:
     from telar import bus as mod_bus
 
-    if not maquina or maquina in ("aqui", "local") or (mod_bus.hay_bus(ctx.config) and maquina == mod_bus.maquina(ctx.config)):
+    if _aqui(ctx, maquina):
         return rotar_aqui(ctx, hilo)
     r = mod_bus.pedir(ctx.config, maquina, "agentes", {"rotar": hilo})
     if not r.get("ok"):
@@ -198,30 +201,99 @@ def rotar(ctx, hilo: str, maquina: str = "") -> dict:
     return r
 
 
+def _aqui(ctx, maquina: str) -> bool:
+    """Si `maquina` es esta ("", «aqui», «local» o su nombre en el bus)."""
+    from telar import bus as mod_bus
+
+    return not maquina or maquina in ("aqui", "local") or (mod_bus.hay_bus(ctx.config) and maquina == mod_bus.maquina(ctx.config))
+
+
 def solo_aqui(ctx, agente: str, maquina: str) -> str:
     """Un agente con su carpeta en esta máquina que vive en `maquina` (su `en`, o `[agentes] en`), donde no está: qué
-    pasa y las dos salidas, para el error de abrirlo o eliminarlo y para la vista de agentes. "" si aquí tampoco está
-    (no existe: el «no hay un agente» de allá es lo que corresponde)."""
+    pasa y qué hacer, en una línea llana (el globo de su fila en AGENTES, la vista de agentes). Abrirlo y encargarle
+    algo no pueden funcionar (los dos van allá); eliminarlo y traerlo de vuelta sí, aquí. "" si aquí tampoco está (no
+    existe: el «no hay un agente» de allá es lo que corresponde)."""
     from telar import agentes as mod_agentes
 
     a = mod_agentes.buscar(ctx.config, agente)
     if a is None:
         return ""
-    carpeta = str(a.carpeta).replace(str(Path.home()), "~", 1)
-    porque = (f"su configuración dice que vive en {maquina} ([agentes.{a.clave}] en, o lugar en su agente.toml)" if a.en
-              else f"los agentes viven en {maquina} ([agentes] en)")
-    return (f"{a.nombre} está solo en esta máquina: su carpeta ({carpeta}) está aquí, pero {porque} y allá no está. "
-            f"Para que viva en {maquina}, su carpeta tiene que llegar allá (commitéala y súbela al repositorio que "
-            f"comparten); para que viva aquí, ponle [agentes.{a.clave}] en = \"aqui\" en la configuración de esta "
-            "máquina.")
+    porque = f"su configuración dice que vive en {maquina}" if a.en else f"los agentes viven en {maquina}"
+    return (f"su carpeta está solo en esta máquina y {porque}: así no se puede abrir ni encargarle nada. Para usarlo, "
+            f"súbela al repositorio que comparten (commit y push) y llegará a {maquina}; si no lo quieres, elimínalo.")
+
+
+def _solo_aqui_error(ctx, agente: str, maquina: str) -> str:
+    """El error de abrir o encargarle algo a uno que está solo aquí: la línea llana y, al final, el último recurso."""
+    from telar import agentes as mod_agentes
+
+    linea = solo_aqui(ctx, agente, maquina)
+    a = mod_agentes.buscar(ctx.config, agente) if linea else None
+    if a is None:
+        return ""
+    return (f"{a.nombre}: {linea} Si tiene que vivir en esta máquina y no en {maquina}, el último recurso: "
+            f"[agentes.{a.clave}] en = \"aqui\" en su configuración.")
+
+
+def solos_aqui(config, lista=None) -> dict[str, str]:
+    """De los agentes con carpeta aquí, los que viven en otra máquina cuya foto (telar.espejo) dice que allá no está su
+    carpeta: {clave: esa máquina}. Lo que se sabe sin preguntar por el bus, para la fila de cada uno en AGENTES; una
+    máquina sin foto no cuenta (no se sabe)."""
+    from telar import agentes as mod_agentes
+    from telar import mundos
+
+    try:
+        alla = mundos.agentes_en_fotos(config)
+    except Exception:  # noqa: BLE001 - sin fotos, nada que decir
+        return {}
+    if not alla:
+        return {}
+    yo = mod_agentes._esta_maquina(config)
+    salida = {}
+    recien = None
+    for a in mod_agentes.descubrir(config) if lista is None else lista:
+        maquina = a.en or getattr(config, "agentes_en", "")
+        if maquina in ("", "aqui", "local", yo) or maquina not in alla:
+            continue
+        if a.clave not in alla[maquina]:
+            # creado allá hace poco (pedido desde aquí) y ya traído, con una foto de allá de antes: no está solo aquí
+            recien = mod_agentes.marcas_propias(config) if recien is None else recien
+            m = recien.get(a.clave)
+            if m and m["estado"] == "vivo" and m["maquina"] == maquina and mod_agentes.foto_de_antes(config, maquina, m):
+                continue
+        if a.clave not in alla[maquina]:
+            salida[a.clave] = maquina
+    return salida
+
+
+def _no_esta_alla(r: dict) -> bool:
+    """Si lo que respondió la otra máquina es que allá no hay tal agente (404, o el texto de un telar de antes)."""
+    return int(r.get("codigo") or 0) == 404 or "no hay un agente" in str(r.get("error") or "")
+
+
+def _con_carpeta_en(ctx, agente: str) -> str:
+    """La otra máquina cuya foto trae a `agente` (su carpeta está allá), para uno que aquí no está; "" si ninguna."""
+    from telar import agentes as mod_agentes
+    from telar import mundos
+
+    f = mod_agentes.ficha(agente)
+    for maquina, a in mundos.agentes_de_otras(ctx.config):
+        if maquina and not _aqui(ctx, maquina) and f in (mod_agentes.ficha(str(a.get("clave") or "")),
+                                                         mod_agentes.ficha(str(a.get("nombre") or ""))):
+            return maquina
+    # uno recién creado en otra máquina, pedido desde aquí: su foto todavía no lo trae
+    for clave, m in mod_agentes.creados_alla(ctx.config).items():
+        if not _aqui(ctx, m["maquina"]) and f in (mod_agentes.ficha(clave), mod_agentes.ficha(m["nombre"])):
+            return m["maquina"]
+    return ""
 
 
 def _de_alla(ctx, r: dict, agente: str, maquina: str) -> ErrorDeServicio:
     """El error de lo que se le pidió a `maquina` por el bus. Si allá no hay tal agente pero aquí está su carpeta, lo
     dice así (solo_aqui) en vez del «no hay un agente» de allá, que no explica nada."""
     error, codigo = str(r.get("error") or f"{maquina} no respondió"), int(r.get("codigo") or 502)
-    if codigo == 404 or "no hay un agente" in error:
-        if texto := solo_aqui(ctx, agente, maquina):
+    if _no_esta_alla(r):
+        if texto := _solo_aqui_error(ctx, agente, maquina):
             return ErrorDeServicio(texto, 409)
     return ErrorDeServicio(error, codigo)
 
@@ -276,12 +348,24 @@ def _solo_shell(ctx, hilo: str) -> bool:
         return False
 
 
-def abrir(ctx, agente: str, maquina: str = "") -> dict:
-    """En la máquina donde vive (la que se diga, o la de su `en`)."""
+def _adonde(ctx, agente: str, maquina: str) -> str:
+    """Adónde se le pide algo a un agente: la máquina que se diga o, si no, la de su `en` (o `[agentes] en`); pero si
+    esa es esta y aquí no está su carpeta, la otra cuya foto la trae (la de un agente que está solo allá)."""
+    from telar import agentes as mod_agentes
     from telar import bus as mod_bus
 
     maquina = maquina or _donde_vive(ctx, agente)
-    if not maquina or maquina in ("aqui", "local") or (mod_bus.hay_bus(ctx.config) and maquina == mod_bus.maquina(ctx.config)):
+    if _aqui(ctx, maquina) and mod_bus.hay_bus(ctx.config) and mod_agentes.buscar(ctx.config, agente) is None:
+        return _con_carpeta_en(ctx, agente) or maquina
+    return maquina
+
+
+def abrir(ctx, agente: str, maquina: str = "") -> dict:
+    """En la máquina donde vive (la que se diga, o la de su `en`); si aquí no está su carpeta, donde esté."""
+    from telar import bus as mod_bus
+
+    maquina = _adonde(ctx, agente, maquina)
+    if _aqui(ctx, maquina):
         return abrir_aqui(ctx, agente)
     r = mod_bus.pedir(ctx.config, maquina, "agentes", {"abrir": agente}, espera=60)
     if not r.get("ok"):
@@ -306,25 +390,152 @@ def eliminar_aqui(ctx, agente: str) -> dict:
 
 
 def eliminar(ctx, agente: str, maquina: str = "") -> dict:
-    """En la máquina donde vive (su nodo es el que lo mantiene abierto: apartarlo en otra lo dejaría vivo allá)."""
+    """En la máquina donde vive (su nodo es el que lo mantiene abierto: apartarlo en otra lo dejaría vivo allá). Si
+    allá no está pero aquí sí su carpeta (está solo aquí: se creó aquí y nunca llegó allá), se elimina aquí; si está
+    solo en otra máquina, se le pide a esa. Eliminar funciona donde esté la carpeta."""
+    from telar import agentes as mod_agentes
     from telar import bus as mod_bus
 
-    maquina = maquina or _donde_vive(ctx, agente)
-    if not maquina or maquina in ("aqui", "local") or (mod_bus.hay_bus(ctx.config) and maquina == mod_bus.maquina(ctx.config)):
+    maquina = _adonde(ctx, agente, maquina)
+    if _aqui(ctx, maquina):
         return eliminar_aqui(ctx, agente)
     r = mod_bus.pedir(ctx.config, maquina, "agentes", {"eliminar": agente}, espera=90)
     if not r.get("ok"):
+        if _no_esta_alla(r) and mod_agentes.buscar(ctx.config, agente) is not None:
+            # su carpeta está solo aquí: aquí (sus hilos al archivo, la carpeta aparte, la marca; el commit, solo de lo
+            # que git seguía: nada, si nunca se versionó)
+            return eliminar_aqui(ctx, agente)
         raise _de_alla(ctx, r, agente, maquina)
+    # la marca, también aquí: esta máquina deja de mostrarlo al tiro, sin esperar la foto de allá
+    if isinstance(r.get("clave"), str):
+        mod_agentes.marcar(ctx.config, r["clave"], "eliminado", maquina=maquina, nombre=str(r.get("nombre") or ""))
     return r
 
 
-def nuevo(ctx, nombre: str, para: str = "", icono: str = "") -> dict:
-    """Un agente residente nuevo aquí (telar.agentes.crear); 409 si no se puede."""
+def restaurar_aqui(ctx, agente: str) -> dict:
+    """Traer de vuelta a un agente eliminado aquí (su carpeta en `_eliminados`): a su lugar, con su configuración, la
+    marca «vivo» y el movimiento commiteado y subido. 404 si aquí no está, 409 si no se puede."""
     from telar import agentes as mod_agentes
     from telar.config import ruta_config
 
     try:
-        return {"ok": True, **mod_agentes.crear(ctx.config, ctx.config.origen or ruta_config(), nombre, para=para,
-                                                icono=icono)}
+        r = mod_agentes.restaurar(ctx.config, ctx.config.origen or ruta_config(), agente)
+    except ValueError as e:
+        raise ErrorDeServicio(str(e), 404 if "no hay un agente eliminado" in str(e) else 409) from e
+    except OSError as e:
+        raise ErrorDeServicio(str(e), 409) from e
+    if archivos := r.pop("seguidos", []):
+        r["commit"] = mod_agentes.commitear_movimiento(Path(r["origen"]), Path(r["carpeta"]), archivos,
+                                                       f"agentes: {r['nombre']} de vuelta (telar agentes restaurar)")
+    return {"ok": True, **r}
+
+
+def restaurar(ctx, agente: str, maquina: str = "") -> dict:
+    """Donde está su carpeta de eliminado: aquí, o la máquina que lo eliminó (la que se diga, o la de su marca) si el
+    movimiento todavía no llega a esta. Aquí también queda la marca «vivo»."""
+    from telar import agentes as mod_agentes
+    from telar import bus as mod_bus
+
+    aqui = lambda m: _aqui(ctx, m)  # noqa: E731
+    if not maquina:
+        local = mod_agentes.base(ctx.config)
+        if local is not None and (local / mod_agentes.ELIMINADOS / agente / "CLAUDE.md").is_file():
+            return restaurar_aqui(ctx, agente)
+        maquina = (mod_agentes.eliminados_marcados(ctx.config).get(agente) or {}).get("maquina", "")
+    if aqui(maquina):
+        return restaurar_aqui(ctx, agente)
+    if not mod_bus.hay_bus(ctx.config):
+        raise ErrorDeServicio(f"«{agente}» se eliminó en {maquina}: tráelo de vuelta allá (aquí no hay bus)", 409)
+    r = mod_bus.pedir(ctx.config, maquina, "agentes", {"restaurar": agente}, espera=90)
+    if not r.get("ok"):
+        raise ErrorDeServicio(str(r.get("error") or f"{maquina} no respondió"), int(r.get("codigo") or 502))
+    mod_agentes.marcar(ctx.config, str(r.get("clave") or agente), "vivo", maquina=maquina, nombre=str(r.get("nombre") or ""))
+    return r
+
+
+def _vive_el_nuevo(ctx, clave: str) -> str:
+    """Dónde va a vivir un agente nuevo con la carpeta `clave`: lo que diga su `[agentes.<clave>] en` (si esta
+    configuración ya lo tiene) o `[agentes] en`; "" si es esta máquina («aqui», «local» o su nombre)."""
+    from telar import agentes as mod_agentes
+
+    extra = next((e for e in getattr(ctx.config, "agentes_extra", ()) if e.clave == clave), None)
+    en = (extra.en if extra is not None and extra.en else "") or getattr(ctx.config, "agentes_en", "")
+    return "" if en in ("", "aqui", "local") or en == mod_agentes._esta_maquina(ctx.config) else en
+
+
+def nuevo_aqui(ctx, nombre: str, para: str = "", icono: str = "") -> dict:
+    """Un agente residente nuevo en esta máquina (telar.agentes.crear), con su carpeta commiteada y subida (solo esa
+    ruta), para que llegue a las otras copias del repositorio. 409 si no se puede."""
+    from telar import agentes as mod_agentes
+    from telar.config import ruta_config
+
+    try:
+        r = mod_agentes.crear(ctx.config, ctx.config.origen or ruta_config(), nombre, para=para, icono=icono)
     except (ValueError, OSError) as e:
         raise ErrorDeServicio(str(e), 409) from e
+    r["commit"] = mod_agentes.commitear_nuevo(Path(r["carpeta"]), f"agentes: {r['nombre']}, nuevo (telar agentes nuevo)")
+    return {"ok": True, **r}
+
+
+def nuevo(ctx, nombre: str, para: str = "", icono: str = "") -> dict:
+    """Un agente residente nuevo donde viven los agentes (`[agentes] en`, o su `[agentes.<clave>] en`): aquí si es esta
+    máquina; si es otra, se le pide a ella por el bus, como eliminar y restaurar, y aquí queda su marca «vivo» para
+    que AGENTES lo muestre al tiro (telar.agentes.creados_alla), antes de que llegue su foto o su carpeta.
+
+    Si la otra máquina no responde, no se crea nada, ni allá ni aquí: uno creado aquí quedaría solo aquí (no se puede
+    abrir ni encargarle nada). El error dice qué pasó y cómo crearlo aquí si es lo que se quiere (`en = "aqui"`)."""
+    from telar import agentes as mod_agentes
+    from telar import bus as mod_bus
+
+    try:
+        nombre, clave, para = mod_agentes.validar_nuevo(nombre, para, icono)
+    except ValueError as e:
+        raise ErrorDeServicio(str(e), 409) from e
+    maquina = _vive_el_nuevo(ctx, clave)
+    if not maquina:
+        return nuevo_aqui(ctx, nombre, para, icono)
+    # aquí tampoco puede haber otro igual: al traer su carpeta, chocaría con la de aquí
+    if porque := mod_agentes.ya_esta(ctx.config, nombre):
+        raise ErrorDeServicio(porque, 409)
+    ultimo = f'Si este agente tiene que vivir en esta máquina: [agentes.{clave}] en = "aqui" en su configuración, y créalo de nuevo.'
+    if not mod_bus.hay_bus(ctx.config):
+        raise ErrorDeServicio(f"los agentes viven en {maquina} y aquí no hay bus para pedírselo: no se creó nada. "
+                              f"Créalo allá (telar agentes nuevo). {ultimo}", 409)
+    r = mod_bus.pedir(ctx.config, maquina, "agentes", {"nuevo": {"nombre": nombre, "para": para, "icono": icono}},
+                      espera=60)
+    if r.get("ok") and not r.get("clave"):
+        # un telar de antes atiende «agentes» pero no sabe crear: responde la lista
+        raise ErrorDeServicio(f"el telar de {maquina} no sabe crear agentes por el bus (es de antes): actualízalo allá. "
+                              "No se creó nada.", 502)
+    if not r.get("ok"):
+        if r.get("codigo"):   # respondió, y no se pudo (el nombre, uno igual allá): lo de allá, tal cual
+            raise ErrorDeServicio(str(r.get("error") or "no se pudo"), int(r["codigo"]))
+        motivo = str(r.get("error") or f"{maquina} no respondió")
+        talvez = (" Si el pedido alcanzó a llegar, aparecerá en AGENTES apenas responda; si no, vuelve a intentarlo."
+                  if "a tiempo" in motivo else " Vuelve a intentarlo cuando esté en línea.")
+        raise ErrorDeServicio(f"{motivo}. Ahí viven los agentes, así que no se creó nada, ni allá ni aquí.{talvez} "
+                              f"{ultimo}", 503)
+    mod_agentes.marcar(ctx.config, str(r["clave"]), "vivo", maquina=maquina, nombre=str(r.get("nombre") or nombre))
+    return {**r, "maquina": maquina}
+
+
+def atender(ctx, p: dict) -> dict:
+    """Un pedido de otra máquina a los agentes que viven aquí (el verbo «agentes» del bus, telar.ordenes.nodo): sin
+    nada, los agentes con su estado; con `rotar`, rotar ya la conversación de uno; con `abrir`, abrir su hilo; con
+    `eliminar`, eliminarlo (sus hilos al archivo, su carpeta aparte); con `restaurar`, traer de vuelta a uno que se
+    eliminó aquí; con `nuevo` ({nombre, para, icono}), crear uno aquí, commiteado y subido. Un error, con su código."""
+    try:
+        if p.get("rotar"):
+            return rotar_aqui(ctx, str(p["rotar"]))
+        if p.get("abrir"):
+            return abrir_aqui(ctx, str(p["abrir"]))
+        if p.get("eliminar"):
+            return eliminar_aqui(ctx, str(p["eliminar"]))
+        if p.get("restaurar"):
+            return restaurar_aqui(ctx, str(p["restaurar"]))
+        if isinstance(p.get("nuevo"), dict):
+            d = p["nuevo"]
+            return nuevo_aqui(ctx, str(d.get("nombre") or ""), str(d.get("para") or ""), str(d.get("icono") or ""))
+        return {"ok": True, "agentes": estado_local(ctx)}
+    except ErrorDeServicio as e:
+        return {"ok": False, "error": str(e), "codigo": e.codigo}

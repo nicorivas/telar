@@ -313,7 +313,8 @@ export async function abrir(p: Pedido, alMandar?: () => void): Promise<cli.JsonA
     // a quién se le puede mandar: los agentes del mundo puesto (web/mundo.ts, `seVeAgente`: en todo, los otros, salvo los que se esconden); el
     // destino que ya viene pedido (el de la pestaña, `[instruccion] destino`) se respeta aunque sea de otro
     const seVen = new Set(mundo.agentesQueSeVen(agentes, modelo.hilos));
-    const delMundo = agentes.filter(a => a.nombre === p.a || a.nombre === querido || seVen.has(a));
+    // (ni uno cuya carpeta está solo aquí y vive en otra máquina, donde no está: lo encargado no le llegaría nunca)
+    const delMundo = agentes.filter(a => !a.solo_aqui && (a.nombre === p.a || a.nombre === querido || seVen.has(a)));
     const delModelo = (): Opcion[] => {
         // ni los hilos de un agente que pide esconderse fuera de su mundo (sus hijos: «Jardín › …»), salvo el pedido
         const hilos = modelo.hilos.filter(h => h.nombre !== adonde?.destino && !deAgente(h) && (!h.remoto || modelo.hayBus)

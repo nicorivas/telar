@@ -15,7 +15,7 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
 .ventana.ventana-modulo {
   width: min(var(--ventana-ancho), 100vw - 2 * var(--ventana-margen));
 
-  & .ventana-cabecera { padding-block: var(--e-2) var(--e-1); }
+  & .ventana-cabecera { padding-bottom: var(--e-1); }
   & .vm-icono { color: var(--acento); }
   & .vm-tipo { color: var(--texto-tenue); margin-left: var(--h-1); }
   /* pegado al título, cuánto: los nuevos (el punto de no leídos, en verde como en la pestaña), cuántas más esperan, y el

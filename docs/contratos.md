@@ -296,8 +296,9 @@ avisó): `permiso` o `pregunta` (los ganchos de Claude Code), o `confiar`, un hi
 pregunta de Claude Code de confiar en una carpeta (la del `--add-dir` de un hijo con rama, o la suya), que el nodo ve en
 su panel (`telar.confiar`) y nunca contesta. `null` si no espera o no se sabe qué.
 `dormido` dice si el hilo duerme (`telar.dormir`): su agente se cerró por llevar `[hilos] dormir_tras` quieto y su
-ventana sigue, en su lugar de la lista, esperando; abrirlo (la página, `telar mirar`, `ir`, `hilo retomar`, `hilo
-despertar`) o escribirle (un mensaje, un encargo) lo despierta, retomando su conversación. `{"desde", "conversacion"}`,
+ventana sigue, en su lugar de la lista, esperando; pedirlo (el ⏎ en su ventana o en el modal de la página, `hilo
+despertar`, `hilo retomar`) o escribirle (un mensaje, un encargo) lo despierta, retomando su conversación; mirarlo (la
+página, `telar mirar`, `ir`) no. `{"desde", "conversacion"}`,
 con `desde` la hora local (ISO) en que se durmió; el de otra máquina cuya ventana está aquí y duerme allá (lo publica
 su dueño) trae `desde` vacío. `null` si no duerme o no tiene ventana. Un hilo dormido sigue `vivo: true`, y su
 `atencion` es la que tenía al dormirse (la lista sigue diciendo «terminó, sin ver»).
@@ -1422,7 +1423,7 @@ cadenas lo retuvo y nadie lo soltó ni lo descartó, y si no, el del registro (`
 `telar mensaje --soltar <id>`, `--descartar <id>`), y si se descartó, `motivo`, `descartado` (cuándo) y
 `descartado_por` (quién), los que tenga. Enlaza al hilo al que iba, al que lo mandó y a su encargo, si es uno.
 
-### `POST /mirando` y `POST /despertar` — lo que muestra la página, y abrir un dormido
+### `POST /mirando` y `POST /despertar` — lo que muestra la página, y despertar un dormido
 
 `POST /mirando` con `{"pagina", "hilo", "maquina"}`: lo que muestra una página abierta, que la página manda al cambiar
 y cada 30 s mientras se ve (`hilo` vacío: nada, o la página oculta; `maquina`, la del hilo si es de otra). Responde
@@ -1431,8 +1432,9 @@ terminal de la página que no se ve (las que guarda de los hilos que se miraron 
 
 `POST /despertar` con `{"hilo", "maquina", "texto", "cola"}`: despierta un hilo dormido, el de aquí en su ventana y el
 de otra máquina pidiéndoselo a ella (`hilo-despertar` por el bus). `{"hecho": "«Faro» despertó (conversación
-3fca812d)"}`; `hecho` vacío si no dormía; 502 si dormía y no se pudo. Sin `cola` es lo que pide la página al abrir uno
-que su lista dice dormido: solo si duerme, y nada si su máquina está fuera de línea (mirarlo no deja nada en cola). Con
+3fca812d)"}`; `hecho` vacío si no dormía; 502 si dormía y no se pudo. Sin `cola` es el modal de uno dormido (su ⏎ o
+su botón, con lo escrito en `texto`): solo si duerme, y nada si su máquina está fuera de línea. Abrir o mostrar un hilo
+dormido no lo pide: se ve el modal, y despierta solo cuando se lo pide. Con
 `cola: true` es un botón («despertar», «despertar al volver»): lo de `telar hilo despertar`, con su respuesta
 (`{"hecho", "estaba", "maquina", "en_cola", "desde", "pedido", "aviso"}`), y si su máquina está fuera de línea queda en
 cola. `texto`: su primer mensaje.
@@ -1711,10 +1713,24 @@ que no conoce. Un agente que no existe sale con 2 y la lista de los que hay.
 "problemas": [...]}`. `mundo`, con `[mundos]`: el de la carpeta del agente (leída desde la raíz de aquí, viva donde viva;
 "" sin clasificar). Los de otra máquina se le piden a esa por el bus (su nodo, el pedido `agentes`); si no
 responde, salen con lo de su definición y `sin_noticias`, y la máquina en `problemas`. Si responde sin él (su carpeta
-está solo en esta máquina), `solo_aqui` dice eso, dónde debería vivir y las dos salidas: llevar su carpeta allá, o
-`[agentes.<carpeta>] en = "aqui"` aquí. Abrirlo o eliminarlo (`POST /agentes/abrir`, `/agentes/eliminar`) contesta
-409 con ese mismo texto, en vez del «no hay un agente» de allá. `POST /agentes/rotar`
+está solo en esta máquina), `solo_aqui` lo dice en una línea llana: dónde debería vivir, que así no se puede abrir
+ni encargarle nada, y qué hacer (subir su carpeta al repositorio, o eliminarlo). Eliminarlo (`POST /agentes/eliminar`)
+funciona donde esté su carpeta: si allá no está, aquí (su carpeta a `_eliminados`, la marca, sus hilos al archivo y el
+commit solo de lo que git seguía); si aquí no está y la foto de otra máquina la trae, allá. Traerlo de vuelta, igual:
+donde quedó su carpeta. Abrirlo (`POST /agentes/abrir`) contesta 409 con esa línea y, al final, el último recurso
+(`[agentes.<carpeta>] en = "aqui"`), en vez del «no hay un agente» de allá; encargarle algo, también 409. Sin
+preguntar por el bus, la sección de un agente así en `telar config` (la fila de AGENTES) trae `solo_aqui` y `vive_en`
+cuando la foto de la máquina donde vive no lo tiene; el objeto `agente:<carpeta>` no ofrece `encargar`. `POST /agentes/rotar`
 (`{"hilo", "maquina"}`) le pide su relevo ya y rota al terminar ese turno, aunque no pase del tope.
+
+`POST /agentes/nuevo` (`{"nombre", "para", "icono"}`, lo mismo que `telar agentes nuevo --json`) lo crea donde viven
+los agentes: aquí, o en la máquina de `[agentes] en` (su `[agentes.<carpeta>] en`, si esta configuración ya lo tiene,
+manda), pidiéndoselo por el bus (el pedido `agentes` con `{"nuevo": {...}}`). Responde `{"ok", "clave", "nombre",
+"carpeta", "configurado", "commit": {"estado", "commit", "subido", "detalle"}, "maquina"?}`: `carpeta`, la de la máquina
+que lo creó; `maquina`, si fue otra; `commit`, el de su carpeta (solo esa ruta), subido. Si la otra máquina no responde,
+503 y no se crea nada; si su telar no sabe crear agentes, 502; uno con ese nombre (allá, o aquí), 409. Pedido desde aquí,
+la sección de `telar config` lo trae al tiro con `maquina` y `recien: true` (su marca «vivo», hasta que lo traiga la foto
+de allá o llegue su carpeta).
 
 ### `telar agente conversacion <id> --json`
 
@@ -2094,7 +2110,9 @@ la página de otra máquina los lista en su ARCHIVO, marcados con la máquina, y
 proyecto: lo que se lee desde afuera es lo que sirve para mirar. `resumen` es el título del
 documento del hilo. Viajan además, si los tiene, `publico`, `etiquetas`, `padre`, `sin_ver`, `atencion_desde` y
 `agente` (la carpeta del agente residente del que es: con ella, otra máquina sabe su mundo aunque el hilo no esté en
-ningún proyecto), y `dormido` (true si duerme: telar.dormir). De su conversación, solo `conv_bytes` (cuánto pesa, un
+ningún proyecto), y `dormido` (true si duerme: telar.dormir), con `sueno` (`{"desde", "porque", "cede"}`, lo de
+`dormido` en `telar hilos --json` sin su conversación: con eso la página de otra máquina muestra el modal de uno
+dormido; una foto de un telar de antes no lo trae, y entonces se ve su ventana que espera). De su conversación, solo `conv_bytes` (cuánto pesa, un
 entero) y `conv_crecio` (cuándo creció por última vez, ISO), o `null` si no tiene o no está: con eso otra máquina con
 una copia vieja dice cuánto le falta antes de seguirlo con esta apagada (telar.seguir). Una foto de otra versión, sin
 lista de hilos o con más de 2 MB se rechaza.
@@ -2726,7 +2744,7 @@ está (`tareas.cerradas[0].como: …`); lo que no nombra se guarda tal cual. Una
                         "enlace": "https://mail.google.com/…"}],
             "avanzadas": [{"id": "tarea:T540", "linea": "…", "por": "minuta del 17-nov", "fuente": "minutas"}],
             "cerradas": [{"id": "tarea:T512", "como": "hecha", "linea": "…", "por": "respuesta de Ana"}]},
- "borradores": [{"para": "Inés Vega", "asunto": "…", "enlace": "…", "tarea": "tarea:T470", "por": "correo de Inés"}],
+ "borradores": [{"para": "Inés Soto", "asunto": "…", "enlace": "…", "tarea": "tarea:T470", "por": "correo de Inés"}],
  "te_esperan": [{"id": "tarea:T540", "pide": "decidir", "linea": "…", "peso": 3, "vence": "2026-11-20"}],
  "vencidas_sin_propuesta": ["tarea:T405", "tarea:T566"]}
 ```

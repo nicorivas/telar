@@ -53,7 +53,7 @@ ORDENES: dict[str, str] = {
     "desplegar": "Dejar corriendo lo que está en main en todas las máquinas donde vive el repositorio.",
     "hoy": "El día en una pantalla: agenda, quién te espera, qué falta.",
     "reunion": "Preparar una reunión: un hilo con el agente ya trabajando en ella.",
-    "atajo": "Una tecla del dashboard: un hilo con el agente haciendo algo recurrente.",
+    "atajo": "Un botón del dashboard: un hilo con el agente haciendo algo recurrente.",
     "bloque": "Lo que muestra un bloque del día: corre su comando y devuelve su página.",
     "mirar": "Engancharse a la ventana de un hilo en esta terminal, sin tocar lo que ven los demás.",
     "objeto": "Cualquier objeto por su dirección (tarea:T366, hilo:Telar…): verlo y aplicarle una acción.",

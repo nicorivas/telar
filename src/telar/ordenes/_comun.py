@@ -788,8 +788,9 @@ def json_hilo(hilo: Hilo, tel: Telar, *, con_ficha: bool = True) -> dict:
         # si espera a la persona, qué pide y de qué clase («permiso», «pregunta», «confiar»: telar.confiar), si se
         # sabe; null si no espera o no se sabe
         "espera": _espera(tel, hilo),
-        # si duerme (telar.dormir): su agente se cerró por inactivo y su ventana espera, en su lugar; abrirlo o
-        # escribirle lo despierta. {desde, conversacion}; null si no duerme
+        # si duerme (telar.dormir): su agente se cerró por inactivo y su ventana espera, en su lugar; lo despierta
+        # pedirlo (⏎ en ella, el modal de la página) o escribirle, no mirarlo. {desde, conversacion, porque, cede}; null
+        # si no duerme
         "dormido": _dormido(tel, hilo),
         # cuántos próximos prompts le guardó la persona (telar.borradores): la fila lo dice, tenue
         "borradores": getattr(tel, "borradores", {}).get(hilo.nombre, 0),

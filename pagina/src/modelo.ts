@@ -264,6 +264,19 @@ export class Modelo {
     /** Fuerza el próximo sondeo a releer los documentos (después de actuar sobre un hilo). */
     invalidar(): void { this.ultimaFicha = 0; }
 
+    /** Un agente que se acaba de eliminar (su carpeta o su dirección, `agente:faro`) sale al tiro de AGENTES, de ⌘K y de
+     *  los destinos de la barra de mensaje: sin esperar la próxima lectura de la configuración, que ya no lo trae (su
+     *  marca «eliminado», telar.agentes). Lo recordado para cuando la página recarga, también. */
+    sacarAgente(clave: string): void {
+        const suya = `agente:${clave.replace(/^agente:/, '')}`;
+        const antes = this.secciones.length;
+        this.secciones = this.secciones.filter(s => !(s.grupo === 'agentes' && s.clave === suya));
+        if (this.secciones.length === antes) return;
+        this.firma = '';
+        this.cambio.fire();
+        this.recordar();
+    }
+
     // ── lo local: lo que la página ya sabe antes que el servidor ──
 
     /** Que la página muestra un hilo, o acaba de dejarlo: lo que terminó en él ya se vio. Se ve al tiro. */

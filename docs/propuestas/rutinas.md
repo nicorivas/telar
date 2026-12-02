@@ -22,7 +22,7 @@ calendario dice cuándo hay reunión, no si quedó la minuta.
 | --- | --- | --- |
 | `nombre` | cómo se llama | Plan del día |
 | `cada` | cada cuánto | `día hábil`, `lunes`, `14 días`, `mes`, `trimestre`, `calendario "Daily del área"` |
-| `quien` | quién la hace | `yo`, una persona (`Leo`), un agente (`agente:Analista`) |
+| `quien` | quién la hace | `yo`, una persona (`Rafa`), un agente (`agente:Analista`) |
 | `prepara` | lo que la deja lista, si hay | `periodico:planear`, `skill:preparar-reunion` |
 | `prueba` | con qué se sabe que se hizo; sin esto, se marca a mano | `archivo planes/{fecha}*.md` |
 | `area` | de qué parte de la vida es (el mundo, como las tareas) | `trabajo` |
@@ -37,11 +37,11 @@ línea, sin YAML; un campo vacío no se escribe; lo que el formato no reconoce s
 
 ```markdown
 ---
-nombre: 1:1 con Leo
+nombre: 1:1 con Rafa
 cada: 14 días
 quien: yo
 prepara: skill:preparar-reunion
-prueba: cita "1:1 Leo" y nota personas/leo.md
+prueba: cita "1:1 Rafa" y nota personas/rafa.md
 area: trabajo
 desde: 2026-11-17
 ---
@@ -89,7 +89,7 @@ hay prueba. La vista se queda con la última. Lo de la máquina se lee donde viv
 | --- | --- | --- |
 | `archivo` | `archivo planes/{fecha}*.md` | existe un archivo que calza; `{fecha}` es AAAA-MM-DD, `{semana}` AAAA-Wnn, `{mes}` AAAA-MM |
 | `minuta` | `minuta reuniones/` | hay una minuta de la reunión de ese día en esa carpeta (por su fecha) |
-| `cita` | `cita "1:1 Leo"` | el calendario tiene un evento pasado que calza, al que la persona fue; con `y nota <archivo>`, además el archivo tiene una línea de ese día |
+| `cita` | `cita "1:1 Rafa"` | el calendario tiene un evento pasado que calza, al que la persona fue; con `y nota <archivo>`, además el archivo tiene una línea de ese día |
 | `resultado` | `resultado planear-semana` | `telar resultado <clave>` tiene el de ese día |
 | `tarea` | `tarea #resumen-comercial` | se cerró como hecha una tarea con esa etiqueta |
 | `linea` | `linea bitacora.md` | el archivo tiene una línea con esa fecha |
@@ -137,7 +137,7 @@ base aparte: las pruebas ya existen (las minutas, los planes, las tareas); la ru
 
 ## Lo que falta decidir
 
-1. **Dónde vive cada rutina de la instancia**: el catálogo inicial (el inventario de la gerencia) mezcla lo del
+1. **Dónde vive cada rutina de la instancia**: el catálogo inicial mezcla lo del
    equipo y lo de la persona; hay que repartirlo.
 2. **Las que no tienen prueba todavía** (la retro del día, la revisión semanal, la de decisiones, la trimestral): cuál
    se define, cuál se marca a mano y cuál se deja.

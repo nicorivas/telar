@@ -1624,10 +1624,11 @@ def post_agentes_eliminar(pedido: PedidoAgente, ctx: Contexto = Depends(contexto
     return servicio_agentes.eliminar(ctx, pedido.agente, pedido.maquina)
 
 
-@app.post("/agentes/restaurar", response_model=en_proceso.Corrida)
-def post_agentes_restaurar(pedido: PedidoAgente, ctx: Contexto = Depends(contexto)):
-    """Traer de vuelta a un agente eliminado (`telar agentes restaurar`)."""
-    return en_proceso.correr(ctx, "agentes", ["restaurar", pedido.agente, "--json"])
+@app.post("/agentes/restaurar")
+def post_agentes_restaurar(pedido: PedidoAgente, ctx: Contexto = Depends(contexto)) -> dict:
+    """Traer de vuelta a un agente eliminado (`telar agentes restaurar`): aquí, o en la máquina que lo eliminó (la
+    que se diga, o la de su marca) si el movimiento todavía no llega a esta."""
+    return servicio_agentes.restaurar(ctx, pedido.agente, pedido.maquina)
 
 
 @app.get("/agentes/eliminados")

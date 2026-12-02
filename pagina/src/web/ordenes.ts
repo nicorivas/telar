@@ -212,8 +212,18 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
         const s = modelo.secciones.find(x => x.grupo === 'agentes' && x.clave === `agente:${id}`);
         if (!s) return undefined;
         const previo = modelo.hilos.find(x => cli.enSeccion(s, x.nombre));
-        // dónde vive: la de su hilo, si telar recuerda uno; si no, la decide el servidor (`[agentes] en`)
-        const maquina = previo?.remoto && previo.remoto !== '?' ? previo.remoto : '';
+        // dónde vive: la de su hilo, si telar recuerda uno; la de su foto, si su carpeta está solo en otra máquina; si
+        // no, la decide el servidor (`[agentes] en`, o donde esté su carpeta)
+        const maquina = previo?.remoto && previo.remoto !== '?' ? previo.remoto : s.maquina ?? '';
+        // su carpeta está solo aquí y vive en otra máquina, donde no está: abrirlo no puede funcionar (va allá). Se ve,
+        // apagado y con el porqué; eliminarlo sí funciona, aquí
+        if (s.solo_aqui && !previo) return { titulo: s.nombre, acciones: [
+            { label: 'su casa', icono: I.casa, color: C.ir, description: 'bitácora, memoria, archivos', hacer: () => ui.orden('telar.seccion', s.clave) },
+            { label: 'abrir su hilo', icono: I.correr, color: C.agente, apagada: true, description: s.solo_aqui },
+        ], alFinal: [
+            { label: 'eliminar el agente', icono: I.descartar, color: C.quitar, description: 'su carpeta aparte, aquí (no se borra nada)',
+                hacer: () => ui.orden('telar.agenteEliminar', { clave: id, nombre: s.nombre, maquina: '' }) },
+        ] };
         return { titulo: s.nombre, acciones: [
             { label: 'su casa', icono: I.casa, color: C.ir, description: 'bitácora, memoria, archivos', hacer: () => ui.orden('telar.seccion', s.clave) },
             previo
@@ -366,7 +376,8 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
             else void ui.estado(`telar: en la casilla de «${nombre ?? ext}», de ${persona}`, 5000);
         },
         'telar.agentesVer': async () => { c.mostrar('dashboard'); await c.hoy.abrirAgentes(); },
-        // un agente residente nuevo: su carpeta con CLAUDE.md y agente.toml (lo mismo que `telar agentes nuevo`)
+        // un agente residente nuevo: su carpeta con CLAUDE.md y agente.toml (lo mismo que `telar agentes nuevo`), donde
+        // viven los agentes (aquí, o la máquina de `[agentes] en`, por el bus), commiteada y subida
         'telar.agenteNuevo': async () => {
             const nombre = (await ui.campo({
                 titulo: 'Agente nuevo', placeholder: 'Faro',
@@ -379,7 +390,8 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
             }))?.trim() ?? '';
             const r = await cli.nuevoAgente(nombre, para);
             if (!r.datos) { void ui.falla(`telar: no se pudo: ${r.error ?? 'sin respuesta'}`); return; }
-            avisar(`Agente ${r.datos.nombre} en ${r.datos.carpeta}. Escribe en su CLAUDE.md qué hace.`, 'info');
+            const donde = r.datos.maquina ? `en ${r.datos.maquina}, donde viven los agentes (${r.datos.carpeta})` : `en ${r.datos.carpeta}`;
+            avisar(`Agente ${r.datos.nombre} ${donde}. Escribe en su CLAUDE.md qué hace.`, 'info');
             await modelo.sondear(true);
         },
         // colgar un hilo de otro (arrastrándolo en la barra, o desde su menú); padre "" lo suelta
@@ -436,6 +448,7 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
             if (!r.datos) { void ui.falla(`telar: no se pudo: ${r.error ?? 'sin respuesta'}`); return; }
             avisar(`${a.nombre} eliminado${r.datos.archivados.length ? `; al archivo: ${r.datos.archivados.join(', ')}` : ''}.`
                 + (r.datos.sin_archivar.length ? ` No se pudieron archivar: ${r.datos.sin_archivar.join(', ')}.` : ''), 'info', 8000);
+            modelo.sacarAgente(r.datos.clave || a.clave);
             modelo.invalidar();
             await modelo.sondear(true);
         },

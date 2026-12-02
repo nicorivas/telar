@@ -32,10 +32,11 @@ la lista siga diciendo «terminó, sin ver») y su panel se reemplaza por el pro
 tmux 3.4). La ventana es la misma: mismo id, mismo lugar, el mismo nombre.
 
 **Cómo despierta** (`despertar`): su panel se reemplaza por el agente retomando su conversación, con un primer
-mensaje si lo hay. Lo despierta:
+mensaje si lo hay. Despertarlo es siempre una acción; mirarlo no (un clic en la lista de la página, ⌘K, `telar mirar`,
+`telar ir`: se ve su ventana que espera, o en la página el modal con su campo). Lo despierta:
 
-- abrirlo: un clic en la lista de la página, ⌘K, `telar mirar` (la terminal de la página, la de otra máquina, el
-  celular), `telar ir`, `telar hilo retomar`, `telar hilo despertar`;
+- pedirlo: el ⏎ o el botón del modal de la página (`POST /despertar`, aquí o en la máquina donde vive),
+  `telar hilo despertar`, `telar hilo retomar`;
 - lo que le llega: un mensaje del bus o un encargo (el nodo lo despierta con el «↯ mensaje nuevo» de primer mensaje,
   y el gancho le entrega lo de su casilla), lo que otro hilo le teclea (`escribir`);
 - un ⏎ en su ventana: lo que se escribió antes llega como primer mensaje. Es también la red de lo que se teclee en
@@ -776,6 +777,11 @@ def dormido(config, hilo: str) -> bool:
         return False
 
 
+def _porque(tras: float, pedido: bool) -> str:
+    """Por qué se durmió, en palabras: lo dicen su ventana (`programa`) y la página (`json_dormido`)."""
+    return "lo pidieron" if pedido else f"llevaba {_minutos(tras)} sin actividad" if tras else "sin actividad"
+
+
 def programa(hilo: str, *, desde: datetime | None = None, conversacion: str = "", tras: float = 0,
              pedido: bool = False, motivo: str = "") -> list[str]:
     """Lo que corre el panel de un hilo dormido: dice que duerme y espera un ⏎. Con él, `telar hilo despertar --aqui`
@@ -786,7 +792,7 @@ def programa(hilo: str, *, desde: datetime | None = None, conversacion: str = ""
     from telar.entorno import linea_unset
 
     hora = f"{(desde or datetime.now()):%H:%M}"
-    porque = "lo pidieron" if pedido else f"llevaba {_minutos(tras)} sin actividad" if tras else "sin actividad"
+    porque = _porque(tras, pedido)
     lineas = [
         f"◌ «{hilo}» duerme desde las {hora}: {porque} y su agente se cerró para liberar memoria.",
         f"  Su conversación sigue en disco{f' ({conversacion[:8]})' if conversacion else ''} y se retoma tal cual.",
@@ -850,7 +856,7 @@ def dormir_uno(config, tel, hilo: str, *, forzar: bool = False, tabla=None, vist
             carpeta = None
         cuando = datetime.now()
         registro = {"desde": cuando.isoformat(timespec="seconds"), "panel": o.panel, "ventana": o.id,
-                    "conversacion": o.conversacion, "atencion": o.atencion.value,
+                    "conversacion": o.conversacion, "atencion": o.atencion.value, "tras": tras, "pedido": forzar,
                     "atencion_desde": o.atencion_desde.isoformat(timespec="seconds") if o.atencion_desde else ""}
         est.anotar_dormido(hilo, registro)
         try:
@@ -955,8 +961,8 @@ def despertar_pedido(ctx, hilo: str, maquina: str = "", *, texto: str = "", cola
     """Lo que pide la página (`POST /despertar`): el hilo `hilo` de esta máquina, o el de `maquina` si es otra.
     {hecho} ("" si no dormía); con `cola` (un botón: «despertar», «despertar al volver»), donde viva y como viva
     (telar.alcance.despertar: uno cerrado se retoma, y el de una máquina fuera de línea queda en cola, con `en_cola`).
-    Sin `cola` (abrir uno que la lista dice dormido), solo si duerme, y nada para una máquina fuera de línea: mirarlo no
-    deja nada en cola. RuntimeError si no se pudo."""
+    Sin `cola` (el modal de uno dormido: su ⏎ o su botón, con lo escrito de primer mensaje), solo si duerme, y nada para
+    una máquina fuera de línea (eso es el botón «despertar al volver», con `cola`). RuntimeError si no se pudo."""
     from telar import alcance
     from telar import bus as mod_bus
     from telar.ordenes import _comun
@@ -1107,7 +1113,16 @@ def _ordenar(est, tel, por_tab: dict, tabla: dict, dormidos: dict) -> list[str]:
 
 
 def json_dormido(registro: dict | None) -> dict | None:
-    """Lo que dice `telar hilos --json` de uno que duerme: {desde, conversacion}; None si no duerme."""
+    """Lo que dice `telar hilos --json` de uno que duerme: {desde, conversacion, porque, cede}; None si no duerme.
+    `porque`, lo mismo que dice su ventana («llevaba 30 min sin actividad», «lo pidieron»; "" si es de un registro de
+    antes, que no lo anotaba); `cede`, la máquina adonde se está yendo (telar.mudanza: no despierta aquí), o ""."""
     if not registro:
         return None
-    return {"desde": str(registro.get("desde") or ""), "conversacion": str(registro.get("conversacion") or "")}
+    try:
+        tras = float(registro.get("tras") or 0)
+    except (TypeError, ValueError):
+        tras = 0.0
+    anotado = "tras" in registro or "pedido" in registro
+    return {"desde": str(registro.get("desde") or ""), "conversacion": str(registro.get("conversacion") or ""),
+            "porque": _porque(tras, bool(registro.get("pedido"))) if anotado else "",
+            "cede": str(registro.get("cede") or "")}

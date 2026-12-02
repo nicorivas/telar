@@ -290,7 +290,11 @@ def descubrir(config, vinculos: dict[str, str] | None = None) -> list[Agente]:
             destinos.append((hilo, (raiz / rel).resolve()))
         except OSError:
             continue
+    # los que se eliminaron en otra máquina y cuya carpeta todavía no se fue de esta (el movimiento no llegó): no están
+    fuera = set(eliminados_marcados(config))
     for d in carpetas:
+        if d.name in fuera:
+            continue
         de_antes = de_siempre[d.name]
         definido, problemas = leer_definicion(d)
         nombre = definido.get("nombre", de_antes)
@@ -585,9 +589,8 @@ def configurar_carpeta(ruta_config: Path, carpeta: Path) -> bool:
     return True
 
 
-def crear(config, ruta_config: Path, nombre: str, *, para: str = "", icono: str = "") -> dict:
-    """Un agente residente nuevo: su carpeta (CLAUDE.md, agente.toml, README, bitácora y memoria) en `[agentes]
-    carpeta`, que se configura si faltaba. Devuelve {clave, nombre, carpeta, configurado}. ValueError si no se puede."""
+def validar_nuevo(nombre: str, para: str = "", icono: str = "") -> tuple[str, str, str]:
+    """El nombre (en una línea), su carpeta y el para de un agente nuevo; ValueError si no sirven."""
     nombre = " ".join(str(nombre).split())
     if not nombre or len(nombre) > 60 or _con_control(nombre):
         raise ValueError("el nombre: un texto de una línea, hasta 60 caracteres")
@@ -597,6 +600,26 @@ def crear(config, ruta_config: Path, nombre: str, *, para: str = "", icono: str 
     para = " ".join(str(para).split())
     if _con_control(para) or _con_control(icono) or len(icono) > 4:
         raise ValueError("el para o el ícono traen caracteres que no sirven")
+    return nombre, clave, para
+
+
+def ya_esta(config, nombre: str) -> str:
+    """Por qué no se puede crear aquí un agente con ese nombre (otro con el mismo nombre o la misma carpeta); "" si se
+    puede."""
+    clave = _clave(" ".join(str(nombre).split()))
+    if any(ficha(x) == ficha(nombre) or (clave and x == clave) for a in descubrir(config) for x in (a.nombre, a.clave)):
+        return f"ya hay un agente «{nombre}»"
+    b = base(config)
+    if b is not None and clave and (b / clave).exists():
+        return f"{b / clave} ya existe"
+    return ""
+
+
+def crear(config, ruta_config: Path, nombre: str, *, para: str = "", icono: str = "") -> dict:
+    """Un agente residente nuevo: su carpeta (CLAUDE.md, agente.toml, README, bitácora y memoria) en `[agentes]
+    carpeta`, que se configura si faltaba. Devuelve {clave, nombre, carpeta, configurado}. ValueError si no se puede.
+    No commitea ni mira dónde viven los agentes: eso es de quien llama (telar.servicios.agentes.nuevo)."""
+    nombre, clave, para = validar_nuevo(nombre, para, icono)
     b = base(config)
     configurado = False
     if b is None:
@@ -625,6 +648,9 @@ def crear(config, ruta_config: Path, nombre: str, *, para: str = "", icono: str 
     (d / "bitacora.md").write_text(f"# Bitácora de {nombre}\n", encoding="utf-8")
     (d / "memoria" / "MEMORY.md").write_text(f"# Memoria de {nombre}\n\nUna línea por recuerdo: `- [título](archivo.md) — de qué trata`.\n",
                                              encoding="utf-8")
+    if clave in eliminados_marcados(config):
+        # uno nuevo con la carpeta de uno eliminado: la marca «eliminado» (de aquí o de otra máquina) ya no vale
+        marcar(config, clave, "vivo", nombre=nombre)
     return {"clave": clave, "nombre": nombre, "carpeta": str(d), "configurado": configurado}
 
 
@@ -635,11 +661,27 @@ def _toml_texto(v: str) -> str:
 
 
 # ── eliminar un agente, y traerlo de vuelta (`telar agentes eliminar|restaurar`, POST /agentes/eliminar) ──
+#
+# Eliminar es, en la máquina donde vive: sus hilos al archivo (lo hace quien llama), su carpeta a `_eliminados/<clave>`,
+# ese movimiento commiteado y subido (para que llegue a las otras copias del repositorio), y una marca «eliminado» en
+# el estado de esta máquina. La marca viaja en la foto de su nodo (telar.espejo) y las otras máquinas la respetan
+# mientras su copia del repositorio no trae el movimiento: sin ella, la que todavía tiene la carpeta lo mostraba en
+# gris, sin hilo, y la foto de esa máquina lo devolvía también a la que lo eliminó. `restaurar` deja la marca «vivo»,
+# más nueva: entre las marcas de una clave manda la última, la de aquí o la de cualquier foto.
 
 #: adónde van los eliminados, dentro de la carpeta de los agentes: con «_» delante, `descubrir` no la mira
 ELIMINADOS = "_eliminados"
-#: lo que su máquina tenía de él en la configuración (`[agentes.<clave>]`), guardado junto a su carpeta
+#: lo que su máquina tenía de él en la configuración (`[agentes.<clave>]`): antes se guardaba junto a su carpeta
+#: (se sigue leyendo de ahí); hoy, en el estado de la máquina (`ruta_config_guardada`), fuera del repositorio
 CONFIG_GUARDADA = ".config-de-esta-maquina.toml"
+#: las marcas de esta máquina, en su estado: {clave: {estado, cuando, maquina, nombre}}
+MARCAS = "agentes-marcas.json"
+#: los dos estados de una marca
+ESTADOS_MARCA = ("eliminado", "vivo")
+#: cuántas marcas guarda una máquina (las más nuevas)
+MAX_MARCAS = 200
+#: las marcas que valen, recordadas por la firma de lo que se leyó (`marcas`)
+_MARCAS: dict[str, tuple] = {}
 
 
 def buscar(config, quien: str) -> Agente | None:
@@ -647,10 +689,267 @@ def buscar(config, quien: str) -> Agente | None:
     return next((a for a in descubrir(config) if ficha(quien) in (ficha(a.clave), ficha(a.nombre))), None)
 
 
+def _esta_maquina(config) -> str:
+    from telar import bus as mod_bus
+
+    try:
+        return mod_bus.maquina(config)
+    except Exception:  # noqa: BLE001 - sin bus configurado, el nombre de la máquina
+        from telar import espejo
+
+        return espejo.nombre_de_esta_maquina()
+
+
+def _ruta_marcas(config) -> Path | None:
+    estado = getattr(config, "estado", None)
+    return Path(estado) / MARCAS if estado else None
+
+
+def marca_valida(clave, m) -> dict | None:
+    """Una marca bien formada (de aquí o de una foto), con solo lo que se sabe leer; None si no lo es."""
+    if not isinstance(clave, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", clave) or not isinstance(m, dict):
+        return None
+    if m.get("estado") not in ESTADOS_MARCA or not isinstance(m.get("cuando"), str):
+        return None
+    return {"estado": m["estado"], "cuando": m["cuando"][:40],
+            "maquina": m["maquina"][:64] if isinstance(m.get("maquina"), str) else "",
+            "nombre": m["nombre"][:80] if isinstance(m.get("nombre"), str) else "",
+            **({"deducida": True} if m.get("deducida") is True else {})}
+
+
+def marcas_propias(config) -> dict[str, dict]:
+    """Las marcas que dejó esta máquina (al eliminar o traer de vuelta un agente, aquí o pidiéndoselo a otra)."""
+    import json
+
+    ruta = _ruta_marcas(config)
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8")) if ruta else {}
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, m in (datos.items() if isinstance(datos, dict) else ()) if (v := marca_valida(k, m))}
+
+
+def marcas_para_la_foto(config) -> dict[str, dict]:
+    """Las marcas que esta máquina publica en su foto: las suyas y, por cada carpeta de `_eliminados` sin marca (la
+    eliminó un telar de antes, que no las dejaba) y sin un agente vivo con su clave aquí, una «eliminado» deducida, con
+    la hora de esa carpeta. Así, al actualizar, las otras máquinas dejan de mostrar también a los eliminados de antes;
+    cualquier marca dejada al eliminar o restaurar le gana (`_gana`)."""
+    from datetime import datetime
+
+    propias = marcas_propias(config)
+    b = base(config)
+    d = b / ELIMINADOS if b else None
+    if d is None or not d.is_dir():
+        return propias
+    vivas = {x.name for x in b.iterdir() if x.is_dir() and not x.name.startswith(("_", ".")) and (x / "CLAUDE.md").is_file()}
+    yo = ""
+    for x in sorted(d.iterdir()):
+        clave = re.sub(r"-\d{8}-\d{6}$", "", x.name)
+        if clave in propias or clave in vivas or not x.is_dir() or not (x / "CLAUDE.md").is_file():
+            continue
+        yo = yo or _esta_maquina(config)
+        cuando = datetime.fromtimestamp(x.stat().st_mtime).astimezone().isoformat(timespec="seconds")
+        if m := marca_valida(clave, {"estado": "eliminado", "cuando": cuando, "maquina": yo, "nombre": _nombre(x),
+                                     "deducida": True}):
+            propias[clave] = m
+    return propias
+
+
+def marcar(config, clave: str, estado: str, *, maquina: str = "", nombre: str = "") -> None:
+    """Deja la marca de `clave` en el estado de esta máquina, con la hora de ahora. `maquina`: dónde pasó (donde vive
+    su carpeta), por defecto esta."""
+    import json
+    import os
+    from datetime import datetime
+
+    ruta = _ruta_marcas(config)
+    if ruta is None or estado not in ESTADOS_MARCA:
+        return
+    marcas = marcas_propias(config)
+    marcas[clave] = {"estado": estado, "cuando": datetime.now().astimezone().isoformat(timespec="seconds"),
+                     "maquina": maquina or _esta_maquina(config), "nombre": nombre}
+    marcas = dict(sorted(marcas.items(), key=lambda kv: kv[1]["cuando"])[-MAX_MARCAS:])
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_name(f".{ruta.name}.{os.getpid()}")
+    tmp.write_text(json.dumps(marcas, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(ruta)
+
+
+def _instante(cuando: str):
+    from datetime import datetime
+
+    try:
+        t = datetime.fromisoformat(cuando)
+        return t if t.tzinfo else t.astimezone()
+    except ValueError:
+        return datetime.min.replace(tzinfo=datetime.now().astimezone().tzinfo)
+
+
+def _gana(nueva: dict, vieja: dict) -> bool:
+    """Si `nueva` le gana a `vieja`: una dejada al eliminar o restaurar le gana siempre a una deducida de una carpeta de
+    `_eliminados` (su hora es la de la carpeta, que se mueve con un pull o una escritura); entre dos iguales, la más
+    nueva."""
+    if bool(nueva.get("deducida")) != bool(vieja.get("deducida")):
+        return not nueva.get("deducida")
+    return _instante(nueva["cuando"]) > _instante(vieja["cuando"])
+
+
+def marcas(config) -> dict[str, dict]:
+    """Las marcas que valen, de esta máquina y de las fotos de las otras (`agentes_marcas`): de cada clave, la más
+    nueva."""
+    from telar import espejo
+
+    # se lee seguido (cada `descubrir`): se recuerda mientras no cambien ni el archivo de aquí ni las fotos
+    ruta = _ruta_marcas(config)
+    b = base(config)
+    try:
+        carpeta = espejo.carpeta(config)
+        mirar = [ruta, *sorted(carpeta.glob("*.json")), *([b, b / ELIMINADOS] if b else [])]
+        firma = tuple((str(r), r.stat().st_mtime_ns) for r in mirar if r.exists())
+    except OSError:
+        firma = None
+    guardado = _MARCAS.get(str(ruta))
+    if firma is not None and guardado and guardado[0] == firma:
+        return dict(guardado[1])
+    salida: dict[str, dict] = {}
+    # las de aquí, con las de los eliminados por un telar de antes (sin marca): las mismas que publica su foto
+    fuentes = [marcas_para_la_foto(config)]
+    try:
+        fuentes += [f.get("agentes_marcas") or {} for f in espejo.leer_todos(config) if isinstance(f.get("agentes_marcas"), dict)]
+    except Exception:  # noqa: BLE001 - sin fotos legibles, las de aquí
+        pass
+    for fuente in fuentes:
+        for clave, m in fuente.items():
+            m = marca_valida(clave, m)
+            if m and (clave not in salida or _gana(m, salida[clave])):
+                salida[clave] = m
+    if firma is not None:
+        _MARCAS[str(ruta)] = (firma, salida)
+    return dict(salida)
+
+
+def eliminados_marcados(config) -> dict[str, dict]:
+    """Las claves cuya última marca es «eliminado», con su marca: no salen aunque su carpeta siga aquí."""
+    if getattr(config, "estado", None) is None:
+        return {}
+    return {k: m for k, m in marcas(config).items() if m["estado"] == "eliminado"}
+
+
+def ruta_config_guardada(config, nombre_carpeta: str) -> Path | None:
+    """Dónde queda el `[agentes.<clave>]` que tenía esta máquina de un eliminado: en su estado, no en el repositorio
+    (es de esta máquina; en el repositorio viajaría a las otras)."""
+    estado = getattr(config, "estado", None)
+    return Path(estado) / "agentes-eliminados" / f"{nombre_carpeta}.toml" if estado else None
+
+
+def seguidos(carpeta: Path) -> list[str]:
+    """Los archivos de `carpeta` que git sigue, relativos a ella ([] si ninguno o si no hay repositorio). Son lo único
+    que viaja al commitear su movimiento: lo que no estaba seguido (notas que a propósito no entraron) se mueve con la
+    carpeta pero sigue sin seguir."""
+    import subprocess
+
+    try:
+        r = subprocess.run(["git", "-C", str(carpeta), "ls-files", "-z", "--", "."], capture_output=True, text=True,
+                           timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return sorted({x for x in r.stdout.split("\0") if x}) if r.returncode == 0 else []
+
+
+def commitear_movimiento(origen: Path, destino: Path, archivos: list[str], mensaje: str, *, subir: bool = True) -> dict:
+    """Commitea el movimiento de una carpeta como `git mv`: la baja de cada archivo que git seguía en `origen` y su alta
+    en `destino` (`archivos`, relativos a la carpeta, de `seguidos` antes de mover), nada más; y lo sube, para que
+    llegue a las otras copias del repositorio. {estado, commit, subido, detalle}; «sin-repositorio» si no hay uno."""
+    from telar import git
+
+    repo = git.repositorio(destino)
+    if repo is None or not archivos:
+        return {"estado": "sin-repositorio" if repo is None else "nada", "commit": "", "subido": False, "detalle": ""}
+    # el de origen, siempre (está en el índice: su baja); el de destino, si está en el disco (uno seguido que ya se
+    # había borrado a mano solo se da de baja)
+    rutas = [origen / x for x in archivos] + [destino / x for x in archivos if (destino / x).exists()]
+    res = git.commitear(rutas, mensaje, repo=repo)
+    if res.estado == "commiteado" and subir:
+        res = git.subir(res)
+    return {"estado": res.estado, "commit": res.commit, "subido": bool(res.subido), "detalle": res.detalle}
+
+
+def commitear_nuevo(carpeta: Path, mensaje: str, *, subir: bool = True) -> dict:
+    """Commitea la carpeta de un agente recién creado (sus archivos, nada más del repositorio) y la sube, para que
+    llegue a las otras copias. {estado, commit, subido, detalle}, como commitear_movimiento; «sin-repositorio» si su
+    carpeta no está en uno (los agentes de una persona en la raíz de un equipo, `~/agentes`)."""
+    from telar import git
+
+    repo = git.repositorio(carpeta)
+    archivos = sorted(x for x in carpeta.rglob("*") if x.is_file()) if carpeta.is_dir() else []
+    if repo is None or not archivos:
+        return {"estado": "sin-repositorio" if repo is None else "nada", "commit": "", "subido": False, "detalle": ""}
+    res = git.commitear(archivos, mensaje, repo=repo)
+    if res.estado == "commiteado" and subir:
+        res = git.subir(res)
+    return {"estado": res.estado, "commit": res.commit, "subido": bool(res.subido), "detalle": res.detalle}
+
+
+#: cuánto después de crear un agente en otra máquina se le cree todavía a la marca y no a la foto de allá que no lo
+#: trae (segundos): la foto que llega justo después puede ser de antes de crearlo (cada máquina publica cada ~30 s)
+CREADO_HACE = 120.0
+
+
+def _de_antes(foto: dict | None, marca: dict) -> bool:
+    """Si `foto` (de espejo.leer_todos) llegó antes de que valga para contradecir a `marca`: sin foto, o llegada hasta
+    CREADO_HACE después de la marca."""
+    return foto is None or float(foto.get("recibido") or 0) <= _instante(marca["cuando"]).timestamp() + CREADO_HACE
+
+
+def _fotos(config) -> dict[str, dict]:
+    from telar import espejo
+
+    try:
+        return {str(f["nombre"]): f for f in espejo.leer_todos(config) if not f.get("error")}
+    except Exception:  # noqa: BLE001 - sin fotos, ninguna
+        return {}
+
+
+def foto_de_antes(config, maquina: str, marca: dict) -> bool:
+    """Si la foto de `maquina` es de antes de `marca` (o no hay): lo que no trae no contradice a la marca."""
+    return _de_antes(_fotos(config).get(maquina), marca)
+
+
+def creados_alla(config) -> dict[str, dict]:
+    """Los agentes que esta máquina le pidió crear (o traer de vuelta) a otra y cuya carpeta todavía no está aquí:
+    {clave: su marca «vivo», con la `maquina` donde vive}. Valen mientras la foto de esa máquina no los traiga (entonces
+    salen por la foto) y no llegue una de allá, bastante después de la marca, que diga que no están."""
+    if getattr(config, "estado", None) is None:
+        return {}
+    yo = _esta_maquina(config)
+    propias = marcas_propias(config)
+    # las de aquí que siguen siendo la última de su clave (otra máquina pudo eliminarlo después)
+    vale = {k: m for k, m in marcas(config).items()
+            if m["estado"] == "vivo" and m["maquina"] not in ("", yo) and propias.get(k, {}).get("cuando") == m["cuando"]}
+    if not vale:
+        return {}
+    fotos = _fotos(config)
+    b = base(config)
+    salida = {}
+    for clave, m in vale.items():
+        if b is not None and (b / clave / "CLAUDE.md").is_file():
+            continue   # su carpeta ya llegó: es de aquí
+        f = fotos.get(m["maquina"])
+        lista = f.get("agentes") if f else None
+        if isinstance(lista, list):
+            if any(isinstance(a, dict) and a.get("clave") == clave for a in lista):
+                continue   # la foto de allá ya lo trae
+            if not _de_antes(f, m):
+                continue   # una foto de bastante después dice que allá no está
+        salida[clave] = m
+    return salida
+
+
 def eliminar(config, ruta_config: Path, quien: str) -> dict:
     """Saca a un agente: su carpeta pasa a `<agentes>/_eliminados/<clave>` (entera: su CLAUDE.md, su memoria, su
-    bitácora) y su `[agentes.<clave>]` de esta configuración queda guardado al lado. No toca sus hilos: eso lo hace
-    quien llama (`telar agentes eliminar` los archiva). `restaurar` lo deshace. ValueError si no existe."""
+    bitácora), su `[agentes.<clave>]` de esta configuración queda guardado en el estado de la máquina y queda la marca
+    «eliminado». No toca sus hilos ni commitea: eso lo hace quien llama (`telar agentes eliminar` los archiva y
+    commitea el movimiento de lo `seguidos`). `restaurar` lo deshace. ValueError si no existe."""
     import shutil
 
     from telar.unirse import quitar_tabla
@@ -664,6 +963,7 @@ def eliminar(config, ruta_config: Path, quien: str) -> dict:
         from datetime import datetime
 
         destino = destino_base / f"{a.clave}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    en_git = seguidos(a.carpeta)
     destino_base.mkdir(parents=True, exist_ok=True)
     shutil.move(str(a.carpeta), str(destino))
     guardada = False
@@ -673,12 +973,16 @@ def eliminar(config, ruta_config: Path, quien: str) -> dict:
         sin = quitar_tabla(texto, f"agentes.{a.clave}")
         if sin != texto:
             quitado = _tabla_texto(texto, f"agentes.{a.clave}")
-            (destino / CONFIG_GUARDADA).write_text(quitado, encoding="utf-8")
+            donde = ruta_config_guardada(config, destino.name) or destino / CONFIG_GUARDADA
+            donde.parent.mkdir(parents=True, exist_ok=True)
+            donde.write_text(quitado, encoding="utf-8")
             tmp = ruta.with_name(ruta.name + ".nuevo")
             tmp.write_text(sin, encoding="utf-8")
             tmp.replace(ruta)
             guardada = True
-    return {"clave": a.clave, "nombre": a.nombre, "carpeta": str(destino), "hilos": list(a.hilos), "config_guardada": guardada}
+    marcar(config, a.clave, "eliminado", nombre=a.nombre)
+    return {"clave": a.clave, "nombre": a.nombre, "carpeta": str(destino), "origen": str(a.carpeta),
+            "seguidos": en_git, "hilos": list(a.hilos), "config_guardada": guardada}
 
 
 def _tabla_texto(texto: str, nombre: str) -> str:
@@ -694,18 +998,25 @@ def _tabla_texto(texto: str, nombre: str) -> str:
 
 
 def eliminados(config) -> list[dict]:
-    """Los agentes eliminados que se pueden traer de vuelta: su carpeta en `_eliminados` y su nombre."""
+    """Los agentes eliminados que se pueden traer de vuelta: los de aquí (su carpeta en `_eliminados`) y los que se
+    eliminaron en otra máquina cuyo movimiento todavía no llega (su marca: `maquina`, donde se traen de vuelta)."""
     b = base(config)
     d = b / ELIMINADOS if b else None
-    if d is None or not d.is_dir():
-        return []
-    return [{"clave": x.name, "nombre": _nombre(x), "carpeta": str(x)}
-            for x in sorted(d.iterdir()) if x.is_dir() and (x / "CLAUDE.md").is_file()]
+    salida = [{"clave": x.name, "nombre": _nombre(x), "carpeta": str(x), "maquina": ""}
+              for x in sorted(d.iterdir()) if x.is_dir() and (x / "CLAUDE.md").is_file()] \
+        if d is not None and d.is_dir() else []
+    aqui = {re.sub(r"-\d{8}-\d{6}$", "", x["clave"]) for x in salida}
+    yo = _esta_maquina(config) if getattr(config, "estado", None) else ""
+    for clave, m in sorted(eliminados_marcados(config).items()):
+        if clave not in aqui and m["maquina"] and m["maquina"] != yo:
+            salida.append({"clave": clave, "nombre": m["nombre"] or clave, "carpeta": "", "maquina": m["maquina"]})
+    return salida
 
 
 def restaurar(config, ruta_config: Path, clave: str) -> dict:
     """Trae de vuelta a un eliminado (su carpeta de `_eliminados/<clave>`) con lo que su máquina tenía de él en la
-    configuración. ValueError si no está o si su lugar ya lo ocupa otro."""
+    configuración, y deja la marca «vivo». No commitea: lo hace quien llama (lo `seguidos`). ValueError si no está o
+    si su lugar ya lo ocupa otro."""
     import shutil
 
     b = base(config)
@@ -716,13 +1027,17 @@ def restaurar(config, ruta_config: Path, clave: str) -> dict:
     destino = b / nombre
     if destino.exists():
         raise ValueError(f"{destino} ya existe: hay otro agente en su lugar")
-    guardada = origen / CONFIG_GUARDADA
-    texto_config = guardada.read_text(encoding="utf-8") if guardada.is_file() else ""
-    if guardada.is_file():
-        guardada.unlink()
+    en_git = seguidos(origen)
+    texto_config = ""
+    for guardada in (ruta_config_guardada(config, clave), origen / CONFIG_GUARDADA):
+        if guardada is not None and guardada.is_file():
+            texto_config = texto_config or guardada.read_text(encoding="utf-8")
+            guardada.unlink()
     shutil.move(str(origen), str(destino))
     if texto_config.strip():
         ruta = Path(ruta_config)
         previo = ruta.read_text(encoding="utf-8") if ruta.exists() else ""
         ruta.write_text(previo.rstrip("\n") + "\n\n" + texto_config.strip("\n") + "\n", encoding="utf-8")
-    return {"clave": nombre, "nombre": _nombre(destino), "carpeta": str(destino)}
+    marcar(config, nombre, "vivo", nombre=_nombre(destino))
+    return {"clave": nombre, "nombre": _nombre(destino), "carpeta": str(destino), "origen": str(origen),
+            "seguidos": en_git}

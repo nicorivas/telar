@@ -371,6 +371,32 @@ class Mirando(Prueba):
         # sin `mirando` (no se supo), no viaja: allá cuenta como que se mira
         self.assertNotIn("mirando", espejo.foto(tel, maquina="laptop"))
 
+    def test_desde_cuando_duerme_viaja_en_la_foto(self):
+        """De uno que duerme, la foto lleva desde cuándo y por qué (`sueno`), sin su conversación: con eso la página de
+        otra máquina muestra su modal en vez de despertarlo."""
+        hilos = [Hilo(id="@1", nombre="Faro"), Hilo(id="@2", nombre="Molino")]
+        tel = SimpleNamespace(hilos=hilos, sesion="trabajo")
+        dormido = {"desde": "2026-12-02T10:39:00", "conversacion": "e80e5683-aaaa", "porque": "lo pidieron", "cede": ""}
+
+        def crudo(h, tel, con_ficha=True):
+            return {"nombre": h.nombre, "vivo": True, "dormido": dormido if h.nombre == "Faro" else None}
+
+        with mock.patch("telar.ordenes._comun.json_hilo", side_effect=crudo):
+            foto = espejo.foto(tel, maquina="laptop")
+        limpia = espejo.validar(json.loads(json.dumps(foto)), "laptop")
+        faro, molino = limpia["hilos"]
+        self.assertTrue(faro["dormido"])
+        self.assertEqual(faro["sueno"], {"desde": "2026-12-02T10:39:00", "porque": "lo pidieron", "cede": ""})
+        self.assertNotIn("e80e5683", json.dumps(limpia), "su conversación se queda aquí")
+        self.assertFalse(molino["dormido"])
+        self.assertNotIn("sueno", molino)
+        # lo que llega por la red no se confía: textos, cortos, y solo de uno que duerme
+        raro = {**foto, "hilos": [{"nombre": "Faro", "dormido": True, "sueno": {"desde": 3, "porque": "x" * 900, "otro": "y"}},
+                                  {"nombre": "Molino", "dormido": False, "sueno": {"desde": "2026-12-02T10:39:00"}}]}
+        faro, molino = espejo.validar(raro, "laptop")["hilos"]
+        self.assertEqual(faro["sueno"], {"desde": "", "porque": "x" * 200, "cede": ""})
+        self.assertNotIn("sueno", molino)
+
 
 # ── dormir y despertar, con un multiplexor falso ─────────────────────────────
 
@@ -557,8 +583,15 @@ class ConMux(Prueba):
 
         self.mirar()
         tel = SimpleNamespace(**vars(self.tel), dormidos=self.est.dormidos())
-        self.assertEqual(_comun._dormido(tel, self.tel.por_nombre("Faro"))["conversacion"], "s-faro")
+        j = _comun._dormido(tel, self.tel.por_nombre("Faro"))
+        self.assertEqual(j["conversacion"], "s-faro")
+        # por qué, lo mismo que dice su ventana; y que no se está yendo (la página lo dice en su modal)
+        self.assertRegex(j["porque"], r"^llevaba \d+ min sin actividad$")
+        self.assertEqual(j["cede"], "")
         self.assertIsNone(_comun._dormido(tel, self.tel.por_nombre("Molino")))
+        self.assertEqual(dormir.json_dormido({"desde": "x", "pedido": True})["porque"], "lo pidieron")
+        self.assertEqual(dormir.json_dormido({"desde": "x"})["porque"], "", "un registro de antes no lo sabe")
+        self.assertEqual(dormir.json_dormido({"desde": "x", "cede": "servidor"})["cede"], "servidor")
 
 
 class Estado(Prueba):
@@ -606,7 +639,8 @@ except ImportError:  # pragma: no cover - sin el extra serve
 
 @unittest.skipIf(api is None, "sin fastapi")
 class Api(Prueba):
-    """Lo que la página pide: decir lo que muestra (`POST /mirando`) y despertar al que abre (`POST /despertar`)."""
+    """Lo que la página pide: decir lo que muestra (`POST /mirando`) y despertar a uno dormido desde su modal (`POST
+    /despertar`, con lo escrito de primer mensaje)."""
 
     def setUp(self):
         super().setUp()
@@ -631,7 +665,7 @@ class Api(Prueba):
             r = TestClient(api.app).post("/despertar", json={"hilo": "Faro", "maquina": "servidor"})
         self.assertEqual(r.json(), {"hecho": "«Faro» despertó (conversación s-faro)"})
         self.assertEqual(d.call_args.args[1:], ("Faro", "servidor"))
-        self.assertEqual(d.call_args.kwargs, {"texto": "", "cola": False}, "abrirlo no deja nada en cola")
+        self.assertEqual(d.call_args.kwargs, {"texto": "", "cola": False}, "el modal no deja nada en cola")
         # el botón: con texto y en cola si su máquina está fuera de línea (telar.alcance)
         with mock.patch.object(dormir, "despertar_pedido", return_value={"hecho": "…", "en_cola": True}) as d:
             r = TestClient(api.app).post("/despertar", json={"hilo": "Faro", "maquina": "laptop", "texto": "sigue", "cola": True})
@@ -639,6 +673,50 @@ class Api(Prueba):
         self.assertEqual(d.call_args.kwargs, {"texto": "sigue", "cola": True})
         with mock.patch.object(dormir, "despertar_pedido", side_effect=RuntimeError("no se pudo")):
             self.assertEqual(TestClient(api.app).post("/despertar", json={"hilo": "Faro"}).status_code, 502)
+
+
+# ── abrirlo no lo despierta ───────────────────────────────────────────────────
+
+class AbrirNoDespierta(Prueba):
+    """Mirar un hilo dormido (`telar mirar`, la terminal de la página) o ir a él (`telar ir`, `POST /ir`) no lo despierta:
+    se ve su ventana que espera. Lo despierta pedirlo: su ⏎, el modal, `telar hilo despertar`, o que le escriban."""
+
+    def setUp(self):
+        super().setUp()
+        self.faro = Hilo(id="@1", nombre="Faro")
+        self.marcados = []
+        self.mux = SimpleNamespace(ir=mock.Mock())
+        self.tel = SimpleNamespace(hilos=[self.faro], mux=self.mux, vivo=lambda h: True, aviso="",
+                                   por_nombre=lambda n: self.faro if n == "Faro" else None,
+                                   estado=SimpleNamespace(marcar=self.marcados.append))
+        self.ctx = SimpleNamespace(config=SimpleNamespace(sesion="trabajo"))
+        # duerme: si algo lo despertara, sería por aquí
+        for nombre in ("despertar", "despertar_hilo", "despertar_pedido"):
+            p = mock.patch.object(dormir, nombre, side_effect=AssertionError(f"abrirlo llamó a dormir.{nombre}"))
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_telar_mirar(self):
+        from telar.ordenes import mirar
+
+        with mock.patch.object(mirar._comun, "tejer", return_value=self.tel), \
+                mock.patch.object(mirar.shutil, "which", return_value="/usr/bin/tmux"), \
+                mock.patch.object(mirar.subprocess, "run", return_value=SimpleNamespace(returncode=0, stderr="")) as run, \
+                mock.patch.object(mirar.os, "execvp") as execvp:
+            self.assertEqual(mirar.main(["Faro", "--vista", "ver-1-web"], self.ctx), 0)
+        self.assertTrue(run.called, "armó la vista")
+        self.assertEqual(execvp.call_args.args[0], "tmux", "y se enganchó a su ventana, que espera")
+
+    def test_telar_ir(self):
+        from telar.ordenes import _comun
+        from telar.servicios import ir as servicio_ir
+
+        with mock.patch.object(_comun, "tejer", return_value=self.tel), \
+                mock.patch.object(_comun, "resolver", return_value=(self.faro, "")):
+            r = servicio_ir.ir(self.ctx, "Faro")
+        self.assertEqual(r.hecho, "foco")
+        self.mux.ir.assert_called_once_with("@1")
+        self.assertEqual(self.marcados, ["Faro"])
 
 
 # ── en un tmux de verdad ──────────────────────────────────────────────────────

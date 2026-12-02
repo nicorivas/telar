@@ -143,7 +143,7 @@ sangría vayan solo bajo un padre a la vista (bajo su agente, en AGENTES, si es 
 archivado, es de otro mundo o de otra máquina sin ventana aquí), y que un agente
 sin hilo abierto vaya por el mundo de su carpeta; y que el único buscador, el de HILOS, filtre también el archivo (se
 abre con solo lo que calza y vuelve a como estaba al borrar), y que sus cabeceras midan `--pantalla-barra-alto` y
-ningún ícono alargue una fila: `npm run prueba:barra`.
+ningún ícono alargue una fila, y que las filas de DASHBOARD no lleven la letra de su pestaña: `npm run prueba:barra`.
 Qué agentes residentes se ven en un modo (`agentes`: vacío, todos; «-», ninguno) y lo que deja un clic en la grilla de
 ⚙ modos; y qué pestañas ve (`filas`, `web/modos-pestanas.ts`): lo que deja un clic en su fila de ⚙ modos (dónde entra la
 que se agrega, cuándo vuelve a lo heredado, nunca ninguna) y las que quedan en un mundo, la unión de las de sus modos:
@@ -296,12 +296,17 @@ los actos, `pruebas/test_ordenes.py`. En la página, con un feed de juguete y si
 para apuntar a un feed de juguete llega hasta él. Lo que lee telar de cada fila
 (`prioridad`, `de`, `fecha`, también dentro de `campos`): `pruebas/test_tareas.py` (`DeYFecha`) y
 `pruebas/test_ordenes.py` (`VistaDeLectura`).
-Los hilos dormidos (telar.dormir) en la página (`web/dormidos.ts`): qué hilo es lo que se muestra, cuándo uno que se
-abre está dormido (aquí o en la foto de otra máquina), que lo que se muestra se diga al cambiar y cada 30 s, y que abrir
-uno dormido pida despertarlo una vez, con su máquina, con un reloj y una API de mentira: `npm run prueba:dormidos`; su
+Los hilos dormidos (telar.dormir) en la página (`web/dormidos.ts`): qué hilo es lo que se muestra, que lo que se muestra
+se diga al cambiar y cada 30 s sin pedir despertar a nadie, y qué dice la foto de otra máquina de uno que duerme allá
+(`dormidoAlla`), con un reloj y una API de mentira: `npm run prueba:dormidos`; en la misma prueba, con un DOM
+(happy-dom), el modal sobre su terminal (`web/dormido.ts`, `componentes/dormido.ts`): que mostrarlo no lo despierte (el
+campo vacío, listo y con el foco), su texto, su fondo animado (la animación de `ANIMACION_DORMIDO`, con la semilla del
+hilo), ⏎ y el botón que despiertan con lo escrito, la falla que se dice y se queda, la lista atrasada que no lo trae de
+vuelta, el de otra máquina (por su foto, con su gracia más larga) y el de una mudanza. En la página, sin dormir a nadie, `window.telar.ensayoDormido('sin-actividad')` en la consola (también
+`pedido`, `yendose`, `falla` y `quitar`) sobre la terminal que se ve; en el catálogo, `/componentes#dormido`. Su
 aro tenue en HILOS, AGENTES y los de otra máquina, en `npm run prueba:barra`. Del lado de telar (lo que se lee de la
 pantalla, cada regla que lo protege, dormir y despertar con un multiplexor falso y en un tmux de verdad con un agente de
-mentira, el ⏎ que lo despierta): `pruebas/test_dormir.py`. En la máquina, sin dormir a nadie, `telar hilo dormir --seco`.
+mentira, el ⏎ que lo despierta, que `telar mirar` e `ir` no lo despierten, desde cuándo duerme en la foto): `pruebas/test_dormir.py`. En la máquina, sin dormir a nadie, `telar hilo dormir --seco`.
 Una máquina fuera de línea en la página (`web/alcance.ts`): desde cuándo en palabras, la nota de la franja con sus hilos
 inalcanzables y su cola, lo que se hizo de la cola al volver, la ayuda de un hilo inalcanzable y el cuadro de su terminal
 y de su conversación con la banda de botones de la casa, `npm run prueba:alcance`; sus filas en la barra (el aro de «sin

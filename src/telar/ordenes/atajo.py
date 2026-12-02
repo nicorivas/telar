@@ -1,10 +1,10 @@
-"""`telar atajo` — una tecla del dashboard: un hilo nuevo con el agente haciendo algo recurrente.
+"""`telar atajo` — un botón del dashboard: un hilo nuevo con el agente haciendo algo recurrente.
 
     telar atajo           los atajos declarados
     telar atajo m         abre «⚑ correo 09/23 09:14» con el agente y su mensaje
     telar atajo m --json
 
-Se declaran en la configuración, uno por tecla:
+Se declaran en la configuración, uno por clave (una letra, que ya no se aprieta):
 
     [atajos.m]
     nombre = "⚑ correo"

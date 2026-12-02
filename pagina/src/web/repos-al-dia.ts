@@ -6,8 +6,8 @@
 // En la lista, de cuándo es lo último de arriba, los títulos de lo que falta y de lo que no subió, y una acción:
 //   - solo atrás: «traer» (POST /repos/traer: `git merge --ff-only`, que no toca lo sin commitear; si se pisaría algo,
 //     no trae nada y lo dice). Después, el dashboard se relee (`Ganchos.traido`).
-//   - divergió (atrás y con commits sin subir), o solo sin subir: el atajo que sincroniza, el mismo de su tecla en el
-//     dashboard (`Ganchos.sincronizar`). Traer nunca rebasa.
+//   - divergió (atrás y con commits sin subir), o solo sin subir: el atajo que sincroniza, el mismo que se
+//     lanza desde ⌘K (`Ganchos.sincronizar`). Traer nunca rebasa.
 // Nada se trae ni se sube solo.
 //
 // `avisosDeRepos` arma los avisos sin DOM ni red (lo prueba `npm run prueba:avisos`); `vigilar` los lee (GET
@@ -85,7 +85,7 @@ export function avisosDeRepos(datos: cli.JsonReposAlDia, traer: (r: cli.JsonRepo
             acciones.push({ id: 'traer', texto: 'traer', ayuda: `trae ${r.atras === 1 ? 'el commit' : `los ${r.atras} commits`} de arriba (git merge --ff-only)`, hacer: () => traer(r) });
         }
         if ((divergido || !r.atras) && atajo) {
-            acciones.push({ id: 'sincronizar', texto: atajo.nombre, ayuda: `encarga «${atajo.nombre}», como su tecla (${atajo.tecla}) en el dashboard`, hacer: () => sincronizar(atajo.tecla) });
+            acciones.push({ id: 'sincronizar', texto: atajo.nombre, ayuda: `encarga «${atajo.nombre}», como en ⌘K`, hacer: () => sincronizar(atajo.tecla) });
         }
         const desde = Date.parse(r.atras ? r.arriba_cuando : r.propios[0]?.cuando ?? '');
         return {

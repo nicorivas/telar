@@ -32,6 +32,11 @@ import { boton, cancelar } from '../componentes/boton';
 import { fueraDe, panelFuera, type MaquinaAlcance } from './alcance';
 import { dondeVive, type Donde } from './donde-vive';
 import { teclasDeBotones } from './botonera';
+import { montarDormido, type ModalDormido } from './dormido';
+import { dormidoAlla, fotos } from './dormidos';
+
+/** Cuánto se ignora la foto de otra máquina después de despertar a uno suyo (ms): la publica cada ~30 s. */
+const GRACIA_ALLA = 90_000;
 
 declare global {
     interface Window {
@@ -76,11 +81,13 @@ export function montar(raiz: HTMLElement, rutas: RutasVista): Vista {
         + '<span class="ayuda" title="con la caja vacía, ⏎ ⎋ ↑ ↓ van directo a la terminal; un clic en la terminal teclea en ella">vacía: ⏎ ⎋ ↑↓ directo</span></form>';
     let cerrada = false;
     let deshacer: (() => void)[] = [];
-    let term: Terminal | undefined, eco: ReturnType<typeof conEco> | undefined;
+    let term: Terminal | undefined, eco: ReturnType<typeof conEco> | undefined, dormido: ModalDormido | undefined;
     const vista: Vista = {
         mostrada: () => {
             if (!term) return;
             window.__terminal = term; window.__eco = eco;
+            // dormido, el foco va al campo de su modal (web/dormido.ts): lo de abajo es su ventana que espera
+            if (dormido?.visible()) { dormido.enfocar(); return; }
             // al volver a esta terminal, se escribe en ella (con el eco, sin esperar); la caja queda a un clic. En
             // un celular no: el teclado en pantalla taparía la mitad
             if (!document.body.classList.contains('angosto')) term.focus();
@@ -90,7 +97,7 @@ export function montar(raiz: HTMLElement, rutas: RutasVista): Vista {
     cargarXterm().then(() => {
         if (cerrada) return;
         const t = arrancar(raiz, rutas);
-        term = t.term; eco = t.eco; deshacer = t.deshacer;
+        term = t.term; eco = t.eco; deshacer = t.deshacer; dormido = t.dormido;
         if (!raiz.hidden) vista.mostrada?.();
     }, e => {
         raiz.querySelector('.t')!.textContent = `telar: ${(e as Error).message}`;
@@ -108,7 +115,7 @@ export function textoOsc52(datos: string): string | undefined {
 
 /** La terminal ya con xterm cargado: su tamaño, su conexión, la caja de abajo y el fondo. Devuelve lo que hay
  *  que deshacer al cerrarla. */
-function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: ReturnType<typeof conEco>; deshacer: (() => void)[] } {
+function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: ReturnType<typeof conEco>; deshacer: (() => void)[]; dormido?: ModalDormido } {
     const deshacer: (() => void)[] = [];
     const escuchar = (donde: EventTarget, evento: string, f: () => void) => {
         donde.addEventListener(evento, f);
@@ -494,7 +501,33 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
     escuchar(window, anchos.EVENTO, ajustar);
     observador.observe(caja);
     deshacer.push(() => observador.disconnect());
-    return { term, eco, deshacer };
+    // dormido (telar.dormir): sobre la terminal, el modal con su fondo animado (web/dormido.ts). Lo de abajo es su ventana
+    // que espera (la de tmux, con su texto de siempre): queda tapada, y la caja de abajo se esconde mientras tanto (el
+    // modal tiene su campo). Mostrarlo no lo despierta: lo hace su ⏎ o su botón. Uno de aquí, por la lista; uno de otra
+    // máquina, por su foto (`sueno`), y despertarlo va a ella. Sin `sueno` (un telar de antes), su ventana que espera
+    let dormido: ModalDormido | undefined;
+    const formEscribir = raiz.querySelector<HTMLFormElement>('form.escribir')!;
+    dormido = montarDormido(caja, hilo, {
+        leer: maquina ? () => dormidoAlla(hilo, maquina, fotos.otras) : () => {
+            const h = modelo.porNombre(hilo);
+            return h?.vivo && !h.archivado && h.dormido && h.alcanzable !== false ? h.dormido : null;
+        },
+        alCambiar: maquina ? g => fotos.alCambiar(g) : g => { const d = modelo.cambio.event(g); return () => d.dispose(); },
+        despertar: async texto => {
+            const r = await cli.despertar(hilo, maquina, texto ? { texto } : {});
+            return { hecho: r.datos?.hecho, error: r.error };
+        },
+        // la foto de allá tarda más que la lista de aquí en decir que despertó (se publica cada ~30 s)
+        ...(maquina ? { gracia: GRACIA_ALLA } : {}),
+        alVerse: v => { formEscribir.hidden = v; asentar(); },
+        despierto: () => {
+            if (!document.body.classList.contains('angosto')) term.focus();
+            void modelo.sondear().catch(() => undefined);
+        },
+        angosto: () => document.body.classList.contains('angosto'),
+    });
+    deshacer.push(() => dormido?.cerrar());
+    return { term, eco, deshacer, dormido };
 }
 
 /** Lo que se arrastra a la vista y se suelta. Si el arrastre trae la ruta, se usa; si no, se pregunta y se sube;

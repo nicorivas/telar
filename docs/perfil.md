@@ -120,7 +120,7 @@ proyecto:
 
 De un campo queda solo el nombre: sin lo que va entre paréntesis y cortado en la
 primera raya, coma o punto y coma. Si un valor ya está dentro de otro no se repite (con
-el título «Molino — Campaña de Ideas», el cliente «Molino» sobra), y un marcador
+el título «Molino — Concurso de ideas», el cliente «Molino» sobra), y un marcador
 vacío se lleva su separador. Sin `etiqueta`, se muestra el título del documento.
 
 **Un código.** El código de una unidad es un dato suyo, no parte de su nombre: se declara como un campo de texto en la

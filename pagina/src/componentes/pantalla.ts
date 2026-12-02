@@ -40,14 +40,12 @@ export interface VistaDePantalla {
     ayuda?: string;
 }
 
-/** Una acción de la barra: un ícono en su celda cuadrada (o una tecla, la de un atajo que lanza un agente), con su
+/** Una acción de la barra: un ícono en su celda cuadrada, con su
  *  ayuda. `texto`, solo cuando un ícono no alcanza: va como botón de palabra, aparte. */
 export interface AccionDePantalla {
     accion: string;
     valor?: string;
     icono?: string;
-    /** una tecla en vez del ícono: un atajo de [atajos] (su letra lanza al agente) */
-    tecla?: string;
     texto?: string;
     ayuda: string;
     /** su color, por lo que hace (web/iconos.ts, C): ir azul, cambiar amarillo, agente violeta, hecho verde… */
@@ -96,7 +94,7 @@ export function vistaDePantalla(v: VistaDePantalla): string {
 
 export function accionDePantalla(a: AccionDePantalla, dato = 'accion'): string {
     // la palabra en su span (.txt): una vista angosta puede esconderla y dejar el ícono (la carpeta de un hilo, en el celular)
-    const dentro = a.tecla ? `<kbd>${esc(a.tecla)}</kbd>` : (a.icono ? `<span class="i">${a.icono}</span>` : '') + (a.texto ? `<span class="txt">${a.icono ? ' ' : ''}${esc(a.texto)}</span>` : '');
+    const dentro = (a.icono ? `<span class="i">${a.icono}</span>` : '') + (a.texto ? `<span class="txt">${a.icono ? ' ' : ''}${esc(a.texto)}</span>` : '');
     const forma = a.texto ? 'palabra' : 'cuadrada';
     return boton('pantalla-accion', a.accion, a.valor, a.ayuda, dentro, [forma, a.tono ? `tono-${a.tono}` : '', a.si ? 'si' : '', a.clase ?? ''], dato);
 }

@@ -519,6 +519,8 @@ body.catalogo {
   .cat-enc-grilla { display: grid; column-gap: var(--entre-celdas); padding-inline: var(--item-pad-x); }
   .cat-enc-grilla > * { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; line-height: var(--item-alto); }
   .cat-enc-grilla > * > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* el modal de un hilo dormido (catalogo-dormido.ts): sobre su animación, en un área del alto de una terminal chica */
+  .cat-dormido { position: relative; height: 26lh; }
 }
 
 body.catalogo.cat-entera { min-height: 100vh; }

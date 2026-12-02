@@ -44,6 +44,8 @@ NOMBRE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 CAMPOS = ("nombre", "atencion", "vivo", "activo", "prioridad", "tiempo", "visto", "relativa", "arquetipo", "remoto",
           "publico", "etiquetas", "padre", "sin_ver", "atencion_desde", "agente", "dormido", "conv_bytes", "conv_crecio",
           "borradores")
+#: de uno que duerme, lo que viaja en `sueno` (telar.dormir.json_dormido sin su conversación): el modal de la página
+SUENO = ("desde", "porque", "cede")
 
 
 def _conversacion(sesiones) -> dict:
@@ -112,14 +114,26 @@ def agentes_de(config) -> list[dict]:
         return []
 
 
+def marcas_de(config) -> dict:
+    """Las marcas de los agentes que esta máquina eliminó o trajo de vuelta, para su foto ({} si no hay)."""
+    from telar import agentes as mod_agentes
+
+    try:
+        return mod_agentes.marcas_para_la_foto(config)
+    except Exception:  # noqa: BLE001 - sin marcas legibles, la foto de siempre
+        return {}
+
+
 def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: list[dict] | None = None,
-         vista: str = "", agentes: list[dict] | None = None) -> dict:
+         vista: str = "", agentes: list[dict] | None = None, marcas: dict | None = None) -> dict:
     """La foto de los hilos de este telar, lista para viajar. Los archivados, aparte (`archivados`), con poco: los suyos,
     no los que aquí se archivaron siendo de otra máquina (`dueno`) ni las ventanas que miran a otra. `web`: la dirección de su
     página, si la sirve (las otras máquinas le reenvían por ahí las terminales de sus hilos). `mirando`: lo que se mira
     aquí, [{maquina, hilo}] (telar.dormir: la máquina de cada uno no lo duerme); None, que no se sabe (no va). `vista`:
     cómo se llama esta máquina en las sesiones con que mira las ventanas de otra (`ver-<n>-<vista>`). `agentes`: sus
-    agentes residentes (`agentes_de`); None, no van."""
+    agentes residentes (`agentes_de`); None, no van. `marcas`: las marcas de sus agentes eliminados y traídos de vuelta
+    (telar.agentes.marcas_propias), que las otras máquinas respetan mientras su copia del repositorio no trae el
+    movimiento; None o vacías, no van."""
     from telar.ordenes import _comun
 
     hilos, archivados = [], []
@@ -131,7 +145,12 @@ def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: 
             continue
         crudo = _comun.json_hilo(h, tel, con_ficha=True)
         hilo = {k: crudo.get(k) for k in CAMPOS}
-        hilo["dormido"] = bool(crudo.get("dormido"))
+        dormido = crudo.get("dormido")
+        hilo["dormido"] = bool(dormido)
+        # de uno que duerme aquí, desde cuándo y por qué (telar.dormir.json_dormido, sin su conversación): con eso la
+        # página de otra máquina muestra el mismo modal que la de aquí, y lo despierta solo quien lo pide
+        if isinstance(dormido, dict) and dormido.get("desde"):
+            hilo["sueno"] = {k: str(dormido.get(k) or "") for k in SUENO}
         # de su conversación, solo el largo y cuándo creció (otra máquina con una copia dice cuánto le falta)
         hilo.update({"conv_bytes": None, "conv_crecio": None, **_conversacion(crudo.get("sesiones"))})
         ficha = crudo.get("ficha") or {}
@@ -149,6 +168,8 @@ def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: 
         salida["vista"] = vista
     if agentes is not None:
         salida["agentes"] = agentes
+    if marcas:
+        salida["agentes_marcas"] = marcas
     return salida
 
 
@@ -188,6 +209,9 @@ def validar(datos: object, de: str) -> dict:
         for k in ("sin_ver", "dormido"):
             if k in limpio and not isinstance(limpio[k], bool):
                 del limpio[k]
+        sueno = h.get("sueno")
+        if limpio.get("dormido") and isinstance(sueno, dict):
+            limpio["sueno"] = {k: sueno[k][:200] if isinstance(sueno.get(k), str) else "" for k in SUENO}
         if "borradores" in limpio and (isinstance(limpio["borradores"], bool) or not isinstance(limpio["borradores"], int)
                                        or not 0 <= limpio["borradores"] <= 1000):
             del limpio["borradores"]
@@ -225,6 +249,14 @@ def validar(datos: object, de: str) -> dict:
                              if isinstance(a, dict) and isinstance(a.get("clave"), str) and CLAVE_AGENTE.match(a["clave"])
                              and isinstance(a.get("nombre"), str) and a["nombre"].strip()
                              and isinstance(a.get("mundo", ""), str)]
+    # las marcas de sus agentes eliminados o traídos de vuelta (telar.agentes): solo las bien formadas
+    if isinstance(datos.get("agentes_marcas"), dict):
+        from telar import agentes as mod_agentes
+
+        marcas = {k: v for k, m in list(datos["agentes_marcas"].items())[:mod_agentes.MAX_MARCAS]
+                  if (v := mod_agentes.marca_valida(k, m))}
+        if marcas:
+            limpia["agentes_marcas"] = marcas
     return limpia
 
 
@@ -277,7 +309,7 @@ def leer_todos(config, ahora: float | None = None) -> list[dict]:
             "recibido": recibido, "publicado": datos.get("publicado", ""), "telar": datos.get("telar", ""),
             "sesion": datos.get("sesion", ""), "web": datos.get("web", ""), "hilos": datos.get("hilos", []),
             # lo que se mira allá y cómo se llama en las sesiones con que mira (telar.dormir); sin ellas, no vienen
-            **{k: datos[k] for k in ("mirando", "vista", "agentes", "archivados") if k in datos},
+            **{k: datos[k] for k in ("mirando", "vista", "agentes", "archivados", "agentes_marcas") if k in datos},
         })
     return salida
 

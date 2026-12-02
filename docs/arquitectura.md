@@ -63,7 +63,7 @@ Tres reglas sostienen el dibujo:
 | **módulo** | una carpeta con un `modulo.toml` que aporta de una vez una pestaña, una app, un proceso periódico o un resultado | `[modulos]` |
 | **mensaje** | texto para un hilo o un agente, en cualquier máquina; llega aunque el hilo esté cerrado | `telar mensaje`; viaja por el bus |
 | **periódico** | algo que corre solo cada cierto tiempo, a veces abriendo un hilo con un agente | `telar periodicos` (cron) |
-| **disparador** | lo que corre un comando o manda un mensaje solo: por un reloj (un periódico), una tecla (un atajo) o un cambio (`telar cambio`) | `[disparadores]`; el de cambio lo corre el nodo |
+| **disparador** | lo que corre un comando o manda un mensaje solo: por un reloj (un periódico), un botón (un atajo) o un cambio (`telar cambio`) | `[disparadores]`; el de cambio lo corre el nodo |
 | **nodo** | la parte de `telar serve` que habla con el bus: recibe los mensajes, avisa a los hilos, publica qué hay vivo | `telar serve --nodo` |
 | **la página** | lo que se ve: la barra de hilos, el dashboard y cada hilo; también es la app del celular | `telar serve --web`; su código, en `pagina/` |
 
@@ -139,9 +139,10 @@ Si tmux se cae, el nodo sabe quién estaba vivo (lo anota cada 30 s) y `telar hi
 con su conversación.
 
 Un hilo quieto se **duerme** (`telar.dormir`, `[hilos] dormir_tras`): el nodo cierra su agente y deja en su ventana
-una línea que espera, así que el hilo sigue en su lugar de la lista con un aro tenue. Abrirlo (la página, `telar
-mirar`, `ir`, `retomar`) o escribirle (un mensaje del bus, un encargo, lo que otro hilo le teclea) lo despierta: su
-panel se reemplaza por el agente retomando su conversación, en la misma ventana. Lo que se mira no se duerme: una
+una línea que espera, así que el hilo sigue en su lugar de la lista con un aro tenue. Mirarlo no lo despierta (la
+página, `telar mirar`, `ir`: se ve su ventana que espera o, en la página, un modal con un campo); lo despierta pedirlo
+(un ⏎ en su ventana o en el modal, `telar hilo despertar`, `retomar`) o escribirle (un mensaje del bus, un encargo, lo
+que otro hilo le teclea): su panel se reemplaza por el agente retomando su conversación, en la misma ventana. Lo que se mira no se duerme: una
 terminal enganchada a su ventana, lo que muestra una página (que lo dice cada 30 s, `POST /mirando`) o lo que se mira
 desde otra máquina (su foto lo dice, `mirando`).
 

@@ -73,8 +73,8 @@ export function estadoIniciativa(clase: ClaseEstado | undefined, fuera = false, 
     return conAyuda(p, ayuda);
 }
 
-/** Un hilo dormido (telar.dormir): su agente se cerró por estar quieto y su ventana espera, en su lugar; abrirlo o
- *  escribirle lo despierta. Un aro («falta»: detenido, como un proyecto pausado), tenue porque su agente no corre; si
+/** Un hilo dormido (telar.dormir): su agente se cerró por estar quieto y su ventana espera, en su lugar; su modal
+ *  (⏎) o escribirle lo despierta, abrirlo no. Un aro («falta»: detenido, como un proyecto pausado), tenue porque su agente no corre; si
  *  terminó y no lo has visto, su diana («dejó algo que ver»), tenue igual. Grande: es el estado de su fila. */
 export const dormido = (sinVer = false, ayuda?: string): Pieza =>
     conAyuda({ circulo: sinVer ? { figura: 'diana' } : { lleno: 0 }, tono: 'tenue' }, ayuda);

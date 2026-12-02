@@ -1,7 +1,7 @@
 // El dashboard: el día entero en el área central de la página (por dentro, `telar hoy`).
 //
 // Este archivo es el núcleo: monta la vista (vista.ts), lee la configuración y el día, lleva las pestañas, las
-// teclas y los atajos de [atajos], y le pasa cada acción de la página a la pantalla que la tiene. Cada pantalla
+// teclas y los atajos de [atajos] (con un clic, nunca con una tecla), y le pasa cada acción de la página a la pantalla que la tiene. Cada pantalla
 // vive en su archivo de esta carpeta, con su estado, su HTML y sus acciones; lo que el núcleo les da está en
 // pantalla.ts (el Tablero). La configuración (⚙) vive en config/.
 //
@@ -38,6 +38,7 @@ import { PantallaTactica } from './tactica';
 import { PantallaTodo } from './todo';
 import { delModo, ordenarPestanas } from './orden-pestanas';
 import * as modos from '../../web/modos';
+import { atajosDe } from '../../web/atajos-pestanas';
 import * as mundo from '../../web/mundo';
 
 export class Dashboard implements Tablero {
@@ -62,11 +63,9 @@ export class Dashboard implements Tablero {
     private cfg?: cli.JsonConfig;
     /** cuándo se lanzó cada atajo, para no encargar lo mismo dos veces sin querer */
     private atajosLanzados = new Map<string, number>();
-    /** las pestañas de proveedor declaradas y su tecla (`telar config --json`) */
-    private pestanasCfg: cli.JsonPestana[] = [];
     /** la primera lectura de la configuración (`leerAtajos`, al montar): las pestañas de los módulos salen de ahí */
     private configLeida: Promise<void> = Promise.resolve();
-    /** las teclas que declara `[atajos]`; se leen al montar el dashboard (`leerAtajos`) */
+    /** los atajos que declara `[atajos]`; se leen al montar el dashboard (`leerAtajos`) */
     private atajos: cli.JsonAtajo[] = [];
     readonly teclas = new Map<string, () => Promise<unknown> | unknown>();
     /** las pantallas que viven en su archivo, con sus acciones (pantalla.ts) */
@@ -201,33 +200,33 @@ export class Dashboard implements Tablero {
     }
 
     /** Todas las pestañas que puede haber (sin ⚙), en su orden de siempre: las fijas, las de los
-     *  bloques y las de los proveedores. Cada una: [clave, acción, valor, nombre, tecla]. */
+     *  bloques y las de los proveedores. Cada una: [clave, acción, valor, nombre]. */
     private todasLasPestanas(): Pestana[] {
         const d = this.datos;
         // las pestañas de los proveedores que las declaran (un feed), sin cuenta, como «tareas»: cuántos ítems tiene un
         // feed no es algo que haya que hacer
         const deProveedores = [...new Set((d?.pendientes ?? []).map(f => f.pestana ?? '').filter(Boolean))]
-            .map(n => [`pestana:${n}`, 'pestana', n, n, this.pestanasCfg.find(x => x.nombre === n)?.tecla ?? ''] as Pestana);
-        const todas: Pestana[] = [  // clave, acción, valor, nombre, tecla
+            .map(n => [`pestana:${n}`, 'pestana', n, n] as Pestana);
+        const todas: Pestana[] = [  // clave, acción, valor, nombre
             // ver y buscar todo (todo.ts): la vista del modo todo, primera en él; los demás modos no la nombran en sus
             // `filas`, y se llega por su modo (la cabecera, ⌥⇧4) o por «ver todo»
-            ['todo', 'todo', '', 'todo', ''],
+            ['todo', 'todo', '', 'todo'],
             // la vista de partida del orden por modos (tactica.ts): primera, sin reemplazar todavía a «ahora», foco ni
-            // «te esperan» (lo decide el paso 2). Sin tecla; `[dashboard] orden` la mueve y ⚙ pestañas la oculta
-            ['tactica', 'tactica', '', 'táctica', ''],
-            ['ahora', 'ahora', '', 'ahora', 'n'],
+            // «te esperan» (lo decide el paso 2). `[dashboard] orden` la mueve y ⚙ pestañas la oculta
+            ['tactica', 'tactica', '', 'táctica'],
+            ['ahora', 'ahora', '', 'ahora'],
             // lo que espera una decisión tuya (esperas.ts): su fila lleva cuántas preguntan. Va tras «ahora» aunque
             // `[dashboard] orden` no la nombre (orden-pestanas.ts)
-            ['esperas', 'esperas', '', 'te esperan', 't'],
+            ['esperas', 'esperas', '', 'te esperan'],
             // sin cuenta: con los filtros de la pestaña (esta semana, por revisar, vencidas…), un número solo confunde.
             // Abre en foco, su primera subpestaña; la lista entera es la segunda
-            ['revisar', 'foco', '', 'tareas', 'v'],
+            ['revisar', 'foco', '', 'tareas'],
             // cada bloque sin `dentro` es su propia pestaña (el correo de hoy)
             ...this.bloques.declarados.filter(b => !b.dentro).map(b =>
-                [`bloque:${b.clave}`, 'bloque', b.clave, b.nombre, b.tecla ?? ''] as Pestana),
+                [`bloque:${b.clave}`, 'bloque', b.clave, b.nombre] as Pestana),
             ...deProveedores,
-            ['proyectos', 'proyectos', '', 'proyectos', 'p'],
-            ['calendario', 'calendario', '', 'calendario', 'a'],
+            ['proyectos', 'proyectos', '', 'proyectos'],
+            ['calendario', 'calendario', '', 'calendario'],
             // las secciones (los agentes, babel) no: a su página se llega desde su fila en la lista de la izquierda. Los
             // periódicos y los mensajes entre agentes están en ⚙ (config/)
         ];
@@ -271,10 +270,12 @@ export class Dashboard implements Tablero {
     }
 
     /** Las pestañas del dashboard, en el orden y sin las ocultas de `[dashboard]`: las filas del grupo DASHBOARD de
-     *  la barra: su nombre y la tecla que la abre con el dashboard a la vista. */
-    pestanas(): { clave: string; accion: string; valor: string; nombre: string; tecla: string; aviso: string; cuenta?: number; cuentaAyuda?: string }[] {
-        return this.pestanasVisibles().map(([clave, accion, valor, nombre, tecla]) =>
-            ({ clave, accion, valor, nombre, tecla, aviso: accion === 'bloque' ? this.bloques.aviso(valor) : '',
+     *  la barra: su nombre y si hay algo nuevo en ella. */
+    pestanas(): { clave: string; accion: string; valor: string; nombre: string; aviso: string; atajo?: string; cuenta?: number; cuentaAyuda?: string }[] {
+        const atajos = atajosDe(this.cfg);
+        return this.pestanasVisibles().map(([clave, accion, valor, nombre]) =>
+            ({ clave, accion, valor, nombre, aviso: accion === 'bloque' ? this.bloques.aviso(valor) : '',
+                ...(atajos.has(clave) ? { atajo: atajos.get(clave) } : {}),
                 ...(clave === 'esperas' ? { cuenta: this.esperas.cuenta(), cuentaAyuda: this.esperas.cuentaAyuda() } : {}) }));
     }
 
@@ -304,14 +305,15 @@ export class Dashboard implements Tablero {
     /** Ir a una pestaña por su nombre o su clave (`calendario`, `tareas`, la de un módulo: `gantt` o `bloque:gantt`):
      *  la dirección `pestana:<nombre>` (`?abrir=pestana:gantt`, para que un ícono del teléfono abra una pestaña). Las de
      *  los módulos salen de la configuración y las de los proveedores, del día: se espera a leerlos. `callado`: si no
-     *  está, nada (retomar la que se miraba al recargar: web/recarga.ts). */
-    async irAPestanaNombrada(nombre: string, callado = false, item = ''): Promise<void> {
+     *  está, nada (retomar la que se miraba al recargar: web/recarga.ts). `aunqueOculta`: la abre aunque el modo puesto no
+     *  la muestre (su atajo de teclado la pidió por su nombre: web/atajos-pestanas.ts). */
+    async irAPestanaNombrada(nombre: string, callado = false, item = '', aunqueOculta = false): Promise<void> {
         this.montar();
         const buscar = () => this.pestanas().find(x => x.nombre === nombre || x.clave === nombre || (!!x.valor && x.valor === nombre));
         await this.configLeida;
         if (!buscar() && !this.datos) await this.actualizar();
         let p: { accion: string; valor: string } | undefined = buscar();
-        if (!p && item) {
+        if (!p && (item || aunqueOculta)) {
             // abrirla en un ítem suyo (el chat de una ventana de foco) vale aunque el modo puesto no la muestre: se pidió esa
             const t = this.todasLasPestanas().find(x => x[3] === nombre || x[0] === nombre || (!!x[2] && x[2] === nombre));
             if (t) p = { accion: t[1], valor: t[2] };
@@ -329,7 +331,6 @@ export class Dashboard implements Tablero {
         this.cfg = r.datos ?? this.cfg;
         this.atajos = r.datos?.atajos ?? [];
         this.bloques.declarados = r.datos?.bloques ?? [];
-        this.pestanasCfg = r.datos?.pestanas ?? [];
         this.dashOrden = r.datos?.dashboard?.orden ?? [];
         this.dashOcultas = r.datos?.dashboard?.ocultas ?? [];
         yo.persona = r.datos?.persona ?? '';
@@ -339,15 +340,12 @@ export class Dashboard implements Tablero {
         void this.bloques.leer();
     }
 
-    /** Las teclas de las pestañas y de lo que vale en todas (r recarga, c el correo): mandan sobre las de
-     *  [atajos]. */
-    private teclasDePestanas(): Record<string, () => Promise<unknown>> {
+    /** Las teclas de lo que vale en todas (r recarga, o los periódicos, c los mensajes): solo abren o recargan. Ni las
+     *  pestañas ni los atajos de [atajos] tienen letra: una tecla suelta saltaba de pantalla o encargaba trabajo sin
+     *  querer. Un atajo va con un clic (su botón, ⌘K) o por código (`lanzarAtajo`). */
+    private teclasGlobales(): Record<string, () => Promise<unknown>> {
         return {
-            p: () => this.proyectos.abrir(), r: () => this.actualizar(true), v: () => this.tareas.abrirRevisar(),
-            o: () => this.abrirConfig('periodicos'), a: () => this.planes.abrirCalendario(), n: () => this.ahora.abrir(),
-            t: () => this.esperas.abrir(),
-            ...Object.fromEntries(this.pestanasCfg.filter(x => x.tecla).map(x => [x.tecla, () => this.tareas.abrirPestana(x.nombre)])),
-            ...Object.fromEntries(this.bloques.declarados.filter(b => b.tecla).map(b => [b.tecla!, () => this.bloques.abrir(b.clave)])),
+            r: () => this.actualizar(true), o: () => this.abrirConfig('periodicos'),
             ...(modelo.hayBus ? { c: () => this.abrirConfig('agentes') } : {}),
         };
     }
@@ -358,10 +356,10 @@ export class Dashboard implements Tablero {
         await this.actualizar(true);
     }
 
-    /** Encargar un atajo (`[atajos]`): su tecla, el botón de su pestaña o un aviso que lo ofrece (web/repos-al-dia.ts). */
+    /** Encargar un atajo (`[atajos]`, por su clave): el botón de su pestaña, ⌘K o un aviso que lo ofrece (web/repos-al-dia.ts). */
     async lanzarAtajo(tecla: string): Promise<void> {
         const nombre = this.atajos.find(a => a.tecla === tecla)?.nombre ?? tecla;
-        // apretarla dos veces seguidas encargaba lo mismo dos veces (y el agente lo hacía dos veces)
+        // lanzarlo dos veces seguidas encargaba lo mismo dos veces (y el agente lo hacía dos veces)
         const antes = this.atajosLanzados.get(tecla);
         if (antes && Date.now() - antes < 120000) {
             const si = await ui.aviso(`«${nombre}» ya se encargó hace ${Math.round((Date.now() - antes) / 1000)} s. ¿Otra vez?`, 'Sí');
@@ -417,14 +415,12 @@ export class Dashboard implements Tablero {
     nombrePestana(clave: string): string { return this.todasLasPestanas().find(x => x[0] === clave)?.[3] ?? clave; }
     /** Los atajos que van en un bloque o una sección (`en = "<clave>"`), como acciones de su barra. */
     atajosEnBarra(en: string): AccionDePantalla[] {
-        const deLasPestanas = this.teclasDePestanas();
-        return this.atajos.filter(a => a.en === en).map(a => {
-            // si su tecla es de una pestaña, va sin tecla (se lanza con un clic): el ícono del agente
-            const ocupada = a.tecla in deLasPestanas;
-            const ayuda = `${a.nombre}: ${a.descripcion || a.mensaje}${ocupada ? `\n(su tecla, «${a.tecla}», es de una pestaña: este atajo va con un clic)` : ` (${a.tecla})`}`;
-            return { accion: 'atajo', valor: a.tecla, tecla: ocupada ? undefined : a.tecla, icono: ocupada ? I.agente : undefined, tono: 'violeta', ayuda };
-        });
+        // el ícono del agente, sin letra: un atajo se lanza con un clic
+        return this.atajos.filter(a => a.en === en).map(a =>
+            ({ accion: 'atajo', valor: a.tecla, icono: I.agente, tono: 'violeta', ayuda: `${a.nombre}: ${a.descripcion || a.mensaje}` }));
     }
+    /** Todos los atajos de `[atajos]`, para ⌘K (navegador/app.ts): los de «hoy» no tienen botón en ninguna pestaña. */
+    atajosDeclarados(): readonly cli.JsonAtajo[] { return this.atajos; }
     general(): { clave: string; nombre: string } | undefined { return this.agenteGeneral; }
     config(): cli.JsonConfig | undefined { return this.cfg; }
 
@@ -547,13 +543,9 @@ export class Dashboard implements Tablero {
             this.render(); void this.actualizar(); return;
         }
         if (m.tipo === 'tecla' && m.k) {
-            // las de la pantalla primero; después las de las pestañas, que valen en todas; y al final los atajos de
-            // [atajos]: uno con la tecla de una pestaña no la pisa (ir a «ahora» con la n no puede lanzar /sincronizar)
-            const globales: Record<string, () => Promise<unknown>> = {
-                ...Object.fromEntries(this.atajos.map(a => [a.tecla, () => this.lanzarAtajo(a.tecla)])),
-                ...this.teclasDePestanas(),
-            };
-            await (this.teclas.get(m.k) ?? globales[m.k])?.();
+            // las de la pantalla primero; después las que valen en todas. Los atajos de [atajos] no: una tecla suelta
+            // nunca encarga trabajo (la m sin querer procesaba el correo)
+            await (this.teclas.get(m.k) ?? this.teclasGlobales()[m.k])?.();
             return;
         }
         if (m.tipo !== 'accion') return;
@@ -574,5 +566,5 @@ export class Dashboard implements Tablero {
     }
 }
 
-/** Una pestaña del dashboard: [clave, acción, valor, nombre, tecla]. */
-type Pestana = [string, string, string, string, string];
+/** Una pestaña del dashboard: [clave, acción, valor, nombre]. */
+type Pestana = [string, string, string, string];

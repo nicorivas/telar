@@ -166,14 +166,11 @@ def de_etiquetas(config, etiquetas) -> str:
 
 
 #: los agentes de las fotos de las otras máquinas (telar.espejo), por la carpeta de fotos y la hora de cada una: se
-#: leen de nuevo solo cuando llega una foto
-_FOTOS: dict[str, tuple[tuple, list[tuple[str, dict]]]] = {}
+#: leen de nuevo solo cuando llega una foto. Con ellos, las máquinas cuya foto trae la lista (aunque vacía)
+_FOTOS: dict[str, tuple[tuple, list[tuple[str, dict]], frozenset[str]]] = {}
 
 
-def agentes_de_otras(config) -> list[tuple[str, dict]]:
-    """(máquina, {clave, nombre, mundo}) de cada agente residente que traen las fotos de las otras máquinas, estén o
-    no en línea (un agente sigue existiendo aunque su máquina duerma); `mundo`, el que declara su agente.toml allá. []
-    si no hay fotos o no se pudieron leer."""
+def _agentes_de_fotos(config) -> tuple[list[tuple[str, dict]], frozenset[str]]:
     from telar import espejo
 
     try:
@@ -181,19 +178,41 @@ def agentes_de_otras(config) -> list[tuple[str, dict]]:
         rutas = sorted(carpeta.glob("*.json"))
         firma = tuple((r.name, r.stat().st_mtime_ns) for r in rutas)
     except OSError:
-        return []
+        return [], frozenset()
     guardado = _FOTOS.get(str(carpeta))
     if guardado and guardado[0] == firma:
-        return guardado[1]
+        return guardado[1], guardado[2]
     salida: list[tuple[str, dict]] = []
+    con_lista: set[str] = set()
     try:
         for foto in espejo.leer_todos(config):
+            if isinstance(foto.get("agentes"), list) and foto.get("nombre"):
+                con_lista.add(str(foto["nombre"]))
             for a in foto.get("agentes") or []:
                 if isinstance(a, dict) and a.get("clave"):
                     salida.append((str(foto.get("nombre") or ""), a))
     except Exception:  # noqa: BLE001 - sin fotos legibles, ninguno
-        salida = []
-    _FOTOS[str(carpeta)] = (firma, salida)
+        salida, con_lista = [], set()
+    _FOTOS[str(carpeta)] = (firma, salida, frozenset(con_lista))
+    return salida, frozenset(con_lista)
+
+
+def agentes_de_otras(config) -> list[tuple[str, dict]]:
+    """(máquina, {clave, nombre, mundo}) de cada agente residente que traen las fotos de las otras máquinas, estén o
+    no en línea (un agente sigue existiendo aunque su máquina duerma); `mundo`, el que declara su agente.toml allá. []
+    si no hay fotos o no se pudieron leer."""
+    return _agentes_de_fotos(config)[0]
+
+
+def agentes_en_fotos(config) -> dict[str, set[str]]:
+    """{máquina: las claves de los agentes cuya carpeta tiene} de cada máquina cuya foto trae su lista (aunque vacía):
+    lo que se sabe sin preguntarle por el bus. Una máquina sin foto, o con una foto de un telar que no la manda, no
+    está (no se sabe)."""
+    lista, con_lista = _agentes_de_fotos(config)
+    salida: dict[str, set[str]] = {m: set() for m in con_lista}
+    for m, a in lista:
+        if m in salida:
+            salida[m].add(str(a["clave"]))
     return salida
 
 

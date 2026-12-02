@@ -13,8 +13,42 @@
 // debajo de su punta. Siempre dentro de la ventana, con su sombra. Dentro de una ventana modal (un `dialog` en la capa
 // de arriba), va dentro de ella: si no, quedaría detrás.
 //
+// Alto: a lo más el 40% de la ventana o 16 líneas (lo menor); lo que sobra se corta con «…». Ningún dato largo (un
+// pendiente de miles de caracteres en la ficha de un hilo) puede tapar la pantalla. Quien arma un globo con datos ajenos
+// corta además cada línea con `unaLinea`.
+//
 // Con el dedo no hay globo: lo que importa de un `title` se dice de otra forma en el teléfono.
 // Cómo se ve: media/css/globo.css. Lo monta la página (navegador/app.ts) y el catálogo (componentes/catalogo.ts).
+
+/** Cuántas líneas, a lo más, tiene un globo (y no más del 40% del alto de la ventana). */
+export const TOPE_LINEAS = 16;
+
+/** Lo que cabe en una línea del globo, en caracteres: su ancho máximo (60ch, media/css/globo.css) menos el relleno. */
+export const LINEA = 56;
+
+/** Un texto en una sola línea de a lo más `largo` caracteres (de fábrica, una línea del globo): los saltos y espacios seguidos, uno; si no cabe, cortado
+ *  en el último borde de palabra (si lo hay en la segunda mitad) con «…». */
+export function unaLinea(t: string, largo = LINEA): string {
+    const cs = Array.from(t.replace(/\s+/g, ' ').trim());
+    if (cs.length <= largo) return cs.join('');
+    const corte = cs.slice(0, largo).join('');
+    const borde = corte.lastIndexOf(' ');
+    return `${(borde > largo / 2 ? corte.slice(0, borde) : corte).replace(/[\s,;:.·—-]+$/, '')}…`;
+}
+
+/** El texto más largo de `texto` que `cabe` (con «…» al final si se cortó): una búsqueda binaria sobre dónde cortar,
+ *  en un borde de palabra si lo hay cerca. Si cabe entero, entero. */
+export function cortarHasta(texto: string, cabe: (t: string) => boolean): string {
+    if (cabe(texto)) return texto;
+    const con = (n: number) => `${texto.slice(0, n).trimEnd()}…`;
+    let lo = 0, hi = texto.length - 1;
+    while (lo < hi) {
+        const m = (lo + hi + 1) >> 1;
+        if (cabe(con(m))) lo = m; else hi = m - 1;
+    }
+    const borde = Math.max(texto.lastIndexOf(' ', lo), texto.lastIndexOf('\n', lo));
+    return con(borde > lo - 20 && borde > 0 ? borde : lo);
+}
 
 /** Lo guardado de cada uno que está bajo el mouse: su `title`. */
 const guardados = new Map<Element, string>();
@@ -26,6 +60,8 @@ let puntero = { x: 0, y: 0 };
 /** lo último que pasó fue con el dedo */
 let tocando = 0;
 let vigilando = 0;
+/** el texto entero que muestra (el globo puede tener menos: cortado) */
+let mostrado = '';
 
 /** El `title` guardado de uno que está bajo el mouse, o el suyo: lo que dice su globo. */
 export function ayudaDe(el: Element): string {
@@ -47,6 +83,7 @@ export function esconder(): void {
     devolver();
     ancla = null;
     clearInterval(vigilando);
+    mostrado = '';
     if (globo) globo.hidden = true;
 }
 
@@ -94,6 +131,16 @@ function modalDe(el: Element): Element | null {
     try { return el.closest('dialog:modal'); } catch { return el.closest('dialog[open].sobre-modal, dialog[open]:not(.ventana-menu)'); }
 }
 
+/** Pone `texto` en el globo, cortado a su alto máximo. El globo tiene que estar a la vista (para medirlo). */
+function poner(texto: string): void {
+    if (!globo) return;
+    mostrado = texto;
+    const g = globo;
+    const linea = parseFloat(window.getComputedStyle(g).lineHeight) || 17;
+    const tope = Math.max(3 * linea, Math.min(window.innerHeight * .4, TOPE_LINEAS * linea)) + 1;
+    g.textContent = cortarHasta(texto, t => { g.textContent = t; return g.scrollHeight <= tope; });
+}
+
 /** Muestra el globo de `el` (el más cercano con globo bajo el puntero). */
 function mostrar(el: Element): void {
     if (!globo) return;
@@ -103,10 +150,10 @@ function mostrar(el: Element): void {
     // (un menú junto al puntero no: no está en la capa de arriba, y el globo le gana por su z-index)
     const casa = modalDe(el) ?? document.body;
     if (globo.parentElement !== casa) casa.appendChild(globo);
-    if (ancla === el && !globo.hidden && globo.textContent === texto) return;
+    if (ancla === el && !globo.hidden && mostrado === texto) return;
     ancla = el;
-    globo.textContent = texto;
     globo.hidden = false;
+    poner(texto);
     ubicar(el);
     // si lo que lo tiene se va (la lista se repintó bajo el mouse quieto), el globo pasa a lo que quedó bajo el puntero:
     // su `title` también se guarda (si no, el navegador mostraría el suyo) y se ve el suyo; si ahí no hay nada, se va
@@ -152,7 +199,7 @@ function guardarTitle(): void {
         set(this: HTMLElement, v: string) {
             if (!guardados.has(this)) { set.call(this, v); return; }
             guardados.set(this, String(v));
-            if (ancla === this && globo && !globo.hidden) { globo.textContent = String(v); ubicar(this); }
+            if (ancla === this && globo && !globo.hidden) { poner(String(v)); ubicar(this); }
         },
     });
 }

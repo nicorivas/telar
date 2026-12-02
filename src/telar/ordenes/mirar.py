@@ -17,7 +17,8 @@ de esa terminal y tmux rellenaba con puntos lo que sobraba en el navegador.) `--
 Un hilo de otra máquina se mira por su ventana de aquí (la que corre la conexión con allá): si
 no tiene, no está abierto en esta máquina, y se dice.
 
-Mirar un hilo dormido (telar.dormir) lo despierta: su agente retoma la conversación en la misma ventana, aquí o allá.
+Mirar un hilo dormido (telar.dormir) no lo despierta: se ve su ventana que espera, y lo despierta un ⏎ en ella (o
+`telar hilo despertar`, o el modal de la página). Abrir no es pedirle nada.
 """
 
 from __future__ import annotations
@@ -52,13 +53,6 @@ def main(argv: list[str], ctx) -> int:
         return _comun.queja(f"no hay un hilo «{o.hilo}»")
     if not tel.vivo(hilo):
         return _comun.queja(f"«{hilo.nombre}» no tiene ventana abierta en esta máquina: retómalo primero")
-    # mirar un hilo dormido es abrirlo: se despierta en su ventana (telar.dormir), aquí o en la máquina donde vive
-    from telar import dormir
-
-    try:
-        dormir.despertar_hilo(ctx, tel, hilo)
-    except RuntimeError as e:
-        print(_comun.tenue(f"({e})"))
     ventana = hilo.id
     vista = o.vista or f"ver-{ventana.lstrip('@')}-{os.getpid()}"
     # sin la barra de estado de tmux (la lista de todas las ventanas): la vista es de un solo hilo

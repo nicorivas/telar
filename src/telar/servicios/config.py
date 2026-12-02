@@ -105,8 +105,10 @@ def resuelta(ctx) -> ConfigResuelta:
     """La configuración con la que trabaja telar aquí, y lo que se pisó por el entorno."""
     from telar import mundos as mod_mundos
     from telar import temas as mod_temas
+    from telar.atajos_pestana import para_la_pagina
 
     cfg = ctx.config
+    atajos = para_la_pagina(cfg)
     pisadas = {v: os.environ[k] for k, v in ENTORNO.items() if os.environ.get(k)}
     return ConfigResuelta(**{
         "origen": str(cfg.origen) if cfg.origen else "",
@@ -141,9 +143,12 @@ def resuelta(ctx) -> ConfigResuelta:
             for r in cfg.remotos
         ],
         "bus": _bus(cfg),
-        "bloques": [{"clave": b.clave, "nombre": b.nombre, "color": b.color, "tecla": b.tecla, "dentro": b.dentro} for b in cfg.bloques],
-        # las pestañas de proveedor (un feed), su tecla y cómo se ve su ficha (`vista`: "lectura", o la de una tarea)
+        # `atajo`: el que abre su pestaña, solo si vale (telar.atajos_pestana; el que no, lo dice telar doctor)
+        "bloques": [{"clave": b.clave, "nombre": b.nombre, "color": b.color, "tecla": b.tecla, "dentro": b.dentro,
+                     "atajo": atajos.get(f"bloque:{b.clave}", "")} for b in cfg.bloques],
+        # las pestañas de proveedor (un feed), su tecla, su atajo y cómo se ve su ficha (`vista`: "lectura", o la de una tarea)
         "pestanas": [{"nombre": str(p.opciones["pestana"]), "tecla": str(p.opciones.get("tecla") or ""),
+                      "atajo": atajos.get(f"pestana:{p.opciones['pestana']}", ""),
                       "vista": str(p.opciones.get("vista") or "")}
                      for p in cfg.proveedores_activos() if p.opciones.get("pestana")],
         "agenda": [{"clave": r.clave, "si": r.si, "antes": r.antes, "despues": r.despues} for r in cfg.agenda],
@@ -313,28 +318,53 @@ def _agentes(cfg) -> list[dict]:
     except Exception:  # noqa: BLE001 - sin estado, los agentes salen igual, solo con sus nombres
         vinculos = {}
     con_mundo = bool(mundos.declarados(cfg))
+    lista = mod_agentes.descubrir(cfg, vinculos)
+    solos = _solos_aqui(cfg, lista)
     aqui = [{"clave": a.seccion, "nombre": a.nombre, "hilos": list(a.hilos), "home": True, "grupo": "agentes",
              "presencia": a.presencia,
+             # uno cuya carpeta está solo aquí y vive en otra máquina (su foto no lo trae): lo que pasa y qué hacer, para
+             # el globo de su fila; la página no ofrece abrirlo ni encargarle nada (telar.servicios.agentes.solo_aqui)
+             **({"solo_aqui": solos[a.clave], "vive_en": _vive_en(cfg, a)} if a.clave in solos else {}),
              **({"mundo": mundos.por_que_agente(cfg, a.clave, etiquetas.get(a.nombre, ()))["mundo"],
                  "fuera_de_su_mundo": a.fuera_de_su_mundo} if con_mundo else {})}
-            for a in mod_agentes.descubrir(cfg, vinculos)]
+            for a in lista]
     return aqui + _agentes_de_otras(cfg, aqui)
+
+
+def _vive_en(cfg, a) -> str:
+    return a.en or getattr(cfg, "agentes_en", "")
+
+
+def _solos_aqui(cfg, lista) -> dict[str, str]:
+    """{clave: la línea de solo_aqui} de los agentes de aquí cuya carpeta no está en la máquina donde viven."""
+    from types import SimpleNamespace
+
+    from telar.servicios import agentes as servicio
+
+    try:
+        solos = servicio.solos_aqui(cfg, lista)
+        ctx = SimpleNamespace(config=cfg)
+        return {clave: servicio.solo_aqui(ctx, clave, maquina) for clave, maquina in solos.items()}
+    except Exception:  # noqa: BLE001 - sin saberlo, la fila de siempre
+        return {}
 
 
 def _agentes_de_otras(cfg, aqui: list[dict]) -> list[dict]:
     """Los agentes que viven en otra máquina y cuya carpeta todavía no está en esta (una raíz atrasada: la foto de su
     máquina los trae, telar.espejo): salen igual, con su `maquina` y su mundo (el que declaran allá, si esta máquina
     declara ese mundo; sin `[mundos]`, no va), sin home (su casa no está aquí). Uno con el mismo nombre o la misma
-    carpeta que uno de aquí no se repite."""
+    carpeta que uno de aquí no se repite, y uno eliminado (su marca, de aquí o de otra foto: telar.agentes) no sale
+    aunque la foto de una máquina que todavía tiene su carpeta lo traiga."""
     from telar import agentes as mod_agentes
     from telar import mundos
 
     vistos = {s["clave"] for s in aqui} | {s["nombre"] for s in aqui}
+    eliminados = set(mod_agentes.eliminados_marcados(cfg))
     nombres = set(mundos.declarados(cfg))
     salida: list[dict] = []
     for maquina, a in mundos.agentes_de_otras(cfg):
         clave, nombre = mod_agentes.PREFIJO + str(a["clave"]), str(a.get("nombre") or a["clave"])
-        if not maquina or clave in vistos or nombre in vistos:
+        if not maquina or clave in vistos or nombre in vistos or a["clave"] in eliminados:
             continue
         vistos |= {clave, nombre}
         mundo = str(a.get("mundo") or "")
@@ -342,6 +372,20 @@ def _agentes_de_otras(cfg, aqui: list[dict]) -> list[dict]:
         salida.append({"clave": clave, "nombre": nombre, "hilos": [nombre], "home": False, "grupo": "agentes",
                        "maquina": maquina, **({"mundo": mundo if mundo in nombres else "", "fuera_de_su_mundo": fuera}
                                               if nombres else {})})
+    # y los que esta máquina acaba de pedirle crear a otra, antes de que llegue la foto de allá (`recien`: la página
+    # dice que su carpeta llega al sincronizar, no que falte algo)
+    try:
+        recien = mod_agentes.creados_alla(cfg)
+    except Exception:  # noqa: BLE001 - sin marcas legibles, lo de las fotos
+        recien = {}
+    for c, m in sorted(recien.items()):
+        clave, nombre = mod_agentes.PREFIJO + c, m["nombre"] or c
+        if clave in vistos or nombre in vistos:
+            continue
+        vistos |= {clave, nombre}
+        salida.append({"clave": clave, "nombre": nombre, "hilos": [nombre], "home": False, "grupo": "agentes",
+                       "maquina": m["maquina"], "recien": True,
+                       **({"mundo": "", "fuera_de_su_mundo": mod_agentes.FUERAS[0]} if nombres else {})})
     return salida
 
 

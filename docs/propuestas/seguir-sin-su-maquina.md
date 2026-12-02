@@ -12,7 +12,7 @@ allá.
 ## Por qué
 
 El caso: hilo:Catedral@laptop. El laptop quedó apagado o sin red dos horas, y la persona, desde el teléfono, quería que
-Catedral siguiera («No tengo acceso a Laptop, ese es el punto»). Hoy se puede ver que el laptop no está, dejarle un
+Catedral siguiera justamente porque no tenía el laptop a mano. Hoy se puede ver que el laptop no está, dejarle un
 mensaje y pedir que despierte cuando vuelva. Lo que no se puede es **seguir ahora**, en el servidor: su
 conversación (`~/.claude/projects/<carpeta>/<id>.jsonl`) está solo en el disco del laptop.
 

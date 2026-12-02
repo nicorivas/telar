@@ -1108,26 +1108,40 @@ class Agente(Tipo):
         if a is None:
             hay = ", ".join(x.clave for x in mod_agentes.descubrir(ctx.config)) or "ninguno"
             raise ErrorDeServicio(f"no hay un agente «{d.id}» (hay: {hay})", 404)
-        return self._objeto(a)
+        return self._objeto(a, self._solos(ctx, [a]))
 
     def listar(self, ctx):
         """Los agentes residentes, como `telar agentes`."""
         from telar import agentes as mod_agentes
 
-        return Objetos(tipo=self.nombre, objetos=[self._objeto(a) for a in mod_agentes.descubrir(ctx.config)])
+        lista = mod_agentes.descubrir(ctx.config)
+        solos = self._solos(ctx, lista)
+        return Objetos(tipo=self.nombre, objetos=[self._objeto(a, solos) for a in lista])
 
     @staticmethod
-    def _objeto(a) -> Objeto:
+    def _solos(ctx, lista) -> dict[str, str]:
+        """Los que están solo aquí y viven en otra máquina donde no está su carpeta: a esos no se les puede encargar."""
+        from telar.servicios import agentes as servicio
+
+        try:
+            return servicio.solos_aqui(ctx.config, lista)
+        except Exception:  # noqa: BLE001 - sin saberlo, como siempre
+            return {}
+
+    @staticmethod
+    def _objeto(a, solos: dict[str, str] | None = None) -> Objeto:
         from telar import agentes as mod_agentes
 
         j = mod_agentes.como_json(a)
         campos = {k: v for k, v in j.items() if k not in ("clave", "nombre", "direccion", "para")
                   and v not in ("", [], {}, None)}
+        # a uno que está solo aquí (vive en otra máquina, donde no está su carpeta) no se le ofrece encargar: el encargo
+        # quedaría en su casilla sin que nadie lo abra (telar.servicios.encargos lo niega)
+        acciones = [] if a.clave in (solos or {}) else [
+            Accion(nombre="encargar", descripcion="pedirle algo, en su hilo de siempre (telar encargar)", params={"texto": ""})]
         return Objeto(direccion=j["direccion"], tipo="agente", id=a.clave, titulo=a.nombre,
                       estado="residente" if a.residente else "no residente", resumen=a.para, campos=campos,
-                      enlaces=[direccion_de("hilo", a.nombre)],
-                      acciones=[Accion(nombre="encargar", descripcion="pedirle algo, en su hilo de siempre (telar encargar)",
-                                       params={"texto": ""})])
+                      enlaces=[direccion_de("hilo", a.nombre)], acciones=acciones)
 
     def hacer(self, ctx, d, accion, params, version=""):
         if accion != "encargar":

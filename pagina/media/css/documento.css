@@ -26,6 +26,8 @@ dialog.ventana-dialogo.ventana-documento {
 
 .ventana.ventana-documento {
   width: min(var(--documento-ancho) + var(--doc-lado-ocupa), 100vw - 2 * var(--ventana-margen));
+  /* arriba va la barra de una pantalla, que ya trae su aire: sin el de las ventanas (ventana.css) */
+  --ventana-aire: 0px;
 
   & .ventana-cuerpo { display: flex; flex-direction: column; overflow: hidden; }
 }

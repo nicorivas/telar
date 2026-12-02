@@ -9,6 +9,13 @@
     telar agentes eliminados             los que se pueden traer de vuelta
     telar agentes restaurar faro         traerlo de vuelta: su carpeta y lo que esta máquina tenía de él
 
+Nuevo crea al agente donde viven los agentes (`[agentes] en`; en otra máquina, pidiéndoselo por el bus: si no
+responde, no crea nada) y commitea y sube su carpeta, para que llegue a las otras copias del repositorio.
+
+Eliminar y restaurar commitean y suben el movimiento de su carpeta (solo esas rutas), y dejan una marca que viaja
+en la foto de esta máquina: las otras no lo muestran (o vuelven a mostrarlo) aunque su copia del repositorio
+todavía no traiga el movimiento. Restaurar uno que se eliminó en otra máquina se le pide a ella, por el bus.
+
 Un residente es una carpeta de `[agentes] carpeta` con su `CLAUDE.md`; su definición, si la tiene, es un
 `agente.toml` al lado (telar.agentes, docs/propuestas/agente-como-definicion.md). Sin él vale lo de
 siempre: el nombre del README, el modelo de la configuración, residente. `telar agente` (sin la s) es otra
@@ -16,6 +23,8 @@ cosa: el motor que corre en un hilo, sus ganchos y sus conversaciones.
 """
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from telar import agentes as mod_agentes
 from telar.ordenes import _comun
@@ -89,7 +98,8 @@ def _uno(a) -> None:
 
 
 def _nuevo(argv: list[str], ctx) -> int:
-    from telar.config import ruta_config
+    from telar.servicios import ErrorDeServicio
+    from telar.servicios import agentes as servicio
 
     p = _comun.analizador("agentes nuevo", "Un agente residente nuevo: su carpeta y [agentes] carpeta si faltaba.")
     p.add_argument("nombre")
@@ -99,18 +109,31 @@ def _nuevo(argv: list[str], ctx) -> int:
     o, codigo = _comun.parsear(p, argv)
     if o is None:
         return codigo
+    # donde viven los agentes: aquí, o en la máquina de `[agentes] en`, por el bus
     try:
-        r = mod_agentes.crear(ctx.config, ctx.config.origen or ruta_config(), o.nombre, para=o.para,
-                              icono=o.icono)
-    except (ValueError, OSError) as e:
+        r = servicio.nuevo(ctx, o.nombre, para=o.para, icono=o.icono)
+    except ErrorDeServicio as e:
         return _comun.queja(str(e))
     if o.json:
         return _comun.escribir_json(r)
-    print(f"agente {r['nombre']} en {r['carpeta']}")
-    if r["configurado"]:
+    print(f"agente {r['nombre']} en {r['carpeta']}" + (f" (en {r['maquina']}, donde viven los agentes)" if r.get("maquina") else ""))
+    if r.get("configurado"):
         print(_comun.tenue(f"    [agentes] carpeta quedó en la configuración"))
+    _decir_commit(r.get("commit"), "su carpeta")
     print(_comun.tenue(f"    escribe en su CLAUDE.md qué hace; encárgale algo: telar encargar {r['clave']} \"…\""))
     return 0
+
+
+def _decir_commit(c: dict | None, que: str = "el movimiento") -> None:
+    """Cómo quedó en git (`que`: el movimiento, su carpeta), en una línea tenue."""
+    if not c:
+        return
+    if c["estado"] == "subido" or c.get("subido"):
+        print(_comun.tenue(f"    {que} quedó commiteado y subido ({c['commit']}): las otras máquinas lo traen al sincronizar"))
+    elif c["estado"] == "commiteado":
+        print(_comun.tenue(f"    {que} quedó commiteado ({c['commit']}) pero no subió: {c['detalle']}"))
+    elif c["estado"] not in ("sin-repositorio", "nada"):
+        print(_comun.tenue(f"    {que} no se commiteó: {c['detalle'] or c['estado']}"))
 
 
 def _eliminar(verbo: str, argv: list[str], ctx) -> int:
@@ -136,18 +159,23 @@ def _eliminar(verbo: str, argv: list[str], ctx) -> int:
         if o.json:
             return _comun.escribir_json({"eliminados": lista})
         for x in lista:
-            print(f"{x['nombre']}  " + _comun.tenue(x["carpeta"]))
+            print(f"{x['nombre']}  " + _comun.tenue(x["carpeta"] or f"en {x['maquina']} (el movimiento todavía no llega aquí)"))
         if not lista:
             print(_comun.tenue("ninguno"))
         return 0
     if verbo == "restaurar":
+        # aquí, o en la máquina que lo eliminó si el movimiento todavía no llega a esta (por el bus)
+        from telar.servicios import ErrorDeServicio
+        from telar.servicios import agentes as servicio
+
         try:
-            r = mod_agentes.restaurar(ctx.config, ruta, o.agente)
-        except (ValueError, OSError) as e:
+            r = servicio.restaurar(ctx, o.agente)
+        except ErrorDeServicio as e:
             return _comun.queja(str(e))
         if o.json:
             return _comun.escribir_json(r)
         print(f"de vuelta: {r['nombre']} en {r['carpeta']}")
+        _decir_commit(r.get("commit"))
         print(_comun.tenue("    sus hilos siguen en el archivo: retómalos desde ahí"))
         return 0
 
@@ -178,10 +206,16 @@ def _eliminar(verbo: str, argv: list[str], ctx) -> int:
         r = mod_agentes.eliminar(ctx.config, ruta, a.clave)
     except (ValueError, OSError) as e:
         return _comun.queja(str(e))
+    # el movimiento, commiteado y subido (solo esas dos rutas): así llega a la copia del repositorio de las otras
+    # máquinas, que mientras tanto respetan la marca «eliminado» de la foto de esta
+    if archivos := r.pop("seguidos", []):
+        r["commit"] = mod_agentes.commitear_movimiento(Path(r["origen"]), Path(r["carpeta"]), archivos,
+                                                       f"agentes: {r['nombre']} eliminado (telar agentes eliminar)")
     r = {**r, "archivados": archivados, "sin_archivar": problemas}
     if o.json:
         return _comun.escribir_json(r)
     print(f"eliminado: {r['nombre']}; su carpeta quedó en {r['carpeta']}")
+    _decir_commit(r.get("commit"))
     if archivados:
         print(_comun.tenue(f"    al archivo: {', '.join(archivados)}"))
     if problemas:

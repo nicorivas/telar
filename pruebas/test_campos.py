@@ -126,15 +126,15 @@ class ElCodigo(Prueba):
         (c,) = campos.leer({"codigo": {"tipo": "texto", "nombre": "código", "en": "{campo:Código}", "columna": "antes",
                                        "vacios": ["Pendiente", "Por asignar", "—"]}})
         ficha = "# Faro\n\n| Campo | Valor |\n|---|---|\n| **Código** | {} |\n"
-        self.assertEqual(campos.leer_valor(c, ficha.format("AFPC3")), ("AFPC3", ""))
+        self.assertEqual(campos.leer_valor(c, ficha.format("FARO3")), ("FARO3", ""))
         for relleno in ("por asignar", "Pendiente", "—"):
             with self.subTest(relleno=relleno):
                 self.assertEqual(campos.leer_valor(c, ficha.format(relleno)), ("", ""), "cuenta como sin código")
         d = campos.declaracion(c)
         self.assertEqual((d["columna"], d["vacios"]), ("antes", ["Pendiente", "Por asignar", "—"]))
-        self.assertEqual(campos.editable(c, "AFPC3")["columna"], "antes", "la página sabe dónde va de fábrica")
-        nuevo, antes = campos._con_valor(c, ficha.format("Por asignar"), "AFP", "2026-11-27")
-        self.assertEqual((antes, campos.leer_valor(c, nuevo)[0]), ("Por asignar", "AFP"), "y se escribe en su celda")
+        self.assertEqual(campos.editable(c, "FARO3")["columna"], "antes", "la página sabe dónde va de fábrica")
+        nuevo, antes = campos._con_valor(c, ficha.format("Por asignar"), "FAR", "2026-11-27")
+        self.assertEqual((antes, campos.leer_valor(c, nuevo)[0]), ("Por asignar", "FAR"), "y se escribe en su celda")
         for mala in ({"columna": "despues"}, {"vacios": {"x": 1}}):
             with self.subTest(mala=mala), self.assertRaises(campos.ErrorDeCampos):
                 campos.leer({"codigo": {"tipo": "texto", **mala}})

@@ -91,7 +91,8 @@ globalThis.localStorage = { getItem: k => almacen.get(k) ?? null, setItem: (k, v
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {} });
 const P = await armar('pagina', `export { BarraHilos } from './src/vistas/hilos'; export { modelo } from './src/modelo';
     export * as mundo from './src/web/mundo'; export * as buscadorHilos from './src/web/buscador-hilos';
-    export { PantallaAgentes } from './src/vistas/dashboard/agentes'; export { I } from './src/web/iconos';`);
+    export { PantallaAgentes } from './src/vistas/dashboard/agentes'; export { I } from './src/web/iconos';
+    export * as globo from './src/web/globo';`);
 const { modelo, mundo } = P;
 
 const hilo = (nombre, o = {}) => ({ id: `@${nombre.length}`, nombre, vivo: true, activo: false, archivado: false, vinculado: true,
@@ -305,6 +306,83 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     assert.ok(!/data-accion="home"[^>]*data-id="agente:lejano"/.test(sinHilo), 'sin casa aquí');
     mundo.poner('trabajo');
     assert.ok(!barra('Faro', servidor).includes('servidor:Lejano'), 'de personal: en el trabajo no sale');
+    modelo.secciones = secciones;
+}
+
+// un agente con su carpeta aquí que vive en otra máquina (su sección, de descubrir, sin `maquina`): su hilo vivo allá lo
+// trae la foto de allá. Sale en AGENTES con ese hilo, una sola vez (no también en HILOS), y no en gris como uno sin hilo
+// (el agente del laptop, en la página del servidor)
+{
+    const secciones = modelo.secciones;
+    modelo.secciones = [...secciones, { clave: 'agente:cuaderno', nombre: 'Cuaderno', hilos: ['Cuaderno'], grupo: 'agentes', mundo: 'trabajo' }];
+    const laptop = [{ nombre: 'laptop', en_linea: true, edad: 0, hilos: [{ nombre: 'Cuaderno', vivo: true, mundo: 'trabajo' }] }];
+    const filas = barra('Faro', laptop);
+    assert.equal(filas.filter(f => f === 'laptop:Cuaderno').length, 1, 'una sola vez');
+    assert.ok(filas.indexOf('laptop:Cuaderno') < filas.indexOf('[__hilos]'), 'en AGENTES, con su hilo de allá');
+    const b = new P.BarraHilos(); b.estado = { get: () => undefined, update: async () => {} }; b.mostrado = 'Faro'; b.otras = laptop;
+    assert.ok(!/data-accion="abrir-agente"[^>]*data-id="agente:cuaderno"/.test(b.html()), 'no en gris');
+    // dormido o cerrado allá: sin hilo vivo, en gris como siempre
+    const cerrado = [{ ...laptop[0], hilos: [{ nombre: 'Cuaderno', vivo: false, mundo: 'trabajo' }] }];
+    b.otras = cerrado;
+    assert.ok(/data-accion="abrir-agente"[^>]*data-id="agente:cuaderno"/.test(b.html()), 'sin hilo vivo allá: en gris, con su ▷');
+    modelo.secciones = secciones;
+}
+
+// un agente con su carpeta solo aquí, que vive en otra máquina donde no está (su sección trae `solo_aqui`: la foto de
+// allá no lo tiene): abrirlo no puede funcionar, así que su fila no ofrece el ▷ ni lo abre con un clic; lleva a su casa,
+// que sí está aquí, con el ⚠ y el globo que dicen qué pasa y qué hacer
+{
+    const secciones = modelo.secciones;
+    const linea = 'su carpeta está solo en esta máquina y los agentes viven en servidor: así no se puede abrir ni encargarle nada.';
+    modelo.secciones = [...secciones, { clave: 'agente:tarjetero', nombre: 'Tarjetero', hilos: ['Tarjetero'], home: true, grupo: 'agentes',
+        mundo: 'trabajo', solo_aqui: linea, vive_en: 'servidor' }];
+    const b = new P.BarraHilos(); b.estado = { get: () => undefined, update: async () => {} }; b.mostrado = 'Faro'; b.otras = [];
+    const html = b.html();
+    const fila = html.split('<div').find(x => /data-id="agente:tarjetero"/.test(x) && /class="[^"]*solo-aqui/.test(x)) ?? '';
+    assert.ok(fila, 'sale en AGENTES, marcada');
+    assert.ok(!/data-accion="abrir-agente"[^>]*data-id="agente:tarjetero"/.test(html), 'sin el ▷ que lo abriría (iría allá, donde no está)');
+    assert.ok(/data-accion="home"[^>]*data-id="agente:tarjetero"/.test(fila), 'un clic lleva a su casa, que está aquí');
+    assert.ok(fila.includes(`title="Tarjetero: ${linea}"`), 'el globo de la fila dice qué pasa');
+    assert.ok(/tono-atencion/.test(fila), 'el ⚠ que lo distingue de uno solo cerrado');
+    assert.ok(/data-accion="menu-agente"[^>]*data-id="agente:tarjetero"/.test(html), 'su ⋯: eliminarlo, que funciona aquí');
+    modelo.secciones = secciones;
+}
+
+// un agente recién creado en la máquina donde viven los agentes, pedido desde esta (su sección trae `maquina` y `recien`:
+// su carpeta todavía no llega): listo para abrir, como cualquiera cerrado, sin ⚠; el globo dice dónde quedó, sin «telar
+// doctor» (no hay nada que arreglar)
+{
+    const secciones = modelo.secciones;
+    modelo.secciones = [...secciones, { clave: 'agente:vela', nombre: 'Vela', hilos: ['Vela'], home: false, grupo: 'agentes',
+        mundo: 'trabajo', maquina: 'servidor', recien: true }];
+    const b = new P.BarraHilos(); b.estado = { get: () => undefined, update: async () => {} }; b.mostrado = 'Faro'; b.otras = [];
+    const html = b.html();
+    const fila = html.split('<div').find(x => /data-accion="abrir-agente"[^>]*data-id="agente:vela"/.test(x)) ?? '';
+    assert.ok(fila, 'sale en AGENTES, y un clic lo abre (allá)');
+    assert.ok(!/solo-aqui|tono-atencion/.test(fila), 'sin ⚠');
+    assert.ok(fila.includes('en servidor, donde lo acabas de crear'), 'el globo dice dónde quedó');
+    assert.ok(!fila.includes('telar doctor'), 'y no manda a arreglar nada');
+    modelo.secciones = secciones;
+}
+
+// un agente eliminado sale de AGENTES al tiro (`modelo.sacarAgente`, lo que hace ⋯ › eliminar al volver bien), sin quedar
+// en gris como uno sin hilo abierto mientras la configuración se relee; los demás no se tocan
+{
+    const secciones = modelo.secciones;
+    modelo.secciones = [...secciones, { clave: 'agente:bodega', nombre: 'Bodega', hilos: ['Bodega'], grupo: 'agentes', mundo: 'trabajo' }];
+    const pintada = () => { const b = new P.BarraHilos(); b.estado = { get: () => undefined, update: async () => {} }; b.mostrado = 'Faro'; b.otras = []; return b.html(); };
+    assert.ok(/data-accion="abrir-agente"[^>]*data-id="agente:bodega"/.test(pintada()), 'antes: sin hilo, en gris, con su ▷');
+    assert.ok(P.buscadorHilos.agentesNombrados('todo').some(x => x.seccion.clave === 'agente:bodega'), 'y en ⌘K');
+    let avisos = 0;
+    const suelta = modelo.cambio.event(() => avisos++);
+    modelo.sacarAgente('bodega');
+    assert.equal(avisos, 1, 'la barra se redibuja');
+    assert.ok(!pintada().includes('agente:bodega'), 'después: no sale, ni en gris');
+    assert.ok(!P.buscadorHilos.agentesNombrados('todo').some(x => x.seccion.clave === 'agente:bodega'), '⌘K tampoco lo ofrece');
+    assert.deepEqual(modelo.secciones, secciones, 'los demás quedan como estaban');
+    modelo.sacarAgente('agente:nadie');
+    assert.equal(avisos, 1, 'uno que no está: nada que redibujar');
+    suelta.dispose();
     modelo.secciones = secciones;
 }
 
@@ -610,7 +688,7 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
 }
 
 // ── 6. los dormidos (telar.dormir): su aro tenue en la ranura de la atención, en HILOS, en AGENTES y los de otra máquina;
-// si terminó y no lo has visto, su diana, tenue; y la ayuda dice desde cuándo duerme y que abrirlo lo despierta ──
+// si terminó y no lo has visto, su diana, tenue; y la ayuda dice desde cuándo duerme y qué lo despierta ──
 {
     modelo.secciones = [{ clave: 'agente:secretaria', nombre: 'Secretaría', hilos: ['Secretaría'], grupo: 'agentes' }];
     const dormido = { desde: '2026-11-19T14:32:00', conversacion: 'abc12345' };
@@ -635,7 +713,7 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     const aro = /tono-tenue[^"]*"[^>]*><span class="circulo tam-grande" style="--lleno: 0%"/;
     const diana = /tono-tenue[^"]*"[^>]*><span class="circulo tam-grande fig-diana"/;
     assert.match(fila('data-hilo="Faro"'), aro, 'dormido: un aro tenue');
-    assert.match(fila('data-hilo="Faro"'), /duerme desde las 14:32: su agente se cerró por estar quieto; abrirlo o escribirle lo despierta/);
+    assert.match(fila('data-hilo="Faro"'), /duerme desde las 14:32: su agente se cerró por estar quieto; lo despierta el ⏎ de su modal o un mensaje/);
     assert.match(fila('data-hilo="Puente"'), diana, 'dormido y sin ver: su diana, tenue');
     assert.match(fila('data-hilo="Puente"'), /terminó y no lo has visto · duerme/);
     assert.doesNotMatch(fila('data-hilo="Molino"'), /tono-tenue[^"]*"[^>]*><span class="circulo tam-grande/, 'despierto, como siempre');
@@ -695,6 +773,22 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
     modelo.hilos = antes;
 }
 
+// ── DASHBOARD sin letras: sus filas no llevan la tecla de la pestaña a la derecha (n, t, v…), ni la nombran al pasar el
+//    mouse. El 1-dic se quitaron: nadie las usaba, y una tecla suelta en el dashboard saltaba de pantalla sin querer ──
+{
+    const b = new P.BarraHilos();
+    b.estado = { get: () => undefined, update: async () => {} };
+    b.dashboardActivo = true;
+    b.pestanasDashboard = () => [{ clave: 'ahora', accion: 'ahora', valor: '', nombre: 'ahora', tecla: 'n' },
+        { clave: 'esperas', accion: 'esperas', valor: '', nombre: 'te esperan', cuenta: 2, cuentaAyuda: '2 preguntan' }];
+    const html = b.html();
+    const dash = html.slice(html.indexOf('data-id="__dashboard"'), html.indexOf('data-id="__', html.indexOf('data-id="__dashboard"') + 1));
+    assert.ok(dash.includes('ahora') && dash.includes('te esperan'), 'las filas del dashboard, con su nombre');
+    assert.ok(!dash.includes('item-meta'), 'sin la letra a la derecha');
+    assert.ok(!/la tecla/.test(dash), 'ni en el globo');
+    assert.ok(dash.includes('>2<'), 'la cuenta de «te esperan» sigue');
+}
+
 // ── el alto de las cabeceras (DASHBOARD, AGENTES, HILOS…): el estándar de las filas con línea (--pantalla-barra-alto, el
 //    de la franja y el pulso de arriba y la barra de la pantalla de al lado), con un cuarto de línea arriba y abajo y su
 //    línea abajo; la que lleva también la de arriba (tras el aire de un grupo), un píxel más. Y un ícono no alarga ninguna
@@ -719,6 +813,97 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
     assert.match(sinArriba, /border-top: 0;/);
     assert.match(sinArriba, /height: var\(--pantalla-barra-alto\);/, 'tras una plegada, sin la de arriba: el token');
     assert.match(item, /^\.item \.i \{ line-height: 1; \}/m, 'un ícono no alarga la fila');
+}
+
+// ── el globo de un hilo, corto: un pendiente de 3000 caracteres no tapa la pantalla ──
+// El 2-dic, el globo de un hilo con pendientes de miles de caracteres ocupaba la pantalla entera, y mostraba también los
+// hechos. Ahora: cada cosa de su ficha, en una línea del globo; solo los abiertos (los en curso primero), hasta 5, y «+N»
+{
+    const largo = 'una frase de prueba que se repite '.repeat(90).slice(0, 3000);
+    const p = (texto, o = {}) => ({ texto, hecho: false, en_curso: false, id: '', origen: '', ...o });
+    const ficha = { estado: `el estado ${'muy '.repeat(80)}largo`, pendientes: [
+        p('hecho uno', { hecho: true }), p('hecho dos', { hecho: true }), p(largo), p('abierto corto'),
+        p('en curso', { en_curso: true }), p('tres'), p('cuatro'), p('cinco'), p('seis')] };
+    const b = new P.BarraHilos();
+    const g = b.tooltip(hilo('Juguete', { ficha }));
+    const lineas = g.split('\n');
+    assert.ok(g.length < 700, `el globo queda corto (${g.length})`);
+    assert.ok(lineas.slice(3).every(l => Array.from(l).length <= P.globo.LINEA), 'cada línea de su ficha, a lo más una del globo');
+    assert.ok(!g.includes('hecho uno') && !g.includes('✓'), 'sin los hechos');
+    const pend = lineas.filter(l => /^[▣☐]/.test(l));
+    assert.equal(pend.length, 5, 'hasta 5 pendientes');
+    assert.match(pend[0], /^▣ en curso$/, 'el en curso primero');
+    assert.match(pend[1], /^☐ una frase de prueba .*\S…$/, 'el largo, cortado con «…» en un borde de palabra');
+    assert.ok(!/ …$/.test(pend[1]));
+    assert.equal(lineas.at(-1), '+2 pendientes', 'los que sobran, contados');
+    assert.match(lineas.find(l => l.startsWith('›')), /^› el estado (muy )+\S*…$/, 'el estado, en una línea');
+    assert.equal(P.globo.unaLinea('corto\n  y  junto'), 'corto y junto', 'lo corto, entero y en una línea');
+    // el tope general del globo: corta lo que no cabe, con «…», en un borde de palabra si lo hay
+    const cabe = t => t.length <= 50;
+    const c = P.globo.cortarHasta(largo, cabe);
+    assert.ok(cabe(c) && c.endsWith('…') && c.length > 30, `cortado: ${c}`);
+    assert.equal(P.globo.cortarHasta('cabe entero', cabe), 'cabe entero');
+}
+
+// ── los atajos de las pestañas (web/atajos-pestanas.ts): `atajo = "⌥W"` en la configuración abre su pestaña desde
+//    cualquier lugar, con el foco en un campo también, y se come la tecla (en macOS ⌥W escribe «∑»). Se dice en el globo
+//    de su fila y en ⌘K, no a la derecha. Eventos sintéticos: en el dashboard nunca se teclea de verdad ──
+{
+    const { Window } = await import('happy-dom');
+    const A = await armar('atajos', `export * from './src/web/atajos-pestanas';`);
+    const cfg = { bloques: [{ clave: 'whatsapp', nombre: 'whatsapp', color: 'verde', atajo: '⌥W' },
+        { clave: 'gantt', nombre: 'gantt', color: 'cian', atajo: '⌥G', dentro: 'proyectos' }, { clave: 'correo', nombre: 'correo', color: 'rojo' }],
+        pestanas: [{ nombre: 'leer', tecla: '', atajo: '⌥⇧R' }] };
+    assert.deepEqual([...A.atajosDe(cfg)], [['bloque:whatsapp', '⌥W'], ['pestana:leer', '⌥⇧R']], 'una subpestaña (dentro) no tiene atajo propio');
+    const tecla = o => ({ code: 'KeyW', altKey: false, metaKey: false, ctrlKey: false, shiftKey: false, ...o });
+    assert.ok(A.coincide('⌥W', tecla({ altKey: true })));
+    assert.ok(!A.coincide('⌥W', tecla({ altKey: true, shiftKey: true })), 'un modificador de más: no');
+    assert.ok(!A.coincide('⌥W', tecla({ altKey: true, metaKey: true })), '⌘⌥W no es ⌥W');
+    assert.ok(!A.coincide('⌥W', tecla({})), 'la w sola: no');
+    assert.ok(A.coincide('⌥⇧R', tecla({ code: 'KeyR', altKey: true, shiftKey: true })));
+    assert.ok(A.coincide('⌃3', tecla({ code: 'Digit3', ctrlKey: true })));
+
+    const w = new Window({ url: 'http://localhost/' });
+    const doc = w.document;
+    doc.body.innerHTML = '<input id="campo"><textarea class="xterm-helper-textarea"></textarea>';
+    const abiertas = [];
+    A.montar(p => abiertas.push(p), w);
+    A.poner(cfg);
+    const recibio = [];
+    for (const el of doc.querySelectorAll('input, textarea')) el.addEventListener('keydown', e => recibio.push(`${el.tagName}:${e.key}`));
+    const altW = el => { const e = new w.KeyboardEvent('keydown', { key: '∑', code: 'KeyW', altKey: true, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e; };
+    const campo = doc.getElementById('campo');
+    campo.focus();
+    const e = altW(campo);
+    assert.deepEqual(abiertas, ['bloque:whatsapp'], '⌥W con el foco en un campo abre whatsapp');
+    assert.ok(e.defaultPrevented, 'y se come la tecla: el campo no escribe «∑»');
+    assert.deepEqual(recibio, [], 'ni el campo ni la terminal reciben el ⌥W');
+    assert.equal(campo.value, '');
+    altW(doc.querySelector('textarea'));
+    altW(doc.body);
+    assert.deepEqual(abiertas, ['bloque:whatsapp', 'bloque:whatsapp', 'bloque:whatsapp'], 'desde la terminal y desde nada, igual');
+    // lo demás pasa: la w sola, ⌥B (las notas), ⌥W con ⇧
+    campo.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'w', code: 'KeyW', bubbles: true, cancelable: true }));
+    campo.dispatchEvent(new w.KeyboardEvent('keydown', { key: '∫', code: 'KeyB', altKey: true, bubbles: true, cancelable: true }));
+    campo.dispatchEvent(new w.KeyboardEvent('keydown', { key: '„', code: 'KeyW', altKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    assert.equal(abiertas.length, 3);
+    assert.deepEqual(recibio, ['INPUT:w', 'INPUT:∫', 'INPUT:„'], 'las otras teclas llegan al campo');
+    // sin whatsapp en esta configuración: ⌥W no hace nada, ni se come la tecla
+    A.poner({ bloques: [{ clave: 'correo', nombre: 'correo', color: 'rojo' }] });
+    assert.ok(!altW(campo).defaultPrevented);
+    assert.equal(abiertas.length, 3, 'sin la pestaña, nada');
+    await w.happyDOM.close();
+
+    // el globo de su fila lo dice; a la derecha, nada
+    const b = new P.BarraHilos();
+    b.estado = { get: () => undefined, update: async () => {} };
+    b.pestanasDashboard = () => [{ clave: 'bloque:whatsapp', accion: 'bloque', valor: 'whatsapp', nombre: 'whatsapp', atajo: '⌥W' },
+        { clave: 'ahora', accion: 'ahora', valor: '', nombre: 'ahora' }];
+    const html = b.html();
+    const dash = html.slice(html.indexOf('data-id="__dashboard"'), html.indexOf('data-id="__', html.indexOf('data-id="__dashboard"') + 1));
+    assert.match(dash, /title="whatsapp · ⌥W"/u, 'el globo de la fila dice su atajo');
+    assert.ok(!dash.includes('item-meta'), 'sin letra a la derecha');
+    assert.match(dash, /title="ahora"/u, 'la que no tiene, solo su nombre');
 }
 
 console.log('prueba:barra ok');

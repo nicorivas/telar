@@ -1,5 +1,5 @@
 // «tareas › rutinas» (prototipo, /componentes#rutinas): lo que se repite, con la prueba de que se hizo. Solo el
-// prototipo, con rutinas inventadas sobre el catálogo del inventario de la gerencia (§4): el modelo de datos de verdad
+// prototipo, con rutinas inventadas: el modelo de datos de verdad
 // está propuesto en docs/propuestas/rutinas.md y no existe todavía. Lo que se aprieta aquí no hace nada: dice qué haría.
 //
 //   tareas                                    foco · lista · esperando · rutinas     ↻
@@ -135,8 +135,8 @@ export const RUTINAS: Rutina[] = [
         prueba: { tipo: 'minuta', donde: 'en la iniciativa de cursos' }, ultima: '2026-11-17', proxima: '2026-12-01' },
     { clave: 'lideres', nombre: 'Reunión de líderes', cada: { tipo: 'calendario', serie: 'jueves, 15:00' }, quien: { tipo: 'yo', nombre: 'tú' },
         prepara: { tipo: 'skill', nombre: '/preparar-reunion' }, prueba: { tipo: 'minuta', donde: 'en empresa/reuniones/' }, ultima: '2026-11-19', proxima: '2026-11-26' },
-    { clave: '1a1-leo', nombre: '1:1 con Leo', cada: { tipo: 'dias', n: 14 }, quien: { tipo: 'yo', nombre: 'tú' },
-        prepara: { tipo: 'skill', nombre: '/preparar-reunion' }, prueba: { tipo: 'cita', donde: 'y su nota en la ficha de Leo' }, ultima: '2026-11-12' },
+    { clave: '1a1-rafa', nombre: '1:1 con Rafa', cada: { tipo: 'dias', n: 14 }, quien: { tipo: 'yo', nombre: 'tú' },
+        prepara: { tipo: 'skill', nombre: '/preparar-reunion' }, prueba: { tipo: 'cita', donde: 'y su nota en la ficha de Rafa' }, ultima: '2026-11-12' },
     { clave: '1a1-carla', nombre: '1:1 con Carla', cada: { tipo: 'dias', n: 14 }, quien: { tipo: 'yo', nombre: 'tú' },
         prepara: { tipo: 'skill', nombre: '/preparar-reunion' }, prueba: { tipo: 'cita', donde: 'y su nota en la ficha de Carla' }, ultima: '2026-11-05' },
     { clave: '1a1-tomas', nombre: '1:1 con Tomás', cada: { tipo: 'dias', n: 7 }, quien: { tipo: 'yo', nombre: 'tú' },
@@ -151,7 +151,7 @@ export const RUTINAS: Rutina[] = [
         prueba: { tipo: 'linea', donde: 'del mes en la bitácora de versiones del método' }, ultima: '2026-10-24' },
     { clave: 'direccion', nombre: 'Revisión del área con la dirección', cada: { tipo: 'calendario', serie: 'el primer jueves del mes' }, quien: { tipo: 'yo', nombre: 'tú' },
         prepara: { tipo: 'skill', nombre: '/preparar-reunion' }, prueba: { tipo: 'cita', donde: 'y su nota' }, ultima: '2026-11-05', proxima: '2026-12-03' },
-    { clave: 'decisiones', nombre: 'Revisión de decisiones e hipótesis', cada: { tipo: 'semana', dia: 5 }, quien: { tipo: 'persona', nombre: 'Leo' },
+    { clave: 'decisiones', nombre: 'Revisión de decisiones e hipótesis', cada: { tipo: 'semana', dia: 5 }, quien: { tipo: 'persona', nombre: 'Rafa' },
         ultima: '2026-11-20', porDefinir: 'falta decir con qué se sabe que se hizo' },
     { clave: 'trimestre', nombre: 'Desarrollo de cada persona, clima y prioridades', cada: { tipo: 'meses', n: 3 }, quien: { tipo: 'yo', nombre: 'tú' },
         ultima: null, porDefinir: 'falta decir con qué se sabe que se hizo' },
@@ -357,12 +357,12 @@ prueba: archivo planes/{fecha}*.md
 ---
 El plan de cada día de trabajo: qué hacer y en qué reunión, con un bloque
 estratégico protegido.`)
-        + ej('rutinas/1a1-leo.md', `---
-nombre: 1:1 con Leo
+        + ej('rutinas/1a1-rafa.md', `---
+nombre: 1:1 con Rafa
 cada: 14 días
 quien: yo
 prepara: skill:preparar-reunion
-prueba: cita "1:1 Leo" y nota personas/leo.md
+prueba: cita "1:1 Rafa" y nota personas/rafa.md
 ---
 Cada dos semanas. La nota de la ficha dice lo conversado.`)
         + ej('rutinas/revision-semanal.md', `---
@@ -389,7 +389,7 @@ export function seccionVista(marco: (html: string, px: number) => string): strin
             + '<b>sin prueba definida</b>. Cada fila: el estado en su círculo (al día no lleva: no hay nada que decir), quién la hace (tú, otra '
             + 'persona, un agente), el nombre y cada cuánto, y a la derecha cuándo vuelve a tocar y cuándo se hizo; debajo, tenue, su prueba y '
             + 'qué la prepara. Al pasar el mouse: ver la prueba, correr lo que la prepara y, <b>solo en las que no tienen prueba</b>, marcarla '
-            + 'hecha. Las rutinas son inventadas sobre el catálogo del inventario de la gerencia (§4), el jueves 26-nov a las 10:30.')
+            + 'hecha. Las rutinas son inventadas, el jueves 26-nov a las 10:30.')
         + parrafo('Las secciones se pliegan y el filtro «quién» rige de verdad; lo demás dice qué haría.')
         + `<div class="cat-tac-par">${fig(1120, 'laptop')}${fig(412, 'teléfono')}</div></section>`;
 }

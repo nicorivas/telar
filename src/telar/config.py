@@ -171,13 +171,6 @@ class Agente:
     sordina: bool = True
 
 
-#: teclas que el dashboard ya usa (pagina/src/vistas/dashboard/panel.ts, teclasDePestanas): n (ahora), t (te esperan),
-#: v (tareas), p (proyectos), r (recargar), o (periódicos), a (la agenda), c (el correo), / (buscar). Un
-#: atajo con una de ellas no es un error: la pestaña le gana y el atajo queda con un clic. `telar doctor`
-#: lo avisa. Las de las pestañas de bloques y proveedores se suman en cada configuración.
-TECLAS_RESERVADAS = frozenset("ntvproac/")
-
-
 @dataclass(frozen=True, slots=True)
 class ReglaAgenda:
     """Qué se le dice al agente al pinchar un evento de cierto tipo (`[agenda.<clave>]`).
@@ -195,11 +188,13 @@ class ReglaAgenda:
 
 @dataclass(frozen=True, slots=True)
 class Atajo:
-    """Una tecla del dashboard que abre un hilo con el agente haciendo algo recurrente.
+    """Un botón del dashboard que abre un hilo con el agente haciendo algo recurrente.
 
-    En flow eran `m` (el correo con `/correo`), `w` (WhatsApp), `c` (capacity): tareas que no
-    son de ningún proyecto y se hacen varias veces al día. Cada vez es un hilo nuevo, con la
-    hora en el nombre, porque la revisión de las 9 y la de las 15 son dos conversaciones.
+    El correo con `/correo`, WhatsApp, el capacity: tareas que no son de ningún proyecto y se
+    hacen varias veces al día. Cada vez es un hilo nuevo, con la hora en el nombre, porque la
+    revisión de las 9 y la de las 15 son dos conversaciones. `tecla` es su clave (`[atajos.m]`):
+    ya no se aprieta, porque una tecla suelta nunca encarga trabajo; se lanza con un clic, desde
+    ⌘K o con `telar atajo m`.
     """
 
     tecla: str
@@ -208,10 +203,10 @@ class Atajo:
     descripcion: str = ""
     #: dónde se muestra: «hoy» (arriba del día, los generales), la clave de un bloque del
     #: dashboard (en su título: «correo» → el de procesar el correo) o «seccion:<clave>» (en
-    #: la pestaña de esa sección). La tecla funciona desde cualquier pestaña.
+    #: la pestaña de esa sección). Todos, también los de «hoy», están en ⌘K.
     en: str = "hoy"
     #: si no es "", el mensaje se le encarga a ese agente residente (su carpeta) en vez de abrir
-    #: un hilo nuevo: la tecla lleva a su hilo de siempre (ver telar.encargos).
+    #: un hilo nuevo: el atajo lleva a su hilo de siempre (ver telar.encargos).
     agente: str = ""
 
 
@@ -229,8 +224,10 @@ class Bloque:
     comando: tuple[str, ...]
     #: el color de la sección: azul, amarillo, verde, rojo, magenta, cian, violeta
     color: str = "cian"
-    #: la tecla de su pestaña en el dashboard, si tiene una
+    #: se acepta (configuraciones de antes) y no se usa: las pestañas no tienen letra
     tecla: str = ""
+    #: el atajo de teclado que abre su pestaña, con modificador («⌥W»: telar.atajos_pestana); "" ninguno
+    atajo: str = ""
     #: "" es una pestaña propia; una de `DENTRO_DE`, una subpestaña de esa: se ve al lado de su nombre, arriba
     dentro: str = ""
 
@@ -834,13 +831,15 @@ def _un_modulo(nombre: str, cuerpo: object, datos: dict) -> tuple[object, dict]:
     from telar import modulos as mod_modulos
 
     cuerpo = _tabla(cuerpo, f"modulos.{nombre}")
-    sobra = set(cuerpo) - {"carpeta", "activo"}
+    sobra = set(cuerpo) - {"carpeta", "activo", "atajo"}
     if sobra:
         raise ErrorDeConfig(f"modulos.{nombre}.{sorted(sobra)[0]}: no existe")
     if not isinstance(cuerpo.get("carpeta"), str) or not cuerpo["carpeta"].strip():
         raise ErrorDeConfig(f"modulos.{nombre}.carpeta: se esperaba la carpeta del módulo")
     if not isinstance(cuerpo.get("activo", True), bool):
         raise ErrorDeConfig(f"modulos.{nombre}.activo: true o false")
+    if not isinstance(cuerpo.get("atajo", ""), str):
+        raise ErrorDeConfig(f"modulos.{nombre}.atajo: se esperaba un texto como «⌥W», llegó {cuerpo['atajo']!r}")
     if not cuerpo.get("activo", True):
         return None, {}
     try:
@@ -850,7 +849,9 @@ def _un_modulo(nombre: str, cuerpo: object, datos: dict) -> tuple[object, dict]:
     en = datos.get("periodicos", {}).get("en", "") if isinstance(datos.get("periodicos"), dict) else ""
     aportes = {}
     vistas = datos.get("vistas") if isinstance(datos.get("vistas"), dict) else {}
-    for tabla, aporte in (("bloques", m.pestana), ("apps", {"descripcion": m.descripcion, **m.app} if m.app else {}),
+    # el atajo de su pestaña es de la persona, no del módulo: va en su [modulos.x] (sin pestaña, no hace nada)
+    pestana = {**m.pestana, "atajo": cuerpo["atajo"]} if m.pestana and cuerpo.get("atajo") else m.pestana
+    for tabla, aporte in (("bloques", pestana), ("apps", {"descripcion": m.descripcion, **m.app} if m.app else {}),
                           ("resultados", {"nombre": m.nombre, **m.resultado, **({"en": en} if en else {})} if m.resultado else {}),
                           # su fuente de fechas es un proveedor `fechas` de tipo `comando`, que corre en su carpeta
                           ("proveedores", {"como": "fechas", "tipo": "comando", "donde": str(m.carpeta), **m.fechas}
@@ -907,7 +908,7 @@ LUGARES_VIGENTES = tuple(x for x in LUGARES_DE_VISTA if x != PESTANA_RETIRADA)
 
 #: las claves que acepta una vista en cada lugar, además de `aparece` y `nombre`
 _CLAVES_DE_VISTA = {
-    "pestana": {"comando", "color", "tecla", "dentro"},
+    "pestana": {"comando", "color", "tecla", "dentro", "atajo"},
     "plan": {"comando", "color", "tecla"},
     "apps": {"comando", "archivo", "url", "memoria", "descripcion"},
     "hilos": {"hilos", "comando"},
@@ -1049,6 +1050,8 @@ def como_vista(tabla: str, cosa) -> dict:
             d["color"] = cosa.color
         if cosa.tecla:
             d["tecla"] = cosa.tecla
+        if cosa.atajo:
+            d["atajo"] = cosa.atajo
         if cosa.dentro:
             d["dentro"] = cosa.dentro
     elif tabla == "apps":
@@ -1255,7 +1258,7 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
         bloques, retirados = [], []
         for clave, cuerpo in tabla.items():
             cuerpo = _tabla(cuerpo, f"bloques.{clave}")
-            sobra = set(cuerpo) - {"nombre", "comando", "color", "en", "tecla", "dentro"}
+            sobra = set(cuerpo) - {"nombre", "comando", "color", "en", "tecla", "dentro", "atajo"}
             if sobra:
                 raise ErrorDeConfig(f"bloques.{clave}.{sorted(sobra)[0]}: no existe")
             comando = cuerpo.get("comando", [])
@@ -1274,6 +1277,10 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
             tecla = cuerpo.get("tecla", "")
             if not isinstance(tecla, str) or len(tecla) > 1:
                 raise ErrorDeConfig(f"bloques.{clave}.tecla: se esperaba una letra, llegó {tecla!r}")
+            # si vale (con modificador, libre) lo dice telar doctor; aquí, solo que sea un texto
+            atajo = cuerpo.get("atajo", "")
+            if not isinstance(atajo, str):
+                raise ErrorDeConfig(f"bloques.{clave}.atajo: se esperaba un texto como «⌥W», llegó {atajo!r}")
             dentro = cuerpo.get("dentro", "")
             if dentro not in ("", *PESTANAS_RETIRADAS, *DENTRO_DE):
                 raise ErrorDeConfig(f"bloques.{clave}.dentro: {', '.join(DENTRO_DE[:-1])} o {DENTRO_DE[-1]}; llegó {dentro!r}")
@@ -1284,7 +1291,7 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
                                  else (f"bloques.{clave}", que))
                 continue
             bloques.append(Bloque(clave=clave, nombre=nombre.strip(), comando=tuple(comando), color=color,
-                                  tecla=tecla, dentro=dentro))
+                                  tecla=tecla, atajo=atajo.strip(), dentro=dentro))
         cambios["bloques"] = tuple(bloques)
         cambios["retirados"] = tuple(retirados)
 
@@ -1978,13 +1985,24 @@ def _con_instalados(datos: dict, destino: Path, rotos: list | None = None) -> di
             raise ErrorDeConfig(str(e)) from None
         rotos.append((mod_modulos.INSTALADOS, str(e)))
         instalados = {}
-    if not instalados:
-        return datos
     a_mano = datos.get("modulos", {}) if isinstance(datos.get("modulos"), dict) else {}
-    juntos = dict(a_mano)
+    # un [modulos.x] sin carpeta, con solo `atajo` (o `activo`), no declara un módulo: ajusta el instalado con ese
+    # nombre. El de uno que no está instalado no hace nada (desinstalarlo no rompe la configuración); doctor lo dice
+    ajustes = {n: c for n, c in a_mano.items()
+               if isinstance(c, dict) and "carpeta" not in c and set(c) <= {"atajo", "activo"}}
+    if not instalados and not ajustes:
+        return datos
+    juntos = {n: c for n, c in a_mano.items() if n not in ajustes}
+    for nombre in ajustes:
+        if nombre not in instalados and rotos is not None:
+            rotos.append((nombre, f"modulos.{nombre}: no tiene carpeta, y no hay un módulo «{nombre}» instalado que"
+                                  " ajustar: dale su carpeta, o instálalo con telar modulos"))
     for nombre, d in instalados.items():
         if d.get("activo") is False:
             continue  # apagado (telar modulos desactivar): instalado, pero no aporta nada
+        if nombre in ajustes:
+            juntos[nombre] = {**ajustes[nombre], "carpeta": str(d.get("carpeta", ""))}
+            continue
         if nombre in a_mano:
             mensaje = f"modulos.{nombre}: está en la configuración y también instalado con telar modulo"
             if rotos is None:

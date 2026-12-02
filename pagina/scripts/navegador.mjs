@@ -20,7 +20,7 @@ const hora = () => new Date().toTimeString().slice(0, 8);
 
 // los estilos de la página (indice.html), en un archivo que carga antes que app.js: en la capa «base», los tokens (y
 // los temas y las densidades, después: lo suyo gana) y los componentes; en «vistas», el marco y cada pantalla (cada una con su @scope)
-const BASE = ['tokens', 'temas', 'densidades', 'iconos', 'base', 'componentes', 'prosa', 'circulo', 'item', 'campo', 'tarjeta', 'casillas', 'orden', 'encabezado', 'globo', 'buscador', 'seccion', 'filtros', 'ventana', 'boton', 'mundos', 'animaciones', 'contestar', 'vincular', 'ventanas', 'pantalla', 'pestanas', 'mensaje', 'franja', 'pulso', 'partes', 'jornada', 'tactica', 'equipo'];
+const BASE = ['tokens', 'temas', 'densidades', 'iconos', 'base', 'componentes', 'prosa', 'circulo', 'item', 'campo', 'tarjeta', 'casillas', 'orden', 'encabezado', 'globo', 'buscador', 'seccion', 'filtros', 'ventana', 'boton', 'mundos', 'animaciones', 'dormido', 'contestar', 'vincular', 'ventanas', 'pantalla', 'pestanas', 'mensaje', 'franja', 'pulso', 'partes', 'jornada', 'tactica', 'equipo'];
 const VISTAS = ['marco', 'web', 'hilos', 'dia', 'plan', 'proyectos', 'ahora', 'configuracion', 'periodicos', 'documento', 'objeto', 'compartir', 'lectura', 'leer', 'conversacion', 'terminal', 'catalogo', 'modos'];
 // los del lienzo de un módulo (src/lienzo/componentes.ts): sus hojas, sin capa (entran antes que el estilo del lienzo), y
 // la letra de íconos de la página con otro nombre, `telar-iconos`, para no tapar la del lienzo (lienzo.css); y la prosa

@@ -43,8 +43,8 @@ export const HISTORIAS: Historia[] = [
     { grupo: 'hilo', nombre: 'terminó, sin ver', props: hilo('puente', { p: 3, at: 'termino', meta: { texto: '20m' } }) },
     { grupo: 'hilo', nombre: 'terminó, ya visto', props: hilo('huerto', { at: 'visto', meta: { texto: '2d' } }) },
     { grupo: 'hilo', nombre: 'sin atención', props: hilo('cuaderno') },
-    { grupo: 'hilo', nombre: 'dormido', nota: 'su agente se cerró por estar quieto: un aro tenue; abrirlo lo despierta',
-        props: hilo('cuaderno', { p: 2, inicio: [S.prioridad(2), S.dormido(false, 'duerme desde las 14:32: abrirlo lo despierta'), null], meta: { texto: '2h' } }) },
+    { grupo: 'hilo', nombre: 'dormido', nota: 'su agente se cerró por estar quieto: un aro tenue; abrirlo muestra su modal',
+        props: hilo('cuaderno', { p: 2, inicio: [S.prioridad(2), S.dormido(false, 'duerme desde las 14:32: lo despierta el ⏎ de su modal o un mensaje'), null], meta: { texto: '2h' } }) },
     { grupo: 'hilo', nombre: 'dormido, terminó sin ver', nota: 'lo que dejó se sigue diciendo: su diana, tenue',
         props: hilo('puente', { p: 3, inicio: [S.prioridad(3), S.dormido(true, 'terminó y no lo has visto · duerme'), null], meta: { texto: '1h' } }) },
     { grupo: 'hilo', nombre: 'activo', nota: 'el que se mira a la derecha', props: hilo('faro', { p: 1, at: 'trabajando', activa: true }) },
@@ -142,11 +142,11 @@ export const BARRA = {
     saliendo: [['Borrador', { texto: 'cerrando', hasta: AHORA + 365 * 864e5 }]] as [string, { texto: string; hasta: number }][],
     apps: [{ clave: 'notas', nombre: 'notas', fuente: 'pagina' }] as cli.JsonApp[],
     pestanas: [
-        { clave: 'ahora', accion: 'pantalla', valor: 'ahora', nombre: 'ahora', tecla: 'a' },
-        { clave: 'esperas', accion: 'esperas', valor: '', nombre: 'te esperan', tecla: '', cuenta: 4, cuentaAyuda: '4 preguntan' },
-        { clave: 'tareas', accion: 'pantalla', valor: 'tareas', nombre: 'tareas', tecla: 't' },
-        { clave: 'correo', accion: 'pantalla', valor: 'correo', nombre: 'correo', tecla: 'm' },
-        { clave: 'mensajes', accion: 'bloque', valor: 'mensajes', nombre: 'mensajes', tecla: 'w', aviso: '3 chats sin leer' },
+        { clave: 'ahora', accion: 'pantalla', valor: 'ahora', nombre: 'ahora' },
+        { clave: 'esperas', accion: 'esperas', valor: '', nombre: 'te esperan', cuenta: 4, cuentaAyuda: '4 preguntan' },
+        { clave: 'tareas', accion: 'pantalla', valor: 'tareas', nombre: 'tareas' },
+        { clave: 'correo', accion: 'pantalla', valor: 'correo', nombre: 'correo' },
+        { clave: 'mensajes', accion: 'bloque', valor: 'mensajes', nombre: 'mensajes', aviso: '3 chats sin leer' },
     ] as PestanaDashboard[],
 };
 

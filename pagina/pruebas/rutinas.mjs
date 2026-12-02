@@ -47,7 +47,7 @@ assert.equal(estado(r({ tipo: 'semana', dia: 5 }, '2026-11-01', { prueba: undefi
 {
     const por = e => RUTINAS.filter(x => estado(x) === e).map(x => x.clave);
     assert.deepEqual(por('atrasada'), ['horas', '1a1-carla', 'retro-metodo']);
-    assert.deepEqual(por('hoy'), ['daily', 'lideres', '1a1-leo']);
+    assert.deepEqual(por('hoy'), ['daily', 'lideres', '1a1-rafa']);
     assert.deepEqual(por('semana'), ['plan-semana', 'diagnostico']);
     assert.deepEqual(por('sinprueba'), ['retro-dia', 'semanal', 'decisiones', 'trimestre']);
     assert.equal(por('aldia').length, 6);

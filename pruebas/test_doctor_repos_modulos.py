@@ -242,9 +242,12 @@ class ModulosDeDoctor(Prueba):
         self.config.write_text(f'[modulos.faro]\ncarpeta = "{self.bueno}"\n[modulos.molino]\nfuente = "x"\n',
                                encoding="utf-8")
         self.assertIn("molino.fuente", self.tolera("molino"))
+        # sin carpeta y con solo activo (o atajo) ajusta uno instalado: si no lo hay, no rompe la configuración (quitar
+        # un módulo no deja a telar sin arrancar), pero doctor lo dice
         self.config.write_text(f'[modulos.faro]\ncarpeta = "{self.bueno}"\n[modulos.molino]\nactivo = true\n',
                                encoding="utf-8")
-        self.assertIn("carpeta", self.tolera("molino"))
+        self.assertEqual([m.nombre for m in mod_config.cargar().modulos], ["faro"])
+        self.assertIn("carpeta", dict(mod_config.cargar(tolerar_modulos=True).modulos_rotos)["molino"])
         self.assertEqual([m.nombre for m in mod_config.cargar(tolerar_modulos=True).modulos], ["faro"])
 
     def test_una_pestana_que_no_vale_nombra_al_modulo(self):

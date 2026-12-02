@@ -95,8 +95,9 @@ detalle = ["/casa/bin/mis-tareas", "--ver", "{id}"]
 Con `pestana`, lo del proveedor no son pendientes sino otra cosa (un feed de lecturas, una
 cola de revisión): sus ítems no entran a la lista de hoy y tienen su propia pestaña en el
 dashboard, con el nombre que se diga, la misma ficha y la navegación con ← →. La pestaña se
-abre directo en el primer ítem (no en una lista); ⎋ vuelve a hoy. La `tecla` no puede ser
-una del dashboard ni la de un atajo (`telar doctor` lo revisa).
+abre directo en el primer ítem (no en una lista); ⎋ vuelve a hoy. La pestaña se abre con un clic
+en su fila: desde el 1-dic-2026 las pestañas no tienen letra. La `tecla` se sigue aceptando, para no
+romper configuraciones de antes, y no se usa.
 
 ```toml
 [proveedores.lecturas]
@@ -105,7 +106,7 @@ tipo    = "comando"
 comando = ["/casa/bin/lecturas"]
 detalle = ["/casa/bin/lecturas", "--ver", "{id}"]
 pestana = "leer"
-tecla   = "l"               # opcional: abre la pestaña, en el primer ítem
+tecla   = "l"               # de antes: se acepta y no se usa
 vista   = "lectura"         # opcional: la ficha, para leer con calma (abajo)
 ```
 
@@ -413,7 +414,7 @@ el servidor que levanta telar nace sin eso, y `telar tejer` se lo borra al que y
 configuración que la persona pone a propósito (`CLAUDE_CODE_USE_BEDROCK`, `ANTHROPIC_API_KEY`…)
 pasa.
 
-## `[atajos]` — teclas del dashboard
+## `[atajos]` — botones del dashboard que encargan trabajo
 
 ```toml
 [atajos.m]
@@ -423,24 +424,27 @@ descripcion = "procesar el correo de hoy"   # opcional: sale al pasar el mouse
 en = "correo"                               # opcional: dónde se muestra; "hoy" si falta
 ```
 
-Cada atajo es una tecla del dashboard (y un enlace, en el lugar que diga `en`) que abre un
+Cada atajo es un botón del dashboard, en el lugar que diga `en`, que abre un
 hilo nuevo con el agente, en `[agente] carpeta`, con `mensaje` como primer prompt. Sirve
 para lo que se hace varias veces al día y no es de ningún proyecto: el correo, un chat,
 cargar las horas. El hilo se llama `nombre` más la fecha y la hora («⚑ correo 09/23
 10:32»), porque la revisión de la mañana y la de la tarde son dos conversaciones.
 
-La tecla es un solo carácter. Si es una que ya usa el dashboard (`n` ahora, `t` te esperan, `v` tareas, `p`
-proyectos, `r` recargar, `o` periódicos, `a` la agenda, `c` el correo, `/` buscar, o la de un bloque o
-un proveedor con pestaña propia), la pestaña gana: el atajo se muestra sin tecla y se lanza con un clic, y
-`telar doctor` lo avisa. Las filas de la agenda y de los pendientes no llevan tecla: se
-clican.
-`telar atajo` lista los declarados y `telar atajo m` hace lo mismo que la tecla.
+**Ningún atajo se dispara con una tecla suelta** (desde el 1-dic-2026): un atajo encarga trabajo de verdad, y una
+letra apretada sin querer lo encargaba. La clave de la tabla (`[atajos.m]`) es un solo carácter, como antes, pero ya
+no se aprieta: es el nombre del atajo para `telar atajo m`, `[al_dia] sincronizar` y la página. Cualquier carácter
+vale, también los que eran de las pestañas; nada queda reservado y `telar doctor` no avisa nada. Un atajo se lanza
+con un clic en su botón (el ícono del agente, con su nombre y descripción al pasar el mouse), desde ⌘K (están
+todos, con su nombre) o con `telar atajo m`. Lanzarlo dos veces en dos minutos pregunta antes.
 
-`en` dice dónde se ve el atajo; la tecla funciona desde cualquier pestaña:
+Las teclas sueltas que quedan en el dashboard solo abren o recargan, nunca encargan: `r` recarga, `o` abre los
+periódicos y `c` los mensajes entre agentes (con bus). También ⌘K, ⌥⇧ con un número (los modos), ⎋ y ← →.
+
+`en` dice dónde está su botón:
 
 | `en` | dónde |
 | --- | --- |
-| `"hoy"` | no se muestra: va solo con su tecla (el dashboard ya no tiene barra arriba) |
+| `"hoy"` | sin botón: solo en ⌘K (el dashboard ya no tiene barra arriba) |
 | `"<clave>"` | el título del bloque `[bloques.<clave>]`, en su pestaña |
 | `"seccion:<clave>"` | el título de la pestaña de esa sección |
 
@@ -461,7 +465,7 @@ es opcional: vacía, al agente le llega el contexto con una línea que le pide p
 abre como sin entidad: con «un hilo nuevo» elegido. Vale para todas las pestañas; una que sabe mejor a quién va lo
 dice en su pedido, y gana. Si el agente o el hilo no está, la ventana lo dice y hay que elegir.
 
-## `[disparadores]` — lo que corre o manda algo solo: por un reloj, una tecla o un cambio
+## `[disparadores]` — lo que corre o manda algo solo: por un reloj, un botón o un cambio
 
 ```toml
 [disparadores.resumen]               # un reloj: como un proceso de periodicos.toml
@@ -469,7 +473,7 @@ cuando = "30 8 * * 1-5"
 comando = "~/bin/resumen --corto"
 descripcion = "el resumen de la mañana"
 
-[disparadores.correo]                # una tecla del dashboard: como un [atajos.m]
+[disparadores.correo]                # un botón del dashboard: como un [atajos.m]
 tecla = "m"
 mensaje = "/correo"
 hilo = "⚑ correo"                    # el nombre del hilo; por defecto, el del disparador
@@ -486,7 +490,7 @@ Un disparador dice **cuándo** con una sola de tres claves, y **qué** con un `c
 | cuándo | es | acepta además |
 | --- | --- | --- |
 | `cuando` | un horario cron, como en `periodicos.toml` | `agente`, `hilo`, `max_abiertos`, `argumentos`, `carpeta`, `descripcion`, `activo` |
-| `tecla` | un carácter: la tecla del dashboard, como en `[atajos]` | solo `mensaje`, y `agente`, `hilo`, `descripcion`, `aparece`, `activo` |
+| `tecla` | un carácter: la clave del atajo, como en `[atajos]` (no se aprieta) | solo `mensaje`, y `agente`, `hilo`, `descripcion`, `aparece`, `activo` |
 | `al` | `"cambio:<tema>"`: un `telar cambio <tema>` de cualquier máquina | lo mismo que `cuando` |
 
 El nombre (la clave de la tabla) va en el crontab y en el archivo de su última corrida: minúsculas, números, `-`
@@ -497,8 +501,9 @@ falla; `telar periodicos nuevo` no acepta el nombre de un disparador.
 - **Un reloj** es un proceso más de `telar periodicos`: se lista, corre y anota igual, pero no se escribe en
   `periodicos.toml` ni se cambia con `editar`, `pausar` o `borrar` (se cambia aquí). Después de agregarlo,
   `telar periodicos aplicar` lo pone en el crontab; `telar doctor` avisa si falta ahí.
-- **Una tecla** es un atajo: `telar atajo`, `/atajos` y el dashboard la ven igual que un `[atajos.x]`. Una tecla
-  en las dos formas, o en dos disparadores, es un error. Con `activo = false` la tecla no existe.
+- **Una tecla** es un atajo: `telar atajo`, `/atajos` y el dashboard la ven igual que un `[atajos.x]`, con un
+  botón y en ⌘K, nunca con la tecla suelta. Una tecla en las dos formas, o en dos disparadores, es un error. Con
+  `activo = false` el atajo no existe.
 - **Un cambio** lo corre el nodo (`telar serve --nodo` o `telar nodo`), así que pide el bus: sin él no hay quién
   lo oiga, y `telar doctor` lo dice. Corre como un periódico (su última corrida se ve en `telar disparadores` y
   en `<estado>/periodicos/<nombre>.json`), con freno: uno a la vez por disparador, y lo que llega mientras corre
@@ -518,7 +523,7 @@ que falta están en [propuestas/disparadores.md](propuestas/disparadores.md).
 aparece = "pestana"
 comando = ["/ruta/a/mi-correo", "--json"]
 color = "rojo"
-tecla = "e"
+tecla = "e"                          # de antes: se acepta y no se usa
 
 [vistas.vivero]                      # una app: un HTML autocontenido
 archivo = "~/proyectos/plantas/dist-app/vivero.html"
@@ -607,13 +612,15 @@ La forma nueva es `[vistas.<clave>]` con `aparece = "pestana"`; esta se sigue le
 nombre = "correo"
 comando = ["/ruta/a/mi-correo", "--json"]
 color = "rojo"        # azul, amarillo, verde, rojo, magenta, cian o violeta; cian si falta
-tecla = "e"           # opcional: la tecla de su pestaña
+tecla = "e"           # de antes: se acepta y no se usa
 
 [bloques.gantt]
 nombre = "gantt"
 comando = ["/ruta/a/gantt", "pagina"]
 dentro = "proyectos"  # opcional: una subpestaña de «proyectos», no una pestaña propia
 ```
+
+`atajo = "⌥E"` le da un atajo de teclado a su pestaña: ver [Atajos de las pestañas](#atajos-de-las-pestañas-atajo--w).
 
 Cada bloque es una pestaña del dashboard, después de «tareas», con su nombre. Con `dentro = "<pestaña>"` es una
 subpestaña de una de las fijas (`ahora`, `tareas`, `proyectos` o `calendario`): arriba de esa pestaña aparece una
@@ -625,7 +632,7 @@ una página con el contrato de `telar seccion` (ver [contratos](contratos.md#tel
 y el dashboard muestra sus ítems como filas: marca, hora, `texto` y `titulo`; los bloques de la
 página que traen `lienzo` (un gráfico) o `texto` se muestran arriba de las filas, como en una página. Se pide con el
 ritmo de la red (cada 5 minutos, o con `r`), no en cada refresco. Los atajos con
-`en = "<clave>"` van en su título: el correo y la tecla que lo procesa, juntos.
+`en = "<clave>"` van en su título: el correo y el botón que lo procesa, juntos.
 Un ítem con `mensaje` o `tareas` se puede clicar: se abre solo, en la misma pestaña, con las
 tareas que nacieron de él (`tareas`: `[{"proveedor": "tareas", "id": "T366", "estado": "activa"}]`;
 cada una abre su ficha, y al cerrarla se vuelve al ítem) y, si trae `mensaje`, un botón que abre un
@@ -939,7 +946,7 @@ lo quiera:
 [al_dia]
 cada = "5m"          # cada cuánto se trae lo de arriba (git fetch); sin decirlo, 5 min; "0" o "no" lo vuelve a apagar
 tope = 20            # lo más que espera un fetch, en segundos (de fábrica, 20)
-sincronizar = "n"    # la tecla del atajo que ofrece el aviso de un repositorio que divergió
+sincronizar = "n"    # la clave del atajo que ofrece el aviso de un repositorio que divergió
 ```
 
 Basta `[al_dia]` sola: cada 5 minutos, tope de 20 s, y el atajo de `[atajos]` cuyo mensaje es `/sincronizar` (si no hay,
@@ -963,7 +970,7 @@ Cada minuto, mientras se ve, vuelve a contar sin pedir nada. Solo habla con el r
 | | |
 | --- | --- |
 | solo atrás | `git merge --ff-only` de arriba: la rama avanza y lo sin commitear queda. Si algo se pisaría (un archivo sin commitear que cambia arriba, o uno sin rastrear con el nombre de uno que llega), git se niega: no se trae nada y el aviso dice cuáles |
-| atrás y con commits sin subir (divergió) | no se trae: juntarlos pide rebasar. El aviso ofrece el atajo que sincroniza (el mismo de su tecla en el dashboard) |
+| atrás y con commits sin subir (divergió) | no se trae: juntarlos pide rebasar. El aviso ofrece el atajo que sincroniza (el mismo de ⌘K) |
 | solo sin subir | no hay qué traer; el aviso ofrece el mismo atajo |
 
 Traer nunca rebasa, aparta (stash), agrega todo ni resetea. Toma el candado del repositorio que usan `telar commit` y
@@ -1593,6 +1600,11 @@ El primero se arma con `telar agentes nuevo "Faro" [--para "…"]` (o **+ nuevo*
 su carpeta con `CLAUDE.md`, `agente.toml`, `README.md`, `bitacora.md` y `memoria/MEMORY.md`, y si falta escribe
 `[agentes] carpeta`: `agentes` en la raíz o, si la raíz es el repositorio de un equipo (tiene
 `.telar/equipo.yaml`), `~/agentes`, para que los agentes de cada persona no vayan al repositorio de todos.
+Se crea donde viven los agentes: aquí, o en la máquina de `[agentes] en`, pidiéndoselo por el bus (como eliminar y
+traer de vuelta); un `[agentes.<carpeta>] en = "aqui"` ya escrito en esta configuración lo deja aquí. Su carpeta queda
+commiteada y subida (solo esa ruta), para que llegue a las otras copias del repositorio, y AGENTES lo muestra al tiro en
+las dos máquinas. Si la otra máquina no responde, no se crea nada, ni allá ni aquí, y el error dice por qué: uno creado
+aquí quedaría solo aquí, sin poder abrirlo ni encargarle nada.
 
 **Su definición: `agente.toml`.** Al lado de su `CLAUDE.md`, opcional (sin él, todo es como se dice arriba).
 `telar agentes` muestra lo que declara cada uno.
@@ -1639,7 +1651,8 @@ arrancar y si se cerró, y `max_vivos` nunca lo cierra), `a-pedido` (el de siemp
 `no` (lo que le llega espera; un encargo explícito lo abre igual). En la página, la conversación de un agente
 `siempre` o `a-pedido` que está cerrado (o archivado) deja la caja de escribir: lo escrito va como mensaje, por el bus, y
 su nodo lo abre con su conversación y se lo entrega (así se le escribe desde el teléfono sin «retomar» antes). Uno que
-duerme (telar.dormir) se despierta al abrirlo, y lo que se le escribe le llega igual.
+duerme (telar.dormir) no se despierta al abrirlo: lo despierta lo que se le escribe (le llega igual) o el ⏎ de su
+modal.
 
 **Rotar con relevo.** Si la conversación de un residente pasa de `[agentes] rotar_mb` (MB), al terminar un
 turno con la casilla vacía telar le pide su **relevo**: que escriba en `<estado>/relevos/<carpeta>.md` en qué
@@ -1808,7 +1821,11 @@ fuentes = ["https://example.org/.telar/catalogo.toml", "~/catalogos/mio.toml"]  
 [modulos.nino34]
 carpeta = "~/proyectos/nino34"     # una carpeta con modulo.toml
 activo = false                     # opcional: instalado pero apagado
+atajo = "⌥N"                       # opcional: el atajo de teclado de su pestaña
 ```
+
+El atajo de la pestaña de un módulo instalado con `telar modulos` va en un `[modulos.<nombre>]` sin `carpeta`, con
+solo `atajo`: ver [Atajos de las pestañas](#atajos-de-las-pestañas-atajo--w).
 
 Un **módulo** es una carpeta que trae todo lo que una cosa necesita para estar en telar: una pestaña
 del dashboard, una app del panel, procesos periódicos y lo que esos procesos dejan cada día. Sin
@@ -1994,12 +2011,48 @@ llegó después) va junto a su vecina de siempre, tras la que la precede (`esper
 un proveedor va al final, en su orden: así la de un módulo nuevo aparece sola. ⚙ guarda la lista entera, así que eso
 solo pasa con lo que llegó después de guardarla o con una lista escrita a mano. Las claves: `ahora`, `esperas` (te
 esperan), `revisar` (tareas), `proyectos`, `calendario`, `bloque:<clave>` para cada bloque y
-`pestana:<nombre>` para la de un proveedor. Una pestaña oculta sigue respondiendo a su tecla. Esto vale para todos
+`pestana:<nombre>` para la de un proveedor. Esto vale para todos
 los modos: una oculta no se ve en ninguno, y este orden es el de un modo que las ve todas; cuáles ve cada modo, y en qué
 orden si las nombra, lo dice su `filas` (ver `[modos]`, y ⚙ modos › pestañas). Los periódicos y
 los mensajes entre agentes ya no son pestañas: están en ⚙ configuración (teclas `o` y `c`), y `periodicos` y
 `correo` en `orden` u `ocultas` se ignoran. La pestaña del plan se sacó (18-nov-2026): `plan` en `orden` u `ocultas`
 tampoco cuenta, y `telar doctor` avisa para que se borre.
+
+### Atajos de las pestañas: `atajo = "⌥W"`
+
+Una pestaña del dashboard puede tener un atajo de teclado que la abre desde cualquier lugar de la página: con el foco
+en la terminal de un hilo, en un campo de texto o en nada. Se declara con `atajo` en la tabla donde vive la pestaña:
+
+```toml
+[bloques.correo]           # o [vistas.correo], con aparece = "pestana"
+comando = ["/ruta/a/mi-correo", "--json"]
+atajo = "⌥E"
+
+[proveedores.lecturas]     # la pestaña de un proveedor (pestana = "leer")
+pestana = "leer"
+atajo = "⌥R"
+
+[modulos.whatsapp]         # la pestaña de un módulo instalado con telar modulos: sin carpeta, solo lo ajusta
+atajo = "⌥W"
+```
+
+El atajo son los modificadores (⌃ ⌥ ⇧ ⌘, en cualquier orden) y una letra o un número: `"⌥W"`, `"⌥⇧R"`, `"⌃3"`. La
+página mira la tecla, no lo que escribe (en macOS ⌥W escribe «∑»), y se la come: ni la terminal ni el campo la
+reciben. Lo dice el globo de su fila en la barra («whatsapp · ⌥W») y ⌘K; a la derecha de la fila no va nada. Abre la
+pestaña aunque el modo puesto no la muestre; si la pestaña no existe (un módulo que no está), no hace nada.
+
+`telar doctor` falla, y la página no lo escucha, con:
+
+- un atajo **sin modificador** (`"w"` o `"⇧W"`): una tecla sola nunca abre nada. Las pestañas perdieron su letra
+  (1-dic-2026) porque una tecla suelta cambiaba de pantalla sin querer;
+- uno que **el navegador se guarda**: ⌘W, ⌘T, ⌘N, ⌘Q, ⌘L, ⌘R (y ⇧⌘W, ⇧⌘T, ⇧⌘N). La página nunca lo recibe;
+- uno que **ya es de telar**: ⌥B (las notas del hilo), ⌥T, ⌥L y ⌥C (las vistas de un hilo), ⌘K (el buscador), ⌘M
+  (los mundos) y ⌥⇧ con un número (los modos);
+- **el mismo en dos pestañas**: vale el primero.
+
+Un `[modulos.<nombre>]` sin `carpeta`, con solo `atajo` (o `activo`), no declara un módulo: ajusta el que instaló
+`telar modulos` con ese nombre, que vive en `modulos.toml` y que telar reescribe al actualizarlo. Si no hay ninguno
+instalado, no hace nada y `telar doctor` lo dice.
 
 ### `[dashboard.columnas]` — las columnas de las listas de proyectos
 

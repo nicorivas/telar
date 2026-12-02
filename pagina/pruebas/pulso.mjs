@@ -107,7 +107,7 @@ const texto = l => l.replace(/^.*?<span class="pulso-texto">/s, '').replace(/<\/
     assert.match(s1, /Molino[^<]*<\/div><div class="pulso-causa"><span class="i" title="minutas">\u{eaa4}<\/span> minuta del 17-nov <a class="pulso-dir" data-direccion="archivo:trabajo\/minutas\/2026-11-17.md"/u);
     assert.match(s1, /data-direccion="tarea:T512"[^>]*>tarea:T512<\/a> <span class="pulso-tenue">hecha<\/span> el correo a Tomás[^<]*<\/div><div class="pulso-causa"><span class="i" title="persona">\u{ea67}<\/span> respuesta de Ana<\/div>/u);
     // los borradores: para quién, el asunto y su tarea; su causa sin enlace (el del borrador va en su fila)
-    assert.match(s1, /borradores<\/div><div class="pulso-grupo-filas"><div class="pulso-cambio"><div class="pulso-fila">Inés Vega · Informe: revisión de literatura <a class="pulso-dir" data-direccion="tarea:T470"[^>]*>tarea:T470<\/a><\/div><div class="pulso-causa"><span class="i" title="correo-trabajo">\u{eb1c}<\/span> correo de Inés<\/div>/u);
+    assert.match(s1, /borradores<\/div><div class="pulso-grupo-filas"><div class="pulso-cambio"><div class="pulso-fila">Inés Soto · Informe: revisión de literatura <a class="pulso-dir" data-direccion="tarea:T470"[^>]*>tarea:T470<\/a><\/div><div class="pulso-causa"><span class="i" title="correo-trabajo">\u{eb1c}<\/span> correo de Inés<\/div>/u);
     assert.ok(s1.indexOf('>nuevas<') < s1.indexOf('>avanzadas<') && s1.indexOf('>avanzadas<') < s1.indexOf('>cerradas<') && s1.indexOf('>cerradas<') < s1.indexOf('>borradores<'));
     // en seco: marcada; un id que todavía no es una tarea, tenue y sin enlace; uno vacío, nada; la del WhatsApp, su ícono
     assert.match(s2, /^ class="pulso-pasada seco">/);

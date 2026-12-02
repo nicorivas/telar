@@ -508,7 +508,7 @@ def etiqueta(plantilla: str, ficha, internos=()) -> str:
     - Un enlace markdown `[texto](url)` se lee como su texto.
     - De un campo queda solo el nombre: sin paréntesis (enteros, con lo que lleven adentro, y
       uno sin cerrar hasta el final) y cortado en la primera raya, coma o
-      punto y coma. «Aguas del Valle (agua desalada; Puerto Sur…)» es «Aguas del Valle».
+      punto y coma. «Aguas del Valle (sanitaria; Puerto Sur…)» es «Aguas del Valle».
     - Si un valor ya está dentro de otro, no se repite: con el título «Molino — Campaña
       de Ideas», el cliente «Molino» sobra.
     - Un campo que nombra a la casa misma (uno de `internos`, los del perfil) no se pone: en

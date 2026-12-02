@@ -67,18 +67,18 @@ export function barraEn(puesto: string): { hilos: cli.JsonHilo[]; secciones: cli
 
 // ── las filas de DASHBOARD de cada modo ──
 
-const fila = (clave: string, nombre: string, tecla = '', mas: Partial<PestanaDashboard> = {}): PestanaDashboard =>
-    ({ clave, accion: 'pantalla', valor: clave, nombre, tecla, ...mas });
+const fila = (clave: string, nombre: string, mas: Partial<PestanaDashboard> = {}): PestanaDashboard =>
+    ({ clave, accion: 'pantalla', valor: clave, nombre, ...mas });
 
 /** Lo que se ve en DASHBOARD en cada modo: Táctica, su vista y el día; Estrategia, lo que se mira con calma (abre en proyectos);
  *  Todo, cada fuente entera. Foco no tiene barra. */
 export const FILAS: Record<ClaveModo, PestanaDashboard[]> = {
-    tactica: [fila('tactica', 'táctica', 'a'), fila('dia', 'día', 'd')],
-    estrategia: [fila('proyectos', 'proyectos', 'p'), fila('tablero', 'tablero'), fila('registro', 'decisiones')],
+    tactica: [fila('tactica', 'táctica'), fila('dia', 'día')],
+    estrategia: [fila('proyectos', 'proyectos'), fila('tablero', 'tablero'), fila('registro', 'decisiones')],
     foco: [],
-    todo: [fila('todo', 'todo', '/'), fila('esperas', 'te esperan'), fila('tareas', 'tareas', 't'), fila('casillas', 'casillas'),
-        fila('correo', 'correo', 'm'), fila('mensajes', 'mensajes', 'w'), fila('lecturas', 'lecturas', 'l'), fila('calendario', 'calendario', 'c'),
-        fila('proyectos', 'proyectos', 'p'), fila('periodicos', 'periódicos'), fila('tablero', 'tablero'), fila('registro', 'decisiones')],
+    todo: [fila('todo', 'todo'), fila('esperas', 'te esperan'), fila('tareas', 'tareas'), fila('casillas', 'casillas'),
+        fila('correo', 'correo'), fila('mensajes', 'mensajes'), fila('lecturas', 'lecturas'), fila('calendario', 'calendario'),
+        fila('proyectos', 'proyectos'), fila('periodicos', 'periódicos'), fila('tablero', 'tablero'), fila('registro', 'decisiones')],
 };
 
 // ── lo que hay en Todo: cada fuente, cuántas cosas tiene en cada mundo, y unas cuantas de ellas ──

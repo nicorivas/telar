@@ -39,10 +39,16 @@ import { modelo } from '../modelo';
 import { HIJO, anidar, colgadosDe, repartir, repetidos } from './hilos-familia';
 import { ayudaInalcanzable, fueraDe, type MaquinaAlcance } from '../web/alcance';
 import { partirVista } from '../web/donde-vive';
+import { LINEA, unaLinea } from '../web/globo';
+
+/** Cuántos pendientes abiertos de su ficha dice el globo de un hilo; los demás, en «+N pendientes». */
+const PENDIENTES_GLOBO = 5;
 
 /** Una pestaña del dashboard (su lista y su orden los decide el dashboard, vistas/dashboard/panel.ts): una fila del grupo
  *  DASHBOARD. */
-export interface PestanaDashboard { clave: string; accion: string; valor: string; nombre: string; tecla: string;
+export interface PestanaDashboard { clave: string; accion: string; valor: string; nombre: string;
+    /** el atajo de teclado que la abre («⌥W», `atajo` en la configuración): se dice en su globo, no a la derecha */
+    atajo?: string;
     /** algo nuevo en ella («3 chats sin leer», el `aviso` de un bloque): un punto al final de su fila */
     aviso?: string;
     /** cuántas cosas suyas te esperan («te esperan»: lo que pregunta): un número tras su nombre, si no es cero */
@@ -51,8 +57,11 @@ export interface PestanaDashboard { clave: string; accion: string; valor: string
 /** Un hilo de otra máquina, como viene en su foto (`telar.espejo`). */
 export interface HiloDeFoto {
     nombre: string; atencion?: string; vivo?: boolean; relativa?: string; prioridad?: number | null; resumen?: string; etiquetas?: string[]; padre?: string;
-    /** si duerme allá (telar.dormir): su agente se cerró por estar quieto; abrirlo lo despierta */
+    /** si duerme allá (telar.dormir): su agente se cerró por estar quieto; abrirlo no lo despierta (su modal sí) */
     dormido?: boolean;
+    /** de uno que duerme allá, desde cuándo y por qué, para su modal (web/dormidos.ts, `dormidoAlla`): un telar de antes no
+     *  lo manda */
+    sueno?: { desde: string; porque?: string; cede?: string };
     /** si terminó y la persona no lo ha visto, y desde cuándo está así: lo dice su máquina (un telar viejo no lo manda) */
     sin_ver?: boolean; atencion_desde?: string | null;
     /** su mundo, derivado aquí con los `[mundos]` de esta máquina (`GET /espejos`); sin `[mundos]`, no viene */
@@ -102,12 +111,12 @@ const calza = (q: string, busca: string): boolean => !q || normalizar(busca).inc
 /** El estado que dibuja el glifo de un hilo: su atención, con «terminó» partido en sin ver y ya visto. */
 const estadoDe = (atencion: string, visto: boolean): glifos.Estado =>
     atencion === 'termino' ? (visto ? 'visto' : 'termino') : atencion === 'trabajando' || atencion === 'espera' ? atencion : 'ninguna';
-/** Lo que dice la ayuda de un hilo dormido: desde cuándo (la hora de `desde`, ISO local) y dónde, y que abrirlo lo
- *  despierta. */
+/** Lo que dice la ayuda de un hilo dormido: desde cuándo (la hora de `desde`, ISO local) y dónde, y qué lo despierta
+ *  (abrirlo no: se ve su modal). */
 export function ayudaDormido(sinVer: boolean, desde = '', maquina = ''): string {
     const hora = /T(\d\d:\d\d)/.exec(desde)?.[1];
     return `${sinVer ? 'terminó y no lo has visto · ' : ''}duerme${maquina ? ` en ${maquina}` : ''}${hora ? ` desde las ${hora}` : ''}: `
-        + 'su agente se cerró por estar quieto; abrirlo o escribirle lo despierta';
+        + 'su agente se cerró por estar quieto; lo despierta el ⏎ de su modal o un mensaje';
 }
 
 /** La última modificación de un hilo: cuándo se le pidió algo a su agente. Si telar todavía no lo
@@ -464,7 +473,7 @@ export class BarraHilos {
             clases: ['remota'], activa: mirado && !this.dashboardActivo, apagada: !m.en_linea, saliendo: !!saliendo, hondo,
             accion: 'ir-remoto', id,
             datos: { grupo: 'hilos', busca: `${x.nombre} ${x.relativa ?? ''} ${m.nombre}` },
-            ayuda: `${m.nombre}:${x.nombre}${x.relativa ? `\n${x.relativa}` : ''}${x.padre ? `\ncuelga de «${x.padre}»` : ''}${x.resumen ? `\n${x.resumen}` : ''}${estadoM}`,
+            ayuda: `${m.nombre}:${x.nombre}${x.relativa ? `\n${x.relativa}` : ''}${x.padre ? `\ncuelga de «${x.padre}»` : ''}${x.resumen ? `\n${unaLinea(x.resumen)}` : ''}${estadoM}`,
             // un hijo no dice su prioridad: hereda la de su padre (la ranura queda, vacía)
             inicio: [hondo ? null : this.ranuraPrioridad(x.prioridad),
                 saliendo ? this.ranuraSale(saliendo.texto)
@@ -631,10 +640,15 @@ export class BarraHilos {
         if (h.actividad) datos.push(`último prompt hace ${hace(h.actividad)}`);
         if (h.visto) datos.push(`último foco hace ${hace(h.visto)}`);
         if (datos.length) l.push(datos.join(' · '));
+        // de su ficha, cada cosa en una línea del globo, con su marca delante (un pendiente puede tener miles de
+        // caracteres): el estado, y los pendientes abiertos, los en curso primero, hasta PENDIENTES_GLOBO; los hechos no
         const f = h.ficha;
-        if (f?.estado) l.push('', `› ${f.estado}`);
-        else if (f?.nota) l.push('', f.nota);
-        for (const p of (f?.pendientes ?? []).slice(0, 6)) l.push(`${p.en_curso ? '▣' : p.hecho ? '✓' : '☐'} ${p.texto}`);
+        if (f?.estado) l.push('', `› ${unaLinea(f.estado, LINEA - 2)}`);
+        else if (f?.nota) l.push('', unaLinea(f.nota));
+        const abiertos = (f?.pendientes ?? []).filter(p => !p.hecho);
+        const orden = [...abiertos.filter(p => p.en_curso), ...abiertos.filter(p => !p.en_curso)];
+        for (const p of orden.slice(0, PENDIENTES_GLOBO)) l.push(`${p.en_curso ? '▣' : '☐'} ${unaLinea(p.texto, LINEA - 2)}`);
+        if (orden.length > PENDIENTES_GLOBO) l.push(`+${orden.length - PENDIENTES_GLOBO} pendientes`);
         return l.join('\n');
     }
 
@@ -668,17 +682,17 @@ export class BarraHilos {
 
         // el dashboard: una fila por pestaña (ahora, tareas, el correo…), en el orden de `[dashboard]`. Es el lugar
         // al que se vuelve varias veces al día: encabeza la lista. Algo nuevo en una (el `aviso` de un bloque: chats sin
-        // leer) es un punto al final; la tecla que la abre, a la derecha
+        // leer) es un punto al final. Sin la letra que la abría: nadie la usaba y una tecla suelta disparaba algo sin querer. La
+        // que tiene atajo (con modificador, «⌥W») lo dice en su globo
         grupos.push(seccion({ clave: '__dashboard', titulo: 'dashboard', abierta: abierta('__dashboard', true),
             ayuda: 'el día: agenda, tareas, correo y lo que traigan los proveedores',
             filas: () => this.pestanasDashboard().map(p => item({ variante: 'enlace',
                 activa: this.dashboardActivo && !this.appActiva && p.clave === this.pestanaActiva,
                 accion: 'dash', id: JSON.stringify([p.accion, p.valor]),
-                ayuda: p.tecla ? `${p.nombre} · con el dashboard a la vista, la tecla ${p.tecla}` : p.nombre,
+                ayuda: p.atajo ? `${p.nombre} · ${p.atajo}` : p.nombre,
                 inicio: [null], titulo: p.nombre,
                 sufijo: p.cuenta ? [{ texto: String(p.cuenta), tono: 'atencion', ayuda: p.cuentaAyuda }] : [],
-                aviso: p.aviso ? S.nuevo(p.aviso) : undefined,
-                meta: p.tecla ? { texto: p.tecla } : undefined })).join('') }));
+                aviso: p.aviso ? S.nuevo(p.aviso) : undefined })).join('') }));
 
         // los agentes residentes: uno por línea (su hilo de siempre, el de su nombre). Su casa (bitácora, memoria,
         // archivos) es una acción de las que aparecen al pasar el mouse, y en el teléfono está en su ⋯. Un agente sin hilo
@@ -709,8 +723,9 @@ export class BarraHilos {
         // (los de un agente que no son su hilo de siempre también van aquí, con su ícono: son trabajo como cualquiera)
         const deAgente = (y: cli.JsonHilo) => { const s = modelo.seccionDe(y.nombre); return !s || (s.grupo === 'agentes' && s.nombre !== y.nombre); };
         // los hijos de un agente van colgados de él, arriba: aquí no se repiten
-        // (y el hilo de un agente de otra máquina sin carpeta aquí, que va en AGENTES desde la foto de allá)
-        const esHijo = (n: string) => agentes.some(a => n.startsWith(`${a.nombre}${HIJO}`) || (a.maquina && n === a.nombre));
+        // (y el hilo de un agente que vive en otra máquina, que va en AGENTES desde la foto de allá: tenga o no su carpeta
+        // aquí)
+        const esHijo = (n: string) => agentes.some(a => n.startsWith(`${a.nombre}${HIJO}`) || n === a.nombre);
         // lo que el modo y el mundo puestos dejan ver (`reparto`, arriba). Lo que el mundo deja afuera no se esconde sin
         // decirlo: va contado en una fila plegada al final de HILOS («de personal 7»), que lo abre ahí mismo
         const seVe = (n: string, et?: string[], mu?: string) => reparto.donde(n, et, mu) === 'lista';
@@ -774,9 +789,12 @@ export class BarraHilos {
                 // uno de otra máquina cuya carpeta todavía no llega a esta (`maquina`, por la foto de allá): sin casa aquí
                 const casas: Accion[] = a.maquina ? [] : [{ accion: 'home', id: a.clave, icono: I.casa, ayuda: `la casa de ${a.nombre}: bitácora, memoria, archivos` }];
                 const suyos = vivosPrimero(modelo.enLista.filter(x => x.nombre === a.nombre));
-                // y su hilo, si no viene en la lista de aquí, de la foto de su máquina
-                const suyoAlla = a.maquina && !suyos.length
-                    ? this.otras.find(m => m.nombre === a.maquina)?.hilos.find(y => y.vivo && y.nombre === a.nombre) : undefined;
+                // y su hilo, si no viene en la lista de aquí, de la foto de su máquina: la de su sección (uno sin carpeta
+                // aquí) o, si no, cualquiera donde esté vivo (uno con su carpeta aquí que vive en otra: el agente del
+                // laptop, en la página del servidor, salía gris con su hilo vivo allá)
+                const alla = !suyos.length ? [...this.otras].sort((x, y) => Number(y.nombre === a.maquina) - Number(x.nombre === a.maquina))
+                    .map(m => ({ m, h: m.hilos.find(y => y.vivo && y.nombre === a.nombre) })).find(x => x.h) : undefined;
+                const suyoAlla = alla?.h;
                 // un agente cuyo hilo es de otro mundo no se ve; uno sin hilo, tampoco si es de otro mundo por su
                 // agente.toml, su carpeta o la etiqueta de su hilo (`mundo.seVeAgente`, lo que dicen las grillas de
                 // ⚙ modos y ⚙ mundos; sin saberlo, se ve). Salvo que se esté mirando su hilo o el de un hijo suyo: el mostrado no se esconde, y sus
@@ -787,8 +805,17 @@ export class BarraHilos {
                 // donde está la grilla, no: lo que se marca se ve al tiro)
                 const mirado = !this.dashboardActivo && familia.has(a.nombre);
                 if (!mirado && !modos.seVeAgente(a.clave)) continue;
-                if (suyoAlla) h.push(this.filaRemota(this.otras.find(m => m.nombre === a.maquina)!, suyoAlla, 0));
-                else if (!suyos.length) {
+                if (alla?.h) h.push(this.filaRemota(alla.m, alla.h, 0));
+                else if (!suyos.length && a.solo_aqui) {
+                    // su carpeta está solo aquí y vive en otra máquina, donde no está: abrirlo no puede funcionar, así que
+                    // no se ofrece. La línea lleva a su casa (que sí está aquí); el globo dice qué pasa y qué hacer, y el
+                    // ⚠ lo distingue de uno que solo está cerrado; su ⋯ ofrece eliminarlo, que funciona aquí
+                    h.push(item({ variante: 'agente', apagada: true, accion: 'home', id: a.clave,
+                        ayuda: `${a.nombre}: ${a.solo_aqui}`, clases: ['solo-aqui'],
+                        inicio: [null, null, null], titulo: a.nombre, aviso: { icono: I.alerta, tono: 'atencion', ayuda: a.solo_aqui },
+                        acciones: casas,
+                        menu: { accion: 'menu-agente', id: a.clave, icono: I.menu, ayuda: 'más: su casa, eliminarlo' } }));
+                } else if (!suyos.length) {
                     // sin hilo vivo: si telar recuerda uno (cerrado o archivado), la línea lo retoma; si nunca existió, lo
                     // abre (con su motor; si falta, se ofrece elegirlo)
                     const previo = modelo.hilos.find(x => cli.enSeccion(a, x.nombre));
@@ -797,7 +824,9 @@ export class BarraHilos {
                         : { accion: 'abrir-agente', id: a.clave, icono: I.correr, ayuda: 'abrir su hilo' };
                     // quieta, el ▷ que lo abre; al pasar el mouse, su casa y el ▷ otra vez (las de a mano flotan sobre el
                     // final y lo tapan); su ⋯, el menú del agente (web/ordenes.ts): su casa, abrir su hilo, encargarle, eliminarlo
-                    const alla = a.maquina ? ` en ${a.maquina} (su carpeta todavía no llega a esta máquina: telar doctor)` : '';
+                    // (uno recién creado allá, pedido desde aquí: es lo esperado, no algo que arreglar)
+                    const alla = !a.maquina ? '' : a.recien ? ` en ${a.maquina}, donde lo acabas de crear (su carpeta llega a esta máquina al sincronizar)`
+                        : ` en ${a.maquina} (su carpeta todavía no llega a esta máquina: telar doctor)`;
                     h.push(item({ variante: 'agente', apagada: true, accion: abrir.accion, id: abrir.id,
                         ayuda: `${a.nombre}: sin hilo abierto; pincha para ${previo ? 'retomarlo' : 'abrirlo'}${alla}`,
                         inicio: [null, null, null], titulo: a.nombre, fijas: [abrir], acciones: [...casas, abrir],

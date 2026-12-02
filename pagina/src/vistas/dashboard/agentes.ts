@@ -8,6 +8,7 @@ import * as S from '../../componentes/senales';
 import { boton } from '../../componentes/boton';
 import * as ui from '../../web/ui';
 import * as cli from '../../cli';
+import { modelo } from '../../modelo';
 import * as mundo from '../../web/mundo';
 import { esc, fechaCorta } from '../../estilo';
 import type { Accion, Pantalla, Tablero } from './pantalla';
@@ -26,7 +27,7 @@ export class PantallaAgentes implements Pantalla {
     private lista?: cli.JsonEstadoAgente[];
     private problemas: string[] = [];
     private error = '';
-    private eliminados: { clave: string; nombre: string; carpeta: string }[] = [];
+    private eliminados: { clave: string; nombre: string; carpeta: string; maquina?: string }[] = [];
 
     readonly acciones: Record<string, Accion> = {
         'agentes-leer': () => this.leer(),
@@ -39,15 +40,20 @@ export class PantallaAgentes implements Pantalla {
         'agente-eliminar': async v => {
             const x = v ? this.de(v) : undefined;
             if (!x) return;
-            await ui.orden('telar.agenteEliminar', { clave: x.agente.clave, nombre: x.agente.nombre, maquina: x.maquina ?? '' });
+            // uno que está solo aquí, sin máquina: el servidor lo elimina donde esté su carpeta
+            await ui.orden('telar.agenteEliminar', { clave: x.agente.clave, nombre: x.agente.nombre, maquina: x.solo_aqui ? '' : x.maquina ?? '' });
             await this.leer();
         },
         'agente-restaurar': async v => {
             if (!v) return;
-            const r = await cli.restaurarAgente(v);
-            if (!r.datos || r.datos.codigo !== 0) { void ui.falla(`telar: no se pudo: ${r.error ?? r.datos?.error ?? 'sin respuesta'}`); return; }
+            // en la máquina que lo eliminó, si el movimiento todavía no llega a esta (su marca lo dice)
+            const e = this.eliminados.find(x => x.clave === v);
+            const r = await cli.restaurarAgente(v, e?.maquina ?? '');
+            if (!r.datos?.ok) { void ui.falla(`telar: no se pudo: ${r.error ?? 'sin respuesta'}`); return; }
             void ui.estado(`telar: ${v} de vuelta; sus hilos siguen en el archivo`, 5000);
-            await this.leer();
+            // y de vuelta en AGENTES: la configuración se relee ahora, no en la próxima ficha
+            modelo.invalidar();
+            await Promise.all([this.leer(), modelo.sondear(true)]);
         },
     };
 
@@ -158,21 +164,25 @@ export class PantallaAgentes implements Pantalla {
         const visibles = (this.lista ?? []).filter(x => mundo.seVeAgente({ clave: x.agente.clave, mundo: x.mundo }));
         for (const x of visibles) {
             const a = x.agente;
-            const estado = x.solo_aqui ? '<span style="color: var(--amarillo)">solo en esta máquina</span>'
+            // su carpeta está solo aquí y vive en otra máquina, donde no está: no se ofrece lo que va allá (encargar, ir a
+            // su hilo); la línea dice qué pasa y qué hacer, y eliminarlo funciona aquí
+            const solo = !!x.solo_aqui;
+            const estado = solo ? `<span style="color: var(--atencion)" title="${esc(x.solo_aqui ?? '')}">${I.alerta} solo en esta máquina</span>`
                 : x.sin_noticias ? 'sin noticias de su máquina' : x.vivo ? (ATENCION[x.atencion] ?? esc(x.atencion)) : 'sin sesión';
             const c = x.conversacion;
             const pct = c?.tope ? Math.min(100, Math.round((c.peso / c.tope) * 100)) : 0;
             h.push('<div class="item-pag">'
                 + `<div class="fila"><b>${esc(a.icono ?? '')} ${esc(a.nombre)}</b><span class="dim"> · ${esc(PRESENCIA[a.presencia ?? 'a-pedido'] ?? '')}`
-                + `${x.maquina ? ` · en ${esc(x.maquina)}` : ''}${a.publico ? ` · ${S.enLinea(S.publico())} público` : ''}</span>`
+                + `${x.maquina && !solo ? ` · en ${esc(x.maquina)}` : ''}${a.publico ? ` · ${S.enLinea(S.publico())} público` : ''}</span>`
                 + `<span class="der">${estado}</span></div>`
-                + (x.solo_aqui ? `<div class="fila" style="color: var(--amarillo)">${esc(x.solo_aqui)}</div>` : '')
+                + (solo ? `<div class="fila" style="color: var(--atencion); white-space: normal">${esc(x.solo_aqui ?? '')}</div>` : '')
                 + (a.para ? `<div class="fila dim">${esc(a.para)}</div>` : '')
                 + (c && c.peso ? `<div class="fila dim">conversación ${esc(mb(c.peso))}${c.tope ? ` de ${esc(mb(c.tope))} (${pct} %)` : ''}`
                     + `${x.rotacion ? ` · <span style="color: var(--amarillo)">${I.releer} rotando (${esc(x.rotacion)})</span>` : ''}`
                     + `${x.relevo ? ` · último relevo ${esc(fechaCorta(x.relevo.cuando))}` : ''}</div>` : '')
-                + `<div class="fila"><a data-accion="agente-encargar" data-valor="${esc(a.clave)}">encargar</a>`
-                + ` · <a data-accion="agente-ir" data-valor="${esc(a.clave)}">ir a su hilo</a>`
+                + '<div class="fila">'
+                + (solo ? '' : `<a data-accion="agente-encargar" data-valor="${esc(a.clave)}">encargar</a>`
+                    + ` · <a data-accion="agente-ir" data-valor="${esc(a.clave)}">ir a su hilo</a>`)
                 + (x.vivo ? ` · <a data-accion="agente-rotar" data-valor="${esc(a.clave)}" title="que escriba su relevo y empiece otra conversación">rotar con relevo</a>` : '')
                 // lo que destruye, en el de peligro de verdad: el botón con texto (componentes/boton.ts), una celda sola
                 + `<span class="der">${boton({ texto: 'eliminar', accion: 'agente-eliminar', valor: a.clave, tono: 'peligro', icono: I.descartar,
@@ -188,7 +198,8 @@ export class PantallaAgentes implements Pantalla {
         if (this.eliminados.length) {
             h.push('<div class="subcab"><b>Eliminados</b><span class="dim"> · su carpeta, aparte; sus hilos, en el archivo</span></div>');
             for (const e of this.eliminados) {
-                h.push(`<div class="fila dim">${esc(e.nombre)} · ${esc(e.carpeta)}<span class="der">`
+                const donde = e.carpeta || `en ${e.maquina ?? 'otra máquina'}: el movimiento todavía no llega a esta`;
+                h.push(`<div class="fila dim">${esc(e.nombre)} · ${esc(donde)}<span class="der">`
                     + `<a data-accion="agente-restaurar" data-valor="${esc(e.clave)}">${I.desarchivar} traer de vuelta</a></span></div>`);
             }
         }

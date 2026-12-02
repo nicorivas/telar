@@ -32,7 +32,7 @@ def una(id_="2026-11-18T13:00", **cambios) -> dict:
                    "avanzadas": [{"id": "tarea:T540", "linea": "nota de Carla", "por": "minuta del 17-nov", "enlace": "archivo:minuta.md"}],
                    "cerradas": [{"id": "tarea:T512", "como": "hecha", "linea": "el correo salió", "por": "respuesta de Ana"}]},
         "te_esperan": [{"id": "tarea:T540", "pide": "decidir", "linea": "Molino: ¿se conecta?", "peso": 3, "vence": "2026-11-20"}],
-        "borradores": [{"para": "Inés Vega", "asunto": "Informe", "enlace": "gmail:r-1", "tarea": "tarea:T470", "por": "correo de Inés"}],
+        "borradores": [{"para": "Inés Soto", "asunto": "Informe", "enlace": "gmail:r-1", "tarea": "tarea:T470", "por": "correo de Inés"}],
     }
     p.update(cambios)
     return p

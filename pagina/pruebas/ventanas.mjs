@@ -306,8 +306,8 @@ async function limpiar(t) { dialogo()?.remove(); t.vigia.abierta = null; documen
     assert.equal(t.vigia.cuantas, 1);
     const s = V.silencioHtml(t.vigia);
     assert.ok(s.si);
-    assert.match(s.html, /no molestar · 1/);
-    assert.match(s.ayuda, /1 espera y salen al terminar/);
+    assert.doesNotMatch(s.html, /no molestar|txt/, 'solo el ícono, sin texto');
+    assert.match(s.ayuda, /^no molestar: .*1 espera y salen al terminar/);
     await t.vigia.silenciar(false);
     assert.ok(dialogo(), 'al apagarlo, sale lo que llegó');
     // una reunión que empieza con la ventana abierta: se cierra
@@ -315,7 +315,8 @@ async function limpiar(t) { dialogo()?.remove(); t.vigia.abierta = null; documen
     await t.vigia.revisar();
     assert.equal(dialogo(), null);
     assert.equal(t.vigia.enSilencio(), 'en reunión');
-    assert.match(V.silencioHtml(t.vigia).html, /en reunión · 1/);
+    assert.doesNotMatch(V.silencioHtml(t.vigia).html, /en reunión/);
+    assert.match(V.silencioHtml(t.vigia).ayuda, /^en reunión: .*1 espera/);
     t.reunion = '';
     await t.vigia.revisar();
     assert.ok(dialogo(), 'terminó la reunión: sale');

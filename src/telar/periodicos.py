@@ -615,6 +615,15 @@ def _al_historial(config, nombre: str, registro: dict) -> None:
         pass
 
 
+def eliminado(config, clave: str) -> bool:
+    """Si el agente `clave` está eliminado: su carpeta en `_eliminados` o su marca (telar.agentes)."""
+    from telar import agentes as mod_agentes
+
+    b = mod_agentes.base(config)
+    return bool(clave) and (clave in mod_agentes.eliminados_marcados(config)
+                            or (b is not None and (b / mod_agentes.ELIMINADOS / clave).is_dir()))
+
+
 def _encargar(ctx, p: Proceso) -> tuple[int, str, str]:
     """El prompt, encargado al agente residente: su hilo de siempre, no uno nuevo."""
     _preparar_entorno()
@@ -622,6 +631,9 @@ def _encargar(ctx, p: Proceso) -> tuple[int, str, str]:
     from telar import encargos
 
     agente = next((a for a in mod_agentes.descubrir(ctx.config) if a.clave == p.agente), None)
+    if agente is None and eliminado(ctx.config, p.agente):
+        # un agente eliminado no recibe encargos: su periódico no corre (sin falla), y vuelve solo si se restaura
+        return 0, f"no corrió: el agente «{p.agente}» está eliminado (telar agentes restaurar {p.agente})", ""
     if agente is None:
         return 1, f"no hay un agente «{p.agente}» en [agentes] carpeta", ""
     from telar import bus as mod_bus

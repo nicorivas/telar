@@ -219,8 +219,8 @@
   .todo-fuente .item-sufijo .tono-tenue { display: none; }
 }
 
-/* «no molestar» en la banda (web/ventanas.ts, montarSilencio): la campana tenue; tachada, con por qué y cuántas esperan,
-   en el color de atención. Va justo antes del mundo, a la derecha */
+/* «no molestar» en la banda (web/ventanas.ts, montarSilencio): la campana tenue, y tachada en el mismo gris, sin texto,
+   para que no destaque (por qué y cuántas esperan, en el globo). Va justo antes del mundo, a la derecha */
 .banda-silencio {
   flex: none;
   margin-inline-start: auto;
@@ -232,7 +232,6 @@
 
   &[hidden] { display: none; }
   &:hover { color: var(--texto); }
-  &.si { color: var(--atencion); }
   & > .i { display: inline-block; inline-size: 2ch; text-align: center; }
 }
 .banda-silencio:not([hidden]) + .banda-mundo { margin-inline-start: 0; }

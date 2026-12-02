@@ -51,6 +51,7 @@ import * as CM from './catalogo-mundos';
 import * as CA from './catalogo-animaciones';
 import * as CP from './catalogo-pestanas';
 import * as CMS from './catalogo-mensaje';
+import * as CD from './catalogo-dormido';
 import * as RU from './catalogo-rutinas';
 import * as EQ from './catalogo-equipo';
 import * as CE from './catalogo-campos';
@@ -1191,10 +1192,10 @@ function seccionPantalla(): string {
             vistas: [{ accion: 'x', icono: I.foco, nombre: 'foco', si: true }, { accion: 'x', icono: I.lista, nombre: 'lista' }],
             acciones: [{ accion: 'x', icono: I.filtro, ayuda: 'un filtro', tono: 'amarillo' }, { accion: 'x', icono: I.config, ayuda: 'configurar' },
                 { accion: 'x', icono: I.releer, ayuda: 'releer (r)' }] })],
-        ['la de un módulo', 'una vista sin ícono propio va con su nombre; un atajo, con su tecla', barraPantalla({
+        ['la de un módulo', 'una vista sin ícono propio va con su nombre; un atajo, con el ícono del agente', barraPantalla({
             nombre: 'proyectos', color: 'verde', ayuda: '86 proyectos',
             vistas: [{ accion: 'x', icono: I.tabla, nombre: 'proyectos' }, { accion: 'x', nombre: 'gantt', si: true }],
-            acciones: [{ accion: 'x', tecla: 'm', ayuda: 'un atajo: lanza un agente', tono: 'violeta' }, { accion: 'x', icono: I.releer, ayuda: 'releer (r)' }] })],
+            acciones: [{ accion: 'x', icono: I.agente, ayuda: 'un atajo: lanza un agente', tono: 'violeta' }, { accion: 'x', icono: I.releer, ayuda: 'releer (r)' }] })],
         ['una ficha', '«‹» vuelve a de donde se vino; ← → pasan a otra (cuál de cuántas, en su globo)', barraPantalla({
             volver: { accion: 'x', icono: I.atras, ayuda: 'volver a leer (⎋)' }, nombre: 'leer', color: 'magenta',
             acciones: [{ accion: 'x', icono: I.anterior, ayuda: 'la anterior (←) · 1 de 10' }, { accion: 'x', icono: I.adelante, ayuda: 'la siguiente (→) · 1 de 10' }] })],
@@ -1435,7 +1436,7 @@ function paginaDeModo(m: ModoEntero, tel: boolean): string {
 }
 
 /** La pestaña de Táctica en DASHBOARD, la primera: absorbe «ahora» y «te esperan». */
-const PESTANA_TACTICA: PestanaDashboard = { clave: 'tactica', accion: 'pantalla', valor: 'tactica', nombre: 'táctica', tecla: 'a' };
+const PESTANA_TACTICA: PestanaDashboard = { clave: 'tactica', accion: 'pantalla', valor: 'tactica', nombre: 'táctica' };
 const pestanasSin = (...fuera: string[]) => BARRA.pestanas.filter(x => !fuera.includes(x.clave));
 
 /** Los modos que se ven a pantalla completa: cada uno arma lo suyo con lo que sigue a #<modo>/ver/ (`null`, si no le
@@ -1477,7 +1478,7 @@ function marcoRutinas(html: string, px: number): string {
 
 // #equipo/ver/<persona|lista>/<ficha|apreciaciones>[/traidas]: el prototipo de la vista «equipo» (catalogo-equipo.ts), con
 // su pestaña en DASHBOARD
-const PESTANA_EQUIPO: PestanaDashboard = { clave: 'equipo', accion: 'pantalla', valor: 'equipo', nombre: 'equipo', tecla: '' };
+const PESTANA_EQUIPO: PestanaDashboard = { clave: 'equipo', accion: 'pantalla', valor: 'equipo', nombre: 'equipo' };
 MODOS_ENTEROS.equipo = resto => {
     const e = conEquipo(() => EQ.entera(resto, window.innerWidth <= 700));
     return e ? { nombre: 'equipo', ahora: 11 * 60 + 40, pantalla: e.pantalla, titulo: e.titulo, pestanas: [...BARRA.pestanas, PESTANA_EQUIPO], activa: 'equipo' } : null;
@@ -1626,6 +1627,8 @@ const PAGINAS: Pagina[] = [
         estados(() => CM.seccionEstados(columnasElegidas(), celda, nombreColumna)),
         { clave: 'artes', nombre: 'los artes', dibujar: () => CM.seccionArtes(columnasElegidas()[0], celda) },
         { clave: 'probar', nombre: 'probar uno', dibujar: () => CM.seccionProbar(columnasElegidas()[0], celda) }] },
+    { clave: 'dormido', nombre: 'hilo dormido', grupo: 'contenedores', padre: 'ventana', pestanas: [
+        estados(() => CD.seccionEstados(columnasElegidas(), celda, titulos(), anchas()))] },
     { clave: 'contestar', nombre: 'contestar', grupo: 'contenedores', padre: 'ventana', pestanas: [estados(seccionContestar), anatomia(undefined, 'resumen, lo plegado, las opciones, «Otra cosa…» y el pie')] },
     { clave: 'tactica', nombre: 'táctica (prototipo)', grupo: 'contenedores', pestanas: [{ clave: 'disposiciones', nombre: 'disposiciones', dibujar: seccionTactica },
         estados(seccionTacticaEstados), { clave: 'urgencia', nombre: 'la urgencia', dibujar: seccionTacticaUrgencia }] },

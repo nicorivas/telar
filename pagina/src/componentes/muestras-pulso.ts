@@ -29,7 +29,7 @@ export function pasadasDeMuestra(ahora = Date.now()): JsonSinVer & { pasadas: Js
                 { fuente: 'minutas', llegaron: 1, archivados: 0, error: '', nota: 'la del comité, encargada a Secretaría', mundo: 'trabajo' },
             ],
             tareas: {
-                nuevas: [{ id: 'tarea:T580', linea: 'Arcilla: retrospectiva el jueves 26 a las 16:30 con Carla', mundo: 'trabajo',
+                nuevas: [{ id: 'tarea:T580', linea: 'Arcilla: retrospectiva el jueves a las 11:00 con Carla', mundo: 'trabajo',
                     por: 'correo de Carla Rojas', fuente: 'correo-trabajo', enlace: 'https://mail.google.com/mail/u/0/#inbox/r-580' }],
                 avanzadas: [
                     { id: 'tarea:T540', linea: 'Molino: Carla pregunta si se conecta o comparte el Doc', mundo: 'trabajo',
@@ -44,7 +44,7 @@ export function pasadasDeMuestra(ahora = Date.now()): JsonSinVer & { pasadas: Js
                 { id: 'tarea:T540', pide: 'decidir', linea: 'Molino: ¿te conectas o compartes el Doc?', peso: 3, vence: hoy, mundo: 'trabajo' },
                 { id: 'tarea:T591', pide: 'decidir', linea: 'El auto: ¿lo llevas al taller el sábado?', peso: 1, vence: '', mundo: 'personal' },
             ],
-            borradores: [{ para: 'Inés Vega', asunto: 'Informe: revisión de literatura', enlace: '', tarea: 'tarea:T470', mundo: 'trabajo',
+            borradores: [{ para: 'Inés Soto', asunto: 'Informe: revisión de literatura', enlace: '', tarea: 'tarea:T470', mundo: 'trabajo',
                 por: 'correo de Inés', fuente: 'correo-trabajo' }],
             vencidas_sin_propuesta: ['tarea:T405', 'tarea:T566'],
             mundos_vencidas: { 'tarea:T405': 'trabajo', 'tarea:T566': 'personal' },
