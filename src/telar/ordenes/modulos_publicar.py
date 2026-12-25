@@ -108,6 +108,12 @@ descripcion = "un saludo, para probar que el módulo anda"
 comando = ["python3", "bin/hola.py"]
 consulta = true
 
+# una vista: algo suyo en la página, con su lugar (pestana, apps, hilos, dia o decisiones). La de una clave igual a su lugar se llama
+# como el módulo; otra, {nombre}-<clave>. Su comando imprime una página en JSON (docs/contratos.md, «Una página»)
+# [vistas.pestana]
+# aparece = "pestana"
+# comando = ["python3", "bin/pagina.py"]
+
 # lo que el agente de cada hilo sabe de este módulo al arrancar (una o dos líneas)
 [contexto]
 texto = "El módulo {nombre}: `telar {nombre} hola`."
@@ -206,6 +212,8 @@ def revisar_carpeta(carpeta: Path) -> list[tuple[str, str]]:
         salida.append(("falla", "falta la descripción (la del ejemplo no vale): una frase de lo que hace"))
     if m.nombre in _ordenes_de_telar():
         salida.append(("falla", f"«{m.nombre}» es una orden de telar: `telar {m.nombre}` no llegaría al módulo"))
+    if m.de_antes:
+        salida.append(("aviso", f"{m.aviso_de_antes}: telar vista --migrar {carpeta}"))
     for verbo, orden in m.ordenes.items():
         comando = orden.get("comando") if isinstance(orden, dict) else None
         primero = (comando or [""])[0] if isinstance(comando, list) else ""

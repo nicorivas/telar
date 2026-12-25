@@ -1,11 +1,14 @@
 """Lo que carga el contexto de un hilo (docs/contratos.md, «telar hilo contexto»): cuánto pesa su conversación ahora,
 desde cuándo, y de qué está hecho — lo que todo hilo carga sin pedirlo (los CLAUDE.md, la memoria, los hooks, la
 lista de skills, los MCP), lo que carga al entrar a carpetas, lo que leyó, lo que se repite en cada mensaje y lo que
-le llegó de otros hilos —, cada cosa con su ruta, su tamaño y cuántas veces entró. Nunca su contenido.
+le llegó de otros hilos —, cada cosa con su ruta, su tamaño y cuántas veces entró. El resumen no lleva el contenido:
+cada cosa dice dónde está (`piezas`), y su texto —lo que el modelo vio— se pide aparte, al abrirla (`pieza`), de a
+trozos con tope.
 
 Se calcula en la máquina donde vive la conversación (telar.conversacion.carga, con lo que sabe su agente:
 telar.agente.carga_claude); de otra, se le pide a su nodo por el bus (el verbo `contexto`). Lo usan
-`telar hilo contexto`, `GET /contexto` y la hoja «contexto» de la barra de la derecha de la página (web/carga.ts).
+`telar hilo contexto`, `GET /contexto` (y `GET /contexto/pieza`) y la hoja «contexto» de la barra de la derecha de la
+página (web/carga.ts).
 """
 
 from __future__ import annotations
@@ -59,6 +62,57 @@ def de_hilo(ctx, hilo: str = "", *, maquina: str = "", de_otra: bool = False) ->
     return _aqui(ctx, hilo, de_otra=de_otra)
 
 
+class PiezaDeContexto(BaseModel):
+    """`{hilo, maquina, conversacion, texto, caracteres, desde, falta, partes}`."""
+
+    hilo: str
+    maquina: str = ""
+    conversacion: str = ""
+    #: el trozo de ahora: desde `desde`, hasta el tope; `falta`, lo que queda después
+    texto: str = ""
+    caracteres: int = 0
+    desde: int = 0
+    falta: int = 0
+    #: cuántas veces que entró se juntaron en el texto
+    partes: int = 0
+
+
+def pieza(ctx, hilo: str, conversacion: str, piezas: list[str], *, desde: int = 0, maquina: str = "",
+          de_otra: bool = False) -> PiezaDeContexto:
+    """El texto de una cosa del contexto del hilo (sus `piezas`, del resumen), de a trozos con tope
+    (telar.conversacion.pieza). Con `maquina` (otra), se le pide a esa por el bus (el verbo `contexto-pieza`)."""
+    from telar import bus as mod_bus
+
+    if maquina and mod_bus.hay_bus(ctx.config) and maquina != mod_bus.maquina(ctx.config):
+        if not hilo:
+            raise ErrorDeServicio("¿qué hilo de esa máquina?", 422)
+        r = mod_bus.pedir(ctx.config, maquina, "contexto-pieza",
+                          {"hilo": hilo, "conversacion": conversacion, "piezas": list(piezas), "desde": desde}, espera=30)
+        if not r.get("ok"):
+            raise ErrorDeServicio(r.get("error") or f"{maquina} no respondió", int(r.get("codigo") or 502))
+        return PiezaDeContexto(**{**r["pieza"], "maquina": maquina})
+    from telar import conversacion as mod_conversacion
+
+    h = _hilo(ctx, hilo, de_otra=de_otra)
+    try:
+        r = mod_conversacion.pieza(ctx.config, list(h.sesiones), conversacion, list(piezas), desde=desde)
+    except mod_conversacion.ErrorDeConversacion as e:
+        raise ErrorDeServicio(str(e), 404) from e
+    return PiezaDeContexto(hilo=h.nombre, **r)
+
+
+def pieza_para_otra(ctx, pedido: dict) -> dict:
+    """Lo que responde el nodo al verbo `contexto-pieza`: el texto, o el error con su código."""
+    try:
+        piezas = pedido.get("piezas")
+        r = pieza(ctx, str(pedido.get("hilo", "")), str(pedido.get("conversacion", "")),
+                  [str(x) for x in piezas] if isinstance(piezas, list) else [], desde=int(pedido.get("desde") or 0),
+                  de_otra=True)
+        return {"ok": True, "pieza": r.model_dump(mode="json")}
+    except (ErrorDeServicio, ValueError) as e:
+        return {"ok": False, "error": str(e), "codigo": getattr(e, "codigo", 422)}
+
+
 def para_otra(ctx, pedido: dict) -> dict:
     """Lo que responde el nodo al verbo `contexto`: lo que carga el hilo, o el error con su código."""
     try:
@@ -68,8 +122,9 @@ def para_otra(ctx, pedido: dict) -> dict:
         return {"ok": False, "error": str(e), "codigo": e.codigo}
 
 
-def _aqui(ctx, hilo: str, *, de_otra: bool) -> CargaDeHilo:
-    from telar import conversacion, historia
+def _hilo(ctx, hilo: str, *, de_otra: bool):
+    """El hilo (este, si no se dice), con lo que `[bus] no_leer` veta a otra máquina."""
+    from telar import historia
     from telar.ordenes import _comun
 
     tel = _comun.tejer(ctx, con_ficha=False)
@@ -83,6 +138,13 @@ def _aqui(ctx, hilo: str, *, de_otra: bool) -> CargaDeHilo:
             raise ErrorDeServicio("¿qué hilo? fuera de un hilo, di cuál: telar hilo contexto <hilo>", 404)
     if de_otra and historia.vetado(historia.no_leer(ctx.config), h.nombre, tel.estado.vinculos().get(h.nombre, "")):
         raise ErrorDeServicio(f"«{h.nombre}» no se lee desde otra máquina ([bus] no_leer)", 403)
+    return h
+
+
+def _aqui(ctx, hilo: str, *, de_otra: bool) -> CargaDeHilo:
+    from telar import conversacion
+
+    h = _hilo(ctx, hilo, de_otra=de_otra)
     agente = getattr(ctx.config.agente, "nombre", "") or ""
     if not h.sesiones:
         raise ErrorDeServicio(f"«{h.nombre}» no tiene una conversación que telar sepa leer: no se sabe qué cargó"

@@ -12,7 +12,7 @@ const suave = (u: number) => u * u * (3 - 2 * u);
 registrarAnimacion('esperando', {
     nombre: 'esperando',
     que: 'un hilo tenso: un pulso doble corre hasta el nudo del otro lado, que se enciende al llegar',
-    para: 'un hilo que te espera (o espera a otro hilo): su fila en la barra, «te esperan»',
+    para: 'un hilo que te espera (o espera a otro hilo): su fila en la barra',
     porque: 'esperar es tensión, no ruido: un latido que llega y se calma, y el nudo que dice dónde',
     fps: 15,
     quieto: .62,

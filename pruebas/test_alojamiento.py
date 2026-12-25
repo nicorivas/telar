@@ -53,10 +53,11 @@ class EnLaMaquinaDelBus(Prueba):
         self.addCleanup(entorno.stop)
         self.secretos = {"ana": SECRETO_ANA, "bruno": SECRETO_BRUNO, "carla": "c" * 48, "beto": "b" * 48}
         cuentas.escribir(cuentas.carpeta(), {n: cuentas.hashear(s) for n, s in self.secretos.items()})
-        personas.atender("ana", "ana", {"accion": "rol", "nombre": "beto", "rol": "admin"})
+        # antes de tocar las cuentas: cambiar un rol recarga el bus, y sin el doble era el de la máquina
         recarga = mock.patch.object(unirse, "recargar_bus", return_value="")
         recarga.start()
         self.addCleanup(recarga.stop)
+        personas.atender("ana", "ana", {"accion": "rol", "nombre": "beto", "rol": "admin"})
         self.config = SimpleNamespace(bus=SimpleNamespace(url="nats://100.64.0.10:4222", persona="ana",
                                                           administra="", token="", maquina="telar"))
         self.pedidos_al_ayudante: list[dict] = []

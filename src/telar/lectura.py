@@ -15,14 +15,19 @@ Dos formas de encontrar una sección:
     convención mínima, que no sabe cómo se llaman las secciones de nadie.
 
 El front matter YAML (`---` … `---` al principio) se descuenta antes de leer: si
-no, el primer párrafo de cualquier documento sería su metadata.
+no, el primer párrafo de cualquier documento sería su metadata. De él se lee una sola
+cosa, `responsable: Nombre Apellido`: quién lleva la unidad. Una casilla que no dice de
+quién es (ni `@Nombre Apellido:` al comienzo ni `@owner(…)`) es de ese responsable, y lo
+dice (`Pendiente.dueno_de = "documento"`); la marca de la línea manda sobre lo heredado.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from telar.modelo import Ficha, Pendiente
 from telar.perfil import Arquetipo, Perfil, Seccion
@@ -30,11 +35,16 @@ from telar.perfil import Arquetipo, Perfil, Seccion
 __all__ = [
     "leer",
     "parsear",
+    "marcas",
+    "responsable_de",
+    "heredar",
     "limpiar",
     "sin_escapes",
     "indice",
     "ubicar",
     "ficha_de",
+    "tablas_de_campos",
+    "TablaDeCampos",
 ]
 
 _ENCABEZADO = re.compile(r"^(#{1,6})\s+(.*)$")
@@ -98,6 +108,28 @@ def _sin_front(texto: str) -> str:
     return _FRONT.sub("", texto, count=1)
 
 
+#: `responsable: Ana Pérez` en el front matter (una línea, sin sangría: un valor anidado no es este)
+_RESPONSABLE = re.compile(r"^responsable[ \t]*:[ \t]*(.*?)[ \t]*$", re.M)
+
+
+def responsable_de(texto: str) -> str:
+    """El `responsable:` del front matter del documento, o "" si no lo dice. Las comillas y una `@` delante
+    («@Ana Pérez») no son parte del nombre."""
+    m = _FRONT.match(texto)
+    r = _RESPONSABLE.search(m.group(0)) if m else None
+    if r is None:
+        return ""
+    return r.group(1).strip().strip("\"'").strip().lstrip("@").strip()
+
+
+def heredar(pendientes: tuple[Pendiente, ...], responsable: str) -> tuple[Pendiente, ...]:
+    """Los pendientes con el responsable del documento en los que no dicen quién (`dueno_de = "documento"`). Los
+    que lo dicen, como estaban: la marca de la línea manda."""
+    if not responsable:
+        return pendientes
+    return tuple(p if p.dueno else replace(p, dueno=responsable, dueno_de="documento") for p in pendientes)
+
+
 class _Linea(str):
     """Una línea del documento que sabe, si es una casilla, cuál es entre las que dicen lo mismo: la `cual`-ésima
     de `de` (desde 1, en el orden del documento). Las secciones se reparten las líneas (y una sección se queda
@@ -106,6 +138,28 @@ class _Linea(str):
 
     cual: int = 0
     de: int = 0
+    #: su número en el documento entero (desde 0, contando el front matter, como las cuenta telar.frontmatter); -1 si
+    #: no se sabe
+    n: int = -1
+
+
+def _numeradas(texto: str) -> list[_Linea]:
+    """Las líneas del documento sin su front matter, como `_sin_front(texto).splitlines()`, cada una con su número en
+    el documento entero (`n`): el de su línea partida por «\\n», que es como cuenta las líneas telar.frontmatter. Así
+    lo que lee la ficha se puede escribir en el mismo lugar (`tablas_de_campos`)."""
+    front = _FRONT.match(texto)
+    desde = front.group(0).count("\n") if front else 0
+    cuerpo = texto[front.end():] if front else texto
+    crudas = cuerpo.split("\n")
+    if crudas and crudas[-1] == "":
+        crudas.pop()  # el salto del final no abre una línea (splitlines tampoco)
+    salida: list[_Linea] = []
+    for n, cruda in enumerate(crudas, desde):
+        for pedazo in cruda.splitlines() or [""]:
+            linea = _Linea(pedazo)
+            linea.n = n
+            salida.append(linea)
+    return salida
 
 
 def _con_lugar(lineas: list[str]) -> list[str]:
@@ -118,7 +172,7 @@ def _con_lugar(lineas: list[str]) -> list[str]:
         if not valor:
             salida.append(linea)
             continue
-        propia = _Linea(linea)
+        propia = linea if isinstance(linea, _Linea) else _Linea(linea)
         por_texto.setdefault(valor, []).append(propia)
         salida.append(propia)
     for iguales in por_texto.values():
@@ -267,6 +321,7 @@ def _casillas(cuerpo: list[str], maximo: int, origen: str) -> tuple[Pendiente, .
                 en_curso=marca == ">",
                 origen=origen,
                 dueno=dueno,
+                dueno_de="linea" if dueno else "",
                 vence=vence,
                 id_casilla=ident.group(1) if ident else "",
                 cual=getattr(linea, "cual", 0),
@@ -288,13 +343,21 @@ def _casillas(cuerpo: list[str], maximo: int, origen: str) -> tuple[Pendiente, .
 
 
 def _tabla(cuerpo: list[str], maximo: int) -> dict[str, str]:
+    return _tabla_y_lugar(cuerpo, maximo)[0]
+
+
+def _tabla_y_lugar(cuerpo: list[str], maximo: int) -> tuple[dict[str, str], tuple[int, int] | None]:
+    """(la primera tabla del cuerpo, fila → celda de al lado; dónde está en el documento: (su primera línea, la que
+    sigue a la última), con los números de `_numeradas`, o None si no hay tabla o no se sabe)."""
     filas: list[list[str]] = []
+    vistas: list[str] = []
     for linea in cuerpo:
         m = _FILA.match(linea)
         if not m:
             if filas:
                 break  # la tabla terminó; otra tabla más abajo no es esta
             continue
+        vistas.append(linea)
         if _SEPARADOR.match(linea):
             continue
         celdas = [limpiar(c) for c in m.group(1).split("|")]
@@ -307,7 +370,9 @@ def _tabla(cuerpo: list[str], maximo: int) -> dict[str, str]:
             filas = filas[1:]
     if maximo:
         filas = filas[:maximo]
-    return {f[0]: f[1] for f in filas}
+    numeros = [getattr(x, "n", -1) for x in vistas]
+    lugar = (numeros[0], numeros[-1] + 1) if filas and min(numeros) >= 0 else None
+    return {f[0]: f[1] for f in filas}, lugar
 
 
 def _valor(seccion: Seccion, cuerpo: list[str], captura: str | None):
@@ -332,6 +397,8 @@ def _vacio(valor) -> bool:
 
 def _buscar(seccion: Seccion, bloques: list[tuple[int, str, list[str]]]):
     """El valor de una sección: anclada por su encabezado, o lo primero que calce."""
+    if seccion.tipo == "tabla":
+        return _buscar_tabla(seccion, bloques)[0]
     patron = seccion.patron
     if patron is not None:
         for _, encabezado, cuerpo in bloques:
@@ -355,6 +422,48 @@ def _buscar(seccion: Seccion, bloques: list[tuple[int, str, list[str]]]):
     return None
 
 
+def _buscar_tabla(seccion: Seccion, bloques) -> tuple[dict[str, str] | None, tuple[int, int] | None]:
+    """El valor de una sección `tabla` y dónde está su tabla en el documento (`_tabla_y_lugar`): la primera tabla bajo
+    su encabezado, o, sin encabezado, la primera tabla con filas del documento. (None, None) si no la encuentra."""
+    patron = seccion.patron
+    if patron is not None:
+        for _, encabezado, cuerpo in bloques:
+            if encabezado and patron.search(encabezado):
+                return _tabla_y_lugar(cuerpo, seccion.maximo)
+        return None, None
+    for _, _, cuerpo in bloques:
+        valor, lugar = _tabla_y_lugar(cuerpo, seccion.maximo)
+        if valor:
+            return valor, lugar
+    return None, None
+
+
+class TablaDeCampos(NamedTuple):
+    """La tabla de una sección `tabla` en un documento (`tablas_de_campos`)."""
+
+    #: el nombre de la sección («info»)
+    seccion: str
+    #: su `encabezado`, la expresión que la ancla; None si no está anclada (es la primera tabla del documento)
+    encabezado: str | None
+    #: dónde está su tabla: (su primera línea, la que sigue a la última), contando las líneas del documento entero desde
+    #: 0, como telar.frontmatter; None si el documento no la tiene
+    lugar: tuple[int, int] | None
+
+
+def tablas_de_campos(texto: str, arquetipo: Arquetipo) -> list[TablaDeCampos]:
+    """Las tablas de donde la ficha lee los campos de un documento (`{campo:X}`): una por cada sección `tabla` de su
+    arquetipo, en su orden, la tenga o no el documento. [] si el arquetipo no declara ninguna sección `tabla`.
+
+    Es la regla única de `{campo:X}`: la fila X de estas tablas, y de ninguna otra. La usan la ficha (`parsear`, de
+    donde salen los campos de `telar proyectos`) y el editor de campos (telar.campos, al leer, escribir y agregar la
+    fila que falta), así que no pueden decir cosas distintas."""
+    secciones = [s for s in arquetipo.secciones if s.tipo == "tabla"]
+    if not secciones:
+        return []
+    bloques = _bloques(_con_lugar(_numeradas(texto)))
+    return [TablaDeCampos(s.nombre, s.encabezado, _buscar_tabla(s, bloques)[1]) for s in secciones]
+
+
 # ── la ficha ────────────────────────────────────────────────────────────────────
 
 def parsear(
@@ -365,7 +474,7 @@ def parsear(
     leida: datetime | None = None,
 ) -> Ficha:
     """Arma la `Ficha` de un texto según las secciones que declara el arquetipo."""
-    bloques = _bloques(_con_lugar(_sin_front(texto).splitlines()))
+    bloques = _bloques(_con_lugar(_numeradas(texto)))
 
     titulo, estado = "", ""
     pendientes: tuple[Pendiente, ...] = ()
@@ -384,7 +493,7 @@ def parsear(
         elif seccion.nombre == "estado":
             estado = valor if isinstance(valor, str) else str(valor)
         elif seccion.nombre == "pendientes":
-            pendientes = _como_pendientes(valor, seccion.nombre)
+            pendientes = heredar(_como_pendientes(valor, seccion.nombre), responsable_de(texto))
         else:
             secciones[seccion.nombre] = valor
 

@@ -1,5 +1,8 @@
 # Las primitivas de telar
 
+**Revisada el 15-dic-2026.** El núcleo y el orden que rigen están en
+[primitivas-revision.md](primitivas-revision.md). Lo de abajo queda como historia, y su lista de pasos se cerró.
+
 Estado: **por construir, en pasos**. Hechos: `telar serve` (la API que se queda corriendo), `telar
 commit` como orden, el primer tipo (`tarea`, en [arquitectura](../arquitectura.md), «Los tipos») y las
 direcciones y los objetos (`telar objeto`, el paso 2). Con su primer paso hecho: el agente como definición,
@@ -197,8 +200,9 @@ Cada uno deja todo funcionando.
    leyendo un tiempo. El diseño, las decisiones abiertas y lo que falta están en [vistas.md](vistas.md).
    Primer paso hecho (22-oct-2026): la configuración lee `[vistas.<clave>]` (una fuente y `aparece`: pestana,
    plan, apps, hilos o dia) y la traduce al leerla a la tabla de antes, así el resto de telar no cambia; un
-   nombre en las dos formas es un error, y `telar doctor` sugiere la vista de cada tabla de antes. Faltan las
-   vistas de un objeto, los módulos, `telar vista` y la forma nueva en `/config`.
+   nombre en las dos formas es un error, y `telar doctor` sugiere la vista de cada tabla de antes. Los módulos, `telar
+   vista` y la migración, hechos (16-dic-2026, [primitivas-revision.md](primitivas-revision.md), paso 5). Faltan las
+   vistas de un objeto y la forma nueva en `/config`.
 7. **Disparadores y estado deseado**: periódicos, teclas y «al cambiar» en `[disparadores]`; el nodo
    reconcilia residentes, periódicos y módulos. El diseño, las decisiones abiertas y lo que falta están en
    [disparadores.md](disparadores.md). Primer paso hecho (22-oct-2026): la configuración lee

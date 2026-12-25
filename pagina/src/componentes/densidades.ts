@@ -3,6 +3,8 @@
 // <html data-densidad>, y la elige el ajuste `densidad` del modo puesto (web/modos.ts). Los mismos nombres que
 // `telar.modos.DENSIDADES`, que valida el ajuste y suma «auto»: amplia en una pantalla táctil, compacta con mouse.
 
+import { TACTIL } from '../web/mensaje-campo';
+
 export interface Densidad { clave: string; nombre: string; descripcion: string }
 
 export const DENSIDADES: readonly Densidad[] = [
@@ -14,7 +16,6 @@ export const DENSIDADES: readonly Densidad[] = [
 export const DE_FABRICA = 'compacta';
 /** la que se elige sola: amplia si se apunta con el dedo, compacta con mouse */
 export const AUTO = 'auto';
-const TACTIL = '(pointer: coarse)';
 
 /** La densidad que se ve con lo pedido: «auto» según el puntero; una que no se conoce, la de fábrica. */
 export function resolver(clave: string): string {

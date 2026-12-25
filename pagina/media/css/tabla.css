@@ -1,0 +1,99 @@
+/* La tabla que corre de lado (componentes/tabla.ts): el marco de una lista con columnas. Cada columna guarda su ancho y, si
+   no caben, corre la tabla: fijos, a la izquierda el nombre de la fila (con sus ranuras) y arriba el encabezado. Es un
+   contenedor: lo que mide «lo que se ve» va en cqi.
+
+   ┌ encabezado: fijo arriba ─────────────────────────────┐
+   │ ranuras  nombre     │ estado   responsable   plazo   ┊ área …
+   │ CABECERA DE SECCIÓN: del ancho que se ve, no corre   │
+   │ fijo a la izquierda │ corre →                     ⋯  ┊
+   └─────────────────────────────────────────────────────┘ */
+
+.tabla {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  /* al llegar al borde, el gesto de lado no sale de la tabla (en un navegador, volvería a la página de antes) */
+  overscroll-behavior-x: contain;
+  /* una fila que se trae a la vista no queda bajo el encabezado */
+  scroll-padding-block-start: var(--pantalla-barra-alto);
+  container: tabla / inline-size;
+
+  /* lo que miden sus filas a su ancho, y a lo menos lo que se ve: ahí el nombre se lleva lo que sobra */
+  & > .tabla-cuerpo { width: max-content; min-width: 100%; }
+
+  & .encabezado { position: sticky; top: 0; z-index: 2; background: var(--superficie); }
+
+  /* el fondo de la fila, que lo fijo repite sobre el de la lista: tapa lo que corre por debajo */
+  & :is(.item, .tabla-fila) { --tabla-fondo: transparent; }
+  & .item:is(:hover, .hover):not(.encabezado, .activa) { --tabla-fondo: var(--item-fondo-hover); }
+  & :is(.item, .tabla-fila).activa { --tabla-fondo: var(--item-fondo-activa); }
+}
+
+.tabla :is(.item:not(.cabecera, .submenu) > :is(.item-inicio, .item-texto), .tabla-marca, .tabla-antes, .tabla-nombre, .tabla-menu) {
+  position: sticky;
+  z-index: 1;
+  background: linear-gradient(var(--tabla-fondo), var(--tabla-fondo)), var(--superficie);
+}
+
+/* corrida, una línea entre lo fijo y lo que pasa por debajo */
+.tabla.corrida :is(.item:not(.cabecera, .submenu) > .item-texto, .tabla-nombre) { box-shadow: 1px 0 0 var(--linea); }
+
+/* la cabecera de una sección (y la de un submenú), del ancho que se ve: no corre */
+.tabla :is(.item.cabecera, .item.submenu) {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  width: 100cqi;
+}
+
+/* la forma ítem: el aire de la fila va en su primera parte, que así lo tapa */
+.tabla-item .item:not(.cabecera, .submenu) {
+  padding-inline-start: 0;
+
+  & > .item-inicio { left: 0; padding-inline-start: var(--item-pad-x); }
+  &.activa > .item-inicio { box-shadow: var(--item-marca-activa); }
+
+  & > .item-texto {
+    left: calc(var(--item-pad-x) + var(--tabla-ranuras, 0) * var(--item-ranura));
+    flex: 1 0 auto;
+    /* lo de antes del nombre (un código) se suma, hasta un tope: siempre queda dónde correr */
+    width: min(var(--tabla-nombre) + var(--tabla-antes, 0ch), 60cqi);
+  }
+}
+
+/* su ⋯, flotando sobre el borde que se ve y no al final de la fila: sin ocupar lugar (su espacio y su celda: item.css) */
+.tabla-item:not(.angosto *) .item-acciones {
+  flex: none;
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  /* tapa también el aire del borde, por donde se vería lo que corre */
+  margin-inline: calc(-2em * var(--item-alto) - var(--item-hueco)) calc(-1 * var(--item-pad-x));
+  padding-inline-end: var(--item-pad-x);
+}
+
+/* la forma grilla: entre lo fijo no hay hueco por donde se vea lo que corre (cada celda cubre el que tiene antes) */
+.tabla-marca { left: 0; align-self: stretch; }
+.tabla :is(.tabla-antes, .tabla-nombre) {
+  left: calc(var(--item-pad-x) + var(--item-ranura) + var(--tabla-previas, 0ch));
+  align-self: stretch;
+  margin-inline-start: calc(-1 * var(--entre-celdas));
+  padding-inline-start: var(--entre-celdas);
+}
+.tabla .tabla-nombre {
+  left: calc(var(--item-pad-x) + var(--item-ranura) + var(--tabla-antes, 0ch));
+  /* un nombre largo no ensancha la columna: mide --tabla-nombre, o lo que sobre */
+  contain: inline-size;
+}
+.tabla-menu { right: 0; align-self: stretch; }
+
+/* en el teléfono, la página corre hacia abajo y la tabla solo de lado */
+.angosto .tabla { overflow: auto hidden; }
+/* y el ⋯ ocupa su lugar al final de cada fila: el encabezado lo deja, para que sus nombres calcen */
+.angosto .tabla-item .encabezado > .item-fin { padding-inline-end: calc(1em * var(--item-alto) + var(--item-hueco)); }
+/* y en uno angosto la forma ítem no corre: el nombre fijo dejaría media pantalla para columnas cortadas. Van el nombre y lo
+   que quien la usa deje a la vista; lo demás, en el detalle, que es un toque en la fila */
+@container tabla (max-width: 52ch) {
+  .angosto .tabla-item > .tabla-cuerpo { width: auto; }
+  .angosto .tabla-item .item:not(.cabecera, .submenu) > .item-texto { flex: 1 1 auto; width: auto; }
+}

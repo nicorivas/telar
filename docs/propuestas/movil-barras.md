@@ -147,7 +147,7 @@ filtros de `window.lienzo.componentes` salen táctiles y en una fila sin tocar l
 |---|---|---|
 | productos | bien: sus pestañas, su buscador con el filtro, la cabecera del detalle y sus campos, táctiles | nada |
 | tablero | sus pestañas y su buscador con los filtros, en una fila táctil; pero cada línea de una fila de dos o tres (el número, «manual · corte…», el presupuesto) mide tres líneas | `plantilla.html`: `--fila-alto` (de `--item-alto`) es el alto de cada línea; que sea el alto mínimo de la fila y sus líneas vayan en `--alto` |
-| decisiones | sus pestañas, táctiles; sus filtros, la lupa y el orden en tres renglones propios; y cada línea de una hipótesis (el título; los votos y su decisión) mide tres líneas | `plantilla.html`: `.fila, .sub… { line-height: var(--item-alto) }` lo mismo que el tablero; y pasar los filtros y el orden como `herramientas` de `C.barraBuscar`, como productos, para que vayan en la fila del buscador |
+| decisiones del registro | sus pestañas, táctiles; sus filtros, la lupa y el orden en tres renglones propios; y cada línea de una hipótesis (el título; los votos y su decisión) mide tres líneas | `plantilla.html`: `.fila, .sub… { line-height: var(--item-alto) }` lo mismo que el tablero; y pasar los filtros y el orden como `herramientas` de `C.barraBuscar`, como productos, para que vayan en la fila del buscador |
 | gantt | no usa los componentes: su barra (los íconos de vista, los filtros en fichas de varias filas, la búsqueda) y sus filas van en px fijos | declarar `"componentes": true` y armar su barra con `C.pestanas`, `C.barraBuscar` y `C.filtros` (plegados), y el alto de sus filas de `--item-alto` |
 
 ### Medido
@@ -224,7 +224,7 @@ dashboard (ahora, te esperan, calendario, correo) y los lienzos de los módulos,
 
 ## Conexiones
 
-- [Los componentes](componentes.md) — los tokens y las densidades de donde salen estos altos.
+- [El sistema de diseño](../diseno.md) — los tokens y las densidades de donde salen estos altos.
 - [La auditoría de proyectos](auditoria-proyectos.md) — midió la misma pantalla en el teléfono, con el mismo método.
 - [Modos](modos.md) — la banda de los modos, la segunda barra.
 - [README.md](README.md) — el plan de las propuestas.

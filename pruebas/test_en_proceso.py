@@ -129,20 +129,19 @@ class LosPeriodicos(Prueba):
 
 @unittest.skipIf(not HAY_FASTAPI, "sin fastapi (el extra «serve»)")
 class LaReunion(Prueba):
-    """`POST /reunion`: `telar reunion … --json` por el puente, y su JSON tal cual."""
+    """`POST /reunion`: telar.servicios.reuniones.preparar, sin pasar por la orden `telar reunion`."""
 
-    def test_arma_la_orden_y_devuelve_su_json(self):
+    def test_pide_lo_mismo_y_devuelve_lo_que_paso(self):
         from fastapi.testclient import TestClient
 
         from telar import api
-        salida = '{"hilo": "◷ 12:00 Comité", "proyecto": "comite", "mensaje": "…", "hecho": "abierto"}\n'
-        corrida = en_proceso.Corrida(codigo=0, salida=salida)
+        hecho = {"hilo": "◷ 12:00 Comité", "proyecto": "comite", "mensaje": "…", "hecho": "abierto"}
+        pedido = {"titulo": "Comité", "hora": "12:00", "asistentes": ["Ana <a@x.cl>"], "preguntar": True}
         with mock.patch.object(api, "_refrescar", mock.AsyncMock()), \
-                mock.patch.object(api.en_proceso, "correr", return_value=corrida) as correr:
-            r = TestClient(api.app).post("/reunion", json={"titulo": "Comité", "hora": "12:00",
-                                                           "asistentes": ["Ana <a@x.cl>"], "preguntar": True})
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["hecho"], "abierto")
-        _, orden, argv = correr.call_args.args
-        self.assertEqual(orden, "reunion")
-        self.assertEqual(argv, ["Comité", "12:00", "--asistentes", "Ana <a@x.cl>", "--preguntar", "--json"])
+                mock.patch.object(api.servicio_reuniones, "preparar", return_value=hecho) as va:
+            r = TestClient(api.app).post("/reunion", json=pedido)
+            self.assertEqual((r.status_code, r.json()), (200, hecho))
+            self.assertLessEqual(pedido.items(), va.call_args.kwargs.items())
+            va.side_effect = ErrorDeServicio("no hay agente configurado", 409)
+            self.assertEqual(TestClient(api.app).post("/reunion", json=pedido).status_code, 409)
+        self.assertNotIn("reunion", en_proceso.ORDENES)

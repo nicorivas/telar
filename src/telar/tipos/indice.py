@@ -107,14 +107,20 @@ _compartidos: dict[tuple[str, int], Indice] = {}
 _candado_compartidos = threading.Lock()
 
 
-def compartido(ruta, formato) -> Indice:
+def compartido(ruta, formato, *, anota: Callable[[str, str], object] | None = None,
+               crear: Callable[..., Carpeta] = Carpeta) -> Indice:
     """El índice de esa carpeta en este proceso, uno solo: lo usan la API y los proveedores, y vive lo que
-    vive el proceso (en `telar serve` y en el nodo, siempre; en una orden suelta, lo que dura la orden)."""
+    vive el proceso (en `telar serve` y en el nodo, siempre; en una orden suelta, lo que dura la orden). Quien va a
+    escribir pasa `anota`, que numera cada escritura (telar.tipos.carpeta); quien solo lee, no. `crear`: qué carpeta es, si
+    no es la de siempre (telar.tareas_de_carpeta)."""
     from pathlib import Path
 
     llave = (str(Path(ruta).expanduser()), id(formato))
     with _candado_compartidos:
         if llave not in _compartidos:
-            _compartidos[llave] = Indice(Carpeta(ruta, formato))
-        return _compartidos[llave]
+            _compartidos[llave] = Indice(crear(ruta, formato))
+        indice = _compartidos[llave]
+        if anota is not None:
+            indice.carpeta.anota = anota
+        return indice
 

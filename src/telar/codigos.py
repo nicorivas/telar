@@ -1,4 +1,5 @@
-"""Los códigos de una carpeta y de una conversación (docs/propuestas/codigos.md): `H3`, `PEN-07`, `REQ-03`, `T84`.
+"""Los códigos de una carpeta y de una conversación (docs/propuestas/codigos.md): `H3`, `PEN-07`, `REQ-03`, `T84`, y en la
+conversación también el id de una tarea que vive junto a lo suyo (`far-3f9a`).
 
 Un hilo que lleva un proyecto ordena su trabajo con códigos, los define en sus documentos y después los nombra en la
 conversación. Nadie los declara: aquí se reconocen las tres formas en que un documento **define** uno,
@@ -41,6 +42,9 @@ __all__ = ["CODIGO", "definiciones", "nombrados", "carpeta", "ramas", "en_conver
 CODIGO = r"[A-Z]{1,4}-?\d{1,4}"
 #: un código suelto en un texto: sin letras, dígitos ni guiones pegados (ni `ISO-14001`, ni `aH3`, ni `H3-b`)
 _SUELTO = re.compile(rf"(?<![\w-])({CODIGO})(?![\w-])")
+#: el id de una tarea de proyecto, suelto en la conversación (`far-3f9a`, telar.tipos.tarea.FORMA_CON_PREFIJO). Uno que no es
+#: de ninguna tarea no se muestra (telar.servicios.codigos)
+_TAREA = re.compile(r"(?<![\w-])([a-z]{2,5}-[0-9a-f]{4})(?![\w-])")
 _TITULO = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 #: un título que empieza con un código: `### H3 — …`, `## **PEN-07**: …`
 _DEF_TITULO = re.compile(rf"^(#{{1,6}})\s+(?:\*\*|`)?({CODIGO})(?:\*\*|`)?(?![\w-])(.*)$")
@@ -477,11 +481,13 @@ def _extracto(texto: str, codigo: str, ancho: int = 220) -> str:
 
 
 def en_conversacion(mensajes: list[dict]) -> list[Nombrado]:
-    """Los códigos que nombra una conversación (`[{quien, texto}…]`), todos, el último nombrado primero."""
+    """Los códigos que nombra una conversación (`[{quien, texto}…]`), todos, el último nombrado primero; también los ids de
+    tareas de proyecto (`far-3f9a`)."""
     veces: Counter[str] = Counter()
     ultimo: dict[str, int] = {}
     for n, m in enumerate(mensajes):
-        for c in set(_SUELTO.findall(str(m.get("texto", "")))):
+        texto = str(m.get("texto", ""))
+        for c in set(_SUELTO.findall(texto)) | set(_TAREA.findall(texto)):
             veces[c] += 1
             ultimo[c] = n
     salida = [Nombrado(c, veces[c], ultimo[c], _extracto(str(mensajes[ultimo[c]].get("texto", "")), c)) for c in veces]

@@ -16,6 +16,14 @@
 //   acotan dónde buscar, y la búsqueda por letras y números calza la cita aunque haya ** o enlaces de por medio.
 //
 // Uno abierto a la vez; ⎋ lo cierra (y la siguiente ⎋, el visor).
+//
+// La capa no sabe de archivos: de dónde salen los comentarios y adónde van, y lo que cambia según qué se comenta, lo dice su
+// **origen** (`Origen`): el de un archivo (`deArchivo`, `/api/comentarios`) o el de las respuestas de un hilo
+// (web/respuestas.ts, `/api/hilos/comentarios`), donde la lista es la de todo el hilo y el texto que se ve es una sola
+// respuesta (`documento()` lo cambia, o lo saca: la lista sigue en la barra sin texto al lado), o varias: en la
+// conversación de un hilo cada respuesta es un **trozo** (`Trozo`), con su propia fuente, y cada comentario se marca
+// en el suyo (`Origen.trozo`). Lo que se selecciona tiene que caer en un solo trozo: fuera de ellos (lo que escribió la
+// persona) no se ofrece comentar.
 
 import { esc } from '../estilo';
 import { boton, pieBotones } from '../componentes/boton';
@@ -27,11 +35,65 @@ import * as ui from './ui';
 /** Un hilo, como lo da la API: ubicado en el texto de hoy (telar.servicios.comentarios). */
 export interface Hilo {
     id: string; estado: string; cita: string; antes: string; despues: string; creado: string;
+    /** "dibujado": sobre el texto que se ve de un .html (`inicio`, `fin` y `actual` son de ese texto); "" o nada, sobre el
+     *  del archivo */
+    sobre?: string;
     anclado: boolean; metodo: string | null; confianza: number | null;
     linea: number | null; linea_fin: number | null; inicio: number | null; fin: number | null; actual: string | null;
     comentarios: { id: string; autor: string; cuerpo: string; fecha: string }[];
 }
-export interface Comentarios { ruta: string; archivo: string; lateral: string; maquina: string; autor: string; hilos: Hilo[]; hecho: string }
+export interface Comentarios { ruta?: string; archivo?: string; lateral?: string; maquina?: string; autor?: string; hilos: Hilo[]; hecho: string }
+
+/** Lo que vuelve de leer o de mandar un cambio: los comentarios como quedaron, o por qué no. */
+export type Respuesta = { datos: Comentarios; error?: undefined } | { datos?: undefined; error: string };
+
+/** De dónde salen los comentarios de la capa y adónde van, y lo que cambia según qué se comenta. */
+export interface Origen {
+    leer(): Promise<Respuesta>;
+    /** un cambio: `{accion: 'comentar', texto, inicio, fin, cita, antes, despues}`, `{accion: 'editar', hilo, comentario,
+     *  texto}`, `{accion: 'borrar', hilo, comentario}`, `responder`, `resolver`, `reabrir` */
+    mandar(pedido: Record<string, unknown>): Promise<Respuesta>;
+    /** si un hilo tiene su tramo en el texto que se ve (de fábrica, todos) */
+    enTexto?(h: Hilo): boolean;
+    /** en qué trozo de lo que se ve está su tramo (`Trozo.clave`; undefined: en ninguno). De fábrica, el único: '' */
+    trozo?(h: Hilo): string | undefined;
+    /** ir a uno que no está en el texto que se ve (otra respuesta) */
+    ir?(h: Hilo): void;
+    /** el orden de la lista (de fábrica, `ordenar`: el del documento) */
+    ordenar?(hilos: Hilo[]): Hilo[];
+    /** su estado, como se dice en la lista (de fábrica: abierto, resuelto o sin ancla) */
+    estado?(h: Hilo): { clase: string; texto: string };
+    /** en la cabeza de su fila: dónde está (de fábrica, su línea) */
+    donde?(h: Hilo): string;
+    /** arriba de su cita: de qué es (sobre una respuesta, su comienzo); de fábrica, nada */
+    sobre?(h: Hilo): string;
+    /** «archivo» (de fábrica: responder, resolver o reabrir, editar y borrar) o «respuesta» (editar y borrar mientras
+     *  no se entregó; después, solo borrar) */
+    acciones?: 'archivo' | 'respuesta';
+    /** si se puede editar un hilo (de fábrica, sí) */
+    editable?(h: Hilo): boolean;
+    /** la cuenta de su pestaña (de fábrica, `cuentaDe`) */
+    cuenta?(hilos: Hilo[]): Cuenta;
+    /** lo que dicen la lista vacía y el campo de uno nuevo; `vaciaHtml`, la lista vacía en HTML (gana a `vacia`) */
+    vacia?: string;
+    vaciaHtml?(): string;
+    pide?: string;
+    /** lo que se dice si lo seleccionado no se encuentra en la fuente (de fábrica, sobre el texto del archivo) */
+    noEsta?: string;
+}
+
+/** El origen de los comentarios de un archivo: `GET` y `POST /api/comentarios` con su ruta. */
+export function deArchivo(ruta: string): Origen {
+    const leerJson = async (r: Response): Promise<Respuesta> => {
+        const j = await r.json() as Comentarios & { detail?: unknown };
+        return r.ok ? { datos: j } : { error: typeof j.detail === 'string' ? j.detail : `la API respondió ${r.status}` };
+    };
+    return {
+        leer: async () => leerJson(await fetch(`/api/comentarios?ruta=${encodeURIComponent(ruta)}`, { cache: 'no-store' })),
+        mandar: async pedido => leerJson(await fetch('/api/comentarios', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ruta, ...pedido }) })),
+    };
+}
 
 /** Lo que el visor le da a la capa: dónde está cada cosa y qué archivo es. */
 export interface PartesCapa {
@@ -45,7 +107,22 @@ export interface PartesCapa {
     lista: HTMLElement;
     lado: { mostrar(): void; cuenta(c: Cuenta): void; decidir(abiertos: number): void };
     markdown: (texto: string) => string;
+    /** de dónde salen y adónde van (de fábrica, los del archivo de `ruta`) */
+    origen?: Origen;
 }
+
+/** Un pedazo de lo que se ve con su propia fuente: en la conversación de un hilo, cada respuesta. `clave` lo nombra
+ *  (`Origen.trozo`, `Nuevo.trozo`). */
+export interface Trozo { clave: string; contenido: HTMLElement; fuente: string }
+
+/** El texto que se comenta: dónde se ve y su fuente (`Capa.documento`). Con `trozos`, varios pedazos con su fuente cada
+ *  uno, dentro de `contenido` (y `fuente` no se usa); sin ellos, uno solo: `contenido` con `fuente`, de clave ''. */
+export type Texto = Pick<PartesCapa, 'visor' | 'cuerpo' | 'contenido' | 'fuente' | 'md'> & { trozos?: Trozo[] };
+
+/** Un trozo con lo que se calcula de su fuente: dónde empieza cada línea y lo que el markdown no dibuja. */
+interface TrozoVivo extends Trozo { ini: number[]; fuera: [number, number][] }
+const vivo = (t: Trozo, md: boolean): TrozoVivo => ({ ...t, ini: fuente.inicios(t.fuente), fuera: md ? fuente.ocultos(t.fuente) : [] });
+const trozosDe = (t: Texto): TrozoVivo[] => (t.trozos ?? [{ clave: '', contenido: t.contenido, fuente: t.fuente }]).map(x => vivo(x, t.md));
 
 /** Cómo se dice que el ancla no fue exacta (cuando lo fue, no se dice nada). */
 export function notaDe(h: Pick<Hilo, 'metodo' | 'confianza' | 'anclado'>): string {
@@ -59,11 +136,14 @@ export function notaDe(h: Pick<Hilo, 'metodo' | 'confianza' | 'anclado'>): strin
     }
 }
 
-/** Los hilos en el orden del documento (por dónde empiezan; a la par, el más viejo primero), y al final los sin ancla
- *  (el más viejo primero). Su número es su lugar aquí, desde 1: el mismo en el texto y en la barra. */
-export function ordenar<T extends Pick<Hilo, 'anclado' | 'inicio' | 'creado'>>(hilos: T[]): T[] {
-    const lugar = (h: T) => (h.anclado && h.inicio !== null ? h.inicio : Number.POSITIVE_INFINITY);
-    return [...hilos].sort((a, b) => lugar(a) - lugar(b) || (a.creado < b.creado ? -1 : a.creado > b.creado ? 1 : 0));
+/** Los hilos en el orden del documento (por su línea y, en la misma, por dónde empiezan; a la par, el más viejo primero),
+ *  y al final los sin ancla (el más viejo primero). Su número es su lugar aquí, desde 1: el mismo en el texto y en la barra.
+ *  La línea manda porque en un .html los de lo dibujado y los del archivo cuentan `inicio` en textos distintos. */
+export function ordenar<T extends Pick<Hilo, 'anclado' | 'inicio' | 'creado'> & { linea?: number | null }>(hilos: T[]): T[] {
+    const fuera = (h: T) => !h.anclado || h.inicio === null;
+    const lugar = (h: T) => (fuera(h) ? Number.POSITIVE_INFINITY : h.inicio!);
+    const linea = (h: T) => (fuera(h) ? Number.POSITIVE_INFINITY : h.linea ?? 0);
+    return [...hilos].sort((a, b) => linea(a) - linea(b) || lugar(a) - lugar(b) || (a.creado < b.creado ? -1 : a.creado > b.creado ? 1 : 0));
 }
 
 /** La cuenta de la pestaña: los abiertos, en la tinta de los comentarios; sin abiertos, cuántos hay, tenue. */
@@ -143,67 +223,109 @@ function desenvolver(raiz: HTMLElement): void {
     for (const p of padres) p.normalize();
 }
 
-/** Lo seleccionado para comentar: su tramo en la fuente y lo que se vio. */
-interface Nuevo { inicio: number; fin: number; cita: string; antes: string; despues: string }
+/** Lo seleccionado para comentar: su tramo en la fuente y lo que se vio; `trozo`, en cuál (de fábrica, el único). */
+export interface Nuevo { inicio: number; fin: number; cita: string; antes: string; despues: string; trozo?: string }
+
+/** Dónde se ve lo seleccionado, en la pantalla: su última línea. */
+export interface CajaSeleccion { right: number; bottom: number }
 
 const porHilo = (id: string) => `[data-hilo="${CSS.escape(id)}"]`;
 
 export class Capa {
     /** en el orden del documento: su número es su lugar + 1 */
-    private hilos: Hilo[] = [];
+    protected hilos: Hilo[] = [];
     /** el hilo abierto en la barra; «+», el de uno nuevo */
-    private abierta = '';
+    protected abierta = '';
     /** el comentario que se está editando, en el hilo abierto */
     private editando = '';
-    private nuevo?: Nuevo;
+    protected nuevo?: Nuevo;
     private flota?: HTMLElement;
-    private suelta = false;
+    protected suelta = false;
     private enviando = false;
-    private readonly ini: number[];
-    private readonly fuera: [number, number][];
+    private trozos: TrozoVivo[];
+    protected readonly origen: Origen;
     private readonly alSeleccionar = () => this.mirarSeleccion();
     private readonly alClic = (e: MouseEvent) => this.clic(e);
     private readonly alPasar = (e: MouseEvent) => this.pasar(e);
     private readonly alSalir = (e: MouseEvent) => { if (!(e.relatedTarget as Element | null)?.closest?.('[data-hilo]')) this.encender(''); };
 
-    constructor(private readonly p: PartesCapa) {
-        this.ini = fuente.inicios(p.fuente);
-        this.fuera = p.md ? fuente.ocultos(p.fuente) : [];
+    constructor(protected readonly p: PartesCapa) {
+        this.origen = p.origen ?? deArchivo(p.ruta);
+        this.trozos = trozosDe(p);
         document.addEventListener('selectionchange', this.alSeleccionar);
-        for (const x of [p.cuerpo, p.lista]) {
-            x.addEventListener('click', this.alClic);
-            x.addEventListener('mouseover', this.alPasar);
-            x.addEventListener('mouseout', this.alSalir);
-        }
+        for (const x of [p.cuerpo, p.lista]) this.escuchar(x, true);
+    }
+
+    private escuchar(x: HTMLElement, si: boolean): void {
+        const f = si ? x.addEventListener.bind(x) : x.removeEventListener.bind(x);
+        f('click', this.alClic as EventListener);
+        f('mouseover', this.alPasar as EventListener);
+        f('mouseout', this.alSalir as EventListener);
     }
 
     /** Deja de mirar la selección y saca lo suyo del visor (se cierra, o muestra otro archivo). */
     soltar(): void {
+        if (this.suelta) return;
         this.suelta = true;
         document.removeEventListener('selectionchange', this.alSeleccionar);
-        for (const x of [this.p.cuerpo, this.p.lista]) {
-            x.removeEventListener('click', this.alClic);
-            x.removeEventListener('mouseover', this.alPasar);
-            x.removeEventListener('mouseout', this.alSalir);
-        }
+        for (const x of [this.p.cuerpo, this.p.lista]) this.escuchar(x, false);
         this.flota?.remove();
+    }
+
+    /** Otro texto que se comenta (la lectura pasó a otra respuesta, o se volvió a dibujar), o ninguno (`null`: la lista
+     *  sigue en la barra, sin marcas ni selección). Lo que se estaba por comentar se suelta. */
+    documento(t: Texto | null): void {
+        if (this.suelta) return;
+        const vacio = document.createElement('div');
+        const nuevo: Texto = t ?? { visor: vacio, cuerpo: vacio, contenido: vacio, fuente: '', md: true };
+        if (nuevo.cuerpo !== this.p.cuerpo) { this.escuchar(this.p.cuerpo, false); this.escuchar(nuevo.cuerpo, true); }
+        this.flota?.remove(); this.flota = undefined;
+        const antes = this.trozos;
+        const { visor, cuerpo, contenido, md } = nuevo;
+        Object.assign(this.p, { visor, cuerpo, contenido, fuente: nuevo.fuente, md });
+        this.trozos = trozosDe(nuevo);
+        // lo que se estaba por comentar: sigue si su trozo sigue con el mismo texto (vuelto a dibujar); con otro, o sin
+        // él, se suelta
+        if (this.abierta === '+' && this.nuevo) {
+            const k = this.nuevo.trozo ?? '';
+            const era = antes.find(x => x.clave === k)?.fuente, es = this.trozos.find(x => x.clave === k)?.fuente;
+            if (es === undefined || es !== era) { this.abierta = ''; this.nuevo = undefined; this.pintarLista(); }
+        }
+        this.marcar();
     }
 
     async cargar(): Promise<void> {
         try {
-            const r = await fetch(`/api/comentarios?ruta=${encodeURIComponent(this.p.ruta)}`, { cache: 'no-store' });
-            const j = await r.json() as Comentarios & { detail?: string };
+            const r = await this.origen.leer();
             if (this.suelta) return;
-            if (!r.ok) { this.problema(typeof j.detail === 'string' ? j.detail : `la API respondió ${r.status}`); return; }
-            this.recibir(j);
+            if (!r.datos) { this.problema(r.error); return; }
+            this.recibir(r.datos);
             this.p.lado.decidir(this.hilos.filter(h => h.estado === 'abierto').length);
-        } catch (e) {
-            if (!this.suelta) this.problema(`la API no respondió: ${(e as Error).message}`);
+        } catch {
+            // telar no respondió: lo dice la franja de avisos, no la hoja. Se insiste mientras el documento siga abierto
+            if (this.suelta) return;
+            if (!this.hilos.length) this.p.lista.innerHTML = '<p class="nada">leyendo los comentarios…</p>';
+            setTimeout(() => { if (!this.suelta) void this.cargar(); }, 10000);
         }
     }
 
-    private recibir(c: Comentarios, enfocar = false): void {
-        this.hilos = ordenar(c.hilos);
+    /** Los hilos como los da el origen, en su orden. */
+    lista(): readonly Hilo[] { return this.hilos; }
+
+    /** Si se está escribiendo uno nuevo. */
+    comentando(): boolean { return this.abierta === '+'; }
+
+    /** Si se está escribiendo algo en la barra (uno nuevo, o editando): lo que se relee espera, para no borrarlo. */
+    ocupada(): boolean { return this.abierta === '+' || !!this.editando || this.enviando; }
+
+    /** La lista otra vez, como está (lo que dice vacía depende de lo que se ve). */
+    repintar(): void { if (!this.suelta) this.pintarLista(); }
+
+    /** Los comentarios como quedaron (otro los leyó): se pintan sin cambiar lo abierto. */
+    aplicar(c: Comentarios): void { if (!this.suelta) this.recibir(c); }
+
+    protected recibir(c: Comentarios, enfocar = false): void {
+        this.hilos = (this.origen.ordenar ?? ordenar)(c.hilos);
         this.pintar(enfocar);
     }
 
@@ -217,6 +339,9 @@ export class Capa {
     /** El número de un hilo: su lugar en el orden del documento. */
     numero(id: string): number { return this.hilos.findIndex(h => h.id === id) + 1; }
 
+    /** Abre la barra en el hilo de un tramo que se tocó en el documento (como un clic en su marca). */
+    protected abrirDesdeTexto(id: string): void { this.abrir(id, 'texto'); }
+
     // ── lo que se ve ────────────────────────────────────────────────────────────────────────────────────────────
 
     /** Las marcas, la lista y la cuenta, como dicen los hilos (`enfocar`: con el foco en el campo del abierto, después de
@@ -225,7 +350,7 @@ export class Capa {
         if (this.abierta && this.abierta !== '+' && !this.hilos.some(h => h.id === this.abierta)) { this.abierta = ''; this.editando = ''; }
         this.marcar();
         this.pintarLista(enfocar);
-        this.p.lado.cuenta(cuentaDe(this.hilos));
+        this.p.lado.cuenta((this.origen.cuenta ?? cuentaDe)(this.hilos));
     }
 
     /** La lista de la barra: la caja de uno nuevo arriba (si se está comentando), y cada hilo con su número; el abierto,
@@ -239,7 +364,8 @@ export class Capa {
             + (this.hilos.length ? `<div class="coment-filas">${filas(anclados)}`
                 + (sueltos.length ? `<div class="coment-grupo">sin ancla <span class="n">${sueltos.length}</span></div>${filas(sueltos)}` : '')
                 + '</div>'
-                : nuevo ? '' : '<p class="nada">ninguno todavía. Para comentar, selecciona texto en el documento y aprieta c</p>');
+                : nuevo ? '' : this.origen.vaciaHtml?.()
+                    ?? `<p class="nada">${esc(this.origen.vacia ?? 'ninguno todavía. Para comentar, selecciona texto en el documento y aprieta c')}</p>`);
         this.activar();
         // el foco: en la caja de lo que se escribe (salvo en el teléfono al abrir uno, que abriría el teclado); si no, que
         // no quede en la nada, que ⎋ ya no cerraría lo abierto sino el visor
@@ -257,7 +383,7 @@ export class Capa {
         return '<div class="coment-tarjeta nuevo">'
             + `<div class="coment-cabeza"><span class="coment-estado nuevo">nuevo</span></div>`
             + `<div class="coment-cita">«${esc(recorte(n.cita, 200))}»</div>`
-            + '<textarea class="coment-campo" rows="3" placeholder="qué hay que hacer aquí (lo lee un agente)"></textarea>'
+            + `<textarea class="coment-campo" rows="3" placeholder="${esc(this.origen.pide ?? 'qué hay que hacer aquí (lo lee un agente)')}"></textarea>`
             + '<p class="coment-problema"></p>'
             + pieBotones([{ texto: 'comentar', tecla: '⌘⏎', datos: { coment: 'guardar' } },
                 { texto: 'cancelar', tecla: '⎋', tono: 'callado', datos: { coment: 'cerrar' } }])
@@ -268,22 +394,31 @@ export class Capa {
      *  hace. */
     private htmlFila(h: Hilo): string {
         const n = this.numero(h.id), resuelto = h.estado === 'resuelto', abierto = h.id === this.abierta;
-        const estado = !h.anclado ? '<span class="coment-estado suelto">sin ancla</span>'
+        const e = this.origen.estado?.(h);
+        const estado = e ? `<span class="coment-estado ${e.clase}">${esc(e.texto)}</span>`
+            : !h.anclado ? '<span class="coment-estado suelto">sin ancla</span>'
             : `<span class="coment-estado ${resuelto ? 'resuelto' : 'abierto'}">${resuelto ? 'resuelto' : 'abierto'}</span>`;
         const resp = h.comentarios.length - 1;
+        const donde = this.origen.donde ? this.origen.donde(h) : h.linea ? `línea ${h.linea}` : '';
         const cab = `<div class="coment-fila-cab"><span class="coment-num">${n}</span>${estado}`
-            + `${h.linea ? `<span class="coment-linea">línea ${h.linea}</span>` : ''}`
+            + `${donde ? `<span class="coment-linea">${esc(donde)}</span>` : ''}`
             + (!abierto && resp > 0 ? `<span class="coment-resp">${resp === 1 ? '1 respuesta' : `${resp} respuestas`}</span>` : '') + '</div>';
         const clase = `coment-fila ${!h.anclado ? 'suelto' : resuelto ? 'resuelto' : 'abierto'}${abierto ? ' activa' : ''}`;
         const ayuda = `${h.id} · ${h.estado}${notaDe(h) ? ` · ${notaDe(h)}` : ''}`;
         if (!abierto) {
             const primero = h.comentarios[0];
-            return `<div class="${clase}" data-hilo="${esc(h.id)}" title="${esc(ayuda)}">${cab}`
+            return `<div class="${clase}" data-hilo="${esc(h.id)}" title="${esc(ayuda)}">${cab}${this.htmlSobre(h)}`
                 + `<div class="coment-cita">«${esc(recorte(h.cita, 120))}»</div>`
                 + (primero ? `<div class="coment-texto">${esc(recorte(primero.cuerpo, 240))}</div>` : '')
                 + '</div>';
         }
-        return `<div class="${clase}" data-hilo="${esc(h.id)}">${cab}${this.htmlAbierto(h)}</div>`;
+        return `<div class="${clase}" data-hilo="${esc(h.id)}">${cab}${this.htmlSobre(h)}${this.htmlAbierto(h)}</div>`;
+    }
+
+    /** De qué es, arriba de la cita, si el origen lo dice (sobre una respuesta: su comienzo). */
+    private htmlSobre(h: Hilo): string {
+        const s = this.origen.sobre?.(h);
+        return s ? `<div class="coment-respuesta">${esc(recorte(s, 72))}</div>` : '';
     }
 
     /** Lo de un hilo abierto: dónde se lo encontró si no fue exacto, lo que se dijo, y responder, resolver o reabrir,
@@ -293,10 +428,11 @@ export class Capa {
         const cita = h.metodo && h.metodo !== 'exacto' || !h.anclado
             ? `<div class="coment-cita">comentó «${esc(recorte(h.cita, 200))}»${h.actual ? `; hoy dice «${esc(recorte(h.actual, 200))}»` : ''}</div>`
             : `<div class="coment-cita">«${esc(recorte(h.cita, 200))}»</div>`;
+        const editable = this.origen.editable ? this.origen.editable(h) : true;
         const comentarios = h.comentarios.map((c, k) => `<div class="coment-uno" data-comentario="${esc(c.id)}">`
             + `<div class="coment-quien"><span class="coment-autor">${esc(c.autor)}</span> <span class="coment-fecha">${esc(cuando(c.fecha))}</span>`
             + (this.editando ? '' : '<span class="coment-iconos">'
-                + `<a class="coment-icono" data-coment="editar" data-comentario="${esc(c.id)}" title="editar"><span class="i">${I.editar}</span></a>`
+                + (editable ? `<a class="coment-icono" data-coment="editar" data-comentario="${esc(c.id)}" title="editar"><span class="i">${I.editar}</span></a>` : '')
                 + `<a class="coment-icono peligro" data-coment="borrar" data-comentario="${esc(c.id)}" title="${k === 0 ? 'borrar el comentario y sus respuestas' : 'borrar esta respuesta'}"><span class="i">${I.descartar}</span></a>`
                 + '</span>')
             + '</div>'
@@ -304,9 +440,12 @@ export class Capa {
                 : `<div class="coment-cuerpo">${this.p.markdown(c.cuerpo)}</div>`)
             + '</div>').join('');
         const resuelto = h.estado === 'resuelto';
+        const deRespuesta = this.origen.acciones === 'respuesta';
         const pie = this.editando
             ? pieBotones([{ texto: 'guardar', tecla: '⌘⏎', datos: { coment: 'guardar-edicion' } },
                 { texto: 'cancelar', tecla: '⎋', tono: 'callado', datos: { coment: 'cancelar-edicion' } }])
+            // sobre una respuesta no se responde ni se resuelve: el agente contesta en la conversación
+            : deRespuesta ? pieBotones([{ texto: 'cerrar', tecla: '⎋', tono: 'callado', datos: { coment: 'cerrar' } }])
             : pieBotones([{ texto: 'responder', tecla: '⌘⏎', datos: { coment: 'responder' } },
                 resuelto ? { texto: 'reabrir', icono: I.retomar, color: C.cambiar, datos: { coment: 'reabrir' }, ayuda: 'volver a abrirlo: no está hecho' }
                     : { texto: 'resolver', icono: I.hecha, color: C.hecho, datos: { coment: 'resolver' }, ayuda: 'está hecho (con lo escrito como respuesta, si hay)' },
@@ -314,36 +453,49 @@ export class Capa {
         return `<div class="coment-tarjeta hilo ${resuelto ? 'resuelto' : 'abierto'}" data-hilo="${esc(h.id)}">`
             + (nota ? `<div class="coment-nota">${esc(nota)}</div>` : '')
             + cita + comentarios
-            + (this.editando ? '' : `<textarea class="coment-campo" rows="2" placeholder="${resuelto ? 'responder…' : 'responder (o lo que se hizo, para resolver)…'}"></textarea>`)
+            + (this.editando || deRespuesta ? '' : `<textarea class="coment-campo" rows="2" placeholder="${resuelto ? 'responder…' : 'responder (o lo que se hizo, para resolver)…'}"></textarea>`)
             + '<p class="coment-problema"></p>' + pie + '</div>';
     }
 
-    /** Los bloques dibujados que vienen de las líneas [l0, l1] de la fuente: los de más afuera. */
-    private bloques(l0: number, l1: number): HTMLElement[] {
-        const todos = [...this.p.contenido.querySelectorAll<HTMLElement>('[data-src]')];
-        if (this.p.contenido.dataset.src) todos.unshift(this.p.contenido);
+    /** Los bloques dibujados de un trozo que vienen de las líneas [l0, l1] de su fuente: los de más afuera. */
+    private bloques(t: TrozoVivo, l0: number, l1: number): HTMLElement[] {
+        const todos = [...t.contenido.querySelectorAll<HTMLElement>('[data-src]')];
+        if (t.contenido.dataset.src) todos.unshift(t.contenido);
         const tocan = todos.filter(b => { const r = fuente.lineas(b.dataset.src); return !!r && r[0] <= l1 && r[1] > l0; });
         return tocan.filter(b => !tocan.some(o => o !== b && o.contains(b)));
     }
 
-    /** La línea (desde 0) de una posición de la fuente. */
-    private linea(i: number): number {
-        let a = 0, b = this.ini.length - 2;
-        while (a < b) { const m = (a + b + 1) >> 1; if (this.ini[m] <= i) a = m; else b = m - 1; }
+    /** La línea (desde 0) de una posición de la fuente de un trozo. */
+    private linea(t: TrozoVivo, i: number): number {
+        let a = 0, b = t.ini.length - 2;
+        while (a < b) { const m = (a + b + 1) >> 1; if (t.ini[m] <= i) a = m; else b = m - 1; }
         return a;
+    }
+
+    /** El trozo donde se marca un hilo (`Origen.trozo`); undefined si no se ve. */
+    private trozoDe(h: Hilo): TrozoVivo | undefined {
+        const k = this.origen.trozo ? this.origen.trozo(h) : '';
+        return k === undefined ? undefined : this.trozos.find(t => t.clave === k);
+    }
+
+    /** El trozo que contiene un nodo de lo que se ve; undefined si ninguno (lo de la persona, en la conversación). */
+    private trozoCon(n: Node): TrozoVivo | undefined {
+        return this.trozos.find(t => t.contenido.contains(n));
     }
 
     /** Las marcas de cada hilo con lugar, sobre lo dibujado, con su número al final del tramo; y lo que se está por
      *  comentar. */
-    private marcar(): void {
+    protected marcar(): void {
         desenvolver(this.p.contenido);
         // los resueltos primero: uno abierto encima de uno resuelto queda por fuera, y se ve
         const orden = [...this.hilos].sort((a, b) => (a.estado === 'resuelto' ? 0 : 1) - (b.estado === 'resuelto' ? 0 : 1));
         for (const h of orden) {
-            if (!h.anclado || h.inicio === null || h.fin === null) continue;
+            if (!h.anclado || h.inicio === null || h.fin === null || this.origen.enTexto?.(h) === false) continue;
+            const t = this.trozoDe(h);
+            if (!t) continue;
             const estado = h.estado === 'resuelto' ? 'resuelto' : 'abierto';
             const ayuda = `${this.numero(h.id)} · ${h.comentarios[0]?.autor ?? ''}: ${recorte(h.comentarios[0]?.cuerpo ?? '', 200)}`;
-            const marcas = this.envolverTramo(h.inicio, h.fin, () => {
+            const marcas = this.envolverTramo(t, h.inicio, h.fin, () => {
                 const m = document.createElement('mark');
                 m.className = `coment ${estado}`;
                 m.dataset.hilo = h.id;
@@ -359,7 +511,8 @@ export class Capa {
             n.textContent = String(this.numero(h.id));
             ultima.after(n);
         }
-        if (this.nuevo && this.abierta === '+') this.envolverTramo(this.nuevo.inicio, this.nuevo.fin, () => {
+        const t = this.nuevo && this.abierta === '+' ? this.trozos.find(x => x.clave === (this.nuevo!.trozo ?? '')) : undefined;
+        if (t && this.nuevo) this.envolverTramo(t, this.nuevo.inicio, this.nuevo.fin, () => {
             const m = document.createElement('mark');
             m.className = 'coment nuevo';
             return m;
@@ -367,24 +520,24 @@ export class Capa {
         this.activar();
     }
 
-    /** Envuelve en marcas el tramo [inicio, fin) de la fuente, donde se ve. */
-    private envolverTramo(inicio: number, fin: number, hacer: () => HTMLElement): HTMLElement[] {
-        const l0 = this.linea(inicio), l1 = this.linea(Math.max(inicio, fin - 1));
-        const bloques = this.bloques(l0, l1);
+    /** Envuelve en marcas el tramo [inicio, fin) de la fuente de un trozo, donde se ve. */
+    private envolverTramo(t: TrozoVivo, inicio: number, fin: number, hacer: () => HTMLElement): HTMLElement[] {
+        const l0 = this.linea(t, inicio), l1 = this.linea(t, Math.max(inicio, fin - 1));
+        const bloques = this.bloques(t, l0, l1);
         if (!bloques.length) return [];
         const desde = fuente.lineas(bloques[0].dataset.src)![0];
         const nodos = bloques.flatMap(b => textos(b));
-        const lugar = fuente.ubicarEnPiezas(this.p.fuente, inicio, fin, nodos.map(n => ({ texto: n.data })), this.ini[desde] ?? 0, this.fuera);
+        const lugar = fuente.ubicarEnPiezas(t.fuente, inicio, fin, nodos.map(n => ({ texto: n.data })), t.ini[desde] ?? 0, t.fuera);
         return lugar ? envolver(nodos, lugar.de, lugar.a, hacer) : [];
     }
 
     /** El hilo abierto, marcado en el texto y en la lista. */
-    private activar(): void {
+    protected activar(): void {
         for (const x of this.p.contenido.querySelectorAll<HTMLElement>('mark.coment[data-hilo], sup.coment-n')) x.classList.toggle('activa', x.dataset.hilo === this.abierta);
     }
 
     /** Enciende un hilo (el que está bajo el mouse) en el texto y en la lista; '' los apaga. */
-    private encender(id: string): void {
+    protected encender(id: string): void {
         for (const raiz of [this.p.contenido, this.p.lista]) {
             for (const x of raiz.querySelectorAll<HTMLElement>('mark.coment[data-hilo], sup.coment-n, .coment-fila[data-hilo]')) x.classList.toggle('encendida', !!id && x.dataset.hilo === id);
         }
@@ -397,20 +550,30 @@ export class Capa {
 
     // ── comentar lo seleccionado ────────────────────────────────────────────────────────────────────────────────
 
-    /** Lo seleccionado, si está en lo dibujado del archivo. */
+    /** Lo seleccionado, si está en lo dibujado del archivo, dentro de un solo trozo. */
     private seleccion(): Range | undefined {
         const sel = getSelection();
         if (!sel || sel.isCollapsed || !sel.rangeCount) return undefined;
         const r = sel.getRangeAt(0);
         const dentro = (n: Node) => { const e = n.nodeType === Node.ELEMENT_NODE ? n as Element : n.parentElement; return !!e && this.p.contenido.contains(e) && !e.closest('.coment-tarjeta'); };
-        return dentro(r.startContainer) && dentro(r.endContainer) && textoDe(r).trim() ? r : undefined;
+        if (!dentro(r.startContainer) || !dentro(r.endContainer) || !textoDe(r).trim()) return undefined;
+        const t = this.trozoCon(r.startContainer);
+        return t && t === this.trozoCon(r.endContainer) ? r : undefined;
+    }
+
+    /** Dónde se ve lo seleccionado en el archivo (su última línea, en la pantalla); nada si no hay. */
+    protected cajaSeleccion(): CajaSeleccion | undefined {
+        const r = this.seleccion();
+        if (!r) return undefined;
+        const rects = r.getClientRects();
+        return rects[rects.length - 1] ?? r.getBoundingClientRect();
     }
 
     /** El botón de comentar, junto a lo seleccionado; se va si no hay selección. */
-    private mirarSeleccion(): void {
+    protected mirarSeleccion(): void {
         if (this.suelta) return;
-        const r = this.seleccion();
-        if (!r || this.abierta === '+') { this.flota?.remove(); this.flota = undefined; return; }
+        const ultimo = this.cajaSeleccion();
+        if (!ultimo || this.abierta === '+') { this.flota?.remove(); this.flota = undefined; return; }
         if (!this.flota) {
             this.flota = document.createElement('div');
             this.flota.className = 'coment-flota';
@@ -420,7 +583,6 @@ export class Capa {
             this.flota.addEventListener('mousedown', e => e.preventDefault());
             this.p.cuerpo.appendChild(this.flota);
         }
-        const rects = r.getClientRects(), ultimo = rects[rects.length - 1] ?? r.getBoundingClientRect();
         const caja = this.p.cuerpo.getBoundingClientRect();
         const x = Math.max(0, Math.min(ultimo.right - caja.left + this.p.cuerpo.scrollLeft - this.flota.offsetWidth / 2,
             this.p.cuerpo.clientWidth - this.flota.offsetWidth));
@@ -430,27 +592,28 @@ export class Capa {
 
     /** Dónde está en la fuente lo seleccionado: las líneas de sus bloques, lo que se ve antes en el primero y lo que dice. */
     private anclaDe(r: Range): Nuevo | undefined {
+        const tr = this.trozoCon(r.startContainer);
+        if (!tr) return undefined;
         const bloque = (n: Node) => ((n.nodeType === Node.ELEMENT_NODE ? n as Element : n.parentElement)?.closest<HTMLElement>('[data-src]'))
-            ?? (this.p.contenido.dataset.src ? this.p.contenido : null);
+            ?? (tr.contenido.dataset.src ? tr.contenido : null);
         const b0 = bloque(r.startContainer), b1 = bloque(r.endContainer);
         const l0 = fuente.lineas(b0?.dataset.src), l1 = fuente.lineas(b1?.dataset.src);
         const lineas: [number, number] | undefined = l0 && l1 ? [Math.min(l0[0], l1[0]), Math.max(l0[1], l1[1])] : undefined;
         let previo = '';
         if (b0) { const antes = document.createRange(); antes.setStart(b0, 0); antes.setEnd(r.startContainer, r.startOffset); previo = textoDe(antes); }
-        const t = fuente.ubicarSeleccion(this.p.fuente, textoDe(r), lineas, previo, this.fuera);
+        const t = fuente.ubicarSeleccion(tr.fuente, textoDe(r), lineas, previo, tr.fuera);
         if (!t) return undefined;
-        const [i, f] = t, s = this.p.fuente;
-        return { inicio: i, fin: f, cita: s.slice(i, f), antes: s.slice(Math.max(0, i - 48), i), despues: s.slice(f, f + 48) };
+        const [i, f] = t, s = tr.fuente;
+        return { inicio: i, fin: f, cita: s.slice(i, f), antes: s.slice(Math.max(0, i - 48), i), despues: s.slice(f, f + 48), trozo: tr.clave };
     }
 
     /** Abre la barra en comentarios con la caja para comentar lo seleccionado, que queda marcado en el texto. False si no
      *  hay nada seleccionado en el archivo. */
     comentarSeleccion(): boolean {
-        const r = this.seleccion();
-        if (!r) return false;
-        const n = this.anclaDe(r);
-        if (!n) { ui.estado('no encuentro eso en el texto del archivo: selecciona un poco menos, o solo texto'); return true; }
-        getSelection()?.removeAllRanges();
+        const n = this.tomarSeleccion();
+        if (n === undefined) return false;
+        if (!n) { ui.estado(this.origen.noEsta ?? 'no encuentro eso en el texto del archivo: selecciona un poco menos, o solo texto'); return true; }
+        this.soltarSeleccion();
         this.nuevo = n;
         this.abierta = '+';
         this.editando = '';
@@ -460,6 +623,24 @@ export class Capa {
         this.pintarLista();
         this.p.lista.scrollTop = 0;
         return true;
+    }
+
+    /** Lo seleccionado, para comentarlo: su tramo y lo que se vio; null si hay algo seleccionado que no se encuentra en el
+     *  archivo; undefined si no hay nada seleccionado. */
+    protected tomarSeleccion(): Nuevo | null | undefined {
+        const r = this.seleccion();
+        if (!r) return undefined;
+        return this.anclaDe(r) ?? null;
+    }
+
+    /** Suelta la selección: ya se tomó para comentarla. */
+    protected soltarSeleccion(): void { getSelection()?.removeAllRanges(); }
+
+    /** Lleva el documento al tramo de un hilo. */
+    protected irA(id: string): void {
+        const h = this.hilos.find(x => x.id === id);
+        if (h && this.origen.enTexto?.(h) === false) { this.origen.ir?.(h); return; }
+        this.p.contenido.querySelector(`mark.coment${porHilo(id)}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
 
     // ── abrir y cerrar uno ──────────────────────────────────────────────────────────────────────────────────────
@@ -476,7 +657,7 @@ export class Capa {
         if (!ya) this.pintarLista();
         this.activar();
         if (desde === 'texto') this.p.lista.querySelector(`.coment-fila${porHilo(id)}`)?.scrollIntoView({ block: 'nearest' });
-        else this.p.contenido.querySelector(`mark.coment${porHilo(id)}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        else this.irA(id);
     }
 
     /** Cierra el abierto (o la caja de uno nuevo). False si no había (⎋ es entonces del visor). */
@@ -525,7 +706,9 @@ export class Capa {
             case 'guardar': {
                 if (!this.nuevo) return;
                 if (!campo()) { this.decir('¿qué hay que hacer aquí? Escríbelo para el agente'); return; }
-                await this.mandar({ accion: 'comentar', texto: campo(), ...this.nuevo }, h => { this.nuevo = undefined; this.abierta = h; });
+                // el trozo (cuál respuesta), solo si lo hay: un archivo no lo tiene
+                const { trozo, ...tramo } = this.nuevo;
+                await this.mandar({ accion: 'comentar', texto: campo(), ...tramo, ...(trozo ? { trozo } : {}) }, h => { this.nuevo = undefined; this.abierta = h; });
                 return;
             }
             case 'guardar-edicion':
@@ -566,17 +749,15 @@ export class Capa {
         const botones = [...this.p.lista.querySelectorAll<HTMLButtonElement>('.coment-tarjeta button.boton')];
         for (const x of botones) x.disabled = true;
         try {
-            const r = await fetch('/api/comentarios', { method: 'POST', headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ ruta: this.p.ruta, ...pedido }) });
-            const j = await r.json() as Comentarios & { detail?: unknown };
+            const r = await this.origen.mandar(pedido);
             if (this.suelta) return;
-            if (!r.ok) {
-                this.decir(typeof j.detail === 'string' ? j.detail : `no se pudo (la API respondió ${r.status})`);
+            if (!r.datos) {
+                this.decir(r.error);
                 for (const x of botones) x.disabled = false;
                 return;
             }
-            luego?.(j.hecho);
-            this.recibir(j, true);
+            luego?.(r.datos.hecho);
+            this.recibir(r.datos, true);
         } catch (e) {
             this.decir(`la API no respondió: ${(e as Error).message}`);
             for (const x of botones) x.disabled = false;

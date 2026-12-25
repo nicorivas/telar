@@ -17,6 +17,11 @@
 // pendiente de miles de caracteres en la ficha de un hilo) puede tapar la pantalla. Quien arma un globo con datos ajenos
 // corta además cada línea con `unaLinea`.
 //
+// Sobre un iframe (o un `embed`, un `object`, un `frame`) no hay globo, aunque tenga `title`: lo que tiene dentro es otro
+// documento, que se traga los eventos del mouse, así que esta página no se enteraría de cuándo se mueve ni de cuándo
+// sale, y el globo quedaría pegado. Su `title` queda donde está, como su nombre accesible; y el globo que estuviera
+// abierto se va al entrar a él (el último `mouseover` que llega aquí es el suyo).
+//
 // Con el dedo no hay globo: lo que importa de un `title` se dice de otra forma en el teléfono.
 // Cómo se ve: media/css/globo.css. Lo monta la página (navegador/app.ts) y el catálogo (componentes/catalogo.ts).
 
@@ -172,9 +177,13 @@ function alMover(e: MouseEvent): void {
     revisar(e.target instanceof Element ? e.target : null);
 }
 
+/** Lo que tiene un documento propio dentro, que se traga los eventos del mouse: sobre él no hay globo. */
+const CON_DOCUMENTO = 'iframe, frame, embed, object';
+
 /** Guarda los `title` de la cadena de `t` (lo que está bajo el puntero), devuelve los demás y muestra el del más
  *  cercano. */
 function revisar(t: Element | null): void {
+    if (t?.matches(CON_DOCUMENTO)) { esconder(); return; }
     const xs = cadena(t);
     for (const el of xs) {
         const t = el.getAttribute('title');

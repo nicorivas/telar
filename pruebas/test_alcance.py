@@ -407,7 +407,7 @@ class PorElBusDeVerdad(Base):
         class Falsa:
             is_connected = True
 
-            async def request(self, tema, cuerpo, timeout):
+            async def request(self, tema, cuerpo, timeout, headers=None):
                 raise NoRespondersError()
 
         bucle = asyncio.new_event_loop()

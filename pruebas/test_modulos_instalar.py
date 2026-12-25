@@ -354,7 +354,7 @@ class LasPaginasDeUnModulo(Prueba):
                              pagina.titulo)
         self.assertIsNone(modulos.entorno_de(self.ctx.config, "amano", "pestana"))
         self.assertIsNone(modulos.entorno_de(self.ctx.config, "mira", "fondo"))  # no trae fondo
-        self.assertEqual(modulos.entorno_de(self.ctx.config, "mira", "app")["TELAR_MODULO"], str(self.modulo.resolve()))
+        self.assertEqual(modulos.entorno_de(self.ctx.config, "mira", "apps")["TELAR_MODULO"], str(self.modulo.resolve()))
 
 if __name__ == "__main__":
     unittest.main()

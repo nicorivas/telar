@@ -1,5 +1,5 @@
-// Una página de bloques —la que trae una sección o una app (`telar seccion`, `telar app`), o la ficha de una tarea
-// (`telar tarea`)— en HTML: texto, ítems, lienzos y marcos. La dibujan las pantallas que la muestran; los lienzos
+// Una página de bloques —la que trae una sección o una app (`telar vista`), o la ficha de una tarea
+// (`cli.tarea`)— en HTML: texto, ítems, lienzos y marcos. La dibujan las pantallas que la muestran; los lienzos
 // guardan su memoria por aquí.
 
 import * as cli from '../../cli';
@@ -113,6 +113,9 @@ export class Paginas {
     /** el ítem en que se pidió abrir un lienzo (el chat de una ventana de foco: `darItem`), por su origen, y hasta cuándo
      *  vale: el lienzo que se pinte antes lo recibe en `window.lienzo.item` */
     private readonly items = new Map<string, { item: string; hasta: number }>();
+    /** los lienzos que se abrieron con el atajo de su pestaña (⌥W) y todavía no se pintan, por su origen, y hasta cuándo
+     *  vale: el que se pinte antes lo sabe por `window.lienzo.atajo` (`esperarAtajo`) */
+    private readonly atajos = new Map<string, number>();
     /** los componentes para los lienzos que los piden: se leen la primera vez que uno los pide, y quedan */
     private kit?: Promise<KitLienzo | undefined>;
     private kitLeido?: KitLienzo;
@@ -166,6 +169,21 @@ export class Paginas {
         return h;
     }
 
+    /** Que el lienzo de ese origen sepa que lo abrió el atajo de su pestaña (⌥W), para dejar el foco donde se sigue (el
+     *  campo de escribir del chat). Dos pasos, porque la pestaña puede no estar pintada: `esperarAtajo` antes de mostrarla
+     *  (el que se pinte en los próximos segundos lo recibe en `window.lienzo.atajo`), y `darAtajo` ya a la vista: el
+     *  iframe toma el foco de la página (si no, el lienzo no puede darle el foco a un campo suyo) y el lienzo recibe el
+     *  evento `lienzo-atajo` en su `window`. Le puede llegar dos veces (al pintarse y como evento): lo que haga, que dé
+     *  lo mismo. */
+    esperarAtajo(origen: string): void { this.atajos.set(origen, Date.now() + 15000); }
+    darAtajo(origen: string, doc: Document = document): void {
+        for (const f of doc.querySelectorAll<HTMLIFrameElement>('iframe.lienzo[data-origen]')) {
+            if (f.dataset.origen !== origen) continue;
+            f.focus();
+            f.contentWindow?.postMessage({ lienzo: 'atajo' }, '*');
+        }
+    }
+
     /** Un lienzo va como `srcdoc`: su página la lee la API (es un archivo del repositorio), no se sirve. Como
      *  srcdoc no tiene query string, un script previo deja los params en la URL (`about:srcdoc?…`) y en
      *  `window.lienzo`. El sandbox sin allow-same-origin deja correr sus scripts sin alcanzar la página, y su
@@ -179,6 +197,8 @@ export class Paginas {
         for (const [k, v] of Object.entries(l.params ?? {})) params[k] = String(v);
         const pedido = origen ? this.items.get(origen) : undefined;
         if (pedido) { this.items.delete(origen); if (pedido.hasta > Date.now()) params.item = pedido.item; }
+        const atajo = origen ? this.atajos.get(origen) : undefined;
+        if (atajo !== undefined) { this.atajos.delete(origen); if (atajo > Date.now()) params.atajo = '1'; }
         const datos = JSON.stringify(params).replace(/</g, '\\u003c');
         // con `memoria`, el lienzo recibe lo que guardó la vez anterior y una función para guardar:
         // el iframe no tiene almacenamiento propio (sandbox sin allow-same-origin)
@@ -200,7 +220,11 @@ export class Paginas {
             // con el lienzo ya pintado, como el evento `lienzo-item`
             + `window.lienzo.item=p.item||'';window.addEventListener('message',function(e){var d=e.data;`
             + `if(e.source!==parent||!d||d.lienzo!=='item')return;window.lienzo.item=String(d.item||'');`
-            + `window.dispatchEvent(new CustomEvent('lienzo-item',{detail:window.lienzo.item}))});`;
+            + `window.dispatchEvent(new CustomEvent('lienzo-item',{detail:window.lienzo.item}))});`
+            // `atajo`: si lo abrió el atajo de su pestaña (⌥W); con el lienzo ya pintado, el evento `lienzo-atajo`
+            + `window.lienzo.atajo=!!p.atajo;window.addEventListener('message',function(e){var d=e.data;`
+            + `if(e.source!==parent||!d||d.lienzo!=='atajo')return;window.lienzo.atajo=true;`
+            + `window.dispatchEvent(new CustomEvent('lienzo-atajo'))});`;
         if (l.memoria) {
             this.memorias.set(llave, l.memoria);
             let leida = 'null';
@@ -238,17 +262,21 @@ export class Paginas {
         const origen = this.origenes.get(llave);
         if (!origen) return { ok: false, error: 'este lienzo no puede pedir órdenes' };
         let r = await cli.lienzoPedir(origen, orden, datos);
-        const permiso = r.cuerpo?.permiso as { modulo: string; orden: string; descripcion: string; decision: string } | undefined;
+        const permiso = r.cuerpo?.permiso as { modulo: string; orden: string; descripcion: string; decision: string; direccion?: string } | undefined;
         if (!r.datos && permiso && permiso.decision !== 'negado') {
-            const eleccion = await ui.aviso(`El módulo «${permiso.modulo}» pide ${permiso.descripcion}.`, 'Permitir siempre', 'Solo esta vez', 'No',
+            // una decisión, en su forma común (la de `concesion:<módulo>/<orden>` en `telar esperas`): la pregunta, sus
+            // opciones (dejarlo, no dejarlo) y lo que destraba; se contesta con el verbo de todas (`contestar`). Si la
+            // persona no contesta aquí, queda esperando en Táctica. «Solo esta vez» es dejarlo y olvidarlo después
+            const direccion = permiso.direccion || `concesion:${permiso.modulo}/${permiso.orden}`;
+            const eleccion = await ui.aviso(`«${permiso.modulo}» pide ${permiso.descripcion}`, 'Dejarlo', 'Solo esta vez', 'No dejarlo',
                 // el foco en «cancelar»: la caja sale sola, a veces mientras se escribe, y un ⏎ no concede nada
-                { detalle: `Lo que telar le concede queda anotado; se revoca con: telar modulos permisos ${permiso.modulo} --quitar ${permiso.orden}`, foco: 'cancelar' });
-            if (eleccion === 'Permitir siempre' || eleccion === 'Solo esta vez') {
-                await cli.conceder(permiso.modulo, permiso.orden, 'concedido');
+                { detalle: `Destraba: su página hace lo que pidió. Dejarlo queda anotado; se revoca con: telar modulos permisos ${permiso.modulo} --quitar ${permiso.orden}`, foco: 'cancelar' });
+            if (eleccion === 'Dejarlo' || eleccion === 'Solo esta vez') {
+                await cli.contestar(direccion, { opcion: 'concedido' });
                 r = await cli.lienzoPedir(origen, orden, datos);
                 if (eleccion === 'Solo esta vez') void cli.conceder(permiso.modulo, permiso.orden, 'olvidar');
-            } else if (eleccion === 'No') {
-                await cli.conceder(permiso.modulo, permiso.orden, 'negado');
+            } else if (eleccion === 'No dejarlo') {
+                await cli.contestar(direccion, { opcion: 'negado' });
             }
         }
         return r.datos ? { ok: true, datos: r.datos.datos }

@@ -148,6 +148,30 @@
   & .campo-entrada { box-shadow: none; }
 }
 
+/* un texto o un número que se escribe en su celda: la celda puede medir tres letras, y lo que se escribe, una frase. Va
+   encima de lo de al lado, del ancho que pide (hasta --celda-escribir), sin correr las columnas (la columna que la
+   contiene la deja salir: proyectos.css) */
+.celda.editando:has(> .campo-entrada) { overflow: visible; }
+/* lo escrito va aparte: la celda conserva el alto de su línea */
+.celda.editando:has(> .campo-entrada)::before { content: '\200b'; }
+.celda.editando > .campo-entrada {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  inline-size: max-content;
+  min-inline-size: 100%;
+  max-inline-size: var(--celda-escribir);
+  padding-inline: 1ch;
+  background: var(--ventana-fondo);
+  box-shadow: inset 0 -1px 0 var(--campo-linea-foco);
+}
+/* antes del nombre, hacia la derecha: a la izquierda no hay lugar */
+.antes-p > .celda.editando > .campo-entrada { inset-inline: 0 auto; }
+.celda.editando.tipo-texto > .campo-entrada > .campo-input { min-inline-size: 24ch; }
+.celda.editando > .campo-fin { z-index: 3; }
+
 /* en el menú del editor (ui.menu), lo escrito que no se entiende (una fecha que no existe): en rojo, donde irían las filas */
 .ventana .m-problema { padding: 0 var(--item-pad-x); color: var(--peligro); }
 

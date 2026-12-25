@@ -229,3 +229,103 @@ class SusAgentes(ConCarpeta):
         tel = SimpleNamespace(sesion="faro", hilos=[])
         self.assertEqual(m.foto(tel, maquina="telar", agentes=m.agentes_de(c))["agentes"][0]["mundo"], "personal")
         self.assertNotIn("agentes", m.foto(tel, maquina="telar"))
+
+
+class ComoViaja(ConCarpeta):
+    """La foto viaja liviana: comprimida y sin los archivados, que van en su clave y solo cuando cambian. Un telar de
+    antes la mandaba entera y sin comprimir en `<persona>.<maquina>`: esa se sigue leyendo, y se sigue mandando solo
+    mientras alguna máquina en línea la mande así (14-dic-2026: 80 KB cada pocos segundos tapaban la conexión del
+    laptop, y los pedidos chicos esperaban detrás)."""
+
+    ARCHIVADOS = [{"nombre": f"Viejo {i}", "relativa": f"proyectos/p{i}", "etiquetas": ["trabajo"],
+                   "actividad": f"2026-11-{1 + i % 28:02d}T10:00:00"} for i in range(300)]
+
+    def test_las_claves_y_de_quien_son(self):
+        c = m.claves("ana", "laptop")
+        self.assertEqual(c, {"vieja": "ana.laptop", "foto": "foto.ana.laptop", "archivados": "archivados.ana.laptop"})
+        self.assertEqual([m.de_la_clave(k, "ana") for k in c.values()],
+                         [("vieja", "laptop"), ("foto", "laptop"), ("archivados", "laptop")])
+        for ajena in ("bea.laptop", "foto.bea.laptop", "otra.cosa.ana.laptop", "ana", "foto.ana"):
+            self.assertIsNone(m.de_la_clave(ajena, "ana"), ajena)
+        # un telar de antes mira `<persona>.>`: las claves nuevas no le caen encima
+        self.assertFalse(c["foto"].startswith("ana.") or c["archivados"].startswith("ana."))
+
+    def test_partida_y_comprimida_pesa_mucho_menos_y_vuelve_igual(self):
+        f = foto(*[hilo(f"Hilo {i}", resumen=f"Cliente · {i}") for i in range(30)], archivados=self.ARCHIVADOS)
+        liviana, archivados, firma = m.partir(f)
+        self.assertNotIn("archivados", liviana)
+        self.assertEqual(archivados, self.ARCHIVADOS)
+        entera = len(json.dumps(f, ensure_ascii=False).encode())
+        self.assertLess(len(m.empacar(liviana)) * 5, entera, "la liviana, comprimida, pesa una fracción de la entera")
+        self.assertEqual(json.loads(m.abrir(m.empacar(liviana))), liviana)
+        self.assertEqual(m.empacar(liviana), m.empacar(liviana), "sin la hora dentro: las mismas dan los mismos bytes")
+        # la firma cambia solo si cambian los archivados
+        self.assertEqual(m.partir({**f, "publicado": "otra hora"})[2], firma)
+        self.assertNotEqual(m.partir({**f, "archivados": self.ARCHIVADOS[1:]})[2], firma)
+
+    def test_lo_comprimido_se_abre_con_tope(self):
+        import gzip
+
+        with self.assertRaises(m.ErrorDeEspejo):
+            m.abrir(gzip.compress(b" " * (m.MAXIMO + 10)))  # una bomba: poco comprimido, mucho abierto
+        with self.assertRaises(m.ErrorDeEspejo):
+            m.abrir(b"\x1f\x8b roto")
+        with self.assertRaises(m.ErrorDeEspejo):
+            m.guardar(self.config, "laptop", gzip.compress(b"no es json"), formato=m.FORMATO_LIVIANO)
+        self.assertEqual(m.leer_todos(self.config), [])
+
+    def test_un_espejo_viejo_se_lee_con_el_lector_nuevo(self):
+        """Lo que publica un telar de antes (la foto entera, JSON sin comprimir, con sus archivados dentro) se lee
+        igual: es lo que llega del laptop mientras el servidor ya se desplegó y él todavía no."""
+        vieja = json.dumps(foto(hilo("A"), archivados=self.ARCHIVADOS[:2])).encode()  # los bytes que llegan del bus
+        self.assertIsNotNone(m.guardar(self.config, "laptop", vieja))
+        f = m.leer_todos(self.config)[0]
+        self.assertEqual(([h["nombre"] for h in f["hilos"]], f["formato"]), (["A"], m.FORMATO_VIEJO))
+        self.assertEqual([a["nombre"] for a in f["archivados"]], ["Viejo 0", "Viejo 1"])
+        # y mientras esté en línea, aquí se sigue publicando también la entera, la que él lee
+        self.assertTrue(m.hace_falta_la_vieja(self.config, "servidor"))
+        self.assertFalse(m.hace_falta_la_vieja(self.config, "servidor", time.time() + m.VIGENTE + 1), "apagada, no")
+        self.assertFalse(m.hace_falta_la_vieja(self.config, "laptop"), "la propia no cuenta")
+
+    def test_la_liviana_con_sus_archivados_aparte(self):
+        liviana, archivados, firma = m.partir(foto(hilo("A"), archivados=self.ARCHIVADOS[:3]))
+        m.guardar_archivados(self.config, "laptop", m.empacar({"version": 1, "firma": firma, "archivados": archivados}))
+        m.guardar(self.config, "laptop", m.empacar(liviana), formato=m.FORMATO_LIVIANO)
+        f = m.leer_todos(self.config)[0]
+        self.assertEqual(f["formato"], m.FORMATO_LIVIANO)
+        self.assertEqual([a["nombre"] for a in f["archivados"]], ["Viejo 0", "Viejo 1", "Viejo 2"])
+        self.assertFalse(m.hace_falta_la_vieja(self.config, "servidor"), "todas las de línea leen la liviana")
+        # los archivados se guardan aparte, y una foto nueva sin ellos no los borra
+        m.guardar(self.config, "laptop", m.empacar(m.partir(foto(hilo("B")))[0]), formato=m.FORMATO_LIVIANO)
+        self.assertEqual(len(m.leer_todos(self.config)[0]["archivados"]), 3)
+        self.assertEqual(sorted(os.listdir(m.carpeta(self.config))), ["archivados", "laptop.json"])
+        self.assertEqual([f["nombre"] for f in m.leer_todos(self.config)], ["laptop"], "su carpeta no es una máquina")
+        with self.assertRaises(m.ErrorDeEspejo):
+            m.guardar_archivados(self.config, "../fuera", m.empacar({"version": 1, "archivados": []}))
+        with self.assertRaises(m.ErrorDeEspejo):
+            m.guardar_archivados(self.config, "laptop", m.empacar({"version": 9, "archivados": []}))
+
+    def test_la_vieja_no_pisa_a_la_liviana(self):
+        """Mientras una máquina manda las dos (porque otra todavía es de antes), aquí manda la liviana; la vieja que
+        quedó en el bus de antes tampoco la pisa. Si deja de mandar la liviana (volvió a un telar de antes), su vieja
+        vale de nuevo cuando la liviana se apaga."""
+        m.guardar(self.config, "laptop", m.empacar(foto(hilo("Liviana"), publicado="2026-12-14T10:00:00-03:00")),
+                  formato=m.FORMATO_LIVIANO)
+        self.assertIsNone(m.guardar(self.config, "laptop", json.dumps(foto(hilo("Vieja"), publicado="2026-12-14T10:00:05-03:00"))))
+        self.assertEqual(m.leer_todos(self.config)[0]["hilos"][0]["nombre"], "Liviana")
+        despues = time.time() + m.VIGENTE + 1
+        with mock.patch.object(m.time, "time", return_value=despues):
+            self.assertIsNone(m.guardar(self.config, "laptop", json.dumps(foto(hilo("Antigua"),
+                                                                              publicado="2026-12-13T10:00:00-03:00"))),
+                              "una vieja más antigua que la liviana es la que quedó en el bus")
+            self.assertIsNotNone(m.guardar(self.config, "laptop", json.dumps(foto(hilo("Vieja"),
+                                                                                 publicado="2026-12-14T11:00:00-03:00"))))
+        f = m.leer_todos(self.config, despues)[0]
+        self.assertEqual((f["hilos"][0]["nombre"], f["formato"]), ("Vieja", m.FORMATO_VIEJO))
+
+    def test_lo_que_lee_un_telar_de_antes(self):
+        """Un telar de antes lee solo `<persona>.<maquina>`, JSON sin comprimir: lo que se publica ahí es la foto
+        entera de siempre, y la valida como antes. Las claves nuevas no las ve."""
+        entera = foto(hilo("A"), archivados=self.ARCHIVADOS[:2])
+        self.assertEqual(m.validar(json.loads(json.dumps(entera).encode().decode()), "laptop")["archivados"][0]["nombre"],
+                         "Viejo 0")

@@ -1,4 +1,4 @@
-"""Lo que muestra un bloque del día (`[bloques.<clave>]`): su página, el detalle de un ítem, y abrir un
+"""Lo que muestra una pestaña que llena un comando (una vista con `aparece = "pestana"`): su página, el detalle de un ítem, y abrir un
 hilo para una fila.
 
     from telar.servicios import bloques
@@ -7,7 +7,7 @@ hilo para una fila.
     detalle = bloques.item(ctx, "correo", "1a0d9")         # {"texto": "…"}, el cuerpo de un correo
     abierto = bloques.abrir(ctx, "correo", "/correo 1a0d9", nombre="✉ Re: el informe")
 
-Lo usan `telar bloque` (telar.ordenes.bloque) y `/bloques/{clave}` (telar.api). La última página que se leyó de cada
+Lo usan `telar vista` (telar.ordenes.vista) y `/bloques/{clave}` (telar.api). La última página que se leyó de cada
 bloque queda guardada en el proceso: buscar (telar.servicios.buscar) la usa sin correr de nuevo el comando.
 """
 
@@ -41,7 +41,7 @@ class Abierto(BaseModel):
 def _bloque(ctx, clave: str):
     b = next((x for x in ctx.config.bloques if x.clave == clave), None)
     if b is None:
-        raise ErrorDeServicio(f"no hay bloque «{clave}»", 404)
+        raise ErrorDeServicio(f"no hay una pestaña «{clave}»: `telar vista` lista las vistas", 404)
     return b
 
 
@@ -56,7 +56,7 @@ def _llave(ctx, clave: str) -> tuple[str, str]:
 def pagina(ctx, clave: str) -> Pagina:
     """Corre el comando del bloque y devuelve su página, validada (el contrato de una sección). Queda guardada."""
     from telar.modulos import entorno_de
-    from telar.ordenes.seccion import correr
+    from telar.paginas import correr
 
     datos, problema = correr(_bloque(ctx, clave).comando, f"el bloque «{clave}»", entorno_de(ctx.config, clave, "pestana"))
     if problema:

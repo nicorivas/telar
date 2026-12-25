@@ -13,8 +13,8 @@
 //
 // Un clic en un `[data-accion]` de adentro (los botones de `pieVentana`) la cierra con esa acción, si `montar` no lo
 // atendió antes (con `preventDefault`). Las teclas de esos botones (la de cada celda, y ⏎ el del foco) las atiende
-// web/botonera.ts. Es la pieza decidida para todas las ventanas (docs/propuestas/componentes.md, «Las
-// ventanas»); las que ya existen (⌘K, `caja()` de interfaz.ts, el menú ⋯, la instrucción) se migran aparte.
+// web/botonera.ts. Es la pieza de todas las ventanas, salvo la instrucción, que no se migra
+// (docs/propuestas/componentes.md).
 
 import { ventana, type PropsVentana } from '../componentes/ventana';
 import { teclasDeBotones } from './botonera';

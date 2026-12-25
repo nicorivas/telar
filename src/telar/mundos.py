@@ -1,18 +1,18 @@
 """A qué parte de la vida pertenece cada cosa: los mundos (`[mundos]`, docs/configuracion.md).
 
     [mundos.trabajo]
-    areas = ["equipo", "cliente"]        # el campo `area` de una tarea
     rutas = ["empresa/", "clientes/"]    # prefijos de la carpeta de un documento, un proyecto o un hilo
 
     from telar import mundos
-    mundos.de_tarea(config, area="cliente", proyecto="")       # "trabajo"
+    mundos.de_tarea(config, "personal", "empresa/faro")        # "personal": el que dice la tarea
+    mundos.de_tarea(config, "", "empresa/faro")                # "trabajo": el de la carpeta de su proyecto
     mundos.de_ruta(config, "casa/jardin")                      # el de `casa/`, o ""
     c = mundos.Clasificador(ctx)                               # lo que necesita mirar los hilos
     c.de_direccion("hilo:Faro")
 
-Un mundo se deriva de lo declarado, nunca del título:
+Lo que no dice su mundo lo toma de lo declarado, nunca del título:
 
-- una tarea, de su `area`; si su área no es de ningún mundo, de la carpeta de su `proyecto`;
+- una tarea, del que dice (`mundo`); si no dice ninguno, de la carpeta de su `proyecto`;
 - una casilla de un documento o un proyecto, de la carpeta de su documento;
 - lo que está en la carpeta de un agente residente que declara su mundo en su agente.toml, de ese mundo, antes que de
   cualquier ruta;
@@ -48,11 +48,13 @@ from pathlib import Path
 from telar.config import SIN_CLASIFICAR
 from telar.servicios import ErrorDeServicio
 
-__all__ = ["SIN_CLASIFICAR", "declarados", "de_area", "de_ruta", "agente_de_ruta", "de_tarea", "de_fila", "de_etiquetas",
+__all__ = ["SIN_CLASIFICAR", "declarados", "de_area", "de_antes", "filtro_de_antes", "params_de_tarea", "migrar_tareas",
+           "de_ruta", "agente_de_ruta", "de_tarea", "de_fila", "de_etiquetas",
            "de_agente",
            "declarado_de_agente",
            "pedidos", "calza", "colores", "para_la_pagina", "Clasificador", "ruta_que_calza", "por_que_agente",
-           "para_la_configuracion", "ajustar", "crear", "borrar", "poner_fuera", "CAMPOS"]
+           "para_la_configuracion", "ajustar", "crear", "borrar", "poner_fuera", "CAMPOS", "vigente",
+           "pasar_al_nombre_de_hoy"]
 
 #: las tintas que toman, por orden, los mundos que no declaran la suya: no son las de un estado ni las de una acción
 COLORES = ("cian", "magenta", "verde", "azul", "violeta", "amarillo", "rojo")
@@ -63,12 +65,167 @@ def declarados(config) -> tuple[str, ...]:
     return tuple(m.nombre for m in getattr(config, "mundos", ()) or ())
 
 
+def vigente(config, nombre: str) -> str:
+    """El mundo que nombra ese texto: uno de los que hay, él mismo; un nombre que ya no se usa, el de hoy (`[antes]` de la
+    raíz, telar.mundos_raiz). "" si no es de ninguno. Es lo que hace que una tarea, un agente o un módulo que todavía dice el
+    nombre de antes siga en su mundo mientras se pone al día."""
+    from telar import mundos_raiz
+
+    nombre, hay = str(nombre or "").strip(), declarados(config)
+    if not nombre or nombre in hay:
+        return nombre
+    hoy = mundos_raiz.hoy(getattr(config, "mundos_antes", None) or {}, nombre)
+    return hoy if hoy in hay else ""
+
+
 def de_area(config, area: str) -> str:
-    """El mundo de un `area` de tarea; "" si no es de ninguno."""
+    """El mundo que declara ese valor en sus `areas`; "" si ninguno."""
     area = (area or "").strip()
     if not area:
         return ""
     return next((m.nombre for m in getattr(config, "mundos", ()) or () if area in m.areas), "")
+
+
+# ── lo de antes: el `area` de una tarea (docs/configuracion.md, «[mundos]») ──
+
+def de_antes(config, area: str) -> str:
+    """El mundo de un `area` de tarea, la forma de antes del mundo: el que la declara en sus `areas` y, si ninguno, el que
+    se llama así. "" si no es de ninguno."""
+    area = (area or "").strip()
+    return de_area(config, area) or (area if area in declarados(config) else "")
+
+
+def filtro_de_antes(config, area: str, mundos: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """El filtro `--mundo` que hoy hace lo que hacía `--area A`. Un área que no es de ningún mundo, ErrorDeServicio 404; con
+    los dos filtros a la vez, 422."""
+    if not (area or "").strip():
+        return tuple(mundos)
+    if mundos:
+        raise ErrorDeServicio("el área de una tarea es su mundo: filtra solo con --mundo", 422)
+    return (de_antes(config, area) or area,)
+
+
+def params_de_tarea(config, params: dict) -> dict:
+    """Los parámetros con que se crea o se edita una tarea, con su `mundo` revisado: uno de los declarados, "" (o «none»)
+    para quitarlo. El `area` de antes se traduce; sin `[mundos]` no hay a qué traducirla, y se va. ErrorDeServicio 422 si
+    nombra un mundo que no hay."""
+    if not {"mundo", "area"} & set(params):
+        return params
+    hay = declarados(config)
+    params = dict(params)
+    area = " ".join(str(params.pop("area", None) or "").split())
+    if "mundo" not in params:
+        if not area or not hay:
+            return params
+        if not (mundo := de_antes(config, area)):
+            raise ErrorDeServicio(f"el área «{area}» no es de ningún mundo: di `mundo`, uno de {', '.join(hay)}", 422)
+        return {**params, "mundo": mundo}
+    mundo = " ".join(str(params["mundo"] or "").split())
+    mundo = "" if mundo in ("none", SIN_CLASIFICAR) else mundo
+    if mundo and not hay:
+        raise ErrorDeServicio("esta configuración no declara mundos ([mundos]): una tarea no puede decir el suyo", 422)
+    if mundo and not vigente(config, mundo):
+        raise ErrorDeServicio(f"no hay un mundo «{mundo}»: {', '.join(hay)}", 422)
+    return {**params, "mundo": vigente(config, mundo)}
+
+
+def migrar_tareas(config, *, ver: bool = False) -> dict:
+    """Pone al día el mundo que dice cada tarea, en la carpeta de `[tipos.tarea]`: solo donde viven. El `area:` de antes pasa a
+    ser su `mundo:`, y un mundo que se renombró, su nombre de hoy. Cada archivo cambia en esa línea y en nada más. Con
+    `ver`, solo dice qué haría. Devuelve {carpeta, ver, total, pasan: {área: {mundo, abiertas, cerradas}}, renombradas:
+    {nombre de antes: lo mismo}, ya, sin_mundo: {área: [ids]}, fallas: {id: por qué}, archivos}: `ya`, cuántas no cambian;
+    `sin_mundo`, las de un área que no es de ningún mundo, que quedan como están; `archivos`, los escritos.
+    Se puede correr de nuevo: lo ya pasado no cambia."""
+    from telar import cambios
+    from telar.tipos import tarea as tipo
+    from telar.tipos.carpeta import Carpeta
+
+    if not declarados(config):
+        raise ErrorDeServicio("esta configuración no declara mundos ([mundos]): no hay a cuál pasar las tareas", 422)
+    t = next((x for x in getattr(config, "tipos", ()) if x.clave == "tarea"), None)
+    if t is None:
+        raise ErrorDeServicio("esta máquina no declara dónde viven las tareas ([tipos.tarea])", 404)
+    if t.en or not t.carpeta:
+        raise ErrorDeServicio(f"las tareas viven en {t.en}: córrelo allá", 409)
+    hay = declarados(config)
+    carpeta = Carpeta(t.carpeta, tipo.ARCHIVO, anota=None)  # se numera una vez, al final
+    r: dict = {"carpeta": str(carpeta.ruta), "ver": ver, "total": 0, "pasan": {}, "renombradas": {}, "ya": 0, "sin_mundo": {}, "fallas": {},
+               "archivos": []}
+    for id in carpeta.ids():
+        r["total"] += 1
+        try:
+            una, version = carpeta.leer(id)
+            renombrada = una.mundo not in hay and bool(vigente(config, una.mundo))
+            if not una.area and not renombrada:
+                r["ya"] += 1
+                continue
+            mundo = vigente(config, una.mundo) or de_antes(config, una.area)
+            if not mundo:
+                r["sin_mundo"].setdefault(una.area, []).append(id)
+                continue
+            if not ver:
+                # con su versión: si alguien la cambió recién, no se pisa, y la próxima corrida la pasa
+                carpeta.aplicar(id, tipo.del_area, mundo, version=version)
+                r["archivos"].append(str(carpeta.ruta / f"{id}.md"))
+        except Exception as e:  # noqa: BLE001 - una que no se lee o cambió recién no detiene a las demás
+            r["fallas"][id] = str(e)
+            continue
+        grupo, de = ("renombradas", una.mundo) if renombrada else ("pasan", una.area)
+        cuenta = r[grupo].setdefault(de, {"mundo": mundo, "abiertas": 0, "cerradas": 0})
+        cuenta["cerradas" if una.cerrada_ya else "abiertas"] += 1
+    if r["archivos"]:
+        # una sola línea, sin dirección: quien siga los cambios relee la colección, en vez de cientos de tareas una a una
+        cambios.anotar(config, "tareas", "", "migrar")
+    return r
+
+
+def commitear_tareas(config, r: dict, *, empujar: bool = True):
+    """Lo que escribió `migrar_tareas`, en un solo commit, y subido con `empujar`. El telar.git.Resultado, o None si no hay
+    nada que commitear (nada escrito, o la carpeta no está en git)."""
+    from telar import git
+
+    if not r["archivos"] or git.repositorio(Path(r["carpeta"])) is None:
+        return None
+    n = len(r["archivos"])
+    que = "su mundo, con el nombre de hoy" if r["renombradas"] and not r["pasan"] else "su area pasa a ser su mundo"
+    mensaje = f"tareas: {que} ({n} {'archivo' if n == 1 else 'archivos'}, telar mundos migrar-tareas)"
+    res = git.commitear([Path(x) for x in r["archivos"]], mensaje)
+    if res.estado != "fallo" and empujar:
+        res = git.subir(res)
+    git.anotar(Path(config.estado), res, mensaje, automatico=True)
+    return res
+
+
+def pasar_al_nombre_de_hoy(config) -> dict:
+    """Después de renombrar un mundo: los agente.toml y las tareas de esta máquina que todavía dicen el nombre de antes, con el
+    de hoy. Las tareas, en un solo commit (sin subir: `telar commit` o el próximo lo suben). Devuelve {agentes: [sus claves],
+    rutas: [sus agente.toml], tareas: cuántas, en: la máquina donde viven las tareas si no es esta, fallas}. Nada de esto es
+    urgente: con `[antes]`, los dos nombres se leen igual."""
+    from telar import agentes
+
+    salida: dict = {"agentes": [], "rutas": [], "tareas": 0, "en": "", "fallas": {}}
+    hay = declarados(config)
+    for a in agentes.descubrir(config):
+        if a.mundo and a.mundo not in hay and (hoy := vigente(config, a.mundo)):
+            try:
+                salida["rutas"].append(agentes.poner_mundo(a.carpeta, hoy))
+                salida["agentes"].append(a.clave)
+            except OSError as e:
+                salida["fallas"][f"agente {a.clave}"] = str(e)
+    t = next((x for x in getattr(config, "tipos", ()) if x.clave == "tarea"), None)
+    if t is not None and t.en:
+        salida["en"] = t.en
+    elif t is not None and t.carpeta:
+        try:
+            r = migrar_tareas(config)
+            salida["tareas"] = len(r["archivos"])
+            salida["fallas"].update(r["fallas"])
+            res = commitear_tareas(config, r, empujar=False)
+            if res is not None and res.estado == "fallo":
+                salida["fallas"]["commit"] = res.detalle
+        except (ErrorDeServicio, OSError) as e:
+            salida["fallas"]["tareas"] = str(e)
+    return salida
 
 
 def _absoluta(config, ruta: str) -> str:
@@ -104,7 +261,6 @@ def _carpetas_de_agentes(config) -> list[tuple[str, str, str]]:
     base = agentes.base(config) if getattr(config, "mundos", ()) else None
     if base is None:
         return []
-    nombres = set(declarados(config))
     salida = []
     try:
         carpetas = [d for d in base.iterdir() if not d.name.startswith(("_", "."))]
@@ -120,8 +276,8 @@ def _carpetas_de_agentes(config) -> list[tuple[str, str, str]]:
         if leido is None or leido[0] != mtime:
             leido = (mtime, str(agentes.leer_definicion(d)[0].get("mundo", "")))
             _DECLARADOS[str(archivo)] = leido
-        if leido[1] in nombres:
-            salida.append((os.path.normpath(str(d)) + "/", leido[1], f"{_mostrar(config, d)} ({agentes.DEFINICION})"))
+        if mundo := vigente(config, leido[1]):
+            salida.append((os.path.normpath(str(d)) + "/", mundo, f"{_mostrar(config, d)} ({agentes.DEFINICION})"))
     return salida
 
 
@@ -233,9 +389,8 @@ def declarado_de_agente(config, clave: str) -> str:
         aqui = next((m for p, m, _ in _carpetas_de_agentes(config) if p == carpeta), "")
         if aqui:
             return aqui
-    nombres = set(declarados(config))
-    return next((str(a.get("mundo")) for _, a in agentes_de_otras(config)
-                 if a.get("clave") == clave and a.get("mundo") in nombres), "")
+    return next((mundo for _, a in agentes_de_otras(config)
+                 if a.get("clave") == clave and (mundo := vigente(config, str(a.get("mundo") or "")))), "")
 
 
 def de_agente(config, clave: str) -> str:
@@ -310,9 +465,10 @@ def _mostrar(config, carpeta: Path) -> str:
 
 def para_la_configuracion(config, etiquetas: dict | None = None) -> dict:
     """Lo que muestra ⚙ mundos (`GET /mundos`): cada mundo como lo da `para_la_pagina`, con el color que declara
-    (`color_propio`; "" si toma uno por orden) y de dónde sale su horario (`horario_vive`: "raiz", todas las máquinas;
-    "maquina", solo esta; "" sin horario); `fuera` y de dónde sale (`fuera_vive`); el archivo de la raíz (`raiz`, "" sin
-    raíz), por qué no se lee (`error_raiz`) y lo suyo que esta máquina no aplica (`sobran_raiz`); dónde se pisan los
+    (`color_propio`; "" si toma uno por orden), dónde vive (`vive`: "raiz", todas las máquinas; "maquina", solo esta), los campos que
+    esta máquina pisa (`pisa`) y las rutas y etiquetas que agrega (`solo_aqui`); `fuera` y de dónde sale (`fuera_vive`); el archivo
+    de la raíz (`raiz`, "" sin
+    raíz), por qué no se lee (`error_raiz`) y lo que no calza con esta máquina (`sobran_raiz`); dónde se pisan los
     horarios (`choques`, telar.horario.choques); las tintas que puede llevar uno (`tintas`) y los temas
     (`temas`); los modos que puede tener uno (`modos`: los de fábrica y los de `[modos]`, cada uno con su clave y su
     nombre); y cada agente residente con su carpeta, su mundo y por qué (`por_que_agente`), y qué pasa con él con otro
@@ -342,8 +498,11 @@ def para_la_configuracion(config, etiquetas: dict | None = None) -> dict:
 
     donde = getattr(config, "mundos_donde", {}) or {}
     archivo_raiz = getattr(config, "mundos_archivo", None)
-    return {"mundos": [{**m, "color_propio": propios[m["nombre"]],
-                        "horario_vive": (donde.get("horario") or {}).get(m["nombre"], "")}
+    vive, campos, aqui = (donde.get(k) or {} for k in ("mundos", "campos", "aqui"))
+    return {"mundos": [{**m, "color_propio": propios[m["nombre"]], "vive": vive.get(m["nombre"], "maquina"),
+                        "pisa": [k for k, v in campos.get(m["nombre"], {}).items()
+                                 if v == "maquina" and k in mundos_raiz.CAMPOS and k not in mundos_raiz.SE_SUMAN],
+                        "solo_aqui": aqui.get(m["nombre"], {})}
                        for m in para_la_pagina(config)],
             "fuera": getattr(config, "mundos_fuera", "") or "", "fuera_vive": donde.get("fuera", ""),
             "raiz": str(archivo_raiz or ""), "error_raiz": getattr(config, "mundos_error", "") or "",
@@ -426,6 +585,71 @@ def _valor(nombre: str, campo: str, v):
     return lista[0] if campo == "horario" and len(lista) == 1 else lista
 
 
+def limpiar(nombre: str, valores: dict) -> dict:
+    """Los campos que se le van a cambiar a un mundo, como se escriben (`_valor`). ErrorDeConfig si uno no es de CAMPOS o no
+    tiene su forma."""
+    from telar.config import ErrorDeConfig
+
+    sobra = set(valores) - set(CAMPOS)
+    if sobra:
+        raise ErrorDeConfig(f"mundos.{nombre}.{sorted(sobra)[0]}: no existe ({', '.join(CAMPOS)})")
+    return {k: _valor(nombre, k, v) for k, v in valores.items()}
+
+
+def sin_repetir(leidos: dict, cambios: dict[str, dict]) -> None:
+    """Que lo que se le pone a cada mundo (`cambios`) no sea ya de otro de los `leidos`: un área, una ruta o una etiqueta es de
+    uno solo. ErrorDeConfig, dicho desde el que se cambia (config.py lo diría desde el último de los dos, que puede ser el
+    otro)."""
+    from telar.config import ErrorDeConfig
+
+    for campo in ("areas", "rutas", "etiquetas"):
+        def clave(x: str) -> str:
+            return x.rstrip("/") + "/" if campo == "rutas" else x
+        de = {clave(x.strip()): (n, x) for n, m in leidos.items() if isinstance(m, dict) and campo not in cambios.get(n, {})
+              for x in m.get(campo) or () if isinstance(x, str)}
+        for n, limpio in cambios.items():
+            for v in limpio.get(campo) or ():
+                otro = de.setdefault(clave(v), (n, v))[0]
+                if otro != n:
+                    raise ErrorDeConfig(f"mundos.{n}.{campo}: «{v}» ya es de «{otro}»")
+
+
+def revisar_nombre(nombre: str, hay) -> str:
+    """El nombre de un mundo nuevo, limpio. FileExistsError si ya hay uno así; ErrorDeConfig si no sirve."""
+    from telar import config as mod_config
+
+    nombre = str(nombre or "").strip()
+    if nombre in hay:
+        raise FileExistsError(nombre)
+    if nombre == "fuera" or not re.fullmatch(r"[^\s,:/.\"'\[\]#=]+", nombre):
+        raise mod_config.ErrorDeConfig(f"mundos.{nombre}: un mundo se llama con una palabra, sin espacios ni signos "
+                                       "(«,», «:», «/», «.»…), y no «fuera»")
+    mod_config._mundos({nombre: {}})  # el nombre, con las reglas de siempre (no «sin-clasificar»)
+    return nombre
+
+
+def renombrar_en(texto: str, viejo: str, nuevo: str) -> str:
+    """El texto de una configuración con ese mundo renombrado: su tabla, `[mundos] fuera`, y los modos y los proveedores que lo
+    nombran (`[modos.<m>] mundo`, `[proveedores.<p>] mundo`)."""
+    import tomllib
+
+    from telar import tablas_toml as tt
+
+    datos = tomllib.loads(texto)
+
+    def tabla(clave: str) -> dict:
+        return datos[clave] if isinstance(datos.get(clave), dict) else {}
+
+    texto = tt.renombrar_tabla(texto, ("mundos", viejo), ("mundos", nuevo))
+    if tabla("mundos").get("fuera") == viejo:
+        texto = tt.poner(texto, ("mundos",), "fuera", nuevo)
+    for clave in ("modos", "proveedores"):
+        for n, cuerpo in tabla(clave).items():
+            if isinstance(cuerpo, dict) and cuerpo.get("mundo") == viejo:
+                texto = tt.poner(texto, (clave, n), "mundo", nuevo)
+    return texto
+
+
 def ajustar(ruta, nombre: str, valores: dict) -> dict:
     """Cambia solo esos campos de `[mundos.<nombre>]` (CAMPOS), línea por línea: lo demás del archivo, comentarios
     incluidos, queda como estaba. Vacío (o None) quita la línea: sin horario, el mundo se pone solo a mano; sin color,
@@ -440,19 +664,8 @@ def ajustar(ruta, nombre: str, valores: dict) -> dict:
     leidos = _leidos(destino)
     if not isinstance(leidos.get(nombre), dict):
         raise KeyError(nombre)
-    sobra = set(valores) - set(CAMPOS)
-    if sobra:
-        raise mod_config.ErrorDeConfig(f"mundos.{nombre}.{sorted(sobra)[0]}: no existe ({', '.join(CAMPOS)})")
-    limpio = {k: _valor(nombre, k, v) for k, v in valores.items()}
-    # lo que ya es de otro, dicho desde este (config.py lo diría desde el último de los dos, que puede ser el otro)
-    for campo in ("areas", "rutas", "etiquetas"):
-        def clave(x: str) -> str:
-            return x.rstrip("/") + "/" if campo == "rutas" else x
-        for v in limpio.get(campo) or ():
-            otro = next((k for k, m in leidos.items() if k != nombre and isinstance(m, dict)
-                         and any(isinstance(x, str) and clave(x.strip()) == clave(v) for x in m.get(campo) or ())), "")
-            if otro:
-                raise mod_config.ErrorDeConfig(f"mundos.{nombre}.{campo}: «{v}» ya es de «{otro}»")
+    limpio = limpiar(nombre, valores)
+    sin_repetir(leidos, {nombre: limpio})
     quedaria = {k: v for k, v in leidos[nombre].items() if k not in limpio}
     quedaria.update({k: v for k, v in limpio.items() if v is not None})
     # que se siga leyendo y, si no, por qué (un tema, de fábrica o de los propios de este archivo)
@@ -469,34 +682,13 @@ def crear(ruta, nombre: str) -> str:
     """Agrega `[mundos.<nombre>]`, vacía, después del último mundo (al final del archivo, si no hay ninguno): un mundo
     que todavía no tiene nada suyo, para irle poniendo lo que es suyo. Devuelve el nombre. FileExistsError si ya hay
     uno así; ErrorDeConfig si el nombre no sirve."""
-    from telar import config as mod_config
+    from telar import tablas_toml
 
     destino = _destino(ruta)
-    nombre = str(nombre or "").strip()
     leidos = _leidos(destino)
-    if isinstance(leidos.get(nombre), dict):
-        raise FileExistsError(nombre)
-    if nombre in leidos or not re.fullmatch(r"[^\s,:/.\"'\[\]#=]+", nombre):
-        raise mod_config.ErrorDeConfig(f"mundos.{nombre}: un mundo se llama con una palabra, sin espacios ni signos "
-                                       "(«,», «:», «/», «.»…), y no «fuera»")
-    mod_config._mundos({**leidos, nombre: {}})  # el nombre, con las reglas de siempre (no «sin-clasificar»)
-    renglones = destino.read_text(encoding="utf-8").splitlines() if destino.exists() else []
-    cabeza = re.compile(r"^\s*\[\s*mundos\s*\.")
-    ultimo = max((i for i, r in enumerate(renglones) if cabeza.match(r)), default=-1)
-    if ultimo < 0:
-        donde = len(renglones)
-    else:
-        donde = next((n for n in range(ultimo + 1, len(renglones)) if renglones[n].strip().startswith("[")), len(renglones))
-        if donde < len(renglones):
-            # el comentario pegado a la tabla que sigue es de ella
-            while donde > ultimo + 1 and renglones[donde - 1].lstrip().startswith("#"):
-                donde -= 1
-    while donde > 0 and not renglones[donde - 1].strip():
-        donde -= 1
-    renglones[donde:donde] = [*([""] if donde else []), f"[{_tabla_de(nombre)}]"]
-    while renglones and not renglones[-1].strip():
-        renglones.pop()
-    _escribir(destino, "\n".join(renglones) + "\n")
+    nombre = revisar_nombre(nombre, [k for k, v in leidos.items() if isinstance(v, dict)])
+    texto = destino.read_text(encoding="utf-8") if destino.exists() else ""
+    _escribir(destino, tablas_toml.agregar_tabla(texto, ("mundos", nombre)))
     return nombre
 
 
@@ -536,17 +728,19 @@ def poner_fuera(ruta, valor: str) -> str:
     return valor
 
 
-def de_tarea(config, area: str, proyecto: str) -> str:
-    """El mundo de una tarea: el de su `area` y, si su área no es de ninguno, el de la carpeta de su `proyecto`."""
-    return de_area(config, area) or de_ruta(config, proyecto)
+def de_tarea(config, mundo: str = "", proyecto: str = "", area: str = "") -> str:
+    """El mundo de una tarea: el que dice, si esta configuración lo declara; si no, el de la carpeta de su `proyecto`.
+    `area`, la forma de antes, si el archivo todavía la dice (`de_antes`): vale después de su mundo."""
+    return vigente(config, mundo) or de_antes(config, area) or de_ruta(config, proyecto)
 
 
 def de_fila(config, fila: dict) -> str:
-    """El mundo de una fila de `telar pendientes` o `telar hoy`. Una tarea de un proveedor, por su `area` y su
-    `proyecto`; una casilla de un documento, por la carpeta de su documento (`ruta`). La `ruta` de una tarea no
-    cuenta: es la del hilo al que se la llevaría, y ese sale de su título."""
+    """El mundo de una fila de `telar hoy` o de una casilla (telar.ordenes.pendientes). Una tarea de un proveedor, por
+    el que dice y su `proyecto`; una casilla de un documento, por la carpeta de su documento (`ruta`). La `ruta` de una tarea
+    no cuenta: es la del hilo al que se la llevaría, y ese sale de su título."""
     de_proveedor = bool(fila.get("proveedor"))
-    m = de_tarea(config, str(fila.get("area") or "") if de_proveedor else "", str(fila.get("proyecto") or ""))
+    m = de_tarea(config, str(fila.get("mundo") or "") if de_proveedor else "", str(fila.get("proyecto") or ""),
+                 str(fila.get("area") or "") if de_proveedor else "")
     return m or ("" if de_proveedor else de_ruta(config, str(fila.get("ruta") or "")))
 
 
@@ -559,10 +753,10 @@ def pedidos(config, mundos) -> set[str]:
     hay = declarados(config)
     if not hay:
         raise ErrorDeServicio("esta configuración no declara mundos ([mundos]): no hay por cuál filtrar", 404)
-    raros = [m for m in pedidos if m not in hay and m != SIN_CLASIFICAR]
+    raros = [m for m in pedidos if not vigente(config, m) and m != SIN_CLASIFICAR]
     if raros:
         raise ErrorDeServicio(f"no hay un mundo «{raros[0]}»: {', '.join((*hay, SIN_CLASIFICAR))}", 404)
-    return {"" if m == SIN_CLASIFICAR else m for m in pedidos}
+    return {"" if m == SIN_CLASIFICAR else vigente(config, m) for m in pedidos}
 
 
 def calza(mundo: str, filtro: set[str]) -> bool:

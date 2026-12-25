@@ -76,7 +76,7 @@ for (const de of ['sin-clasificar', 'fuera']) assert.match(nombreNuevo(de, []), 
         resolveDir: path.join(aqui, '..', 'src'), loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', outfile: salidaC, logLevel: 'warning' });
     const C = require(salidaC);
     const jardin = { clave: 'jardin', nombre: 'Jardín', carpeta: 'agentes/jardin/', mundo: 'personal', por: 'agente.toml', valor: '' };
-    const elegido = h => [...h.matchAll(/<a class="(si)?" data-accion="mundo-agente-fuera" data-valor="([^"]+)"/g)].filter(m => m[1]).map(m => m[2]);
+    const elegido = h => [...h.matchAll(/aria-pressed="(true|false)" data-accion="mundo-agente-fuera" data-valor="([^"]+)"/g)].filter(m => m[1] === 'true').map(m => m[2]);
     assert.deepEqual(elegido(C.selectorFuera(jardin)), ['jardin al-final'], 'sin la línea, al-final');
     const h = C.selectorFuera({ ...jardin, fuera_de_su_mundo: 'esconder' });
     assert.deepEqual(elegido(h), ['jardin esconder']);
@@ -95,6 +95,33 @@ for (const de of ['sin-clasificar', 'fuera']) assert.match(nombreNuevo(de, []), 
     assert.equal(await C.mundo.ponerFueraDeSuMundo('agente:jardin', 'esconder'), '');
     assert.deepEqual(pedidos, [['PUT', '/mundos/agentes/jardin', { fuera_de_su_mundo: 'esconder' }]], 'un pedido, con la clave de su carpeta');
     assert.equal(C.mundo.fueraDe('jardin'), 'esconder', 'lo que vuelve se aplica al tiro');
+}
+
+// 5. las carpetas de la raíz (src/vistas/dashboard/config/mundos-carpetas.ts): un círculo por mundo en cada fila; un clic en un
+// aro la pone en ese mundo, en la que rige la quita; lo heredado y lo de un agente no se quita; lo sin mundo, en atención
+{
+    const salidaK = path.join(path.dirname(salida), 'mundos-carpetas.cjs');
+    await build({ entryPoints: [path.join(aqui, '..', 'src', 'vistas', 'dashboard', 'config', 'mundos-carpetas.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: salidaK, logLevel: 'warning' });
+    const K = require(salidaK);
+    const mundos = ['trabajo', 'personal'].map(clave => ({ clave, nombre: clave, color: 'cian', horario: [] }));
+    const una = (ruta, mundo, por, mas = {}) => ({ ruta, nombre: ruta.split('/').pop(), mundo, por, de: '', dentro: [], unidades: {}, tiene: false, ...mas });
+    const ordenes = h => [...h.matchAll(/data-accion="carpeta-mundo" data-valor="([^"]+)"/g)].map(m => JSON.parse(m[1].replaceAll('&quot;', '"')));
+    const fila = c => K.filaCarpeta(c, mundos, 0, false);
+    assert.deepEqual(ordenes(fila(una('consultoria', '', ''))), [['consultoria', 'trabajo'], ['consultoria', 'personal']]);
+    assert.match(fila(una('consultoria', '', '')), /tono-atencion">sin mundo/);
+    assert.deepEqual(ordenes(fila(una('empresa', 'trabajo', 'suya'))), [['empresa', ''], ['empresa', 'personal']], 'en la que rige: la quita');
+    const heredada = fila(una('empresa/sur', 'trabajo', 'heredada', { de: 'empresa/' }));
+    assert.deepEqual(ordenes(heredada), [['empresa/sur', 'personal']], 'la de la de arriba no se quita aquí');
+    assert.match(heredada, /de empresa\//);
+    assert.deepEqual(ordenes(fila(una('agentes/jardin', 'personal', 'agente'))), [], 'lo dice su agente.toml');
+    const hay = { '': [una('casa', 'personal', 'suya'), una('empresa', 'trabajo', 'suya', { tiene: true, dentro: [{ ruta: 'empresa/norte/', mundo: 'personal' }] })],
+        empresa: [una('empresa/norte', 'personal', 'suya'), una('empresa/sur', 'trabajo', 'heredada')] };
+    assert.deepEqual(K.enOrden(hay, new Set(['empresa'])).map(x => [x.c.ruta, x.hondo]), [['casa', 0], ['empresa', 0], ['empresa/norte', 1], ['empresa/sur', 1]]);
+    assert.deepEqual(K.enOrden(hay, new Set()).length, 2, 'cerrada: lo de adentro no se ve');
+    const h = K.htmlCarpetas({ datos: { carpetas: hay, sueltas: [{ ruta: '~/obras/x-', mundo: 'trabajo', que: 'prefijo' }] }, mundos, abiertas: new Set(), ver: 'trabajo', elegir: '' });
+    assert.match(h, /dentro, empresa\/norte\/ de personal/, 'cerrada, dice lo de otro mundo que tiene');
+    assert.match(h, /data-accion="carpeta-suelta"/);
+    assert.doesNotMatch(h, /sin mundo/);
 }
 
 console.log('prueba:mundos ok');

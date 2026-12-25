@@ -2,13 +2,14 @@
 // Se cambia con `telar config --calendario` (por la API); conectar uno iCal lo pide la orden telar.conectarCalendario.
 
 import * as cli from '../../../cli';
+import { marcaUna } from '../../../componentes/elegir-una';
+import { item } from '../../../componentes/item';
 import { esc } from '../../../estilo';
+import { I } from '../../../web/iconos';
 import * as ui from '../../../web/ui';
 import { olvidarDia } from '../dia';
-import type { FabricaSeccion } from './seccion';
-import { I } from '../../../web/iconos';
-
-const NOMBRE: Record<string, string> = { gws: 'Google Workspace (gws)', ics: 'iCal', comando: 'un comando', ninguno: 'ninguno' };
+import { porque } from './campos-config';
+import { falla, LEYENDO, nota, type FabricaSeccion } from './seccion';
 
 export const calendario: FabricaSeccion = ctx => {
     let aviso = '';
@@ -18,7 +19,7 @@ export const calendario: FabricaSeccion = ctx => {
             await ui.orden('telar.conectarCalendario');
         } else {
             const r = await cli.elegirCalendario(valor);
-            if (!r.ok) { aviso = r.err.trim().split('\n').pop() || 'no pude cambiar el calendario'; seccion.pintar(); return; }
+            if (!r.ok) { aviso = porque(r, 'no pude cambiar el calendario'); seccion.pintar(); return; }
         }
         aviso = '';
         olvidarDia();
@@ -34,36 +35,31 @@ export const calendario: FabricaSeccion = ctx => {
         abrir: async () => seccion.pintar(),
         pintar(): void {
             const c = ctx.config()?.calendario;
-            const h = aviso ? [`<div class="fila falla">${esc(aviso)}</div>`] : [];
-            if (!c) { ctx.pintar(h); return; }
+            if (!c) { ctx.pintar([LEYENDO]); return; }
             const dia = ctx.dashboard.dia();
-            const falla = dia?.fallas.find(f => f.startsWith('calendario'));
-            const estado = c.tipo === 'ninguno' ? 'sin conectar'
-                : falla ? `no responde (${falla.split(': ').pop()})`
-                : dia?.agenda ? 'funcionando' : 'todavía sin consultar';
-            h.push(`<div class="fila">En uso: <b>${esc(NOMBRE[c.tipo] ?? c.tipo)}</b> · <span class="${falla ? 'falla' : 'dim'}">${esc(estado)}</span></div>`);
-            const opcion = (tipo: string, titulo: string, boton: string, lineas: string[]) => {
-                const activa = c.tipo === tipo;
-                h.push(`<div class="opcion${activa ? ' activa' : ''}"><div class="fila"><b>${activa ? I.lleno : I.vacio} ${titulo}</b>`
-                    + (activa && tipo !== 'ics' ? '' : ` <span class="der"><a data-accion="calendario" data-valor="${tipo}">${boton}</a></span>`)
-                    + '</div>' + lineas.map(l => `<div class="fila dim">${l}</div>`).join('') + '</div>');
+            const mal = dia?.fallas.find(f => f.startsWith('calendario'));
+            const estado = c.tipo === 'ninguno' ? '' : mal ? `no responde: ${mal.split(': ').pop()}` : dia?.agenda ? 'funcionando' : 'todavía sin consultar';
+            /** Una fuente: su círculo, lo que es y, si rige, cómo anda; debajo, lo que hay que saber de ella. */
+            const opcion = (tipo: string, titulo: string, que: string, notas: string[]): string => {
+                const rige = c.tipo === tipo;
+                return item({ titulo, inicio: [marcaUna(rige)], sufijo: [{ texto: que, tono: 'tenue' }], ayuda: rige ? 'la que se usa' : 'clic: usar esta',
+                    ...rige ? { clases: ['rige'], ...estado ? { meta: { texto: estado, ...mal ? { tono: 'peligro' as const } : {} } } : {} } : { accion: 'calendario', datos: { valor: tipo } },
+                    ...rige && tipo === 'ics' ? { fijas: [{ accion: 'calendario', icono: I.editar, ayuda: 'cambiar la dirección', datos: { valor: tipo } }] } : {},
+                }) + notas.map(nota).join('');
             };
-            opcion('gws', 'Google Workspace (gws)', 'usar', [
-                'Lee tu calendario con la CLI <code>gws</code>, con la cuenta que ya tenga conectada. '
-                    + 'No hay dirección que pegar ni secreto que guardar, y sirve aunque el administrador del dominio haya desactivado iCal.',
-                !c.gws ? 'No está instalado en esta máquina.'
-                    : c.gws_conectado ? `Conectado como <b>${esc(c.gws_cuenta || 'una cuenta')}</b>.`
-                    : 'Instalado pero sin sesión: corre <code>gws auth login</code> en un terminal.',
+            ctx.pintar([...falla(aviso),
+                opcion('gws', 'Google Workspace', 'con la CLI gws y la cuenta que tenga conectada', [
+                    !c.gws ? 'No está instalada en esta máquina.'
+                        : c.gws_conectado ? `Conectada como ${esc(c.gws_cuenta || 'una cuenta')}. Sirve aunque el administrador del dominio haya desactivado iCal.`
+                        : 'Instalada, pero sin sesión: corre <code>gws auth login</code> en una terminal.']),
+                opcion('ics', 'iCal', 'la dirección de un calendario, en formato .ics', [
+                    ...(c.tipo === 'ics' && c.fuente ? [`Guardada: <code>${esc(c.fuente)}</code>. La parte secreta no se muestra.`]
+                        : ['En Google Calendar está en Configuración › tu calendario › «Dirección secreta en formato iCal».']),
+                    ...(c.tipo === 'ics' && c.publica ? ['<span class="tono-peligro">Es la dirección pública: solo funciona si el calendario está publicado para todo '
+                        + 'internet. Usa la secreta.</span>'] : [])]),
+                ...c.tipo === 'comando' ? [opcion('comando', 'un comando', 'el de la configuración de esta máquina', [])] : [],
+                opcion('ninguno', 'ninguno', 'el dashboard no muestra agenda', []),
             ]);
-            opcion('ics', 'iCal', c.tipo === 'ics' ? 'cambiar dirección…' : 'usar…', [
-                'Una dirección de calendario en formato .ics. En Google Calendar: Configuración › tu calendario › '
-                    + '«Dirección <b>secreta</b> en formato iCal».',
-                ...(c.tipo === 'ics' && c.fuente ? [`Guardada: <code>${esc(c.fuente)}</code> (la parte secreta no se muestra).`] : []),
-                ...(c.tipo === 'ics' && c.publica ? ['<span class="falla">Es la dirección <b>pública</b>: solo funciona si el calendario '
-                    + 'está publicado para todo internet. Usa la secreta.</span>'] : []),
-            ]);
-            opcion('ninguno', 'Ninguno', 'desconectar', ['El dashboard no muestra agenda.']);
-            ctx.pintar(h);
         },
         async accion(accion: string, valor: string): Promise<boolean> {
             if (accion !== 'calendario') return false;

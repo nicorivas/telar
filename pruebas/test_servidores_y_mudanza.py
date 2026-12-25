@@ -234,7 +234,8 @@ class LaMudanzaAlLlegar(_ConCarpeta):
         self.estado.etiquetar.assert_called_once_with("Faro", ["cliente"])
         self.estado.prioridad.assert_called_once_with("Faro", 1)
         self.estado.anotar_esfuerzo.assert_called_once_with("Faro", "high")
-        self.estado.poner_borradores.assert_called_once_with("Faro", registro["borradores"])
+        # (de un telar de antes de las notas: sus borradores, como notas de la persona)
+        self.estado.poner_notas.assert_called_once_with("Faro", registro["borradores"])
         self.assertIn("llegaron 3 commits", r["aviso"])
         self.assertEqual(r["casilla"], 1)
         self.assertEqual([m["texto"] for m in casilla.pendientes(self.ctx.config, "Faro")], ["hola"])
@@ -416,7 +417,7 @@ class LlevarPorElBus(_ConCarpeta):
         self.tel.vivo.return_value = True
         self.tel.estado.archivar.side_effect = lambda *a: self.orden.append("archivar")
         for metodo, valor in (("ramas", {}), ("hijos", []), ("prioridades", {}), ("etiquetas", {}), ("esfuerzos", {}),
-                              ("publicos", set()), ("padre", "")):
+                              ("publicos", set()), ("padre", ""), ("notas", [])):
             getattr(self.tel.estado, metodo).return_value = valor
         self.archivo = self.dir / "c.jsonl"
         self.archivo.write_bytes(b"{}\n")
@@ -616,7 +617,7 @@ class LlevarPorElBus(_ConCarpeta):
         self.assertEqual(prog["subido"], "subido")
         # allá se abre con su repositorio al día, su registro y su casilla
         self.assertEqual(self.extra["repos"][0]["relativa"], "proyecto")
-        self.assertEqual(set(self.extra["registro"]), {"padre", "etiquetas", "prioridad", "esfuerzo", "publico", "borradores"})
+        self.assertEqual(set(self.extra["registro"]), {"padre", "etiquetas", "prioridad", "esfuerzo", "publico", "notas", "borradores"})
         self.assertEqual(self.extra["casilla"], [])
 
     def test_si_no_sube_no_se_mueve(self):
@@ -648,17 +649,19 @@ class LlevarPorElBus(_ConCarpeta):
         self.assertEqual(casilla.pendientes(config, "Faro"), [], "allá lo entrega su nodo")
 
 
-    def test_sus_borradores_salen_de_aqui_solo_si_alla_dice_que_llegaron(self):
-        # los próximos prompts de la persona (telar.borradores): un telar de allá más viejo no los recibe ni lo dice, y
-        # entonces se quedan aquí en vez de perderse
-        r, _ = self.llevar({"ok": True, "graves": [], "avisos": []},
-                           abrir={"ok": True, "carpeta": "/x", "aviso": "", "casilla": 0, "borradores": 2})
-        self.assertEqual(r, 0)
-        self.tel.estado.poner_borradores.assert_called_once_with("Faro", [])
-        self.tel.estado.poner_borradores.reset_mock()
+    def test_sus_notas_salen_de_aqui_solo_si_alla_dice_que_llegaron(self):
+        # las notas del hilo (telar.notas_hilo): allá dice cuántas llegaron (`notas`; un telar de antes, `borradores`);
+        # uno de allá más viejo todavía no las recibe ni lo dice, y entonces se quedan aquí en vez de perderse
+        for dice in ({"notas": 2, "borradores": 2}, {"borradores": 2}):
+            with self.subTest(dice=dice):
+                r, _ = self.llevar({"ok": True, "graves": [], "avisos": []},
+                                   abrir={"ok": True, "carpeta": "/x", "aviso": "", "casilla": 0, **dice})
+                self.assertEqual(r, 0)
+                self.tel.estado.poner_notas.assert_called_once_with("Faro", [])
+                self.tel.estado.poner_notas.reset_mock()
         r, _ = self.llevar({"ok": True, "graves": [], "avisos": []})
         self.assertEqual(r, 0)
-        self.tel.estado.poner_borradores.assert_not_called()
+        self.tel.estado.poner_notas.assert_not_called()
 
 
 class EsperarSuTurno(_ConCarpeta):

@@ -74,13 +74,10 @@ def para_hilo(config, hilo: str, carpeta_hilo: Path | None, mensaje: str = "") -
     nombre = config.agente.nombre
     if not nombre:
         return None
-    from telar import agentes as mod_agentes
     from telar import rotacion
 
     agente = mod_agente.obtener(nombre, config)
-    # el de su casa; un hilo sin carpeta, el que se anotó al abrirlo (un proyecto en una subcarpeta suya no es él)
-    residente = mod_agentes.de_carpeta(config, carpeta_hilo) or (
-        mod_agentes.del_hilo(config, hilo) if carpeta_hilo is None else None)
+    residente = residente_de(config, hilo, carpeta_hilo)
     palabras: list[str] | None = None
     retoma, rotada = "", ""
     conversaciones = agente.conversaciones(hilo)
@@ -108,10 +105,41 @@ def para_hilo(config, hilo: str, carpeta_hilo: Path | None, mensaje: str = "") -
         principal = conversaciones[0].id if conversaciones and not rotada else ""
         palabras, nueva = agente.nuevo_con_id(mensaje, id=principal)
         vacia = bool(principal) and nueva == principal
-    # el hilo de un residente con `modelo` en su agente.toml abre con ese modelo (sus `argumentos` van solo
-    # con los encargos, como antes: docs/propuestas/agente-como-definicion.md)
-    if residente is not None and residente.modelo:
-        palabras = [*palabras, *mod_agentes.argumentos_de(residente, agente, con_config=False)]
+    return Lanzamiento(comando=envolver(con_lo_suyo(config, hilo, palabras, agente, residente), hilo),
+                       carpeta=carpeta(config, carpeta_hilo),
+                       retoma=retoma, nueva=nueva, vacia=vacia, agente=residente.clave if residente else "",
+                       rotada=rotada)
+
+
+def nuevo(config, hilo: str, carpeta_hilo: Path | None, mensaje: str = "") -> Lanzamiento:
+    """El lanzamiento de una conversación nueva en `hilo`, aunque el hilo ya tuviera una, con `mensaje` de primer prompt.
+    Si es el hilo de un residente, con lo suyo, como `para_hilo`. Pide un agente configurado."""
+    agente = mod_agente.obtener(config.agente.nombre, config)
+    residente = residente_de(config, hilo, carpeta_hilo)
+    palabras, sid = agente.nuevo_con_id(mensaje)
+    return Lanzamiento(comando=envolver(con_lo_suyo(config, hilo, palabras, agente, residente), hilo),
+                       carpeta=carpeta(config, carpeta_hilo), nueva=sid, agente=residente.clave if residente else "")
+
+
+def residente_de(config, hilo: str, carpeta_hilo: Path | None):
+    """El agente residente que corre en `hilo`, o None: el de su casa; en un hilo sin carpeta, el que se anotó al abrirlo
+    (un proyecto en una subcarpeta suya no es él)."""
+    from telar import agentes as mod_agentes
+
+    return mod_agentes.de_carpeta(config, carpeta_hilo) or (
+        mod_agentes.del_hilo(config, hilo) if carpeta_hilo is None else None)
+
+
+def con_lo_suyo(config, hilo: str, palabras: list[str], agente, residente=None) -> list[str]:
+    """`palabras` (abrir o retomar, con su primer mensaje) más lo que lleva el agente de ese hilo. Es el único lugar
+    donde se arma: lo que abre o retoma a un agente pasa por aquí. Va después del mensaje, que hay banderas que se
+    tragan lo que sigue."""
+    from telar import agentes as mod_agentes
+
+    # un residente: el modelo y la política de su agente.toml, y los `argumentos` de esta máquina (sus permisos). También
+    # al retomarlo: Claude Code no los guarda en la conversación, y sin ellos lo que se le prohibió no rige
+    if residente is not None:
+        palabras = [*palabras, *mod_agentes.argumentos_de(residente, agente)]
     # el esfuerzo de su agente, si se le dio uno al abrirlo (`telar hilo hijo --esfuerzo`): también al retomarlo
     esfuerzo = _esfuerzo(config, hilo)
     if esfuerzo:
@@ -121,9 +149,7 @@ def para_hilo(config, hilo: str, carpeta_hilo: Path | None, mensaje: str = "") -
     worktree = _worktree(config, hilo)
     if worktree:
         palabras = [*palabras, *getattr(agente, "con_carpetas", lambda _: [])([worktree])]
-    return Lanzamiento(comando=envolver(palabras, hilo), carpeta=carpeta(config, carpeta_hilo),
-                       retoma=retoma, nueva=nueva, vacia=vacia, agente=residente.clave if residente else "",
-                       rotada=rotada)
+    return palabras
 
 
 def _esfuerzo(config, hilo: str) -> str:

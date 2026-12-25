@@ -2,8 +2,9 @@
 de un archivo»): leerlos ubicados en el texto de hoy, y comentar, responder, resolver, reabrir, editar y borrar.
 
 **Qué archivos.** Los que la página puede leer y recorrer (telar.servicios.archivos, `base_de`): bajo la raíz, un repo
-de `[repos]` o la carpeta de un hilo de esta máquina; un archivo de texto, de hasta 2 MB. El comentario va al lado del
-archivo (`.<nombre>.marginalia.json`): el documento no se toca.
+de `[repos]` o la carpeta de un hilo de esta máquina; un .html, pese lo que pese, y un archivo de texto que el visor
+muestre entero (telar.servicios.documentos, `TOPE_MOSTRAR`). El comentario va al lado del archivo
+(`.<nombre>.marginalia.json`): el documento no se toca.
 
 **De otra máquina.** Con «máquina:» delante («servidor:docs/x.md»), lo hace el nodo de esa máquina, por el bus
 (`comentarios`), con sus propios límites: el archivo de al lado queda allá, junto al documento. Un nodo con un telar de
@@ -27,6 +28,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from telar import cambios, dibujado
 from telar import comentarios as mod
 from telar.servicios import ErrorDeServicio
 
@@ -55,6 +57,9 @@ class Hilo(BaseModel):
     antes: str = ""
     despues: str = ""
     creado: str = ""
+    #: "dibujado": el hilo es sobre el texto que se ve de un .html (telar.dibujado), y `inicio`, `fin`, `cita` y `actual`
+    #: son de ese texto; `linea`, la del archivo. "" (lo de siempre): sobre el texto del archivo
+    sobre: str = ""
     #: si se encontró dónde está hoy; sin ancla, lo de abajo va en None
     anclado: bool = False
     #: cómo se encontró: exacto, contexto, normalizado, aproximado o vecindario
@@ -119,8 +124,9 @@ def partir(ruta: str) -> tuple[str, str]:
 
 def de_aqui(ctx, ruta: str, desde: Path | None = None) -> Path:
     """El archivo de esta máquina al que se le pueden poner comentarios: uno que la página recorre (la raíz, `[repos]`,
-    la carpeta de un hilo), de texto y de hasta 2 MB. Con `desde` (lo que pide `telar comentarios`, un agente en su
-    carpeta), una ruta relativa es desde ahí y vale cualquier archivo: los límites son de la página y del bus."""
+    la carpeta de un hilo), un .html o un texto que el visor muestre entero. Con `desde` (lo que pide `telar
+    comentarios`, un agente en su carpeta), una ruta relativa es desde ahí y vale cualquier archivo: los límites son de
+    la página y del bus."""
     from telar.servicios import archivos
 
     if not ruta or "\x00" in ruta:
@@ -131,14 +137,19 @@ def de_aqui(ctx, ruta: str, desde: Path | None = None) -> Path:
     else:
         p = archivos._resolver(ctx, ruta)
         if archivos.base_de(ctx, p) is None:
-            raise ErrorDeServicio(f"{ruta}: fuera de la raíz, de los repos y de las carpetas de los hilos: ahí no se "
-                                  "comenta", 403)
+            raise ErrorDeServicio(f"{ruta}: fuera de la raíz, de los repos, de las carpetas de los hilos y de las de telar: "
+                                  "ahí no se comenta", 403)
     if p.name.endswith(mod.SUFIJO) and (doc := mod.documento_de(p)) is not None:
         p = doc  # el de al lado de uno: el documento
     if not p.is_file():
         raise ErrorDeServicio(f"no hay {ruta}", 404)
-    if p.stat().st_size > archivos.TOPE_LEER:
-        raise ErrorDeServicio(f"{ruta} pesa más de 2 MB: no se comenta desde aquí", 413)
+    from telar.servicios.documentos import TOPE_MOSTRAR
+
+    # un .html se comenta sobre lo que dibuja, pese lo que pese (telar.dibujado lo saca rápido); un .md o un texto,
+    # si el visor lo muestra entero
+    if not dibujado.es_html(p.name) and (tamano := p.stat().st_size) > TOPE_MOSTRAR:
+        raise ErrorDeServicio(f"{ruta} pesa {archivos.mb(tamano)}: el visor muestra solo su comienzo, y no se comenta "
+                              "desde aquí", 413)
     return p
 
 
@@ -152,7 +163,7 @@ def carpeta_de_aqui(ctx, ruta: str, desde: Path | None = None) -> Path:
     else:
         p = archivos._resolver(ctx, ruta) if ruta else Path(ctx.config.raiz).expanduser().resolve()
         if archivos.base_de(ctx, p) is None:
-            raise ErrorDeServicio(f"{ruta}: fuera de la raíz, de los repos y de las carpetas de los hilos", 403)
+            raise ErrorDeServicio(f"{ruta}: fuera de la raíz, de los repos, de las carpetas de los hilos y de las de telar", 403)
     if not p.exists():
         raise ErrorDeServicio(f"no hay {ruta or p}", 404)
     return p
@@ -255,6 +266,7 @@ def hacer(ctx, pedido: Pedido, *, subir: str = "luego", desde: Path | None = Non
             hecho = pedido.hilo
     except mod.ErrorDeComentarios as e:
         raise ErrorDeServicio(str(e), e.codigo) from e
+    cambios.anotar(ctx.config, "comentarios", f"comentario:{p}#{hecho}", pedido.accion, por=pedido.autor.strip())
     _que_llegue(ctx, p, subir)
     return _vista(ctx, pedido.ruta, p, hecho)
 

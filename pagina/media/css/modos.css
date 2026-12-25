@@ -5,7 +5,9 @@
      (elegido el 17-nov: la cabecera tenía demasiado). Está adentro de la cabecera: se esconde con ella (foco, una
      pestaña sola) y la línea de abajo de la cabecera es la suya.
    · Los modos, en una fila: cada uno su ícono (lo que lo distingue) y su nombre; el puesto en violeta, como la vista que
-     se ve en la barra de una pantalla (--pantalla-vista-si). Con poco ancho, los no puestos quedan en su ícono.
+     se ve en la barra de una pantalla (--pantalla-vista-si). Con poco ancho, los no puestos quedan en su ícono. En la
+     banda de la página, desde el 3-dic-2026, solo el puesto (`.modos-puesto`: un clic abre la ventana de modos,
+     mundos.css) y, si no es todo, su ✕ (`.modos-quitar`), que vuelve a todo: el cuarto de hueco de la casa entre los dos.
    · El mundo: su nombre en su color (--mundo-c, que pone quien lo dibuja: la tinta del mundo); cuándo cambia, solo en su
      ayuda (18-nov: no hacía falta verlo). Con ambos, la palabra en el color del texto. La línea bajo la banda es la de siempre, con o sin mundo: todas las
      líneas van del mismo color, y la geometría ya dice que la banda es otro nivel. */
@@ -29,6 +31,18 @@
   & > .i { display: inline-block; inline-size: 2ch; text-align: center; }
   & .txt { padding-inline-start: .5ch; }
   & + .modos-modo { margin-inline-start: var(--h-1); }
+}
+
+/* el ✕ tras el modo puesto (la banda): vuelve a todo. Un ícono de acción de la casa, en su celda de dos letras, apartado
+   del nombre por el cuarto de hueco (tokens.css), tenue hasta que el mouse lo toca, como el ✕ de un buscador */
+.modos-quitar {
+  flex: none;
+  margin-inline-start: var(--hueco-cuarto);
+  color: var(--texto-tenue);
+  cursor: pointer;
+
+  &:hover { color: var(--texto); text-decoration: none; }
+  & > .i { display: inline-block; inline-size: 2ch; text-align: center; }
 }
 
 /* en la cabecera (la variante A del catálogo, la que no se eligió), después de la marca; con poco ancho, los que no
@@ -55,7 +69,7 @@
 
 /* lo que se aprieta va en todo el alto de la banda, sin moverse (como los botones de la cabecera): cada modo, y el lugar
    del mundo entero (su menú lo abre un clic en cualquier parte de él) */
-.cab-banda :is(.modos-modo, .banda-mundo) { padding-block: var(--e-1); margin-block: calc(-1 * var(--e-1)); }
+.cab-banda :is(.modos-modo, .modos-quitar, .banda-mundo) { padding-block: var(--e-1); margin-block: calc(-1 * var(--e-1)); }
 
 /* el mundo, a la derecha, cede antes que los modos: su nombre, si no cabe, se corta con «…» */
 .banda-mundo {
@@ -90,7 +104,7 @@
   border-bottom: var(--borde);
 }
 .angosto .banda-modos { align-items: center; gap: 0; }
-.angosto .cab-banda :is(.modos-modo, .banda-mundo, .banda-silencio):not([hidden]) {
+.angosto .cab-banda :is(.modos-modo, .modos-quitar, .banda-mundo, .banda-silencio):not([hidden]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -100,7 +114,9 @@
   margin-block: 0;
 }
 /* el ícono, de su ancho (su `2ch` se mide en la letra de íconos, más angosta que la de la página) */
-.angosto .cab-banda :is(.modos-modo, .banda-silencio, .mundo-boton) > .i { inline-size: auto; }
+.angosto .cab-banda :is(.modos-modo, .modos-quitar, .banda-silencio, .mundo-boton) > .i { inline-size: auto; }
+/* el ✕ es de la familia del modo: su celda junta, sin el cuarto de más (ya va en el blanco de cada uno) */
+.angosto .cab-banda .modos-quitar { margin-inline-start: 0; }
 .angosto .cab-banda .modos-modo:first-child { padding-inline-start: var(--pantalla-margen); }
 .angosto .cab-banda > :nth-last-child(1 of :not([hidden])) { padding-inline-end: var(--pantalla-margen); }
 .angosto .cab-banda .modos-modo + .modos-modo { margin-inline-start: 0; }
@@ -118,7 +134,7 @@
   background: transparent;
   pointer-events: none;
 
-  & > :not([hidden]), & .modos-modo { pointer-events: auto; }
+  & > :not([hidden]), & :is(.modos-modo, .modos-quitar) { pointer-events: auto; }
   /* para dejarle lugar a la barra, cada modo y el mundo, solo su ícono (en su tinta: el modo puesto, en la suya; el
      mundo, en la de su mundo), cuadrados; su nombre queda en el globo */
   & :is(.modos-modo .txt, .mundo-nombre) { display: none; }

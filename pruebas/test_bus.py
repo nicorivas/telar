@@ -114,15 +114,16 @@ class ContraUnServidor(Prueba):
     def test_una_cadena_larga_se_retiene_y_la_persona_la_suelta(self):
         from unittest import mock
 
-        from telar import casilla
+        from telar import cadenas
         from telar.ordenes import mensaje
 
         ctx = SimpleNamespace(config=self.config)
-        casilla.anotar_cadena(self.config, "Faro", casilla.TOPE_SALTOS)  # Faro ya está al final de una cadena
+        # Faro ya está al final de una cadena
+        cadenas.recibir(self.config, "Faro", [{"id": "x", "de": "Molino", "cadena": {"id": "c1", "empezo": "Faro", "n": cadenas.PRESUPUESTO}}])
         with mock.patch.dict(os.environ, {"TELAR_HILO": "Faro"}):
             r = mensaje.enviar(ctx, "Secretaría", "¿seguimos?")
-        self.assertEqual(r["estado"], "retenido")
-        self.assertEqual(r["saltos"], casilla.TOPE_SALTOS + 1)
+        self.assertEqual((r["estado"], r["corte"]), ("retenido", "presupuesto"))
+        self.assertEqual(r["saltos"], cadenas.PRESUPUESTO + 1)
         retenidos = mensaje.retenidos(m.registro(self.config))
         self.assertEqual([x["id"] for x in retenidos], [r["id"]])
         mensaje.soltar(ctx, r["id"])
@@ -142,10 +143,10 @@ class ContraUnServidor(Prueba):
     def test_un_hilo_suma_un_salto_a_su_cadena(self):
         from unittest import mock
 
-        from telar import casilla
+        from telar import cadenas
         from telar.ordenes import mensaje
 
-        casilla.anotar_cadena(self.config, "Faro", 2)
+        cadenas.recibir(self.config, "Faro", [{"id": "x", "de": "Molino", "cadena": {"id": "c1", "empezo": "Molino", "n": 2}}])
         with mock.patch.dict(os.environ, {"TELAR_HILO": "Faro"}):
             r = mensaje.enviar(SimpleNamespace(config=self.config), "Secretaría", "hola")
         self.assertEqual((r["saltos"], r.get("estado")), (3, None))
@@ -226,7 +227,7 @@ class LaConexionDelNodo(unittest.TestCase):
         class Falsa:
             is_connected = True
 
-            async def request(self, tema, cuerpo, timeout):
+            async def request(self, tema, cuerpo, timeout, headers=None):
                 return type("R", (), {"data": json.dumps({"ok": True, "tema": tema}).encode()})()
 
         bucle = asyncio.new_event_loop()
@@ -279,7 +280,7 @@ class LaRespuestaGrande(unittest.TestCase):
         class Falsa:
             is_connected = True
 
-            async def request(self, tema, cuerpo, timeout):
+            async def request(self, tema, cuerpo, timeout, headers=None):
                 return type("R", (), {"data": m.empacar(grande, 20_000)})()
 
         bucle = asyncio.new_event_loop()
@@ -330,7 +331,7 @@ class NadieEscucha(unittest.TestCase):
         class Falsa:
             is_connected = True
 
-            async def request(self, tema, cuerpo, timeout):
+            async def request(self, tema, cuerpo, timeout, headers=None):
                 pedidos.append(tema)
                 r = respuestas.pop(0)
                 if r is None:

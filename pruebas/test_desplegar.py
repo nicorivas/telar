@@ -663,6 +663,12 @@ class LaSalud(Prueba):
             api.app.state.web = "http://100.64.0.1:8780"
             self.addCleanup(delattr, api.app.state, "web")
             self.assertEqual(TestClient(api.app).get("/salud").json()["web"], "http://100.64.0.1:8780")
+            # con un https delante, `web` sigue siendo el puerto, que es donde se comprueba
+            self.assertEqual(TestClient(api.app).get("/salud").json()["web_url"], "")
+            api.app.state.web_url = "https://faro.ejemplo.ts.net"
+            self.addCleanup(delattr, api.app.state, "web_url")
+            salud = TestClient(api.app).get("/salud").json()
+            self.assertEqual((salud["web"], salud["web_url"]), ("http://100.64.0.1:8780", "https://faro.ejemplo.ts.net"))
 
 
 if __name__ == "__main__":

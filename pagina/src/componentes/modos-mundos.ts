@@ -17,11 +17,14 @@
 //   EN UNA BANDA bajo la cabecera (la variante B, la elegida el 17-nov; en el teléfono también, en una línea):
 //   telar 0.13.0                 laptop:Faro            ▬▬▬|▬▬ 45min → 12:30                        ▦ ⚙
 //   ───────────────────────────────────────────────────────────────────────────────────────────────
-//   ▷ táctica  ◈ estrategia  ◎ foco  ≡ todo                                trabajo
+//   ▷ táctica ✕                                                            ◯ trabajo
 //   ───────────────────────────────────────────────────────────────────────────────────────────────
 //
-// Da HTML; un clic lleva `data-accion` (`modos-modo`, `modos-mundo`) y `data-id`, como el ítem. Cómo se ve:
-// media/css/modos.css.
+//   Desde el 3-dic-2026 la banda muestra solo el modo puesto, como el mundo (`modoPuesto`): un clic abre la ventana de
+//   modos (componentes/modos-ventana.ts), y su ✕ vuelve a todo. La fila con todos (`modosEnFila`) queda para el catálogo.
+//
+// Da HTML; un clic lleva `data-accion` (`modos-modo`, `modos-ventana`, `modos-todo`, `modos-mundo`) y `data-id`, como el
+// ítem. Cómo se ve: media/css/modos.css.
 
 import { esc, normalizar as norm } from '../estilo';
 import { I } from '../web/iconos';
@@ -284,21 +287,49 @@ export function iconoDeModo(nombre: string | undefined): string {
  *  con «todo, foco», los de fábrica en el suyo. */
 export function modosAdentro(lista: readonly Modo[], activo: string, o: { solo?: readonly string[] | null;
     orden?: readonly string[] | null } = {}): string {
+    const boton = (m: Modo) =>
+        `<a class="modos-modo${m.clave === activo ? ' si' : ''}" data-accion="modos-modo" data-id="${esc(m.clave)}" `
+        + `title="${esc(`${m.nombre}: ${m.que}${m.tecla ? ` (⌥⇧${m.tecla})` : ''}`)}">`
+        + `<span class="i">${m.icono}</span><span class="txt">${esc(m.nombre)}</span></a>`;
+    return ordenarModos(lista, activo, o).map(boton).join('');
+}
+
+/** Los modos que se ven con el mundo puesto, en el orden de la banda y de la ventana de modos (`modosAdentro` dice
+ *  cuál): los de `solo` (y el puesto, siempre), los de fábrica en el orden de la lista y cada uno de la configuración
+ *  tras el de fábrica que lo precede en `orden`. */
+export function ordenarModos<M extends Modo>(lista: readonly M[], activo: string, o: { solo?: readonly string[] | null;
+    orden?: readonly string[] | null } = {}): M[] {
     const vistos = lista.filter(m => m.clave === activo || tieneModo(o.solo ?? null, m.clave));
     const fijos = vistos.filter(m => m.fabrica);
     const enLista = vistos.map(m => m.clave);
     // cada uno de la configuración, tras el de fábrica más cercano que lo precede en el orden del mundo (o en la lista)
-    const tras = new Map<string, Modo[]>();
+    const tras = new Map<string, M[]>();
     for (const p of vistos.filter(m => !m.fabrica)) {
         const orden = o.orden?.includes(p.clave) ? o.orden : enLista;
         const antes = orden.slice(0, orden.indexOf(p.clave)).reverse().find(k => fijos.some(a => a.clave === k)) ?? '';
         tras.set(antes, [...tras.get(antes) ?? [], p]);
     }
-    const boton = (m: Modo) =>
-        `<a class="modos-modo${m.clave === activo ? ' si' : ''}" data-accion="modos-modo" data-id="${esc(m.clave)}" `
-        + `title="${esc(`${m.nombre}: ${m.que}${m.tecla ? ` (⌥⇧${m.tecla})` : ''}`)}">`
-        + `<span class="i">${m.icono}</span><span class="txt">${esc(m.nombre)}</span></a>`;
-    return [...(tras.get('') ?? []), ...fijos.flatMap(m => [m, ...tras.get(m.clave) ?? []])].map(boton).join('');
+    return [...(tras.get('') ?? []), ...fijos.flatMap(m => [m, ...tras.get(m.clave) ?? []])];
+}
+
+/** Si el modo puesto lleva su ✕ en la banda: no es todo, y todo existe (`hay`, las claves de los modos) y el mundo puesto
+ *  lo tiene (`solo`, sus modos; null, todos). Si no, el ✕ no tendría adónde volver. */
+export const conQuitar = (activo: string, hay: readonly string[], solo: readonly string[] | null): boolean =>
+    activo !== 'todo' && hay.includes('todo') && tieneModo(solo, 'todo');
+
+/** La tecla que abre la ventana de modos (web/modos-ventana.ts), como se escribe: hermana de ⌘M, la de los mundos. */
+export const TECLA_MODOS = '⌥M';
+
+/** El modo puesto en la banda (desde el 3-dic-2026, el único que se ve, como el mundo a la derecha): su ícono y su
+ *  nombre, en violeta; un clic abre la ventana de modos. Detrás, si `quitar` (el puesto no es todo, y el mundo tiene
+ *  todo), el ✕ que vuelve a todo al tiro. */
+export function modoPuesto(m: Pick<Modo, 'clave' | 'nombre' | 'icono' | 'que'> & { tecla?: string }, o: { quitar?: boolean } = {}): string {
+    const ayuda = `el modo: ${m.nombre} · ${m.que}\nclic o ${TECLA_MODOS}: cambiar de modo · ⌥⇧M el siguiente · ⌥⇧F foco`
+        + `${m.tecla ? ` · ⌥⇧${m.tecla} este` : ''}`;
+    return `<a class="modos-modo si modos-puesto" data-accion="modos-ventana" data-id="${esc(m.clave)}" title="${esc(ayuda)}">`
+        + `<span class="i">${m.icono}</span><span class="txt">${esc(m.nombre)}</span></a>`
+        + (o.quitar ? `<a class="modos-quitar" data-accion="modos-todo" title="volver a todo" aria-label="volver a todo">`
+            + `<span class="i">${I.cerrar}</span></a>` : '');
 }
 
 /** Lo que dice el mundo puesto, en una línea: su nombre en su color y, tenue, hasta cuándo (y si fue a mano). */

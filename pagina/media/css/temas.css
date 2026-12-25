@@ -4,20 +4,26 @@
    muestra lado a lado. Para agregar uno: su bloque aquí, su nombre en TEMAS de componentes/temas.ts y en
    `telar.modos.TEMAS`. */
 
+/* Los claros (latte y papel; la pareja de cada oscuro para el botón claro/oscuro, componentes/temas.ts `PAREJAS`): sus
+   tintas se leen a 4,5:1 o más sobre el fondo, las barras y la fila activa, como las de la noche, y lo tenue, no peor que
+   en el de fábrica (lo mide `npm run prueba:temas`). Sobre papel claro una tinta tiene que ser oscura: son las de su
+   paleta con menos claridad (OKLCH), el mismo tono y casi el mismo croma; las de partida (catppuccin latte, las de
+   risografía) quedaban a 1,8:1 los títulos del latte. */
+
 /* catppuccin latte: el claro de la misma familia */
 [data-tema="latte"] {
   color-scheme: light;
 
   --fg: #4c4f69;
   --bg: #eff1f5;
-  --dim: #8c8fa1;
-  --azul: #1e66f5;
-  --amarillo: #df8e1d;
-  --verde: #40a02b;
-  --rojo: #d20f39;
-  --magenta: #ea76cb;
-  --cian: #179299;
-  --violeta: #8839ef;
+  --dim: #828496;
+  --azul: #024edc;
+  --amarillo: #855102;
+  --verde: #1a6a01;
+  --rojo: #ba0330;
+  --magenta: #9e2e84;
+  --cian: #05676c;
+  --violeta: #7b25df;
   --negro: #5c5f77;
   --blanco: #acb0be;
   --blanco-claro: #bcc0cc;
@@ -62,13 +68,13 @@
   --fg: #26232c;
   --bg: #f2efe6;
   --dim: #8c8579;
-  --azul: #0068b5;
-  --amarillo: #b07c00;
-  --verde: #00894b;
-  --rojo: #d43d35;
-  --magenta: #d6248a;
-  --cian: #00838a;
-  --violeta: #6a4fa3;
+  --azul: #005ea4;
+  --amarillo: #7a5505;
+  --verde: #006938;
+  --rojo: #b61a19;
+  --magenta: #b30170;
+  --cian: #03666c;
+  --violeta: #674ca0;
   --negro: #4a4652;
   --blanco: #d8d2c4;
   --blanco-claro: #c9c2b4;
@@ -87,7 +93,7 @@
    lo que trabaja), no es azul: es una salvia, un verde gris terroso, como el azul de las paletas cálidas de terminal; un
    azul acero, aunque apagado, era lo único frío entre el café, el crema y el ámbar. Cada tinta se lee a 4,5:1 o más sobre
    el fondo, las barras y la fila activa, las que tienen significado siguen siendo distintas entre sí (el rojo del peligro,
-   más que las otras) y el acento no se confunde con lo tenue: lo mide `npm run prueba:temas`, y /componentes › tokens ›
+   más que las otras) y el acento no se confunde con lo tenue: lo mide `npm run prueba:temas`, y /componentes › color ›
    contraste lo muestra. Sus colores salen de OKLCH (claridad, croma y tono), y los primitivos van en hexadecimal como los
    demás. Cada máquina puede cambiar cualquier tinta de un tema en ⚙ temas (`[temas.<tema>]`). */
 

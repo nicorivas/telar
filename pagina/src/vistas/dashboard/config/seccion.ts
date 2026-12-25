@@ -3,14 +3,17 @@
 // y sumarla ahí. Lo que necesita del resto (dibujar, la configuración leída, el día) le llega en el Contexto.
 
 import type * as cli from '../../../cli';
+import { esc } from '../../../estilo';
 import type { Dia } from '../dia';
+import type { EnBarra } from '../pantalla';
 import type { Paginas } from '../pagina';
 import type { MensajeDia } from '../vista';
 
 /** Lo que la configuración le da a cada sección. */
 export interface Contexto {
-    /** dibuja la sección: su cuerpo va a la derecha del menú, bajo su título */
-    pintar(cuerpo: string[]): void;
+    /** dibuja la sección: su cuerpo va a la derecha del menú, bajo su título. `barra`: lo suyo en la barra de la pantalla,
+     *  si tiene (sus vistas, moverse, volver de una ficha) */
+    pintar(cuerpo: string[], barra?: EnBarra): void;
     /** cambia un pedazo sin repintar: lo escrito en un formulario no se pierde */
     parcial(id: string, html: string): void;
     /** las teclas de la sección (⏎, 1, 2…): se vacían al entrar a otra */
@@ -44,6 +47,8 @@ export interface Seccion {
     readonly ayuda: string;
     /** si va en el menú (los mensajes entre hilos, solo con más de una máquina) */
     visible?(): boolean;
+    /** sus pestañas, si tiene: se entra a una con `abrir(clave)`, y el buscador las ofrece (⌘K) */
+    partes?(): { clave: string; nombre: string; ayuda: string }[];
     /** al entrar: lee lo que le falte y se dibuja. `sub`, lo de adentro que se pide (`modulos:whatsapp`: su
      *  configuración) */
     abrir(sub?: string): Promise<void>;
@@ -56,3 +61,13 @@ export interface Seccion {
 }
 
 export type FabricaSeccion = (ctx: Contexto) => Seccion;
+
+/** Lo que hay que saber de una sección y no cabe en el globo de una de sus filas: un párrafo tenue, en la columna de los
+ *  nombres. HTML de la página (con su `code`, un enlace). */
+export const nota = (html: string): string => `<p class="config-nota">${html}</p>`;
+
+/** Lo que no se pudo, en el mismo lugar; nada, si no hay qué decir. */
+export const falla = (texto: string): string[] => texto ? [`<p class="config-nota tono-peligro" role="alert">${esc(texto)}</p>`] : [];
+
+/** Mientras se lee por primera vez. */
+export const LEYENDO = '<p class="config-nota">leyendo…</p>';

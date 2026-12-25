@@ -4,8 +4,9 @@ con `proveedores`, lo que dan las fuentes declaradas (telar.ordenes.pendientes).
     from telar.servicios import pendientes
     r = pendientes.pendientes(ctx, repo=True)
 
-Lo usan `telar pendientes --json` y `GET /pendientes`; llevar uno a su hilo o cambiar su casilla
-(`telar pendiente`), `POST /pendiente/llevar` y `POST /pendiente/casilla`.
+`leer` da las filas con el telar de donde salieron: es lo que usa `telar objeto tarea:` para las casillas
+(telar.objetos). `pendientes`, `llevar` y `casilla` son lo que entregan `telar pendientes --json`, `GET /pendientes`,
+`telar pendiente`, `POST /pendiente/llevar` y `POST /pendiente/casilla`, que quedaron como alias (docs/contratos.md).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from telar.servicios import ErrorDeServicio
 
 
 class Pendiente(BaseModel):
-    """Un pendiente, con los campos de docs/contratos.md («telar pendientes --json»), tal cual."""
+    """Un pendiente, con los campos de docs/contratos.md («Una fila de tarea»), tal cual."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -27,24 +28,36 @@ class Pendientes(BaseModel):
     dia: str
     raiz: str
     pendientes: list[Pendiente] = Field(default_factory=list)
+    #: cuántas tareas no van arriba porque todavía no toca mostrarlas (su `desde`)
+    proximas: int = 0
     fallas: list[str] = Field(default_factory=list)
 
 
-def pendientes(ctx, *, repo: bool = False, hechos: bool = False, proveedores: bool = False, hilo: str = "",
-               limite: int = 0, mundos: tuple[str, ...] = ()) -> Pendientes:
+def leer(ctx, *, repo: bool = False, hechos: bool = False, proveedores: bool = False, hilo: str = "",
+         mundos: tuple[str, ...] = (), fuera_de_formato: bool = False, sin_marca: bool = False):
+    """(el telar, las filas, lo que no se pudo leer). `fuera_de_formato`: solo las casillas que no cumplen el formato (con su motivo); `sin_marca`: solo las que
+    heredan su responsable del documento. Las dos miran todas las unidades (`repo`), y juntas, las que cumplen las dos."""
     from telar import mundos as mod_mundos
     from telar.ordenes import _comun
-    from telar.ordenes.pendientes import con_area, con_mundo, de_proveedores, juntar
+    from telar.ordenes.pendientes import con_formato, con_mundo, de_proveedores, juntar
+    from telar.servicios import tipos as servicio_tipos
 
     filtro = mod_mundos.pedidos(ctx.config, mundos)
     tel = _comun.tejer(ctx)
-    filas = juntar(ctx, tel, repo=repo, hechos=hechos)
+    filas = juntar(ctx, tel, repo=repo or fuera_de_formato or sin_marca, hechos=hechos)
     fallas: list[str] = []
     if proveedores:
         externos, fallas = de_proveedores(ctx, tel, dt.date.today())
         filas += externos
+    # los códigos de las tareas que existen (una casilla que copia una tarea): si viven en otra máquina, pedirlos
+    # cuesta unos segundos, y se piden solo si ya se sale a la red (`proveedores`) o si se buscan estas casillas; si
+    # no, los que ya se sabían
+    con_formato(filas, servicio_tipos.ids(ctx, red=proveedores or fuera_de_formato or sin_marca))
+    if fuera_de_formato:
+        filas = [f for f in filas if f.get("fuera_de_formato")]
+    if sin_marca:
+        filas = [f for f in filas if f.get("dueno_de") == "documento"]
     con_mundo(ctx.config, filas)
-    con_area(filas)
     filas = [f for f in filas if mod_mundos.calza(f["mundo"], filtro)]
     if hilo:
         encontrado, problema = _comun.resolver(tel, hilo)
@@ -55,13 +68,23 @@ def pendientes(ctx, *, repo: bool = False, hechos: bool = False, proveedores: bo
         filas = [f for f in filas if f["hilo"] == encontrado.nombre
                  or (carpeta and not f.get("proveedor") and f.get("ruta") == carpeta)]
     filas.sort(key=lambda f: (not f["en_curso"], f["hilo"] or "~", f["ref"]))
+    return tel, filas, fallas
+
+
+def pendientes(ctx, *, limite: int = 0, **filtros) -> Pendientes:
+    """Las filas de `leer` (con sus filtros), en el contrato de `telar pendientes --json`; las que todavía no toca mostrar, contadas."""
+    from telar.ordenes.pendientes import separar
+
+    tel, filas, fallas = leer(ctx, **filtros)
+    filas, proximas = separar(filas, dt.date.today())
     if limite:
         filas = filas[:limite]
-    return Pendientes(dia=dt.date.today().isoformat(), raiz=str(tel.raiz), pendientes=filas, fallas=fallas)
+    return Pendientes(dia=dt.date.today().isoformat(), raiz=str(tel.raiz), pendientes=filas,
+                      proximas=len(proximas), fallas=fallas)
 
 
 class Llevado(BaseModel):
-    """Lo que pasó (docs/contratos.md, «telar pendiente --json»): `{ref, texto, destino, …}`."""
+    """Lo que pasó (docs/contratos.md, «Las tareas: dos lugares, un tipo»): `{ref, texto, destino, …}`."""
 
     model_config = ConfigDict(extra="allow")
 

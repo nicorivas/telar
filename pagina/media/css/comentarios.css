@@ -1,0 +1,190 @@
+/* Los comentarios de la persona (web/comentarios.ts), donde se vean: sobre un documento, en el visor (web/carpeta.ts) y su
+   barra (web/documento-lado.ts); sobre las respuestas de un agente, en la conversación y la lectura de un hilo
+   (web/conversacion.ts, web/lectura.ts) y la hoja «comentarios» de su barra (#lado, web/lado.ts y web/respuestas.ts).
+   Una sola hoja para los dos: un comentario se ve igual sobre un .md que sobre una respuesta (y en su página del catálogo, .cat-comentarios). scripts/navegador.mjs la junta en src/telar/web/marco.css. */
+
+@scope (.v-documento, .v-lectura, .v-conversacion, #lado, .cat-comentarios) {
+  /* ── los comentarios, en el texto ── */
+
+  /* lo comentado: un fondo apenas, en la tinta de los comentarios (más, y una cita tenue se leería peor; un subrayado
+     raya cada línea de un párrafo entero); el texto no cambia de color ni de peso. Lo resuelto,
+     sin fondo (solo su número); el que está bajo el mouse o abierto en la barra, más fuerte; lo que se está por comentar,
+     en el acento; sin ancho («era por aquí»), una raya */
+  mark.coment {
+    background: none;
+    color: inherit;
+    cursor: pointer;
+
+    &.abierto { background: color-mix(in srgb, var(--coment-abierto) 8%, transparent); }
+    &.abierto:is(.encendida, .activa) { background: color-mix(in srgb, var(--coment-abierto) 20%, transparent); }
+    &.resuelto:is(.encendida, .activa) { background: color-mix(in srgb, var(--coment-resuelto) 18%, transparent); }
+    &.nuevo { background: color-mix(in srgb, var(--coment-nuevo) 26%, transparent); }
+
+    &.vacia {
+      display: inline-block;
+      width: 2px;
+      height: 1lh;
+      vertical-align: bottom;
+      background: var(--coment-abierto);
+    }
+
+    &.vacia.resuelto { background: var(--coment-resuelto); }
+  }
+
+  /* su número, al final del tramo: chico, arriba, en la letra de la página y en la tinta del comentario; encendido, al
+     revés (el fondo en la tinta) */
+  sup.coment-n {
+    margin-left: .05em;
+    padding: 0 .15em;
+    color: var(--coment-abierto);
+    font-family: var(--letra), iconos, monospace;
+    font-size: .62em;
+    font-style: normal;
+    font-weight: normal;
+    line-height: 0;
+    vertical-align: super;
+    cursor: pointer;
+    user-select: none;
+
+    &.resuelto { color: var(--coment-resuelto); }
+    &.abierto:is(.encendida, .activa) { background: var(--coment-abierto); color: var(--bg); }
+    &.resuelto:is(.encendida, .activa) { background: var(--coment-resuelto); color: var(--bg); }
+  }
+
+  /* el botón de comentar, junto a lo seleccionado: una celda sola, con el fondo de la ventana y su sombra dura */
+  .coment-flota {
+    position: absolute;
+    z-index: 2;
+    border: var(--borde);
+    background: var(--ventana-fondo);
+    box-shadow: var(--ventana-sombra-junto);
+  }
+
+  /* ── los comentarios, en la barra ── */
+
+  /* uno por fila, de borde a borde, con su línea abajo: su número en la tinta del comentario, su estado, la cita tenue y
+     lo que dice. El abierto, con la raya de su tinta a la izquierda y todo lo suyo debajo */
+  .coment-fila {
+    padding: var(--e-1) 0;
+    border-bottom: var(--borde);
+    border-left: 2px solid transparent;
+    cursor: pointer;
+
+    & > * { margin-inline: calc(var(--h-2) - 2px) var(--h-2); }
+    &:hover,
+    &.encendida { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+
+    &.activa {
+      padding-bottom: 0;
+      border-left-color: var(--coment-abierto);
+      background: var(--superficie);
+      cursor: default;
+    }
+
+    &.activa.resuelto { border-left-color: var(--coment-resuelto); }
+    &.activa.suelto { border-left-color: var(--peligro); }
+    &.resuelto:not(.activa) :is(.coment-cita, .coment-texto) { color: var(--texto-tenue); }
+  }
+
+  .coment-fila-cab {
+    display: flex;
+    gap: var(--h-1);
+    align-items: baseline;
+  }
+
+  .coment-num { color: var(--coment-abierto); }
+  .resuelto .coment-num { color: var(--coment-resuelto); }
+  .suelto .coment-num { color: var(--peligro); }
+  .coment-linea { color: var(--texto-tenue); }
+  .coment-resp { margin-left: auto; color: var(--texto-tenue); }
+
+  .coment-texto {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--texto);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+  }
+
+  .coment-grupo {
+    padding: var(--e-2) var(--h-2) var(--e-1);
+    border-bottom: var(--borde);
+    color: var(--texto-tenue);
+
+    & .n { color: var(--peligro); }
+  }
+
+  /* lo de un hilo abierto (o la caja de uno nuevo, arriba de la lista): lo respondido, el campo y los botones del pie, de
+     borde a borde */
+  .coment-tarjeta {
+    --boton-pie-aire: var(--e-2);
+    margin-inline: 0;
+    color: var(--texto);
+
+    & > :not(.botonera) { margin-inline: calc(var(--h-2) - 2px) var(--h-2); }
+    & p { margin: 0; }
+  }
+
+  .coment-tarjeta.nuevo {
+    padding-top: var(--e-1);
+    border-bottom: var(--borde);
+    border-left: 2px solid var(--coment-nuevo);
+    background: var(--superficie);
+  }
+
+  .coment-cabeza { color: var(--texto-tenue); }
+  .coment-estado.abierto { color: var(--coment-abierto); }
+  .coment-estado.resuelto { color: var(--exito); }
+  .coment-estado.suelto { color: var(--peligro); }
+  .coment-estado.nuevo { color: var(--coment-nuevo); }
+  .coment-nota { margin-top: var(--e-1); color: var(--atencion); }
+  .coment-cita { margin-top: var(--e-1); color: var(--texto-tenue); overflow-wrap: anywhere; }
+  .coment-uno { margin-top: var(--e-2); }
+  .coment-quien { display: flex; gap: var(--h-1); align-items: baseline; }
+  .coment-autor { color: var(--titulo); }
+  .coment-fecha { flex: 1; color: var(--texto-tenue); }
+  .coment-iconos { display: flex; gap: var(--entre-celdas); }
+
+  .coment-icono {
+    color: var(--texto-tenue);
+    cursor: pointer;
+
+    &:hover { color: var(--texto); }
+    &.peligro:hover { color: var(--peligro); }
+  }
+
+  .coment-cuerpo {
+    overflow-wrap: anywhere;
+
+    & p { margin: 0 0 var(--e-1); }
+    & p:last-child { margin-bottom: 0; }
+    & code { color: var(--cian); font: inherit; }
+  }
+
+  .coment-campo {
+    box-sizing: border-box;
+    display: block;
+    width: calc(100% - 2 * var(--h-2) + 2px);
+    margin-top: var(--e-2);
+    padding: .3lh 1ch;
+    border: 1px solid var(--linea);
+    border-radius: 0;
+    outline: none;
+    background: transparent;
+    color: var(--texto);
+    font: inherit;
+    resize: vertical;
+
+    &:focus { border-color: var(--acento); }
+  }
+
+  .coment-problema { min-height: 1lh; margin-top: var(--e-1); color: var(--rojo); }
+
+  /* sobre una respuesta: de cuál es (en la fila, arriba de la cita) y, si no se entregó, que va con el próximo mensaje */
+  .coment-respuesta { color: var(--texto-tenue); overflow-wrap: anywhere; }
+  .coment-estado.va { color: var(--coment-abierto); }
+  .coment-estado.camino { color: var(--atencion); }
+  .coment-estado.entregado { color: var(--coment-resuelto); }
+  .coment-aviso { margin: var(--e-1) var(--h-2); color: var(--atencion); }
+}

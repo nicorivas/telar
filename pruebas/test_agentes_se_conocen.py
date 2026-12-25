@@ -31,7 +31,7 @@ class Contexto(ConEstado):
 
         m = Modulo(nombre="grafo", carpeta=self.config.raiz, contexto="Explora con `telar grafo vecinos`.")
         self.config = replace(self.config, modulos=(m,))
-        self.assertTrue(self.contexto().endswith("Explora con `telar grafo vecinos`."))
+        self.assertTrue(self.contexto(contexto_modulos=("grafo",)).endswith("Explora con `telar grafo vecinos`."))
 
     def test_sin_hilo_no_dice_nada(self):
         self.assertEqual(self.contexto(hilo=""), "")
@@ -45,7 +45,45 @@ class Contexto(ConEstado):
         self.assertIn("Eres el hilo «Faro» de telar (vinculado a proyectos/faro).", texto)
         self.assertIn("no tiene casilla", texto)
         self.assertIn("skill /hilos", texto)
-        self.assertLessEqual(len(texto.splitlines()), 7)  # se carga en cada sesión: corto
+        # se carga en cada sesión: corto (diez desde que dice el formato de una casilla, 14-dic-2026; once desde que dice
+        # cómo se pide una decisión, 15-dic-2026; doce desde que dice cómo se cierra una tarea, 24-dic-2026)
+        self.assertLessEqual(len(texto.splitlines()), 12)
+
+    def test_sabe_que_decide_y_como_se_plantea_lo_que_no(self):
+        """Qué es suyo, qué es de la persona y con qué orden se le plantea, con su contexto; y que, si ella está en la
+        conversación, además se le dice en la respuesta (docs/principios.md, «Quién decide»)."""
+        lineas = [l for l in self.contexto().splitlines() if "va como decisión" in l]
+        self.assertEqual(len(lineas), 1)
+        for pieza in ("lo decides tú", "la que recomiendas", "díselo además en tu respuesta", "telar decisiones nueva",
+                      "--sobre tarea:<id>", "--material", "telar objeto tarea:<id> pasar"):
+            self.assertIn(pieza, lineas[0])
+        self.assertLess(lineas[0].index("telar decisiones nueva"), lineas[0].index("díselo además"))  # en telar, siempre
+        self.assertNotIn("no lo escribas", lineas[0])
+        self.assertLessEqual(len(lineas[0]), 900)
+
+    def test_sabe_cerrar_con_su_prueba(self):
+        """Lo que telar le exige al cerrar (servicios.tipos.exigir_razon), dicho antes de que se lo rechace."""
+        lineas = [l for l in self.contexto().splitlines() if "tarea:<id> cerrar" in l]
+        self.assertEqual(len(lineas), 1)
+        for pieza in ('"nota": "prueba: ', "`caduca` o `descartada`, por qué", "«inferida: …»"):
+            self.assertIn(pieza, lineas[0])
+        self.assertLessEqual(len(lineas[0]), 300)
+
+    def test_sabe_el_formato_de_una_casilla(self):
+        """Las casillas las escriben los agentes: el formato se les dice una vez, aquí (docs/perfil.md, «El formato de
+        una casilla»); lo que no lo cumple queda «fuera de formato» en la página."""
+        lineas = [l for l in self.contexto().splitlines() if "`- [ ] @Nombre Apellido: qué hacer`" in l]
+        self.assertEqual(len(lineas), 1)
+        for pieza in ("@deadline(AAAA-MM-DD)", "`responsable:`", "no se copia como casilla"):
+            self.assertIn(pieza, lineas[0])
+        self.assertLessEqual(len(lineas[0]), 300)
+
+    def test_sabe_mostrarle_un_documento_a_su_persona(self):
+        """`telar abrir`, no `open file://`: así lo que hizo se ve en la página, donde la persona lo comenta."""
+        lineas = [l for l in self.contexto().splitlines() if "`telar abrir <ruta>`" in l]
+        self.assertEqual(len(lineas), 1)
+        self.assertIn("no uses `open file://…`", lineas[0])
+        self.assertLessEqual(len(lineas[0]), 250)
 
     def test_sabe_nombrar_las_cosas_por_su_direccion(self):
         lineas = [l for l in self.contexto().splitlines() if "telar objeto <dirección>" in l]
@@ -56,6 +94,17 @@ class Contexto(ConEstado):
         self.assertIn("`hilo:Faro`", linea)
         self.assertIn("acciones", linea)
         self.assertIn("nombra las cosas por su dirección", linea)
+        self.assertIn("`telar objeto tarea:`", linea)  # y la colección de un tipo, con la que más se usa
+        self.assertLessEqual(len(linea), 280)
+
+    def test_sabe_que_puede_dejarle_una_nota_a_su_persona(self):
+        """Una línea, corta, que ofrece las notas del hilo (telar.notas_hilo) como herramienta, sin empujar a usarlas, y
+        que dice que no son para hablarle: para eso están la respuesta y los mensajes."""
+        lineas = [l for l in self.contexto().splitlines() if "`telar nota" in l]
+        self.assertEqual(len(lineas), 1)
+        linea = lineas[0]
+        self.assertIn("puedes", linea)
+        self.assertIn("No es para hablarle", linea)
         self.assertLessEqual(len(linea), 250)
 
     def test_la_linea_de_direcciones_va_con_y_sin_bus(self):
@@ -131,7 +180,7 @@ class SkillHilos(ConEstado):
                       "`hilo:Faro%40casa`"):
             self.assertIn(trozo, texto)
         # las llaves del ejemplo salen simples: la skill es un f-string
-        self.assertIn("--params '{\"texto\": \"…\"}'", texto)
+        self.assertIn("--params '{\"texto\": \"…\", \"modo\": \"aviso\"}'", texto)
 
     def test_el_campo_direccion_de_directorio_es_un_correo(self):
         # `telar directorio` llama `direccion` al correo del hilo: la skill no puede decir que todo

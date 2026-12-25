@@ -7,19 +7,15 @@
 @scope (.v-dia) {
   #dia:has(.corridas) { max-width: none; }
 
-  /* la banda de arriba: ir a otro día, el modo, el + de crear. Los íconos, en su celda cuadrada; las palabras, en la
-     de la letra; entre los grupos, un corte */
-  .cr-banda { display: flex; align-items: center; flex-wrap: wrap; gap: 0 1ch; margin: 0 0 .5lh; line-height: var(--item-alto); }
-  .cr-banda .der { margin-left: auto; }
-  .cr-ir { display: inline-block; inline-size: calc(var(--item-alto) * 1em); text-align: center; color: var(--dim); cursor: pointer; }
-  .cr-ir:hover { color: var(--fg); text-decoration: none; }
-  .cr-fecha { min-width: 18ch; text-align: center; color: var(--fg); }
-  .cr-palabra { padding: 0 1ch; color: var(--dim); cursor: pointer; }
-  .cr-palabra:hover { color: var(--fg); text-decoration: none; }
-  .cr-palabra.si { color: var(--fg); background: var(--item-fondo-activa); }
+  /* la columna de un ícono: la celda cuadrada de una fila; en el teléfono la fila es para el dedo, y la columna, la de la letra */
+  :is(.per-calendario, #form-per) { --cr-ic: calc(var(--item-alto) * 1em); }
+  :is(.per-calendario, #form-per):is(.angosto *) { --cr-ic: 2.5ch; }
+
+  /* el calendario bajo su cabecera, con el margen de las filas */
+  .per-calendario { padding: var(--e-1) var(--item-pad-x) 0; }
 
   .cr-leyenda { display: flex; flex-wrap: wrap; gap: 0 2.5ch; margin: 0 0 .5lh; color: var(--dim); font-size: var(--t-menor); }
-  .cr-leyenda .senal { display: inline-flex; inline-size: calc(var(--item-alto) * 1em); justify-content: center; }
+  .cr-leyenda .senal { display: inline-flex; inline-size: var(--cr-ic); justify-content: center; }
 
   /* el calendario: una columna con los nombres y, a su derecha, el tiempo. Cada fila, del alto de una fila de lista */
   .corridas { --cr-et: 26ch; --cr-fila: calc(var(--item-alto) * 1em); margin: 0 0 1lh; }
@@ -34,7 +30,8 @@
 
   .cr-et { display: flex; gap: 1ch; align-items: baseline; min-width: 0; padding-right: 1ch; overflow: hidden; white-space: nowrap; }
   /* el nombre gana: lo que usa se corta primero */
-  .cr-n { flex: none; }
+  .cr-n { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+  .cr-n:not(:last-child) { flex: none; }
   .cr-tras { flex: 0 1 auto; min-width: 0; color: var(--dim); overflow: hidden; text-overflow: ellipsis; font-size: var(--t-menor); }
   .cr-tras.atencion { color: var(--atencion); }
 
@@ -45,7 +42,7 @@
   .cr-fila.sel { background: var(--item-fondo-activa); }
   .cr-fila.rel .cr-n { color: var(--acento); }
   .cr-fila.pausado .cr-n { color: var(--dim); }
-  .cr-fila .cr-et { padding-left: calc(var(--item-alto) * 1em); }
+  .cr-fila .cr-et { padding-left: var(--cr-ic); }
   .cr-linea { position: relative; }
   .cr-linea::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--linea); }
   .cr-fila.pausado .cr-linea::before { border-top-color: color-mix(in srgb, var(--linea) 50%, transparent); }
@@ -57,7 +54,7 @@
   .cr-grupo { border-top: 1px solid var(--linea); }
   .cr-rejilla + .cr-grupo, .cr-sobre + .cr-grupo { border-top: 0; }
   .cr-grupo .cr-et b { color: var(--titulo); font-weight: normal; text-transform: uppercase; }
-  .cr-icono { display: inline-block; flex: none; inline-size: calc(var(--item-alto) * 1em); text-align: center; color: var(--agente); }
+  .cr-icono { display: inline-block; flex: none; inline-size: var(--cr-ic); text-align: center; color: var(--agente); }
   .cr-icono .i { color: var(--dim); }
   .cr-linea.casilla::before { display: none; }
 
@@ -73,48 +70,47 @@
   .cr-con.v { border-left-width: 1px; }
   .cr-con.h { border-top-width: 1px; }
 
-  /* lo que es el elegido, debajo */
-  .cr-det { margin: 0 0 1lh; }
-  .cr-det .subcab { margin: 0; }
-  .cr-acciones { display: flex; flex-wrap: wrap; gap: 0 3ch; margin: .25lh 0 .5lh; }
-  .cr-det .atajo { gap: .5ch; }
-  .cr-det .fila { white-space: normal; }
-  .cr-det .cr-k { min-width: 12ch; }
-  .cr-det .que { overflow-wrap: anywhere; }
+  /* lo que se sabe de uno (el elegido, la ficha): el nombre de cada cosa y lo que es, en la columna de los nombres */
+  .per-datos {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0 var(--h-2);
+    margin: 0;
+    padding: 0 var(--item-pad-x) var(--e-1) calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria));
+
+    & > dt { color: var(--texto-tenue); }
+    & > dd { margin: 0; overflow-wrap: anywhere; }
+  }
+  .per-log { margin: 0; padding: var(--e-1) var(--item-pad-x) var(--e-1) calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria));
+    white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); max-height: 60vh; overflow: auto; }
 
   @media (width <= 90ch) {
     .corridas { --cr-et: 14ch; }
     .cr-tras { display: none; }
-    .cr-banda .der { display: none; }
+    .cr-n:not(:last-child) { flex: 0 1 auto; }
     .cr-marca .num { display: none; }
   }
 
-  /* la pestaña de procesos periódicos: una fila por proceso, y su ficha con el log */
-  .fila.per { display: grid; grid-template-columns: 2ch 22ch 16ch minmax(0, 1fr) max-content; }
-  .fila.per b, .fila.per .que, .fila.per code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fila.per.dim b { color: var(--dim); }
-  #ficha-per .fila { white-space: normal; } #ficha-per .fila .que { overflow-wrap: anywhere; }
-  #ficha-per pre.log { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); max-height: 60vh; overflow: auto;
-    box-shadow: inset 2px 0 0 var(--linea); padding: 0 2ch; margin: 0; }
-  /* el formulario de un periódico: etiqueta a la izquierda, control a la derecha */
-  #form-per .campo { display: grid; grid-template-columns: 12ch minmax(0, 1fr); gap: 2ch; align-items: baseline; margin: .5lh 0; }
+  /* el formulario de un periódico: etiqueta a la izquierda, control a la derecha. Un campo es solo su línea de abajo */
+  #form-per .per-campo { display: grid; grid-template-columns: 12ch minmax(0, 1fr); gap: 2ch; align-items: baseline; margin: .5lh 0; padding-inline: var(--item-pad-x); }
   #form-per .etiqueta { color: var(--dim); text-align: right; }
   #form-per .control { display: flex; flex-direction: column; gap: .25lh; min-width: 0; }
-  #form-per input:not([type="checkbox"], .buscar), #form-per textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--linea);
-    padding: 0 1ch; outline: none; width: 100%; max-width: 80ch; box-sizing: border-box; resize: vertical; }
-  #form-per input:not(.buscar):focus, #form-per textarea:focus { border-color: var(--amarillo); }
+  #form-per input:not(.buscar), #form-per textarea { font: inherit; color: var(--fg); background: none; border: 0; border-bottom: 1px solid var(--linea);
+    border-radius: 0; padding: 0; outline: none; width: 100%; max-width: 80ch; box-sizing: border-box; resize: vertical; }
+  #form-per input:not(.buscar):focus, #form-per textarea:focus { border-bottom-color: var(--acento); }
   /* el filtro de las skills: la barra de un buscador (componentes/buscador.ts) sobre su lista, del ancho de ella */
   #form-per .buscador-barra { max-width: 80ch; margin-inline: 0; --buscador-margen: 0; }
   #form-per input:disabled { color: var(--dim); }
   #form-per input[type="number"] { width: 8ch; }
-  #form-per input[type="checkbox"] { align-self: flex-start; margin: 0; accent-color: var(--amarillo); }
+  #form-per .si-no { align-self: flex-start; }
   #form-per .ayuda { font-size: var(--t-menor); }
   #form-per .opciones, #form-per .presets { display: flex; flex-wrap: wrap; gap: 0 2ch; }
-  #form-per .opcion-t, #form-per .presets a { cursor: pointer; color: var(--dim); }
-  #form-per .opcion-t.activa { color: var(--amarillo); font-weight: bold; }
-  #form-per .opcion-t:hover, #form-per .presets a:hover { color: var(--fg); }
+  #form-per .presets a { cursor: pointer; color: var(--dim); }
+  #form-per .presets a:hover { color: var(--fg); }
   #form-per.tipo-mensaje .solo-comando, #form-per.tipo-comando .solo-mensaje { display: none; }
-  #form-per .skills { max-height: 14lh; overflow: auto; max-width: 80ch; box-shadow: inset 2px 0 0 var(--linea); }
+  /* el filtro de «al cambiar», solo si corre al cambiar algo */
+  #form-per:not(.con-al) .solo-al { display: none; }
+  #form-per .skills { max-height: 14lh; overflow: auto; max-width: 80ch; border-left: 1px solid var(--linea); }
   #form-per .skill { display: grid; grid-template-columns: 22ch minmax(0, 1fr); gap: 1ch; padding: 0 1ch; cursor: pointer; }
   #form-per .skill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #form-per .skill:hover { background: var(--hover); }
@@ -122,14 +118,15 @@
   #form-per .skill.activa { background: var(--item-fondo-activa); } #form-per .skill.activa b { color: var(--fg); }
   #form-per .skill[hidden] { display: none; }
   #form-per #per-error { margin: .5lh 0 0 14ch; white-space: pre-wrap; }
-  #form-per .fila-botones { grid-auto-flow: column; justify-content: start; gap: 3ch; margin-left: 14ch; }
+  #form-per #per-error:is(.angosto *) { margin-inline: var(--item-pad-x); }
 
-  @media (width <= 90ch) { .fila.per { grid-template-columns: 2ch minmax(0, 1fr) max-content; } .fila.per code, .fila.per .que { display: none; } }
+  /* en el teléfono, la etiqueta va encima de su control */
+  #form-per .per-campo:is(.angosto *) { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  #form-per .etiqueta:is(.angosto *) { text-align: left; }
   /* a quién: con un agente, no hace falta el nombre del hilo, la carpeta ni los argumentos (los pone el agente) */
   #form-per.tipo-mensaje.destino-agente .solo-hilo, #form-per.tipo-mensaje.destino-agente .solo-carpeta { display: none; }
-  #form-per .opciones.tras .opcion-t.activa { color: var(--acento); }
   #form-per .per-dice { color: var(--dim); }
-  #form-per .per-icono { display: inline-block; inline-size: calc(var(--item-alto) * 1em); text-align: center; color: var(--agente); font-weight: normal; }
+  #form-per .per-icono { display: inline-block; inline-size: var(--cr-ic); text-align: center; color: var(--agente); font-weight: normal; }
   #form-per .per-icono.i { color: inherit; }
   #form-per .per-dice code { color: var(--fg); }
 }

@@ -35,14 +35,14 @@ class ElIdSeSabeAlAbrir(Prueba):
 
 class DeQueCarpetas(Prueba):
     UNIDADES = {u: (None, None) for u in [
-        "operacion/proyectos/arrayan", "operacion/proyectos/energica",
+        "operacion/proyectos/aurora", "operacion/proyectos/energica",
         "negocio/pipeline/aguas", "negocio/pipeline/romero", "conocimiento/ia",
     ]}
 
     def test_por_turnos_en_el_orden_en_que_se_nombran(self):
         self.assertEqual(
             tejer._de_directorios(self.UNIDADES, ("negocio/pipeline", "operacion/proyectos"), 10),
-            ["negocio/pipeline/aguas", "operacion/proyectos/arrayan",
+            ["negocio/pipeline/aguas", "operacion/proyectos/aurora",
              "negocio/pipeline/romero", "operacion/proyectos/energica"],
         )
 

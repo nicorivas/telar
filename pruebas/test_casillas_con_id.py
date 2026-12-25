@@ -1,6 +1,6 @@
 """Un id estable para las casillas de un documento (telar.vinetas): la primera vez que telar escribe una casilla
 le pone `<!-- id: c-1a2b3c -->` al final de la línea, y desde ahí se la encuentra por ese id aunque el documento
-cambie. Su dirección es `pendiente:<id>` (telar.objetos), con las acciones de `telar pendiente`. Un id que ya
+cambie. Su dirección es `tarea:<id>` (telar.objetos): una casilla es un lugar del tipo tarea. Un id que ya
 está no se toca, ninguna otra línea cambia (ni sus bytes: `\\r\\n`, unicode) y si no se puede escribir, nada cambia."""
 
 from __future__ import annotations
@@ -155,7 +155,7 @@ class SobreElEjemplo(Orden):
 
 
 class EnLasOrdenes(SobreElEjemplo):
-    """`telar pendiente`, `telar pendientes` y `telar objeto pendiente:…` sobre una copia del ejemplo."""
+    """`telar pendiente`, `telar pendientes` y `telar objeto tarea:…` sobre una copia del ejemplo."""
 
     def test_marcarla_hecha_le_da_id_y_direccion(self):
         antes = self.doc.read_bytes()
@@ -163,7 +163,7 @@ class EnLasOrdenes(SobreElEjemplo):
         self.assertEqual(fila["direccion"], "")  # todavía no la escribió nadie
         r = self.json_de("pendiente", fila["ref"], "--hecho", "--json")
         ident = ID.search(self.doc.read_text()).group(1)
-        self.assertEqual(r["direccion"], f"pendiente:{ident}")
+        self.assertEqual(r["direccion"], f"tarea:{ident}")
         self.assertEqual(self.doc.read_text().count("<!-- id:"), 1)
         cambiadas = [i for i, (a, b) in enumerate(zip(antes.split(b"\n"), self.doc.read_bytes().split(b"\n"))) if a != b]
         self.assertEqual(cambiadas, [r["linea"] - 1])
@@ -186,37 +186,39 @@ class EnLasOrdenes(SobreElEjemplo):
                                              "- [ ] Entregar el informe a la municipalidad\n", 1)
         self.doc.write_text(texto)
         o = self.json_de("objeto", direccion, "--json")
-        self.assertEqual((o["tipo"], o["estado"], o["campos"]["responsable"]), ("pendiente", "abierta", "Ana"))
+        self.assertEqual((o["tipo"], o["estado"], o["campos"]["dueno"], o["campos"]["lugar"]), ("tarea", "activa", "Ana", "casilla"))
         self.assertEqual(o["campos"]["linea"], r["linea"] + 2)
         self.assertEqual(o["campos"]["documento"], "proyectos/faro/README.md")
         self.assertIn("proyecto:proyectos/faro", o["enlaces"])
-        self.assertEqual([a["nombre"] for a in o["acciones"]], ["hecho", "responsable"])
-        h = self.json_de("objeto", direccion, "hecho", "--version", o["version"], "--json")
+        self.assertEqual([a["nombre"] for a in o["acciones"]], ["completar", "asignar"])
+        h = self.json_de("objeto", direccion, "completar", "--version", o["version"], "--json")
         self.assertEqual((h["objeto"]["estado"], h["objeto"]["acciones"]), ("hecha", []))
         lineas = self.doc.read_text().splitlines()
         self.assertEqual(lineas[o["campos"]["linea"] - 1],
-                         f"- [x] Entregar el informe a la municipalidad @owner(Ana) <!-- id: {direccion[10:]} -->")
+                         f"- [x] Entregar el informe a la municipalidad @owner(Ana) <!-- id: {direccion.removeprefix('tarea:')} -->")
         self.assertIn("- [ ] Entregar el informe a la municipalidad", lineas)  # la otra, intacta
         # por el id solo, también
-        self.assertEqual(self.json_de("pendiente", direccion[10:], "--linea", "--json")["linea"], o["campos"]["linea"])
+        self.assertEqual(self.json_de("pendiente", direccion.removeprefix("tarea:"), "--linea", "--json")["linea"], o["campos"]["linea"])
 
     def test_por_su_lugar_y_con_una_version_vieja(self):
         fila = self.fila("Medir el alcance real en una noche de niebla")
-        o = self.json_de("objeto", f"pendiente:{fila['ref']}", "--json")
+        o = self.json_de("objeto", f"tarea:{fila['ref']}", "--json")
         self.assertEqual((o["id"], o["titulo"]), (fila["ref"], fila["texto"]))
         antes = self.doc.read_bytes()
-        codigo, salida, _ = self.correr("objeto", f"pendiente:{fila['ref']}", "hecho", "--version", "vieja", "--json")
+        codigo, salida, _ = self.correr("objeto", f"tarea:{fila['ref']}", "completar", "--version", "vieja", "--json")
         self.assertNotEqual(codigo, 0)
         self.assertEqual(json.loads(salida)["codigo"], 409)
         self.assertEqual(self.doc.read_bytes(), antes)
-        codigo, salida, _ = self.correr("objeto", "pendiente:c-ffffff", "--json")
+        codigo, salida, _ = self.correr("objeto", "tarea:c-ffffff", "--json")
         self.assertEqual(json.loads(salida)["codigo"], 404)
 
-    def test_es_un_tipo_de_fabrica(self):
+    def test_no_es_un_tipo_aparte(self):
         tipos = {t["tipo"] for t in self.json_de("objeto", "--tipos", "--json")["tipos"]}
-        self.assertIn("pendiente", tipos)
-        self.assertEqual(self.json_de("objeto", "--buscar", "revisa pendiente:c-1a2b3c, porfa", "--json")["direcciones"],
-                         ["pendiente:c-1a2b3c"])
+        self.assertIn("tarea", tipos)
+        self.assertNotIn("pendiente", tipos)
+        # un texto de antes la nombra como antes, y se la encuentra igual
+        self.assertEqual(self.json_de("objeto", "--buscar", "revisa pendiente:c-1a2b3c y tarea:c-0a0b0c, porfa", "--json")["direcciones"],
+                         ["pendiente:c-1a2b3c", "tarea:c-0a0b0c"])
 
 
 class LoQueEncontraronLosRevisores(Prueba):
@@ -336,14 +338,16 @@ class LoQueEncontraronLosRevisoresEnLasOrdenes(SobreElEjemplo):
         self.poner_id(arboleda, "Encargar treinta álamos", "c-abcabc")
         antes = (self.doc.read_bytes(), arboleda.read_bytes())
         for argv in (("pendiente", "c-abcabc", "--hecho", "--json"), ("pendiente", "pendiente:c-abcabc", "--hecho", "--json"),
-                     ("objeto", "pendiente:c-abcabc", "--json"), ("objeto", "pendiente:c-abcabc", "hecho", "--json")):
+                     ("objeto", "tarea:c-abcabc", "--json"), ("objeto", "tarea:c-abcabc", "completar", "--json")):
             codigo, salida, error = self.correr(*argv)
             self.assertNotEqual(codigo, 0, argv)
             self.assertIn("proyectos/arboleda", salida + error, argv)
             self.assertIn("proyectos/faro", salida + error, argv)
             self.assertEqual((self.doc.read_bytes(), arboleda.read_bytes()), antes, argv)
-        self.assertEqual(json.loads(self.correr("objeto", "pendiente:c-abcabc", "--json")[1])["codigo"], 409)
-        # por su lugar sí se llega a cada una, y la escritura cae en la de ese documento
+        self.assertEqual(json.loads(self.correr("objeto", "tarea:c-abcabc", "--json")[1])["codigo"], 409)
+        # con su documento, que es lo que propone el error, sí se llega a cada una
+        self.assertEqual(self.json_de("objeto", "tarea:proyectos/arboleda:c-abcabc", "--json")["titulo"], "Encargar treinta álamos")
+        # por su lugar también, y la escritura cae en la de ese documento
         fila = self.fila("Medir el alcance real en una noche de niebla")
         r = self.json_de("pendiente", fila["ref"], "--hecho", "--json")
         self.assertEqual(r["relativa"], "proyectos/faro/README.md")
@@ -352,7 +356,7 @@ class LoQueEncontraronLosRevisoresEnLasOrdenes(SobreElEjemplo):
 
     def test_un_id_puesto_a_mano_no_le_gana_a_una_tarea(self):
         # `<!-- id: T84 -->` a mano en una casilla: `telar pendiente T84` sigue llegando a la tarea T84 del
-        # proveedor, como antes de que las casillas tuvieran id; la casilla se nombra con `pendiente:T84`
+        # proveedor, como antes de que las casillas tuvieran id; la casilla se nombra con su documento
         from types import SimpleNamespace
 
         from telar import config as mod_config
@@ -372,9 +376,11 @@ class LoQueEncontraronLosRevisoresEnLasOrdenes(SobreElEjemplo):
             self.assertNotEqual(codigo, 0)
             self.assertIn("es de tareas", salida + error)  # llegó a la tarea, no a la casilla
             r = self.json_de("pendiente", "pendiente:T84", "--linea", "--json")
-            self.assertEqual((r["relativa"], r["direccion"]), ("proyectos/faro/README.md", "pendiente:T84"))
+            self.assertEqual((r["relativa"], r["direccion"]), ("proyectos/faro/README.md", "tarea:proyectos/faro:T84"))
+            r = self.json_de("pendiente", "tarea:proyectos/faro:T84", "--linea", "--json")
+            self.assertEqual(r["relativa"], "proyectos/faro/README.md")
         # sin un proveedor que la tenga, el id solo todavía encuentra la casilla
-        self.assertEqual(self.json_de("pendiente", "T84", "--linea", "--json")["direccion"], "pendiente:T84")
+        self.assertEqual(self.json_de("pendiente", "T84", "--linea", "--json")["direccion"], "tarea:proyectos/faro:T84")
 
     def test_dos_casillas_iguales_sin_id_son_dos_y_cada_una_recibe_su_id(self):
         # sin id, una casilla se busca por su texto; dos iguales en el mismo documento son dos filas en `telar
@@ -396,7 +402,7 @@ class LoQueEncontraronLosRevisoresEnLasOrdenes(SobreElEjemplo):
         self.assertEqual(lineas[-2], "- [ ] Conseguir madera seca")
         segunda = ID.search(lineas[-1]).group(1)
         self.assertEqual(lineas[-1], f"- [ ] Conseguir madera seca @owner(Ana) <!-- id: {segunda} -->")
-        self.assertEqual(json.loads(salida)["direccion"], f"pendiente:{segunda}")
+        self.assertEqual(json.loads(salida)["direccion"], f"tarea:{segunda}")
         # la otra se sigue alcanzando por su fila, y recibe un id distinto
         otra = next(f for f in filas() if not f["direccion"])
         codigo, salida, error = self.correr("pendiente", otra["ref"], "--hecho", "--json")
@@ -407,7 +413,7 @@ class LoQueEncontraronLosRevisoresEnLasOrdenes(SobreElEjemplo):
         self.assertEqual(lineas[-2], f"- [x] Conseguir madera seca <!-- id: {primera} -->")
         self.assertEqual(lineas[-1], f"- [ ] Conseguir madera seca @owner(Ana) <!-- id: {segunda} -->")
         # y desde ahí cada una tiene su dirección
-        self.assertEqual(sorted(f["direccion"] for f in filas()), sorted([f"pendiente:{primera}", f"pendiente:{segunda}"]))
+        self.assertEqual(sorted(f["direccion"] for f in filas()), sorted([f"tarea:{primera}", f"tarea:{segunda}"]))
 
     def test_si_cambio_cuantas_dicen_lo_mismo_no_se_adivina(self):
         # la fila dijo «la 2 de 2»; si alguien agregó una tercera igual, la 2 ya puede ser otra: no se escribe
@@ -509,9 +515,9 @@ class ElMensajeNoCambia(Prueba):
     def test_una_casilla_con_id_llena_la_direccion(self):
         from telar.ordenes.pendiente import mensaje
 
-        casilla = {"id": "", "texto": "revisar el contrato", "ref": "faro:c-1a2b3c", "direccion": "pendiente:c-1a2b3c",
+        casilla = {"id": "", "texto": "revisar el contrato", "ref": "faro:c-1a2b3c", "direccion": "tarea:c-1a2b3c",
                    "proveedor": ""}
-        self.assertEqual(mensaje("Veamos {direccion}", casilla), "Veamos pendiente:c-1a2b3c")
+        self.assertEqual(mensaje("Veamos {direccion}", casilla), "Veamos tarea:c-1a2b3c")
         self.assertEqual(mensaje("{texto} ({ref})", casilla), "revisar el contrato (faro:c-1a2b3c)")
         sin_id = {**casilla, "direccion": "", "ref": "faro:2"}
         self.assertEqual(mensaje("Veamos {direccion}", sin_id), "revisar el contrato")  # sin id, cae al texto

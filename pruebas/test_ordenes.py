@@ -83,7 +83,7 @@ class Hilos(Orden):
     def test_el_json_trae_las_claves_del_contrato(self):
         datos = self.json_de("hilos", "--json")
         self.assertEqual(
-            set(datos), {"sesion", "maquina", "viva", "raiz", "multiplexor", "aviso", "orden", "clientes", "hilos"}
+            set(datos), {"sesion", "maquina", "viva", "raiz", "multiplexor", "aviso", "ciego", "orden", "clientes", "hilos"}
         )
 
     def test_sin_ficha_no_lee_documentos(self):
@@ -691,14 +691,14 @@ class Secciones(Orden):
             mod_config.desde_dict({"secciones": {"x": {"hilo": ["a"]}}})
 
     def test_el_contrato_de_la_pagina(self):
-        from telar.ordenes.seccion import validar
+        from telar.paginas import validar
 
         self.assertEqual(validar({"titulo": "x", "bloques": [{"texto": "hola", "items": [{"titulo": "a"}]}]}), "")
         self.assertIn("bloques", validar({"titulo": "x", "bloques": "no"}))
         self.assertIn("items", validar({"titulo": "x", "bloques": [{"items": ["no"]}]}))
 
     def test_un_lienzo_es_un_html_que_existe(self):
-        from telar.ordenes.seccion import validar
+        from telar.paginas import validar
 
         html = Path(self.tmp.name) / "l.html"
         html.write_text("<canvas></canvas>", encoding="utf-8")
@@ -747,8 +747,8 @@ class Apps(Orden):
         import sys
 
         from telar import config as mod_config
-        from telar.ordenes.app import pagina
-        from telar.ordenes.seccion import validar
+        from telar.paginas import de_app
+        from telar.paginas import validar
 
         html = Path(self.tmp.name) / "v.html"
         html.write_text("<canvas></canvas>", encoding="utf-8")
@@ -757,7 +757,7 @@ class Apps(Orden):
             "juego": {"pagina": [sys.executable, "-c", codigo]},
             "vivero": {"archivo": str(html), "memoria": "/a/v.json"},
             "atlas": {"url": "http://telar:8790", "descripcion": "el mapa"}}})
-        juego, vivero, atlas = (pagina(a)[0] for a in cfg.apps)
+        juego, vivero, atlas = (de_app(a)[0] for a in cfg.apps)
         self.assertEqual(juego["titulo"], "juego")   # sin título propio, el de la app
         self.assertEqual(vivero["bloques"][0]["lienzo"], {"archivo": str(html), "alto": "lleno", "memoria": "/a/v.json"})
         self.assertEqual(atlas["bloques"][0]["marco"]["url"], "http://telar:8790")
@@ -765,10 +765,10 @@ class Apps(Orden):
         for p in (juego, vivero, atlas):
             self.assertEqual(validar(p), "", p)
         falta = mod_config.desde_dict({"apps": {"x": {"archivo": "/no/hay.html"}}}).apps[0]
-        self.assertIn("no existe", pagina(falta)[1])
+        self.assertIn("no existe", de_app(falta)[1])
 
     def test_el_marco_y_el_alto_lleno(self):
-        from telar.ordenes.seccion import validar
+        from telar.paginas import validar
 
         self.assertEqual(validar({"titulo": "x", "bloques": [{"marco": {"url": "https://a.b", "alto": "lleno"}}]}), "")
         self.assertIn("url", validar({"titulo": "x", "bloques": [{"marco": {"url": "file:///a"}}]}))
@@ -882,11 +882,12 @@ class Bloques(Orden):
 
     def test_un_bloque_puede_ser_subpestana_de_una_fija(self):
         from telar import config as mod_config
+        from telar import vistas as mod_vistas
         from telar.config import ErrorDeConfig
 
         b = mod_config.desde_dict({"bloques": {"g": {"comando": ["x"], "dentro": "proyectos"}}}).bloques[0]
         self.assertEqual(b.dentro, "proyectos")
-        self.assertEqual(mod_config.como_vista("bloques", b)["dentro"], "proyectos")
+        self.assertEqual(mod_vistas.como_vista("bloques", b)["dentro"], "proyectos")
         for mal in ({"comando": ["x"], "dentro": "correo"}, {"comando": ["x"], "dentro": "proyectos", "en": "hoy"}):
             with self.assertRaises(ErrorDeConfig, msg=mal):
                 mod_config.desde_dict({"bloques": {"c": mal}})
@@ -931,7 +932,7 @@ class Bloques(Orden):
         self.assertIn("correo", error)
 
     def test_mensaje_y_nombre_de_un_item_son_textos(self):
-        from telar.ordenes.seccion import validar
+        from telar.paginas import validar
 
         bien = {"titulo": "x", "bloques": [{"items": [{"titulo": "a", "mensaje": "/correo 1a", "nombre": "✉ a"}]}]}
         self.assertEqual(validar(bien), "")
@@ -946,7 +947,7 @@ class Bloques(Orden):
     def test_un_bloque_que_no_existe_se_dice(self):
         codigo, _, error = self.correr("bloque", "nada")
         self.assertEqual(codigo, 2)
-        self.assertIn("no hay bloque", error)
+        self.assertIn("no hay una pestaña «nada»", error)
 
 
 class LeerConversacion(Orden):
@@ -1005,7 +1006,7 @@ class FichaDeTarea(Orden):
         self.addCleanup(os.environ.pop, "TELAR_CONFIG", None)
 
     def test_las_acciones_se_validan(self):
-        from telar.ordenes.seccion import validar
+        from telar.paginas import validar
 
         bien = {"titulo": "T1", "bloques": [{"texto": "x", "destacado": True, "color": "cian"}],
                 "acciones": [{"nombre": "hecha", "comando": ["true"], "principal": True},
@@ -1197,7 +1198,7 @@ class VistaDeLectura(Orden):
 
     def test_los_actos_de_una_lectura_se_validan(self):
         """La relevancia, los comentarios, si se pidió guardarla y el original: cada uno con su forma, o null."""
-        from telar.ordenes.seccion import validar
+        from telar.paginas import validar
 
         bien = {"titulo": "x", "bloques": [], "relevante": {"valor": "si", "fecha": "2026-11-28 10:14"},
                 "comentarios": [{"fecha": "2026-11-28 10:15", "texto": "uno"}], "guardada": {"fecha": "2026-11-28 10:16", "hecha": False},
@@ -1250,7 +1251,7 @@ class VistaDeLectura(Orden):
         self.assertIsNone(documento_de("no-esta/", raiz))
 
     def test_los_campos_de_la_ficha_se_validan(self):
-        from telar.ordenes.seccion import validar
+        from telar.paginas import validar
 
         bien = {"titulo": "x", "bloques": [], "temas": ["uno", {"nombre": "dos", "nota": "notas/dos.md"}],
                 "fuente": "Alguien, una revista", "fecha": "2026-11-14", "estado": "me interesa: porque sí"}
@@ -1269,24 +1270,20 @@ class VistaDeLectura(Orden):
 
 class AccionConMensaje(Orden):
     def test_el_mensaje_se_valida(self):
-        from telar.ordenes.seccion import validar
+        from telar.paginas import validar
 
         a = {"nombre": "hecha y procesar", "comando": ["true"], "mensaje": "/seguir T1", "nombre_hilo": "▶ T1"}
         self.assertEqual(validar({"titulo": "x", "bloques": [], "acciones": [a]}), "")
         self.assertIn("mensaje", validar({"titulo": "x", "bloques": [], "acciones": [{**a, "mensaje": 3}]}))
 
 
-class AreaDeLasFilas(Orden):
-    def test_la_del_proveedor_o_la_primera_carpeta(self):
-        from telar.ordenes.pendientes import con_area
-
-        filas = con_area([{"area": "personal", "ruta": "trabajo/x"}, {"ruta": "trabajo/proyectos/faro"}, {"ruta": ""}])
-        self.assertEqual([f["area"] for f in filas], ["personal", "trabajo", ""])
-
-    def test_el_proveedor_comando_la_lee(self):
+class MundoDeUnaTareaDeUnPrograma(Orden):
+    def test_el_proveedor_comando_lo_lee_y_tambien_el_area_de_antes(self):
         from telar.proveedores.tareas import _tarea_de_json
 
-        self.assertEqual(_tarea_de_json({"texto": "x", "area": "personal"}, "o", 0).area, "personal")
+        t = _tarea_de_json({"texto": "x", "mundo": "personal"}, "o", 0)
+        self.assertEqual((t.mundo, t.item().datos["mundo"]), ("personal", "personal"))
+        self.assertEqual(_tarea_de_json({"texto": "x", "area": "casa"}, "o", 0).item().datos["area"], "casa")
 
 
 class ProveedorConClase(Orden):

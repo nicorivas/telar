@@ -1,6 +1,11 @@
 # Disparadores y estado deseado
 
-Estado: **primer paso hecho** (22-oct-2026): la configuración lee `[disparadores.<nombre>]` con un reloj
+> **Cerrada el 16-dic-2026** por el paso 6 de [primitivas-revision.md](primitivas-revision.md): la pieza es el periódico,
+> que gana `al = "cambio:<colección>"` con filtro y freno, y `[disparadores]` queda como alias (se lee, se traduce, y
+> `telar doctor` escribe el que lo reemplaza). Lo de abajo se conserva por sus razones: el freno y el estado deseado
+> siguen como aquí se diseñaron; las decisiones 3, 4, 5 y 9 quedaron resueltas allá.
+
+Estado entonces: **primer paso hecho** (22-oct-2026): la configuración lee `[disparadores.<nombre>]` con un reloj
 (`cuando`), una tecla (`tecla`) o un cambio (`al = "cambio:<tema>"`). El reloj y la tecla se traducen al leer a lo
 de hoy (un proceso de `periodicos.toml` y un `[atajos.x]`), que se sigue leyendo; el cambio lo despacha el nodo,
 con freno. El nodo avisa en su registro (no arregla) cuando un residente declarado no tiene sesión, y `telar
@@ -162,7 +167,8 @@ Cada una con la opción que tomé por ahora y por qué.
    escribir una clave suelta, `escribir_clave`, pero no una tabla entera conservando los comentarios). ¿Se
    quiere que `telar periodicos` pase a escribir `[disparadores]`, o que `periodicos.toml` quede como el lugar de
    lo que se edita desde la página?
-4. **Qué trae un cambio.** Hoy `telar cambio` trae solo el tema y la máquina que lo anunció: no hay «cuando
+4. **Qué trae un cambio.** (Desde el 16-dic-2026 el cambio va numerado, con su dirección y quién lo hizo: [../contratos.md](../contratos.md),
+   «Los cambios». `al` sale con todo lo que se escribe, no solo con `telar cambio`; filtrar sigue pendiente.) Hoy `telar cambio` trae solo el tema y la máquina que lo anunció: no hay «cuando
    llegue un correo de X», porque el cambio no dice qué cambió. Cuando el cambio sea una pieza (primitivas.md,
    «Cambio»: un objeto, qué le pasó y un número de orden), `al` podrá filtrar (`al = "cambio:correo"`,
    `si = "de:ana@…"`) y el disparador recibirá la dirección del objeto en `{direccion}`. Por ahora el comando no

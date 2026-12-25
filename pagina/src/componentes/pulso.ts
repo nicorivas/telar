@@ -1,21 +1,41 @@
-// La línea del pulso y su ventana: lo último que pasó en las pasadas que la persona no ha visto. Un agente corre una pasada
-// cada hora (skill /pulso: revisa el correo, el WhatsApp y las minutas y avanza las tareas) y la deja como un resultado
-// con pasadas (telar.pasadas, `pasadas = "pulso"`); telar lleva hasta cuál vio la persona.
+// «Lo hecho»: la línea y su ventana, con lo que los agentes hicieron y la persona no ha visto. Un solo registro, el de las
+// pasadas (telar.pasadas, `pasadas = "pulso"`), con dos formas de entrar: una pasada entera (la skill /pulso revisa el
+// correo, el WhatsApp y las minutas cada hora y avanza las tareas) y una cosa suelta (`telar hecho`: cualquier hilo, un
+// nocturno, un proceso periódico). telar lleva hasta cuál vio la persona.
 //
-//   ┌ franja ───────────────────────────────────┐
-//   │ al día · 13:04                          ‹ │   ← el estado del sistema (componentes/franja.ts)
-//   ├───────────────────────────────────────────┤
-//   │ ∿  pulso 13:00 · 3 nuevas · 2 avanzadas +2 │   ← la última con cambios sin ver; +N, las demás con cambios
-//   ├───────────────────────────────────────────┤
-//   │ ⌄ DASHBOARD                               │
+//   ┌ franja ────────────────────────────────────┐
+//   │ al día · 13:04                           ‹ │   ← el estado del sistema (componentes/franja.ts)
+//   ├────────────────────────────────────────────┤
+//   │ ∿  lo hecho · 2 por decidir · 7 sin ver ·  │   ← lo que hay que decidir, cuántas otras cosas sin ver, y de quiénes
+//   ├────────────────────────────────────────────┤
+//   │ ⌄ DASHBOARD                                │
 //
-// El informe dice lo que cambió en cada pasada y qué lo causó: las tareas nuevas, avanzadas y cerradas y los borradores,
-// cada uno con su causa (`por`: «correo de Beto», con el ícono de su fuente y su enlace, si viene). Lo que te espera y
-// las vencidas sin propuesta se guardan en la pasada y no se muestran: lo que te espera está en Táctica.
+// La ventana se lee por su forma, sin prosa. Una pasada entera va en este orden, y lo que no trae no está:
 //
-// Va justo debajo de la franja, quieta como ella, y solo si hay pasadas con cambios sin ver. El ícono, en el color de los
-// agentes (es trabajo de uno); una pasada en seco (que solo leyó y dijo lo que habría hecho), con el ícono tenue y «seco».
-// Una fuente que falló se dice al final, en el color de cuidado. Un clic abre la ventana: las pasadas sin ver, la más nueva
+//   ∿ pulso 13:00–13:12
+//   decidir   ● terceros ¿Sale así la carta? · El boletín                    vence hoy   ← las decisiones que planteó, con
+//             ● ¿Con qué precio? · El de lista                  la contestaste · 13:40     la línea de la pestaña
+//   tareas    + tarea:T84 Contestar la cotización                                          «decisiones», como están ahora
+//               ✉ correo de Ana                                                          ← nuevas, avanzadas y cerradas,
+//             ✓ tarea:T61 La entrega ya salió                                              cada una con su ícono y su causa
+//             ↺ 12 vencidas · 3 cerradas · 9 vivas                                       ← el barrido, en números
+//   hecho     ⚡ Pasé el comité al viernes · deshazlo                                     ← lo demás hecho, y los borradores
+//   fuentes   ✉ correo 12 · 7 archivados   ✉ whatsapp 3                                  ← la que falló, en su color
+//
+// Un clic en una decisión la abre en «Contestar», encima. La que no cambió nada es una línea («sin cambios»). Las de antes,
+// que contaban lo que hicieron en prosa (`resumen`, `resumenes`) y no traen decisiones, hechos ni barrido, la muestran.
+// De cada cosa se dice qué la causó (`por`: «correo de Beto», con el ícono de su fuente y su enlace, si viene). Lo
+// que dice cómo se deshace lleva «deshazlo», que se lo pide a quien lo hizo; si no hay a quién pedírselo, dice cómo. Y con
+// dónde guardarlo (`feedback`), lo que la persona tiene que decir: «debiste preguntarme», «no hacía falta» (que lo supiera) o
+// con sus palabras. Lo que te espera y las vencidas sin propuesta se guardan en la pasada y no se muestran: lo que te
+// espera está en Táctica.
+//
+// Va justo debajo de la franja, quieta como ella. Con algo sin ver, como arriba; con todo visto, tenue y con
+// la última («lo hecho 13:00 · visto»), y un clic abre las anteriores: la ventana de las pasadas de un día, vistas o no, la
+// más nueva arriba, dibujadas igual (las ya vistas, más tenues), con ‹ › y un selector para pasar a otro día. Abrirla no
+// marca nada. El ícono, en el color de los agentes (es trabajo de ellos); lo de una pasada en seco (que solo leyó y dijo lo
+// que habría hecho) no se cuenta como hecho: si no hay más, «3 en seco» y el ícono tenue.
+// Una fuente que falló se dice en el color de cuidado. Un clic abre la ventana: las pasadas sin ver, la más nueva
 // arriba, cada una con su resumen, lo que falló y sus cambios, cada uno con su causa debajo; la que no cambió nada, en una
 // línea («sin cambios» y lo que llegó de cada fuente), y no cuenta. Lo que es una dirección (`tarea:T580`) se abre con un
 // clic. Al cerrarla, quedan vistas (web/pulso.ts).
@@ -26,13 +46,18 @@
 // lo que se ve. Con ambos, todo. El resumen de una de antes (sin `resumenes`) puede nombrar lo de cualquier mundo: con un
 // mundo puesto, solo si la pasada no trae nada de otro.
 //
-// Da HTML, como el resto de la página: la línea lleva `data-accion="pulso-abrir"`; en la ventana, una dirección
+// Da HTML, como el resto de la página: la línea lleva `data-accion="pulso-abrir"` (la tenue, `pulso-anteriores`; los días
+// de las anteriores, `data-pulso-dia`); en la ventana, una dirección
 // `data-direccion` y una web `data-web`, que atiende quien la abre. Cómo se ve: media/css/pulso.css.
 
-import type { JsonCausa, JsonMarcaVisto, JsonPasada, JsonSinVer, JsonTareaPasada, JsonVisto } from '../cli';
+import type { JsonCambioPasada, JsonCausa, JsonDecisionPasada, JsonDelDia, JsonMarcaVisto, JsonPasada, JsonSinVer, JsonTareaPasada, JsonVisto } from '../cli';
 import { esc } from '../estilo';
 import { buscar } from '../web/enlaces';
 import { I } from '../web/iconos';
+import { boton } from './boton';
+import { filaCerrada } from './decisiones';
+import { item } from './item';
+import { filaDecision } from './tactica';
 import { pieVentana, type PropsVentana } from './ventana';
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -78,20 +103,45 @@ const plural = (k: number, una: string, varias: string) => `${k} ${k === 1 ? una
 /** Las fuentes que fallaron (las que traen `error`). */
 export const fallas = (p: JsonPasada): string[] => (p.fuentes ?? []).filter(f => f && typeof f.error === 'string' && f.error.trim()).map(f => f.fuente);
 
-/** Si una pasada (o lo que se ve de ella) cambió algo: una tarea nueva, avanzada o cerrada, o un borrador. */
-export function hayCambios(p: JsonPasada): boolean {
+/** Cuántas de las decisiones que planteó esperan todavía a la persona. */
+export const porDecidir = (p: JsonPasada): number => (p.decisiones ?? []).filter(d => d.espera).length;
+
+/** Cuántas cosas cambió una pasada (o lo que se ve de ella): decisiones, tareas, borradores y lo demás hecho. */
+export function cuantas(p: JsonPasada): number {
     const t = p.tareas ?? {};
-    return n(t.nuevas) + n(t.avanzadas) + n(t.cerradas) + n(p.borradores) > 0;
+    return n(p.decisiones) + n(t.nuevas) + n(t.avanzadas) + n(t.cerradas) + n(p.borradores) + n(p.hechos);
 }
 
-/** Lo que cambió, en pocas palabras: las nuevas, las avanzadas, las cerradas y los borradores; si nada, «sin cambios». */
-export function cuentas(p: JsonPasada): string[] {
-    const t = p.tareas ?? {};
+/** Si se lee por sus partes: trae decisiones, hechos o barrido, aunque estén vacíos. Entonces su prosa no se muestra
+ *  (`pasadas.por_partes`). */
+export const porPartes = (p: JsonPasada): boolean => Array.isArray(p.decisiones) || Array.isArray(p.hechos) || !!p.barrido;
+
+/** Si una pasada (o lo que se ve de ella) cambió algo. */
+export const hayCambios = (p: JsonPasada): boolean => cuantas(p) > 0;
+
+/** Por dónde va una pasada en el registro: cuándo llegó; de un telar que no lo dice, su id. */
+export const orden = (p: JsonPasada): string => p.llego ?? p.id;
+/** Hasta dónde está visto, en ese mismo orden. */
+export const hastaDe = (v: JsonMarcaVisto | undefined): string => v?.hasta ?? v?.id ?? '';
+
+/** Quién hizo lo de una pasada, como se nombra: el hilo, el agente o el proceso; sin decirlo, el nombre del resultado. */
+export function quienDe(p: JsonPasada, nombre = 'pulso'): string {
+    const q = p.quien ?? '';
+    if (p.modo !== 'suelto' || !q) return nombre;
+    return q === 'persona' ? 'tú' : q.slice(q.indexOf(':') + 1);
+}
+
+/** Lo que cambió en una o varias pasadas, en pocas palabras: lo que hay que decidir, las nuevas, las avanzadas, las cerradas, los borradores y lo
+ *  demás hecho; si nada, «sin cambios». */
+export function cuentas(...ps: JsonPasada[]): string[] {
+    const suma = (de: (p: JsonPasada) => unknown[] | undefined) => ps.reduce((k, p) => k + n(de(p)), 0);
+    const dice = (k: number, una: string, varias: string) => (k ? plural(k, una, varias) : '');
+    const abiertas = ps.reduce((k, p) => k + porDecidir(p), 0);
     const c = [
-        n(t.nuevas) ? plural(n(t.nuevas), 'nueva', 'nuevas') : '',
-        n(t.avanzadas) ? plural(n(t.avanzadas), 'avanzada', 'avanzadas') : '',
-        n(t.cerradas) ? plural(n(t.cerradas), 'cerrada', 'cerradas') : '',
-        n(p.borradores) ? plural(n(p.borradores), 'borrador', 'borradores') : '',
+        abiertas ? `${abiertas} por decidir` : '', dice(suma(p => p.decisiones) - abiertas, 'decisión que ya no espera', 'decisiones que ya no esperan'),
+        dice(suma(p => p.tareas?.nuevas), 'nueva', 'nuevas'), dice(suma(p => p.tareas?.avanzadas), 'avanzada', 'avanzadas'),
+        dice(suma(p => p.tareas?.cerradas), 'cerrada', 'cerradas'), dice(suma(p => p.borradores), 'borrador', 'borradores'),
+        dice(suma(p => p.hechos), 'cosa hecha', 'cosas hechas'),
     ].filter(Boolean);
     return c.length ? c : ['sin cambios'];
 }
@@ -119,7 +169,7 @@ function mundosDe(p: JsonPasada): string[] {
     if (Array.isArray(p.mundos)) return p.mundos;
     const t = p.tareas ?? {};
     const cosas: ConMundo[] = [...(p.fuentes ?? []), ...(t.nuevas ?? []), ...(t.avanzadas ?? []), ...(t.cerradas ?? []),
-        ...(p.te_esperan ?? []), ...(p.borradores ?? [])];
+        ...(p.te_esperan ?? []), ...(p.borradores ?? []), ...(p.hechos ?? []), ...(p.decisiones ?? [])];
     const m = new Set([...cosas.map(x => x?.mundo ?? ''), ...Object.values(p.mundos_vencidas ?? {})]);
     return m.size ? [...m] : [''];
 }
@@ -136,7 +186,8 @@ export function paraMundo(p: JsonPasada, mundo: string): JsonPasada {
     const filtrar = (ve: (m: string | undefined) => boolean) => <T extends ConMundo>(l: T[] | undefined): T[] | undefined =>
         (Array.isArray(l) ? l.filter(x => !x || typeof x !== 'object' || ve(x.mundo)) : l);
     const solo = filtrar(m => veo(m, mundo)), cambio = filtrar(nuevo);
-    const v: JsonPasada = { ...p, fuentes: solo(p.fuentes), te_esperan: solo(p.te_esperan), borradores: cambio(p.borradores) };
+    const v: JsonPasada = { ...p, fuentes: solo(p.fuentes), te_esperan: solo(p.te_esperan), borradores: cambio(p.borradores), hechos: cambio(p.hechos),
+        decisiones: cambio(p.decisiones) };
     if (p.tareas && typeof p.tareas === 'object') {
         v.tareas = { ...p.tareas, nuevas: cambio(p.tareas.nuevas), avanzadas: cambio(p.tareas.avanzadas), cerradas: cambio(p.tareas.cerradas) };
     }
@@ -162,7 +213,7 @@ export function delMundo(d: JsonSinVer | undefined, mundo: string): { pasadas: J
     // las que no llegaron enteras (más de 40 sin ver): con un mundo, a lo más esas
     const total = pasadas.length + Math.max((d?.total ?? todas.length) - todas.length, 0);
     const suyo = mundo ? d?.vistos?.[mundo] : undefined;
-    const visto = suyo?.id && suyo.id > (d?.visto?.id ?? '') ? suyo : d?.visto;
+    const visto = suyo?.id && hastaDe(suyo) > hastaDe(d?.visto) ? suyo : d?.visto;
     return { pasadas, total, cambios: Math.max(typeof dicho === 'number' ? dicho : conCambios, conCambios), visto };
 }
 
@@ -171,8 +222,11 @@ export function delMundo(d: JsonSinVer | undefined, mundo: string): { pasadas: J
  *  cuentas de los otros mundos guardan las que no llegaron enteras. `r`, lo que respondió la API. */
 export function conVisto(d: JsonSinVer, id: string, mundo: string, r?: JsonVisto): JsonSinVer {
     const antes = d.pasadas ?? [];
+    // «hasta esa» es por cuándo llegó cada una: una pasada larga puede haber empezado antes que otra ya vista
+    const marcada = antes.find(p => p.id === id);
+    const hasta = marcada ? orden(marcada) : id;
     const pasadas = antes
-        .map(p => (p.id > id ? p : { ...p, sin_ver_en: mundo ? (p.sin_ver_en ?? ['']).filter(k => k && k !== mundo) : [] }))
+        .map(p => (orden(p) > hasta ? p : { ...p, sin_ver_en: mundo ? (p.sin_ver_en ?? ['']).filter(k => k && k !== mundo) : [] }))
         .filter(p => (p.sin_ver_en ?? ['']).length > 0);
     // las que cambiaron algo sin ver que se ve con `m` ("" ambos)
     const cuenta = (l: JsonPasada[], m: string) => l.filter(p => hayCambios(p) && sinVerCon(p, m)).length;
@@ -184,8 +238,10 @@ export function conVisto(d: JsonSinVer, id: string, mundo: string, r?: JsonVisto
     return { ...d, pasadas, total, con_cambios: queda(d.con_cambios, ''), por_mundo, visto: r?.visto ?? d.visto, vistos: r?.vistos ?? d.vistos };
 }
 
-/** Los resúmenes de una pasada (lo que se ve: `paraMundo`): el suyo y el de cada mundo, en su orden. */
+/** La prosa de una pasada de antes (lo que se ve: `paraMundo`): su resumen y el de cada mundo, en su orden. La que se lee
+ *  por sus partes, ninguna. */
 export function resumenes(p: JsonPasada): { mundo: string; texto: string }[] {
+    if (porPartes(p)) return [];
     const r = typeof p.resumen === 'string' && p.resumen.trim() ? [{ mundo: '', texto: p.resumen }] : [];
     for (const [m, t] of Object.entries(p.resumenes && typeof p.resumenes === 'object' ? p.resumenes : {})) {
         if (typeof t === 'string' && t.trim()) r.push({ mundo: m, texto: t });
@@ -200,7 +256,7 @@ export interface Linea {
     total?: number;
     /** cuántas de ellas cambiaron algo (las que cuentan en la línea) */
     cambios?: number;
-    /** cómo se llama el resultado: «pulso» */
+    /** cómo se llama el resultado: «pulso», que es quien firma una pasada entera */
     nombre?: string;
     /** AAAA-MM-DD de hoy, para decir «ayer» */
     hoy: string;
@@ -208,33 +264,94 @@ export interface Linea {
     mundo?: string;
     /** la tinta de cada mundo (`trabajo` → `cian`), para su nombre */
     colores?: Readonly<Record<string, string>>;
+    /** si hay dónde guardar lo que la persona dice de algo hecho: entonces cada cosa lleva sus botones */
+    feedback?: boolean;
+    /** lo que pasó con lo ya apretado en una cosa (`claveDe`): «pedido a Faro», en vez de su botón */
+    dichos?: ReadonlyMap<string, Dicho>;
 }
+
+/** Lo que contestó telar a los botones de una cosa: a «deshazlo» y a los del feedback, cada uno por su lado. Lo que falló
+ *  se dice en su color y, si vale la pena insistir (`reintentar`), con sus botones al lado. */
+export interface Dicho { deshacer?: Contestado; feedback?: Contestado }
+export interface Contestado { texto: string; falla?: boolean; reintentar?: boolean }
+/** Una cosa de una pasada, para `dichos`. */
+export const claveDe = (id: string, cosa: string): string => `${id} ${cosa}`;
+/** Uno de los cambios de una pasada, por su lugar en ella (`cosa`). */
+export const cosaDe = (p: JsonPasada, cosa: string): JsonCambioPasada | undefined =>
+    [...(p.tareas?.nuevas ?? []), ...(p.tareas?.avanzadas ?? []), ...(p.tareas?.cerradas ?? []), ...(p.borradores ?? []), ...(p.hechos ?? [])]
+        .find((x: JsonCambioPasada) => x.cosa === cosa);
 
 /** Lo que se dice al cerrar, según el mundo puesto. */
 const alCerrar = (mundo?: string) => (mundo ? `al cerrar, queda visto lo de ${mundo} y lo sin clasificar` : 'al cerrar, quedan vistas');
 
-/** La línea: la última sin ver que cambió algo, lo que cambió y «+N» (las demás con cambios). Las que no cambiaron nada no
- *  cuentan; sin ninguna con cambios, nada. */
+/** Lo sin ver, contado: cuántas decisiones esperan, cuántas otras cosas se hicieron, cuántas dijo una pasada en seco que haría, y de quiénes son (la última
+ *  primero). Con más pasadas que las que llegaron enteras, `mas`: son al menos esas. */
+export function contar(l: Pick<Linea, 'pasadas' | 'nombre' | 'cambios'>): { decidir: number; hechas: number; secas: number; quienes: string[]; mas: boolean } {
+    const con = l.pasadas.filter(hayCambios);
+    const suma = (ps: readonly JsonPasada[]) => ps.reduce((k, p) => k + cuantas(p), 0);
+    const reales = con.filter(p => !p.seco);
+    const decidir = reales.reduce((k, p) => k + porDecidir(p), 0);
+    return {
+        decidir, hechas: suma(reales) - decidir, secas: suma(con.filter(p => p.seco)), mas: (l.cambios ?? con.length) > con.length,
+        quienes: [...new Set((reales.length ? reales : con).map(p => quienDe(p, l.nombre)))],
+    };
+}
+
+/** «2 por decidir · 7 cosas · 3 en seco», «más de 40 cosas». */
+export function cosas(c: ReturnType<typeof contar>): string {
+    const mas = c.mas ? 'más de ' : '';
+    return [c.decidir ? `${c.decidir} por decidir` : '', c.hechas ? mas + plural(c.hechas, 'cosa', 'cosas') : '', c.secas ? `${c.secas} en seco` : ''].filter(Boolean).join(' · ');
+}
+
+/** «Faro», «Faro y pulso», «Faro, Vigía y 2 más». */
+function lista(nombres: string[]): string {
+    const ve = nombres.length > 3 ? [...nombres.slice(0, 2), `${nombres.length - 2} más`] : nombres;
+    return ve.length > 1 ? `${ve.slice(0, -1).join(', ')} y ${ve[ve.length - 1]}` : ve[0] ?? '';
+}
+
+/** Lo que falló en la última pasada que leyó fuentes: si la siguiente ya pudo, no se dice. */
+const fallaAhora = (ps: readonly JsonPasada[]): string[] => { const p = ps.find(x => n(x.fuentes)); return p ? fallas(p) : []; };
+
+/** Una pasada en una línea, para la ayuda: cuándo, quién y qué. */
+function enUna(p: JsonPasada, l: Linea): string {
+    const que = p.modo === 'suelto' ? (p.hechos ?? []).map(x => x.linea).join(' · ')
+        : [cuentas(p).join(' · '), ...(p.decisiones ?? []).filter(d => d.espera).map(d => d.titulo || d.id), ...resumenes(p).map(r => `${r.mundo && !l.mundo ? `${r.mundo}: ` : ''}${r.texto}`)].join('\n   ');
+    return `${cuando(p.id, l.hoy)} ${quienDe(p, l.nombre)}${p.seco ? ' (seco)' : ''}: ${que}`;
+}
+
+/** La línea: lo que los agentes le plantearon para decidir, cuántas otras cosas hicieron que no ha visto, y quiénes. Una pasada que no cambió nada no
+ *  cuenta; sin ninguna con cambios, nada. */
 export function linea(l: Linea): string {
-    const p = l.pasadas.find(hayCambios);
-    if (!p) return '';
-    const nombre = l.nombre || 'pulso';
-    const mas = Math.max((l.cambios ?? l.pasadas.filter(hayCambios).length) - 1, 0);
-    const m = marcas(p);
-    const f = fallas(p);
-    const ayuda = `la última pasada de ${nombre} con cambios que no has visto: ${tramo(p, l.hoy)}${m.length ? ` · ${m.join(' · ')}` : ''}`
-        + resumenes(p).map(r => `\n${r.mundo && !l.mundo ? `${r.mundo}: ` : ''}${r.texto}`).join('')
-        + (mas ? `\ny ${plural(mas, 'pasada más', 'pasadas más')} con cambios` : '')
-        + `\nclic: verlas (${alCerrar(l.mundo)})`;
-    return `<div class="pulso-linea${p.seco ? ' seco' : ''}" data-accion="pulso-abrir" role="button" title="${esc(ayuda)}">`
+    const con = l.pasadas.filter(hayCambios);
+    if (!con.length) return '';
+    const c = contar(l);
+    const real = c.decidir + c.hechas;
+    const f = fallaAhora(l.pasadas);
+    const TOPE = 5;
+    const ayuda = `lo que hicieron los agentes y no has visto${l.mundo ? ` en ${l.mundo}` : ''}: ${cuentas(...con.filter(p => !p.seco || !real)).join(' · ')}`
+        + con.slice(0, TOPE).map(p => `\n${enUna(p, l)}`).join('')
+        + (con.length > TOPE ? `\ny ${con.length - TOPE} más` : '')
+        + `\nclic: verlo (${alCerrar(l.mundo)})`;
+    // la fila es corta: lo seco solo se dice cuando no hay más (la ventana y la ayuda lo dicen siempre)
+    const cuanto = [c.decidir ? `${c.decidir} por decidir` : '', c.hechas ? `${c.hechas}${c.mas ? '+' : ''} sin ver` : '', real ? '' : `${c.secas} en seco`].filter(Boolean);
+    return `<div class="pulso-linea${real ? '' : ' seco'}" data-accion="pulso-abrir" role="button" title="${esc(ayuda)}">`
         + `<span class="pulso-icono"><span class="i">${I.pulso}</span></span>`
-        + '<span class="pulso-texto">'
-        + `<span class="pulso-nombre">${esc(`${nombre} ${cuando(p.id, l.hoy)}`)}</span>`
-        + m.map(x => ` <span class="pulso-marca">${esc(x)}</span>`).join('')
-        + cuentas(p).map(x => ` · ${esc(x)}`).join('')
+        + '<span class="pulso-texto"><span class="pulso-nombre">lo hecho</span>'
+        + cuanto.map(x => ` · ${esc(x)}`).join('')
         + (f.length ? ` · <span class="pulso-falla">falló ${esc(f.join(', '))}</span>` : '')
-        + '</span>'
-        + (mas ? `<span class="pulso-mas">+${mas}</span>` : '')
+        + ` · <span class="pulso-quienes">${esc(lista(c.quienes))}</span>`
+        + '</span></div>';
+}
+
+/** La línea con todo visto: tenue, con la hora de lo último que hay («lo hecho 13:00 · visto»); un clic abre las
+ *  anteriores. Sin nada, nada. */
+export function lineaVista(l: { ultima?: string; hoy: string; mundo?: string }): string {
+    if (!l.ultima) return '';
+    const ayuda = `todo visto${l.mundo ? ` en ${l.mundo}` : ''} · lo último que hicieron los agentes: ${cuando(l.ultima, l.hoy)}`
+        + '\nclic: las anteriores, por día (verlas no marca nada)';
+    return `<div class="pulso-linea visto" data-accion="pulso-anteriores" role="button" title="${esc(ayuda)}">`
+        + `<span class="pulso-icono"><span class="i">${I.pulso}</span></span>`
+        + `<span class="pulso-texto"><span class="pulso-nombre">${esc(`lo hecho ${cuando(l.ultima, l.hoy)}`)}</span> · visto</span>`
         + '</div>';
 }
 
@@ -282,14 +399,120 @@ function causa(c: JsonCausa, conEnlace = true): string {
         + (conEnlace && typeof c.enlace === 'string' && c.enlace.trim() ? ` ${enlace(c.enlace, true)}` : '') + '</div>';
 }
 
-const cambio = (fila_: string, causa_: string) => `<div class="pulso-cambio">${fila_}${causa_}</div>`;
+type Opciones = Pick<Linea, 'mundo' | 'colores' | 'nombre' | 'feedback' | 'dichos'>;
 
-function tareas(l: JsonTareaPasada[] | undefined, cerradas = false): string {
-    return (l ?? []).map(t => cambio(fila([enlace(t.id), cerradas && t.como ? tenue(t.como) : '', esc(t.linea ?? '')]), causa(t))).join('');
+/** Lo que la persona puede hacer con una cosa ya hecha, debajo de su causa: pedir que se deshaga, si dice cómo y hay a quién
+ *  pedírselo (un hilo o un agente; si no, se dice cómo), y lo que tiene que decir, si hay dónde guardarlo. Los botones
+ *  llevan la pasada y su cosa; los atiende web/pulso.ts. Una pasada en seco no hizo nada: sin botones. */
+export function acciones(p: JsonPasada, x: JsonCambioPasada, o: Opciones = {}): string {
+    if (p.seco || !x.cosa) return '';
+    const dicho = o.dichos?.get(claveDe(p.id, x.cosa));
+    const datos = (d: Record<string, string>) => ({ ...d, 'pulso-id': p.id, 'pulso-cosa': x.cosa! });
+    const como = typeof x.deshacer === 'string' ? x.deshacer.trim() : '';
+    const seDijo = (c: Contestado) => `<span class="${c.falla ? 'pulso-falla' : 'pulso-tenue'}">${esc(c.texto)}</span>`;
+    const partes: string[] = [];
+    if (dicho?.deshacer) partes.push(seDijo(dicho.deshacer));
+    if (dicho?.deshacer && !dicho.deshacer.reintentar) { /* ya se pidió, o no hay a quién */ }
+    else if (como && /^(hilo|agente):/.test(p.quien ?? '')) {
+        partes.push(boton({ texto: 'deshazlo', icono: I.deshacer, datos: datos({ 'pulso-deshacer': '' }),
+            ayuda: `se lo pide a ${(p.quien ?? '').replace(/^\w+:/, '')}: ${como}` }));
+    } else if (como) partes.push(tenue(`se deshace así: ${como}`));
+    if (dicho?.feedback) partes.push(seDijo(dicho.feedback));
+    if (o.feedback && (!dicho?.feedback || dicho.feedback.reintentar)) {
+        // con el mouse, sus íconos al borde de la cosa, al pasar encima; en el teléfono, su palabra (media/css/pulso.css)
+        const dice = (juicio: string, texto: string, simbolo: string, ayuda: string) =>
+            boton({ texto, simbolo, corto: texto, tono: 'callado', datos: datos({ 'pulso-feedback': juicio }), ayuda: `${texto}: ${ayuda}` });
+        partes.push(`<span class="pulso-dice">${dice('debiste-preguntar', 'debiste preguntarme', I.persona, 'esto lo decidías tú. Queda en los criterios que leen los agentes')
+            }${dice('no-hacia-falta', 'no hacía falta', I.silencio, 'no hacía falta que lo supiera, bastaba la historia. Queda en los criterios que leen los agentes')
+            }${dice('', 'otra cosa…', I.editar, 'con tus palabras')}</span>`);
+    }
+    return partes.length ? `<div class="pulso-acciones">${partes.join('')}</div>` : '';
 }
 
-function grupo(nombre: string, cuerpo: string): string {
-    return cuerpo ? `<div class="pulso-grupo"><div class="pulso-grupo-nombre">${esc(nombre)}</div><div class="pulso-grupo-filas">${cuerpo}</div></div>` : '';
+/** Qué clase de cambio es, en su ranura: el ícono, su tinta y cómo se llama (al pasar encima). */
+interface Clase { icono: string; tono: string; nombre: string }
+const NUEVA: Clase = { icono: I.nuevo, tono: 'acento', nombre: 'tarea nueva' };
+const AVANZADA: Clase = { icono: I.adelante, tono: 'acento', nombre: 'tarea avanzada' };
+const HECHO: Clase = { icono: I.accion, tono: 'agente', nombre: 'hecho' };
+const BORRADOR: Clase = { icono: I.borrador, tono: 'agente', nombre: 'borrador: falta que lo mandes' };
+const BARRIDO: Clase = { icono: I.reloj, tono: 'tenue', nombre: 'barrido de las tareas vencidas' };
+/** Una cerrada: con su visto si se hizo; caduca o descartada, no se hizo. */
+const cerrada = (como?: string): Clase => (!como || como === 'hecha' ? { icono: I.hecha, tono: 'exito', nombre: 'tarea cerrada: hecha' }
+    : { icono: I.descartar, tono: 'tenue', nombre: `tarea cerrada: ${como}` });
+
+const clase = (c: Clase) => `<span class="pulso-clase tono-${c.tono}" title="${esc(c.nombre)}"><span class="i">${c.icono}</span></span>`;
+const cambio = (fila_: string, causa_: string, acciones_ = '', c?: Clase) => (c
+    ? `<div class="pulso-cambio con-clase">${clase(c)}<div class="pulso-cambio-texto">${fila_}${causa_}${acciones_}</div></div>`
+    : `<div class="pulso-cambio">${fila_}${causa_}${acciones_}</div>`);
+
+function tareas(p: JsonPasada, l: JsonTareaPasada[] | undefined, o: Opciones, c: (t: JsonTareaPasada) => Clase): string {
+    // cómo se cerró, escrito solo si no es lo de siempre: un visto ya dice hecha
+    return (l ?? []).map(t => cambio(fila([enlace(t.id), t.como && t.como !== 'hecha' ? tenue(t.como) : '', esc(t.linea ?? '')]), causa(t), acciones(p, t, o), c(t))).join('');
+}
+
+/** Lo hecho que no es una tarea ni un borrador: qué, y sobre qué objeto. */
+const hechos = (p: JsonPasada, o: Opciones, c?: Clase): string =>
+    (p.hechos ?? []).map(x => cambio(fila([esc(x.linea ?? ''), enlace(x.id)]), causa(x), acciones(p, x, o), c)).join('');
+
+const borradores = (p: JsonPasada, o: Opciones): string => (p.borradores ?? []).map(b => cambio(
+    fila([esc(b.para), b.asunto ? `· ${esc(b.asunto)}` : '', enlace(b.enlace), enlace(b.tarea)]), causa(b, false), acciones(p, b, o), BORRADOR)).join('');
+
+/** El barrido de vencidas, en números: «12 vencidas · 3 cerradas · 9 vivas». */
+function numerosDelBarrido(p: JsonPasada): string {
+    const b = p.barrido;
+    if (!b || !b.revisadas) return '';
+    return [plural(b.revisadas, 'vencida', 'vencidas'), b.cerradas ? plural(b.cerradas, 'cerrada', 'cerradas') : '', b.vivas ? plural(b.vivas, 'viva', 'vivas') : ''].filter(Boolean).join(' · ');
+}
+const barrido = (p: JsonPasada): string => { const t = numerosDelBarrido(p); return t ? cambio(fila([tenue(t)]), '', '', BARRIDO) : ''; };
+
+/** Hasta cuándo se contesta, dicho desde hoy: «vence hoy 18:00», «vence el 24-nov». */
+function plazo(vence: string | undefined, hoy: string): string {
+    if (!vence) return '';
+    const d = diaCorto(vence.slice(0, 10), hoy);
+    return `${vence.slice(0, 10) < hoy ? 'venció' : 'vence'} ${/^\d/.test(d) ? 'el ' : ''}${d}${d === 'hoy' && vence.length > 10 ? ` ${vence.slice(11, 16)}` : ''}`;
+}
+
+/** El círculo de su línea: la urgencia con que se planteó, como en su pestaña. */
+const PESO: Record<string, 'alto' | 'medio' | 'bajo' | undefined> = { alta: 'alto', media: 'medio', baja: 'bajo' };
+
+/** Una decisión que planteó la pasada, como está ahora: la que espera, con su línea de siempre (un clic, «Contestar»); la
+ *  que ya no, cómo se cerró; la que no se encuentra, su dirección. */
+export function decision(d: JsonDecisionPasada, hoy: string): string {
+    if (d.cierre) {
+        const c = d.cierre;
+        return filaCerrada({ id: d.id, titulo: d.titulo || d.id, como: c.como, por: c.por, deElla: c.de_ella, dicho: c.dicho, cuando: c.cuando ? cuando(c.cuando, hoy) : '' });
+    }
+    if (!d.espera) {
+        return item({ accion: 'tactica-ver', datos: { valor: d.id }, clases: ['tac-decision'], inicio: [null], titulo: d.id, apagada: true,
+            ayuda: 'telar no encuentra esta decisión en los repositorios de aquí: no sé si te espera' });
+    }
+    const vence = plazo(d.vence, hoy), peso = PESO[d.urgencia ?? ''];
+    return filaDecision({
+        id: d.id, titulo: d.titulo || d.id, motivos: d.motivos?.map(m => m.texto), cortos: d.motivos?.map(m => m.id),
+        ...d.tarea ? { tarea: { titulo: d.tarea_titulo || d.tarea, direccion: d.tarea } } : {},
+        ...peso ? { peso: { nivel: peso, urgencia: true } } : {},
+        ...d.de ? { de: d.de.replace(/^(agente|hilo):/, '') } : {}, ...vence ? { porque: { texto: vence } } : {},
+    });
+}
+
+/** Las decisiones de una pasada: primero las que esperan. */
+const decisiones = (p: JsonPasada, hoy: string): string =>
+    [...(p.decisiones ?? [])].sort((a, b) => Number(!!b.espera) - Number(!!a.espera)).map(d => decision(d, hoy)).join('');
+
+/** Lo que llegó de cada fuente, en números, con su ícono; la que falló, en su color y con por qué al pasar encima. */
+function fuentes(p: JsonPasada): string {
+    return (p.fuentes ?? []).filter(f => f && f.fuente).map(f => {
+        const error = typeof f.error === 'string' ? f.error.trim() : '';
+        const nota = typeof f.nota === 'string' ? f.nota.trim() : '';
+        const archivados = Number(f.archivados) || 0;
+        const que = error ? `falló ${f.fuente}` : `${f.fuente} ${Number(f.llegaron) || 0}${archivados ? ` · ${archivados} ${archivados === 1 ? 'archivado' : 'archivados'}` : ''}`;
+        const ayuda = [error, nota].filter(Boolean).join('\n');
+        return `<span class="pulso-fuente${error ? ' pulso-falla' : ''}"${ayuda ? ` title="${esc(ayuda)}"` : ''}><span class="i">${iconoFuente(f.fuente)}</span> ${esc(que)}</span>`;
+    }).join(' ');
+}
+
+function grupo(nombre: string, cuerpo: string, mas = ''): string {
+    return cuerpo ? `<div class="pulso-grupo ${nombre}"><div class="pulso-grupo-nombre">${esc(nombre)}</div><div class="pulso-grupo-filas${mas}">${cuerpo}</div></div>` : '';
 }
 
 /** Un resumen: con ambos, el de un mundo con su nombre en su color. */
@@ -300,36 +523,44 @@ function resumen(r: { mundo: string; texto: string }, o: Pick<Linea, 'mundo' | '
     return `<div class="pulso-resumen">${rotulo}${esc(r.texto)}</div>`;
 }
 
-/** Lo que falló de cada fuente, con por qué. */
-function fallos(p: JsonPasada): string {
-    return (p.fuentes ?? []).filter(f => f && typeof f.error === 'string' && f.error.trim())
-        .map(f => `<div class="pulso-fallo"><span class="pulso-falla">falló ${esc(f.fuente)}</span> ${tenue(f.error!.trim())}</div>`).join('');
+/** Quién y cuándo. El nombre de un hilo o un agente lo abre. */
+function autor(p: JsonPasada, nombre?: string): string {
+    const q = quienDe(p, nombre);
+    const m = /^(hilo|agente):(.+)$/s.exec(p.quien ?? '');
+    // lo que un id no puede llevar tal cual va escapado (telar.direcciones)
+    const dir = m ? `${m[1]}:${m[2].replace(/[%@\s`'"<>()[\]{},;]/g, c => encodeURIComponent(c).replace(/['()]/g, x => `%${x.charCodeAt(0).toString(16).toUpperCase()}`))}` : '';
+    return dir ? `<a class="pulso-dir pulso-quien" data-direccion="${esc(dir)}" title="${esc(`abrir ${dir}`)}">${esc(q)}</a>` : `<span class="pulso-quien">${esc(q)}</span>`;
 }
 
-const cabecera = (p: JsonPasada, hoy: string, mas = '') =>
-    `<div class="pulso-cab"><span class="pulso-icono"><span class="i">${I.pulso}</span></span><span class="pulso-cuando">${esc(tramo(p, hoy))}</span>`
+const cabecera = (p: JsonPasada, hoy: string, nombre?: string, mas = '') =>
+    `<div class="pulso-cab"><span class="pulso-icono"><span class="i">${I.pulso}</span></span>${autor(p, nombre)}<span class="pulso-cuando">${esc(tramo(p, hoy))}</span>`
     + marcas(p).map(x => `<span class="pulso-marca">${esc(x)}</span>`).join('') + mas + '</div>';
 
-/** Una pasada (lo que se ve: `paraMundo`). Con cambios: cuándo y sus marcas, los resúmenes, lo que falló y cada cambio con
- *  su causa debajo. Sin cambios, una línea: cuándo, «sin cambios» y lo que llegó de cada fuente (y lo que falló). */
-export function pasada(p: JsonPasada, hoy: string, o: Pick<Linea, 'mundo' | 'colores'> = {}): string {
+/** Una pasada (lo que se ve: `paraMundo`). La suelta: quién y cuándo, y lo que hizo. Con cambios: cuándo y sus marcas, y lo que hay que
+ *  decidir, las tareas, lo hecho y las fuentes (de una de antes, su prosa arriba). Sin cambios, una línea: cuándo, «sin
+ *  cambios», el barrido y lo que llegó de cada fuente (y lo que falló). */
+export function pasada(p: JsonPasada, hoy: string, o: Opciones & { vista?: boolean } = {}): string {
+    const vista = o.vista ? ' vista' : '';
+    if (p.modo === 'suelto') {
+        return `<section class="pulso-pasada suelta${vista}">${cabecera(p, hoy, o.nombre)}<div class="pulso-sueltos">${hechos(p, o)}</div></section>`;
+    }
     if (!hayCambios(p)) {
-        const llegaron = (p.fuentes ?? []).filter(f => f && f.fuente).map(f => `${f.fuente} ${Number(f.llegaron) || 0}`).join(' · ');
+        const llegaron = [numerosDelBarrido(p), ...(p.fuentes ?? []).filter(f => f && f.fuente).map(f => `${f.fuente} ${Number(f.llegaron) || 0}`)].filter(Boolean).join(' · ');
         const f = fallas(p);
-        return `<section class="pulso-pasada sin-cambios${p.seco ? ' seco' : ''}">`
-            + cabecera(p, hoy, `<span class="pulso-sin">sin cambios</span>${llegaron ? tenue(llegaron) : ''}`
+        return `<section class="pulso-pasada sin-cambios${p.seco ? ' seco' : ''}${vista}">`
+            + cabecera(p, hoy, o.nombre, `<span class="pulso-sin">sin cambios</span>${llegaron ? tenue(llegaron) : ''}`
                 + (f.length ? `<span class="pulso-falla">falló ${esc(f.join(', '))}</span>` : ''))
             + '</section>';
     }
     const t = p.tareas ?? {};
-    const borradores = (p.borradores ?? []).map(b => cambio(
-        fila([esc(b.para), b.asunto ? `· ${esc(b.asunto)}` : '', enlace(b.enlace), enlace(b.tarea)]), causa(b, false))).join('');
-    return `<section class="pulso-pasada${p.seco ? ' seco' : ''}">`
-        + cabecera(p, hoy)
+    return `<section class="pulso-pasada${p.seco ? ' seco' : ''}${vista}">`
+        + cabecera(p, hoy, o.nombre)
         + resumenes(p).map(r => resumen(r, o)).join('')
-        + fallos(p)
-        + grupo('nuevas', tareas(t.nuevas)) + grupo('avanzadas', tareas(t.avanzadas)) + grupo('cerradas', tareas(t.cerradas, true))
-        + grupo('borradores', borradores)
+        // `tactica`: las líneas de una decisión se acomodan al ancho como en su pestaña (media/css/tactica.css)
+        + grupo('decidir', decisiones(p, hoy), ' tactica')
+        + grupo('tareas', tareas(p, t.nuevas, o, () => NUEVA) + tareas(p, t.avanzadas, o, () => AVANZADA) + tareas(p, t.cerradas, o, x => cerrada(x.como)) + barrido(p))
+        + grupo('hecho', hechos(p, o, HECHO) + borradores(p, o))
+        + grupo('fuentes', fuentes(p))
         + '</section>';
 }
 
@@ -338,20 +569,82 @@ export interface Ventana extends Linea {
     visto?: { id?: string };
 }
 
-/** La ventana con las pasadas sin ver, la más nueva arriba (`abrirVentana`, web/ventana.ts). El título cuenta las que
- *  cambiaron algo; con un mundo puesto, lo dice. */
+/** La ventana con lo sin ver, lo último arriba (`abrirVentana`, web/ventana.ts). El título cuenta las cosas; con un mundo
+ *  puesto, lo dice. */
 export function ventanaPulso(v: Ventana): PropsVentana {
     const total = v.total ?? v.pasadas.length;
-    const cambios = v.cambios ?? v.pasadas.filter(hayCambios).length;
-    const nombre = v.nombre || 'pulso';
     const faltan = total - v.pasadas.length;
     const ayuda = [v.visto?.id ? `visto hasta ${cuando(v.visto.id, v.hoy)}` : '', alCerrar(v.mundo),
-        faltan > 0 ? `aquí las ${v.pasadas.length} más nuevas de ${total}` : ''].filter(Boolean).join(' · ');
+        faltan > 0 ? `aquí las ${v.pasadas.length} últimas anotaciones de ${total}` : ''].filter(Boolean).join(' · ');
     return {
         lugar: 'centrada', clase: 'pulso',
-        titulo: `${nombre}${v.mundo ? ` · ${v.mundo}` : ''} · ${plural(cambios, 'pasada con cambios', 'pasadas con cambios')}`,
+        titulo: ['lo hecho', v.mundo, cosas(contar(v))].filter(Boolean).join(' · '),
         ayuda,
         cuerpo: v.pasadas.map(p => pasada(p, v.hoy, v)).join('') || '<div class="ventana-vacia">nada sin ver</div>',
+        pie: pieVentana([{ texto: 'listo', tecla: '⎋', accion: 'listo', tono: 'callado' }]),
+    };
+}
+
+// ── las anteriores ──────────────────────────────────────────────────────────
+
+/** Lo que se ve de las pasadas de un día con `mundo` puesto ("" ambos), vistas o no (`GET /resultados/<clave>/pasadas`):
+ *  las que cambiaron algo de ese mundo o sin clasificar, y las que no cambiaron nada; de cada una, todo lo de ese mundo y
+ *  lo sin clasificar, visto o no (`paraMundo` sin `sin_ver_en`), y si ya se vio todo lo que se ve de ella (`vista`). */
+export function delDia(d: JsonDelDia | undefined, mundo: string): { pasada: JsonPasada; vista: boolean }[] {
+    return (d?.pasadas ?? [])
+        .filter(p => !mundo || !Array.isArray(p.mundos_cambios) || !p.mundos_cambios.length || p.mundos_cambios.some(k => veo(k, mundo)))
+        .map(p => ({ pasada: paraMundo({ ...p, sin_ver_en: undefined }, mundo), vista: !sinVerCon(p, mundo) }));
+}
+
+export interface Anteriores {
+    /** el día que se muestra (AAAA-MM-DD) y los que hay, el más nuevo primero */
+    dia: string;
+    dias: readonly string[];
+    /** las de ese día, ya con lo que se ve (`delDia`), la más nueva primero */
+    pasadas: readonly { pasada: JsonPasada; vista: boolean }[];
+    nombre?: string;
+    hoy: string;
+    mundo?: string;
+    colores?: Readonly<Record<string, string>>;
+    /** mientras se lee otro día */
+    leyendo?: boolean;
+    /** lo que no se pudo leer */
+    error?: string;
+    feedback?: boolean;
+    dichos?: ReadonlyMap<string, Dicho>;
+}
+
+/** Los días: ‹ (el de antes) y › (el de después), y un selector con todos. Cada uno lleva `data-pulso-dia`. */
+function dias(a: Anteriores): string {
+    const i = a.dias.indexOf(a.dia);
+    const antes = i >= 0 ? a.dias[i + 1] : a.dias[0];
+    const despues = i > 0 ? a.dias[i - 1] : '';
+    const flecha = (dia: string | undefined, signo: string, que: string) => (dia
+        ? `<button type="button" class="pulso-dia-ir" data-pulso-dia="${esc(dia)}" title="${esc(`${que}: ${diaCorto(dia, a.hoy)}`)}">${signo}</button>`
+        : `<button type="button" class="pulso-dia-ir" disabled title="${esc(`no hay ${que}`)}">${signo}</button>`);
+    const opciones = (a.dias.includes(a.dia) ? a.dias : [a.dia, ...a.dias])
+        .map(d => `<option value="${esc(d)}"${d === a.dia ? ' selected' : ''}>${esc(diaCorto(d, a.hoy))}</option>`).join('');
+    return `<span class="pulso-dias">${flecha(antes, '‹', 'el día anterior')}`
+        + `<select class="pulso-dia" data-pulso-dia="" title="otro día">${opciones}</select>`
+        + `${flecha(despues, '›', 'el día siguiente')}</span>`;
+}
+
+/** La ventana de las anteriores: las pasadas de un día, la más nueva arriba, dibujadas como las sin ver (`pasada`), las ya
+ *  vistas más tenues; arriba a la derecha, los días. Cerrarla no marca nada. */
+export function ventanaAnteriores(a: Anteriores): PropsVentana {
+    const vistas = a.pasadas.filter(x => x.vista).length;
+    const cuantas = a.pasadas.length; // las pasadas enteras y lo suelto
+    const ayuda = [cuantas ? plural(cuantas, 'anotación', 'anotaciones') : '', cuantas && vistas < cuantas ? `${cuantas - vistas} sin ver` : '',
+        a.mundo ? `lo de ${a.mundo} y lo sin clasificar` : '', 'verlas no marca nada'].filter(Boolean).join(' · ');
+    const cuerpo = a.error ? `<div class="ventana-vacia pulso-falla">${esc(a.error)}</div>`
+        : a.pasadas.map(x => pasada(x.pasada, a.hoy, { ...a, vista: x.vista })).join('')
+            || `<div class="ventana-vacia">${a.leyendo ? 'leyendo…' : 'nada ese día'}</div>`;
+    return {
+        lugar: 'centrada', clase: `pulso anteriores${a.leyendo ? ' leyendo' : ''}`,
+        titulo: `lo hecho${a.mundo ? ` · ${a.mundo}` : ''} · anteriores`,
+        ayuda,
+        herramientas: a.dias.length || a.dia ? dias(a) : '',
+        cuerpo,
         pie: pieVentana([{ texto: 'listo', tecla: '⎋', accion: 'listo', tono: 'callado' }]),
     };
 }

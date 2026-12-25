@@ -6,8 +6,20 @@ import { montar as montarConversacion } from './conversacion';
 import { I } from './iconos';
 import { montar as montarLectura } from './lectura';
 import { montar as montarTerminal } from './terminal';
+import { modelo } from '../modelo';
 
 export interface RutasVista { hilo: string; maquina: string }
+
+/** De qué máquina se lee la conversación de un hilo: la de su vista («rem:<máquina>:<hilo>»); sin ella, la de su agente si
+ *  la lista de hilos ya sabe que vive en otra (aquí está solo la ventana que mira allá, `remoto`). Se pregunta en cada
+ *  lectura: una vista montada antes de que llegara la lista (o de saber dónde vive) lee de la buena en la vuelta
+ *  siguiente. "" mientras no se sabe: pedido sin máquina, el servidor lo busca en el espejo
+ *  (telar.servicios.historias.maquina_del_hilo); leído aquí, sería el texto de una pantalla («panel»). */
+export function maquinaDeLectura({ hilo, maquina }: { hilo: string; maquina?: string }): string {
+    if (maquina) return maquina;
+    const h = modelo.porNombre(hilo);
+    return h?.remoto && h.remoto !== '?' ? h.remoto : '';
+}
 
 /** Una vista dibujada en la página: se le avisa cuando vuelve a verse, y se cierra cuando ya no hace falta
  *  (sus lecturas periódicas, sus conexiones, sus teclas). */

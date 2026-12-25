@@ -4,7 +4,7 @@
 // no se ven. Dos piezas, sin DOM (se prueban en Node: pagina/pruebas/documento.mjs):
 //
 // · Las líneas de cada bloque. `dibujar` convierte el markdown como la página de siempre (markdown-it, sin HTML propio y con
-//   los enlaces sueltos) y le pone a cada bloque (párrafo, título, ítem de una lista, fila de una tabla, bloque de código,
+//   los enlaces sueltos; lo de un agente, con sus saltos de línea simples, como en la terminal: `saltos`) y le pone a cada bloque (párrafo, título, ítem de una lista, fila de una tabla, bloque de código,
 //   cita) las líneas de la fuente de donde salió: `data-src="3-5"` (desde la 3 hasta antes de la 5, desde 0). Una
 //   selección se busca solo en las líneas de sus bloques.
 // · La búsqueda tolerante. Lo que se ve de un trozo de fuente (`visible`) son sus letras y sus números, con lo que no se
@@ -19,21 +19,69 @@ import MarkdownIt from 'markdown-it';
 import * as frontmatter from './frontmatter';
 
 const md = new MarkdownIt({ html: false, linkify: true });
+/** El de lo que escribe un agente (`saltos`): un salto de línea simple se respeta, como en la terminal. */
+const mdSaltos = new MarkdownIt({ html: false, linkify: true, breaks: true });
+
+/** Cómo se dibuja. */
+export interface OpcionesDibujo {
+    /** lo que escribió un agente para la terminal (sus respuestas): un salto de línea simple se respeta (`<br>`), y un
+     *  párrafo que empieza con una línea entera en negrita lleva la clase `titulado` (es un título con su texto debajo) o,
+     *  si no tiene más que esa línea, `titulo`; y un bloque escrito justo debajo de otro, sin una línea en blanco entre
+     *  ellos, lleva `pegado` (se dibuja junto a él, como en la terminal). Lo que se ve no cambia de letras: los
+     *  comentarios se anclan igual */
+    saltos?: boolean;
+    /** sin `data-src` en los bloques: para lo que no se comenta */
+    sinLineas?: boolean;
+}
+
+type Token = ReturnType<typeof md.parse>[number];
+/** Si el párrafo que abre `tokens[i]` empieza con una línea entera en negrita: `titulo` si no tiene más, `titulado` si
+ *  sigue texto en la línea de abajo, '' si no. */
+function titulo(tokens: Token[], i: number): '' | 'titulo' | 'titulado' {
+    const hijos = tokens[i + 1]?.type === 'inline' ? tokens[i + 1].children ?? [] : [];
+    const vacio = (t: Token) => t.type === 'text' && !t.content.trim();
+    let k = 0;
+    while (k < hijos.length && vacio(hijos[k])) k++;
+    if (hijos[k]?.type !== 'strong_open') return '';
+    let n = 0;
+    for (; k < hijos.length; k++) {
+        if (hijos[k].type === 'strong_open') n++;
+        else if (hijos[k].type === 'strong_close' && --n === 0) break;
+        else if (hijos[k].type === 'softbreak' || hijos[k].type === 'hardbreak') return '';
+    }
+    k++;
+    while (k < hijos.length && vacio(hijos[k])) k++;
+    if (k >= hijos.length) return 'titulo';
+    return hijos[k].type === 'softbreak' || hijos[k].type === 'hardbreak' ? 'titulado' : '';
+}
 
 /** Los bloques que llevan sus líneas: todo el que markdown-it abre con un mapa (y los que no se abren: código, regla). */
 const CON_MAPA = (t: { nesting: number; map: [number, number] | null; type: string }) =>
     !!t.map && (t.nesting === 1 || t.type === 'fence' || t.type === 'code_block' || t.type === 'hr');
 
-/** El markdown en HTML, con `data-src="desde-hasta"` (líneas de la fuente, desde 0, sin incluir `hasta`) en cada bloque.
+/** El markdown en HTML (`o`: cómo), con `data-src="desde-hasta"` (líneas de la fuente, desde 0, sin incluir `hasta`) en cada bloque.
  *  Sin su frontmatter (web/frontmatter.ts: no es texto, va en la barra), pero las líneas siguen siendo las del archivo
  *  entero: las de lo dibujado se corren en las que ocupa el frontmatter, para que un comentario se ancle igual. */
-export function dibujar(texto: string): string {
+export function dibujar(texto: string, o: OpcionesDibujo = {}): string {
+    const m = o.saltos ? mdSaltos : md;
     const fm = frontmatter.leer(texto);
     const env = {};
-    const tokens = md.parse(fm ? texto.slice(fm.largo) : texto, env);
+    const cuerpo = fm ? texto.slice(fm.largo) : texto;
+    const tokens = m.parse(cuerpo, env);
     const corre = fm?.lineas ?? 0;
-    for (const t of tokens) if (CON_MAPA(t)) t.attrSet('data-src', `${t.map![0] + corre}-${t.map![1] + corre}`);
-    return md.renderer.render(tokens, md.options, env);
+    const renglones = o.saltos ? cuerpo.split('\n') : [];
+    let hubo = false;
+    tokens.forEach((t, i) => {
+        if (!o.sinLineas && CON_MAPA(t)) t.attrSet('data-src', `${t.map![0] + corre}-${t.map![1] + corre}`);
+        if (!o.saltos) return;
+        if (t.type === 'paragraph_open') { const c = titulo(tokens, i); if (c) t.attrJoin('class', c); }
+        // un bloque escrito en la línea siguiente del anterior, sin una en blanco entre ellos («Para mañana:» y su lista)
+        if (t.level === 0 && CON_MAPA(t)) {
+            if (hubo && t.map![0] > 0 && renglones[t.map![0] - 1].trim()) t.attrJoin('class', 'pegado');
+            hubo = true;
+        }
+    });
+    return m.renderer.render(tokens, m.options, env);
 }
 
 /** `data-src` → [desde, hasta]; undefined si no es uno. */

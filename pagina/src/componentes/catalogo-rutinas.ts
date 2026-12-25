@@ -2,7 +2,7 @@
 // prototipo, con rutinas inventadas: el modelo de datos de verdad
 // está propuesto en docs/propuestas/rutinas.md y no existe todavía. Lo que se aprieta aquí no hace nada: dice qué haría.
 //
-//   tareas                                    foco · lista · esperando · rutinas     ↻
+//   tareas                                    pendientes · esperando · rutinas       ↻
 //   buscar ___________
 //   ▽ tuyas 12  de otros 2  de agentes 3
 //   ▾ ATRASADAS  3                                                        ← la vista calcula el estado con la prueba

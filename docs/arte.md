@@ -7,7 +7,7 @@ se hace uno y cómo se elige.
 
 ## Qué arte lleva cada mundo
 
-`[mundos.<n>] arte = "<clave>"` en la configuración de la máquina (o ⚙ mundos › arte, que escribe esa línea), como el
+`[mundos.<n>] arte = "<clave>"` en `<raiz>/.telar/mundos.toml` (o ⚙ mundos › arte, que escribe esa línea), como el
 color y el tema. Sin la línea, el que le toca, en este orden:
 
 1. el que se llama como el mundo (un `<raiz>/.telar/arte/huerta.txt` es el de `huerta` sin decir nada);

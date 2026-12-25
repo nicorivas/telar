@@ -1,7 +1,7 @@
 // La franja de avisos: una fila arriba de la barra de hilos, del alto de la barra de la pantalla de al lado (sus líneas
 // de abajo calzan), con el estado del sistema y de los hilos: la conexión con telar, una fuente que no se pudo leer, una
 // terminal reconectándose, una página o una versión nueva. No el trabajo: lo que espera a la persona tiene su lugar
-// (Táctica, «te esperan») y aquí no se repite.
+// (Táctica) y aquí no se repite.
 //
 //   ┌ franja ─────────────────────────┐
 //   │ ⚡ sin conexión con telar  +2  ‹ │   ← lo más grave, en su color y con su ícono; «+N», los demás; ‹ pliega la barra

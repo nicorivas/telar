@@ -38,6 +38,8 @@ def main(argv: list[str], ctx) -> int:
                 "minimo": perfil.minimo,
                 "origen": str(perfil.origen) if perfil.origen else "",
                 "raiz": str(raiz),
+                # lo que dice y este telar no entiende (una clave que no conoce): se dejó fuera
+                "avisos": list(perfil.avisos),
                 "arquetipos": [
                     {
                         "nombre": a.nombre,
@@ -47,6 +49,8 @@ def main(argv: list[str], ctx) -> int:
                         "por_carpeta": a.por_carpeta,
                         # si sus unidades son programas (telar.programas): no salen en la lista de proyectos
                         "programa": a.programa,
+                        # si salen en la pantalla de proyectos: no las de un programa ni las de `listar: false`
+                        "listar": not a.fuera_de_listas,
                         "documentos": [
                             _comun.ruta_relativa(d, raiz) for d in a.documentos(raiz)
                         ],
@@ -85,12 +89,14 @@ def main(argv: list[str], ctx) -> int:
         print(_comun.tenue("  los pendientes, la primera lista de casillas. Ver docs/perfil.md."))
     else:
         print(_comun.fuerte(perfil.nombre or "sin nombre") + _comun.tenue(f"  ·  {perfil.origen}"))
+    for x in perfil.avisos:
+        print(_comun.tenue(f"  aviso: {x}"))
 
     for a in perfil.arquetipos:
         documentos = alcance[a.nombre]
         print()
         cuantos = _comun.plural(len(documentos), "documento")
-        print(f"  {_comun.fuerte(a.nombre)}  {_comun.tenue(a.ruta)}  ({cuantos}{' · programas' if a.programa else ''})")
+        print(f"  {_comun.fuerte(a.nombre)}  {_comun.tenue(a.ruta)}  ({cuantos}{' · programas' if a.programa else ' · fuera de las listas' if a.fuera_de_listas else ''})")
         if a.descripcion:
             print(f"    {a.descripcion}")
         for s in a.secciones:

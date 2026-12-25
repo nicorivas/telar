@@ -36,9 +36,9 @@ def modelo(t: T.Tarea) -> dict:
 
 class ElArchivoDeAntesYElDeAhora(Prueba):
     def test_un_campo_que_no_se_dice_vale_lo_mismo_que_su_valor_por_defecto(self):
-        # la forma de antes de que existieran estado, prioridad y área, y la que los escribe
+        # la forma de antes de que existieran estado y prioridad, y la que los escribe
         corto = "---\ntitulo: Pagar la luz\n---\n"
-        largo = "---\ntitulo: Pagar la luz\nestado: activa\nprioridad: 2\narea: personal\n---\n"
+        largo = "---\ntitulo: Pagar la luz\nestado: activa\nprioridad: 2\n---\n"
         self.assertEqual(modelo(ARCHIVO.leer(corto, "T84")), modelo(ARCHIVO.leer(largo, "T84")))
 
     def test_la_historia_con_hora_o_sin_ella(self):

@@ -140,7 +140,7 @@ const leer = p => readFileSync(p, 'utf8');
         }
     }
 }
-// los que se dibujan sin la página salen en su barra: la sección de lista (HILOS), la paleta, Todo y lo que te espera
+// los que se dibujan sin la página salen en su barra: la sección de lista (HILOS), la paleta y Todo
 {
     const { herramientas, seccion } = await armar('componentes/seccion');
     assert.match(herramientas({ grupo: 'hilos', placeholder: 'hilos', ayuda: 'a' }), /^<div class="buscador-barra herram">/);
@@ -148,8 +148,6 @@ const leer = p => readFileSync(p, 'utf8');
         herramientas: { grupo: 'hilos', placeholder: 'hilos', ayuda: 'a' } }), /<\/div><div class="buscador-barra herram">/, 'y una sección la pone bajo su cabecera');
     const { paleta } = await armar('componentes/ventana');
     assert.match(paleta({ filas: [] }), /<div class="ventana-campo"><div class="buscador-barra">.*aria-label="opciones"/, 'la paleta, sin decir en qué: «opciones»');
-    const { cuerpo } = await armar('vistas/dashboard/esperas');
-    assert.match(cuerpo([], new Set()).join(''), /<div class="buscador-barra herram">.*id="buscar-e"/);
     const { todo } = await armar('componentes/todo');
     const t = todo({ fuentes: [], puesto: 'trabajo', mundos: [], buscado: 'far', halladas: [], total: 3 });
     assert.match(t, /<div class="buscador-barra todo-buscar">.*id="todo-q".*value="far".*<span class="buscador-cuenta" id="todo-cuenta">0 de 3<\/span>/, 'Todo: su barra, con lo buscado y su cuenta ya puesta');

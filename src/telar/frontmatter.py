@@ -4,13 +4,16 @@
     frontmatter.valores(texto)                                   # {"estado": "en curso", "tags": None, …}
     nuevo, antes = frontmatter.con_valores(texto, [("estado", "en pausa"), ("estado_desde", "2026-11-26")])
     nuevo, antes = frontmatter.con_celda(texto, "Estado", "Activo")   # la fila «| Estado | … |» de su tabla
+    nuevo, antes = frontmatter.con_celda(texto, "Gestor", "Ana", ["Estado"])   # si falta la fila, la agrega
 
 Escribir cambia la línea de cada clave y deja el resto del archivo byte a byte como estaba: los comentarios (también el
 del final de la línea que cambia), el orden de los campos, las comillas de cada valor (un valor nuevo va sin comillas
 solo si YAML lo lee como el mismo texto), los finales de línea (CRLF) y la marca BOM. Una clave que falta se agrega
 junto a la de antes en la lista (`estado_desde` tras `estado`), o al final del frontmatter; un documento sin
 frontmatter recibe uno arriba. Lo que no es un valor de una línea (un bloque `|`, una lista, un mapa) no se toca:
-`ErrorDeFrontmatter`. Son funciones puras: no leen ni escriben archivos (eso, con versión y candado, telar.campos).
+`ErrorDeFrontmatter`. Una fila que falta en la tabla de campos se agrega al final de esa tabla, escrita como las otras
+(`sin_fila` dice cuándo no se puede, y `_tabla_de_campos` qué tabla es esa).
+Son funciones puras: no leen ni escriben archivos (eso, con versión y candado, telar.campos).
 
 Lo usan el estado de una iniciativa (telar.iniciativas) y los campos editables (telar.campos).
 """
@@ -19,7 +22,7 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["ErrorDeFrontmatter", "valores", "con_valores", "con_celda", "celda", "reemplazar_linea", "escrito"]
+__all__ = ["ErrorDeFrontmatter", "valores", "con_valores", "con_celda", "celda", "sin_fila", "reemplazar_linea", "escrito"]
 
 
 class ErrorDeFrontmatter(ValueError):
@@ -232,34 +235,203 @@ def _filas(lineas: list[str], clave: str) -> list[int]:
     return salida
 
 
-def celda(texto: str, clave: str) -> str | None:
+def _secciones(tablas) -> str:
+    """«la sección `info`», o «las secciones `info`, `datos`»."""
+    nombres = ", ".join(f"`{t.seccion}`" for t in tablas)
+    return f"la sección {nombres}" if len(tablas) == 1 else f"las secciones {nombres}"
+
+
+def _declaradas(lineas: list[str], clave: str, tablas) -> tuple[list[int], tuple[int, int] | None, str]:
+    """La regla de `{campo:X}` en un documento cuyo arquetipo declara secciones `tabla` (telar.lectura.tablas_de_campos,
+    `tablas`: por cada una su `seccion`, su `encabezado` y dónde está su tabla, `lugar`, o None): la fila X de esas
+    tablas, y de ninguna otra. (las filas «| clave | … |» de esas tablas; si no hay ninguna, la tabla donde se agrega;
+    "" o por qué no se puede leer ni escribir ahí)."""
+    todas = _filas(lineas, clave)
+    lugares = [t.lugar for t in tablas if t.lugar is not None]
+    dentro = [i for i in todas if any(a <= i < b for a, b in lugares)]
+    if dentro:
+        return dentro, None, ""
+    de = _secciones(tablas)
+    if not lugares:
+        if all(t.encabezado for t in tablas):
+            return [], None, f"su tabla de campos no está bajo el encabezado de {de} de su arquetipo"
+        return [], None, f"no tiene la tabla de {de} de su arquetipo"
+    if todas:
+        return [], None, f"su fila «{clave}» está en otra tabla, no en la de {de} de su arquetipo"
+    if lugares[0] not in _tablas(lineas):
+        return [], None, (f"la tabla de {_secciones([t for t in tablas if t.lugar is not None][:1])} de su arquetipo "
+                          "no es de dos columnas con su encabezado («| Campo | Valor |»): no sé agregarle la fila")
+    return [], lugares[0], ""
+
+
+def celda(texto: str, clave: str, tablas=None) -> str | None:
     """Lo que dice la celda de al lado de `clave` en la tabla de campos del documento («| Estado | Activo |» → «Activo»),
-    sin los espacios de los bordes; None si no hay una fila así, o si hay más de una."""
+    sin los espacios de los bordes; None si no hay una fila así, o si hay más de una. Con `tablas` (las que declara su
+    arquetipo, telar.lectura.tablas_de_campos; puede ir vacía), solo la fila de esas tablas; vacía o None, la de
+    cualquier tabla."""
     _, lineas = _lineas(texto)
-    filas = _filas(lineas, clave)
+    filas = _declaradas(lineas, clave, tablas)[0] if tablas else _filas(lineas, clave)
     if len(filas) != 1:
         return None
     return _final(lineas[filas[0]])[0].split("|")[2].strip()
 
 
-def con_celda(texto: str, clave: str, valor: str) -> tuple[str, str]:
+#: la primera celda del encabezado de una tabla de campos («| Campo | Valor |»), sin tildes ni mayúsculas
+_ENCABEZADOS = {"campo", "dato", "clave", "atributo", "propiedad"}
+_SEPARADOR = re.compile(r"^:?-+:?$")
+
+
+def _celdas(cuerpo: str) -> list[str] | None:
+    """Las celdas de una línea de tabla con sus espacios («| a | b |» → [" a ", " b "]); None si no es una, entera."""
+    t = cuerpo.strip()
+    if len(t) < 2 or not t.startswith("|") or not t.endswith("|") or t.endswith("\\|"):
+        return None
+    return re.split(r"(?<!\\)\|", t[1:-1])
+
+
+def _tablas(lineas: list[str]) -> list[tuple[int, int]]:
+    """Las tablas de dos columnas con su encabezado, cada una (la línea del encabezado, la que sigue a su última fila).
+    Las del frontmatter, un bloque de código (entre ``` o con sangría) o un comentario no cuentan, ni las que tienen una
+    fila que no se entiende."""
+    try:
+        cierre = _cierre(lineas)
+    except ErrorDeFrontmatter:
+        return []
+    tramos, inicio, cerca, comentario = [], None, "", False
+    for i in range(0 if cierre is None else cierre + 1, len(lineas) + 1):
+        cuerpo = _final(lineas[i])[0] if i < len(lineas) else ""
+        t = cuerpo.lstrip()
+        es_fila = t.startswith("|") and not cerca and not comentario and not re.match(r" {4}| {0,3}\t", cuerpo)
+        if es_fila and inicio is None:
+            inicio = i
+        elif not es_fila and inicio is not None:
+            tramos.append((inicio, i))
+            inicio = None
+        m = re.match(r"`{3,}|~{3,}", t)
+        if cerca:
+            # la cierra una del mismo signo, igual de larga o más, sin nada después
+            if m and m.group().startswith(cerca) and not t[m.end():].strip():
+                cerca = ""
+        elif comentario:
+            comentario = "-->" not in cuerpo
+        elif m:
+            cerca = m.group()
+        elif "<!--" in cuerpo:
+            comentario = "-->" not in cuerpo.rpartition("<!--")[2]
+    salida = []
+    for a, b in tramos:
+        filas = [_celdas(_final(x)[0]) for x in lineas[a:b]]
+        if len(filas) >= 2 and all(f is not None and len(f) == 2 for f in filas) \
+                and all(_SEPARADOR.match(x.strip()) for x in filas[1]):
+            salida.append((a, b))
+    return salida
+
+
+def _tabla_de_campos(lineas: list[str], hermanas) -> tuple[tuple[int, int] | None, str]:
+    """(la tabla de campos del documento, "" o por qué no se sabe cuál es). Es la única de dos columnas que ya tiene la
+    fila de otro campo (`hermanas`, los nombres de las de su arquetipo); si ninguna la tiene, la única cuyo encabezado
+    empieza con «Campo» (o `_ENCABEZADOS`). Con dos que podrían ser, ninguna: no se adivina."""
+    tablas = _tablas(lineas)
+    buscadas = {_norma(h) for h in hermanas}
+
+    def primera(i: int) -> str:
+        return _norma(_celdas(_final(lineas[i])[0])[0]).strip()
+
+    candidatas = [(a, b) for a, b in tablas if any(primera(i) in buscadas for i in range(a + 2, b))] \
+        or [(a, b) for a, b in tablas if primera(a) in _ENCABEZADOS]
+    if not candidatas:
+        return None, "no tiene tabla de campos (una de dos columnas, «| Campo | Valor |»)"
+    if len(candidatas) > 1:
+        return None, f"tiene {len(candidatas)} tablas que pueden ser la de campos, y no sé cuál es"
+    return candidatas[0], ""
+
+
+def sin_fila(texto: str, clave: str, hermanas=(), tablas=None) -> str:
+    """Por qué no se puede escribir el campo `clave` en la tabla de campos del documento: hay dos filas con ese nombre, o
+    no hay ninguna ni dónde agregarla. "" si se puede. `hermanas`: los nombres de las otras filas de su arquetipo. Con
+    `tablas` (las que declara su arquetipo, `celda`), la fila y la tabla donde se agrega son las de esas tablas, y no
+    se puede si no las tiene o si la fila está en otra."""
+    _, lineas = _lineas(texto)
+    if tablas:
+        filas, _, porque = _declaradas(lineas, clave, tablas)
+        if len(filas) > 1:
+            return f"tiene {len(filas)} filas «| {clave} | … |» en la tabla de {_secciones(tablas)}, y no sé cuál es"
+        return porque
+    filas = _filas(lineas, clave)
+    if filas:
+        return "" if len(filas) == 1 else f"tiene {len(filas)} filas «| {clave} | … |», y no sé cuál es"
+    return _tabla_de_campos(lineas, hermanas)[1]
+
+
+def _como_las_otras(textos: list[str], nuevo: str) -> str:
+    """Una celda con el relleno de las de su columna: si todas miden lo mismo aunque no digan algo igual de largo, la
+    tabla está alineada y se llena hasta ese ancho; si no, los bordes más angostos que haya."""
+    dichos = [t for t in textos if t.strip()]
+    izquierda = min((t[: len(t) - len(t.lstrip())] for t in dichos), key=len, default=" ")
+    derecha = min((t[len(t.rstrip()):] for t in dichos), key=len, default=" ")
+    if len({len(t) for t in textos}) == 1 and len({len(t.strip()) for t in textos}) > 1:
+        derecha = " " * max(len(textos[0]) - len(izquierda) - len(nuevo), 1)
+    return izquierda + nuevo + derecha
+
+
+def _con_fila(lineas: list[str], tabla: tuple[int, int], clave: str, valor: str) -> None:
+    """Agrega «| clave | valor |» al final de esa tabla, como sus otras filas: sus negritas, su relleno, su sangría y su
+    final de línea."""
+    a, b = tabla
+    cabeza, cuerpo = _celdas(_final(lineas[a])[0]), [_celdas(_final(x)[0]) for x in lineas[a + 2:b]]
+    negritas = sum(f[0].strip().startswith("**") and f[0].strip().endswith("**") for f in cuerpo)
+    nombre = f"**{clave}**" if negritas * 2 > len(cuerpo) else clave
+    fila = "|".join(_como_las_otras([f[k] for f in (cabeza, *cuerpo)], x) for k, x in enumerate((nombre, valor)))
+    ultima, fin = _final(lineas[b - 1])
+    if not fin:  # la tabla termina el archivo sin salto de línea: la fila nueva también
+        lineas[b - 1] += _final(lineas[a])[1]
+    lineas.insert(b, ultima[: len(ultima) - len(ultima.lstrip())] + f"|{fila}|" + fin)
+
+
+def con_celda(texto: str, clave: str, valor: str, hermanas=None, tablas=None) -> tuple[str, str]:
     """El texto con la celda de al lado de `clave` (la fila «| clave | … |» de su tabla de campos) cambiada, y lo que
     decía. Solo esa celda: sus espacios de los bordes, las otras celdas y el resto del documento quedan como estaban.
-    ErrorDeFrontmatter si no hay una sola fila así, o si el valor rompería la tabla (un `|`, un salto de línea)."""
+    Con `hermanas` (los nombres de las otras filas de su arquetipo; puede ir vacía), una fila que falta se agrega al
+    final de la tabla de campos (`_tabla_de_campos`), y decía ""; un valor "" no la agrega. Vaciar una celda deja su
+    fila. ErrorDeFrontmatter si hay dos filas así, si falta y no hay dónde agregarla, o si el valor rompería la tabla
+    (un `|`, un salto de línea). Con `tablas` (las que declara su arquetipo, `celda`), la fila es la de esas tablas, y
+    la que falta se agrega en la primera que tenga el documento; si no tiene ninguna, o la fila está en otra tabla,
+    ErrorDeFrontmatter: no se toca."""
     if "|" in valor or "\n" in valor or "\r" in valor:
         raise ErrorDeFrontmatter("una celda de una tabla no lleva «|» ni saltos de línea")
     bom, lineas = _lineas(texto)
-    filas = _filas(lineas, clave)
+    if tablas:
+        filas, tabla, porque = _declaradas(lineas, clave, tablas)
+        if porque:
+            raise ErrorDeFrontmatter(porque)
+        if not filas:
+            if hermanas is None:
+                raise ErrorDeFrontmatter(f"no tiene una fila «| {clave} | … |» en su tabla de campos")
+            if valor == "":
+                return texto, ""
+            _con_fila(lineas, tabla, clave, valor)
+            return bom + "".join(lineas), ""
+    else:
+        filas = _filas(lineas, clave)
     if not filas:
-        raise ErrorDeFrontmatter(f"no tiene una fila «| {clave} | … |» en su tabla de campos")
+        if hermanas is None:
+            raise ErrorDeFrontmatter(f"no tiene una fila «| {clave} | … |» en su tabla de campos")
+        tabla, porque = _tabla_de_campos(lineas, hermanas)
+        if tabla is None:
+            raise ErrorDeFrontmatter(porque)
+        if valor == "":
+            return texto, ""
+        _con_fila(lineas, tabla, clave, valor)
+        return bom + "".join(lineas), ""
     if len(filas) > 1:
         raise ErrorDeFrontmatter(f"tiene {len(filas)} filas «| {clave} | … |»: no sé cuál es")
     i = filas[0]
     cuerpo, fin = _final(lineas[i])
     partes = cuerpo.split("|")
     vieja = partes[2]
-    izquierda = vieja[: len(vieja) - len(vieja.lstrip())] or " "
-    derecha = vieja[len(vieja.rstrip()):] or " "
-    partes[2] = izquierda + valor + derecha
+    # una celda vacía no dice cuáles son sus bordes: uno a cada lado, para que vaciarla y llenarla no la ensanche
+    izquierda = vieja[: len(vieja) - len(vieja.lstrip())] if vieja.strip() else " "
+    derecha = vieja[len(vieja.rstrip()):] if vieja.strip() else " "
+    partes[2] = (izquierda or " ") + valor + (derecha or " ")
     lineas[i] = "|".join(partes) + fin
     return bom + "".join(lineas), vieja.strip()

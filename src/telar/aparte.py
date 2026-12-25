@@ -1,5 +1,5 @@
 """Lo pesado que solo lee, en un proceso aparte del servicio: la lista de proyectos y los pendientes de todo el
-repositorio (`GET /proyectos`, `GET /pendientes?repo=true`).
+repositorio (`GET /proyectos`, `GET /objetos/tarea:?lugar=casilla`).
 
 `telar serve` atiende cada pedido en un hilo del mismo proceso, y Python corre uno a la vez (el GIL): mientras la lista
 de proyectos leía cientos de documentos, la de hilos y la configuración, que la página necesita para dibujarse,
@@ -47,9 +47,10 @@ class ContextoDelServicio:
         # la configuración y los módulos instalados (`modulos.toml`, al lado): instalar, activar o quitar uno desde la
         # página cambia el segundo, y la configuración se relee igual
         marca = []
-        # y los de la raíz (`<raiz>/.telar/temas.toml`, telar.temas; `mundos.toml`, telar.mundos_raiz): los que llegan de
-        # otra máquina con un pull
-        de_la_raiz = [getattr(self._config, a, None) for a in ("temas_archivo", "mundos_archivo")] if self._config is not None else []
+        # y los de la raíz (`<raiz>/.telar/temas.toml`, telar.temas; `mundos.toml`, telar.mundos_raiz; `dashboard.toml`,
+        # telar.columnas_raiz): los que llegan de otra máquina con un pull
+        de_la_raiz = [getattr(self._config, a, None) for a in ("temas_archivo", "mundos_archivo", "columnas_archivo")] \
+            if self._config is not None else []
         for archivo in (ruta, ruta.parent / "modulos.toml", *(x for x in de_la_raiz if x)):
             try:
                 marca.append(archivo.stat().st_mtime)
@@ -61,9 +62,10 @@ class ContextoDelServicio:
 
 
 def _servicio(nombre: str):
+    from telar import objetos
     from telar.servicios import pendientes, proyectos
 
-    return {"proyectos": proyectos.lista, "pendientes": pendientes.pendientes}[nombre]
+    return {"proyectos": proyectos.lista, "pendientes": pendientes.pendientes, "objetos": objetos.listar}[nombre]
 
 
 # ── en el proceso aparte ──
@@ -133,7 +135,7 @@ def apagar() -> None:
 
 
 async def correr(nombre: str, ctx, **opciones):
-    """`nombre` ("proyectos": `proyectos.lista`; "pendientes": `pendientes.pendientes`) con esas opciones: en el proceso
+    """`nombre` ("proyectos": `proyectos.lista`; "pendientes": `pendientes.pendientes`; "objetos": `objetos.listar`) con esas opciones: en el proceso
     aparte si ACTIVO (con la configuración de esta máquina; `ctx` no viaja), y si no, aquí con `ctx`, en un hilo."""
     if not ACTIVO:
         return await asyncio.to_thread(_servicio(nombre), ctx, **opciones)

@@ -1,7 +1,8 @@
 // Prueba de la franja de avisos: el componente (src/componentes/franja.ts: el orden, lo que dice tranquila, el más grave con
 // «+N», la barra plegada, la lista y el punto), el almacén de los avisos (src/web/avisos.ts: uno por clave, desde cuándo,
 // lo que se va solo, lo que se calla sin conexión), las escenas del catálogo (componentes/muestras-avisos.ts) y que una
-// fuente de lo que espera que falla se dice en un solo lugar (dashboard/esperas.ts la pone; Táctica no la repite). Corre
+// fuente de lo que espera que falla se dice en un solo lugar (la franja: dashboard/tactica.ts la pone, y no la repite
+// arriba de lo suyo). Corre
 // en Node, sin página: npm run prueba:avisos
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -161,7 +162,7 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
         assert.ok(F.NIVELES.some(n => n.nivel === a.nivel), `${a.clave}: su nivel existe`);
     }
     assert.deepEqual(Object.values(M.AVISOS).filter(a => a.nivel === 'conexion').map(a => a.clave), ['conexion'], 'el nivel de la conexión, solo ella');
-    assert.deepEqual(M.ESCENAS.map(e => e.clave), ['ninguno', 'sin-conexion', 'fuente', 'campo', 'repos', 'varios']);
+    assert.deepEqual(M.ESCENAS.map(e => e.clave), ['ninguno', 'sin-conexion', 'fuente', 'campo', 'tmux', 'repos', 'varios']);
     assert.equal(M.escena('no-existe').clave, 'ninguno');
     // el catálogo las arma todas, y la página entera de cada una
     assert.ok(C.filasEstados().length >= M.ESCENAS.length + 3);
@@ -171,16 +172,16 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.equal(C.enLaPagina('ninguno').punto, '');
 }
 
-// 10. una fuente de lo que espera que falla, en un solo lugar: «te esperan» (dashboard/esperas.ts, que la lee siempre, para el
-//     número de la barra) la pone en la franja, y Táctica, que lee lo mismo, ya no la repite arriba de lo suyo
+// 10. una fuente de lo que espera que falla, en un solo lugar: Táctica (dashboard/tactica.ts, que lo lee siempre, se vea o
+//     no) la pone en la franja, y no la repite arriba de lo suyo
 {
     const outfile = path.join(carpeta, 'pantallas.cjs');
-    await build({ stdin: { contents: "export { PantallaEsperas } from './src/vistas/dashboard/esperas'; export { PantallaTactica } from './src/vistas/dashboard/tactica'; "
-        + "export * as avisos from './src/web/avisos'; export { ESTADOS } from './src/componentes/muestras-tactica';", resolveDir: path.join(aqui, '..'), loader: 'ts' },
+    await build({ stdin: { contents: "export { PantallaTactica } from './src/vistas/dashboard/tactica'; "
+        + "export * as avisos from './src/web/avisos'; export { modelo } from './src/modelo'; export { ESTADOS } from './src/componentes/muestras-tactica';", resolveDir: path.join(aqui, '..'), loader: 'ts' },
         bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning' });
     const P = require(outfile);
     const claves = () => P.avisos.vigentes().map(a => a.clave).sort();
-    const esperas = new P.PantallaEsperas({ pantalla: '' });
+    const esperas = new P.PantallaTactica({ pantalla: '' }, () => []);
     esperas.avisar({ datos: { esperas: [], fallas: { correo: 'no contestó' } } });
     assert.deepEqual(claves(), ['fuente:esperas:correo']);
     assert.match(P.avisos.de('fuente:esperas:correo').detalle, /correo: no contestó/);
@@ -203,39 +204,52 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.match(pintado, /tac-/, 'Táctica se pintó');
     assert.doesNotMatch(pintado, /no se pudo leer|fila falla/, 'la falla no se repite en Táctica');
 
-    // un mensaje retenido, al leer «te esperan», también en la franja; soltado (ya no viene), se va
-    const reciente = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ esperas: [{ direccion: 'mensaje:m-1', tipo: 'mensaje',
-        clase: 'retenido', desde: reciente, titulo: '«Ritmo» → «Telar»', resumen: 'listo', enlaces: [] }] }) });
+    // una cadena cortada, al leer lo que espera, también en la franja (aparte: /mensajes?retenidos); «reanudarla» suelta
+    // los suyos en orden y, soltados, se va
+    const creado = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    let retenidos = ['m-1', 'm-2'].map(id => ({ id, de: 'Ritmo', para: 'Telar', tipo: 'mensaje', texto: 'listo', creado, motivo: 'sin avance',
+        corte: 'bucle', cadena: { id: 'c-1', empezo: 'Telar', n: 13 } }));
+    const soltados = [];
+    globalThis.fetch = async (url, o = {}) => {
+        const u = String(url);
+        if (u.includes('/mensajes?')) return { ok: true, status: 200, json: async () => ({ mensajes: retenidos }) };
+        if (o.method === 'POST') { soltados.push(decodeURIComponent(u).match(/mensaje:(m-\d)/)[1]); retenidos = retenidos.slice(1); return { ok: true, status: 200, json: async () => ({ dice: 'soltado' }) }; }
+        return { ok: true, status: 200, json: async () => ({ esperas: [] }) };
+    };
     await esperas.leer();
-    assert.deepEqual(claves(), ['retenidos']);
-    assert.equal(P.avisos.de('retenidos').texto, 'retenido: «Ritmo» → «Telar»');
-    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ esperas: [] }) });
+    assert.deepEqual(claves(), [], 'sin bus no se piden');
+    P.modelo.hayBus = true;
     await esperas.leer();
-    assert.deepEqual(claves(), [], 'soltado: se va');
+    assert.deepEqual(claves(), ['cadena:c-1'], 'dos retenidos de una cadena, un aviso');
+    globalThis.document = { body: { dataset: { avisos: 'ninguno' } } };   // decirlo (ui.estado) mira qué se avisa
+    try { await esperas.reanudar(['m-1', 'm-2']); } finally { delete globalThis.document; }
+    assert.deepEqual(soltados, ['m-1', 'm-2']);
+    assert.deepEqual(claves(), [], 'reanudada: se va');
+    P.modelo.hayBus = false;
 }
 
-// 11. lo que quedó detenido sin que nada lo diga (web/detenidos.ts): los mensajes retenidos de las últimas 24 h, en un
-//     aviso (uno, con su título; varios, contados y con el último), que lleva a «te esperan»
+// 11. las cadenas entre hilos que un freno cortó (web/detenidos.ts): las de las últimas 24 h, un aviso por cadena, con
+//     «reanudarla»; la que siguió sola, no
 {
     const D = await armar('web/detenidos');
     const ahora = Date.parse('2026-11-18T15:00:00');
-    const ret = (id, desde, o = {}) => ({ direccion: `mensaje:${id}`, tipo: 'mensaje', clase: 'retenido', desde, titulo: '«Ritmo» → «Telar»',
-        resumen: 'listo', enlaces: [], campos: { motivo: 'cadena de 7 mensajes entre hilos sin que hablara la persona (tope 6)' }, ...o });
-    assert.equal(D.avisoRetenidos([], () => {}, ahora), null);
-    assert.equal(D.avisoRetenidos([ret('a', '2026-11-16T10:00:00')], () => {}, ahora), null, 'de hace días: solo en «te esperan»');
-    const uno = D.avisoRetenidos([ret('a', '2026-11-18T14:40:00'), { ...ret('p', '2026-11-18T14:50:00'), clase: 'permiso' }], () => {}, ahora);
-    assert.deepEqual([uno.clave, uno.nivel, uno.texto, uno.cuando, uno.desde],
-        ['retenidos', 'aviso', 'retenido: «Ritmo» → «Telar»', 'hace', Date.parse('2026-11-18T14:40:00')]);
-    assert.match(uno.detalle, /retuvo el mensaje de «Ritmo» → «Telar» \(cadena de 7/);
-    let fue = false;
-    const dos = D.avisoRetenidos([ret('a', '2026-11-18T14:40:00'), ret('b', '2026-11-18T14:55:00', { titulo: '«Telar» → «Ritmo»' })],
-        () => { fue = true; }, ahora);
-    assert.equal(dos.texto, '2 mensajes retenidos');
-    assert.match(dos.detalle, /2 mensajes entre hilos; el último, de «Telar» → «Ritmo»/);
-    assert.equal(dos.ir.texto, 'te esperan');
-    dos.ir.hacer();
-    assert.ok(fue, 'lleva a «te esperan»');
+    const ret = (id, creado, o = {}) => ({ id, de: 'Ritmo', para: 'Telar', tipo: 'mensaje', texto: 'listo', creado, estado: 'retenido',
+        motivo: '6 idas y vueltas entre «Ritmo» y «Telar» sin ningún avance', corte: 'bucle', cadena: { id: 'c-1', empezo: 'Faro', n: 13 }, ...o });
+    const nada = () => {};
+    assert.deepEqual(D.avisosCortadas([], nada, ahora), []);
+    assert.deepEqual(D.avisosCortadas([ret('a', '2026-11-16T10:00:00')], nada, ahora), [], 'de hace días: solo en ⚙ › mensajes');
+    assert.deepEqual(D.avisosCortadas([ret('a', '2026-11-18T14:40:00', { retomada: true })], nada, ahora), [], 'siguió sola');
+    const fueron = [];
+    const l = D.avisosCortadas([ret('a', '2026-11-18T14:40:00'), ret('v', '2026-11-18T14:45:00', { cadena: undefined, corte: undefined, de: 'Faro', motivo: 'cadena de 7' }),
+        ret('b', '2026-11-18T14:50:00')], ids => fueron.push(ids), ahora);
+    assert.deepEqual(l.map(a => [a.clave, a.nivel, a.texto, a.cuando, a.desde]), [
+        ['cadena:c-1', 'aviso', 'cadena cortada: «Ritmo» → «Telar»', 'hace', Date.parse('2026-11-18T14:50:00')],
+        ['cadena:v', 'aviso', 'cadena cortada: «Faro» → «Telar»', 'hace', Date.parse('2026-11-18T14:45:00')]]);
+    assert.match(l[0].detalle, /sin ningún avance\. Quedaron 2 mensajes sin entregar; lo sabe «Faro», que la empezó/);
+    assert.match(l[1].detalle, /^Cadena de 7\. Quedó un mensaje sin entregar\.$/, 'uno de un telar de antes, sin su cadena');
+    assert.equal(l[0].acciones[0].texto, 'reanudarla');
+    l[0].acciones[0].hacer();
+    assert.deepEqual(fueron, [['a', 'b']]);
 }
 
 // 12. un hilo detenido en la pregunta de confiar en una carpeta (telar.confiar lo marca: espera, clase «confiar»): un aviso
@@ -331,6 +345,29 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     A.soloEstos('archivo:', []);
 }
 
+// 14b. el de tmux (telar.ceguera), uno por máquina: la franja junta el de aquí y los de las otras, cada uno con su clave
+//      (la de otra máquina lleva su nombre), y el ✓ de uno de otra le dice a telar de qué máquina es
+{
+    const AA = await armar('web/avisos-archivos');
+    const marcados = [];
+    const a = (maquina, o = {}) => ({ clave: 'tmux', maquina, nivel: 'mal', linea: `tmux · no veo ${maquina || 'laptop'} desde las 08:42`,
+        fecha: '2026-12-04T08:45:00', informe: '/casa/estado/avisos/tmux.md', sugerencias: null,
+        problemas: ['tmux-ciego-2026-12-04T08:42:49'], visto: false, propio: true, ...o });
+    const l = AA.avisosDeArchivos([a(''), a('servidor')], () => {}, x => marcados.push(x));
+    assert.deepEqual(l.map(x => [x.clave, x.nivel, x.texto]), [
+        ['archivo:tmux', 'problema', 'tmux · no veo laptop desde las 08:42'],
+        ['archivo:tmux@servidor', 'problema', 'tmux · no veo servidor desde las 08:42']]);
+    assert.equal(l[1].detalle, 'tmux, en servidor · medido a las 08:45.');
+    A.soloEstos('archivo:', l);
+    assert.deepEqual(A.vigentes().filter(x => x.clave.startsWith('archivo:tmux')).map(x => x.clave),
+        ['archivo:tmux', 'archivo:tmux@servidor'], 'los dos a la vez');
+    l[1].acciones[0].hacer();
+    assert.deepEqual([marcados[0].clave, marcados[0].maquina], ['tmux', 'servidor']);
+    // uno declarado (`[avisos.equipo]`, `en = "servidor"`) no es propio: su clave no lleva la máquina
+    assert.equal(AA.claveDe({ clave: 'equipo', maquina: 'servidor' }), 'archivo:equipo');
+    A.soloEstos('archivo:', []);
+}
+
 // 15. los repositorios que no están al día (web/repos-al-dia.ts): al día, nada; solo atrás, «traer»; divergido, en el color
 //     de cuidado y con el atajo que sincroniza (no «traer»); solo sin subir, el atajo; de otra máquina, con su nombre; los
 //     títulos de lo que falta y de cuándo es lo último de arriba; lo que dijo el último traer, mientras arriba sea lo mismo
@@ -385,6 +422,21 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.deepEqual(m.acciones, []);
     const [otro] = R.avisosDeRepos({ ...malo, repos: [{ ...malo.repos[0], arriba_commit: 'def' }] }, () => {}, () => {}, intentos, new Set(), ahora);
     assert.doesNotMatch(otro.detalle, /Al traer/, 'llegó otra cosa arriba: lo de antes ya no vale');
+    // uno que se trae solo ([al_dia] traer): por qué no pudo y lo último que trajo; divergido, solo lo segundo
+    const solo = { traido_solo: { cuando: '2026-11-27T10:15:00', llegaron: 3, desde: 'a1', hasta: 'b2' },
+        intento_solo: { cuando: '2026-11-27T11:45:00', estado: 'pisaria', detalle: 'lo que llega cambia a.md', arriba: 'abc' } };
+    const conSolo = { ...datos, repos: [repo('equipo', { estado: 'atras', atras: 1, faltan: [c(1, 'x')], ...solo }), repo('notas', { estado: 'divergido', atras: 1, sin_subir: 1, ...solo })] };
+    const [s, sd] = R.avisosDeRepos(conSolo, () => {}, () => {}, new Map(), new Set(), ahora);
+    assert.match(s.detalle, /No se trajo solo: lo que llega cambia a\.md\. Se trae solo; lo último, 3 commits, hoy a las 10:15\./);
+    assert.deepEqual(s.acciones.map(a => a.id), ['traer'], 'el botón sigue');
+    assert.doesNotMatch(sd.detalle, /No se trajo solo/);
+    // el dashboard se relee cuando telar trajo algo entre dos lecturas, no en la primera ni por uno que recién aparece
+    const trajo = cuando => ({ ...datos, repos: [repo('equipo', { traido_solo: { ...solo.traido_solo, cuando } })] });
+    assert.equal(R.trajoSolo(undefined, trajo('1')), false);
+    assert.equal(R.trajoSolo(trajo('1'), trajo('1')), false);
+    assert.equal(R.trajoSolo(trajo('1'), trajo('2')), true);
+    assert.equal(R.trajoSolo({ ...datos, repos: [repo('equipo')] }, trajo('1')), true, 'la primera vez que trae');
+    assert.equal(R.trajoSolo({ ...datos, repos: [] }, trajo('1')), false);
     assert.equal(R.cuandoFue('2026-11-20T08:00:00', ahora), 'el 20-nov a las 08:00');
     // en la franja: con su botón y su globo
     A.soloEstos('repos:', l);
@@ -394,4 +446,4 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     A.soloEstos('repos:', []);
 }
 
-console.log('avisos: 15 grupos de pruebas, bien');
+console.log('avisos: 16 grupos de pruebas, bien');

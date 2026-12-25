@@ -7,7 +7,7 @@ en una máquina o en varias.
 
 Este documento describe cómo es telar hoy: las piezas, cómo se conectan y por dónde se enchufa lo
 propio. Las claves de cada pieza están en [configuracion.md](configuracion.md); lo que falta, en
-[propuestas/](propuestas/README.md).
+[propuestas/](propuestas/README.md); por qué es así, en [principios.md](principios.md).
 
 ## El dibujo
 
@@ -38,7 +38,7 @@ propio. Las claves de cada pieza están en [configuracion.md](configuracion.md);
                                           └──────────────────────────────┘
 ```
 
-Tres reglas sostienen el dibujo:
+Tres reglas sostienen el dibujo (son «el lugar» y «lo que se ve» de [principios.md](principios.md), en el código):
 
 1. **La lógica vive una vez.** Cada orden de la CLI y cada ruta de la API son cáscaras de una misma
    función de `telar.servicios`, que devuelve un modelo (Pydantic): el modelo es el contrato
@@ -61,9 +61,9 @@ Tres reglas sostienen el dibujo:
 | **proveedor** | un programa que le trae a telar datos de afuera, en un JSON conocido: tareas, agenda, cualquier lista | `[proveedores.*]` |
 | **tipo** | objetos guardados como archivos de texto, con un modelo y acciones; telar los lee y los escribe él mismo. Hoy hay uno: `tarea` | `telar.tipos`, `[tipos.*]` |
 | **módulo** | una carpeta con un `modulo.toml` que aporta de una vez una pestaña, una app, un proceso periódico o un resultado | `[modulos]` |
-| **mensaje** | texto para un hilo o un agente, en cualquier máquina; llega aunque el hilo esté cerrado | `telar mensaje`; viaja por el bus |
-| **periódico** | algo que corre solo cada cierto tiempo, a veces abriendo un hilo con un agente | `telar periodicos` (cron) |
-| **disparador** | lo que corre un comando o manda un mensaje solo: por un reloj (un periódico), un botón (un atajo) o un cambio (`telar cambio`) | `[disparadores]`; el de cambio lo corre el nodo |
+| **mensaje** | texto para un hilo o un agente en cualquier máquina, para el hilo de una tarea o un proyecto, o para otra persona; llega aunque el hilo esté cerrado | `telar mensaje`; viaja por el bus |
+| **periódico** | algo que corre solo, cada cierto tiempo o al cambiar algo (una tarea que se completa, aquí o en otra máquina), a veces abriendo un hilo con un agente | `telar periodicos`: a su hora, cron; al cambiar, el nodo |
+| **lo hecho** | el registro de lo que hicieron los agentes y a la persona le conviene saber: las pasadas de la skill de cada hora y lo que anota cualquiera | una lista por día en la primera vista con `pasadas = "pulso"`; `telar hecho` |
 | **nodo** | la parte de `telar serve` que habla con el bus: recibe los mensajes, avisa a los hilos, publica qué hay vivo | `telar serve --nodo` |
 | **la página** | lo que se ve: la barra de hilos, el dashboard y cada hilo; también es la app del celular | `telar serve --web`; su código, en `pagina/` |
 
@@ -91,10 +91,16 @@ el laptop, sus hilos y lo que solo él puede hacer (un navegador, archivos local
   (un corte justo después de conectar) y la página, que ya no escuchaba, esperaba para siempre a que se cerraran sus
   eventos: el proceso quedó vivo y sordo, sin una línea en el registro. El nodo ya no se cae por eso: lo intenta de
   nuevo hasta que el bus conteste.
-- **La página** (`--web`) se sirve en la dirección de Tailscale de la máquina (puerto 8780; en el
-  servidor, `tailscale serve` le pone HTTPS). Se entra con una llave por máquina
-  (`~/.config/telar/panel.llave`), que deja una cookie; además, cada pedido tiene que venir del mismo
-  origen.
+- **La página** (`--web`) se sirve en la dirección de Tailscale de la máquina (puerto 8780). Se entra con una llave por
+  máquina (`~/.config/telar/panel.llave`), que deja una cookie; además, cada pedido tiene que venir del mismo origen.
+  `tailscale serve` le puede poner HTTPS delante, en un servidor o en un laptop
+  ([servidor/README.md](../servidor/README.md), «La página de telar»); `--web-url` dice entonces por dónde se entra. Es
+  la que publica el nodo en su foto y la que abre `telar abrir` (`/salud`, `web_url`); `web` sigue siendo el puerto de
+  verdad, donde `telar desplegar` comprueba. En macOS, con `--web-url` y sin puerta, escucha además en 127.0.0.1, en el
+  mismo puerto (`/salud`, `web_local`): la extensión de Tailscale no alcanza la IP de su propia máquina. Por
+  `tailscale serve` todo pedido llega desde esta máquina, venga de quien venga: que venga de aquí no abre nada, y
+  `X-Forwarded-For` no se cree (lo puede escribir cualquier proceso; solo la puerta le cree, por su socket). El `Host`
+  llega como lo mandó el navegador, así que el mismo origen se comprueba igual.
 - **Las terminales**: `/pty` es un WebSocket que corre `telar mirar <hilo> --enlaces` en un PTY. Con
   `?maquina=<otra>` reenvía a la de esa máquina: la dirección sale de la foto del espejo y se entra
   con el secreto del bus de la persona. `--enlaces` engancha el cliente de tmux con `-T hyperlinks`: dentro de un
@@ -138,6 +144,31 @@ otra va sin prefijo ni barra. Pide tmux 3.5 o más: la 3.4 tiene un segfault que
 Si tmux se cae, el nodo sabe quién estaba vivo (lo anota cada 30 s) y `telar hilo caidos` los reabre
 con su conversación.
 
+Cuando tmux no contesta, telar distingue tres respuestas (`telar.mux.tmux.correr`): **vivo**, **muerto** (nadie atado a
+su socket: tejer o abrir un hilo levanta uno, como siempre) y **no lo veo**: su servidor sigue vivo, con todas sus
+ventanas, y su socket no está (la limpieza de `/tmp` de macOS o de systemd se lo lleva). Al que no se ve, telar le pide
+el socket de vuelta (`SIGUSR1`, que tmux contesta rehaciéndolo) y reintenta una vez; lo encuentra por la ruta a la que
+está atado (`lsof` en macOS, `/proc/net/unix` en Linux), solo entre los procesos tmux de la persona, y no adivina si hay
+dos. Tampoco crea la sesión si el que contesta no la tiene y hay otro servidor atado a la misma ruta (uno se levantó en
+el lugar del que quedó sin socket). Si no vuelve, levanta `Ciego` (telar.mux.base) y nadie crea ni borra nada mientras
+tanto: ni una sesión ni una ventana (sería un segundo servidor que deja aislados a los hilos de ahora), ni lo anotado de
+los que duermen, ni hilos caídos, ni publicar muerto a ningún hilo de aquí. Lo dice la franja de la página, en todas las
+máquinas («tmux · no veo laptop desde las 08:42», telar.ceguera), y se va solo cuando lo vuelve a ver.
+
+Eso cura el síntoma; la causa se quita con un **socket propio**, fuera de `/tmp` (`[tmux] carpeta`, de fábrica
+`~/.local/state/telar/tmux`, telar.mux.tmux, «el socket»). Con la clave, cada llamada de telar a tmux va con
+`-S <carpeta>/tmux-<uid>/default` y lo que telar lanza hereda `TMUX_TMPDIR`; sin ella, nada cambia. El socket lo fija
+cada proceso una vez, al cargar la configuración: un `telar serve` que ya corre sigue en el suyo hasta que se reinicia,
+así que nadie mira el socket nuevo antes de que exista su servidor (vería «muerto» y levantaría uno vacío: los hilos
+quedarían partidos en dos). Pasar de un socket al otro es reiniciar tmux, y lo hace `telar tmux mudar-socket`
+(telar.socket_propio), fuera de tmux (launchd o systemd, a una hora acordada): anota cada ventana (despierta, dormida,
+que mira otra máquina, shell), detiene `telar serve`, escribe la clave y una línea marcada en los archivos de la shell
+(para un `tmux` a secas y para los guiones que la otra máquina corre aquí por `bash -lc`), mata el servidor viejo por
+su ruta (`tmux -S <viejo> kill-server`, nunca a secas), revive cada ventana en el mismo orden (la despierta retoma su
+conversación, la dormida vuelve dormida, con su programa que espera), arranca `telar serve` y deja un informe.
+`telar doctor` avisa si la shell dice otro socket que la configuración y falla si queda un servidor vivo en el de
+`/tmp` (hilos partidos).
+
 Un hilo quieto se **duerme** (`telar.dormir`, `[hilos] dormir_tras`): el nodo cierra su agente y deja en su ventana
 una línea que espera, así que el hilo sigue en su lugar de la lista con un aro tenue. Mirarlo no lo despierta (la
 página, `telar mirar`, `ir`: se ve su ventana que espera o, en la página, un modal con un campo); lo despierta pedirlo
@@ -158,22 +189,38 @@ Por el bus viajan:
 |---|---|---|
 | los mensajes | stream `TELAR_CASILLAS`, tema `casilla.<persona>.<ficha>` | esperan hasta que los recoja la máquina donde vive el hilo; el mismo id no se guarda dos veces |
 | el estado | almacén `TELAR_HILOS`, clave `<persona>.<ficha>` | dónde vive cada hilo, en qué anda, su conversación, su vínculo y si está archivado; cada máquina publica los suyos y se entera de los demás al instante |
-| la foto | almacén `TELAR_ESPEJO`, cada 30 s | los hilos de cada máquina y la dirección de su página |
+| la foto | almacén `TELAR_ESPEJO`, clave `foto.<persona>.<maquina>` (comprimida), cada 30 s; los archivados aparte, al cambiar | los hilos de cada máquina y la dirección de su página |
 | los pedidos | `rpc.<persona>.<maquina>.<verbo>` | leer una conversación, las tareas de otra máquina, los periódicos, la bandeja del equipo, un encargo que vive allá |
 | el registro | `TELAR_REGISTRO`, dos semanas | quién le dijo qué a quién, y los mensajes retenidos |
-| los cambios | `cambio.<persona>.<tema>`, sin guardar | `telar cambio <tema>`: que el dashboard de cada máquina relea, y los disparadores «al cambiar» |
+| los cambios | `cambio.<persona>.<colección>`, sin guardar (la foto lleva hasta qué número va cada una, por si un aviso se pierde) | lo que cada nodo numeró al escribir, con su número de origen: que la página de cada máquina pida solo lo que le falta, y los disparadores «al cambiar» ([contratos.md](contratos.md), «Los cambios») |
 
 La respuesta a un pedido que pasa de lo que acepta el servidor de NATS en un mensaje (`max_payload`, 1 MB si no se
 cambió: todas las tareas de una máquina, con su texto) viaja comprimida con gzip, y quien pidió la reconoce por sus
 dos primeros bytes (`telar.bus.empacar` y `desempacar`). La que ni así cabe vuelve como un error que lo dice: antes
-no salía, y el que pidió esperaba hasta su plazo.
+no salía, y el que pidió esperaba hasta su plazo. Un archivo entero (lo que el visor muestra o se baja de otra máquina)
+no va en una respuesta: se pide por trozos de 512 KB, cuatro a la vez (`telar.servicios.archivos.traer`). Medido
+entre el laptop y el servidor: un trozo solo tarda 250 ms; ocho a la vez, 1 s. `telar archivo`, que también va en
+trozos, empuja hacia la entrada de la otra máquina y deja allá una copia: para leer, se trae y no queda nada.
+
+**Dos conexiones por nodo.** El nodo sube por su conexión todo lo suyo: el estado de cada hilo, la foto del espejo,
+JetStream. Los pedidos de la API de su proceso (lo que la página o la CLI le piden a otra máquina) van por otra,
+abierta para eso (`telar.bus`, «las conexiones del nodo»): TCP entrega en orden, y un pedido de pocos bytes esperaba
+detrás de lo que la del nodo tuviera por subir. El 14-dic-2026 el laptop subía por el túnel a 7–11 KB/s, la foto del
+espejo pesaba 80 KB y salía cada pocos segundos, y una consulta de WhatsApp al servidor tenía p90 de 10 s y p99 de 40
+s por la conexión del nodo, contra p99 de 2,3 s por una quieta. Desde entonces la foto viaja liviana (comprimida, y
+los archivados solo cuando cambian: 2,7 KB en vez de 80, [contratos.md](contratos.md), «`telar espejo`»), y los
+pedidos, por su conexión. Lo que lleva mucho o habla con JetStream (la réplica de una conversación, el traspaso de un
+hilo) sigue por la del nodo. Cada pedido lleva su plazo, y el nodo que lo recibe no atiende uno vencido: quien lo
+pidió ya dijo que no se pudo ([contratos.md](contratos.md), «Los pedidos entre máquinas: el plazo y los topes»). Lo
+que espera una consulta y lo que pesa cada foto se mide con `scripts/medir_bus.py` (su ayuda dice cómo).
 
 **Entrar al bus de un equipo.** Una persona nueva corre `telar instalar --unirse` desde el clon del repositorio
 del equipo, que lo declara en `.telar/equipo.yaml` (el bus, quién aprueba, los módulos, los programas que hacen
 falta: telar.unirse). Su secreto se genera en su máquina y a la máquina del bus viaja solo su hash, a la
 **puerta**: `POST /unirse` en la página de esa máquina, lo único que telar recibe sin la llave. La puerta atiende
 solo en la máquina que tiene las cuentas del bus, solo desde la red de Tailscale, sabe quién pide por `tailscale
-whois` y acepta pocos pedidos por hora de una misma dirección. Un pedido no da acceso: queda pendiente hasta que
+whois` (uno que llega desde la máquina misma, o por su `tailscale serve`, no lo acepta: parecería el de quien
+administra) y acepta pocos pedidos por hora de una misma dirección. Un pedido no da acceso: queda pendiente hasta que
 quien administra lo aprueba (`telar bus pedidos`, `telar bus aprobar <id>`; le llega un aviso a sus otras
 máquinas). Al aprobar, el hash entra a las cuentas y el bus se recarga; el nodo de la persona, que mientras
 tanto intentaba conectarse, entra solo.
@@ -253,8 +300,21 @@ repite el aviso: `$.prompt.submit` resuelve al encolar, y el turno empieza reci�
 minutos no empieza, lo da por perdido). Al agente que le llegó solo la línea del aviso, `telar agente casilla
 --leer` le muestra lo pendiente entero y lo da por entregado: esa salida sí la vio.
 
+**Los comentarios sobre las respuestas** van por el mismo gancho, sin casilla de por medio. La persona los marca
+donde lee: en la conversación de un hilo (⌥C) o en su lectura (⌥L), y quedan en la máquina del hilo, en `~/.local/share/telar/respuestas/` (`telar.respuestas`:
+uno por conversación, en el formato de los comentarios de un archivo, con de qué hilo y de qué respuesta es cada uno);
+no en el estado, porque lo que ella escribió y todavía no llega no se deriva de nada. El gancho `UserPromptSubmit`
+los agrega a lo que entrega solo cuando el mensaje es de ella (lo que escribió, o un mensaje suyo que trae la
+casilla): no con el «↯», ni con lo que teclea telar, ni en `Stop`. Quedan en camino igual que un mensaje (su
+cabecera lleva `id cr-…`) y, entregados, quedan resueltos con la fecha. Una respuesta se reconoce por el id de su
+primer mensaje (`telar hilo leer` lo da: el `uuid` del registro, o un hash del texto con el mod) y por la huella de
+su comienzo, que es la misma se lea de donde se lea; si cambió, por su cita. Lo de una conversación anterior del
+hilo (un `/relevo`, un `/clear`) llega a la nueva diciendo que es de antes, con su cita. Un hilo de otra máquina se
+comenta por el bus (`hilo-comentarios`). El contrato: docs/contratos.md, «Los comentarios sobre las respuestas».
+
 **El modo de un mensaje** (`telar mensaje --modo`, docs/propuestas/mensajes-con-modos.md) dice qué espera
-quien lo manda. Sin modo es un `pedido`: lo de arriba. Un `aviso` espera aparte (`<casilla>/avisos/`): el
+quien lo manda. Un `pedido` es lo de arriba; uno que no dice su modo va como pedido y avisa, o se niega (`[mensaje]
+sin_modo`). Un `aviso` espera aparte (`<casilla>/avisos/`): el
 nodo no lo avisa, el mod no lo ve y el gancho `Stop` no alarga el turno por él; entra con el próximo turno
 del hilo, junto a lo que llegue. Un `encargo` despierta como un pedido y, al dejarlo en la casilla, crea su
 **Encargo** (`telar.encargo`, `<estado>/encargos/objetos/<id>.json`): un objeto `encargo:<id>` con estado
@@ -262,29 +322,56 @@ del hilo, junto a lo que llegue. Un `encargo` despierta como un pedido y, al dej
 cierra (`telar objeto encargo:<id> cerrar`); al cerrarlo, a quien lo pidió le llega un mensaje con el
 resultado. Quien lo manda guarda una nota (`<estado>/encargos/enviados/<id>.json`) para abrirlo después desde
 su máquina, con el pedido `encargo` al nodo de allá. En qué anda un hilo no es un mensaje: lo dicen `telar ficha` y
-`telar hilo leer` (`--modo consulta`, que los juntaba, se retiró). `telar encargar` sigue aparte, con su cola
-(`telar.encargos`).
+`telar hilo leer` (`--modo consulta`, que los juntaba, se retiró). Sin bus, un encargo a un agente va a su cola (`telar.encargos`).
 
-**Los disparadores** (`[disparadores.x]`, `telar.disparadores`, docs/propuestas/disparadores.md) juntan lo que
-pasa solo. El de reloj se suma a los procesos de `telar periodicos` y corre desde el crontab; el de tecla se suma
-a `[atajos]`. El de cambio (`al = "cambio:<tema>"`) lo corre el nodo de la máquina de los periódicos cuando le
-llega ese tema, igual que un periódico (`telar.periodicos.correr`), en dos hilos propios para no quitarle hilos a
-las vueltas, y con freno: uno a la vez por disparador, una sola corrida pendiente por ráfaga, 30 s entre corridas
-y 12 por hora. Cada 30 s el nodo mira además el **estado deseado** (`telar.deseado`): los residentes de aquí sin
-sesión van a su registro (una línea cuando cambia) y a `<estado>/deseado.json`, que lee `telar doctor`. Solo
-avisa: un residente se abre cuando le llega algo, y `[agente] max_vivos` cierra a los ociosos.
+**A quién** (`telar.servicios.mandar`). El destino de `telar mensaje` es un hilo, un agente, la dirección de una cosa
+(`tarea:T84`: va al hilo donde se trabaja, o se le abre uno), una frase que la nombra («trabajar en tarea:T84»), una
+reunión (`reunion:"Comité"`: al hilo del proyecto del que es, telar.servicios.reuniones) u otra persona. Reúne lo que eran `encargar`, `actuar`, `correo enviar`, `reunion` y `proyectos abrir`, que siguen como alias.
+Desde un agente, lo que llega a otra persona o abre un hilo pide una bandera antes de la orden (`telar --otra-persona
+mensaje`, `telar --abrir mensaje`), para que su motor le pregunte a la persona: el permiso que instala telar cubre
+`telar mensaje …`, y esas formas no calzan con él.
+
+**Los periódicos que corren al cambiar algo** (`al = "cambio:<colección>"`, `telar.al_cambiar`) los corre el nodo de la
+máquina de los periódicos con cada cambio numerado que ve, de aquí o de otra, igual que cron a los de horario
+(`telar.periodicos.correr`). Un filtro elige cuáles (`que`, `direccion`, `quien`), y lo que escribe el propio periódico
+lleva su firma y no lo dispara. Corren en dos hilos propios, para no quitarle hilos a las vueltas, y con freno: uno a la
+vez por periódico, una sola corrida pendiente por ráfaga, y de fábrica 30 s entre corridas y 12 por hora. Los
+`[disparadores.x]` eran la forma de antes de esto y de los atajos: se traducen al leer (`telar.disparadores`). Cada 30 s
+el nodo mira además el **estado deseado** (`telar.deseado`): los residentes de aquí sin sesión van a su registro (una
+línea cuando cambia) y a `<estado>/deseado.json`, que lee `telar doctor`. Solo avisa: un residente se abre cuando le
+llega algo, y `[agente] max_vivos` cierra a los ociosos.
 
 **Entre hilos de una misma persona no hay aprobación.** El mensaje de un hilo propio llega como pedido
-de un colega; el de otra persona, como mensaje. En lugar de la aprobación hay frenos: cada mensaje
-lleva `persona` y `saltos` (la cadena se corta cuando la persona habla), y pasado el tope de saltos (6)
-o de mensajes por hora de un hilo (30) se retiene en el registro hasta que la persona lo suelte o lo descarte
-(`telar mensaje --descartar`: no sale nunca, queda en el registro como `descartado` con quién y cuándo, y a quien lo
-mandó le llega un aviso de telar que no lo despierta ni corta su cadena). La
-conversación entre un padre y su hijo directo lleva su cuenta aparte (`familia`, `telar.casilla.cadena_familia`):
-no suma a la cadena de ninguno (el «listo» de un hijo no se retenía por lo que su padre habló con otros), y
-vuelve a empezar con un commit en la carpeta del hijo o cuando la persona le habla a uno de los dos; el tope
-frena ahí lo mismo, dos agentes que se contestan sin hacer nada. Lo retenido de las últimas 24 h se dice
-además en la franja de avisos de la página (`web/detenidos.ts`): quien lo mandó lo da por entregado.
+de un colega; el de otra persona, como mensaje. En lugar de la aprobación hay
+frenos (`telar.cadenas`), que cuidan una sola cosa: el costo. La autoridad no necesita tope, porque ningún mensaje da
+permisos: lo que sale a otras personas o no se puede deshacer necesita a la persona igual en el primer mensaje de una
+cadena que en el número 50, y eso lo cuidan las reglas de los agentes y las decisiones.
+
+Una **cadena** empieza cuando un hilo le escribe a otro sin venir de otro mensaje y sigue con cada mensaje que sale de uno
+que llegó; viaja en el mensaje (`cadena`: quién la empezó, cuántos lleva, y la cuenta entre los dos hilos). Se corta por:
+
+- **un bucle**: 6 idas y vueltas entre los mismos dos hilos sin ningún avance. **El avance** es algo que telar comprueba
+  en el disco, de cualquiera de los dos: algo que ese hilo cambió por telar (una tarea, una pregunta, el estado de un
+  proyecto, un documento), o que la persona cambió sobre lo mismo (contestó su decisión); un commit en su carpeta; o un
+  archivo suyo sin commitear. Con avance, la cuenta vuelve a cero, y también cuando la persona le habla a uno de los dos.
+  No cuentan ni lo que un hilo dice que hizo ni un encargo que se cierra: son la conversación misma. En una carpeta que
+  comparten varios hilos no se sabe de quién es un commit: ahí un bucle puede durar más, y lo corta el presupuesto;
+- **su presupuesto**: 200 mensajes de largo, aunque avance;
+- **la hora**: 120 mensajes de un hilo. El presupuesto mide el largo de una cadena y no su ancho; un hilo que les escribe a
+  muchos, o un programa que manda en un bucle, solo se ve aquí.
+
+Los tres, en `[mensaje]` ([configuracion.md](configuracion.md)). Un aviso no despierta a nadie, así que no suma a las
+vueltas y solo lo frena el de la hora. Pasadas 2 horas sin mensajes, todo empieza de nuevo. Cada máquina mira el avance
+de los hilos que viven en ella; el del otro lo mira la suya cuando él contesta.
+
+**Una cadena cortada vuelve al hilo que la empezó**, que tiene el contexto: le llega un pedido de telar, una vez por
+cadena, con por qué se cortó, los últimos mensajes y el que quedó retenido (si la empezó quien manda, se lo dice su orden).
+Sigue en la misma cadena, así que tampoco él puede seguir dando vueltas: hace lo que falta, la cierra o plantea la decisión
+que la detiene. A la persona no le llega como decisión, porque no lo es: no está en `telar esperas`. Las de las últimas
+24 h son un aviso en la franja (`web/detenidos.ts`), uno por cadena, con «reanudarla», que entrega lo retenido con las
+cuentas en cero (`telar mensaje --soltar`); se va solo si la conversación siguió. Reanudar y descartar se le niegan a un
+agente. Lo descartado (`--descartar`) no sale nunca: queda en el registro como `descartado`, con quién y cuándo, y a quien
+lo mandó le llega un aviso que no lo despierta ni corta su cadena.
 
 **Una cuenta por persona.** El servidor NATS tiene una cuenta por persona (`telar bus persona`,
 `telar.cuentas`): su usuario es su nombre en el bus y su clave, el secreto de `[bus] token`, el mismo en
@@ -295,8 +382,8 @@ máquina solo acepta a otra de la misma persona. El servidor guarda solo el hash
 Entre cuentas cruza solo lo que cada una exporta (`telar.entre_personas`): `correo.<persona>`, un
 servicio con el que otra persona le deja un mensaje a un hilo suyo (su nodo lo guarda en la casilla del
 hilo y responde; el servidor dice de qué cuenta vino, así que nadie escribe a nombre de otro), y
-`directorio.<persona>`, la lista de sus hilos que publica su nodo cada 30 s. `telar correo enviar
-persona+hilo@…` va por ahí si esa persona tiene nodo en el bus; si no, por el correo del servidor (el
+`directorio.<persona>`, la lista de sus hilos que publica su nodo cada 30 s. `telar mensaje
+persona+hilo@… -s "asunto"` va por ahí si esa persona tiene nodo en el bus; si no, por el correo del servidor (el
 `cartero`, en [servidor/](../servidor/README.md)), que sigue mientras otras personas lo usen.
 
 **Cuando el bus falla.** La conexión del nodo no se rinde: reconecta cada 2 s mientras haga falta, y
@@ -311,7 +398,8 @@ vueltas fallen; con systemd va a journald, que tiene su propio tope. Los pedidos
 atienden cada uno en su tarea, para que uno lento no deje esperando a lo que llega detrás, con turnos
 por verbo, como cuando cada suscripción iba por su cuenta: cuatro a la vez de cada uno, y los lentos de
 un verbo no dejan sin turno a los de otro. Los que solo leen, varios del mismo verbo juntos; los que
-escriben (y el correo de otra persona), de a uno por verbo y en orden, como antes. Con 64 de un verbo en
+escriben (y el correo de otra persona), de a uno por verbo y en orden, como antes; las consultas de módulos
+(`modulo`), varias a la vez salvo las del mismo verbo de un módulo, que van de a una. Con 64 de un verbo en
 curso o esperando, el nodo le contesta a ese verbo al tiro que está ocupado, `{"ok": false, "ocupada": true,
 "error": "<máquina> está ocupada: …"}`, en vez de dejar que quien pidió espere hasta su plazo; quien pide lo
 toma como cualquier `ok: false` y puede volver a probar en un rato. Las suscripciones de pedidos y
@@ -511,7 +599,7 @@ todos los agentes va en el `CLAUDE.md` de la carpeta que los contiene. Un `@impo
 de arranque se ignora sin aviso, y `$CLAUDE_PROJECT_DIR` es la carpeta de arranque, no la raíz: los
 ganchos se escriben con ruta fija.
 
-`telar encargar <agente> "…"` (o un periódico con `agente = "…"`):
+`telar mensaje <agente> "…" --modo encargo` (o un periódico con `agente = "…"`):
 
 - sesión viva y libre: se le escribe el encargo;
 - viva y trabajando: va a la cola, y el gancho `Stop` le entrega el siguiente al terminar su turno;
@@ -542,9 +630,10 @@ sus **acciones** y sus **formatos** (lentes que leen el texto y lo editan al mí
 
 Leer y escribir sin cambios da los mismos bytes; una acción toca solo sus líneas.
 
-- **Las acciones** (`completar`, `cerrar`, `reabrir`, `algun_dia`, `esperar`, `reagendar`, `asignar`,
-  `anotar`, `proponer`, `responder`, `editar`, `secuela`, `conectar`) son funciones sobre el modelo,
-  cada una con su precondición y su línea en la historia.
+- **Las acciones** (`completar`, `cerrar`, `reabrir`, `algun_dia`, `esperar`, `posponer`, `reagendar`, `asignar`,
+  `anotar`, `pasar`, `responder`, `editar`, `secuela`, `conectar`) son funciones sobre el modelo,
+  cada una con su precondición y su línea en la historia. Que un agente cierre con su razón lo exige el servicio
+  (`servicios.tipos.exigir_razon`), que sabe quién lo hace; el tipo no.
 - **La carpeta** (`Carpeta`) lee un objeto con su versión (la huella del archivo) y le aplica una
   acción. Con una versión vieja, la acción se rechaza. Hay un escritor a la vez (un candado), la
   escritura es atómica, y lo escrito tiene que releerse igual a lo que se quiso escribir o no se
@@ -553,7 +642,7 @@ Leer y escribir sin cambios da los mismos bytes; una acción toca solo sus líne
   día por la fecha y el tamaño de cada archivo: con 300 tareas, mirar si algo cambió cuesta 1 ms. Nadie
   escribe en él: la acción escribe el archivo y el índice lo relee.
 
-Hay dos cáscaras: `telar tipo tarea <verbo>` y las rutas `/tipos/tarea` (una versión vieja es un 409).
+Hay dos cáscaras: `telar objeto tarea:…` y las rutas `/objetos/tarea:…` (una versión vieja es un 409).
 Desde una máquina con `[tipos.tarea] en`, la orden va por el bus a la que las tiene: hay un solo
 escritor. Quien escribe commitea y sube el archivo (`telar commit`). El proveedor `tipo = "tipo"` le
 da esas tareas a `telar hoy` y al dashboard, con su ficha y sus botones.
@@ -566,7 +655,8 @@ pondría una línea que nadie lee en cada diff. Leer las dos formas no cuesta es
 siendo válido tal como está, y se reescribe solo lo que una acción toca. Así ya se lee hoy:
 
 - un campo que el archivo no dice vale su valor por defecto, que es lo que significaba no decirlo (`estado:
-  activa`, `prioridad: 2`, `area: personal`): un campo nuevo entra así;
+  activa`, `prioridad: 2`, sin `mundo`: el de la carpeta de su proyecto): un campo nuevo
+  entra así;
 - una línea de la historia, con hora o sin ella;
 - la casilla, en sus dos dialectos y con los sinónimos de cada clave (`@owner`, `@dueño`, `@responsable`,
   `@para` o «@Ana:» al comienzo);
@@ -580,17 +670,18 @@ lo que se lee, y al escribir se conservan. Lo fijan las pruebas de `pruebas/test
 
 ### Las casillas de los documentos
 
-Un pendiente de un documento (una casilla `- [ ] …` de la sección `pendientes` del perfil) no es una tarea
-del tipo: vive en su documento, y telar solo le cambia la marca o el responsable (`telar pendiente
---hecho/--responsable`, `telar.vinetas`). Nace sin id, y su referencia (`faro:2`) es su lugar, que cambia
+Una casilla `- [ ] …` de un documento (de la sección `pendientes` del perfil) es una tarea en su otro lugar: el tipo
+es el mismo, `tarea`, con las mismas acciones, pero vive en su documento, donde está el trabajo, y no tiene archivo
+propio. telar solo le cambia la marca o el responsable (`completar` y `asignar`, `telar.vinetas`); lo que una casilla no
+guarda (la historia, el contexto, las conexiones), el objeto lo dice en `sin` en vez de esconderlo. La lista, `telar
+objeto tarea:`, trae los dos lugares juntos ([contratos.md](contratos.md), «Las tareas: dos lugares, un tipo»). Nace sin id, y su referencia (`faro:2`) es su lugar, que cambia
 cuando el documento cambia. Mientras no tenga id se la busca por su texto, y se toca solo si hay una.
 
 La primera vez que telar la **escribe** le agrega un id al final de la línea, `<!-- id: c-1a2b3c -->`: `c-` y
 seis cifras hexadecimales, único en ese documento, con una forma que no se confunde con la de una tarea
 (`T84`). Desde ahí se la busca por ese id, su referencia pasa a nombrarlo (`faro:c-1a2b3c`, en vez de su
 lugar; la de lugar de antes la sigue encontrando, en el lugar donde esté) y su dirección es
-`pendiente:c-1a2b3c` (`telar objeto`, que la
-ve con su texto, su estado, su documento, su línea y su responsable, y le aplica `hecho` y `responsable`).
+`tarea:c-1a2b3c`. `pendiente:c-1a2b3c`, como se llamaba cuando era otro tipo, la abre igual y avisa.
 La lectura (`telar.lectura`) reconoce el id y no lo muestra en el texto. Mirar o llevar una casilla a su hilo
 no le pone id: solo escribirla.
 
@@ -605,10 +696,9 @@ página, la casilla llega hasta ahí, y el id va antes de ese carácter.
 
 Dos casillas con el mismo id no se adivinan: en un documento, se dice, y alguien le borra el id a la copia; en
 dos documentos (una línea copiada a otro proyecto, un README de plantilla), la dirección es un 409 que dice
-dónde está cada una, y cada una se sigue alcanzando por su `ref`. El id solo, sin `pendiente:`, nombra una
-casilla si tiene la forma de telar (`c-1a2b3c`); uno puesto a mano (`T84`) no le gana a la tarea T84 de un
-proveedor: se lo nombra con su dirección, `pendiente:T84`. Dos casillas iguales sin id son dos filas en `telar
-pendientes`: la lectura dice cuál es cada una entre las que dicen lo mismo (la primera o la segunda de dos, en
+dónde está cada una, y cada una se sigue alcanzando por su `ref`. La forma del id dice el lugar:
+`tarea:c-1a2b3c` es una casilla y `tarea:T84`, la tarea con su archivo. Una casilla con un id puesto a mano (`T84`) se
+nombra con su documento, `tarea:proyectos/faro:T84`. Dos casillas iguales sin id son dos en la lista: la lectura dice cuál es cada una entre las que dicen lo mismo (la primera o la segunda de dos, en
 el orden del documento; `repetida` en la fila), y se le escribe a esa, que recibe su propio id. Si entretanto
 cambió cuántas casillas dicen eso (alguien agregó o borró una igual), no se adivina: un 409, y nada cambia.
 
@@ -632,78 +722,190 @@ otra máquina (pedido `responder` por el bus). El contrato, en [contratos.md](co
 
 ### Lo que espera a la persona, junto
 
-Hay varias maneras de que algo espere una decisión de la persona, y cada una vive donde vive: el permiso o la pregunta
-en vivo de un hilo (la terminal, `esperas.json`, `mod/pregunta.json`), lo que un agente dejó para decidir en una tarea
-(su `avance`, en el archivo de la tarea), un mensaje que el freno de cadenas retuvo (el registro del bus). `telar
-esperas` (y `GET /esperas`) las junta en una sola lista, sin mover ninguna de su lugar
+Una **tarea** es un trabajo con un resultado y es de quien la hace. Una **decisión** es una elección que solo la persona
+puede hacer para que un trabajo siga (docs/principios.md, «Quién decide»): cuelga de una tarea, y la plantea el agente que
+la trabaja. A la persona le llegan por eso dos cosas: decidir y hacer. En la misma lista va también lo de un hilo detenido
+en su turno: el permiso o la pregunta en vivo (la terminal, `esperas.json`, `mod/pregunta.json`).
+
+**Las decisiones** (`telar.decisiones`, el tipo `pregunta`, `telar decisiones`; hasta diciembre de 2026, el módulo de
+preguntas, que esto reemplaza: conserva sus archivos, `.telar/preguntas.yaml` y sus direcciones, `pregunta:<repo>/<id>`.
+`decision:` es de quien lleva el registro de las ya tomadas, las «decisiones del registro»):
+
+- **El archivo** (`archivo.py`) es markdown, uno por decisión, en la carpeta que declara cada repositorio. De antes a hoy se
+  le agregaron los motivos, qué cambia con cada opción y el material; una de antes se lee y se contesta igual, y dice que
+  llegó sin contexto (`campos.sin_contexto`).
+- **Lo obligatorio** (`contexto.py`) se exige al plantearla, por cualquier camino (la orden, la API, `replantear` no): la
+  tarea, uno o más motivos, qué pasa, qué cambia con cada opción, la recomendada y por qué, y el material. Lo que falta se
+  dice todo junto, con la orden que lo agrega. Sin motivo, la respuesta es que la decisión es del agente.
+- **Con la tarea** (`acciones.py`): al plantearla, la tarea queda en `espera` de esa dirección, salvo que ya esperara a
+  otra persona. Contestarla escribe en la historia de la tarea la opción, quién la eligió y la dirección de la decisión, la
+  deja esperando la siguiente que tenga abierta (o activa), y le avisa a quien la planteó. Cerrar la tarea retira las que le
+  quedaban. Si la tarea o el aviso fallan, la respuesta no se pierde: queda en la decisión, con la falla dicha.
+- **Una vencida** no se elige sola. El periódico de fábrica `decisiones` (cada hora, si la raíz tiene decisiones y no está
+  el módulo de antes) la pasa a `caducada` y despierta a quien la planteó, para que la retire o la replantee.
+- **El feedback** de cómo se planteó (la acción `feedback`, solo de la persona) queda en la historia de la decisión y en el
+  documento de criterios (`criterios.py`: `criterios:` en el `.telar/preguntas.yaml` de la raíz), en su sección
+  «Registro». El contexto de cada agente trae ese documento, así que rige desde la próxima sesión. `criterios.anotar` acepta
+  cualquier dirección: es la misma puerta para lo que se diga de algo ya hecho.
+
+**Las tareas no llevan propuestas adentro.** El `avance` (`preparado`, `cerrar`, `pregunta`, `choca`) ya no se escribe:
+`proponer` se niega y dice qué hacer. Lo que hay que elegir es una decisión sobre la tarea; una terminada la cierra el agente
+con su prueba; y la que solo la persona puede hacer es una tarea suya con su `impedimento` (`pasar`: una categoría de
+`IMPEDIMENTOS` y su detalle), con lo preparado en el contexto. Dejarle una tarea sin decir el impedimento, desde un hilo, es un 422;
+a la persona y a la página no se les pregunta. `telar objeto tarea: --impedimento` los lista todos (o los de una categoría).
+Los `avance` que ya estaban escritos se siguen leyendo y contestando: lo preparado va a hacer y lo demás a decidir (`Espera.via`).
+
+`telar esperas` (y `GET /esperas`) junta todo en una sola lista, sin mover nada de su lugar
 ([propuestas/lo-que-espera-a-la-persona.md](propuestas/lo-que-espera-a-la-persona.md)):
 
 - **El contrato es de cada tipo de objeto.** `Tipo.esperando(ctx)` (`telar.objetos`) da los suyos que esperan, una
-  `Espera` cada uno: su dirección, una clase (`permiso`, `pregunta`, `avance:<marca>`, `retenido`), desde cuándo, un
-  título, un resumen corto, sus enlaces (el hilo o el proyecto) y lo propio en `campos`. Lo saben `permiso` (los hilos
-  vivos en espera; de otra máquina, según la foto que publica, si sigue en línea), `tarea` (las abiertas con `avance`,
+  `Espera` cada uno: su dirección, una clase (`decide`, `permiso`, `pregunta`, `avance:<marca>`), qué pide (`via`: `decidir` o `hacer`), desde cuándo, un
+  título, un resumen corto, sus enlaces (el hilo o el proyecto) y lo propio en `campos`. Lo saben `pregunta` (las decisiones abiertas, con lo justo de su tarea en `campos.tarea`), `permiso` (los hilos
+  vivos en espera; de otra máquina, según la foto que publica, si sigue en línea), `tarea` (las abiertas con un `avance` de antes,
   pedidas a la máquina donde viven) y `mensaje` (un tipo de solo lectura sobre el registro del bus: `mensaje:<id>`).
   Un módulo suma los suyos con `[objetos.X] esperando = "<orden>"`, una consulta suya.
 - **El servicio las junta** (`telar.servicios.esperas`): pide a la vez a cada tipo que sabe esperar (dos esperan al
   bus), ordena de la más vieja a la más nueva, y lo que no pudo leer de una fuente lo dice en `fallas` sin tirar las
   demás. Es de solo lectura: nada de aquí contesta, suelta ni toca el `avance` de una tarea. Cada cosa se contesta
   donde vive, por su dirección (`telar objeto`).
-- **Lo que cuesta, preguntado seguido.** El número de la barra la pide cada tanto, y dos fuentes cruzan la red. El
+- **Lo que cuesta, preguntado seguido.** La página la pide cada minuto y medio (táctica, para la franja), y dos fuentes
+  cruzan la red. El
   registro del bus se lee por partes (`bus.registro_al_dia`): `telar serve` recuerda, por secuencia del stream, lo que
   ya leyó; al bus le pregunta hasta dónde va y le pide solo lo nuevo, sin `asegurar` los streams (unos 4 s la primera
   vez desde el laptop; después, 1 s, casi todo conectar). Las tareas que viven en otra máquina se reusan si se leyeron
-  hace menos de 30 s (`Tarea.RECIENTE`), porque allá cada pedido corre `telar tipo tarea lista` entero.
+  hace menos de 30 s (`Tarea.RECIENTE`), porque allá cada pedido lee la lista entera.
 
-- **En la página**, es la pestaña «te esperan» del dashboard (`vistas/dashboard/esperas.ts`): los grupos por clase,
-  con los hilos que esperan ahora siempre arriba (un agente detenido en su turno) y después las decisiones que te
-  piden (la clase `decide`: las preguntas que un agente deja en un repositorio, del módulo preguntas), cada uno de lo
-  más viejo a lo más nuevo, con buscador y filtros por grupo. Su fila en DASHBOARD lleva el número de lo que pregunta
-  (los hilos que esperan, las decisiones y las preguntas en las tareas), que la pantalla relee cada minuto y medio
-  mientras la página se ve (`PestanaDashboard.cuenta`, en `vistas/hilos.ts`).
-- **También en «táctica»** (`vistas/dashboard/tactica.ts`: la pestaña, la vista del modo táctica en una configuración
-  que lo tiene; de fábrica, la primera de DASHBOARD): su bloque Decidir son las mismas esperas en el orden de la urgencia
+- **En la página, en «táctica»** (`vistas/dashboard/tactica.ts`: la pestaña, la vista del modo táctica en una
+  configuración que lo tiene; de fábrica, la primera de DASHBOARD). Hasta el 3-dic-2026 había además una pestaña «te
+  esperan», con los grupos por clase y el número de lo que pregunta en su fila de DASHBOARD; se sacó porque táctica ya
+  tenía todo (`telar.config.PESTANAS_RETIRADAS`: una configuración que la nombra se lee igual, y `telar doctor` lo
+  dice). Táctica lee lo que espera cada minuto y medio mientras la página se ve, se vea o no ella: una cadena
+  de mensajes cortada y una fuente que no se pudo leer los dice la franja de avisos. A la izquierda, **Decidir**: las esperas en el orden de la urgencia
   (`vistas/dashboard/urgencia.ts`: alguien espera > vence hoy > el plan la puso hoy > vence esta semana > antigüedad, sin
-  la marca de un agente; la deuda no entra), hasta siete filas, en lotes: las preguntas `decide` de un mismo agente, los
-  retenidos todos juntos y, de lo demás, lo de una misma clase y un mismo proyecto. Su barra lleva cuántas decisiones
-  esperan (todas, no solo las que preguntan). Un lote se contesta en la misma ventana, una tras otra. Las filas de
-  tareas (las de las vías y las de Hacer) llevan al pasar el mouse el ícono de fecha de la lista de tareas: mover la fecha
-  no contesta lo que espera, que sigue en su vía.
+  la marca de un agente; la deuda no entra), agrupadas por la tarea que detienen: cinco preguntas
+  de una tarea son una tarea con cinco decisiones, y se contestan en la misma ventana, una tras otra. Cada una es una tarjeta con qué
+  pasa, por qué es de la persona, el material y una fila por opción, con lo que cambia; una que no se deshace pregunta antes de contestar
+  de un clic. A la derecha, **Hacer**: primero las tareas que son de la persona por un impedimento, que va delante del título, y lo
+  «preparado» de antes; después lo de hoy. La tarea que espera una decisión no va en Hacer. El globo del título dice cuántas
+  decisiones esperan. Las filas de tareas llevan al pasar el mouse el ícono de fecha de la lista de tareas: mover la fecha
+  no contesta lo que espera.
 - **Y la deuda, en el filtro «deuda» de tareas**: lo vencido hace más de 30 días. El modo estrategia (mirar con calma; un modo
   de la configuración desde el 26-nov-2026, docs/configuracion.md) no tiene pantalla propia: abre en proyectos, con el tablero y las decisiones (módulos tablero y registro) como sus
   otras pestañas. La pantalla «estrategia», que juntaba esas fuentes en un recorrido, se sacó el 19-nov-2026
   (`telar.config.PESTANAS_RETIRADAS`).
 - **Se contesta en una sola ventana** (`web/contestar.ts`, que dibuja `componentes/contestar.ts` sobre `ventana()` y abre
-  `abrirVentana`, `web/ventana.ts`): un clic en la fila. Arriba el resumen, las opciones como filas que se eligen,
-  «Otra cosa…» (texto libre) y abajo «conversarlo» (la instrucción con la espera
+  `abrirVentana`, `web/ventana.ts`): un clic en una tarjeta de táctica, en la cabecera de Decidir o de una tarea (las recorre una tras
+  otra). Una decisión va en tres secciones que separa una línea: qué se decide (la pregunta, sus datos con su
+  ícono, qué pasa, por qué es de la persona, el material para mirar), las
+  opciones, sobre el fondo de una lista (lo que cambia con cada una, lo que no se deshace, marcado, y la recomendada con su
+  porqué) y, tenue, lo que no es elegir: retirarla con su motivo, y decir cómo se la plantearon («no debiste preguntarme»,
+  «faltó contexto», otra cosa), que sale con la respuesta, o solo, y no la contesta. A la derecha, la tarea que detiene. La ventana no explica: la frase de cada
+  ícono o etiqueta va en su globo. De lo demás, arriba el resumen y las opciones como filas que se eligen. «Otra cosa…» (texto
+  libre) es un campo siempre abierto: escribir en él lo elige, y elegir después una opción le quita la marca sin borrarlo. Al
+  pie, «conversarlo» (la instrucción con la espera
   como contexto; la de una pregunta de un agente va de entrada a quien preguntó) o «ir al hilo». Dos clics: uno elige y
-  el otro hace lo elegido, por el camino que ya existía: el `avance` de una tarea, `responder` (no le avisa al agente:
-  queda en su historia) o, si propone cerrarla, `cerrar` como propone; un retenido, `soltar` o `descartar` (que pregunta
-  antes, con el foco en «cancelar»); la pregunta en vivo de un
-  hilo, `POST /hilos/responder`, como la vista conversación; la de un módulo (`decide`), su acción `responder` con
-  `opcion` o con `texto`. Todo sobre la versión que se leyó: si cambió (409), la ventana relee la espera y lo dice, sin
-  mandar nada. Un permiso de la terminal no se contesta ahí: la ventana lo muestra y ofrece ir al hilo. Al pasar el
-  mouse por la fila, abrirla donde vive (su objeto, la tarea en su ficha) o ir a su hilo; de un retenido, además,
-  soltarlo (abre la ventana con «Soltarlo» elegido) o descartarlo (pregunta y lo hace), y con varios, la cabecera de su
-  grupo los descarta todos (la pregunta dice cuántos).
-- **Lo que hace recordar, a la izquierda** (`componentes/ficha-contestar.ts`): de una tarea o de una pregunta de un
-  módulo, la ventana crece y responde sin abrir otra cosa de qué se trata (el contexto entero), cómo se llegó aquí (la
+  el otro hace lo elegido (una opción que no se deshace pregunta de nuevo antes de salir), por el camino que ya existía: el `avance` de una tarea, `responder` (no le avisa al agente:
+  queda en su historia) o, si propone cerrarla, `cerrar` como propone; la pregunta en vivo de un
+  hilo, `POST /hilos/responder`, como la vista conversación; una decisión (`decide`), `contestar` con
+  `opcion` o con `texto`, y su acción `feedback`. Todo sobre la versión que se leyó: si cambió (409), la ventana relee la espera y lo dice, sin
+  mandar nada. Un permiso de la terminal no se contesta ahí: la ventana lo muestra y ofrece ir al hilo. Un mensaje
+  retenido no espera a la persona: se reanuda desde su aviso de la franja (o con `telar mensaje --soltar|--descartar <id>`).
+- **Resuelta una decisión, se abre la siguiente** (`recorrer`, `web/contestar.ts`): contestada o retirada, la ventana sigue
+  con la próxima de la pestaña «decisiones», en su orden y dando la vuelta, hasta que no quede ninguna. No avanza si el envío
+  falla, ni con solo el feedback (que no la resuelve), ni al cancelar. La cabecera dice cuál es de cuántas («3 de 8»), y
+  «siguiente» (`s`) pasa sin contestar: lo escrito queda guardado. La cola la da Táctica (`porDecidir`), se abra desde donde se
+  abra; la propuesta de una tarea y un hilo detenido se contestan solos.
+- **«Ahora no»** (de aprobar, en su tarjeta y en la ventana) no contesta: la tarea no cambia, al agente no le llega nada
+  y la propuesta sigue pendiente. La espera sale de táctica hasta mañana a las seis, o hasta que la propuesta cambie
+  (`telar.despues`: se guarda la dirección con la versión que se vio, en el estado de la máquina donde vive la espera, por
+  el bus si es otra; `POST /esperas/despues`). `telar esperas` la sigue dando, con `despues`; táctica la pone al final de
+  Decidir, en una línea tenue «N para después», que al abrirla dice cuándo vuelve cada una y ofrece «volver a táctica».
+- **Lo que hace recordar** (`componentes/ficha-contestar.ts`): de una tarea que espera y de la que detiene una
+  decisión, en una columna a la derecha (la ventana crece), responde sin abrir otra cosa de qué se trata (el contexto entero), cómo se llegó aquí (la
   historia, con quién: tú, el agente, lo que aplicó, una reunión; la creación y las últimas cuatro a la vista, lo del
   medio plegado), qué está en juego (el peso, quién espera, la fecha y si es dura, lo que bloquea) y qué hay
   relacionado (de dónde salió, dónde se trabaja, el proyecto con su estado y las otras tareas abiertas, como enlaces que
-  se abren en la página). La tarea entera se lee al abrirla (`GET /tipos/tarea/<id>`), y su proyecto (`GET /proyectos`,
-  una vez por página) y las otras del proyecto (`GET /tipos/tarea?proyecto=…`) después; lo que todavía no llega, se
-  dice. De una pregunta de un módulo, su resumen, su porqué, su detalle y su archivo. Lo que se pide y las opciones,
-  enteras, a la derecha; en el teléfono, una pantalla con las dos una debajo de la otra.
+  se abren en la página). La tarea entera se lee al abrirla (`GET /objetos/tarea:<id>`), y su proyecto (`GET /proyectos`,
+  una vez por página) y las otras del proyecto (`GET /objetos/tarea:?proyecto=…`) después; lo que todavía no llega, se
+  dice. De una decisión de antes, sin tarea, su resumen, su porqué, su detalle y su archivo van en las mismas tres
+  secciones, sin la columna. Lo que se pide y las opciones, enteras, a la izquierda. En el teléfono, una sola columna: de una
+  tarea, la ficha y después lo que se pide; de una decisión, la tarea es una línea de la primera sección, que la abre y se
+  despliega.
 - **La barra de la tarea, en el encabezado** (`vistas/dashboard/barra-tarea.ts`): la misma de su ficha en la vista
   tareas, con sus íconos, colores y globos: la estrella y compartir delante del título, y al final la fecha, esperar a,
   la prioridad, quién la hace, el tamaño, hecha y descartar, menos lo que la ventana ya hace a su manera (al cerrar, hecha
   y descartar son sus opciones; en lo que pide hacer, hecha es «Hecho»; la instrucción es «conversarlo»). Llega con la
-  ficha de su proveedor (`GET /tareas/<id>`), y cada una corre como en la ficha (`tareas.ts`, `correrAccion`: la fecha
+  ficha de su proveedor (`GET /objetos/tarea:<id>/ficha`), y cada una corre como en la ficha (`tareas.ts`, `correrAccion`: la fecha
   con elegirFecha), sin cerrar la ventana: la tarea se relee y lo que se conteste va sobre su versión de ahora. Mover la
   fecha, la prioridad o el tamaño no contesta la propuesta; esperar a alguien, hecha o descartar sí, y la ventana se
   cierra con lo hecho. Sin teclas, para no pisar las de la ventana.
 
 La forma, en [contratos.md](contratos.md), «telar esperas --json».
+
+### Lo que hicieron los agentes, junto
+
+Lo que hace un agente queda en la historia del objeto que tocó; eso no se repite en ninguna parte. «Lo hecho»
+(`telar.pasadas`, `telar.hecho`) es lo poco de eso que la persona querría saber, en un solo registro, el de las pasadas.
+Entra de dos formas: una pasada entera (`telar vista <clave> --agregar`) o una cosa suelta (`telar hecho`, cualquier hilo,
+nocturno o periódico), que es una pasada de un elemento con quién la hizo. Al ser la misma lista, los días, el mundo de
+cada cosa y lo visto por mundo son los mismos.
+
+- Vive en una máquina (`en` de la vista). Desde otra se escribe y se lee por el bus, sin copia.
+- Las decisiones que planteó una pasada se guardan por su dirección (`telar.pasadas_decisiones`), y se leen de su archivo al
+  mostrarlas: una ya contestada se ve contestada.
+- «Visto hasta esa» es por orden de llegada: una pasada larga empieza antes y llega después que una cosa suelta.
+- «Deshazlo» no deshace: le manda a quien lo hizo un mensaje de la persona, en modo pedido, con lo que anotó de cómo se
+  deshace. Si ya no existe, se dice, y se dice cómo se deshacía.
+
+La forma, en [contratos.md](contratos.md), «telar hecho»; por qué solo lo que vale la pena, en
+[principios.md](principios.md), «El foco».
+
+### Las tareas que viven junto a lo suyo
+
+Además de la carpeta única, un repositorio puede tener las suyas en la carpeta de cada proyecto (`telar.tareas_de_carpeta`;
+qué declara, en [perfil.md](perfil.md#las-tareas-de-cada-proyecto-telartareasyaml)). Son el mismo tipo, con el mismo lector,
+las mismas acciones y la misma dirección (`tarea:far-3f9a`): cada `tareas/` es una `Carpeta` más, con su índice. Lo que
+cambia es de quién son:
+
+- **No hay una máquina que mande.** El repositorio está en varias, y lo escriben personas con un editor. Se lee y se escribe
+  la copia de aquí, como una casilla o una decisión, y no van por el bus: lo que se le pide a otra máquina son las de su
+  carpeta única. Por eso el id no es un número que sigue: es un prefijo y cuatro cifras al azar, comprobado contra todas
+  las que se ven desde aquí. Si aun así dos copias eligen el mismo, es un 409 que dice dónde está cada una.
+- **Lo que dice dónde está no se guarda dos veces.** El proyecto y el mundo salen de su carpeta, y no se editan.
+- **Encontrarlas.** Con `**/tareas` hay que recorrer el repositorio (entre 0,1 y 0,9 s en uno de 27.900 archivos), y eso no se
+  hace en cada lectura: lo hallado va al estado de telar y vale un minuto, o hasta que cambie el índice de git.
+- **Un cambio son hasta dos archivos**, la tarea y la línea del índice de su README, en un solo commit.
+- **El índice que chocaría** (`telar.fusion_indice`): dos copias que agregan una tarea escriben la misma zona del
+  README. Un driver de git propio (`merge=telar-indice`, que declara el repositorio) fusiona los ids como conjuntos,
+  solo en los trozos que caen enteros dentro del índice; lo demás choca como siempre. Va en `telar.git._integrar` con
+  `-c`, por invocación, para no escribir en la configuración de nadie. No puede regenerar desde los archivos: a mitad de
+  un rebase el árbol no tiene los del otro lado; eso lo hace después `telar tareas indice`
+  (`tareas_de_carpeta.regenerar`). Una línea nueva entra en su lugar por id (`con_linea`): con ids al azar, dos copias
+  casi nunca escriben en el mismo lugar, y el driver casi no tiene qué resolver.
+- **Lo que se exige al crear** (`servicios.exigir`, con `rige: true`): una sola función, por la que pasan `crear`, `a_archivo` y
+  `mover` antes de escribir, con la tarea ya armada y sin lo que telar deduce. Las filas que valen son las de
+  `telar.tipos.validar`, las mismas de `telar tareas validar`. Se mira en la máquina que escribe el repositorio, que es la que
+  corre la orden. La página no sabe de antes si se exige algo (depende de la carpeta donde le toca nacer): la pide, y si vuelve
+  un 422 con `exige`, pregunta y la pide otra vez (`web/tarea-nueva.ts`).
+- **Mudar una tarea** (`servicios.tipos.mover`): el destino primero (con `Carpeta.crear(…, id=…)` si el prefijo no
+  cambia), el origen después, y si el origen no se puede borrar, se deshace el destino. La de la carpeta única se borra
+  con el `borrar` de siempre, también por el bus: no hay un pedido nuevo.
+- **La casilla que copia una tarea** (`telar.casilla_copia`): se reconoce por su id o por el código del comienzo
+  (`ordenes.pendientes.copiadas`), y solo si lo parece se pregunta qué tareas existen, también por el bus. `unir`
+  escribe la historia de la tarea fuera del candado de los documentos (`vinetas._ESCRIBIENDO`), que escribir la tarea
+  también toma (su índice), y vuelve a buscar la casilla antes de cambiar el documento.
+- **De casilla a archivo** (`telar.casilla_a_archivo`): el archivo primero, el documento después, y si el documento no se
+  pudo escribir, el archivo se borra. El texto entero de la casilla va al contexto: la prueba de una hecha está ahí.
+- **Validar es leer** (`telar.servicios.validar_tareas`): lo que no calza se dice, en la lista y en `telar tareas validar`,
+  y no se esconde ni se corrige solo. Quién es cada dueño (una persona sin trabajo propio, un agente u otra persona del
+  equipo) no lo sabe el tipo: se lo pasa el servicio, que tiene la configuración (`servicios.tipos.quien_es`).
+- **Quién la tiene, sin el campo.** El formato de una de proyecto marca la tarea que lee (`_pide_quien`, que no es un
+  campo ni sale en el JSON), y con esa marca las acciones ponen `quien_la_tiene` aunque el archivo no lo traiga.
+- **Despertar al cerrar** (`servicios.tipos._despertar`): después de un cierre, la misma máquina busca las que esperan
+  esa tarea entre lo que escribe y les aplica `vuelve`, una acción interna. No va por el bus: la carpeta única de otra
+  máquina despierta las suyas cuando el cierre le llega a ella.
+- **Los ids de antes** (`tareas_de_carpeta.alias`): un id que no es de ninguna tarea se busca entre los `antes`, solo
+  después del 404, así que abrir una por su id de siempre no cuesta nada más.
 
 ## La página
 
@@ -735,21 +937,75 @@ los lienzos y las apps del dashboard, que son páginas de afuera (aisladas con `
   en su archivo de `vistas/dashboard/config/` y nombrada en su registro (`configuracion.ts`): una sección nueva
   es un archivo más.
   `vistas/dashboard/panel.ts` es el núcleo: lee la configuración y el día, lleva las pestañas y las teclas, y le
-  pasa cada acción a la pantalla que la declara. Cada pantalla (táctica, ahora, tareas, los bloques, proyectos,
-  el calendario, las secciones, el equipo, «te esperan») vive en su archivo con su estado, su HTML y sus acciones, y recibe del
-  núcleo lo que dice `vistas/dashboard/pantalla.ts`: una pantalla nueva es un archivo más. Todo se pinta en
+  pasa cada acción a la pantalla que la declara. Cada pantalla (táctica, tareas, los bloques, proyectos,
+  el calendario, las secciones, el equipo) vive en su archivo con su estado, su HTML y sus acciones, y recibe del
+  núcleo lo que dice `vistas/dashboard/pantalla.ts`: una pantalla nueva es un archivo más. Cada minuto el núcleo
+  relee lo que tiene más de cinco minutos; la pestaña de un bloque con lienzo que se ve, no (`vistas/dashboard/
+  bloques.ts`): su lienzo se tiene al día solo, y releerla rehacía su iframe. ↻ y r la releen. Todo se pinta en
   `vistas/dashboard/vista.ts`, que filtra, ordena y atiende los clics y las teclas. Sus atajos valen solo mientras se ve, y nunca mientras se escribe en un campo
-  de afuera (el buscador de la barra, una terminal). El calendario tiene dos vistas, el día y la semana de lunes a
+  de afuera (el buscador de la barra, una terminal). La de tareas (`vistas/dashboard/lista-tareas.ts`) es, desde el 14-dic-2026, una sola
+  lista: todas las pendientes, sin tope, cada una una fila de borde a borde que se lee entera (el título en hasta dos
+  líneas y, debajo, el código, el proyecto, el tamaño y la fecha), en el orden de fábrica (las vencidas, las de hoy y
+  después la urgencia: la prioridad manda, la fecha desempata), con el buscador, los filtros con su cuenta (el tamaño
+  entre ellos) y los otros órdenes en su menú; abajo, pegadas al pie, las acciones de la elegida y la barra de mensaje.
+  A la derecha, el detalle de la elegida (`vistas/dashboard/lado-tarea.ts`): los campos de su archivo, su cuerpo, su
+  historia y sus acciones, que son las de siempre (completar por el cierre de la lista, con cómo se sabe si se escribe; esperar y anotar por la ficha,
+  responder por Contestar, pasar y las demás del tipo por `web/accion-objeto.ts`). Sigue a la elegida con ↑ ↓; lo cierran
+  su ✕ o ⎋ (se recuerda en el navegador) y un clic en una fila lo abre. Vale para una T### y para la de un proyecto; de
+  una casilla o de la de otro proveedor muestra lo que tiene y dice que no hay archivo. En una columna (780 px o menos)
+  es una pantalla propia, como el detalle de un proyecto: un clic la abre, «‹» o ⎋ vuelven a la lista.
+  Ordenada por proyecto va en secciones, una por proyecto y las sin proyecto al final, con cuántas tienen y cuántas
+  vencidas de lo que se ve; las arma la vista sin repintar (`ponerTareas`) con la pieza de siempre (`componentes/seccion.ts`),
+  y qué órdenes van así lo dice `SECCIONES`. Un clic en la cabecera pliega la sección y su ◎ deja abierta solo esa (otro clic,
+  todas); se recuerda en el navegador (`telar.tareas.plegado`). Buscando se abren las que tienen algo que calza, sin tocar lo
+  recordado. ↑ ↓ saltan lo plegado, y una elegida que queda adentro pasa a la que se ve más cerca.
+  Cada proyecto dice ahí su cobertura (`cobertura.ts`; la lista la deja en un `<template>` por proyecto y la vista la pone en su
+  sección): la cabecera, su próxima acción con fecha y sus hitos de los próximos 14 días, con cuántos sin preparar; bajo ella, un
+  hito por fila con la tarea que lo prepara (`telar.cobertura`, y `prepara` en la fila de una tarea de otra máquina). Un proyecto
+  activo sin ninguna tarea con fecha de hoy en adelante es un «hueco» y tiene su sección aunque esté vacía (esas van al final, tras
+  las que tienen tareas), salvo con un filtro de modo, tamaño o clase. Activo es el que su repositorio da en ejecución o en cierre (`seccionDe`, sin lo supuesto). Se mide
+  con todas las tareas del día, no con las que dejan ver los filtros.
+  Ordenada por clase usa las mismas secciones (`SECCIONES`), en un orden fijo: las mías, las de un agente, las de cadencia, las de
+  otros y los huecos, juntos. Cada tarea va en una sola (`grupoDe`, dia.ts): la de cadencia, en la suya aunque sea mía, y su
+  cabecera dice cuántas lo son. Lo plegado se recuerda aparte de lo de los proyectos (`telar.tareas.plegado.clase`).
+  Abre en la revisión (`seccionRevision`), otro orden con secciones: arriba, abiertas, las que esperan a la persona y los cierres
+  por confirmar (`Dia.cierres`); debajo, plegadas y por proyecto, las vencidas y las que no tienen dueño; al final, los huecos. Lo
+  que va en orden no sale, salvo que se busque. Rigen el mundo, el área y el estado del proyecto, y no los demás filtros, que son
+  de los otros órdenes: elegir uno pide la lista. Lo plegado se recuerda en `telar.tareas.plegado.revision`. La lista entera es
+  el orden «importancia».
+  El área y el estado del proyecto (`filtros-tarea.ts`) son dos filtros de varias (`activas`, componentes/filtros.ts): dentro de
+  uno rige cualquiera de las elegidas, entre los dos se cruzan, y el menú sigue abierto mientras se eligen. Rigen en todos los
+  órdenes y sobre los huecos. El área es el campo `area` del perfil; el estado, la sección de la página de proyectos
+  (`seccionDe`), y un negocio, que tiene una etapa de venta, va en «negocio». Una tarea sin proyecto está en «sin área» y en «sin
+  proyecto». Lo elegido se guarda (`tar`, `tes`) y rige cuando está entre las opciones: los proyectos llegan después que las
+  tareas. No reemplazan a otro filtro: el mundo sale de la carpeta, y el orden por proyecto junta sin elegir. En el teléfono los
+  filtros van todos plegados, en los renglones que hagan falta.
+  La lista por importancia abre con el responsable en «mías»: solo lo que espera a la persona, por un impedimento o por una decisión
+  ([contratos](contratos.md#cuáles-son-de-la-persona)). Lo dice telar (`telar.mias`, el campo `mia` de cada fila), porque hay
+  que leer las decisiones. Lo demás está a un clic, en «las demás», y si no hay ninguna suya la lista vacía dice quién las
+  tiene y las muestra. Las cuentas son las del responsable puesto.
+  Juntó «foco» (de a cinco tarjetas, el resto esperando su turno) y «lista» (la tabla que abría en «esta semana»); la
+  acción `foco` lleva a ella y lo dice. «Esperando» es su otra vista. El calendario tiene dos vistas, el día y la semana de lunes a
   viernes (`vistas/dashboard/semana.ts`), con el mismo dibujo: una cita (con otras personas) va llena, un bloque
   propio va rayado y del color de su clase, la rutina es una línea, y lo que se cruza se marca. Qué es cada
   evento lo decide `clases.ts`, con lo que dice el plan del día o, si no hay, con sus invitados y su título. La
   semana dice además en qué se va su jornada: las horas por clase, lo libre y lo estratégico bloque por bloque.
 - **Un hilo** tiene vistas, en un registro (`pagina/src/web/vistas-hilo.ts`): la terminal (⌥T), la lectura (⌥L,
   solo la respuesta final del agente, con un renderizador por fuente; la conversación la deja el mod de telar en
-  la casilla, y sin él se lee del registro del agente) y la conversación (⌥C). A su derecha, su barra (`web/lado.ts`), con
-  una pestaña por hoja: la ficha de su agente, sus notas (`web/borradores.ts`, ⌥B: los próximos prompts, que guarda
-  telar), sus códigos y su contexto. Una vista nueva es una entrada del
-  registro, con su `montar`: se dibuja en un elemento de la página y se cierra cuando ya no hace falta (de las
+  la casilla, y sin él se lee del registro del agente) y la conversación (⌥C). En la conversación y en la lectura las
+  respuestas se comentan como un .md, con la capa del visor (`web/comentarios.ts`) y el origen de `web/respuestas.ts`:
+  cada vista se registra ahí con lo que muestra, y en la conversación cada respuesta es un trozo de la capa, con su
+  fuente. La terminal no comenta. Lo que escribe un agente se dibuja como lo escribió para la terminal
+  (`fuente.dibujar` con `saltos`): un salto de línea simple se respeta, una línea entera en negrita es un título y un
+  bloque escrito justo debajo de otro va junto a él; un documento se dibuja como siempre. La conversación es para leer:
+  una columna acotada, renglones holgados, una línea de aire entre bloques, las listas con la marca en la columna del
+  texto, y más tenue y más chico lo que no es la respuesta (lo que dijo entre herramientas, sus pasos, los avisos del
+  arnés); `window.telar.ensayoConversacion()` la muestra con un hilo de juguete. Una vista de un hilo sin máquina que la lista dice de otra (la ventana de aquí de uno
+  de allá) lee de esa (`maquinaDeLectura`), y relee al saberlo. A su derecha, su barra
+  (`web/lado.ts`), con una pestaña por hoja: la ficha de su agente, sus notas (`web/notas-hilo.ts`, ⌥B: lo que conviene
+  recordar de su conversación, de la persona o de un hilo o un agente, que guarda telar; `docs/notas-del-hilo.md`), sus
+  comentarios sobre las respuestas (siempre: los del texto, con su número, si van con el próximo mensaje o cuándo
+  llegaron; vacía, cómo se comenta en la vista que se ve), sus códigos y su contexto. Una vista nueva es una entrada del registro, con su `montar`: se dibuja en un elemento de la página y se cierra cuando ya no hace falta (de las
   terminales quedan abiertas las ocho últimas). «Compartir» se dibuja igual (`web/compartir.ts`). En las tres vistas,
   las rutas de archivo que escribe el agente son enlaces al visor de documentos (`web/rutas-agente.ts`), en la máquina
   del hilo. El visor (`web/carpeta.ts`) no es una vista: es una ventana (`abrirVentana`) encima de lo que se mira,
@@ -757,13 +1013,24 @@ los lienzos y las apps del dashboard, que son páginas de afuera (aisladas con `
   y `doc:<hilo>` (la carpeta del hilo y su documento), y venga de donde venga (un enlace, ⌘K, Todo, un aviso, una
   dirección, un nombre suelto que tiene varios candidatos) es el mismo. Una relativa es de donde arrancó
   el agente, que según `[agente] carpeta` es la carpeta del hilo o la raíz: se prueba primero la del hilo y
-  después la raíz, y se abre la que existe. El visor lee una lista cerrada (`telar.servicios.archivos`): la raíz,
-  `[repos]`, lo que declaran las apps y la carpeta de un hilo de esa máquina aunque esté fuera de la raíz (su
-  vínculo, o el worktree de un hijo con rama), resuelta, sin un enlace que escape; y recorre la carpeta que
-  contiene el archivo sin salirse de ella. Una de otra máquina va como `máquina:ruta` (la carpeta del hilo,
+  después la raíz, y se abre la que existe. El visor lee cualquier archivo de la máquina (`telar.servicios.archivos`),
+  salvo lo secreto: las llaves y credenciales de la carpeta personal (`~/.ssh`, `~/.gnupg`, `~/.aws`…), lo que por su
+  nombre es una llave (`.env`, `id_ed25519`, `*.pem`) y las de telar (la llave de la página, el token del bus); un
+  enlace cuenta como lo que apunta. El clic de la persona en una ruta ya es su decisión, y la página ya le da una
+  terminal: pedirle que apruebe otra vez no protegería nada. Lo que otra máquina pide por el bus tampoco alcanza lo
+  que veta `[bus] no_leer`. Escribir sigue siendo solo bajo la raíz. El visor recorre sin salirse la carpeta
+  conocida que contiene el archivo (la raíz, `[repos]`, la carpeta de un hilo de esa máquina aunque esté fuera de la
+  raíz, o una carpeta de telar, como la de entrada, `[bus] entrada`); lo demás, desde su carpeta y hacia arriba, de
+  solo lectura. Una de otra máquina va como `máquina:ruta` (la carpeta del hilo,
   relativa a la raíz de allá, con `../` si está fuera): el backend se la pide a esa máquina por el bus
   (`archivo-leer`, con `documento`), que la arma con sus límites, y las rutas vuelven con la máquina delante para
-  seguir recorriendo allá. Una dirección web (texto, un enlace, o un hipervínculo OSC 8 de la terminal) abre una pestaña
+  seguir recorriendo allá. Si no está donde se pidió, el backend la busca en la máquina de la página y en las otras
+  que no se sabe que están fuera de línea, y la abre donde esté, diciéndolo: un agente escribe a menudo la ruta de
+  algo que dejó con `telar archivo` en la entrada de otra máquina. Lo que no se pudo mostrar (no está, es secreto, su
+  máquina no contesta, no se pudo leer) es un estado de la casa (`componentes/estado-documento.ts`), con la ruta y lo
+  que se puede hacer. Un `.md` de la raíz se edita en el mismo visor (el lápiz: `web/editar.ts`, con CodeMirror en
+  `editor.js`, que se baja la primera vez) y se guarda en su lugar con la versión de lo que se abrió, sin pisar un
+  cambio de afuera (`PUT /archivos/md`; en otra máquina, `archivo-escribir` por el bus; docs/contratos.md). Una dirección web (texto, un enlace, o un hipervínculo OSC 8 de la terminal) abre una pestaña
   nueva en el navegador de la persona. En la terminal, una ruta o una dirección que llegó partida en varias filas
   se encuentra entera (`web/enlaces.ts`): Claude Code corta él sus líneas al ancho de su caja, con saltos de
   verdad, así que una fila que llega al borde derecho sigue en la de abajo si lo que cruza el corte es más largo
@@ -771,8 +1038,14 @@ los lienzos y las apps del dashboard, que son páginas de afuera (aisladas con `
   módulos, que dice `/api/objetos/tipos`) también es un enlace: `navegador/app.ts` abre una tarea en su ficha, un
   archivo o un proyecto en el visor y un hilo como la barra, y cualquier otra en la vista del objeto
   (`web/objeto.ts`: `/api/objetos/<dirección>`, con sus enlaces y sus acciones). Un `.html` el visor lo muestra
-  dibujado, en un iframe aislado (`/api/archivos/ver`, con `sandbox`: sus scripts no ven la llave ni la API de la
-  página), con su código a un clic. Al final del archivo, sus conexiones en el grafo (`/api/modulos/grafo/vecinos`,
+  dibujado y entero, pese lo que pese, en un iframe aislado (`/api/archivos/ver`, con `sandbox`: sus scripts no ven la
+  llave ni la API de la página), con su código a un clic (que se pide al mirarlo: el documento no trae el .html). El
+  iframe lo carga desde una dirección con forma de carpeta, con un boleto firmado y de pocas horas
+  (`/api/archivos/carpeta/<boleto>/…`), y así lo que nombra con rutas relativas (sus imágenes, su CSS, su JS, también
+  con `../`) se pide al lado y llega: el iframe no lleva la cookie de la página, y la llave nunca entra en él. Un
+  archivo de otra máquina que no cabe en una respuesta del bus (1 MB) llega por trozos (`archivo-leer` con `trozo`, de
+  a 512 KB y cuatro a la vez). Un `.md` o un texto se muestra entero hasta 32 MB (medido: uno de 25 MB, en 6,6 s); más
+  grande, su comienzo. Un binario es un estado más de `componentes/estado-documento.ts`, con «bajar». Al final del archivo, sus conexiones en el grafo (`/api/modulos/grafo/vecinos`,
   si la máquina del archivo tiene el módulo): se piden después de mostrarlo, porque el grafo lee el repositorio
   entero, y la barra dice cuántas hay. La primera fila del visor es la barra de una pantalla con el nombre del
   archivo; un enlace a otro archivo lo abre ahí mismo, y «‹» delante del nombre (o ⌫) vuelve al anterior. Un .md o un
@@ -829,7 +1102,7 @@ los lienzos y las apps del dashboard, que son páginas de afuera (aisladas con `
 clásico; los dos llaman a `telar agente evento`) anota «te espera» en el estado; el nodo lo publica en el bus y la barra de cada máquina lo pinta.
 «Terminó» y no lo viste cuenta como «te espera».
 
-**Un agente le pide algo a otro.** El hilo A corre `telar mensaje B "…"`. El mensaje va al bus, el
+**Un agente le pide algo a otro.** El hilo A corre `telar mensaje B "…" --modo pedido`. El mensaje va al bus, el
 nodo de la máquina de B lo deja en su casilla, y el gancho de B se lo entrega al terminar su turno.
 
 **Una tarea se trabaja.** El dashboard pide las tareas (`/hoy`, que consulta al proveedor). Con ▶,
@@ -844,9 +1117,10 @@ primer mensaje. Con ✓, corre la acción «hecha» que el proveedor ofreció.
 | que telar entienda mis proyectos | el perfil (`.telar/perfil.yaml`) | sí |
 | ver mis tareas | `[proveedores.tareas]`: `markdown`, `tipo` o `comando` | sí, con `markdown` o `tipo` |
 | ver mi agenda | `[proveedores.calendario]`: iCal o `gws` | sí |
-| una pestaña propia en el dashboard | `[vistas.x]` con `aparece = "pestana"`: un comando que imprime una página (antes `[bloques]`, que se sigue leyendo) | no: un script |
-| una app (un juego, un visor) | `[vistas.x]`: una página, un archivo o una URL (antes `[apps]`) | depende |
-| algo que corra solo | `[disparadores.x]`: un reloj (`cuando`), una tecla o un cambio; o `telar periodicos crear …` | sí |
+| una pestaña propia en el dashboard | `[vistas.x]` con `aparece = "pestana"`: un comando que imprime una página | no: un script |
+| una app (un juego, un visor) | `[vistas.x]`: un comando, un archivo o una URL | depende |
+| algo que corra solo | `telar periodicos nuevo …`: a una hora (`--cuando`) o al cambiar algo (`--al cambio:tareas`) | sí |
+| un botón que le encargue algo a un agente | `[atajos.x]`: un mensaje guardado | sí |
 | un agente residente | su carpeta con `CLAUDE.md` y, si se quiere, un `agente.toml` (nombre, para qué, modelo) | sí |
 | empaquetar todo lo anterior | un módulo con `modulo.toml` | — |
 | que otro agente o script use telar | la CLI con `--json` o la API ([contratos.md](contratos.md)) | — |
@@ -895,7 +1169,7 @@ tipo    = "tipo"
 carpeta = "~/notas/tareas"     # la misma
 ```
 
-La ficha y sus botones salen de las acciones del tipo; desde la terminal, `telar tipo tarea …`.
+La ficha y sus botones salen de las acciones del tipo; desde la terminal, `telar objeto tarea:T84 …`.
 
 ### Nivel 3: tu propio gestor, por un puente (un script)
 
@@ -912,7 +1186,7 @@ El programa imprime una lista. Solo `texto` es obligatorio:
 
 ```json
 [{"id": "T84", "texto": "Medir el alcance", "prioridad": "alta", "vence": "2026-06-30",
-  "etiquetas": ["faro"], "espera": "", "en_curso": false, "area": "trabajo"}]
+  "etiquetas": ["faro"], "espera": "", "en_curso": false, "mundo": "trabajo"}]
 ```
 
 Un puente completo para un `todo.txt` (el formato de [todotxt.org](http://todotxt.org)):
@@ -969,8 +1243,8 @@ detalle = ["/ruta/a/mis-tareas", "--ver", "{id}"]
   corre el ✓ de la lista, y `fecha` la que corre el selector de fecha al hacer clic en un atraso.
 - Una acción solo corre si el proveedor la ofreció: telar vuelve a pedir la ficha y toma el
   comando de ahí, nunca de quien hace clic.
-- Un agente usa lo mismo: `telar tarea T84 --json` lee la ficha, y
-  `telar tarea T84 --accion 0` corre la primera acción.
+- Un agente usa lo mismo: `telar objeto tarea:T84 ficha --json` lee la ficha, y
+  `telar objeto tarea:T84 ficha --params '{"accion": 0}'` corre la primera acción.
 
 ### Si tus tareas viven en otra máquina
 

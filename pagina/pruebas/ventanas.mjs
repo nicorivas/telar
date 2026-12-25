@@ -479,5 +479,40 @@ async function limpiar(t) { dialogo()?.remove(); t.vigia.abierta = null; documen
     await limpiar(t2);
 }
 
+// ── 10. una ventana que pide decidir (la forma común de una decisión): la pregunta, sus opciones con la recomendada, lo que
+//    destraba y cuánto le queda; un clic en una opción la contesta con `contestar` (sobre su versión), y lo escrito en
+//    la caja también; contestada, se cierra; si no salió, lo dice y se queda ──
+{
+    const decision = { pregunta: '¿Cierro la caja de noviembre?', recomendada: 'cerrar', destraba: 'el informe sale mañana', vence: '', sobre: '',
+        opciones: [{ id: 'cerrar', texto: 'cerrarla con la diferencia anotada', nota: 'corre caja cerrar' }, { id: 'esperar', texto: 'esperar', nota: '' }],
+        libre: { campo: 'nota' } };
+    const caja0 = { modulo: 'caja', id: 'cierre-11', version: 'c4', mundo: '', titulo: 'Caja', ayuda: '', icono: '', desde: '', lineas: [],
+        responder: null, acciones: [], escape: null, decision };
+    const p = C.propsVentanaModulo(caja0, { ahora: Date.parse('2026-11-23T10:45:00') });
+    assert.match(p.cuerpo, /vm-pregunta">¿Cierro la caja de noviembre\?/);
+    assert.match(p.cuerpo, /data-vm="opcion:cerrar"[^]*recomendada[^]*corre caja cerrar/);
+    assert.match(p.cuerpo, /destraba: el informe sale mañana/);
+    assert.match(p.cuerpo, /textarea class="vm-caja"/, 'libre: con la caja');
+    assert.ok(C.botonesDelPie(caja0).some(b => b.datos?.vm === 'responder'), 'y enviar');
+    const contestadas = [];
+    const t = telar({ hay: [caja0] });
+    t.deps.contestar = async (direccion, c) => { contestadas.push([direccion, c]); return t.contestar ?? { datos: { dice: 'hecho' } }; };
+    await t.vigia.revisar();
+    dialogo().querySelector('[data-vm="opcion:cerrar"]').click();
+    await dormir(2);
+    assert.deepEqual(contestadas, [['ventana:caja/cierre-11', { opcion: 'cerrar', version: 'c4' }]]);
+    assert.equal(dialogo(), null, 'contestada: se cierra');
+    await limpiar(t);
+    const t2 = telar({ hay: [caja0] });
+    t2.deps.contestar = async (direccion, c) => { contestadas.push([direccion, c]); return { error: 'cambió desde que se leyó' }; };
+    await t2.vigia.revisar();
+    caja().value = 'la reviso el lunes';
+    tecla(caja(), 'Enter', { metaKey: true });
+    await dormir(2);
+    assert.deepEqual(contestadas.at(-1), ['ventana:caja/cierre-11', { texto: 'la reviso el lunes', version: 'c4' }]);
+    assert.match(dialogo().querySelector('.vm-falla').textContent, /no pude: cambió/);
+    await limpiar(t2);
+}
+
 console.log('ventanas: ok');
 process.exit(0);

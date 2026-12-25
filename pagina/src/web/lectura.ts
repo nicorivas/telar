@@ -10,26 +10,47 @@
 //
 // ← → recorren las respuestas; mientras se mira la última, lo que el agente va escribiendo aparece solo. ⎋ vuelve
 // a la terminal.
+//
+// La respuesta se comenta como un .md en el visor (web/comentarios.ts, con el origen de web/respuestas.ts): se selecciona
+// un tramo, «comentar» junto a la selección o la tecla c, y la caja aparece en la hoja «comentarios» de la barra del hilo
+// (#lado); ⌘⏎ lo guarda y le llega al agente con el próximo mensaje de la persona. En el texto, lo comentado lleva su fondo
+// tenue y su número. Para eso la respuesta se dibuja con web/fuente.ts (el markdown con las líneas de su fuente, que es
+// donde se ancla lo seleccionado): su texto es el de sus mensajes finales unidos por una línea en blanco, el mismo contra
+// el que ancla telar.respuestas, entera (se pide con `enteras`: sin el corte de cada mensaje, para comentarla hasta el
+// final). ⎋ cierra primero lo abierto en la barra. Arriba, lo que preguntó la persona; un aviso del arnés que entró como
+// mensaje suyo (`arnes`: el fin de una tarea de fondo) no se muestra.
 import MarkdownIt from 'markdown-it';
 
+import * as fuente from './fuente';
+import { modelo } from '../modelo';
 import { I } from './iconos';
+import * as respuestas from './respuestas';
 import { atenderClics, enlazar } from './rutas-agente';
-import { type Vista, teclaParaLaVista } from './vistas-hilo';
+import { type Vista, maquinaDeLectura, teclaParaLaVista } from './vistas-hilo';
 
-interface Mensaje { quien: string; texto?: string; pregunta?: { estado?: string } }
-interface Lectura { fuente?: string; turnos?: Mensaje[][]; texto?: string; total_turnos?: number; recortado?: boolean; error?: string }
+interface Mensaje { quien: string; id?: string; texto?: string; arnes?: boolean; pregunta?: { estado?: string } }
+interface Lectura { fuente?: string; conversacion?: string; turnos?: Mensaje[][]; texto?: string; total_turnos?: number; recortado?: boolean; error?: string }
 
-/** Cómo se dibuja la conversación de una fuente: cuántas respuestas hay, y el HTML de la `i`-ésima. */
+/** Una respuesta que se comenta: su id (el de su primer mensaje final) y su texto (la fuente de lo dibujado). */
+interface Comentable { id: string; texto: string }
+
+/** Cómo se dibuja la conversación de una fuente: cuántas respuestas hay, el HTML de la `i`-ésima y, si se comenta, cuál
+ *  es y su texto. */
 interface Renderizador {
     cuantas(d: Lectura): number;
     dibujar(d: Lectura, i: number): string;
+    comentable?(d: Lectura, i: number): Comentable | null;
+    /** el índice de la respuesta de ese id; -1 si no está */
+    indiceDe?(d: Lectura, id: string): number;
 }
 
-const md = new MarkdownIt({ html: false, linkify: true, typographer: true });
+const md = new MarkdownIt({ html: false, linkify: true, typographer: true, breaks: true });
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Los turnos que traen una respuesta del agente (los de solo herramientas no se leen). */
 const conRespuesta = (d: Lectura) => (d.turnos ?? []).filter(t => t.some(m => m.quien === 'agente' && m.texto));
+
+const { finales, textoDeFinales: textoDe } = respuestas;
 
 const RENDERIZADORES: Record<string, Renderizador> = {
     // turnos: lo que preguntó la persona, y la respuesta final del agente: lo que escribió después de su último
@@ -39,19 +60,23 @@ const RENDERIZADORES: Record<string, Renderizador> = {
         cuantas: d => conRespuesta(d).length,
         dibujar(d, i) {
             const turno = conRespuesta(d)[i];
-            const pregunta = turno.filter(m => m.quien === 'usuario').map(m => m.texto ?? '').join('\n\n').trim();
-            const ultimaHerramienta = turno.map(m => m.quien).lastIndexOf('herramienta');
-            let final = turno.slice(ultimaHerramienta + 1).filter(m => m.quien === 'agente' && m.texto);
-            // si después de la última herramienta no escribió nada (todavía trabaja), lo último que dijo
-            if (!final.length) final = turno.filter(m => m.quien === 'agente' && m.texto).slice(-1);
-            const respuesta = final.map(m => md.render(m.texto ?? '')).join('\n');
+            const pregunta = turno.filter(m => m.quien === 'usuario' && !m.arnes).map(m => m.texto ?? '').join('\n\n').trim();
+            const final = finales(turno);
+            // con sus ids (lo que se comenta), con las líneas de su fuente (web/fuente.ts); sin ids (un telar de antes), como siempre
+            const respuesta = final[0]?.id ? fuente.dibujar(textoDe(final), { saltos: true })
+                : final.map(m => md.render(m.texto ?? '')).join('\n');
             return (pregunta ? `<div class="pregunta">${esc(pregunta)}</div>` : '') + `<div class="respuesta prosa-md">${respuesta}</div>`;
         },
+        comentable(d, i) {
+            const final = finales(conRespuesta(d)[i] ?? []);
+            return final[0]?.id && d.conversacion ? { id: final[0].id, texto: textoDe(final) } : null;
+        },
+        indiceDe: (d, id) => conRespuesta(d).findIndex(t => finales(t)[0]?.id === id),
     },
     // solo la pantalla del agente (uno que no deja su conversación): el texto tal cual, en una sola «respuesta»
     panel: {
         cuantas: d => (d.texto ? 1 : 0),
-        dibujar: d => `<div class="respuesta prosa-md"><pre>${esc(d.texto ?? '')}</pre></div>`,
+        dibujar: d => `<div class="respuesta prosa-md"><pre class="panel">${esc(d.texto ?? '')}</pre></div>`,
     },
 };
 
@@ -63,7 +88,11 @@ export function montar(raiz: HTMLElement, rutas: { hilo: string; maquina?: strin
     let datos: Lectura = {};
     let indice = -1;          // la respuesta que se mira; -1: la última
     let firma = '';
-    const url = `/api/hilos/leer?hilo=${encodeURIComponent(rutas.hilo)}&ultimos=20${rutas.maquina ? `&maquina=${encodeURIComponent(rutas.maquina)}` : ''}`;
+    // con la máquina, en cuanto se sabe (de uno de allá montado antes de llegar la lista: al llegar, `alCambiar`)
+    let leidaDe = '';
+    const url = () => { const m = leidaDe = maquinaDeLectura(rutas); return `/api/hilos/leer?hilo=${encodeURIComponent(rutas.hilo)}&ultimos=20&enteras=true${m ? `&maquina=${encodeURIComponent(m)}` : ''}`; };
+    // la supo tarde (llegó la lista de hilos): se relee al tiro, de la buena
+    const alCambiar = modelo.cambio.event(() => { if (maquinaDeLectura(rutas) !== leidaDe) void leer(); });
 
     function pintar(): void {
         if (datos.error) { caja.innerHTML = `<p class="nada">${esc(datos.error)}</p>`; return; }
@@ -76,16 +105,47 @@ export function montar(raiz: HTMLElement, rutas: { hilo: string; maquina?: strin
         // la vista conversación, donde sí)
         const pregunta = (datos.turnos ?? []).at(-1)?.some(m => m.pregunta?.estado === 'pendiente') && i === n - 1
             ? `<p class="te-pregunta"><span class="i">${I.conversacion}</span> te pregunta algo: contéstalo en la conversación (⌥C)</p>` : '';
+        comentable = r.comentable?.(datos, i) ?? null;
+        const comentar = comentable && !document.body.classList.contains('angosto') ? ' · selecciona y c: comentar' : '';
         caja.innerHTML = `<div class="pie-lectura"><span>${esc(rutas.hilo)} · respuesta ${i + 1} de ${n}${indice < 0 ? ' (la última)' : ''}</span>`
-            + `<span>${antes}← → recorrer · ⎋ terminal</span></div>` + r.dibujar(datos, i) + pregunta;
+            + `<span>${antes}← → recorrer${comentar} · ⎋ terminal</span></div>` + r.dibujar(datos, i) + pregunta;
         // las rutas que escribió el agente, como enlaces al visor
         enlazar(caja, true, rutas.hilo);
+        respuestas.avisar(rutas.hilo, maquina);
     }
     atenderClics(caja, { hilo: rutas.hilo, maquina: rutas.maquina ?? '' });
 
+    // la capa de los comentarios (web/respuestas.ts) toma de aquí lo que se comenta: el texto que se ve, cuál es, si se ve
+    let comentable: Comentable | null = null;
+    const maquina = rutas.maquina ?? '';
+    const renderizador = () => RENDERIZADORES[datos.fuente ?? 'conversacion'] ?? RENDERIZADORES.conversacion;
+    // en el teléfono no se comenta (no está la barra): se ven las marcas, sin selección ni caja
+    const visible = () => !raiz.hidden && raiz.isConnected && !document.body.classList.contains('angosto');
+    raiz.tabIndex = -1;
+    respuestas.registrar(rutas.hilo, maquina, {
+        vista: 'lectura',
+        texto: () => {
+            const cont = caja.querySelector<HTMLElement>('.respuesta');
+            return comentable && cont ? { visor: raiz, cuerpo: raiz, contenido: cont, fuente: comentable.texto, md: true,
+                trozos: [{ clave: comentable.id, contenido: cont, fuente: comentable.texto }] } : null;
+        },
+        conversacion: () => datos.conversacion ?? '',
+        visible: () => !raiz.hidden && raiz.isConnected,
+        comenta: () => visible() && !!comentable && !!datos.conversacion,
+        ir: id => {
+            const j = renderizador().indiceDe?.(datos, id) ?? -1;
+            if (j < 0) return false;
+            const n = renderizador().cuantas(datos);
+            indice = j === n - 1 ? -1 : j;
+            pintar();
+            raiz.scrollTop = 0;
+            return true;
+        },
+    });
+
     async function leer(): Promise<void> {
         try {
-            const r = await fetch(url, { cache: 'no-store' });
+            const r = await fetch(url(), { cache: 'no-store' });
             const d = await r.json() as Lectura & { detail?: string };
             const nuevo: Lectura = r.ok ? d : { error: typeof d.detail === 'string' ? d.detail : `la API respondió ${r.status}` };
             const f = JSON.stringify(nuevo);
@@ -103,7 +163,8 @@ export function montar(raiz: HTMLElement, rutas: { hilo: string; maquina?: strin
 
     const tecla = (e: KeyboardEvent) => {
         if (!teclaParaLaVista(e, raiz)) return;
-        if (e.key === 'Escape') { e.preventDefault(); volver(); return; }
+        if (e.key === 'Escape') { e.preventDefault(); if (!respuestas.cerrarTarjeta()) volver(); return; }
+        if (e.key === 'c' && !e.shiftKey && respuestas.comentarSeleccion()) { e.preventDefault(); e.stopPropagation(); return; }
         const r = RENDERIZADORES[datos.fuente ?? 'conversacion'] ?? RENDERIZADORES.conversacion;
         const n = r.cuantas(datos);
         if (!n) return;
@@ -118,7 +179,10 @@ export function montar(raiz: HTMLElement, rutas: { hilo: string; maquina?: strin
     const vuelta = () => { void leer(); espera = window.setTimeout(vuelta, document.hidden || raiz.hidden ? 20000 : 3000); };
     vuelta();
     return {
-        mostrada: () => void leer(),
-        cerrar: () => { clearTimeout(espera); window.removeEventListener('keydown', tecla); },
+        mostrada: () => { respuestas.avisar(rutas.hilo, maquina); void leer(); },
+        cerrar: () => {
+            clearTimeout(espera); alCambiar.dispose(); window.removeEventListener('keydown', tecla);
+            respuestas.registrar(rutas.hilo, maquina, null, 'lectura');
+        },
     };
 }

@@ -16,6 +16,12 @@ Un **hilo** es un comentario sobre un tramo y sus respuestas; está `abierto` o 
 cada lado, y las posiciones de cuando se ancló como pista (en unidades UTF-16, como las cuenta JavaScript). Al leerlo,
 cada hilo se vuelve a ubicar en el texto de hoy y se dice cómo (`metodo`, `confianza`), o que está **sin ancla**.
 
+**Un .html** se comenta sobre lo que se ve, no sobre su código (telar.dibujado): el «texto de hoy» de un hilo marcado
+`"sobre": "dibujado"` en su ancla es el texto dibujado del archivo, y su `linea` es la del archivo donde empieza ese
+tramo. Lo que el .html dibuja con sus scripts no está en ese texto: si la cita está en el archivo tal cual (una etiqueta
+en la lista de datos de una gantt), el hilo se ancla en el archivo, como el de un .md, sin la marca. La extensión de
+editor no conoce `sobre` y lo conserva.
+
 Lo que no se conoce del archivo (un campo que agregue otra versión) se conserva al reescribirlo. Cuando un archivo se
 queda sin hilos, el de al lado se borra en vez de quedar como cascarón. Se escribe de una vez (temporal y rename), y
 dos que escriben a la vez (la página y el agente) se turnan.
@@ -36,9 +42,9 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from telar import anclaje
+from telar import anclaje, dibujado
 
-__all__ = ["SUFIJO", "ErrorDeComentarios", "lateral", "documento_de", "leer", "escribir", "ubicar", "buscar", "comentar",
+__all__ = ["SUFIJO", "DIBUJADO", "Textos", "ErrorDeComentarios", "lateral", "documento_de", "leer", "escribir", "ubicar", "buscar", "comentar",
            "responder", "resolver", "reabrir", "editar", "borrar", "ahora"]
 
 SUFIJO = ".marginalia.json"
@@ -46,6 +52,8 @@ VERSION = 1
 #: lo que no se recorre al buscar los comentarios de una carpeta
 IGNORADOS = frozenset({"node_modules", ".git", ".venv", "venv", "__pycache__", "dist", "build", ".next", "out",
                        "_archive", "_dormant", ".vercel"})
+#: lo que marca en el ancla un hilo sobre el texto dibujado de un .html (`"sobre": "dibujado"`)
+DIBUJADO = "dibujado"
 #: cuántas entradas mira, como mucho, la búsqueda en una carpeta
 TOPE_BUSCAR = 20000
 
@@ -170,20 +178,48 @@ def _ancla_para_archivo(texto: str, a: anclaje.Ancla) -> dict:
             "inicio": anclaje.a_utf16(texto, a.inicio), "fin": anclaje.a_utf16(texto, a.fin)}
 
 
-def ubicado(texto: str, hilo: dict) -> dict:
-    """Un hilo con dónde está hoy: `anclado`, `metodo` y `confianza` (None sin ancla), `linea` y `linea_fin` (desde 1),
-    `inicio` y `fin` en el texto de hoy (en unidades UTF-16, como las usa la página) y `actual`, lo que dice hoy ese
-    lugar si es otra cosa que la cita."""
+class Textos:
+    """Los textos de hoy de un archivo: el suyo y, si es un .html, el dibujado (que se saca solo si hace falta)."""
+
+    def __init__(self, fuente: str, html: bool = False):
+        self.fuente = fuente
+        self.html = html
+        self._dibujado: dibujado.Dibujado | None = None
+
+    @property
+    def dibujado(self) -> dibujado.Dibujado | None:
+        if self.html and self._dibujado is None:
+            self._dibujado = dibujado.extraer(self.fuente)
+        return self._dibujado
+
+    def de(self, hilo: dict) -> tuple[str, object]:
+        """(el texto contra el que se ubica el hilo, cómo se cuenta su línea): el dibujado si su ancla lo dice (y el
+        archivo es un .html), si no el del archivo."""
+        a = hilo.get("ancla") if isinstance(hilo, dict) else None
+        if isinstance(a, dict) and a.get("sobre") == DIBUJADO and self.dibujado is not None:
+            d = self.dibujado
+            return d.texto, d.linea
+        return self.fuente, lambda i: anclaje.linea_de(self.fuente, i)
+
+
+def ubicado(texto: str | Textos, hilo: dict) -> dict:
+    """Un hilo con dónde está hoy: `anclado`, `metodo` y `confianza` (None sin ancla), `linea` y `linea_fin` (desde 1,
+    en el archivo), `inicio` y `fin` en el texto de hoy (en unidades UTF-16, como las usa la página) y `actual`, lo que
+    dice hoy ese lugar si es otra cosa que la cita. `sobre`: "dibujado" si el texto de hoy es el que se ve de un .html."""
+    textos = texto if isinstance(texto, Textos) else Textos(texto)
+    texto, linea_de = textos.de(hilo)
     a = ancla_de(texto, hilo.get("ancla"))
     r = anclaje.resolver(texto, a)
     actual = texto[r.inicio:r.fin] if r and r.fin > r.inicio else None
+    crudo = hilo.get("ancla") if isinstance(hilo.get("ancla"), dict) else {}
     return {
         "id": str(hilo.get("id", "")), "estado": str(hilo.get("estado", "abierto")),
         "cita": a.cita, "antes": a.antes, "despues": a.despues, "creado": str(hilo.get("creado", "")),
+        "sobre": DIBUJADO if texto is not textos.fuente and crudo.get("sobre") == DIBUJADO else "",
         "anclado": r is not None, "metodo": r.metodo if r else None,
         "confianza": round(r.confianza, 3) if r else None,
-        "linea": anclaje.linea_de(texto, r.inicio) if r else None,
-        "linea_fin": anclaje.linea_de(texto, r.fin) if r else None,
+        "linea": linea_de(r.inicio) if r else None,
+        "linea_fin": linea_de(r.fin) if r else None,
         "inicio": anclaje.a_utf16(texto, r.inicio) if r else None,
         "fin": anclaje.a_utf16(texto, r.fin) if r else None,
         "actual": actual if actual is not None and _plano(actual) != _plano(a.cita) else None,
@@ -205,6 +241,10 @@ def _texto(ruta: Path) -> str:
         raise ErrorDeComentarios(f"{Path(ruta).name} no se puede leer como texto: {e}", 422) from e
 
 
+def _textos(ruta: Path) -> Textos:
+    return Textos(_texto(ruta), dibujado.es_html(Path(ruta).name))
+
+
 def ubicar(ruta: Path, *, todos: bool = True) -> list[dict]:
     """Los hilos de `ruta`, ubicados en su texto de hoy, en el orden del documento (los sin ancla al final). Sin
     `todos`, solo los abiertos."""
@@ -212,14 +252,16 @@ def ubicar(ruta: Path, *, todos: bool = True) -> list[dict]:
     if not datos["hilos"]:
         return []
     try:
-        texto = _texto(ruta)
+        textos = _textos(ruta)
     except ErrorDeComentarios as e:
         if e.codigo == 404:
             raise ErrorDeComentarios(f"{Path(ruta).name} no existe, pero su archivo de comentarios sí", 404) from e
         raise
-    hilos = [ubicado(texto, h) for h in datos["hilos"] if isinstance(h, dict)
+    hilos = [ubicado(textos, h) for h in datos["hilos"] if isinstance(h, dict)
              and (todos or h.get("estado", "abierto") == "abierto")]
-    hilos.sort(key=lambda h: h["inicio"] if h["inicio"] is not None else float("inf"))
+    # por la línea del archivo y, en la misma, por dónde empieza (en un .html, los de lo dibujado y los del archivo se
+    # cuentan en textos distintos: la línea los ordena a todos igual)
+    hilos.sort(key=lambda h: (h["linea"], h["inicio"]) if h["inicio"] is not None else (float("inf"), 0))
     return hilos
 
 
@@ -253,29 +295,67 @@ def comentar(ruta: Path, inicio: int, fin: int, cuerpo: str, autor: str, *, cita
              antes: str = "", despues: str = "") -> dict:
     """Un hilo nuevo sobre el tramo [`inicio`, `fin`) del texto de hoy (en unidades UTF-16, como lo cuenta quien
     selecciona en la página), con su primer comentario. Con `cita`, lo que se veía ahí al seleccionar: si el texto
-    cambió desde entonces, se la busca (con `antes` y `despues`) y, si ya no está, 409. Devuelve el hilo ubicado."""
+    cambió desde entonces, se la busca (con `antes` y `despues`) y, si ya no está, 409. Devuelve el hilo ubicado.
+
+    En un .html, el texto de hoy es el dibujado (telar.dibujado) y el ancla lo dice (`"sobre": "dibujado"`). Lo que se
+    selecciona ahí lo cuenta el navegador, que puede no decir exactamente lo mismo (los blancos de entre etiquetas, lo
+    que dibujan los scripts): manda la cita. Si la cita no está en lo dibujado pero sí en el archivo (lo dibujó un
+    script desde sus datos), el hilo se ancla en el archivo; si no está en ninguno, 409."""
     cuerpo = (cuerpo or "").strip()
     if not cuerpo:
         raise ErrorDeComentarios("¿qué dice el comentario? Va vacío", 422)
     with _turno(ruta):
-        texto = _texto(ruta)
-        i, f = anclaje.de_utf16(texto, inicio), anclaje.de_utf16(texto, fin)
-        if cita is not None and texto[i:f] != cita:
-            r = anclaje.resolver(texto, anclaje.Ancla(cita=cita, antes=antes, despues=despues, inicio=i, fin=f))
-            if r is None or r.metodo not in ("exacto", "contexto", "normalizado") or not cita:
+        textos = _textos(ruta)
+        sobre = ""
+        if textos.html:
+            hallado = _tramo(textos.dibujado.texto, inicio, fin, cita, antes, despues)
+            if hallado is not None:
+                texto, sobre = textos.dibujado.texto, DIBUJADO
+            else:
+                # lo dibujó un script: la cita, en el archivo (sin posiciones: las de la página son de otro texto)
+                texto = textos.fuente
+                hallado = _tramo(texto, -1, -1, cita, antes, despues) if cita else None
+            if hallado is None:
+                raise ErrorDeComentarios(f"lo seleccionado no está en {Path(ruta).name}: lo escribió un script de la página "
+                                         "(una fecha calculada, un total), o el archivo cambió desde que se abrió. Comenta "
+                                         "un texto que esté escrito en el archivo (un título, una etiqueta), o vuelve a "
+                                         "abrirlo", 409)
+        else:
+            texto = textos.fuente
+            hallado = _tramo(texto, inicio, fin, cita, antes, despues)
+            if hallado is None:
                 raise ErrorDeComentarios(f"{Path(ruta).name} cambió desde que se abrió y lo seleccionado ya no está: "
                                          "vuelve a abrirlo", 409)
-            i, f = r.inicio, r.fin
-        i, f = anclaje.recortar_blancos(texto, i, f)
+        i, f = anclaje.recortar_blancos(texto, *hallado)
         if f <= i:
             raise ErrorDeComentarios("no hay texto en lo seleccionado", 422)
         datos = leer(ruta)
+        ancla = _ancla_para_archivo(texto, anclaje.derivar(texto, i, f))
+        if sobre:
+            ancla["sobre"] = sobre
         hilo = {"id": _siguiente("h", (h.get("id") for h in datos["hilos"] if isinstance(h, dict))), "estado": "abierto",
-                "ancla": _ancla_para_archivo(texto, anclaje.derivar(texto, i, f)), "creado": ahora(),
+                "ancla": ancla, "creado": ahora(),
                 "comentarios": [{"id": "c1", "autor": autor, "cuerpo": cuerpo, "fecha": ahora()}]}
         datos["hilos"].append(hilo)
         escribir(ruta, datos)
-        return ubicado(texto, hilo)
+        return ubicado(textos, hilo)
+
+
+def _tramo(texto: str, inicio: int, fin: int, cita: str | None, antes: str, despues: str) -> tuple[int, int] | None:
+    """Dónde está en `texto` lo seleccionado: [`inicio`, `fin`) (en unidades UTF-16) si ahí dice la cita (o no hay
+    cita); si no, la cita buscada con su vecindario, solo si se la encuentra con certeza (exacta, entre repeticiones o
+    con otros blancos). None si no está. Un `inicio` negativo: sin posiciones, solo la cita."""
+    i, f = (anclaje.de_utf16(texto, inicio), anclaje.de_utf16(texto, fin)) if inicio >= 0 else (0, 0)
+    if cita is None:
+        return (i, f) if inicio >= 0 else None
+    if inicio >= 0 and texto[i:f] == cita:
+        return i, f
+    if not cita:
+        return None
+    r = anclaje.resolver(texto, anclaje.Ancla(cita=cita, antes=antes, despues=despues, inicio=i, fin=f))
+    if r is None or r.metodo not in ("exacto", "contexto", "normalizado"):
+        return None
+    return r.inicio, r.fin
 
 
 def _cambiar(ruta: Path, hilo_id: str, cambio) -> dict | None:
@@ -292,7 +372,7 @@ def _cambiar(ruta: Path, hilo_id: str, cambio) -> dict | None:
         if hilo not in datos["hilos"]:
             return None
         try:
-            return ubicado(_texto(ruta), hilo)
+            return ubicado(_textos(ruta), hilo)
         except ErrorDeComentarios:
             return ubicado("", hilo)
 

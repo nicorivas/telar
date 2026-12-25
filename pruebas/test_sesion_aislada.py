@@ -51,7 +51,8 @@ class SesionAislada(unittest.TestCase):
                       "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "ZELLIJ"):
             self.assertNotIn(clave, os.environ)
         sobran = [k for k in os.environ if k.startswith("TELAR_") and k not in comun.DE_LAS_PRUEBAS]
-        self.assertEqual(sobran, [])
+        # la única que queda la ponen las pruebas: lo que hacen lo hace la persona (telar.cambios.es_persona)
+        self.assertEqual((sobran, os.environ["TELAR_CAMBIO_QUIEN"]), (["TELAR_CAMBIO_QUIEN"], "persona"))
 
     def test_lo_que_lanza_una_prueba_tampoco_las_ve(self):
         r = subprocess.run([sys.executable, "-c", "import os, json; print(json.dumps(dict(os.environ)))"],
@@ -141,6 +142,74 @@ class SesionAislada(unittest.TestCase):
             self.assertTrue(dentro(visto[clave], raiz / trabajador), f"{clave}: {visto[clave]}")
         self.assertIsNone(visto["TMUX"])
         self.assertIsNone(visto["TELAR_HILO"])
+
+
+class SinServiciosReales(unittest.TestCase):
+    """Ninguna prueba corre `systemctl`, `launchctl` ni otro de `comun.REALES`: no llega a la máquina, y falla."""
+
+    def corre(self, hace) -> unittest.TestResult:
+        class Una(unittest.TestCase):
+            def test_una(self):
+                hace()
+
+        resultado = unittest.TestResult()
+        Una("test_una").run(resultado)
+        self.assertEqual(comun.intentos(), [], "lo que quiso correr quedó dicho en esa prueba, no en la que sigue")
+        return resultado
+
+    def falla(self, hace, orden: str) -> None:
+        resultado = self.corre(hace)
+        self.assertEqual(len(resultado.failures), 1, resultado.errors)
+        self.assertIn(orden, resultado.failures[0][1])
+
+    def test_falla_la_que_corre_uno(self):
+        for nombre in comun.REALES:
+            with self.subTest(nombre):
+                self.falla(lambda: subprocess.run([nombre, "no-existe"], capture_output=True), f"{nombre} no-existe")
+
+    def test_falla_aunque_lo_lance_una_shell_o_el_codigo_se_trague_el_error(self):
+        self.falla(lambda: subprocess.run("systemctl no-existe || true", shell=True, capture_output=True),
+                   "systemctl no-existe")
+
+    def test_falla_la_recarga_del_bus(self):
+        """La que cortó los mensajes: la recarga se traga el error y devuelve qué correr a mano."""
+        from telar import unirse
+
+        self.falla(unirse.recargar_bus, "systemctl --user reload telar-bus")
+
+    def test_por_su_ruta_o_con_otro_PATH_ni_se_lanza(self):
+        def por_su_ruta():
+            with self.assertRaises(PermissionError):
+                subprocess.run(["/usr/bin/systemctl", "no-existe"])
+
+        self.falla(por_su_ruta, "/usr/bin/systemctl no-existe")
+        camino = os.pathsep.join(c for c in os.environ["PATH"].split(os.pathsep) if Path(c).name != "dobles")
+        real = next((n for n in comun.REALES if shutil.which(n, path=camino)), None)
+        if real is None:
+            self.skipTest("esta máquina no tiene ninguno")
+
+        def con_otro_path():
+            with self.assertRaises(PermissionError):
+                subprocess.run([real, "no-existe"], env={"PATH": camino})
+
+        self.falla(con_otro_path, f"{real} no-existe")
+
+    def test_con_su_doble_pasa(self):
+        carpeta = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, carpeta, True)
+        doble = carpeta / "systemctl"
+        doble.write_text("#!/bin/sh\necho doble\n", encoding="utf-8")
+        doble.chmod(0o755)
+        entorno = {**os.environ, "PATH": f"{carpeta}{os.pathsep}{os.environ['PATH']}"}
+        dicho = []
+        resultado = self.corre(lambda: dicho.append(subprocess.run(["systemctl", "reload"], env=entorno, text=True,
+                                                                   capture_output=True).stdout))
+        self.assertTrue(resultado.wasSuccessful(), resultado.failures + resultado.errors)
+        self.assertEqual(dicho, ["doble\n"])
+
+    def test_el_systemd_de_la_persona_no_esta_a_mano(self):
+        self.assertTrue(dentro(os.environ["XDG_RUNTIME_DIR"], comun.SESION))
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", os.environ)
 
 
 class Turno(unittest.TestCase):

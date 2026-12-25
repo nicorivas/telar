@@ -1,23 +1,18 @@
-"""`telar disparadores` — lo que corre o manda algo solo: por un reloj, una tecla o un cambio.
+"""`telar disparadores` — alias: los `[disparadores]` son hoy periódicos (los de reloj y de cambio) y atajos (los de tecla).
 
-    telar disparadores                  la lista: cuándo, qué y la última corrida
-    telar disparadores --json           el contrato (docs/contratos.md)
-    telar disparadores correr <nombre>  correr ya uno de reloj o de cambio, y esperar (para probarlo)
+    telar disparadores                  telar periodicos
+    telar disparadores correr <nombre>  telar periodicos correr <nombre>
 
-Se declaran en la configuración, `[disparadores.<nombre>]`, con una de `cuando` (un horario cron), `tecla` (una
-del dashboard) o `al = "cambio:<tema>"` (cuando alguna máquina anuncia `telar cambio <tema>`), y un `comando` o
-un `mensaje` (telar.disparadores, docs/configuracion.md). Los de reloj corren desde el crontab, como los de
-`telar periodicos` (donde también se ven); los de tecla son atajos (`telar atajo`); los de cambio los corre el
-nodo de la máquina donde corren los periódicos.
+Entrega lo mismo de siempre, con su `--json` (docs/contratos.md), de lo que la configuración todavía declara en
+`[disparadores.<nombre>]` (telar.disparadores), y avisa en una línea. `telar doctor` escribe el que reemplaza a cada uno.
 """
 
 from __future__ import annotations
 
-from telar import disparadores as mod
 from telar import periodicos
 from telar.ordenes import _comun
 
-AYUDA = "Lo que corre o manda algo solo: por un reloj, una tecla o un cambio."
+AYUDA = "Alias de «telar periodicos»: los [disparadores] de la configuración, la forma de antes."
 
 
 def main(argv: list[str], ctx) -> int:
@@ -30,19 +25,21 @@ def main(argv: list[str], ctx) -> int:
     if o is None:
         return codigo
     todos = tuple(getattr(ctx.config, "disparadores", ()))
+    _comun.alias("telar disparadores" + (" correr" if o.verbo == "correr" else ""),
+                 f"telar periodicos correr {o.nombre or '<nombre>'}" if o.verbo == "correr" else "telar periodicos")
 
     if o.verbo == "correr":
         d = next((x for x in todos if x.nombre == o.nombre), None) if o.nombre else None
         if d is None:
-            hay = ", ".join(x.nombre for x in todos) or "ninguno: [disparadores.<nombre>] en la configuración"
+            hay = ", ".join(x.nombre for x in todos) or "ninguno; telar periodicos tiene los de hoy"
             return _comun.queja(f"no hay un disparador «{o.nombre}» (hay: {hay})")
         if d.tipo == "tecla":
-            return _comun.queja(f"«{d.nombre}» es la tecla «{d.tecla}»: telar atajo {d.tecla}")
+            return _comun.queja(f"«{d.nombre}» es la tecla «{d.tecla}»: telar mensaje --guardado {d.tecla}")
         choca = dict(periodicos.choques_aqui(ctx.config)).get(d.nombre)
         if choca:
             return _comun.queja(f"[disparadores.{d.nombre}] se llama como un proceso de {choca}, y no corre hasta que"
                                 " cambies uno de los dos (anotarían su corrida en el mismo archivo)")
-        r = mod.correr(ctx, d)
+        r = periodicos.correr(ctx, d.proceso())
         if o.json:
             return _comun.escribir_json({"nombre": d.nombre, **r})
         print(f"{d.nombre}: {r['resultado']}")
@@ -52,7 +49,7 @@ def main(argv: list[str], ctx) -> int:
     if o.json:
         return _comun.escribir_json(datos)
     if not todos:
-        print(_comun.tenue("no hay disparadores: se declaran en la configuración, [disparadores.<nombre>]"))
+        print(_comun.tenue("no hay disparadores en la configuración: lo que corre solo está en telar periodicos"))
         return 0
     for d in datos["disparadores"]:
         marca = "⏸" if not d["activo"] else ("✗" if d["ultima"].get("codigo") not in (None, 0) else "●")
@@ -91,8 +88,8 @@ def lista(ctx, todos) -> dict:
                 proxima = ""
         salida.append({"nombre": d.nombre, "tipo": d.tipo, "cuando": d.cuando, "tecla": d.tecla, "al": d.al,
                        "tema": d.tema, "comando": d.comando, "mensaje": d.mensaje, "agente": d.agente, "hilo": d.hilo,
-                       "max_abiertos": d.max_abiertos, "argumentos": list(d.argumentos), "carpeta": d.carpeta,
+                       "max_abiertos": d.max_abiertos, "efimero": d.efimero, "argumentos": list(d.argumentos), "carpeta": d.carpeta,
                        "descripcion": d.descripcion, "aparece": d.aparece, "activo": d.activo, "proxima": proxima,
                        "ultima": periodicos.ultima(ctx.config, d.nombre) if d.tipo != "tecla" else {}})
-    return {"maquina": mod_bus.maquina(ctx.config), "corren_aqui": mod.corren_aqui(ctx.config),
+    return {"maquina": mod_bus.maquina(ctx.config), "corren_aqui": periodicos.corren_aqui(ctx.config),
             "disparadores": salida}

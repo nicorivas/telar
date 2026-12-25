@@ -184,8 +184,6 @@ for (const letra of ['e', 'r', 'p', 'j', 'k']) assert.equal(t(1, 0, letra), null
     assert.ok(!/:focus-visible/.test(css) && /:focus/.test(css), 'el foco con :focus (se ve también con el mouse)');
     for (const t of css.match(/var\(--campo-[a-z-]+\)/g)) assert.ok(sin('tokens.css').includes(`${t.slice(4, -1)}:`), `${t}, en tokens.css`);
     assert.ok(readFileSync(path.join(aqui, '..', 'scripts', 'navegador.mjs'), 'utf8').includes("'campo'"), 'campo.css entra en marco.css');
-    const catalogo = readFileSync(path.join(src, 'componentes', 'catalogo.ts'), 'utf8');
-    assert.match(catalogo, /clave: 'campo-editable', nombre: 'campo editable \(prototipo\)'/, 'su página en el catálogo');
 }
 
 // ── 8. el catálogo: cada pestaña se arma, y el catastro dice todo de cada caso ──
@@ -278,6 +276,22 @@ const tecla = (k) => document.querySelector('input.buscar').dispatchEvent(new w.
     assert.ok(!document.querySelector('dialog .m-lista'), 'y no abre ningún editor');
 }
 
+// ── 10b. una lista abierta (el área de un proyecto): lo que ya se usa, o uno nuevo, ofrecido aparte ──
+{
+    const c = CE.desdeEditable('area', { tipo: 'lista', nombre: 'área', vacio: 'sin área', abierta: true, largo: 12, valores: [{ valor: 'Taller' }, { valor: 'Jardín' }] });
+    assert.ok(c.abierta);
+    const de = (q, v = '') => CE.opcionesAbierta(c, v, q).opciones.filter(x => !x.separador).map(x => x.label);
+    assert.deepEqual(de(''), ['Taller', 'Jardín', 'otro valor…']);
+    assert.ok(CE.opcionesAbierta(c, '').opciones.every(x => !x.marcada), 'sin valor, ninguna es la de ahora');
+    assert.deepEqual(de('', 'Taller'), ['Taller', 'Jardín', 'quitar', 'otro valor…']);
+    assert.deepEqual(de('jardin'), ['Jardín'], 'una que ya está, sin tildes, no se ofrece como nueva');
+    assert.deepEqual(de('ta'), ['Taller', 'ta'], 'lo que calza primero: ⏎ no crea una por accidente');
+    assert.deepEqual(de('  Mar   adentro '), ['Mar adentro']);
+    assert.match(CE.opcionesAbierta(c, '', 'un nombre demasiado largo').problema, /hasta 12 letras/);
+    assert.equal(CE.valorHtml(c, 'Otra'), 'Otra', 'una que no está en la lista no es un problema');
+    assert.match(CE.valorHtml({ ...c, abierta: undefined }, 'Otra'), /tono-atencion/, 'en una cerrada, sí');
+}
+
 // ── 11. el campo de verdad (web/campos.ts): una superficie, un telar de mentira, guardar, deshacer, el choque, ⌘Z ──
 {
     const DIR = 'proyecto:ini/faro';
@@ -366,6 +380,12 @@ const tecla = (k) => document.querySelector('input.buscar').dispatchEvent(new w.
     await WC.guardar(DIR, 'estado', 'terminada', 'celda');
     assert.ok(!campo('estado').querySelector('.campo-linea'), 'no bajo el campo');
     assert.match(raiz.querySelector('#pie .campo-linea.al-pie').textContent, /Faro · estado: terminada · deshacer/);
+    // un campo que manda afuera (`al_cambiar`): lo que dijo su fuente al tomarlo, en la línea
+    proxima = { datos: { direccion: DIR, campo: 'estado', valor: 'en pausa', antes: 'terminada', version: 'v21', cambio: true, deshecho: false, subir: true, espera: 10, archivo: '', orden: 'en el CRM (deal 7)' } };
+    await WC.guardar(DIR, 'estado', 'en pausa', 'celda');
+    assert.match(raiz.querySelector('#pie .campo-linea.al-pie').textContent, /Faro · estado: en pausa · en el CRM \(deal 7\) · deshacer/);
+    await WC.guardar(DIR, 'estado', 'terminada', 'celda');
+    assert.match(raiz.querySelector('#pie .campo-linea.al-pie').textContent, /Faro · estado: terminada · deshacer/, 'sin orden, como siempre');
     // la celda de una fila: un clic abre el mismo editor junto a ella, y la línea va al pie
     const celdaEstado = () => raiz.querySelector('#fila .celda[data-campo="estado"]');
     assert.equal(celdaEstado().dataset.valor, JSON.stringify([DIR, 'estado']));

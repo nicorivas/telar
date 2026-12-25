@@ -64,9 +64,30 @@ def _tareas(ctx):
 
 
 def _es_tarea(codigo: str) -> bool:
+    """Si un código tiene la forma del id de una tarea: `T84`, o el de una de proyecto (`far-3f9a`)."""
     from telar.tipos import tarea
 
-    return codigo.startswith(tarea.PREFIJO) and codigo[len(tarea.PREFIJO):].isdigit() and len(codigo) > len(tarea.PREFIJO) + 1
+    return ((codigo.startswith(tarea.PREFIJO) and codigo[len(tarea.PREFIJO):].isdigit() and len(codigo) > len(tarea.PREFIJO) + 1)
+            or tarea.FORMA_CON_PREFIJO.fullmatch(codigo) is not None)
+
+
+def _de_proyecto(ctx, codigo: str, alias) -> dict | None:
+    """La tarea de proyecto de la copia de aquí con ese id, o la que se llamaba así antes de mudarse (`antes`; `alias()` da
+    los de telar.tareas_de_carpeta.alias): su dirección, su título y su estado. None si no es de ninguna."""
+    from telar import tareas_de_carpeta
+    from telar.servicios import tipos as servicio_tipos
+
+    try:
+        if tareas_de_carpeta.buscar(ctx.config, codigo):
+            id = codigo
+        elif len(nuevos := alias().get(codigo, [])) == 1:
+            id = nuevos[0]
+        else:
+            return None
+        t = servicio_tipos.obtener(ctx, id)
+    except Exception:  # noqa: BLE001 - repetida o ilegible: no es un código de nada que se pueda mostrar
+        return None
+    return {"tipo": "tarea", "direccion": t.direccion, "titulo": t.titulo, "estado": t.estado}
 
 
 def de_hilo(ctx, hilo: str = "", *, maquina: str = "", codigo: str = "", buscar: str = "", de_otra: bool = False) -> Codigos:
@@ -140,22 +161,33 @@ def _aqui(ctx, hilo: str, *, codigo: str, buscar: str, de_otra: bool) -> Codigos
         except conversacion.ErrorDeConversacion:
             nombrados = []
 
+    import functools
+
+    from telar import tareas_de_carpeta
+    from telar.tipos import tarea as tarea_mod
+
+    alias = functools.cache(lambda: tareas_de_carpeta.alias(ctx.config))
     indice, tareas_en = _tareas(ctx)
     salida.tareas_en = tareas_en
     definidos = c.defs if c else {}
     en_conv = {n.codigo: n for n in nombrados}
 
     def tarea_de(codigo: str) -> dict | None:
-        """La tarea de ese código, si lo es: con su título y estado si viven aquí; sin ellos, si viven en otra."""
-        if codigo in definidos or not _es_tarea(codigo) or (indice is None and not tareas_en):
+        """La tarea de ese código, si lo es: con su título y estado si viven aquí; sin ellos, si viven en otra. Una de proyecto
+        se busca en la copia de aquí, también por el id que tuvo antes de mudarse: `T672` lleva a `tarea:far-3f9a`."""
+        if codigo in definidos or not _es_tarea(codigo):
             return None
-        if indice is None:
+        if indice is not None and codigo.startswith(tarea_mod.PREFIJO):
+            try:
+                t, _ = indice.obtener(codigo)
+                return {"tipo": "tarea", "direccion": f"tarea:{codigo}", "titulo": t.titulo, "estado": t.estado}
+            except Exception:  # noqa: BLE001 - no está en la carpeta única: puede ser una que se mudó
+                pass
+        if (suya := _de_proyecto(ctx, codigo, alias)) is not None:
+            return suya
+        if indice is None and tareas_en and codigo.startswith(tarea_mod.PREFIJO):
             return {"tipo": "tarea", "direccion": f"tarea:{codigo}"}
-        try:
-            t, _ = indice.obtener(codigo)
-        except Exception:  # noqa: BLE001 - no hay tal tarea: no es un código de nada
-            return None
-        return {"tipo": "tarea", "direccion": f"tarea:{codigo}", "titulo": t.titulo, "estado": t.estado}
+        return None
 
     conv: list[dict] = []
     for n in nombrados:

@@ -63,8 +63,12 @@ class Pendiente:
     id: str = ""
     #: de dónde salió: el nombre de la sección del perfil o del proveedor.
     origen: str = ""
-    #: quién lo hace, si la viñeta lo dice («@owner(Ana Pérez)» o «@Ana Pérez: …»); "" si no.
+    #: quién lo hace: lo que dice la viñeta («@owner(Ana Pérez)» o «@Ana Pérez: …») o, si no dice nadie, el
+    #: `responsable:` del frontmatter de su documento (lo hereda); "" si ninguno de los dos lo dice.
     dueno: str = ""
+    #: de dónde salió `dueno`: "linea" (la viñeta lo dice), "documento" (lo heredó del `responsable:` de su
+    #: documento) o "" (no hay dueño, o el pendiente no salió de leer un documento).
+    dueno_de: str = ""
     #: la fecha límite que dice la viñeta («@deadline(2026-10-14)»), AAAA-MM-DD; "" si no.
     vence: str = ""
     #: el id estable de una casilla de un documento (`<!-- id: c-1a2b3c -->`, telar.vinetas); "" si su línea

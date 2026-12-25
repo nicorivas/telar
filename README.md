@@ -13,6 +13,12 @@ folders are units of work, which file is their face, which sections of that file
 can be read, and which actions the repo offers. Any telar that opens the repo
 weaves the same thing.
 
+Underneath is one belief: when agents multiply what can be done at once, the scarce
+thing is the attention of the person directing them, and the real work is the deep,
+focused kind only that person can do. telar exists to protect it. The principles,
+each with the mechanism that keeps it, are in [docs/principios.md](docs/principios.md)
+(in Spanish).
+
 ## Status
 
 Early, but it runs. Configuration, profile, model and state are in place, the
@@ -71,12 +77,12 @@ telar tejer                # raise the session
 telar vincular proyectos/faro      # this thread is that folder
 telar hilos                # everything open here, with the state each folder reports (--red: every machine)
 telar ficha faro           # what that folder says about itself
-telar pendientes           # what is left to do, across threads
-telar pendiente faro:2     # take that one to the thread where the work lives
+telar objeto tarea:        # what is left to do: tasks with their own file and checkboxes in your documents
+telar mensaje tarea:faro:2 --escribir  # take that one to the thread where the work lives
 telar hoy                  # the day in one screen
 telar esperas              # what waits for your decision (permissions, proposals, held messages), oldest first
 telar buscar faro          # search threads, tasks, projects, waits and dashboard tabs at once
-telar atajo m              # a dashboard shortcut: a new thread with the agent doing it
+telar mensaje --guardado m # a saved message, the same as its dashboard button: a new thread with the agent doing it
 telar proyectos            # every unit of work; `abrir <ruta>` opens one with the agent
 ```
 
@@ -94,7 +100,7 @@ to do now, and what the agents are waiting for you to decide) and estrategia (do
 **worlds**: which part of your life something belongs to (work, personal), each ruling on its own schedule, so a
 shared screen shows only what belongs to the one in force. ⌘K finds any thread, task, project or document. Idle
 threads **sleep**: their agent closes and their window stays, and opening one or writing to it wakes it, on this
-machine or on another. Themes and each world's schedule can live in your working root (`.telar/temas.toml`,
+machine or on another. Themes and worlds live in your working root (`.telar/temas.toml`,
 `.telar/mundos.toml`), so every machine shows the same.
 
 ## Wiring the agent
@@ -124,7 +130,7 @@ from a temporary virtualenv, say. The six events are in
 |---|---|---|
 | Configuration — multiplexer, session, working root, providers | yours, per machine | `~/.config/telar/config.toml` ([docs](docs/configuracion.md)) |
 | Profile — what a unit of work is, and what can be read from it | the work repository's, versioned with it | `.telar/perfil.yaml` ([docs](docs/perfil.md)) |
-| Shared settings — themes, each world's schedule | the working root's, versioned, the same on every machine | `.telar/temas.toml`, `.telar/mundos.toml` ([docs](docs/configuracion.md)) |
+| Shared settings — themes, worlds | the working root's, versioned, the same on every machine | `.telar/temas.toml`, `.telar/mundos.toml` ([docs](docs/configuracion.md)) |
 | Threads, fichas, attention | derived, disposable | `~/.local/state/telar` |
 
 ## What it will not do
@@ -145,6 +151,8 @@ from a temporary virtualenv, say. The six events are in
 
 Docs are in Spanish, the language this is written in.
 
+- [`docs/principios.md`](docs/principios.md) — what telar believes and why: one person
+  directing many agents at once, and that person's attention as the thing to protect.
 - [`docs/arquitectura.md`](docs/arquitectura.md) — how the pieces fit, where your own things
   plug in, and connecting a task system end to end (in Spanish).
 - [`docs/configuracion.md`](docs/configuracion.md) — the config file, key by key.
@@ -158,6 +166,8 @@ Docs are in Spanish, the language this is written in.
   once, and the runbook per release.
 - [`docs/desarrollar.md`](docs/desarrollar.md) — seeing a change at once while working
   (`scripts/dev.py`), and deploying it to your machines (`telar desplegar`).
+- [`docs/diseno.md`](docs/diseno.md) — the design system behind the page: its five levels, how its
+  pages are written and how a blueprint of a component is drawn.
 - [`docs/arte.md`](docs/arte.md) — the animated letter art on each world's card (⌘M), and how
   to add your own: a text file in your root, or a small module.
 - [`ejemplo/`](ejemplo/) — a small invented workspace.

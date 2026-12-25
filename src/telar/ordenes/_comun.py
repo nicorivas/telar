@@ -20,6 +20,8 @@ import json
 import os
 import re
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -29,6 +31,7 @@ from telar import lectura
 from telar import salida as mod_salida
 from telar.modelo import Atencion, Ficha, Hilo, Item, Pendiente, Prioridad
 from telar.mux import ErrorDeMux, Multiplexor
+from telar.mux.base import Ciego
 from telar.mux import obtener as obtener_mux
 from telar.perfil import Arquetipo
 
@@ -50,6 +53,9 @@ __all__ = [
     "json_pendiente",
     "duracion",
     "ruta_relativa",
+    "ruta_legible",
+    "carpeta_de",
+    "abreviar",
 ]
 
 #: La variable con que un hilo se identifica a sí mismo ante telar.
@@ -87,10 +93,11 @@ def analizador(orden: str, descripcion: str) -> Analizador:
     )
 
 
-def parsear(p: Analizador, argv: list[str]) -> tuple[argparse.Namespace | None, int]:
-    """`(opciones, 0)` si se entendió; `(None, código)` si hay que salir ya."""
+def parsear(p: Analizador, argv: list[str], *, mezclado: bool = False) -> tuple[argparse.Namespace | None, int]:
+    """`(opciones, 0)` si se entendió; `(None, código)` si hay que salir ya. `mezclado`: las opciones pueden ir en medio de
+    lo demás (`telar mensaje Faro --modo aviso "ya está"`)."""
     try:
-        return p.parse_args(argv), 0
+        return (p.parse_intermixed_args if mezclado else p.parse_args)(argv), 0
     except ErrorDeUso as e:
         print(f"telar {p.prog.removeprefix('telar ')}: {e}", file=sys.stderr)
         print(f"Prueba: {p.prog} --help", file=sys.stderr)
@@ -128,6 +135,39 @@ def rojo(texto: str) -> str:
 
 def amarillo(texto: str) -> str:
     return f"\x1b[33m{texto}\x1b[0m" if _color() else texto
+
+
+#: con esta variable puesta, un alias no avisa: la pone el nodo al correr una orden que le pidió otra máquina por el bus
+#: (telar.alla), donde el nombre de antes es el del pedido y no el que escribió alguien
+SIN_AVISO_DE_ALIAS = "TELAR_SIN_AVISO_DE_ALIAS"
+
+
+#: lo mismo, dentro de este proceso: lo que la API corre sin abrir otro (telar.servicios.en_proceso)
+_callado: ContextVar[bool] = ContextVar("alias_callado", default=False)
+
+
+@contextmanager
+def alias_callado():
+    """Lo que se corra adentro no avisa de sus alias: el nombre lo puso telar, no quien lo pidió."""
+    antes = _callado.set(True)
+    try:
+        yield
+    finally:
+        _callado.reset(antes)
+
+
+def alias(viejo: str, nuevo: str) -> None:
+    """La línea con que avisa lo que quedó como alias (docs/desarrollar.md, «Lo nuevo dice qué reemplaza»)."""
+    if not os.environ.get(SIN_AVISO_DE_ALIAS) and not _callado.get():
+        print(amarillo(f"«{viejo}» es ahora «{nuevo}»: sigue andando, por un tiempo"), file=sys.stderr)
+
+
+def alias_direccion(direccion: str) -> None:
+    """El mismo aviso por una dirección que se escribe como antes (`pendiente:c-1a2b3c`); nada si es de hoy."""
+    from telar.direcciones import vigente
+
+    if (hoy := vigente(direccion)) != direccion:
+        alias(direccion, hoy)
 
 
 #: Cómo se dibuja cada atención en una línea de terminal.
@@ -174,10 +214,13 @@ def ruta_relativa(ruta: Path | None, raiz: Path) -> str:
     relativa de verdad, y si ni eso se puede (otro volumen), queda vacía: no saber dónde
     está es mejor que decir que está en otro lado.
     """
-    if ruta is None:
-        return ""
+    if ruta is None or str(ruta) in ("", "."):
+        return ""  # una carpeta vacía no es el cwd de este proceso (el del servicio es «/»): no se sabe
+    ruta = Path(ruta)
+    if not ruta.is_absolute():
+        ruta = Path(raiz) / ruta  # una relativa lo es a la raíz, nunca al cwd
     try:
-        aqui, base = Path(ruta).resolve(), Path(raiz).resolve()
+        aqui, base = ruta.resolve(), Path(raiz).resolve()
     except OSError:
         return ""
     try:
@@ -191,6 +234,81 @@ def ruta_relativa(ruta: Path | None, raiz: Path) -> str:
     except (ValueError, OSError):
         return ""
     return Path(relativa).as_posix()
+
+
+#: el hogar de una ruta de otra máquina, que no se puede preguntar: `/home/ana` (Linux) o `/Users/ana` (macOS)
+_HOGAR = re.compile(r"^/(?:home|Users)/[^/]+(?=/|$)")
+
+
+def abreviar(ruta: str, casa: str | Path | None = None) -> str:
+    """Una ruta absoluta con «~» en vez del hogar: `casa` (el de aquí) o, si no se da, el que tenga forma de hogar
+    (una ruta de otra máquina). La que no está en un hogar va tal cual."""
+    ruta = str(ruta)
+    if casa is not None:
+        c = str(casa).rstrip("/")
+        if c and (ruta == c or ruta.startswith(c + "/")):
+            return "~" + ruta[len(c):]
+        return ruta
+    m = _HOGAR.match(ruta)
+    return "~" + ruta[m.end():] if m else ruta
+
+
+def ruta_legible(ruta: Path | str | None, raiz: Path | str, casa: Path | str | None = None) -> str:
+    """La carpeta de un hilo para mostrarla (la barra del hilo, en la página): bajo la raíz, su ruta relativa
+    (`proyectos/faro`); la raíz misma, la raíz con «~» (`~/vida`); fuera de ella, con «~» (`~/worktrees/x`). Nunca
+    «.» ni «..». Vacío si no se sabe. Sin `casa`, la ruta es de otra máquina (telar.remoto): el hogar se reconoce por su
+    forma. No toca el disco: compara las rutas como texto."""
+    if ruta is None or str(ruta) in ("", "."):
+        return ""
+    ruta, raiz = Path(ruta), Path(raiz)
+    if not ruta.is_absolute():
+        ruta = raiz / ruta
+    try:
+        rel = ruta.relative_to(raiz).as_posix()
+    except ValueError:
+        return abreviar(ruta.as_posix(), casa)
+    return rel if rel not in ("", ".") else abreviar(raiz.as_posix(), casa)
+
+
+def _raiz_alla(raiz: str, ruta: str) -> str:
+    """La raíz de otra máquina como la escribe su `[remotos]` (`~/vida`), absoluta con el hogar de `ruta` (una ruta de
+    allá) si lo tiene; tal cual si no."""
+    m = _HOGAR.match(ruta)
+    if raiz == "~" or raiz.startswith("~/"):
+        return m.group(0) + raiz[1:] if m else raiz
+    return raiz
+
+
+def carpeta_de(tel: "Telar", hilo: Hilo) -> tuple[str, str]:
+    """(`relativa`, `lugar`) de un hilo: su carpeta relativa a la raíz de la máquina donde vive su agente (el contrato
+    de `relativa`: «.» la raíz, `../` fuera de ella, "" si no se sabe), y cómo se muestra (`ruta_legible`).
+
+    Uno de otra máquina (su ventana aquí corre mosh) no está en el cwd de esa ventana: está en su vínculo, que su dueño
+    publica relativo a la raíz de allá o absoluto allá; sin vínculo, su agente arranca en la raíz de allá
+    (telar.remoto.carpeta_remota)."""
+    if not hilo.remoto:
+        if hilo.ruta is None:
+            return "", ""
+        return tel.relativa(hilo.ruta), ruta_legible(hilo.ruta, tel.raiz, Path.home())
+    if hilo.remoto == "?":
+        return "", ""  # una ventana a otra máquina que telar no armó: no se sabe dónde
+    # su raíz allá, si la configuración la dice ("" si no: lo relativo a ella igual se sabe)
+    raiz = tel.raices.get(hilo.remoto, "")
+    v = hilo.vinculo
+    if v is not None:
+        try:
+            rel = v.relative_to(tel.raiz).as_posix()  # relativo allá: vestir lo puso bajo la raíz de aquí
+        except ValueError:
+            alla = _raiz_alla(raiz, v.as_posix()) if raiz else ""
+            if not alla.startswith("/"):
+                return "", abreviar(v.as_posix())
+            import posixpath
+
+            rel = posixpath.relpath(v.as_posix(), alla)
+            return rel, ruta_legible(v.as_posix(), alla)
+        if rel not in ("", "."):
+            return rel, rel
+    return ".", abreviar(raiz) if raiz.startswith("/") else raiz
 
 
 # ── el telar armado ─────────────────────────────────────────────────────────────
@@ -208,6 +326,10 @@ class Telar:
     #: multiplexor construido, o None si no se pudo (y entonces `aviso` dice por qué)
     mux: Multiplexor | None = None
     aviso: str = ""
+    #: el multiplexor está y no se lo ve (`telar.mux.base.Ciego`, su porqué; "" si se lo ve o no está): `vivos` no dice
+    #: qué ventanas hay, dice que no se sabe. Quien concluiría de eso que algo murió (olvidar, reabrir, publicarlo
+    #: muerto) no hace nada (`exigir_vista`)
+    ciego: str = ""
     estado: mod_estado.Estado | None = None
     #: ruta relativa → (arquetipo, documento) de las unidades que declara el perfil
     unidades: dict[str, tuple[Arquetipo, Path]] = field(default_factory=dict)
@@ -220,12 +342,20 @@ class Telar:
     #: hilo → lo anotado al dormirlo (telar.dormir): los de aquí, y los de otra máquina cuya ventana está aquí y que
     #: duermen allá (lo publica su dueño)
     dormidos: dict[str, dict] = field(default_factory=dict)
+    #: hilo → lo anotado de los efímeros de aquí (telar.efimeros): se cierran solos cuando terminaron su trabajo
+    efimeros: dict[str, dict] = field(default_factory=dict)
     #: los hilos archivados aquí que el bus dice de otra máquina, con cuál (`_de_otra`): se ven en el archivo de aquí
     #: como de allá, y retomarlos va allá (los cerrados de otra no se listan aquí: están en su foto)
     de_otra: dict[str, str] = field(default_factory=dict)
-    #: hilo → cuántos borradores le guardó la persona (telar.borradores): los de aquí, y de uno de otra máquina los que
-    #: publica su dueño
-    borradores: dict[str, int] = field(default_factory=dict)
+    #: hilo → {notas, nuevas}: cuántas notas tiene a la vista y cuántas de un hilo o un agente no vio la persona
+    #: (telar.notas_hilo): las de aquí, y de uno de otra máquina lo que publica su dueño
+    notas: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: hilo → lo que telar hace en su terminal por su cuenta (telar.rotacion.operacion): los de aquí, y de uno de otra
+    #: máquina cuya ventana está aquí, lo que publica su dueño
+    operaciones: dict[str, dict] = field(default_factory=dict)
+    #: máquina de `[remotos]` → su raíz allá, como la escribe la configuración (`~/vida`): la carpeta de uno de sus hilos
+    #: es relativa a esa, no a la de aquí (`carpeta_de`)
+    raices: dict[str, str] = field(default_factory=dict)
     #: ruta → su relativa a la raíz (`relativa`): resolverla cuesta varios lstat, y enrutar los pendientes del día la
     #: pedía decenas de miles de veces por cada hilo (26-nov-2026: 16 de los 21 s de `GET /hoy`). Vive lo que vive este
     #: telar, que se arma de nuevo en cada pedido: un enlace que cambia se ve en el siguiente
@@ -253,6 +383,14 @@ class Telar:
 
     def vivo(self, hilo: Hilo) -> bool:
         return hilo.nombre in self.vivos
+
+
+def exigir_vista(tel: Telar) -> None:
+    """Levanta `Ciego` si el multiplexor está y no se lo ve: para lo que concluiría de «no tiene ventana» que un hilo
+    murió (reabrirlo, olvidar lo suyo, publicarlo muerto). Sin verlo, no se sabe."""
+    ciego = getattr(tel, "ciego", "")
+    if ciego:
+        raise Ciego(ciego)
 
 
 def _mux(ctx) -> tuple[Multiplexor | None, str]:
@@ -321,6 +459,22 @@ def _de_otra(config, est, sesiones: dict | None = None) -> dict[str, str]:
         return {}
 
 
+def _aviso_ciego(config, ciego: str, viva: bool) -> None:
+    """El aviso de la franja de que no se ve a tmux (telar.ceguera): lo anota quien lo note primero (la página, una orden,
+    el nodo), y lo quita quien lo vea de nuevo. Un extra: si no se puede escribir, la lista sigue."""
+    try:
+        from telar import ceguera
+
+        if ciego:
+            from telar import bus as mod_bus
+
+            ceguera.anotar(config, ciego, mod_bus.maquina(config) if mod_bus.hay_bus(config) else "")
+        elif viva:
+            ceguera.vuelve(config)
+    except Exception:  # noqa: BLE001 - sin poder escribirlo, el nodo lo intenta en su vuelta
+        pass
+
+
 def tejer(ctx, *, con_ficha: bool = True, todos: bool = True) -> Telar:
     """Arma el telar: multiplexor + estado + documentos.
 
@@ -335,12 +489,16 @@ def tejer(ctx, *, con_ficha: bool = True, todos: bool = True) -> Telar:
 
     crudos: list[Hilo] = []
     viva = False
+    ciego = ""
     if mux is not None:
         try:
             viva = mux.viva()
             crudos = list(mux.hilos()) if viva else []
+        except Ciego as e:
+            aviso = ciego = str(e)
         except ErrorDeMux as e:
             aviso = str(e)
+        _aviso_ciego(config, ciego, viva)
 
     # antes de leer nada: si un tab cambió de nombre en el multiplexor, el estado lo sigue
     if crudos:
@@ -396,16 +554,33 @@ def tejer(ctx, *, con_ficha: bool = True, todos: bool = True) -> Telar:
         sueltos = frozenset()
     try:
         dormidos = dict(est.dormidos())
-        # los de otra máquina cuya ventana está aquí: si duermen allá lo publica su dueño
+        # los de otra máquina cuya ventana está aquí: si duermen allá lo publica su dueño, con desde cuándo y por qué
+        # (`sueno`): con eso la página muestra el mismo modal que en su máquina, y despertarlo va a ella
+        from telar import dormir as mod_dormir
+
         for nombre, ajeno in est.ajenos().items():
             if ajeno.get("dormido") is True and nombre in foto["remotos"]:
-                dormidos.setdefault(nombre, {"desde": "", "maquina": ajeno.get("maquina", "")})
+                dormidos.setdefault(nombre, mod_dormir.registro_ajeno(ajeno))
     except Exception:  # noqa: BLE001 - sin poder leerlo, nadie duerme
         dormidos = {}
     try:
-        borradores = est.cuentas_borradores()
-    except Exception:  # noqa: BLE001 - sin poder leerlos, la fila no los dice
-        borradores = {}
+        notas = est.cuentas_notas()
+    except Exception:  # noqa: BLE001 - sin poder leerlas, la fila no las dice
+        notas = {}
+    from telar import efimeros as mod_efimeros
+
+    efimeros = mod_efimeros.todos(est) if est is not None else {}
+    try:
+        from telar import rotacion as mod_rotacion
+
+        operaciones = mod_rotacion.operaciones(config)
+        # los de otra máquina cuya ventana está aquí: lo publica su dueño (el nodo de allá, `operando`)
+        if est is not None:
+            for nombre, ajeno in est.ajenos().items():
+                if isinstance(ajeno.get("operando"), dict) and nombre in foto["remotos"]:
+                    operaciones.setdefault(nombre, ajeno["operando"])
+    except Exception:  # noqa: BLE001 - sin poder leerlo, telar no opera ninguna
+        operaciones = {}
     hilos = mod_estado.vestir(crudos, raiz=config.raiz, **foto)
 
     unidades: dict[str, tuple[Arquetipo, Path]] = {}
@@ -423,14 +598,18 @@ def tejer(ctx, *, con_ficha: bool = True, todos: bool = True) -> Telar:
         raiz=config.raiz,
         mux=mux,
         aviso=aviso,
+        ciego=ciego,
         estado=est,
         unidades=unidades,
         de_agente=de_agente,
         abierto_por=abierto_por,
         sueltos=sueltos,
         dormidos=dormidos,
+        efimeros=efimeros,
         de_otra=de_otra,
-        borradores=borradores,
+        notas=notas,
+        operaciones=operaciones,
+        raices={r.nombre: r.raiz for r in getattr(config, "remotos", ()) or ()},
     )
 
 
@@ -728,14 +907,21 @@ def json_pendiente(p: Pendiente, *, ref: str = "", hilo: str = "") -> dict:
         "en_curso": p.en_curso,
         "id": p.id,
         "origen": p.origen,
-        # quién lo hace, si la viñeta lo dice; "" es «sin responsable»
+        # quién lo hace: lo que dice la viñeta o, si no dice, el `responsable:` de su documento; "" si ninguno
         "dueno": p.dueno,
+        # de dónde salió: "linea", "documento" (lo heredó) o ""
+        "dueno_de": getattr(p, "dueno_de", ""),
     }
     if ref:
         cuerpo["ref"] = ref
     if hilo:
         cuerpo["hilo"] = hilo
     return cuerpo
+
+
+def _cuentas_notas(c: dict | None) -> dict:
+    n = int((c or {}).get("notas") or 0)
+    return {"notas": n, "notas_nuevas": int((c or {}).get("nuevas") or 0), "borradores": n}
 
 
 def json_hilo(hilo: Hilo, tel: Telar, *, con_ficha: bool = True) -> dict:
@@ -764,7 +950,9 @@ def json_hilo(hilo: Hilo, tel: Telar, *, con_ficha: bool = True) -> dict:
         "abierto_por": tel.abierto_por.get(hilo.nombre),
         "vinculado": hilo.vinculado,
         "ruta": str(hilo.ruta) if hilo.ruta else "",
-        "relativa": tel.relativa(hilo.ruta),
+        # su carpeta relativa a la raíz de la máquina de su agente («.», la raíz; `../`, fuera), y cómo se muestra
+        # (`ruta_legible`: la relativa, la raíz o la ruta con «~»; nunca «.» ni «..»): la barra del hilo la dice
+        **dict(zip(("relativa", "lugar"), carpeta_de(tel, hilo))),
         "arquetipo": hilo.arquetipo,
         "prioridad": int(hilo.prioridad) if hilo.prioridad else None,
         "atencion": hilo.atencion.value,
@@ -792,8 +980,17 @@ def json_hilo(hilo: Hilo, tel: Telar, *, con_ficha: bool = True) -> dict:
         # pedirlo (⏎ en ella, el modal de la página) o escribirle, no mirarlo. {desde, conversacion, porque, cede}; null
         # si no duerme
         "dormido": _dormido(tel, hilo),
-        # cuántos próximos prompts le guardó la persona (telar.borradores): la fila lo dice, tenue
-        "borradores": getattr(tel, "borradores", {}).get(hilo.nombre, 0),
+        # si es efímero (telar.efimeros): se cierra solo, archivado, cuando terminó su trabajo. {desde, por, cerrado}:
+        # `por`, quién lo declaró (el periódico, el hilo que lo abrió); `cerrado`, cuándo se cerró solo, si está en el
+        # archivo por eso. null si no lo es (o dejó de serlo: la persona le escribió)
+        "efimero": _efimero(tel, hilo),
+        # cuántas notas tiene a la vista y cuántas de un hilo o un agente no vio la persona (telar.notas_hilo): la fila lo
+        # dice; `borradores`, lo mismo con su nombre de antes
+        **_cuentas_notas(getattr(tel, "notas", {}).get(hilo.nombre)),
+        # si telar está operando su terminal por su cuenta (telar.rotacion: un /relevo, una rotación de residente):
+        # {operacion, origen, paso, espera, desde, paso_desde}; null si no. Mientras, la barra del hilo lo dice y
+        # esconde sus botones
+        "operando": getattr(tel, "operaciones", {}).get(hilo.nombre) if tel.vivo(hilo) else None,
     }
     if con_ficha:
         cuerpo["ficha"] = json_ficha(hilo.ficha, tel.raiz)
@@ -816,6 +1013,12 @@ def _dormido(tel: Telar, hilo: Hilo) -> dict | None:
     from telar import dormir
 
     return dormir.json_dormido(getattr(tel, "dormidos", {}).get(hilo.nombre))
+
+
+def _efimero(tel: Telar, hilo: Hilo) -> dict | None:
+    from telar import efimeros
+
+    return efimeros.json_efimero(getattr(tel, "efimeros", {}).get(hilo.nombre), hilo.archivado)
 
 
 def _rama(tel: Telar, hilo: str) -> dict | None:

@@ -21,6 +21,7 @@ import { esc, normalizar } from '../estilo';
 import { barraBuscar } from '../componentes/buscador';
 import { item } from '../componentes/item';
 import { abrirVentana } from './ventana';
+import { propia } from './teclado';
 
 export interface Resultado {
     titulo: string;
@@ -271,7 +272,7 @@ export async function abrir(): Promise<void> {
 export function montar(): void {
     window.addEventListener('keydown', e => {
         const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-        if (e.code !== 'KeyK' || e.altKey || e.shiftKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+        if (e.code !== 'KeyK' || e.altKey || e.shiftKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) || propia(e)) return;
         e.preventDefault(); e.stopPropagation();
         void abrir();
     }, true);

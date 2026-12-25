@@ -31,7 +31,7 @@
 }
 
 /* las figuras (en prueba): varios círculos de los tres tamaños, en el lugar de uno grande. El de afuera es el elemento;
-   los otros, ::before y ::after. Al girar, gira la figura entera alrededor de su centro */
+   los otros, ::before y ::after. Las figuras no se mueven */
 .circulo[class*="fig-"] {
   position: relative;
 
@@ -60,33 +60,11 @@
 .circulo.fig-diana::after { background: currentcolor; }
 .circulo.fig-doble::after { box-shadow: inset 0 0 0 var(--circulo-trazo) currentcolor; }
 
-/* satélite: un aro chico al medio y un punto afuera, arriba a la derecha (se asoma un poco del cuadro, para que no lo
-   toque); al girar, el punto da la vuelta alrededor del aro */
-.circulo.fig-satelite,
+/* enlace: dos aros chicos que se cruzan, uno a cada lado (el de afuera, sin relleno ni aro propios) */
 .circulo.fig-enlace {
   background: none;
   box-shadow: none;
-}
 
-.circulo.fig-satelite {
-  &::before {
-    content: "";
-    inset: calc((var(--circulo-d) - var(--circulo-chico)) / 2);
-    box-shadow: inset 0 0 0 var(--circulo-trazo) currentcolor;
-  }
-
-  &::after {
-    content: "";
-    top: -.1em;
-    right: -.1em;
-    width: var(--circulo-punto);
-    height: var(--circulo-punto);
-    background: currentcolor;
-  }
-}
-
-/* enlace: dos aros chicos que se cruzan, uno a cada lado */
-.circulo.fig-enlace {
   &::before,
   &::after {
     content: "";

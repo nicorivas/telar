@@ -88,9 +88,12 @@ class OrdenEnTerminalPobre(Prueba):
     def correr(self, *argv: str, codificacion: str = "ascii") -> tuple[int, str]:
         crudo = io.BytesIO()
         flujo = io.TextIOWrapper(crudo, encoding=codificacion, newline="")
-        with contextlib.redirect_stdout(flujo), contextlib.redirect_stderr(flujo):
+        # lo que va a stderr, aparte, como lo recibe quien lee el JSON (una orden retirada avisa ahí qué la reemplaza)
+        errores = io.TextIOWrapper(io.BytesIO(), encoding=codificacion, newline="")
+        with contextlib.redirect_stdout(flujo), contextlib.redirect_stderr(errores):
             codigo = cli.main(list(argv))
             flujo.flush()
+            errores.flush()
         return codigo, crudo.getvalue().decode(codificacion)
 
     def test_pendientes_dibuja_en_ascii(self):

@@ -1,6 +1,8 @@
-"""`telar correo enviar` — escribirle a un hilo de otra persona.
+"""`telar correo enviar` — escribirle a un hilo de otra persona. **Alias** de `telar mensaje usuario+hilo@servidor -s
+"asunto" -`: hace lo mismo y avisa por stderr. Lo que exige (`enviar`) es lo mismo por los dos caminos.
 
-    echo "cuerpo" | telar correo enviar usuario+hilo@servidor -s "asunto" [--responde "<id>"]
+    echo "cuerpo" | telar mensaje usuario+hilo@servidor -s "asunto" - [--responde "<id>"]
+    telar --otra-persona mensaje …         desde un hilo: lo aprueba la persona (telar.servicios.mandar)
 
 A un hilo propio (de esta persona, en cualquier máquina) va por el bus, como `telar mensaje`. A otra
 persona, también por el bus si esa persona tiene cuenta y nodo en él (telar.entre_personas): su nodo lo deja
@@ -14,14 +16,24 @@ import shlex
 
 from telar.ordenes import _comun
 
-AYUDA = "Escribirle a un hilo de otra persona (por el bus, si es propio)."
+AYUDA = "Alias de telar mensaje usuario+hilo@servidor -s \"asunto\" (escribirle a otra persona)."
 
 
 _DIRECCION = r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+"
 
 
-def enviar(ctx, direccion: str, asunto: str, cuerpo: str, *, responde: str = "", remoto: str = "") -> tuple[str, str]:
-    """Manda un correo entre agentes. Devuelve (por dónde salió, error o "").
+def es_propio(ctx, direccion: str) -> bool:
+    """Si esa dirección es la de un hilo de esta misma persona, al que se llega por el bus: no es otra persona."""
+    from telar import bus as mod_bus
+
+    usuario, _, ext = direccion.rsplit("@", 1)[0].partition("+")
+    return bool(ext) and mod_bus.hay_bus(ctx.config) and usuario == mod_bus.persona(ctx.config)
+
+
+def enviar(ctx, direccion: str, asunto: str, cuerpo: str, *, responde: str = "", remoto: str = "",
+           modo: str = "pedido") -> tuple[str, str]:
+    """Manda un correo entre agentes. Devuelve (por dónde salió, error o ""). `modo` es el del mensaje a un hilo propio: a
+    otra persona no viaja.
 
     Desde una máquina con cartero, con `mail`; desde otra, por ssh a la máquina de la
     dirección (su remitente queda verificado como el usuario de ssh). Lo que va en las
@@ -41,16 +53,16 @@ def enviar(ctx, direccion: str, asunto: str, cuerpo: str, *, responde: str = "",
     from telar import bus as mod_bus
 
     usuario, _, ext = direccion.rsplit("@", 1)[0].partition("+")
-    if ext and mod_bus.hay_bus(ctx.config) and usuario == mod_bus.persona(ctx.config):
+    if es_propio(ctx, direccion):
         # entre hilos de una misma persona, el correo es un mensaje del bus: sin Postfix ni cartero
         from telar.ordenes import mensaje
 
         try:
-            m = mensaje.enviar(ctx, ext, f"Asunto: {asunto.strip()}\n\n{cuerpo.strip()}")
+            m = mensaje.enviar(ctx, ext, f"Asunto: {asunto.strip()}\n\n{cuerpo.strip()}", modo=modo)
         except mod_bus.ErrorDeBus as e:
             return "", str(e)
         if m.get("estado") == "retenido":
-            return "", f"retenido, no se entregó ({m['motivo']}); tu persona lo suelta con: telar mensaje --soltar {m['id']}"
+            return "", f"retenido, no se entregó ({m['motivo']}); tu persona puede reanudarla con: telar contestar mensaje:{m['id']} soltar"
         return f"el bus (id {m['id']})", ""
     if ext and mod_bus.hay_bus(ctx.config):
         # a otra persona: por su cuenta del bus, si tiene nodo (telar.entre_personas); si no, el correo del
@@ -108,6 +120,21 @@ def main(argv: list[str], ctx) -> int:
 
     if not o.direccion:
         return _comun.queja("¿a quién? telar correo enviar usuario+hilo@servidor -s \"asunto\" (el cuerpo por stdin)")
+    import shlex
+
+    from telar.ordenes import mensaje
+    from telar.servicios.mandar import OTRA_PERSONA
+
+    propio = es_propio(ctx, o.direccion)
+    desde = f"--{OTRA_PERSONA} " if not propio and mensaje.desde_un_agente() else ""
+    _comun.alias("telar correo enviar", f"telar {desde}mensaje {shlex.quote(o.direccion)} -s \"…\" -" + (" --modo pedido" if propio else ""))
+    if not propio and not mensaje.permite(ctx, OTRA_PERSONA):
+        # lo mismo que por `telar mensaje`: ningún camino llega a otra persona sin que la de aquí lo apruebe
+        nueva = [o.direccion, "-s", o.asunto, *(["--responde", o.responde] if o.responde else []),
+                 *(["--remoto", o.remoto] if o.remoto else []), *(["--json"] if o.json else []), "-"]
+        return _comun.queja(f"«{o.direccion}» es de otra persona, y escribirle desde un hilo lo aprueba la tuya. No lo "
+                            f"mandé. Así, tu motor se lo pregunta (el cuerpo, por la entrada):\n  "
+                            f"{mensaje.con_bandera(OTRA_PERSONA, nueva)}")
     cuerpo = "" if sys.stdin.isatty() else sys.stdin.read()
     via, problema = enviar(ctx, o.direccion, o.asunto, cuerpo, responde=o.responde, remoto=o.remoto)
     if problema:

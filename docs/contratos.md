@@ -255,7 +255,9 @@ Las reglas valen para todas:
   "arquetipo": "proyecto", "prioridad": 2, "atencion": "espera",
   "visto": "2026-09-18T09:12:44", "tiempo": 4320.0,
   "sesiones": ["a1b2c3d4"], "remoto": "", "rama": null, "espera": { "clase": "permiso", "pide": "Claude needs your permission to use Bash" },
-  "dormido": null, "borradores": 0,
+  "dormido": null, "efimero": null, "notas": 2, "notas_nuevas": 1, "borradores": 2,
+  "operando": { "operacion": "relevo", "origen": "persona", "paso": "limpiar", "espera": "",
+                "desde": "2026-12-12T10:02:11", "paso_desde": "2026-12-12T10:03:40" },
   "ficha": { … }
 }
 ```
@@ -302,8 +304,29 @@ página, `telar mirar`, `ir`) no. `{"desde", "conversacion"}`,
 con `desde` la hora local (ISO) en que se durmió; el de otra máquina cuya ventana está aquí y duerme allá (lo publica
 su dueño) trae `desde` vacío. `null` si no duerme o no tiene ventana. Un hilo dormido sigue `vivo: true`, y su
 `atencion` es la que tenía al dormirse (la lista sigue diciendo «terminó, sin ver»).
-`borradores` es cuántos próximos prompts le guardó la persona (`telar hilo borradores`); el de un hilo de otra máquina lo
-publica su dueño (y la foto de su espejo lo trae).
+`efimero` dice si el hilo se cierra solo cuando terminó su trabajo (`telar.efimeros`; `efimero = true` en un periódico o
+un disparador, `telar hilo hijo --efimero`, `telar hilo efimero`): `{"desde", "por", "cerrado"}`, con `desde` la hora
+local (ISO) en que se declaró, `por` quién lo declaró (`"periódico <nombre>"`, el hilo que lo abrió, `"a mano"`) y
+`cerrado` la hora en que se cerró solo, si está en el archivo por eso (`""` mientras sigue abierto, también si se
+retomó). Cerrarse es archivarse: `archivado: true` y su conversación en `sesiones`, como cualquier archivado. `null` si
+no es efímero o dejó de serlo (la persona le escribió, o `telar hilo efimero no`). Lo dice solo la máquina donde vive:
+el de otra máquina trae `null`.
+`notas` es cuántas notas tiene a la vista (sin las mandadas como prompt; `telar notas`) y `notas_nuevas`, cuántas de
+esas dejó un hilo o un agente sin que la persona las viera; `borradores` repite `notas`, para lo que lee la forma de
+antes. El de un hilo de otra máquina lo publica su dueño (y la foto de su espejo lo trae; uno de antes publica solo
+`borradores`).
+`operando` dice si telar está operando la terminal del hilo por su cuenta, tecleando en ella en varios pasos
+(`telar.rotacion`): `{"operacion", "origen", "paso", "espera", "desde", "paso_desde"}`; `null` si no. `operacion` es
+`relevo` (la persona mandó `/relevo`: `origen` `persona`) o `rotacion` (la conversación de un residente rota con
+relevo: `origen` `tope`, por pasar de `[agentes] rotar_mb`, o `pagina`, porque se pidió «rotar ahora»). `paso`:
+`escribiendo` (su agente escribe el relevo; en un `/relevo`, desde que la persona lo mandó: lo anota el gancho
+`UserPromptSubmit`), `limpiar` (espera que termine el turno para teclear `/clear`) o `retomar` (se tecleó: falta
+decirle a la conversación nueva que lea el relevo). `espera` es `caja` si el paso está listo y la caja de Claude Code
+tiene algo escrito por la persona: telar no teclea hasta que la vacíe (la manda o la borra), para no mandar lo suyo y lo
+de telar en un solo mensaje; `""` si no. `desde` es la hora local (ISO) en que empezó la operación, y `paso_desde`, la
+de su paso. Lo anotado que no avanza en 30 min vence y deja de venir. Mientras viene, la barra del hilo en la página
+lo dice y esconde sus botones. El de un hilo de otra máquina lo publica su dueño (la ventana de aquí y la foto de su
+espejo lo traen; `null` si su máquina está fuera de línea).
 
 ### `ficha`
 
@@ -327,12 +350,18 @@ depende del repositorio, así que un consumidor lo dibuja o lo ignora, pero no
 supone. `nota` dice en una frase por qué la ficha salió flaca (el documento no
 existe, falta una sección requerida). Ver [el estado de un hilo](#el-estado-de-un-hilo).
 
-### `pendiente`
+### Una fila de tarea
+
+Lo que trae cada fila de `pendientes` en `telar hoy` (y en el alias `telar pendientes`): una tarea que es una casilla de
+un documento, o lo que aportó un proveedor (una tarea con su archivo, un evento), ya enrutado al hilo donde se trabaja.
+El objeto de cada tarea, con los nombres de campo de los dos lugares, es el de [`telar
+objeto`](#las-tareas-dos-lugares-un-tipo).
 
 ```json
 {
   "ref": "faro:2", "texto": "Ajustar la velocidad de giro",
   "hecho": false, "en_curso": true, "id": "", "origen": "pendientes", "dueno": "Ana Pérez",
+  "dueno_de": "documento", "fuera_de_formato": "",
   "hilo": "faro", "ruta": "proyectos/faro",
   "proveedor": "", "clase": "", "cuando": null, "url": "", "direccion": "", "repetida": null
 }
@@ -340,11 +369,11 @@ existe, falta una sección requerida). Ver [el estado de un hilo](#el-estado-de-
 
 `repetida` está en las filas de casillas de un documento: si otras casillas de ese documento dicen lo mismo,
 cuál es esta entre ellas, `{"cual": 2, "de": 2}` (desde 1, en el orden del documento); `null` si es la única
-con ese texto. Es lo que deja escribirle a una de dos casillas iguales sin id (`telar pendiente`).
+con ese texto. Es lo que deja escribirle a una de dos casillas iguales sin id.
 
 `direccion` es la dirección de objeto, la que abre `telar objeto`: la de una tarea del tipo (`tarea:T84`, la de
-un proveedor con `tipo = "tipo"`), o la de una casilla de un documento que ya tiene id (`pendiente:c-1a2b3c`:
-telar se lo pone la primera vez que la escribe, ver `telar pendiente`). `""` en todo lo demás (una casilla que
+un proveedor con `tipo = "tipo"`), o la de una casilla de un documento que ya tiene id (`tarea:c-1a2b3c`:
+telar se lo pone la primera vez que la escribe). `""` en todo lo demás (una casilla que
 nadie ha escrito, un evento, la tarea de un proveedor `comando`). En una casilla, `id` sigue vacío: el suyo va
 en la dirección, y en su `ref`: una casilla con id se nombra `faro:c-1a2b3c` (no cambia si el documento cambia);
 una sin id, por su lugar, `faro:2`. Una `ref` de lugar de antes sigue encontrando la casilla que está ahí.
@@ -354,7 +383,7 @@ una sin id, por su lugar, `faro:2`. Una `ref` de lugar de antes sigue encontrand
 separa la agenda del resto: tener fecha no alcanza, porque una tarea vence un día y no
 por eso es una reunión.
 
-`ref` es la llave con que `telar pendiente <ref>` lo agarra: `<hilo>:<n>` si el
+`ref` es la llave con que se la agarra (`telar objeto tarea:<ref>`, si es una casilla): `<hilo>:<n>` si el
 pendiente salió del documento de un hilo, `<ruta>:<n>` si salió de una unidad sin
 hilo abierto, y el id del proveedor si vino de afuera. La `n` es la posición en el
 documento, y **cambia si el documento cambia**: sirve para el minuto siguiente, no
@@ -362,20 +391,43 @@ para guardarla; lo que se guarda es la `direccion` de una casilla con id, que no
 `""` (nadie lo está trabajando todavía).
 
 `dueno` es quién lo hace: en una viñeta, lo que dice `@owner(Ana Pérez)` (en cualquier parte) o
-`@Ana Pérez:` (al comienzo), y `""` si no dice nadie («sin responsable»); `@deadline(AAAA-MM-DD)` llega
-como `cuando`. Esas marcas, y `@prioridad(…)`, no quedan en `texto`. En una tarea de proveedor, `dueno`
-vacío es de la persona.
+`@Ana Pérez:` (al comienzo) y, si no dice nadie, el `responsable:` del frontmatter de su documento; `""` si ninguno
+de los dos lo dice. `@deadline(AAAA-MM-DD)` llega como `cuando`. Esas marcas, y `@prioridad(…)`, no quedan en `texto`.
+En una tarea de proveedor, `dueno` vacío es que no lo dice.
+
+`mia`, en lo que trae un proveedor, dice si es de la persona de esta máquina ([cuáles son](#cuáles-son-de-la-persona)). Una
+casilla no lo trae: no lo es.
+
+Una tarea del tipo `tarea` trae además, si lo dice, `aparece` (su `desde`: el día en que empieza a mostrarse) y `clase_tarea`
+(su `clase`, si no es la de siempre: `cadencia`). Se llaman así porque en una fila `desde` y `clase` ya dicen otra cosa. Si ese
+día no llega, `mia` es false y `sera_mia` dice si lo será entonces. Una de cadencia que nombra fechas en su `sobre` trae también
+`prepara`, sus ids ([lo que viene](#telar-fechas---json), «Lo que viene y quién lo prepara»). Una cuya prioridad subió porque su
+fecha se acerca trae `sube`, que dice [por qué](#la-prioridad-que-sube-sola). `quien_la_tiene` dice quién puede moverla hoy, si se
+sabe: lo que dice su archivo o, si es de antes y no lo dice, `tercero` si espera a alguien y `agente` si su dueño es uno.
+
+Las filas de las casillas de un documento traen además (el formato, en [perfil.md](perfil.md), «El formato de una
+casilla»):
+
+- `dueno_de`: de dónde salió `dueno`: `"linea"` (la viñeta lo dice), `"documento"` (lo heredó del `responsable:` de su
+  documento; la página lo muestra tenue) o `""` (no hay dueño). La marca de la línea manda sobre lo heredado.
+- `fuera_de_formato`: por qué no cumple el formato, en una frase corta, o `""` si lo cumple. Hoy, `"no dice de quién
+  es"` (ni la línea ni el documento) o `"copia la tarea T84"` (`"copia las tareas T84, T85"`): la línea empieza con
+  códigos de tareas que existen (los del tipo `tarea`, abiertas o cerradas; el patrón del código es el del tipo), o su
+  `<!-- id: … -->` es el id de una tarea, o uno que tuvo (`antes`). Una copia se reconoce aunque tenga dueño. Si las
+  tareas viven en otra máquina, sus códigos se le piden (y se guardan diez minutos) solo cuando ya se sale a la red: al
+  listar lo fuera de formato o lo que no tiene marca (`--fuera-de-formato`, `--sin-marca`), y en `telar hoy` sin
+  `--local`; si no, valen los que ya se sabían, y sin ninguno nada se da por copia. La página no cuenta lo fuera de
+  formato como de nadie: lo muestra solo en su filtro.
 
 Lo que viene de un proveedor trae además `proyecto`: la carpeta que la tarea dice que es suya
 (su `origen`, si es una ruta del repositorio), haya o no un hilo ahí; `ruta` es la del hilo al
 que se la llevaría. La vista de proyectos del dashboard junta por `proyecto`.
 
-`mundo` (en `telar pendientes` y en `telar hoy`) es la parte de la vida a la que pertenece, de las que declara
-`[mundos]`: una tarea de un proveedor, por su `area` o su `proyecto`; una casilla de un documento, por la carpeta del
+`mundo` es la parte de la vida a la que pertenece, de las que declara
+`[mundos]`: una tarea de un proveedor, el que dice o el de su `proyecto`; una casilla de un documento, por la carpeta del
 documento (`ruta`). La `ruta` de una tarea no cuenta: es la del hilo al que se la llevaría, y ese sale de su título.
-`""` si no calza en ninguna o no se declaran. `telar pendientes --mundo` (y `GET /pendientes?mundo=`) filtra igual que
-`telar esperas`. En `telar hoy`, los eventos de `agenda` también lo dicen, por su `area` (la del evento, o la que declara
-su proveedor: `[proveedores.<n>] area`).
+`""` si no calza en ninguna o no se declaran. `telar objeto tarea: --mundo` filtra igual que `telar esperas`. En `telar hoy`, los eventos de `agenda` también lo dicen (el del evento, o
+el que declara su proveedor: `[proveedores.<n>] mundo`).
 
 ## Orden por orden
 
@@ -383,9 +435,12 @@ su proveedor: `[proveedores.<n>] area`).
 
 ```json
 { "sesion": "telar", "maquina": "laptop", "viva": true, "raiz": "/casa/trabajo",
-  "multiplexor": "tmux", "aviso": "", "orden": "mux", "clientes": [ 85579 ],
+  "multiplexor": "tmux", "aviso": "", "ciego": "", "orden": "mux", "clientes": [ 85579 ],
   "hilos": [ { …hilo, "repo": "vida", "maquina": "laptop" }, … ] }
 ```
+
+`ciego` no está vacío cuando tmux sigue vivo y telar no lo ve (docs/arquitectura.md, «Los hilos y tmux»): dice por qué,
+`viva` es `false` y los hilos sin ventana pueden estar vivos. No es una sesión que falte: tejerla sería un segundo tmux.
 
 **`hilos` son los de esta máquina, nada más**: los de su multiplexor y los que su estado recuerda. Sin
 `--red` no se le pregunta nada al bus, y un hilo que vive en otra máquina no aparece (salvo que aquí tenga
@@ -399,7 +454,7 @@ ssh que telar no armó.
 Con `--red` suma tres claves, que se piden y no cambian las demás (`hilos` sigue siendo solo esta
 máquina): `otras_maquinas`
 (`[{ "nombre", "direccion", "maquina", "vivo", "atencion", "atencion_desde", "dormido", "residente", "actualizado",
-"alcanzable", "fuera_de_linea_desde" }]`: los hilos que el
+"alcanzable", "fuera_de_linea_desde", "operando" }]`: los hilos que el
 registro del bus tiene en máquinas distintas de esta, vivos o no), `maquinas` (`[{ "nombre", "en_linea",
 "edad", "desde", "cola", "hechos" }]`, de los espejos: una máquina sin señal muestra lo último que dijo) y `aviso_red`
 (por qué no se leyó el bus, vacío si todo bien; sin bus o con el bus caído, `hilos` sigue valiendo y `otras_maquinas`
@@ -465,12 +520,13 @@ el agente trabaja en otro hilo. Cada acción trae `nombre`, `descripcion`, `tecl
 El hilo **después** del cambio, releído. `hilo` es `null` si el verbo lo hizo
 desaparecer de la lista (`olvidar`).
 
-Tres verbos responden otra cosa. `hijo` (`telar hilo hijo «Calendario» [--rama [NOMBRE]] [--esfuerzo NIVEL] --texto "…"
---json`; por la API, `POST /hilo/hijo` con `{hilo (el padre), valor (el hijo), texto, carpeta, esfuerzo}`):
+Tres verbos responden otra cosa. `hijo` (`telar hilo hijo «Calendario» [--rama [NOMBRE]] [--esfuerzo NIVEL] [--efimero]
+--texto "…" --json`; por la API, `POST /hilo/hijo` con `{hilo (el padre), valor (el hijo), texto, carpeta, esfuerzo,
+efimero}`):
 
 ```json
 { "hilo": "Calendario", "padre": "Faro", "carpeta": "/casa/worktrees/trabajo-calendario/proyectos/faro",
-  "agente": true, "encargo": true, "esfuerzo": "medium",
+  "agente": true, "encargo": true, "esfuerzo": "medium", "efimero": false,
   "rama": { "ruta": "/casa/worktrees/trabajo-calendario", "carpeta": "/casa/worktrees/trabajo-calendario/proyectos/faro",
             "rama": "calendario", "base": "main", "repo": "/casa/trabajo", "desde": "/casa/trabajo",
             "creado": "2026-11-13T16:20:00", "enlazados": ["pagina/node_modules"] } }
@@ -528,10 +584,13 @@ bus si aquí no se lo conoce) se le pide a su nodo (`hilo-despertar`, abajo); si
 en su cola y se hace cuando vuelva (telar.alcance), y sale con 0. Los dos responden la pieza `hilo` de siempre;
 `despertar` suma `"despertar": {"hecho", "estaba", "maquina", "en_cola", "desde", "pedido", "aviso"}` (`estaba`:
 `dormido`, `cerrado`, `archivado` o `despierto`; `en_cola`, si quedó esperando a su máquina, con `desde` y el id del
-`pedido`; `aviso`, lo que no salió del todo: un telar de antes allá, que no supo del texto). `telar hilo
-dormir --seco [--json]` no duerme a nadie: dice, de cada hilo vivo de aquí, si se dormiría ahora y si no, la primera
-regla que lo protege: `{"dormir_tras": 1800.0, "hilos": [{"hilo", "dormiria", "motivo", "pid"}]}` (`pid`, el de su
-agente). `--aqui` es lo que corre el ⏎ en la ventana de un hilo dormido: no vuelve, el agente queda en ese proceso.
+`pedido`; `aviso`, lo que no salió del todo: un telar de antes allá, que no supo del texto).
+`telar hilo dormir --seco [--json]` no duerme a nadie: dice, de cada hilo vivo de aquí, si se dormiría ahora y si no, la
+primera regla que lo protege: `{"dormir_tras": 1800.0, "efimero_tras": 120, "hilos": [{"hilo", "dormiria", "motivo",
+"pid", "efimero"}]}` (`pid`, el de su agente). `efimero` es `null` si el hilo no es ni fue efímero, y si no
+`{"cerraria", "motivo"}`: si se cerraría ahora (telar.efimeros) y si no, por qué (también «dejó de ser efímero: …»); uno
+que se cerraría no se duerme (`dormiria: false`). `--aqui` es lo que corre el ⏎ en la ventana de un hilo dormido: no
+vuelve, el agente queda en ese proceso.
 
 `changelog` es `null` si el repositorio no declara `.telar/changelog.yaml` (docs/perfil.md, «El CHANGELOG por
 fragmentos»). Si lo declara, los fragmentos que hay en lo que dejaría la fusión se leen antes de tocar nada (uno mal
@@ -540,54 +599,6 @@ worktree temporal, cada entrada pasa a su sección de `[Unreleased]` y cada frag
 fusión. `fragmentos` dice cuáles se juntaron (`[]` si la rama no traía, y el texto lo dice) y `secciones`, a cuáles
 llegaron. No sube nada. `descartar` (`--forzar`) responde
 `{"hilo", "rama", "cerrado", "borrado"}`; sin `--forzar` se niega, antes de cerrar nada, si se perdería trabajo.
-
-### `telar pendientes --json`
-
-```json
-{ "dia": "2026-09-18", "raiz": "/casa/trabajo",
-  "pendientes": [ pendiente, … ], "fallas": [ "agenda: no respondió" ] }
-```
-
-Los hechos no vienen salvo `--hechos`; las unidades sin hilo, solo con `--repo`;
-los proveedores, solo con `--proveedores` (y ahí `fallas` dice cuál se cayó, sin
-tumbar el resto).
-
-### `telar pendiente <ref> --json`
-
-Con `--donde`, la decisión sin tocar nada:
-
-```json
-{ "ref": "faro:2", "texto": "Ajustar el giro", "destino": "faro",
-  "vivo": true, "ruta": "proyectos/faro", "nuevo": false }
-```
-
-Sin `--donde`, lo que pasó:
-
-```json
-{ "ref": "faro:2", "texto": "Ajustar el giro", "destino": "faro",
-  "creado": false, "enviado": false }
-```
-
-`enviado` es `false` salvo que se pida `--enviar`: telar **escribe** la frase en la
-entrada del agente y no la manda. Apretar Enter es de la persona.
-
-Con `--hecho`, `--responsable` o `--linea`, una casilla de un documento:
-
-```json
-{ "ref": "faro:2", "archivo": "/…/proyectos/faro/README.md", "relativa": "proyectos/faro/README.md",
-  "linea": 24, "hecho": "marcada hecha", "direccion": "pendiente:c-1a2b3c" }
-```
-
-`<ref>` es la de `telar pendientes`, el id de la casilla (`c-1a2b3c`) o su dirección. Un id puesto a mano que
-no tiene esa forma (`T84`) se busca después de los proveedores, para no tapar una tarea: se lo nombra con su
-dirección (`pendiente:T84`). Un mismo id en dos documentos es un 409 que dice dónde está cada una. Al escribirla
-(`--hecho`, `--responsable`), si su línea no tiene `<!-- id: … -->`, telar le agrega uno al final, único en
-ese documento; `direccion` dice cuál. Desde ahí se la encuentra por el id aunque el documento cambie. Un
-id que ya está no se reescribe, ninguna otra línea cambia, y si el documento no se puede escribir, queda como
-estaba (un 409, como cuando la casilla ya no está). Dos casillas iguales sin id son dos filas, y cada una
-recibe su propio id: se escribe la que dice `repetida`, si el documento sigue teniendo tantas casillas con ese
-texto; si cambió cuántas, un 409. `--linea` no escribe: `direccion` es
-`""` si la casilla todavía no tiene id.
 
 ### `telar hoy --json`
 
@@ -598,7 +609,8 @@ Con `--dia AAAA-MM-DD`, la agenda (y `fecha`, `dia`, `semana`) es la de ese día
   "semana": 38, "local": false,
   "agenda": [ pendiente con "cuando", … ],
   "atencion": [ hilo sin ficha, … ],
-  "pendientes": [ pendiente, … ],
+  "pendientes": [ pendiente, … ], "proximas": [ pendiente con "aparece", … ],
+  "cierres": [ pendiente con "cierre", … ],
   "tiempo": { "total": 7200.0, "hilos": { "faro": 4320.0 } },
   "proveedores": { "declarados": ["agenda"], "fallas": [] } }
 ```
@@ -624,6 +636,11 @@ con `comando`, del campo `respuesta` que imprima el programa. Lo rechazado se le
 página, la línea del día no lo dibuja ni lo cuenta y el calendario lo muestra tenue y tachado, sin que pise a nadie
 ni sume a las citas; lo sin responder es una reunión «sin aceptar» (con su borde), que sí ocupa el tiempo.
 
+`proximas` son las tareas que todavía no toca mostrar: su `aparece` es después de `fecha`. No están en `pendientes`.
+
+`cierres` son las tareas que se cerraron por deducción y nadie ha confirmado ([quién cierra](#quién-cierra)). Van con `hecho:
+true` y `cierre: {"como": "hecha", "razon", "fecha"}`, tampoco están en `pendientes`, y no salen en `telar pendientes`.
+
 `atencion` trae solo los hilos que dijeron algo, ordenados por lo que piden: primero los que
 esperan, después los que terminaron, al final los que trabajan.
 
@@ -639,6 +656,7 @@ esperan, después los que terminaron, al final los que trabajan.
       "plazo": { "inicio": "2026-07-01", "fin": "2026-11-20", "estado": "en-curso", "etapa": "desarrollo",
                  "avance": 0.5, "aviso": "", "fuente": "pmo:97", "enlace": "https://…" } } ],
   "areas": ["Norte", "Sur"],
+  "listas": [ { "clave": "obras", "nombre": "obras", "icono": "tabla", "forma": "proyectos" } ],
   "fallas": [],
   "iniciativas": { "estados": ["idea", "en curso", "en pausa"], "sinonimos": { "activo": "en curso" },
                    "clases": {}, "fuentes": { "planilla": "Planilla" } },
@@ -646,6 +664,10 @@ esperan, después los que terminaron, al final los que trabajan.
     { "ruta": "programas/club-lectura", "direccion": "proyecto:programas/club-lectura", "clave": "club-lectura",
       "nombre": "Club de lectura", "arquetipo": "programa" } ] }
 ```
+
+`GET /proyectos?solo=proyecto:<ruta>` (se repite) da solo esas unidades, con las mismas filas que la lista entera; la que
+no viene ya no existe. `campos` trae entonces los de sus arquetipos, y `programas`, los de siempre. Una dirección que no
+se entiende da 422.
 
 Todas las unidades del perfil, tengan hilo o no, ordenadas por `nombre`, **salvo los programas** (un arquetipo con
 `programa: true`, [perfil.md](perfil.md), «Los programas»): juntan proyectos y no son uno, así que van aparte, en
@@ -659,18 +681,27 @@ el archivo más reciente de la carpeta sin contar las ocultas (`null` si no hay 
 misma: el `nombre` es entonces solo el título, y `cliente` sigue diciendo cuál es). `frontmatter` son los campos sueltos del frontmatter de su documento
 (`clave: valor`, como texto, sin comillas ni el comentario del final; sin los vacíos, las listas, los mapas ni los de más
 de 300 letras; `{}` si no tiene): con ellos el dashboard agrupa y describe las iniciativas (`agrupar_iniciativas` de un
-modo, `{frontmatter:<clave>}`). `area` es la del frontmatter (`""` si no tiene) y `areas`, el
-orden en que se muestran, el `areas` del perfil ([perfil.md](perfil.md)). `plazo` es su fecha de clase `plazo` de
+modo, `{frontmatter:<clave>}`). `area` es la del frontmatter (`""` si no tiene) y `areas`, las
+de todos los perfiles, en su orden; las que se ofrecen en una unidad son las de su campo `area`, en `campos` ([perfil.md](perfil.md)). `plazo` es su fecha de clase `plazo` de
 `telar fechas` (abajo), con lo que dice cómo va: `estado`, `etapa`, `avance` y `aviso`; si trae varias, la que está en
 curso, después la que viene, después la que terminó. `null` si no tiene. `fallas`, las fuentes de fechas que no
 contestaron al buscarlos (sin ellas, esas unidades van sin plazo). La pantalla de proyectos del dashboard dibuja con
 eso la fase de cada uno. `proximos`, de la misma lectura de `telar fechas`, lo que viene: `reunion`, su primer
 `evento` desde hoy que no está hecho ni cancelado (un día de su cronograma), y `clase`, su primera `sesion` así (la de
 un calendario de cursos ligado a ella), cada uno `{inicio, hora, titulo, responsable}` (el título sin enlaces); no
-viene si no tiene nada. `filas`, lo que dicen las filas de las tablas de su documento que leen las columnas de los
+viene si no tiene nada. `sin_cerrar`, de la misma lectura, lo que pasó y nadie cerró (abajo, «Pasado sin cerrar»), lo más
+reciente primero: `[{inicio, fin, titulo, clase, fuente, enlace}]`; no viene si no hay. `vienen`, sus hitos de los próximos 14
+días, en orden (abajo, «Lo que viene y quién lo prepara»): `[{id, inicio, hora, titulo, clase, fuente, enlace, tarea}]`, con
+`tarea` la dirección de la que lo prepara o `""`; no viene si no hay. `filas`, lo que dicen las filas de las tablas de su documento que leen las columnas de los
 negocios (monto, moneda, etapa, probabilidad, dueño, última actividad, cierre esperado, estado en el CRM, organización,
 creado, razón de pérdida), por su nombre sin tildes, mayúsculas ni negritas (`"estado en el crm"`); no viene si no tiene
 ninguna. Con `[mundos]`, cada unidad trae `mundo` (el de su carpeta; `""` si no calza en ninguno).
+`listas` son los tipos de la pantalla de proyectos, en el orden de sus pestañas ([configuracion.md](configuracion.md),
+`[dashboard.listas]`): `forma` es `proyectos`, `negocios`, `iniciativas` o `productos`. Con alguno declarado, cada unidad
+trae `lista`, la clave del suyo (`""` si no se lista) y, si es la excepción al de su carpeta, `lista_carpeta`, la clave de
+ese. Sin declarar ninguno, `listas` es `[]`, las unidades no traen `lista`, y lo dice el modo puesto. La ficha de un
+producto (de un arquetipo que declara `.telar/productos.yaml`) trae `producto`, el `nombre` de su tipo de producto
+(«servicios»): sin tipos declarados, va en el tipo «productos» y en ningún otro.
 `iniciativas` es el vocabulario de estados de `[iniciativas]` ([configuracion.md](configuracion.md)): con él, la página
 muestra y cambia el estado de cada iniciativa (vacío, sin vocabulario).
 
@@ -707,12 +738,13 @@ lo tiene, `plazo_fuente`: el plazo como lo da su fuente (null si no le da uno).
 
 `campos` son las columnas que se cambian, por arquetipo: `{arquetipo: {campo: su declaración}}`, como los `editables`
 de `telar objeto` (abajo) pero sin `valor` ni `solo_lectura`, con las personas ya resueltas; así una tabla sabe sus
-columnas sin pedir cada fila. Solo están los arquetipos que tienen campos (los que declara su perfil, y el `estado` de
-una iniciativa con vocabulario). Cada unidad de esos trae además `version` (la de su documento), `valores` (`{campo:
+columnas sin pedir cada fila. Están los que declara su perfil (sus `areas` son el campo `area`) y, en una iniciativa, su
+`estado` si hay vocabulario, su `proxima_decision` y su `peso` ([perfil.md](perfil.md)). Cada unidad de esos trae además `version` (la de su documento), `valores` (`{campo:
 lo que dice}`) y, si alguno no se cambia en ella, `bloqueados` (`{campo: por qué}`: su `estado_fuente`, lo que lo
-manda). Se cambian con `POST /objetos/proyecto:<ruta>/campos/<campo>`.
+manda, que su documento no tiene tabla de campos). Se cambian con `POST /objetos/proyecto:<ruta>/campos/<campo>`.
 
-`telar proyectos abrir <ruta> --json` devuelve `{ "hilo", "ruta", "mensaje", "hecho" }`:
+Ir al hilo de una unidad, o abrirle uno que la carga, es `telar mensaje proyecto:<ruta>` (abajo). `telar proyectos abrir
+<ruta> --json` es un **alias** que avisa por stderr y devuelve lo de siempre, como `POST /proyectos/abrir`: `{ "hilo", "ruta", "mensaje", "hecho" }`:
 `hecho` es `"abierto"` o `"ya estaba"`, y `mensaje` lo que se le dijo al agente (`""` si
 no hay agente o si el hilo ya estaba).
 
@@ -741,6 +773,14 @@ Lo que se vende y sus ideas ([perfil.md](perfil.md#productos-telarproductosyaml)
  "fallas": []}
 ```
 
+Una declaración por cada tipo de producto de cada `productos.yaml` (uno, o los de su lista: servicios, productos de
+software), en su orden. Cada producto dice de cuál es: `arquetipo` y `tipo` (el `nombre` de su tipo). Trae además
+`repositorios`, los de su ficha (`[{nombre, ruta, montado, remoto, abre}]`: `ruta` desde la raíz, `""` si solo es
+remoto; `remoto`, su página, `""` si no se sabe; `abre`, `carpeta`, `remoto` o `""`; [perfil.md](perfil.md),
+«Productos»), y `apuntan`, lo que lo usa: las unidades que lo nombran en un campo `referencia`, por arquetipo,
+`{"deal": [{"ruta", "direccion", "nombre", "campo", "tareas"}]}` por nombre (`{}` si ninguna); `tareas`, cuántas
+tareas abiertas tiene esa unidad (las de su carpeta y las de más adentro), solo si esta máquina tiene tareas con
+archivo. Lo que no se entiende de sus `repositorios` va a `fallas`.
 Cada producto trae además `editables` y `version`: lo que su arquetipo deja cambiar (su estado, quién lo lleva), como
 en `telar objeto proyecto:<ruta>`. Cada declaración trae además `ideas.editables`: los campos que se cambian en sus ideas, como los `editables` de
 `telar objeto` sin `valor` (el `estado`, el `titulo`, que toda idea tiene, y uno por cada uno de `campos` menos `origen`,
@@ -769,7 +809,7 @@ de esa unidad y lo que tiene adentro; `--desde` y `--hasta` (`AAAA-MM-DD`), las 
       "inicio": "2026-10-11", "fin": "2026-10-20", "hora": "", "clase": "actividad",
       "proyecto": "proyectos/faro", "estado": "en-curso", "responsable": "Ana Pérez",
       "depende": ["proyectos/faro/README.md:57"], "fuente": "proyectos/faro/README.md:58", "enlace": "",
-      "editable": [], "version": "3f2a9c1b0d4e" } ],
+      "editable": [], "version": "3f2a9c1b0d4e", "sin_cerrar": false } ],
   "saltadas": ["proyectos/molino/README.md:40: «6 a 10 de julio» no es una fecha que se entienda"],
   "fallas": ["hitos: no respondió en 20 s"] }
 ```
@@ -789,7 +829,33 @@ Ordenadas por `inicio`. Cada una:
 | `editable`, `version` | los campos que su fuente sabe escribir (`["inicio", "fin"]`; `[]`, de solo lectura) y lo que cambia si la fecha cambia (ver `telar fecha`) |
 | `bloqueo` | por qué no se puede mover, en palabras («la celda es un mes entero (2026-01)», «su fuente «pmo» es de solo lectura»); `""` si se puede. Un programa lo puede decir en su JSON |
 | `etapa`, `avance`, `aviso` | cómo va, si su fuente lo sabe (sobre todo un `plazo`): la etapa en palabras («desarrollo»), cuánto avanzó de 0 a 1 (`null` si no lo sabe) y lo que no cuadra («venció el 22-oct»); `""` si nada. Un programa los dice en su JSON; un `avance` fuera de 0 a 1 va a `saltadas` |
+| `sin_cerrar`, `cerrada_por` | si pasó y ningún hecho la cierra (abajo, «Pasado sin cerrar»); y la dirección de la tarea que la cerró, solo si fue una tarea |
+| `preparada_por` | la dirección de la tarea que la prepara, si hay una (abajo, «Lo que viene y quién lo prepara») |
 | `estado_propio`, `plazo_propio`, `fin_fuente`, `aviso_fuente` | solo en el `plazo` de una unidad con estado o plazo propio (`telar proyectos --json`, arriba): su estado propio («terminado») y su fin propio. Con plazo propio, `fin` es el suyo y el de su fuente va en `fin_fuente`; si lo propio cambió el aviso (terminado o descartado: sin el «venció»; un plazo propio que pasó: con el suyo), el de su fuente va en `aviso_fuente`. Uno que su fuente no da tiene `fuente: "a mano"` |
+
+**Pasado sin cerrar.** Una actividad, un hito, una sesión, una entrega o un evento cuyo `fin` ya pasó (desde el día
+siguiente) y que ningún hecho cierra lleva `sin_cerrar: true`, venga del documento de una unidad, de un mapa o de un
+programa. Su `estado` no cambia: es el de su fuente, y telar no sabe si no ocurrió o si nadie lo anotó. En texto, `telar
+fechas` dice «pasado sin cerrar» en lugar del estado, y cuántas hay al final. La cierra uno de estos hechos:
+
+- su fuente dice `hecho` o `cancelado`: la fila de su documento, o su gestor de proyectos. Es lo que hay que hacer casi
+  siempre, y lo hace quien la lleva;
+- una tarea `hecha` que la nombra en su `sobre`, con `fecha:<id>` (`fecha:proyectos/faro/README.md#f-1a2b3c`) o con el
+  `id` tal cual si su fuente ya lo da con tipo (`pmo:98:hito:2`), y que se cerró ese día o después; la fecha trae
+  entonces cuál en `cerrada_por`. Una que se cerró antes la preparó: no dice que haya ocurrido. Una caduca o
+  descartada, tampoco. El `id` por número de línea cambia con el documento: sirve el que lleva `#f-…`;
+- su proyecto terminó: su estado propio es terminado o descartado, o todos sus plazos están hechos o cancelados.
+
+Un `plazo` y una `tarea` no se marcan (`false`): ya dicen que vencieron. Las tareas que se miran son las que están en esta
+máquina: las que viven en los repositorios, y las de la carpeta única si no está en otra (`[tipos.tarea] en`). Una
+fecha que solo cierra una tarea de otra máquina sale marcada aquí.
+
+**Lo que viene y quién lo prepara.** Un hito, una sesión, una entrega o un evento lleva `preparada_por` si una tarea de
+`clase: cadencia` lo nombra en su `sobre`, con la misma dirección que la que lo cierra (`fecha:<id>`). Vale la que está
+abierta, también si todavía no se muestra (`desde`), y la hecha; una caduca o descartada, no. Sin ninguna, telar no sabe si no
+hace falta prepararlo o si nadie lo pensó: dice que no la hay. `telar proyectos` junta en `vienen` los de cada unidad de hoy a
+14 días más, sin lo hecho ni lo cancelado. Cerrar o reabrir una tarea que nombra una fecha numera un cambio en la colección
+`fechas`: quien la muestra la relee.
 
 **De dónde salen.** De la sección `## Cronograma` (o `###`, `####`) del documento de cada unidad, siempre y sin
 declarar nada. Su tabla se lee por el **nombre** de cada columna, no por su lugar: Actividad (o Tarea, Hito, Sesión,
@@ -808,7 +874,7 @@ Además, lo que traigan los proveedores con `como = "fechas"` ([configuración](
 documentos (`tipo = "markdown"`, con `rutas`) o un programa que las imprime (`tipo = "comando"`): una lista JSON, un
 objeto con la clave `fechas`, o una por línea, con los campos de arriba (`titulo` e `inicio` obligatorios). Una que
 no se entiende va a `saltadas`; un proveedor que no contesta, a `fallas`, y lo demás llega igual. Las fechas no son
-pendientes del día: no aparecen en `telar hoy` ni en `telar pendientes`. Un módulo trae su fuente en su
+pendientes del día: no aparecen en `telar hoy` ni en `telar objeto tarea:`. Un módulo trae su fuente en su
 `modulo.toml` (`[fechas] comando`). Y las tareas con fecha de vencimiento de los proveedores de tareas (aquí o en
 la máquina de su `en`) entran como `clase: "tarea"`, de la unidad que dice su origen, con `id` y `fuente`
 `<proveedor>:<id>`.
@@ -831,18 +897,28 @@ version}`). Devuelve la fecha como quedó, con la forma de `telar fechas`.
 
 Lo que no se puede: 404 (no está), 409 (cambió), 422 (no se escribe); con `--json`, `{"error", "codigo"}`.
 
-### `telar actuar [<dirección>] --json`
+### `telar actuar [<dirección>] --json` (alias de `telar mensaje`) · `POST /actuar`
+
+**Alias desde el 16-dic-2026**: hace lo que dice aquí, con el mismo JSON, y avisa por stderr la orden que corresponde
+(`telar mensaje <a quién, o sobre qué> "…"`, abajo). `POST /actuar` y `/actuar/adonde` siguen: son la ventana
+«instrucción» de la página, donde quien manda es la persona. La diferencia está en lo que va a un hilo abierto: esto se
+lo escribe en su entrada, como si lo tecleara ella; `telar mensaje` llega a su casilla, dice de quién es y su modo, y
+pasa por los frenos.
 
 Una instrucción (docs/propuestas/instruccion.md): le manda a un hilo o a un agente lo que se pide, con el contexto de
-una entidad. `--skill` (opcional), `--nota` (lo que se pide; hace falta uno de los dos), `--a` (el hilo o el agente),
+una entidad. `--skill` (opcional), `--nota` (lo que se pide; hace falta uno de los dos, salvo con una tarea: sin
+ninguno va lo que dice la configuración, `[agente] pendiente` o `pendiente_nuevo`), `--a` (el hilo o el agente),
 `--nuevo` (un hilo nuevo para la entidad, en su carpeta) y `--escribir` (dejarlo escrito en la entrada del hilo, sin
 mandarlo). Sin `--a` ni `--nuevo`, va a **su hilo**: el de un proyecto (se abre con el prompt si no está), el del
-proyecto de una tarea o una casilla (como `telar pendiente`: aquí, allá por el bus, o al agente de los pendientes en un
+proyecto de una tarea, con su archivo o casilla (aquí, allá por el bus, o al agente de los pendientes en un
 hilo hijo), un hilo él mismo, un agente se le encarga, y otra entidad, el proyecto o el hilo que enlaza. Sin dirección,
 solo lo pedido, y hace falta `--a` o `--nuevo` (un hilo nuevo en la carpeta del agente, que se llama `--nombre`: lo que
 hace «procesarlo en un hilo» con un ítem de un bloque). La API es `POST /actuar`
-(`{direccion, a, nuevo, skill, nota, escribir, fila, nombre, contexto}`; `fila`, la de un pendiente que la página ya
-tiene, ahorra buscarlo y nombra uno sin dirección).
+(`{direccion, a, nuevo, skill, nota, escribir, fila, nombre, contexto}`; `fila`, la de una tarea que la página ya
+tiene, ahorra buscarla y nombra una sin dirección; con solo su `ref` y su `proveedor`, telar la busca).
+
+`telar mensaje tarea:T84 --escribir` es llevarla a trabajar: telar **escribe** la frase en la entrada del agente y no la
+manda. Apretar Enter es de la persona.
 
 `--contexto <texto>` (o `-`, de la entrada; en la API, `contexto: {texto, titulo, origen}`) lleva además un texto que
 no es una entidad: lo que mostraba la pestaña de un módulo, un chat. Va entero y con sus líneas, debajo de la línea de
@@ -922,9 +998,11 @@ barra (`leer:<proveedor>:<id>` una lectura; la dirección de una tarea o un proy
 cosas que tienen conversación, `{"conversaciones": {llave: {hilo, desde, sobre}}}` (la página lo lee al abrirse), y
 `DELETE /conversar?llave=…` suelta una: `{llave, soltada}`; el hilo sigue donde estaba, y la próxima vez se abre otro.
 
-### `telar seccion <clave> --json`
+### Una página
 
-Lo que imprime el comando `home` de una sección, tal cual, después de comprobar su forma:
+Lo que imprime el comando de una vista (una pestaña, una app, un grupo de hilos: `[vistas]` en
+[configuracion.md](configuracion.md)), el de la configuración de un módulo y el `detalle` de una tarea. telar la entrega
+tal cual, después de comprobar su forma:
 
 ```json
 { "titulo": "Diario", "subtitulo": "opcional",
@@ -995,6 +1073,11 @@ Un lienzo de un módulo recibe además `window.lienzo.item`: el ítem en que la 
 ventana de un chat de foco: «abrir el chat»), o `""`; si la pestaña ya estaba pintada, le llega como el evento
 `lienzo-item` en su `window` (el ítem, en `detail`). El iframe lleva `data-origen` («bloque:whatsapp»).
 
+Y sabe si lo abrió el **atajo de su pestaña** (`atajo = "⌥W"`): `window.lienzo.atajo` es `true` si se pinta entonces;
+si la pestaña ya estaba pintada, el iframe toma el foco de la página y el lienzo recibe el evento `lienzo-atajo` en su
+`window`. Sirve para dejar el foco donde se sigue (el campo de escribir de un chat): un clic en la pestaña no lo
+manda. Puede llegar las dos veces (al pintarse y como evento): lo que haga el lienzo, que dé lo mismo.
+
 Un lienzo puede pedir los **componentes** de la página con `"componentes": true`:
 
 ```json
@@ -1004,8 +1087,9 @@ Un lienzo puede pedir los **componentes** de la página con `"componentes": true
 Los recibe en línea, antes de su HTML: la hoja de las pestañas, el buscador, los filtros y el orden (con la letra de
 íconos de la página, como `telar-iconos`), los tokens que usa con el valor del tema que se ve, y
 `window.lienzo.componentes`, que arma su HTML con las mismas props que en la página (`pestanas`, `barraBuscar`,
-`buscador`, `filtros`; `orden`, desde la versión 4; `marcarFiltros`, `contarFiltro`, `marcar`, `acomodar`, `elegir`,
-`iconos`, `version`). Lo que hacen solos: las pestañas que no caben van a un
+`buscador`, `filtros`; `orden`, desde la versión 4; `mensaje`, la barra de mensaje sin destino, desde la 5;
+`marcarFiltros`, `contarFiltro`, `marcar`, `acomodar`, `elegir`, `iconos`, `version`). Lo que hacen solos: las
+pestañas que no caben van a un
 «⋯» al dibujarse y al cambiar el ancho, con su teclado; el ✕ del buscador lo borra (y avisa con un `input`); el «⋯» y un
 grupo de filtros plegado abren el menú de la página (`opciones`, abajo). Lo que abre una pestaña o filtra un filtro es
 del lienzo: le llegan los clics con `data-accion` y `data-valor` (una pestaña) o `data-id` (`grupo:clave`, un filtro o
@@ -1026,7 +1110,7 @@ un enlace a esa dirección (la ficha de una tarea, el hilo, la vista del objeto)
 `tarea:T84`); `destino`, a quién viene elegido (`agente:<nombre>`, `hilo:<nombre>`; sin él, el de `[instruccion]
 destino`, [configuracion.md](configuracion.md)); `texto`, lo que viene escrito. La persona puede cambiar a quién y qué,
 y la instrucción es opcional: vacía, le llega el contexto con una línea que le pide procesarlo. El texto va entero, con
-sus líneas (`telar actuar`, abajo), y de dónde viene («la pestaña «chats»») lo pone la página, no el lienzo. `prosa`
+sus líneas (`POST /actuar`, arriba), y de dónde viene («la pestaña «chats»») lo pone la página, no el lienzo. `prosa`
 (`{markdown}`) lo da dibujado como en el visor de documentos (`{html}`: sin el frontmatter ni HTML propio), para leerlo en
 la prosa de telar (`C.prosa` de los componentes, [modulos.md](modulos.md)). `menu`,
 `abrir`, `instruccion`, `opciones` y `prosa` no piden permiso ni llegan al servidor, porque solo muestran: lo que se elige en el menú, se
@@ -1055,17 +1139,35 @@ El comando que imprime la página de un **módulo** (su pestaña, su app, su con
 mismo que sus órdenes: `TELAR_RAIZ`, `TELAR_REPOS` (los repos de `[repos]`, en JSON), `TELAR_MAQUINA`,
 `TELAR_MODULO` y `TELAR_PERSONA`. Uno declarado a mano, el entorno de telar.
 
-### `telar app [clave] --json`
+### `telar vista [clave] --json`
 
-Sin clave, las apps declaradas (`[apps]`, ver `docs/configuracion.md`):
+Sin clave, las vistas que hay, de la configuración y de los módulos, por lugar (`--aparece` deja las de uno):
 
 ```json
-{ "apps": [ { "clave": "babel", "nombre": "babel", "descripcion": "…", "fuente": "pagina" } ] }
+{ "vistas": [ { "clave": "juego", "nombre": "juego", "aparece": "apps", "fuente": "comando", "modulo": "",
+                "descripcion": "…", "en": "", "hilos": [] } ] }
 ```
 
-Con clave, su página, con el contrato de `telar seccion`. Cada fuente da una página así:
+`aparece` es `pestana`, `apps`, `hilos` o `dia`; `fuente`, `comando`, `archivo`, `url` o `carpeta` (`""`, un grupo de hilos
+sin página); `modulo`, el que la trae (`""`, la configuración); `en`, la máquina donde vive lo de un día; `hilos`, los que
+reclama un grupo.
 
-- `pagina`: lo que imprime su comando, tal cual (con el nombre de la app como `titulo` si no trae uno);
+Con clave, lo que muestra: su página (arriba) o, si aparece en un día, lo de ese día
+([abajo](#telar-vista-clave-día---json--lo-que-una-skill-dejó-un-día)). `agente:<carpeta>` es la de un agente residente.
+Sale con 2 si no existe, si su comando falla o tarda, o si lo que imprime tiene otra forma. Si dos se llaman igual (un
+módulo con una pestaña y una app), pide decir cuál: `--aparece apps`.
+
+Por la API, cada lugar tiene su dirección: `GET /bloques/<clave>` (y `/bloques/<clave>/items/<id>`), `/apps`,
+`/apps/<clave>`, `/secciones/<clave>` y `/resultados/<clave>`.
+
+`telar bloque`, `telar app`, `telar seccion` y `telar resultado` son **alias**: cada una vale por `telar vista --aparece`
+`pestana`, `apps`, `hilos` o `dia`, entrega el mismo JSON de siempre (también el de sus listas: `telar app --json` da
+`{"apps": […]}`, con `"fuente": "pagina"` para un comando, y `telar resultado --json`, `{"resultados": […]}`) y lo avisa en
+una línea por la salida de errores.
+
+**Una app.** Cada fuente da una página así:
+
+- `comando`: lo que imprime, tal cual (con el nombre de la app como `titulo` si no trae uno);
 - `archivo`: `{"titulo", "subtitulo"?, "bloques": [{"lienzo": {"archivo", "alto": "lleno", "memoria"?}}]}`;
 - `url`: `{"titulo", "subtitulo"?, "bloques": [{"marco": {"url", "alto": "lleno"}}],
   "acciones": [{"nombre": "abrir en el navegador", "tipo": "abrir", "enlace": url}]}`.
@@ -1077,18 +1179,14 @@ origen, no alcanza al panel. El panel deja enmarcar solo los orígenes de las ap
 `alto` de un lienzo o un marco puede ser `"lleno"`: lo que queda del panel bajo su cabecera. Las
 acciones `abrir` de una página se muestran como enlaces junto al ↻.
 
-### `telar bloque <clave> --json`
-
-Lo que imprime el comando de `[bloques.<clave>]`, con el mismo contrato que la página de una
-sección y las mismas reglas (sale con 2 si falla, tarda o viene con otra forma). El dashboard
-toma los ítems de todos sus bloques y usa dos campos más de cada ítem, que en una sección se
-ignoran:
+**Una pestaña.** El dashboard toma los ítems de todos los bloques de su página y usa unos campos más de cada ítem, que en
+las demás se ignoran:
 
 | campo | qué es |
 | --- | --- |
 | `marca` | un carácter al comienzo de la fila (`●` sin procesar, `✓` hecho) |
 | `destacado` | `true` resalta la fila con el color del bloque |
-| `mensaje` | un clic en la fila abre un hilo nuevo con el agente y este primer prompt (`telar bloque <clave> --abrir <mensaje>`) |
+| `mensaje` | un clic en la fila abre un hilo nuevo con el agente y este primer prompt (`telar vista <clave> --abrir <mensaje>`) |
 | `nombre` | el nombre de ese hilo; el `titulo` si falta |
 
 `mensaje` llega al agente tal cual: quien escribe el comando decide qué lleva. Si la fila
@@ -1096,16 +1194,21 @@ muestra algo que escribió otra persona (un asunto de correo), conviene que el m
 lleve solo un identificador y que el agente lea el resto.
 
 `fecha` da la hora de la fila; `texto`, quién o de dónde (la columna que se esconde cuando
-el panel es angosto); `titulo`, qué.
+el panel es angosto); `titulo`, qué. `telar vista <clave> --item <id> --json` da el detalle de una fila con `id`: lo que imprime su comando con
+`--item <id>` al final, `{"texto": "…"}`.
 
 La página de un bloque puede traer `aviso`, un texto corto: algo nuevo que pide mirarla («3 chats sin leer»). Su fila
 del dashboard, en la barra, lleva un punto con ese texto de ayuda; `""` es nada. Un bloque que trae el campo (aunque
 vacío) se relee de fondo cada dos minutos, se vea o no el dashboard, para tener el punto al día; mientras su pestaña
-se ve, no (lo redibujaría): su lienzo lo pone con `window.lienzo.aviso(texto)`.
+se ve, no (lo redibujaría): su lienzo lo pone con `window.lienzo.aviso(texto)`. Tampoco lo relee el refresco de cada
+cinco minutos de los bloques: un bloque con lienzo que se ve se relee al abrirse y con ↻ (o r), y se repinta solo si
+cambió su página ([modulos.md](modulos.md), «Su página»).
 
-### `telar tarea <id> --json`
+### La ficha de una tarea: `telar objeto tarea:<id> ficha --json`
 
-La ficha de una tarea: lo que imprime el `detalle` del proveedor (`{id}` reemplazado), con
+La página con que el proveedor de una tarea la muestra, y las acciones que ofrece. Es la acción `ficha` del objeto, y va
+en su `resultado`; `--params '{"proveedor": "lecturas"}'`, la de otra fuente con `detalle`. Por la API, la página sola:
+`GET /objetos/tarea:<id>/ficha?proveedor=`. Es lo que imprime el `detalle` del proveedor (`{id}` reemplazado), con
 el contrato de una página de sección y tres cosas más. Un bloque puede ser `destacado`
 (con `color`: azul, amarillo, verde, rojo, magenta, cian o violeta), un ítem puede traer
 `enlace` (una URL o una ruta absoluta, que se abre con un clic) y la página trae
@@ -1132,13 +1235,15 @@ La ficha de una tarea del tipo (un proveedor con `tipo = "tipo"`, la arme él o 
 | `solo_icono` | va en la barra de la ficha como su `icono` (un nombre de `pagina/src/web/iconos.ts`), con `ayuda` al pasar el mouse |
 | `pide` | antes de correr se pide un texto, con esto de ayuda |
 | `confirmar` | antes de correr se pregunta |
+| `opcional` | con `confirmar`: la pregunta trae un campo que se puede dejar vacío, con esto de ayuda; lo escrito va en `{texto}` (la razón al cerrar una tarea) |
 | `principal` | la de ⏎; una como mucho. Las demás van numeradas y el número es su tecla |
 | `mensaje` | después del comando, abre un hilo nuevo con el agente y este primer prompt (`nombre_hilo`: su nombre); un `{texto}` en él también se reemplaza |
 | `rol` | qué es, para quien la corre sin abrir la ficha: `hecha` es la que corre el ✓ de la lista de tareas, sin preguntar aunque tenga `confirmar`; `fecha` cambia la fecha de la tarea, y recibe en `{texto}` la fecha nueva (`AAAA-MM-DD`, o `+Nd`) que el dashboard pide con un selector al hacer clic en el atraso; `dueno` cambia quién la hace, y recibe en `{texto}` el nombre (o `none`, sin asignar) que el dashboard pide al hacer clic en el responsable, ofreciendo `opciones`. En la ficha de una lectura, sus actos: `relevante`, `no-relevante`, `comentar`, `vincular`, `desvincular` y `guardar` (abajo) |
 | `opciones` | con `rol: dueno`, las personas para elegir (una lista de nombres); se puede escribir otra |
 | `cualquier_nota` | con `{conexiones}`: además de las que propone la ficha y las que nombra su texto, cualquier documento `.md` del repositorio (vincular una nota del grafo; la ficha de una lectura, abajo) |
 
-`telar tarea <id> --accion N [--texto T]` corre la acción `N`. telar vuelve a pedir la ficha
+`telar objeto tarea:<id> ficha --params '{"accion": N, "texto": "…"}'` (o `{"rol": "hecha"}`; por la API, `POST
+/objetos/tarea:<id>/acciones/ficha`) corre la acción `N`, desde 0. telar vuelve a pedir la ficha
 y toma el comando de ahí, nunca de quien lo pide: desde el dashboard solo se puede correr
 lo que el proveedor ofreció. Las de tipo `hilo` y `abrir` las hace quien dibuja. Con
 `--version V` (la `version` que traía la ficha), la acción solo se hace si la tarea no cambió
@@ -1150,8 +1255,9 @@ La lista de tareas del proveedor `comando` acepta además `avance`: lo último q
 agente que la trabajó solo, `<estado>[:<cómo>] <fecha>` (`preparado 2026-09-25`,
 `cerrar:caduca 2026-09-25`). telar no lo interpreta: el dashboard lo muestra y ordena por él.
 `color` (azul, amarillo, verde, rojo, magenta, cian, violeta) pinta la palabra de `avance`.
-Y `area`: a qué parte de la vida pertenece la tarea (`trabajo`, `personal`, lo que el
-proveedor use). Con más de un área, las listas de tareas ofrecen un filtro por ella.
+Y `mundo`: a qué parte de la vida pertenece la tarea, uno de los de `[mundos]`. Con más de
+uno, las listas de tareas ofrecen un filtro por él. `area`, la forma de antes, se lee y se
+traduce con las `areas` de los mundos.
 
 La ficha de un ítem de una pestaña de lectura (un proveedor con `pestana` y `vista = "lectura"`,
 [configuración](configuracion.md#las-tareas)) es esta misma página, dibujada para leer con calma, y puede traer once
@@ -1240,7 +1346,7 @@ vacío, y el `titulo` que diga la página (la ficha no lo sabe). El
 documento de un archivo es él mismo; el de una carpeta nombrada (`obra/y/`), su `README.md`, si no su `index.md`, y si
 no el único `.md` que tenga; sin ninguno, no se puede conectar, y la carpeta misma tampoco: va su documento. Que la
 nota esté en el repositorio (bajo `raiz`), y que cada tipo esté en `tipos`. Si no, 422; sin elegidas, `[]`. Desde la
-terminal, `telar tarea <id> --accion N --conexiones '[…]'`.
+terminal, `ficha --params '{"accion": N, "conexiones": […]}'`.
 
 Una acción con `"solo_icono": true` y un `icono` (un nombre de los íconos de la página, `pagina/src/web/iconos.ts`:
 `chispa`, `releer`…) va en la barra de la ficha como un ícono, con su `ayuda` al pasar el mouse, y no entre las
@@ -1261,36 +1367,13 @@ el original» lo abre en el visor (y ⏎ también), y «en la web» su `url`; si
 primera acción de `tipo: abrir`, en una ficha sin `original`), y si hay `falla`, «sin copia» y por qué. Después de un
 acto, la ficha no pasa a la siguiente: se relee y queda, con «sigue» y el título del próximo ítem abajo.
 
-### `telar tipo tarea <verbo> --json`
-
-Los objetos de un tipo (telar.tipos), con su `version` (la huella del archivo):
-
-```
-telar tipo tarea lista [--todas] [--mundo M]     {"tareas": [{…tarea, "version": "…", "direccion": "tarea:T84", "mundo": "…"}], "fallas": {}}
-telar tipo tarea ver T84                          {…tarea, "version": "…", "direccion": "tarea:T84", "mundo": "…"}
-telar tipo tarea crear --params '{"titulo": "…"}' la tarea nueva, con su número
-telar tipo tarea <acción> T84 --params '{…}' [--version V]
-telar tipo tarea borrar T84 [--version V]         {"id": "T84", "direccion": "tarea:T84", "borrada": true}
-```
-
-Una tarea es el modelo de `telar.tipos.tarea.Tarea`: `id`, `titulo`, `estado`, `prioridad`, `vence`,
-`espera`, `dueno`, `proyecto`, `area`, `etiquetas`, `origen`, `trabajo`, `creada`, `cerrada`, `avance`,
-`contexto`, `conexiones`, `historia` (`[{fecha, hora, tipo, texto}]`); la salida le suma `version`,
-`direccion` (`tarea:<id>`, la de `telar objeto`) y `mundo` (el de su `area` o, si su área no es de ninguno, el de la
-carpeta de su `proyecto`, según los `[mundos]` de la máquina que responde; `""` si no calza o no se declaran), que el
-archivo no guarda. Una máquina que pide las tareas a otra les pone el mundo con su propia configuración. `lista
---mundo` (se repite; también `GET /tipos/tarea?mundo=`) deja solo las de esos mundos, o `sin-clasificar`. Las acciones y sus parámetros son
-las de `telar.tipos.tarea.ACCIONES`. Si no se pudo, la salida es `{"error": "…", "codigo": N}` (409: la
-tarea cambió, y entonces trae su `version` de ahora, o la acción no se puede; 404: no existe; 422: el
-pedido no sirve; 502: la máquina donde viven no respondió) y la orden sale con error.
-
 ### `telar objeto <dirección> [acción] --json`
 
 Cualquier objeto por su dirección, `tipo:id[@máquina]` (telar.objetos): `tarea:T366`, `hilo:Telar`,
-`proyecto:proyectos/faro`, `archivo:telar:docs/x.md`, `pendiente:c-1a2b3c`, `agente:faro`, `permiso:Faro`,
+`proyecto:proyectos/faro`, `archivo:telar:docs/x.md`, `tarea:c-1a2b3c`, `agente:faro`, `permiso:Faro`,
 `mensaje:20261022101500-1a2b3c4d`, o uno de los tipos que trae un módulo. Es
 también `GET /objetos/<dirección>` y `POST /objetos/<dirección>/acciones/<acción>` (cuerpo `{params, version}`), y la
-colección de un tipo, `GET /objetos/<tipo>` (`GET /objetos/tarea`, o `/objetos/tarea:`).
+colección de un tipo, `GET /objetos/<tipo>:` (`GET /objetos/tarea:`; sin los dos puntos, también).
 
 Lo que un id no puede llevar tal cual va escapado como en una URL: `%40` por `@` (si no, se leería como la
 máquina), `%20` por un espacio, `%25` por `%`, y lo mismo con `` ` ' " < > ( ) [ ] { } , ; ``. Un hilo
@@ -1300,16 +1383,25 @@ escapar. En `GET /objetos/<dirección>` la dirección va además codificada como
 ```
 telar objeto tarea:T366            {"direccion", "tipo", "id", "titulo", "estado", "resumen", "campos": {…},
                                     "enlaces": ["proyecto:…"], "acciones": [{"nombre", "descripcion", "params"}],
-                                    "version", "maquina"}
+                                    "version", "maquina", "sin": {}}
 telar objeto tarea:T366 completar --params '{"nota": "…"}' [--version V]
                                    {"direccion", "accion", "objeto": {…} o null, "resultado": {…}}
 telar objeto proyecto:ini/faro campo estado "en pausa" [--version V]
                                    {"direccion", "campo", "valor", "antes", "version", "cambio", "deshecho", "subir",
                                     "espera", "archivo", "commit"}
 telar objeto --tipos               {"tipos": [{"tipo", "descripcion", "modulo", "listar"}]}
-telar objeto tarea --listar        {"tipo": "tarea", "objetos": [{…cada uno, como telar objeto tarea:T366}], "fallas": ["…"]}
+telar objeto tarea: [filtros]      {"tipo": "tarea", "objetos": [{…cada uno, con la forma de arriba}], "fallas": ["…"]}
+telar objeto tarea: crear --params '{"titulo": "…"}'
+                                   {"direccion", "accion", "objeto": {…la nueva}}
 telar objeto --buscar "texto"      {"direcciones": ["tarea:T366", …]}
 ```
+
+**Una unidad del perfil** (`proyecto:<ruta>`) trae en `campos` lo de su fila de `telar proyectos` y, solo al pedirla
+sola (no en la colección), lo que se relaciona con ella: `apuntan`, las unidades que la nombran en un campo
+`referencia`, por arquetipo (`{"proyecto": [{"ruta", "direccion", "nombre", "campo"}]}`: los proyectos de un programa,
+lo que usa un producto), y `repositorios`, los repositorios de código que declara su documento, como en `telar
+productos --json` (con `repositorios_fallas` si algo no se entiende). Cada uno, solo si tiene. Una de un arquetipo que
+no va en la pantalla de proyectos (un programa) lleva `fuera_de_listas: true`.
 
 **Los campos editables** (telar.campos, docs/propuestas/campos-editables.md). Un objeto trae además `editables`: cada
 campo que se cambia donde se ve, con lo que necesita su editor, y la `version` de su documento (la huella del archivo):
@@ -1328,19 +1420,22 @@ campo que se cambia donde se ve, con lo que necesita su editor, y la `version` d
 
 `tipo` es `lista`, `persona`, `fecha` (AAAA-MM-DD), `texto` (con su `largo`) o `numero` (con `min`, `max`, `entero`,
 `unidad`). `en` dice dónde vive (`{frontmatter:dueno}`, `{campo:Estado}`): la página pone lo escrito en lo que ya
-leyó de su frontmatter, sin releerlo. `valor` es lo que dice el archivo, tal cual (un sinónimo, o uno fuera de la lista, también). `vacio`, si
+leyó de su frontmatter o de su tabla de campos (la fila Estado es su `estado`), sin releerlo. `valor` es lo que dice el archivo, tal cual (un sinónimo, o uno fuera de la lista, también). `vacio`, si
 está, dice cómo se lee sin valor, y entonces se puede quitar (`""`). En una lista, cada valor con su `nombre` (si se
 lee distinto) y su `clase` (la señal: `idea`, `preparacion`, `curso`, `pausa`, `terminada`, `descartada`; la declarada, o
-la que dice su nombre); en una
+la que dice su nombre); con `abierta: true` (el área), son los que ya se usan y el valor puede ser uno nuevo, de hasta
+`largo` letras; en una
 persona, las que se ofrecen (las que declara, las que ya se usan en ese campo en todos los objetos de su tipo, menos lo
 que no es un nombre, y las que conoce telar) y `yo`, cuál de ellas es quien mira. `solo_lectura`, si está, dice por qué no se cambia aquí y dónde.
 
 `campo <campo> <valor>` lo cambia (es también `POST /objetos/<dirección>/campos/<campo>`, cuerpo `{valor, version}`):
-escribe esa línea de su documento, o esa celda, y nada más; con `version`, solo si el archivo sigue igual. Responde
+escribe esa línea de su documento, o esa celda (o agrega su fila, si falta en la tabla de campos: docs/perfil.md), y nada más; con `version`, solo si el archivo sigue igual. Responde
 200 con lo escrito (`valor`, `antes`, la `version` nueva, `cambio`: false si ya decía eso), 409 si cambió desde que se
 leyó (con `valor` de ahora, `version` y `quien`: el último commit que tocó el archivo, o «un cambio sin commitear»),
 422 si el valor no sirve (con `valores`, en una lista), 403 si no se cambia aquí (lo manda otra fuente, el archivo es
-de solo lectura) y 404 si no hay tal objeto o tal campo. Desde la API, el commit de ese archivo (y nada más) espera a
+de solo lectura) y 404 si no hay tal objeto o tal campo. Un campo con `al_cambiar` (docs/perfil.md, «Un campo que manda
+afuera») corre su orden antes de escribir: si sale bien, `orden` trae su última línea; si no, 502 (falló o no está; con
+`orden`: `{codigo, dijo}`) o 504 (no contestó), y el documento no cambia. Desde la API, el commit de ese archivo (y nada más) espera a
 que se cierre la ventana de deshacer (`espera`, en segundos): volver a lo de antes dentro de ella deja el archivo byte
 a byte como estaba y sin commit (`deshecho`). Desde la CLI, el commit va al tiro y `commit` dice cómo terminó
 (`commiteado`, `subido`, `nada`, `choque`, `fallo`, `apartado`). `subir` dice si telar lo sube solo: en el repositorio
@@ -1348,42 +1443,383 @@ de la raíz, sí; en uno de `[repos]`, si declara `subir = true`; si no, queda c
 
 `GET /campos/subidas` da los commits de campos que no subieron (`{"subidas": [{archivo, relativa, estado, detalle,
 cuando}]}`, `estado` `choque`, `fallo` o `apartado`); la franja de la página los dice, y `POST /campos/subidas/visto`
-(`{archivo}`) da uno por visto. `/eventos` avisa `campos` cuando esa lista cambia.
+(`{archivo}`) da uno por visto. Cuando esa lista cambia, sube el número de `campos` («Los cambios», abajo).
 
-`--listar` da los objetos de un tipo (el tipo va solo, `tarea` o `tarea:`, en lugar de la dirección), cada uno con la
-forma de arriba, y en `fallas` lo que no se pudo leer (un archivo roto, un objeto de un módulo sin id). Saben listar
-los suyos `tarea` (las abiertas), `hilo` (los de esta máquina, como `telar hilos`), `proyecto` (las unidades del
+**La colección.** El tipo solo, `tarea:`, es la colección de los suyos: los lista, cada uno con la forma de arriba, y en
+`fallas` lo que no se pudo leer (un archivo roto, un objeto de un módulo sin id, una máquina que no contestó). `--limite
+N` (`limite=` en la API) da a lo más N; los demás filtros son de cada tipo, y uno que el tipo no entiende es un 422, no
+una lista sin filtrar. Una acción de la colección va igual: `telar objeto tarea: crear`, `POST
+/objetos/tarea:/acciones/crear`. Saben listar los suyos `tarea` (las abiertas, abajo), `hilo` (los de esta máquina, como `telar hilos`), `proyecto` (las unidades del
 perfil) y `agente`, y los tipos de un módulo que declaran `listar` (docs/configuracion.md, «tipos de objeto»);
 `--tipos` dice cuáles (`listar: true`). Los demás contestan que no listan (404): se abren de a uno, por su dirección.
-Un tipo solo, sin `--listar`, no es un objeto: la orden lo dice (422) y cómo listarlo.
 
 `campos` es lo propio de cada tipo; `enlaces` son direcciones de otros objetos (el proyecto de una tarea, el
 hilo de un proyecto). `params` dice, por nombre, lo que pide cada acción ("" si es obligatorio; si no, su
 valor por defecto). Una acción que cambia el objeto lo devuelve en `objeto`; una que hace otra cosa (escribirle
-a un hilo) dice lo que pasó en `resultado`. Los errores, como en `telar tipo`: `{"error", "codigo"}` (404: no
-hay ese tipo, ese objeto o esa acción; 409: cambió; 422: el pedido no sirve).
+a un hilo) dice lo que pasó en `resultado`. Los errores: `{"error", "codigo"}` (404: no
+hay ese tipo, ese objeto o esa acción; 409: cambió, y trae su `version` de ahora si la sabe, o no se puede; 422: el
+pedido no sirve; 502: la máquina donde vive no respondió) y la orden sale con error. `sin` dice lo que ese objeto no tiene
+y otros de su tipo sí, y por qué.
 
-Una casilla de un documento es `pendiente:<id>` (`pendiente:c-1a2b3c`, la que tiene ese id) o, si todavía no
-tiene id, `pendiente:<ref>` (`pendiente:faro:2`, por su lugar: sirve para el minuto siguiente). Sus `campos`:
-`texto`, `documento` (relativo a la raíz), `linea`, `responsable`, `ref` y `vence`, los que tenga; `estado`
-es `abierta`, `en curso` o `hecha`. Sus acciones, mientras no esté hecha: `hecho` y `responsable`
-(`{"nombre": …}`; vacío o `none` lo quita), las de `telar pendiente`, que no tocan nada fuera del documento.
-Escribirla le pone id, así que `objeto` vuelve con la dirección nueva.
+#### Las tareas: dos lugares, un tipo
+
+Una tarea vive en uno de dos lugares, que dice su campo `lugar`:
+
+| `lugar` | dirección | qué es |
+| --- | --- | --- |
+| `archivo` | `tarea:T84` | su archivo propio (telar.tipos.tarea), en la carpeta de `[tipos.tarea]` de la máquina que las escribe, o junto a lo suyo (`tarea:far-3f9a`, [abajo](#las-que-viven-junto-a-lo-suyo)) |
+| `casilla` | `tarea:c-1a2b3c` | una casilla `- [ ]` de un documento (telar.vinetas), por el id que telar le pone la primera vez que la escribe |
+
+Una casilla sin id tiene la dirección de su lugar, `tarea:<ref>` (`tarea:faro:2`), con `campos.por_lugar`: sirve para el
+minuto siguiente, no para guardarla. Un id puesto a mano con otra forma (`T84`) va con su documento
+(`tarea:proyectos/faro:T84`), para no tapar la tarea T84. Un mismo id en dos documentos es un 409 que dice dónde está cada
+una, y con su documento se llega a la que es. `pendiente:<…>` es como se llamaba la dirección de una casilla: la abre
+igual, y avisa.
+
+**Los campos** se llaman igual en los dos lugares: `proyecto`, `vence`, `dueno` y `mundo` (el que dice la tarea o, si
+no dice, el de la carpeta de su `proyecto`, según los `[mundos]` de la máquina que responde; el de una casilla, el de la
+carpeta de su documento). `mundo` se escribe con `crear` y `editar`: uno de los declarados, o `none` para que no lo diga;
+otro es un 422. `area`, su forma de antes, se acepta ahí y como filtro: se traduce al mundo que la tiene entre sus `areas`
+y avisa (en la API, con la cabecera `X-Telar-Alias`). `estado` es el de
+la tarea; el de una casilla, `activa` o `hecha` (con `campos.en_curso`).
+
+- Con su archivo, además, los de `telar.tipos.tarea.Tarea` que tenga: `prioridad`, `espera`, `etiquetas`, `origen`,
+  `trabajo`, `creada`, `cerrada`, `impedimento`, `avance`, `contexto`, `conexiones` e `historia` (`[{fecha, hora, tipo, texto}]`). El
+  que está vacío no viene. `espera` es una persona («Ana») o la dirección de la decisión que la detiene
+  (`pregunta:casa/x`). `impedimento`, por qué la hace la persona y no un agente: «categoría · detalle», con una de `acceso`,
+  `presencia`, `firma`, `pago`, `solo-ella` o `herramienta`. `desde` y `clase`, [abajo](#desde-cuándo-se-muestra-y-de-qué-clase-es). `avance` es de antes: se lee y ya no se escribe.
+- En una casilla: `documento` (relativo a la raíz), `linea`, `ref`, `dueno_de` y `fuera_de_formato` (como en [una fila de
+  tarea](#una-fila-de-tarea)), y en `sin`, lo que ese lugar no guarda: `{"historia": "sin historia: es una casilla", …}`.
+
+**Las acciones** también. `completar` y `asignar` (`{"persona": …}`; vacío lo quita) sirven en los dos lugares. Una con su
+archivo tiene las demás de `telar.tipos.tarea.ACCIONES`, y `unir`, `borrar` y [`ficha`](#la-ficha-de-una-tarea-telar-objeto-tareaid-ficha---json)
+(estas dos no salen en `acciones`: se piden por su nombre). `pasar` (`{"impedimento", "detalle", "preparado"}`) se la deja a la
+persona. Desde un hilo, crearla o asignarla a la persona sin su impedimento es un 422 que dice la orden, salvo donde ella
+tiene [trabajo propio](#cuáles-son-de-la-persona); dejarla esperando a la persona (`esperar`) es un 422 siempre. `proponer` es
+un 422 que dice qué la reemplaza. Un agente la cierra con su prueba o su razón ([quién cierra](#quién-cierra)). Cerrarla retira sus decisiones abiertas. En una casilla, las que no puede son un 409 que dice qué le
+falta («sin historia: es una casilla»), y una nota al completarla, también.
+
+Lo que se le hace a una casilla no toca nada fuera de su documento. `esperado`, en los parámetros, es el texto que se
+vio: si ya no dice eso, 409. `resultado` dice dónde quedó:
+
+```json
+{ "ref": "faro:2", "archivo": "/…/proyectos/faro/README.md", "relativa": "proyectos/faro/README.md",
+  "linea": 24, "hecho": "marcada hecha", "direccion": "tarea:c-1a2b3c" }
+```
+
+Al escribirla, si su línea no tiene `<!-- id: … -->`, telar le agrega uno al final, único en ese documento, y `objeto`
+vuelve con la dirección nueva. Desde ahí se la encuentra por el id aunque el documento cambie. Un id que ya está no se
+reescribe, ninguna otra línea cambia, y si el documento no se puede escribir, queda como estaba (un 409, como cuando la
+casilla ya no está). Dos casillas iguales sin id son dos, y cada una recibe su propio id: se escribe la que dice su `ref`,
+si el documento sigue teniendo tantas con ese texto; si cambió cuántas, un 409.
+
+**La lista**, `telar objeto tarea:`, trae las abiertas de los dos lugares juntas, las que vencen primero arriba. Cada una
+viene sin su `contexto`, su `historia` ni sus `acciones`: se leen al abrirla, o todas de una vez con `--enteras` (cada
+una con los mismos `campos` que da `telar objeto tarea:T84`, y sigue sin `acciones`). Si un lugar no se pudo leer (la máquina
+donde viven no contestó), va en `fallas` y el otro sale igual. Sus filtros, en la CLI y en `GET /objetos/tarea:`:
+
+| CLI | API | deja |
+| --- | --- | --- |
+| `--lugar archivo\|casilla` | `lugar=` | las de ese lugar |
+| `--todas` | `todas=true` | también las cerradas |
+| `--mundo M` (se repite) | `mundo=` | las de ese mundo, o `sin-clasificar` |
+| `--proyecto RUTA` | `proyecto=` | las de esa carpeta |
+| `--dueno NOMBRE` | `dueno=` | las que hace esa persona; vacío, las que no dicen |
+| `--vence-hasta AAAA-MM-DD` | `vence_hasta=` | las que vencen hasta ese día |
+| `--hilo H` | `hilo=` | las de la carpeta de ese hilo |
+| `--impedimento [CATEGORÍA]` | `impedimento=` (`*`, cualquiera) | las que solo la persona puede hacer, por lo que se lo impide a un agente; con `--todas`, también las cerradas: de ahí sale qué automatizar |
+| `--proximas` | `proximas=true` | solo las que tienen un `desde` que no llega, la que aparece antes primero. Sin él no van, y `proximas` dice cuántas son; con `--todas` van con las demás |
+| `--mias` | `mias=true` | las de la persona, lo que la página llama «mías» ([cuáles son](#cuáles-son-de-la-persona)); solo de archivo. Cada una trae `campos.mia: true`, con filtro o sin él |
+| `--inferidas` | `inferidas=true` | las que se cerraron sin una fuente directa ([quién cierra](#quién-cierra)), y nadie ha confirmado, para comprobarlas: cerradas, sin pedir `--todas`, y solo de archivo. Cada una trae `campos.inferida: true` |
+| `--fuera-de-formato`, `--sin-marca` | `fuera_de_formato=true`, `sin_marca=true` | las casillas que no cumplen el formato; las que heredan su responsable del documento, para escribirles la marca propia (las dos juntas, las que cumplen las dos) |
+| `--enteras` | `enteras=true` | las mismas: no filtra. Trae además `contexto`, `historia` y `duplicadas`, las que los tienen; una casilla sale igual, y en `sin` dice lo que no guarda |
+
+Los eventos, las lecturas y lo que traiga otro proveedor no son tareas: se ven en `telar hoy`.
+
+##### Desde cuándo se muestra, y de qué clase es
+
+Dos campos opcionales de una tarea con su archivo, en la carpeta única o junto a lo suyo. Los aceptan `crear`, `editar`,
+`a_archivo` y `mover`, y valen igual donde el repositorio [exige](#lo-que-un-repositorio-exige-al-crear) otros.
+
+**`desde`** (AAAA-MM-DD): antes de ese día no toca hacerla. No sale en las listas de trabajo (la página, `telar hoy`, `telar
+pendientes`, `telar objeto tarea:`) ni es de la persona. Ese día aparece sola, sin que nadie escriba nada. No se esconde sin decirlo:
+cada lista da cuántas faltan (`proximas`) y las muestra si se piden. No oculta una decisión: la que espera a la persona se
+ve igual, aunque su tarea no.
+
+`posponer` (`{"fecha", "vence"}`) lo escribe: `AAAA-MM-DD`, `+7d`, o vacía para mostrarla desde ya. **No cambia cuándo vence.** Si
+la fecha es después del plazo, es un 422 que dice las dos salidas: otra fecha, o el plazo nuevo en `vence`, en el mismo pedido.
+telar no lo corre por su cuenta. `reagendar` cambia el plazo; si queda antes de `desde`, lo quita, y la tarea se muestra ya.
+
+**`clase`**: `contingencia`, la de siempre, que no se escribe, o `cadencia`: nace del ritmo de su proyecto (preparar la sesión,
+mandar el informe del mes), no de algo que pasó. `sobre` nombra el evento o el hito del que cuelga: `fecha:<id>`, el que da
+[`telar fechas`](#telar-fechas---json). Otra clase es un 422. En la página lleva su ícono, en la tinta de los datos: no dice que
+urja.
+
+En `crear`, `desde` era de dónde salió la tarea («el acta del 3»); ahora eso es `salio_de`. Un `desde` que no es una fecha se
+lee todavía como antes, y avisa (en la API, con la cabecera `X-Telar-Alias`).
+
+##### La prioridad que sube sola
+
+Una tarea abierta que nombra una fecha en su `sobre` (`fecha:<id>`, de cualquier clase la tarea y la fecha) y a la que nadie le
+puso prioridad la toma de cuánto falta para ese día. Es una curva de tres pasos (`telar.se_acerca`, `CURVA`):
+
+| faltan | prioridad |
+| --- | --- |
+| más de 7 días, o ya pasó | P2, la de siempre |
+| de 7 a 2 días | P1 |
+| 1 día, o es hoy | P0 |
+
+Con varias fechas cuenta la más próxima que no pasó. De un `plazo` cuenta el día en que termina; de lo demás, el día en que
+empieza; una hecha o cancelada no cuenta. Un evento del calendario no tiene un id que se pueda nombrar, y no sube nada.
+
+**La escrita manda**, la haya puesto la persona o un agente. Un archivo dice siempre una prioridad, y al nacer es P2: es
+escrita la que no es P2, y la P2 que quedó por un cambio de prioridad (su historia dice `[edita] prioridad`). Elegir P2 para una que
+subió la deja en P2: `editar` con la misma prioridad escribe esa línea, solo en una que podía subir.
+
+Se calcula al leer y no se escribe: mover la fecha la cambia, y numera también las tareas que la nombran. La fila de `telar hoy`
+trae en `prioridad` la de hoy y en `sube` por qué: `{"por": "sesión en 3 días", "fecha": "proyectos/faro/README.md#f-1a2b3c",
+"dia": "2026-12-27", "titulo": "Riego"}`; sin `sube`, es la de su archivo. `telar objeto tarea:<id>` da la de su archivo.
+
+##### Cuáles son de la persona
+
+«Mías», en la página, en `--mias` y en `campos.mia`, son las que esperan a la persona de la instalación (telar.mias), y
+ninguna más:
+
+- la `activa` con un **impedimento** que le toca: `impedimento`, y `dueno` es ella (su nombre de telar o el de git; basta la
+  primera palabra). En la carpeta única, también sin `dueno`: ahí `pasar` no lo escribe. En un repositorio sin `dueno` no se
+  sabe cuál persona es, y no cuenta;
+- la que espera una **decisión suya abierta**: `espera: pregunta:<id>`, sin contestar, sin vencer, y que contesta ella
+  (`responde`). Si la decisión no está en la copia de aquí, cuenta: mejor una de más que una que nadie ve;
+- su **trabajo propio**: la `activa` a su nombre, sin impedimento, en un repositorio con `solo_con_impedimento`
+  ([perfil](perfil.md#las-tareas-de-cada-proyecto-telartareasyaml)) que no la nombra a ella. Para las que nombra, y en un
+  repositorio sin la clave o en la carpeta única, no hay: lo que solo lleva su nombre no es suyo.
+
+Una con un `desde` que no llega no lo es todavía: lo será ese día.
+
+No lo es la que no dice dueño, la de un agente, la de otra persona del equipo ni la que espera a un tercero o a otra tarea.
+`quien_la_tiene` no hace falta; si está, tiene que ser `persona`. Dos casos más:
+
+- **una casilla** no lo es nunca: no guarda qué se lo impide a un agente, y su responsable suele venir heredado del
+  documento. Se ve en «las demás»; para que sea de la persona, se pasa a su archivo (`a_archivo`) con su impedimento;
+- **la de otra fuente** (un proveedor que no es del tipo `tarea`) sigue como siempre: sin dueño, o a su nombre. Es la lista
+  de la persona en otro programa. Solo se ve en la página: `telar objeto tarea:` no la lista.
+
+Para contarlas: `telar objeto tarea: --mias --json | jq '.objetos | length'`.
+
+##### Quién cierra
+
+`cerrar` (`{"como": "hecha" | "caduca" | "descartada", "nota"}`) y `completar` (`{"nota"}`, hecha) llevan en `nota` con qué
+se sabe que está hecha (un commit, un correo, una ruta, un evento, o qué persona lo dijo y cuándo), o por qué no se hizo. Va
+a su línea `[cierre]`: `[cierre] hecha: prueba: el commit a1b2c3d`. Vale para las de la carpeta única y las de proyecto.
+
+- **A un agente se le exige.** Sin ella, 422, `datos.falta: ["nota"]`, y el mensaje dice qué escribir y trae la orden entera
+  para repetirla. Tampoco vale lo que no dice nada: «listo», «prueba:» a secas, el hueco del ejemplo sin llenar. telar mira
+  que haya algo escrito, no que sea cierto.
+- **A la persona, no.** En la página, «✓ hecha» y «descartar» traen un campo que se puede dejar vacío, y el ✓ de la lista ni
+  pregunta.
+- **Una inferida** empieza por `inferida:` («inferida: el acta ya no la nombra»): se dedujo, sin una fuente directa. Queda
+  marcada (`campos.inferida`, su ficha, la lista), `--inferidas` las da, y `reabrir` la abre de nuevo y le quita la marca. La
+  marca sale de su última línea `[cierre]`, también si se escribió a mano.
+- **`confirmar`** (`{"nota"}`) dice que la inferida es cierta: pone `revisada` con la fecha de hoy y una línea `[revisada]` en la
+  historia, con la nota si la hay, y no cambia el estado. Está por confirmar mientras `revisada` falte o sea anterior a su
+  cierre; si son del mismo día, decide el orden de la historia. Reabierta y vuelta a cerrar por deducción, vuelve a estarlo. A la
+  persona no se le pide la nota; a un agente sí, y tiene que ser la fuente directa: otra deducción no confirma nada (422). Sin un
+  cierre inferido, 409.
+
+Por todos los caminos: `telar objeto tarea:<id> cerrar|completar`, su alias `telar tipo`, `ficha` con `{"rol": "hecha"}` (la
+razón va en `texto`), `telar contestar` una propuesta de antes, y `a_archivo` con `como` en una casilla que no estaba marcada
+(va en `prueba`). Se mira donde se pide y, si la carpeta única vive en otra máquina, también allá: el rechazo vuelve entero a
+quien la pidió. No la piden `unir` ni `al_backlog` (la escribe telar: «unida a T7: sigue allá»), `mover` (no cierra: se lleva su
+estado y su historia) ni una casilla que se marca, porque no la guarda.
+
+Quién es la persona (`telar.cambios.es_persona`), en este orden; lo que no se puede distinguir es de un agente:
+
+| lo que se sabe | es |
+| --- | --- |
+| viene de la API (un clic en la página) | la persona |
+| lo hace un periódico, telar, o un pedido de otra máquina a nombre de un hilo | un agente |
+| corre en un hilo de telar (`TELAR_HILO`) o en una sesión de Claude Code (`CLAUDECODE`), aunque lo escriba la persona ahí | un agente |
+| un pedido de otra máquina a nombre de la persona | la persona |
+| nada de eso, y se escribió en una terminal | la persona |
+| nada de eso, y sin terminal (un script, un cron, un programa que llama a telar) | un agente |
+
+Un programa que corre a nombre de la persona lo dice con `TELAR_CAMBIO_QUIEN=persona`.
+
+##### Las que viven junto a lo suyo
+
+Un repositorio que lo declara ([`.telar/tareas.yaml`](perfil.md#las-tareas-de-cada-proyecto-telartareasyaml)) tiene tareas en
+la carpeta de cada proyecto. Son `lugar: archivo`, con las mismas acciones y los mismos filtros, y salen en la misma lista, en
+`telar hoy`, en `telar fechas` y en `telar buscar`. Traen además, si los tienen:
+
+- `quien_la_tiene`, `cierra_cuando`, `sobre` (lista), `revisada` y `antes` (lista: los ids que tuvo antes de mudarse),
+  los del archivo. `sobre` y `antes` van también en una de la carpeta única;
+- `repo`, el repositorio donde vive (vacío, la carpeta única), y `archivo`, su ruta desde la raíz de telar;
+- `fuera_de_formato`: en una abierta, por qué no calza con lo que el repositorio pide («la tiene un agente, y está
+  «espera»»). No la esconde ni impide nada. `--lugar archivo --fuera-de-formato` trae solo esas. `quien_la_tiene:
+  persona` en una `activa` sin impedimento calza si `dueno` es una persona del equipo que tiene trabajo propio: no, las que
+  dice `solo_con_impedimento` en `.telar/tareas.yaml` ([perfil](perfil.md#las-tareas-de-cada-proyecto-telartareasyaml)) o, si
+  no lo dice, la de la instalación (la que lleva su nombre). La que no dice `dueno` no calza, ni la de un agente. Si el repositorio tiene directorio del equipo (`personas:` en `.telar/equipo.yaml`), es del equipo
+  quien está ahí; si no lo tiene, quien no es la persona de la instalación ni un agente;
+- `aviso`, en la respuesta de una acción: lo que no quedó como debía (el README no tiene `## Pendientes`), o por qué una nueva
+  fue a la carpeta única.
+
+`proyecto` y `mundo` se deducen de dónde vive, desde la raíz de telar, y `editar` no los cambia (409); tampoco un
+`sobre` cuya primera ruta sea la de otra carpeta. Una acción que cambia el `estado` pone `quien_la_tiene`, aunque el
+archivo no lo traiga (en la carpeta única, solo si lo trae): plantear una decisión, `persona`; contestarla, `persona` si
+guarda un impedimento y `agente` si no. Al volver a `activa` sin impedimento (contestada, reabierta, de vuelta de una
+espera), la tiene `persona` si su `dueno` es otra persona del equipo, como arriba. `editar` lo cambia dentro de lo que
+permite su estado.
+
+**Cerrar una tarea** (`cerrar`, `completar`) despierta a las que la esperaban, `espera: tarea:<id>` o uno de sus
+`antes`: vuelven a `activa`, sin `espera`, con `quien_la_tiene` como al contestar una decisión, y una línea `[espera]
+vuelve: se cerró tarea:<id> (<cómo>)` en su historia. Lo hace cada máquina con lo que escribe: la que la cierra, las de
+proyecto de su copia; la que escribe la carpeta única, las de ella, también cuando el cierre le llega por el bus. Las de
+una carpeta única de otra máquina no vuelven cuando se cierra una de proyecto. Que una no pueda volver no deshace el
+cierre. Al `unir`, las que esperaban a la que se va pasan a esperar a la que queda.
+
+**Un id de antes.** Una tarea que se mudó (`mover`, abajo) guarda en `antes` el id que tenía (`antes: T672`).
+`tarea:T672`, si ya no es el id de ninguna, lleva a ella: abrirla, sus acciones y una decisión `--sobre tarea:T672`. Si
+dos dicen el mismo id de antes, 409. `telar tareas validar` lo da por existente, y `telar codigos` lo muestra con la
+dirección nueva.
+
+En una carpeta de tareas solo es una tarea el archivo que se llama como una (`<prefijo>-<4 cifras hexadecimales>.md`).
+Otro `.md` que no sea el README, y un `T672.md`, no se leen: van en `fallas`, con el porqué.
+
+`crear` con `sobre` (o con `proyecto`, que ahí se escribe como `sobre`) la hace nacer en la carpeta de la primera ruta, si se
+declara y tiene prefijo. `repo` dice en cuál, cuando no hay ninguna ruta. Si no puede ir ahí, va a la carpeta única, con el porqué en `aviso`; en
+una máquina sin carpeta única, es un error.
+
+Un mismo id en dos carpetas es un 409 que dice dónde está cada una.
+
+##### Lo que un repositorio exige al crear
+
+Con `rige: true` en su `.telar/tareas.yaml` ([perfil](perfil.md#las-tareas-de-cada-proyecto-telartareasyaml)), una tarea abierta
+que entra a ese repositorio trae `cierra_cuando` y una fila válida (`quien_la_tiene` y lo que ella pide). Si no, es un 422 y no
+se escribe nada. `detail` es el mensaje entero, para quien lo lee en una terminal; y además:
+
+```
+{ "detail": "«Pintar» no se creó: en obras, cada tarea dice quién la tiene y qué la cierra. En esta: falta …",
+  "falta": ["quien_la_tiene", "cierra_cuando"],
+  "exige": { "repo": "obras", "dice": "falta quien_la_tiene y cierra_cuando", "persona": "ana",
+             "solo_con_impedimento": ["Ana Pérez"],
+             "impedimentos": { "acceso": "…", "firma": "…" } } }
+```
+
+`falta` son los campos que no vienen (vacío si vienen y no calzan: `exige.dice` dice por qué). `exige.persona` es la de la instalación, y
+`exige.solo_con_impedimento`, a quiénes no les vale el trabajo propio. Lo que telar deduciría no basta:
+`quien_la_tiene` se dice, aunque el `dueno` sea un agente. Un hueco del ejemplo sin llenar (`<cuál>`) es como nada. Por dónde
+se dicen, en cada camino:
+
+| camino | cómo |
+|---|---|
+| `telar objeto tarea: crear`, `POST /objetos/tarea:/acciones/crear`, `POST /tipos/tarea` | en `params`, con los nombres del archivo |
+| `a_archivo` | igual, salvo `estado`: sale de `quien_la_tiene` |
+| `mover`, desde otro repositorio o desde la carpeta única | igual que `a_archivo`: `quien_la_tiene`, `cierra_cuando`, `dueno`, `impedimento` y `espera`, junto a `a` y `motivo`. Con ellos se escriben siempre, se exijan o no. Dentro del mismo repositorio no se exige nada |
+| `telar objeto idea:<producto>/I03 tarea`; `telar productos tarea … --campo quien_la_tiene=agente` | igual que `crear` |
+| la página (el primer paso de una tarea) | pregunta quién la tiene, lo que pide esa fila y qué la cierra, y la pide otra vez |
+
+Una cerrada no lo necesita: la casilla que ya estaba hecha, o que se cierra al pasarla, y la cerrada que se muda. Tampoco la que
+va a la carpeta única porque su carpeta no tiene prefijo.
+
+**`a_archivo`** pasa una casilla a su archivo. La ofrece una casilla si en la carpeta de su documento las tareas van en
+archivos:
+
+```
+telar objeto tarea:c-1a2b3c a_archivo --params '{"quien_la_tiene": "agente", "cierra_cuando": "…"}'
+{ …, "objeto": {la tarea nueva}, "resultado": {"direccion": "tarea:far-3f9a", "id": "far-3f9a",
+  "archivo": "proyectos/faro/tareas/far-3f9a.md", "faltan": [], "aviso": ""} }
+```
+
+Sus parámetros, todos opcionales si el repositorio no los [exige](#lo-que-un-repositorio-exige-al-crear): `titulo`, `quien_la_tiene`, `cierra_cuando`, `dueno`, `espera`, `impedimento`, `prioridad`,
+`vence`, `tamano`, `creada`, y de una hecha `cerrada`, `como` (`hecha`, `caduca`, `descartada`) y `prueba`. Lo que no se dice
+sale de la casilla: el título, de su texto (si pasa de 120 caracteres, su primera oración); el dueño y la fecha, de sus
+marcas; cuándo se creó y se cerró, del último cambio de esa línea en git, y la historia lo dice. El texto entero va al
+`contexto`, con lo que cuelga de la casilla y los enlaces escritos desde su carpeta nueva. `faltan` son los campos
+obligatorios que nadie dijo. En el lugar de una abierta queda su línea del índice; una hecha sale del documento. Una hecha
+con casillas adentro es un 409: se quedarían sin ella.
+
+**`mover`** muda una tarea a otra carpeta de tareas, de este repositorio o de otro. La ofrece una tarea con archivo si
+esta máquina tiene carpetas de tareas:
+
+```
+telar objeto tarea:far-3f9a mover --params '{"a": "obras/proyectos/molino", "motivo": "es del molino"}'
+{ …, "objeto": {la tarea, donde quedó}, "resultado": {"id": "mol-02c1", "direccion": "tarea:mol-02c1", "aviso": "",
+  "texto": "far-3f9a es ahora tarea:mol-02c1"} }
+```
+
+`a` se lee como una ruta de `sobre` (desde la raíz de telar, desde la de un repositorio o absoluta), y el destino se
+elige como en `crear`: la carpeta declarada y su prefijo. Si el prefijo cambia, la tarea tiene un id nuevo y el de antes
+va al final de `antes`; si no, conserva el suyo. En el archivo cambian:
+
+- la primera ruta de `sobre`, que pasa a ser la de destino; las demás rutas quedan, desde la raíz del repositorio de
+  destino, y las que no están en él salen y la historia las nombra; lo que no es una ruta queda como estaba;
+- `proyecto`, `mundo` y `area`, que salen: son los de su carpeta;
+- los enlaces relativos del texto y de `## Conexiones`, que se escriben desde la carpeta nueva si lo que nombran existe;
+- los campos que se le digan (`quien_la_tiene`, `cierra_cuando`, `dueno`, `impedimento`, `espera`), y su estado con ellos;
+- una línea `[mover] de <carpeta> (<repo>) (<id>) a <carpeta> (<repo>): <motivo>` en su historia, que nombra esos campos.
+
+En el origen no queda nada: el archivo se borra y su línea sale del índice del README; la del destino entra si está
+abierta. Primero se escribe el destino y después se borra el origen; si borrar no se puede (409: cambió desde que se
+leyó), se deshace lo del destino. Un solo commit si es el mismo repositorio; si no, uno en cada uno, con el mismo
+mensaje (`tareas: far-3f9a → mol-02c1 (de … a …)`), cada uno con la regla de subir de su repositorio.
+
+Una de la carpeta única (`T672`) también se muda: se borra aquí, o en la máquina que la escribe con el `borrar` de
+siempre por el bus. Si esa máquina no contesta, la nueva queda, la de allá sigue viva y `aviso` lo dice; si contesta que
+cambió (409), no se muda. A la carpeta única no se muda ninguna (422), y a la carpeta donde ya está tampoco (409). Una
+casilla no se muda (409): primero `a_archivo`.
+
+**Una casilla que copia una tarea** (`fuera_de_formato: "copia la tarea T839"`) no se pasa a un archivo: `a_archivo` es
+un 409 que no escribe nada, dice cuál copia y en qué estado está (`datos.copia`, sus ids), y no se ofrece entre sus
+acciones. Lo que se puede hacer, y nada lo hace solo:
+
+- `completar` la marca `[x]` si la tarea ya se cerró, como se haya cerrado (es la única marca de cerrada que leen los
+  documentos); si sigue abierta, 409: marcarla diría que se hizo.
+- `unir` (`con`: de fábrica, la que copia; si copia varias, hay que decir cuál) la une a la tarea. Lo que la casilla
+  dice además del título de la tarea, con lo que cuelga de ella, va a la historia de la tarea: `[nota] de la casilla de
+  <documento>: …`. Si la tarea está cerrada, la casilla sale del documento. Si está abierta, en su lugar queda la línea
+  del índice si el documento es el README de la carpeta de la tarea (nada, si el índice ya la tiene); en otro documento,
+  una línea sin casilla que la nombra: `- Pedir el plano · tarea:T839`. Una casilla con casillas adentro es un 409.
+
+```
+telar objeto tarea:proyectos/faro:T839 unir
+{ …, "objeto": {la tarea}, "resultado": {"direccion": "tarea:T839", "id": "T839",
+  "documento": "obras/proyectos/faro/README.md", "nota": true, "linea": "- Pedir el plano · tarea:T839"} }
+```
+
+**Lo que esto reemplaza.** Estas órdenes y rutas siguen andando, entregan el mismo JSON de antes y avisan qué las
+reemplaza: las órdenes, en una línea por stderr (con `TELAR_SIN_AVISO_DE_ALIAS=1` en el entorno, callan); las rutas, en la
+cabecera `X-Telar-Alias`.
+
+| antes | ahora | su JSON |
+| --- | --- | --- |
+| `telar pendientes` · `GET /pendientes` | `telar objeto tarea:` | `{"dia", "raiz", "pendientes": [fila…], "proximas": 12, "fallas"}`: sin `--repo`, las de los hilos; con `--proveedores`, también lo que traen |
+| `telar pendiente <ref>` · `POST /pendiente/llevar` | `telar mensaje tarea:X --escribir` | `{"ref", "texto", "destino", "creado", "enviado"}`; con `--donde`, `{…, "vivo", "ruta", "nuevo"}` |
+| `telar pendiente <ref> --hecho`, `--responsable N`, `--linea` · `POST /pendiente/casilla` | `telar objeto tarea:X completar`, `asignar`, o la casilla misma | el de `resultado`, arriba |
+| `telar tarea <id>` · `GET /tareas/<id>` | `telar objeto tarea:<id> ficha` | la página |
+| `telar tarea <id> --accion N` · `POST /tareas/<id>/accion` | `… ficha --params '{"accion": N}'` | `{"tipo", "hecho", …}` |
+| `telar tipo tarea lista` · `GET /tipos/tarea` | `telar objeto tarea: --lugar archivo --enteras` | `{"tareas": [{…tarea, "version", "direccion", "mundo"}], "fallas": {}}`: cada una entera |
+| `telar tipo tarea ver`, `crear`, `<acción>` · `/tipos/tarea/…` | `telar objeto tarea:T84`, `tarea: crear`, `tarea:T84 <acción>` | `{…tarea, "version", "direccion", "mundo"}` |
+| `telar tipo tarea borrar` · `DELETE /tipos/tarea/<id>` | `telar objeto tarea:T84 borrar` | `{"id", "direccion", "borrada": true}` |
+| `telar objeto <tipo> --listar` | `telar objeto <tipo>:` | el mismo |
+| `pendiente:<…>`, y sus acciones `hecho` y `responsable` (`{"nombre"}`) | `tarea:<…>`, `completar` y `asignar` (`{"persona"}`) | el mismo |
+
+Entre máquinas, los pedidos del bus siguen llamándose `tarea` y `tipo`: los entienden las que tienen otra versión.
 
 Un agente residente es `agente:<carpeta>` (`agente:faro`; también vale su nombre). Su `titulo` es su nombre,
 `estado` es `residente` o `no residente`, `resumen` es su `para`, y `campos` trae lo demás de `telar agentes
 --json` que no esté vacío (carpeta, definición, modelo, hilos, en, sin_uso, problemas). Enlaza a su hilo
-(`hilo:<nombre>`). Su acción es `encargar` (`{"texto": …}`), la de `telar encargar`: `resultado` es el encargo.
+(`hilo:<nombre>`). Su acción es `encargar` (`{"texto": …}`), la de `telar mensaje <agente> … --modo encargo`: `resultado` es el encargo.
 
 En un hilo, `@máquina` dice cuál: `hilo:Faro@servidor` abre el «Faro» del servidor (según la foto que publicó
 en el bus) aunque aquí haya otro, y `leer` lee el de esa máquina; sin `@máquina`, primero el de aquí. `mensaje`
 con `@máquina` comprueba que esa máquina tenga el hilo (si no, error: no queda en una casilla que nadie lee);
 la casilla es del nombre exacto (dos que solo difieren en mayúsculas, tildes o espacios tienen cada uno la suya:
 `telar.casilla.ficha`), y dos hilos de una persona que se llaman igual la comparten. También `telar mensaje
-hilo:Faro@servidor "…"`. La `direccion` de un hilo que vive en otra máquina lleva siempre su `@máquina`
+hilo:Faro@servidor "…" --modo pedido`. La `direccion` de un hilo que vive en otra máquina lleva siempre su `@máquina`
 (`telar hilos`, `ficha`, la lista de las otras máquinas).
-Su acción `mensaje` acepta además `modo` (`aviso`, `pedido` o `encargo`; la de `telar mensaje --modo`) y, con
-`encargo`, `plazo`.
+Su acción `mensaje` dice además su `modo` (`aviso`, `pedido` o `encargo`; la de `telar mensaje --modo`) y, con
+`encargo`, `plazo`. Sin `modo`, rige `[mensaje] sin_modo`, como en `telar mensaje`: va como pedido, `resultado` trae
+`sin_modo` (el aviso) y la CLI lo dice por stderr, o es un 422.
 
 Un encargo es `encargo:<id>` (`encargo:e-1a2b3c4d`, telar.encargo): lo crea `telar mensaje --modo encargo` al
 llegar a su destinatario, y vive en la máquina de quien lo hace. Su `estado` es `pedido`, `aceptado`,
@@ -1417,11 +1853,79 @@ pregunta, el `resumen` sus opciones en una línea («Oscura · Clara») y `campo
 
 Un mensaje entre hilos es `mensaje:<id>` (`mensaje:20261022101500-1a2b3c4d`, el id de `telar mensaje --json`), de
 solo lectura: se busca entre los últimos 500 del registro del bus (los mismos que mira `--soltar`; más viejo, 404),
-y sin bus, 404. Su `titulo` es «"de" → "para"»; su `resumen`, el texto; su `estado`, `retenido` si el freno de
-cadenas lo retuvo y nadie lo soltó ni lo descartó, y si no, el del registro (`enviado`, o `descartado`). `campos`: `de`,
-`para`, `modo`, `creado`, `saltos`, `encargo`, `plazo`, mientras está retenido `motivo`, `soltar` y `descartar` (cómo:
-`telar mensaje --soltar <id>`, `--descartar <id>`), y si se descartó, `motivo`, `descartado` (cuándo) y
+y sin bus, 404. Su `titulo` es «"de" → "para"»; su `resumen`, el texto; su `estado`, `retenido` si un freno
+lo retuvo y nadie lo soltó ni lo descartó, y si no, el del registro (`enviado`, o `descartado`). `campos`: `de`,
+`para`, `modo`, `creado`, `saltos`, `encargo`, `plazo`, mientras está retenido `motivo`, `corte`, `soltar` y `descartar`
+(cómo: `telar contestar mensaje:<id> soltar`, o `descartar`), y si se descartó, `motivo`, `descartado` (cuándo) y
 `descartado_por` (quién), los que tenga. Enlaza al hilo al que iba, al que lo mandó y a su encargo, si es uno.
+
+### `telar tareas indice [carpeta] --json`
+
+Rehace el índice («## Pendientes») del README de cada carpeta de tareas que hay en `carpeta` (sin ella, todas las que se
+declaran), desde sus archivos:
+
+- una línea con la forma que escribe telar (`- [título](tareas/<id>.md)`, y a lo más ` · dueño` y ` · vence AAAA-MM-DD`)
+  se reescribe desde su tarea; una escrita a mano que enlaza a una abierta se deja;
+- la de una cerrada sale; la abierta que falta entra en su lugar por id (antes de la primera línea del índice con un id
+  mayor, o al final), sin reordenar lo que ya está; lo escrito a mano se queda donde está;
+- la que enlaza a un id que no es de ninguna tarea se deja, y va en `desconocidas`;
+- lo que no es una línea del índice (una casilla, un párrafo) no se toca;
+- un choque de git que cae solo dentro del bloque se resuelve con lo de los dos lados (`choques: "resueltos"`); si
+  alguno cae fuera, el README queda como está (`choque-fuera`). Un README sin el bloque no se toca (`sin-bloque`).
+
+Si el repositorio está a medias de un rebase o un merge, solo escribe, y `sigue` dice qué falta (`git add …` y `git
+rebase --continue` o `git commit`); si no, commitea como cualquier escritura de tareas (en un repositorio de equipo, sin
+subir).
+
+```json
+{ "carpetas": ["proyectos/faro/tareas"],
+  "indices": [{ "archivo": "proyectos/faro/README.md", "estado": "reescrito", "agregadas": ["far-0003"],
+                "quitadas": ["far-0002"], "reescritas": [], "desconocidas": [], "choques": "", "sigue": "",
+                "detalle": "" }] }
+```
+
+`estado`: `al-dia`, `reescrito`, `sin-bloque`, `sin-readme`, `choque-fuera` o `fallo` (con `detalle`). Sale con 1 si
+alguno es `choque-fuera` o `fallo`, con 2 si no hay esa carpeta, y si no con 0.
+
+**El driver de git `telar-indice`** (`README.md merge=telar-indice` en el `.gitattributes` del repositorio) fusiona el
+índice durante un rebase o un merge, cuando el árbol todavía no tiene los archivos del otro lado: con `git merge-file`,
+y si choca, resuelve cada trozo que cae entero dentro de «Pendientes», sin tocar un título, y cuyas líneas, en los tres
+lados, son del índice o están en blanco. Los ids se fusionan como conjuntos: queda lo que agregó cualquiera, sale lo que
+sacó cualquiera, y una línea que cambió en un solo lado queda como allí. Las líneas de `%A` quedan como están; las
+nuevas de `%B` entran en su lugar por id si el índice de `%A` está ordenado por id, y si no, después de las de `%A` (en
+un rebase, lo que ya está arriba). Lo que no se resuelve sin adivinar (la misma tarea cambiada distinto en los dos
+lados, una cerrada en uno y cambiada en el otro, una línea escrita a mano, un título) deja el choque de siempre, con las
+marcas en el estilo de quien fusiona, y sale con 1; si algo falla, también. Sin choque, el resultado es el de git, byte
+a byte. telar lo define con `-c` en el rebase de `telar commit` y `telar repos traer`; a mano, `telar tareas indice
+--fusionar %O %A %B %L %P %S %X %Y` (o `python -m telar.fusion_indice` con lo mismo).
+
+### `telar tareas validar [carpeta] --json`
+
+Qué le falta a cada tarea de las que [viven junto a lo suyo](#las-que-viven-junto-a-lo-suyo). Solo lee. `carpeta`, desde donde
+se está o desde la raíz de telar: la de un proyecto, o una que tenga varios; sin ella, todas las que se declaran.
+
+```json
+{ "carpetas": ["proyectos/faro/tareas"], "revisadas": 12,
+  "hallazgos": [{ "archivo": "proyectos/faro/tareas/far-3f9a.md", "id": "far-3f9a", "comprobacion": 1,
+                  "motivo": "no dice `cierra_cuando`" }],
+  "avisos": [{ "archivo": "proyectos/faro/tareas/far-02c1.md", "id": "far-02c1", "comprobacion": 6,
+               "motivo": "nombra pregunta:casa/x, que no está entre las decisiones de aquí: …" }],
+  "sin_comprobar": [] }
+```
+
+| `comprobacion` | qué mira |
+| --- | --- |
+| 1 | que se pueda leer (un `.md` de la carpeta que no se llama como una tarea, `id` vacío, es un hallazgo), los campos obligatorios (`titulo`, `estado`, `cierra_cuando`, `sobre`, `creada`; `dueno` si alguien la trabaja), que exista cada ruta de `sobre`, que `clase` sea una de las que hay y que `desde` no sea después de `vence`. Una de cadencia que no dice su evento en `sobre` es un aviso |
+| 2 | que `quien_la_tiene` y `estado` sean una de las combinaciones que hay |
+| 3 | que diga a quién espera, o qué le impide a un agente hacerla; o, si la tiene una persona y está `activa` sin impedimento, que su `dueno` sea una persona del equipo que tiene trabajo propio (no, las de `solo_con_impedimento`) |
+| 4 | que una cerrada diga cuándo, y por qué si es `caduca` o `descartada` |
+| 5 | que cada abierta esté en `## Pendientes` del README de su carpeta, y ninguna cerrada; un README sin la sección no lleva índice, y no se le exige. Y que ninguna casilla abierta del README copie una tarea: «línea 9: una casilla copia tarea:T839 (hecha): márcala (completar) o únela (unir)» |
+| 6 | que exista toda dirección `tarea:` que nombra (también por un id de `antes`), y toda `pregunta:` (la que no está aquí es un aviso) |
+
+`avisos` dice lo que conviene mirar y no está mal: una decisión que no está entre las de aquí puede vivir en otro
+repositorio, y la tarea que la espera es válida. `sin_comprobar` dice lo que no se pudo mirar desde aquí (las tareas
+viven en otra máquina y no contestó). Ninguno de los dos cuenta como hallazgo. Sale con 0 si no hay ninguno, con 1 si
+hay, y con 2 si no se pudo revisar (no hay esa carpeta, o no declara dónde van sus tareas).
 
 ### `POST /mirando` y `POST /despertar` — lo que muestra la página, y despertar un dormido
 
@@ -1433,7 +1937,7 @@ terminal de la página que no se ve (las que guarda de los hilos que se miraron 
 `POST /despertar` con `{"hilo", "maquina", "texto", "cola"}`: despierta un hilo dormido, el de aquí en su ventana y el
 de otra máquina pidiéndoselo a ella (`hilo-despertar` por el bus). `{"hecho": "«Faro» despertó (conversación
 3fca812d)"}`; `hecho` vacío si no dormía; 502 si dormía y no se pudo. Sin `cola` es el modal de uno dormido (su ⏎ o
-su botón, con lo escrito en `texto`): solo si duerme, y nada si su máquina está fuera de línea. Abrir o mostrar un hilo
+su botón, sin `texto`: despierta y espera a que le escriban en su terminal): solo si duerme, y nada si su máquina está fuera de línea. Abrir o mostrar un hilo
 dormido no lo pide: se ve el modal, y despierta solo cuando se lo pide. Con
 `cola: true` es un botón («despertar», «despertar al volver»): lo de `telar hilo despertar`, con su respuesta
 (`{"hecho", "estaba", "maquina", "en_cola", "desde", "pedido", "aviso"}`), y si su máquina está fuera de línea queda en
@@ -1455,6 +1959,10 @@ Los avisos que vienen de un archivo (`[avisos.<clave>]`, docs/configuracion.md) 
  "fallas": {"respaldo": "servidor no contestó"}}
 ```
 
+Trae también los de telar mismo que no se declaran (`seguidos`, `tmux`; docs/estado.md, `avisos/`), con `"propio":
+true`; el de `tmux`, de esta máquina y de las otras en línea (su nodo los entrega si se le piden, `avisos-archivo` con
+`"propios": ["tmux"]`).
+
 `maquina` es `""` si el archivo vive aquí; `fecha`, la hora local en que se midió; `informe`, `""` si no trae;
 `sugerencias`, `null` si no dice; `problemas`, los ids de lo que está mal, sin repetir (`null` si el archivo no trae la
 lista). `visto` dice si la persona lo dio por visto y sigue siendo el mismo aviso (configuracion.md, «Darlo por visto»):
@@ -1464,11 +1972,42 @@ la franja no lo muestra. `fallas` son las fuentes de otra máquina que no contes
 
 Dar por visto el aviso de una fuente, en la máquina donde vive su archivo (la de otra, por el bus: `avisos-visto`, que
 solo marca un archivo que esa máquina declara). El cuerpo: `{"clave": "equipo", "nivel": "mal", "problemas": ["disco"]}`,
-con `nivel` y `problemas` como los mostró la página (sin `nivel`, lo que dice el archivo ahora). Responde
+con `nivel` y `problemas` como los mostró la página (sin `nivel`, lo que dice el archivo ahora). El de `tmux` de otra
+máquina lleva además `"maquina"`: se marca allá (`avisos-visto` con `{"propio": "tmux", …}`). Responde
 `{"ok": true, "clave", "visto": {"nivel", "problemas", "cuando"}, "desde": "aquí" | "<máquina>"}`; 404 si no hay esa
 fuente y 409 si no se pudo (no dice nada ahora, la otra máquina no contestó). Lo visto vive en
 `<estado>/avisos-vistos.json` de esa máquina, `{"<ruta del archivo>": {"nivel", "problemas", "cuando"}}`, y se olvida
 cuando el archivo dice `ok`.
+
+### `GET /repos/al-dia` y `POST /repos/traer`
+
+Los repositorios que lee la página contra su rama de arriba, de esta máquina y de las otras en línea (`[al_dia]`,
+docs/configuracion.md; sin la tabla, ninguno). Con `?revisar=true`, además pide el fetch de los que hace rato no, sin
+esperarlo.
+
+```json
+{"repos": [{"nombre": "equipo", "ruta": "/casa/equipo", "maquina": "", "rama": "main", "arriba": "origin/main",
+            "estado": "atras", "atras": 1, "sin_subir": 0, "propios": [],
+            "faltan": [{"commit": "9f2c41a", "cuando": "2026-12-18T11:40:00-03:00", "autor": "Ana", "titulo": "…"}],
+            "arriba_cuando": "2026-12-18T11:40:00-03:00", "arriba_commit": "9f2c41a",
+            "revisado": "2026-12-18T11:45:00-03:00", "intento": "2026-12-18T11:45:00-03:00", "falla": "",
+            "traido_solo": {"cuando": "2026-12-18T10:15:00-03:00", "llegaron": 3, "desde": "77aa0c1", "hasta": "40be112"},
+            "intento_solo": {"cuando": "2026-12-18T11:45:00-03:00", "estado": "pisaria", "detalle": "…", "arriba": "9f2c41a"}}],
+ "sincronizar": {"tecla": "n", "nombre": "sincronizar"}, "fallas": {}, "cada": 300.0}
+```
+
+`estado` es `al-dia`, `atras`, `sin-subir`, `divergido` o `sin-arriba`. `traido_solo` es lo último que telar trajo sin que
+nadie lo pidiera (`[al_dia] traer`), y `null` si nunca; `intento_solo`, por qué no pudo (`estado`: `pisaria`, `divergido`,
+`a-medias` o `fallo`), solo mientras siga atrás de ese mismo commit, y si no, `null`. Un telar de antes no manda ninguno
+de los dos.
+
+`POST /repos/traer`, `{"repo", "maquina"}`, contesta siempre 200 con `{"ok", "estado", "detalle"}`: `traido` (con
+`llegaron`), `al-dia`, `divergido`, `pisaria` (con `archivos`), `ocupado`, `sin-arriba` o `fallo`.
+
+Lo que se sabe de cada fetch vive en `<estado>/repos/al-dia.json`, por la carpeta del repositorio: `intento`, `revisado`
+(y sus `_t`, en segundos), `falla`, `traido` (el último que se trajo, con el botón o solo), `traido_solo` e
+`intento_solo`. El registro de lo que se trajo solo, `<estado>/repos/traer.log`, es una línea por cada cosa nueva: `repo`,
+`ruta`, `estado` y `cuando`, más `llegaron`, `desde` y `hasta` si trajo, o `detalle` y `arriba` si no pudo.
 
 ### `telar esperas --json`
 
@@ -1476,25 +2015,54 @@ Lo que espera una decisión de la persona, junto (también `GET /esperas`; `?tip
 repite, deja solo los de esos tipos de objeto, y `?mundo=trabajo` o `--mundo`, que también se repite, solo los de esos
 mundos). Cada tipo de objeto dice cuáles de los suyos esperan
 (`esperando`, telar.objetos); aquí salen de la que espera hace más tiempo a la más nueva, y las que no dicen desde
-cuándo al final. Es de solo lectura: cada cosa se contesta donde vive (su dirección la abre con `telar objeto`).
+cuándo al final. Las de una tarea que ya se cerró no salen. Es de solo lectura; cada una se contesta con un solo verbo, venga de donde venga: `telar contestar`
+(abajo).
 
 ```json
-{"esperas": [{"direccion": "tarea:T84", "tipo": "tarea", "clase": "avance:pregunta", "desde": "2026-11-10T09:15:00",
-              "titulo": "…", "resumen": "¿la parto en pasos?", "enlaces": ["proyecto:proyectos/faro"], "maquina": "",
-              "campos": {"avance": "pregunta 2026-11-10", "prioridad": 1}, "mundo": "trabajo"}],
+{"esperas": [{"direccion": "pregunta:casa/2026-12-10-cotizacion", "tipo": "pregunta", "clase": "decide", "via": "decidir",
+              "desde": "2026-12-10T09:15:00", "titulo": "¿Mando la cotización con 8%?", "resumen": "Pidieron un 12%…",
+              "enlaces": ["hilo:Faro"], "maquina": "",
+              "opciones": [{"id": "si", "texto": "Mandarla", "nota": "le llega hoy al cliente"},
+                           {"id": "no", "texto": "Esperar", "nota": "se pierde la feria"}],
+              "recomendada": "si", "libre": true, "destraba": "el pedido entra esta semana",
+              "vence": "2026-12-17", "sobre": "tarea:T84", "contestable": true,
+              "campos": {"motivos": [{"id": "terceros", "texto": "…"}], "tarea": {"direccion": "tarea:T84", "titulo": "…"}}, "mundo": "trabajo"}],
  "fallas": {"mensaje": "el bus no responde"}, "mundos": ["trabajo", "personal"],
  "contestadas": [{"direccion": "tarea:T512", "titulo": "…", "cuando": "2026-11-18T11:20:00", "respuesta": "envíalo",
                   "encargada": "", "enlaces": ["proyecto:proyectos/faro"], "mundo": "trabajo"}]}
 ```
 
+- `via`: qué le toca a la persona, `decidir` (elegir, para que un trabajo siga) o `hacer` (lo que un agente le dejó
+  preparado con un `avance`, como se escribía antes). Hasta diciembre de 2026 había cuatro: `aprobar` y `cerrar` son ahora
+  `decidir`.
 - `direccion` es la del objeto que espera, y `tipo` el de esa dirección. `enlaces`, dónde se ve o se contesta: el
   primero es el principal (el hilo de un permiso, el proyecto de una tarea, el hilo al que iba un mensaje).
+- **La forma común de una decisión** (docs/propuestas/primitivas-revision.md, paso 1): toda espera la trae, venga de
+  donde venga, para que cualquier vista la muestre igual (en la página, el componente «decisión»,
+  `componentes/decision.ts`).
+  - `opciones`: las respuestas cerradas, en su orden: `id` (lo que se manda al contestar), `texto` y `nota` (lo que
+    hará elegirla, o `""`). `[]` si no tiene: se contesta con texto, o no aquí.
+  - `recomendada`: el `id` de la que recomienda quien pregunta; `""` si ninguna. Siempre una de `opciones`.
+  - `libre`: si se contesta también con texto propio.
+  - `destraba`: qué sigue cuando se contesta, en una frase (hasta 200 caracteres); `""` si no lo dice.
+  - `vence`: hasta cuándo sirve contestar, como `desde` (una fecha vale hasta el fin de ese día); `""` si no vence.
+  - `sobre`: de qué trata, la dirección del objeto que se decide (una tarea, un proyecto, un hilo, un módulo); la
+    propia, si trata de sí misma. Nunca vacío. Va en un campo propio y no en `enlaces`, que mezcla dónde se ve con de
+    qué trata: con `sobre`, la vista de una tarea o de un proyecto encuentra las suyas sin adivinar.
+  - `contestable`: `false` si no se contesta fuera de su lugar (el permiso de una herramienta, que es de la terminal
+    del hilo: docs/propuestas/primitivas-revision.md dice qué falta para contestarlo afuera).
+
+  De dónde sale cada una: lo que declara el agente al principio de una propuesta (`opciones=a | b*`, el `*` la
+  recomendada; `destraba=…`; `vence=AAAA-MM-DD[THH:MM]`), lo que trae la fuente (las opciones de una pregunta del
+  repositorio o de la pregunta en vivo; dejar o no lo que pidió un módulo), o lo que su
+  módulo da en `esperando` (arriba de todo o en `campos`: configuracion.md, «tipos de objeto»). De los `avance` de antes, una tarea que propone
+  cerrarse ofrece `cerrar` (la recomendada); una de aprobar, `aprobar`; una de hacer tú, `hecho`.
 - `desde`: fecha y hora de la máquina que responde, sin zona y en segundos (`2026-11-17T09:30:00`); solo la fecha si
   no se sabe la hora (`2026-11-17`), o vacío.
 - `titulo` va en una línea; `resumen`, en una línea y hasta 300 caracteres (con «…» si se cortó).
 - `fallas`: tipo → por qué no se pudo leer esa fuente, o no entera; las demás salen igual. Vacío si todo se leyó.
-- `mundo`: a qué parte de la vida pertenece, de las que declara `[mundos]` (configuracion.md: una tarea por su área o
-  su proyecto; un permiso por la carpeta de su hilo; un retenido por el hilo al que iba; lo de un módulo, por su enlace
+- `mundo`: a qué parte de la vida pertenece, de las que declara `[mundos]` (configuracion.md: una tarea, el que dice o
+  el de su proyecto; un permiso por la carpeta de su hilo; lo de un módulo, por su enlace
   principal); `""` si no calza en ninguna (sin clasificar). `mundos`: los declarados, en su orden, que es el de las
   tandas; `[]` sin `[mundos]`, y entonces ninguna espera dice `mundo`. El filtro acepta esos nombres y `sin-clasificar`
   (las de `mundo` vacío); un mundo que no existe, o filtrar sin `[mundos]`, es un 404. En la CLI, sin `--json`, salen
@@ -1504,6 +2072,10 @@ cuándo al final. Es de solo lectura: cada cosa se contesta donde vive (su direc
   si su agente.toml declara su mundo; `""` si de ninguno (y sin `[mundos]`). La página no muestra lo de un agente que
   pide esconderse (`fuera_de_su_mundo = "esconder"`) con otro mundo puesto, tampoco en el modo todo (donde lo demás de
   otro mundo va al final).
+- `despues`: hasta cuándo la persona la dejó para después («ahora no» en Táctica: `POST /esperas/despues`), en la
+  versión que trae (ISO con zona, `2026-12-04T06:00:00-03:00`); `""` si no. Sigue siendo una espera: la página no la
+  muestra en sus vías hasta entonces, sino en «N para después». Si no se pudo leer lo de alguna máquina, `fallas` dice
+  `para-después` y lo suyo sale sin `despues`.
 - `contestadas`: del otro lado, lo que la persona contestó en una tarea y espera al agente (no son esperas: no se
   cuentan con ellas). Una tarea entra si está abierta (ni cerrada ni en algún día), sin un `avance` pendiente, y tiene
   alguna `[respuesta]` (también «instrucción: …», «prompt: …», «meta: …») después de la última marca del agente
@@ -1521,26 +2093,204 @@ Las clases, por fuente:
 | clase | dirección | qué espera | `titulo` · `resumen` | `campos` |
 |---|---|---|---|---|
 | `permiso` | `permiso:<hilo>[@máquina]` | un hilo vivo cuyo agente está en `espera`: un diálogo de permiso, o algo que no dijo | lo que pide (o «"Faro" te espera») · lo que pide | `hilo`, `pide` |
-| `pregunta` | `permiso:<hilo>` | lo mismo, cuando le preguntó con opciones (la pregunta en vivo) o es la de un MCP | la pregunta · sus opciones | `hilo`, `preguntas` (como en `telar objeto permiso:…`), `pregunta` (su id, para `POST /hilos/responder`) |
-| `avance:<marca>` | `tarea:<id>` | una tarea abierta con un `avance` sin contestar: `avance:pregunta`, `avance:preparado`, `avance:cerrar` o `avance:choca` | su título · el texto de la última línea `[avance]` de su historia | `avance` (tal cual), `como` (de `cerrar`: hecha, caduca o descartada), `prioridad`, `vence`, `dueno`, `texto` (la propuesta entera), `version` (para contestarla: si cambió, 409), `aplique` (lo que hizo el agente con la respuesta anterior: el texto de la última nota «apliqué: …» después de la última `[respuesta]`, sin la marca; no viene si no la hay) |
-| `retenido` | `mensaje:<id>` | un mensaje que el freno de cadenas retuvo y nadie soltó ni descartó (entre los últimos 500 del registro) | «"de" → "para"» · su texto | `de`, `para`, `motivo`, `modo`, `encargo`, `texto` (entero) |
-| `decide` | `pregunta:<repo>/<id>` | la pregunta que un agente dejó en un repositorio (el módulo preguntas): abierta, sin vencer, y la contestas tú | su asunto · el primer párrafo de su resumen | `urgencia`, `vence`, `de`, `repo`, `recomendada`, `responde`, `version`, `opciones` (`id`, `texto`, `accion`, `recomendada`), `secciones` (`resumen`, `por_que`, `detalle`) |
+| `pregunta` | `permiso:<hilo>` | lo mismo, cuando le preguntó con opciones (la pregunta en vivo) o es la de un MCP | la pregunta · sus opciones | `hilo`, `preguntas` (como en `telar objeto permiso:…`), `pregunta` (su id: va al contestarla con varias, o desde otra máquina) |
+| `avance:<marca>` | `tarea:<id>` | de las de antes (ya no se escribe): una tarea abierta con un `avance` sin contestar: `avance:pregunta`, `avance:preparado`, `avance:cerrar` o `avance:choca` | su título · el texto de la última línea `[avance]` de su historia | `avance` (tal cual), `como` (de `cerrar`: hecha, caduca o descartada), `prioridad`, `vence`, `dueno`, `texto` (la propuesta entera), `version` (para contestarla: si cambió, 409), `aplique` (lo que hizo el agente con la respuesta anterior: el texto de la última nota «apliqué: …» después de la última `[respuesta]`, sin la marca; no viene si no la hay) |
+| `decide` | `pregunta:<repo>/<id>` | una decisión sobre una tarea ([`telar decisiones`](#telar-decisiones---json)): abierta, sin vencer, y la contestas tú | su asunto · el primer párrafo de su resumen | `urgencia`, `vence`, `de`, `repo`, `recomendada`, `responde`, `version`, `opciones` (`id`, `texto`, `cambia`, `irreversible`, `accion`, `recomendada`), `secciones` (`resumen`, `por_que`, `detalle`), `motivos` (`[{id, texto}]`), `material` (una lista: una ruta, una dirección o un enlace, y después de « · » lo que es), `feedback` (lo que ya se dijo de cómo se planteó), `sin_contexto` (`true` en una de antes que no trae el contexto entero), `planteada` (cuándo), `dura` (una fecha de afuera que no se mueve; no viene si no hay), `escribiste` (cuándo le escribió la persona por última vez al hilo que la planteó, si fue después de plantearla: un hecho, no dice que se haya resuelto), `tarea` (la suya: `{direccion, titulo, estado, prioridad, vence, proyecto, dueno}`) |
+| `concesion` | `concesion:<módulo>/<orden>` | lo que la página de un módulo pidió hacer (una orden de telar, `window.lienzo.pedir`) sin que la persona lo haya dejado ni negado (telar.concesiones, «lo pedido») | «"módulo" pide …» · qué quiere correr | `modulo`, `orden`, `origen` |
+| `ventana` | `ventana:<módulo>/<id>` | la ventana de un módulo que pide decidir (con `decision`: modulos.md, «Sus ventanas»), de todos los mundos y aunque haya silencio | su pregunta · su título | `modulo`, `id`, `version` |
 | la de un módulo | `<tipo>:<id>` | lo que diga su consulta `esperando` (configuracion.md, «tipos de objeto») | lo que diga | lo que diga |
 
 Lo que cuesta: la primera vez, unos 4 s desde el laptop (el registro del bus y las tareas que viven en el
 servidor, a la vez); las siguientes, en `telar serve`, alrededor de 1 s. El registro se lee por partes (el proceso
 recuerda lo que ya leyó y pide solo lo que llegó después), y las tareas de otra máquina se reusan si se leyeron hace
-menos de 30 s (allá cada pedido corre `telar tipo tarea lista` entero), salvo que una tarea se haya cambiado por
+menos de 30 s (allá cada pedido lee la lista entera), salvo que una tarea se haya cambiado por
 esta misma API (`POST /objetos/tarea:…/acciones/…`): entonces se releen, para que quien contestó vea su respuesta. En
 la CLI, cada vez desde cero.
 
 Los permisos de esta máquina son los de sus hilos vivos (no los dormidos ni los archivados sin ventana); los de otra,
 los de la foto que publicó (`telar espejo`), solo si sigue en línea: de ella se sabe que espera y desde cuándo, no
-qué pide (la `clase` es `permiso`) y llevan su `@máquina` y su `maquina`. Las tareas son las de `telar tipo tarea
-lista` (las abiertas, de la máquina donde viven); un archivo de tareas que no se leyó va en `fallas.tarea`, con lo
+qué pide (la `clase` es `permiso`) y llevan su `@máquina` y su `maquina`. Las tareas son las de `telar objeto tarea: --lugar
+archivo` (las abiertas, de la máquina donde viven); un archivo de tareas que no se leyó va en `fallas.tarea`, con lo
 demás en `esperas`. Sin `[tipos.tarea]` o sin bus, esas fuentes no dan nada, y no es una falla.
 
 Un tipo o un mundo que no existe: `{"error", "codigo": 404}` (2 en la CLI; 404 en la API).
+
+### `telar decisiones … --json`
+
+Las decisiones de la persona: una elección que solo ella puede hacer, sobre una tarea (telar.decisiones). Cada una es el
+objeto `pregunta:<repo>/<id>`; sus acciones, por `telar objeto` o `POST /objetos/<dirección>/acciones/<acción>`, son
+`contestar`, `editar` (su material, abajo), `anotar`, `retirar`, `replantear` y `feedback`. Por la API se plantea con `POST /objetos/pregunta:/acciones/crear`. `telar
+preguntas`, la orden del módulo de antes, es un alias que avisa.
+
+| orden | qué da |
+|---|---|
+| `lista [--todas]` | las abiertas, o todas |
+| `ver <id>` | una, como `telar objeto` |
+| `nueva "¿…?" "id: texto \| qué cambia"… --sobre … --motivo … --que-pasa … --por-que … --material …` | `{"direccion", "tarea", "archivo", "vence", "commit"}`, y `guardada` si fue a la raíz |
+| `cerradas [--dias N]` | las que se cerraron en los últimos 7 días, y cómo (abajo) |
+| `anotar <id> <opción> --cita "…"` | `{"direccion", "estado": "anotada", …}`: la que la persona ya eligió conversando con el agente, con sus palabras. Solo un agente: 403 a la persona, que contesta |
+| `retirar <id> [--motivo]` | `{"direccion", "estado": "retirada", "commit", "version"}` |
+| `replantear <id> [--dias N\|--vence F]` | `{"direccion", "estado": "abierta", "vence", …}` |
+| `feedback <id> no-debiste\|falto-contexto\|otro [--texto]` | `{"direccion", "feedback", "criterios", "dice", …}`: `criterios`, el documento donde quedó. Solo la persona: 403 a un agente |
+| `caducar [--seco]` | `{"hoy", "caducadas", "retiradas", "commits", "avisos", "fallas"}`: lo que corre cada hora |
+
+- **Lo que se exige al plantearla.** Una opción marca la recomendada con `*` y la que no se deshace con `!`, tras su id. `--motivo`,
+  uno o más: `terceros`, `irreversible`, `compromiso`, `ajeno`, `criterio`. Si falta algo, 422 con todo lo que falta en
+  `falta`, y en `error` la regla y la orden: sin tarea, cómo crearla; sin motivo, que la decisión es de quien pregunta.
+- **Vence** en 7 días si no se dice. No se elige nada: pasa a `caducada` y despierta a quien la planteó.
+- **El orden.** Primero la fecha dura más próxima (`--dura AAAA-MM-DD` al plantearla), después el peso (su
+  `urgencia`) y después la que espera hace más. La página usa el mismo, en Táctica y en la pestaña «decisiones».
+- **`anotar` registra y cierra, nada más.** Queda en la historia de la tarea como contestada en la conversación, con la opción,
+  la cita y quién la anotó (`por`, el agente: lo fija telar). No corre la acción de la opción y no vale como aprobación de la
+  persona para nada que telar o un módulo haga solo, como enviar. Sin opción o sin cita, 422: si no es claro cuál eligió, el
+  agente le pregunta.
+- **`retirar` la puede correr la persona**, sin elegir nada («ya no aplica», «la resolví en la conversación» o lo que
+  escriba): la retira a su nombre, lo anota en la tarea y le avisa a quien la planteó, sin despertarlo. No es feedback: no va
+  al documento de criterios.
+- `nota`, en cualquiera: lo que no se pudo hacer además (la tarea no lo anotó, el aviso no salió). Lo demás quedó hecho.
+
+#### El material que se corrige
+
+Si lo que se decide es entregar algo (un correo, un mensaje, una minuta), la persona lo corrige en la ventana de la decisión, sin
+pedírselo al agente. Reemplaza la vuelta de «que lo cambie» para un arreglo chico, que terminaba en otra decisión
+(telar.decisiones.entregable). Se edita un archivo de texto (`.md`, `.markdown`, `.txt`) de hasta 40 KB, en UTF-8, bajo la raíz o en
+un repositorio de `[repos]`; y el objeto de un módulo que declara `editar` ([configuracion.md](configuracion.md), «Lo que se
+entrega y se corrige donde se decide»). De otra máquina, sus `.md`, y lo de un módulo por su dirección con `@máquina`.
+
+**`GET /decisiones/material?decision=pregunta:…&material=<dirección>`**, lo que se ve de uno de sus materiales (404 si no es suyo):
+
+```json
+{"direccion": "borrador:7", "titulo": "…", "version": "v7", "solo_lectura": "", "url": "https://…", "nota": "",
+ "campos": [{"clave": "asunto", "nombre": "asunto", "valor": "…", "largo": false}]}
+```
+
+Sin `campos`, solo se abre por su dirección. `solo_lectura`, por qué no se edita aquí; `""` si se edita.
+
+**La acción `editar`** (`POST /objetos/<decisión>/acciones/editar`) lo guarda, sin contestar la decisión:
+
+```json
+{"version": "<la de la decisión>", "params": {"material": "borrador:7", "campos": {"asunto": "…"}, "version_material": "v7"}}
+→ {"resultado": {"material": {"direccion": "borrador:8", "version": "v8"}, "antes": "borrador:7", "version": "…", "dice": "…", "nota": "…"}}
+```
+
+- Solo la persona, y solo mientras la decisión espera: 403 a un agente, 409 si ya se contestó.
+- Si el material o la decisión cambiaron desde que se leyeron, 409 y no se pisa nada. Un 409 que dice que quedó guardado es el de
+  la decisión que cambió en ese instante: ya apunta a lo nuevo, y hay que volver a leerla.
+- Si la dirección cambió al editarlo, `## Material` pasa a la de ahora. La historia lo dice: `[editada] ana, a mano: asunto de
+  borrador:8 (antes, borrador:7)`.
+- Un archivo se commitea aparte de la decisión, y se sube con la regla de un campo editado donde se ve: el de la raíz, siempre;
+  el de otro repositorio, si declara `subir`.
+
+**Lo que se aprueba es lo que se vio.** Al contestar, `vistos` dice la versión de cada entregable que la persona tenía a la vista.
+Si alguno ya no es ese, 409 y no se contesta. Si no se pudo comprobar (sin red), se contesta y `nota` lo dice. Queda en el
+encabezado de la decisión, y en `campos.vistas`: `borrador:8=v8, archivo:docs/carta.md=5be1c0…` (la versión va después del último
+`=`). Quien después lo envía o lo publica compara contra eso, no contra lo que recuerda: si cambió, no sale. Al agente, el mensaje
+con la respuesta le dice qué corrigió ella.
+
+`telar decisiones cerradas --json` (`GET /decisiones/cerradas?dias=7`), la más reciente primero:
+
+```json
+{"cerradas": [{"direccion": "pregunta:casa/2026-12-10-cotizacion", "titulo": "¿Mando la cotización con 8%?", "tarea": "tarea:T84",
+               "de": "hilo:Faro", "como": "anotada", "por": "hilo:Faro", "de_ella": false, "cuando": "2026-12-11T10:20:00",
+               "dicho": "Mandarla"}],
+ "dias": 7, "fallas": []}
+```
+
+`como`: `contestada`, `anotada` (la persona lo dijo conversando y un agente lo anotó), `retirada` o `vencida`. `por`, quién la
+cerró (vacío si venció), y `de_ella`, si fue la persona. `dicho`, la opción que se eligió o por qué se retiró.
+
+### Una franja
+
+Lo que imprime el comando de una vista con `aparece = "decisiones"` ([configuracion.md](configuracion.md), «Una franja en
+«decisiones»»): cuántas cosas hay por mirar y qué son.
+
+```json
+{"cuantas": 3, "texto": "reglas por revisar"}
+```
+
+`cuantas`, un entero desde 0 (con 0 no se muestra); `texto`, opcional, hasta 120 caracteres. `telar vista <clave>` la muestra.
+La página las lee juntas en `GET /decisiones/franjas`: `{"franjas": [{"clave", "nombre", "modulo", "cuantas", "texto",
+"pestana"}], "fallas": {"<clave>": "por qué"}}`, solo las que tienen algo; `pestana` es la que abre (`bloque:<clave>`, una de
+fábrica o vacío).
+
+### `telar contestar <dirección> [opción] [--texto …] [--version …] [--respuesta P=R]… --json`
+
+Contesta una decisión, venga de donde venga: el único verbo (también `POST /objetos/<dirección>/contestar`, con
+`{"opcion", "texto", "version", "respuestas", "pregunta", "registrar", "vistos"}`, todo opcional). Sin opción ni texto, la CLI la muestra en su
+forma común (la pregunta, las opciones con ★ en la recomendada, lo que destraba, cuándo vence) y dice cómo contestarla.
+
+- `opcion`: el `id` de una de sus `opciones` (o su texto, sin importar mayúsculas). `texto`: lo escrito, si es `libre`;
+  con una opción, va con ella (una nota al cerrar una tarea, lo que va en el campo de una ventana). Ni una ni otro, o
+  texto donde no se acepta: 422.
+- `version`: la que se leyó (`campos.version`); si cambió, 409 y no se hace nada.
+- `registrar` (`--registrar`), solo en una `decide`: además, un pedido a quien dice `[decisiones] registrar` para que la anote
+  en su registro. Sin esa configuración, 422 y no se contesta.
+- `vistos`, solo en una `decide` y solo por la API: `{dirección del material: versión}`, lo que la persona tenía a la vista («El
+  material que se corrige», arriba). De un agente no cuenta.
+- La pregunta en vivo con varias preguntas: `respuestas` ({pregunta: respuesta}; `--respuesta P=R` en la CLI); la de
+  otra máquina, además `pregunta` (su id). El permiso de una herramienta no se contesta aquí: 409, «se contesta en su
+  terminal».
+
+```json
+{"direccion": "pregunta:casa/2026-11-14-resena", "opcion": "boletin", "texto": "",
+ "dice": "contestada: le llega a quien preguntó", "a": "", "resultado": {"…": "lo que dio su fuente"}}
+```
+
+`dice`, lo que pasó en una línea; `a`, a quién le llega, si se sabe (el hilo de la pregunta en vivo, lo que diga el
+módulo; `""` si no); `resultado`, lo que dio la fuente, tal cual. Lo que hace cada clase:
+
+| clase | opciones | qué hace |
+|---|---|---|
+| `avance:<marca>` | las que declaró el agente; `cerrar`, `aprobar` o `hecho` según su vía | `cerrar`, la cierra como propone (con `texto` de nota); lo demás, una `[respuesta]` con el texto de la opción o lo escrito |
+| `pregunta` (en vivo) | las de su pregunta | le entrega la respuesta a su diálogo, como desde la vista conversación |
+| `retenido` | `soltar`, `descartar` | lo suelta, o lo descarta (a quien lo mandó le llega un aviso). Solo la persona: si `por` es un agente, 403 |
+| `decide` | las suyas | corre la acción de la opción si trae una, y lo escribe en la decisión y en la historia de su tarea, que pasa a esperar la siguiente decisión que tenga abierta o vuelve a activa; a quien la planteó le llega un mensaje que lo despierta. `a`, a quién; `nota`, lo que no se pudo |
+| la de un módulo | las suyas | su acción `contestar` (`{id, opcion, texto, version, por}`) o, si no la declara, `responder` (`{id, opcion o texto, version}`) |
+| `concesion` | `concedido` (dejarlo), `negado` | lo anota (telar.concesiones) y deja de esperar |
+| `ventana` | las de su `decision` | corre en el módulo la consulta de esa opción (o la de `libre`, con lo escrito en su campo), sobre la versión que se leyó |
+
+A un módulo le llega `por` (`persona`, o `hilo:<nombre>` si contesta un agente desde su terminal): puede negarse a lo
+que solo la persona contesta (aprobar un envío). `telar objeto <dir> contestar --params '{…}'` es lo mismo que `telar contestar`, con `opcion`, `texto` y lo demás en los parámetros.
+
+**De dónde sale `por`.** Lo fija telar, nunca quien llama, en todo camino que llega a la acción `contestar` (la de un
+módulo, la consulta de una ventana):
+
+- `telar contestar` y `telar objeto … contestar`: el entorno del proceso que la corre,
+  `hilo:<X>` si tiene `TELAR_HILO` (la terminal de un agente) y `persona` si no (`objetos.quien_contesta`).
+- La página, con su llave (`POST /objetos/<dir>/contestar`, `POST /objetos/<dir>/acciones/contestar`, `POST
+  /ventanas/accion`, `GET /modulos/<módulo>/contestar` y la consulta de un lienzo): `persona`, aunque `telar serve`
+  haya arrancado en el panel de un hilo.
+- Por el bus (`…@máquina`): el `por` de la máquina que la pidió viaja aparte, en el pedido `modulo` (`{"modulo",
+  "verbo", "params", "por"}`), y el nodo de allá se lo pasa al módulo tal cual llegó: no lo vuelve a calcular con su
+  entorno, que no es el de quien la pidió, ni lo toma de los parámetros. Un `contestar` que llega sin él no se contesta:
+  400, «no dice quién contesta».
+
+El `por` que traigan los parámetros (`--params`, el cuerpo de la API, la llamada de la opción de una ventana) se pisa
+con ese; si decía otro, queda una línea en el registro del proceso (`telar.contestar`: qué se contestaba, lo que decían
+los parámetros y quién contestó). Una consulta `contestar` a un módulo sin `por` fijado no se hace (400).
+
+Lo que **no** protege: un proceso de la persona que se salta telar puede decir que es ella. El que corre sin
+`TELAR_HILO` (se lo quitó) contesta como `persona`; el que habla directo con el socket de la API, o con su llave, es la
+página (los agentes corren con el mismo usuario, así que pueden llegar a los dos). Es una guarda contra el error de
+un agente, no contra uno hostil: lo que protege de eso son las reglas de los agentes (lo que sale al mundo lo aprueba
+la persona, nunca ellos).
+
+Los verbos de antes siguen, como alias que avisan en una línea qué
+reemplaza (docs/desarrollar.md, «Lo nuevo dice qué reemplaza»): `telar mensaje --soltar <id>` (y `POST
+/mensajes/<id>/soltar`), `telar objeto <dir> responder` (salvo de un comentario) y `telar tipo <tipo> responder`, y
+`POST /hilos/responder`; los de la API, con la cabecera `X-Telar-Alias`.
+
+### `POST /esperas/despues`
+
+«Ahora no» (telar.despues): sacar una espera de Táctica hasta mañana a primera hora (las 6 de la máquina que lo guarda;
+a la madrugada, las de hoy), o hasta que cambie. No contesta nada: la propuesta sigue pendiente, la tarea no cambia y al
+agente no le llega nada. El cuerpo: `{"direccion": "tarea:T84", "version": "v7"}` (la versión que se vio: otra versión
+es otra espera, que vuelve). Con `"quitar": true`, vuelve ya («volver a táctica»), en todas sus versiones. Se guarda en
+la máquina donde vive la espera (una tarea, donde viven las tareas; lo demás, la de su dirección `…@maquina` o su
+`maquina`, que también se puede mandar), en `<estado>/para-despues.json`, `{"<dirección>|<versión>": {"direccion",
+"version", "hasta", "cuando"}}`; la de otra, por el bus (`para-despues`: `leer`, `poner` o `quitar`). Responde
+`{"ok": true, "hasta", "desde": "aquí" | "<máquina>"}` o, al quitar, `{"ok": true, "quitadas": 1, "desde"}`; 400 si no
+es una dirección y 409 si no se pudo (la otra máquina no contestó).
 
 ### `telar buscar <texto> --json`
 
@@ -1568,18 +2318,18 @@ muestra cada una en su grupo, en este orden (`pagina/src/web/hallados.ts`):
    {"clave": "hilos", "nombre": "hilos", "total": 0, "hallados": [], "falla": "…", "tarde": false, "leida": ""}]}
 ```
 
-- **Las fuentes**, en este orden: `esperas` (lo de `telar esperas`), `tareas` (las de `telar tipo tarea lista --todas`,
-  si la máquina declara `[tipos.tarea]`), `casillas` (las de los documentos, `telar pendientes --repo --hechos`), `hilos`
+- **Las fuentes**, en este orden: `esperas` (lo de `telar esperas`), `tareas` (las de `telar objeto tarea: --lugar archivo --todas`,
+  si la máquina declara `[tipos.tarea]`), `casillas` (las de los documentos, `--lugar casilla`), `hilos`
   (los de esta máquina, archivados incluidos), `proyectos` (las unidades del perfil), una por cada tipo de objeto de un
-  módulo que declara `listar` (`objeto:<tipo>`: lo que da `telar objeto <tipo> --listar`; su `nombre`, el `plural` del
-  tipo, o el tipo) y una por cada `[bloques.<clave>]` (`bloque:<clave>`: las filas de su página). `--fuente` (se repite)
+  módulo que declara `listar` (`objeto:<tipo>`: lo que da `telar objeto <tipo>:`; su `nombre`, el `plural` del
+  tipo, o el tipo) y una por cada vista que es una pestaña (`bloque:<clave>`: las filas de su página). `--fuente` (se repite)
   deja solo esas; una que no existe es un 404.
 - **Un objeto de un módulo** calza por su `titulo`, su id y su `resumen` (que no se muestra); `donde` es su
   `campos.ruta`, `estado` el suyo («12 conexiones»), sin `cuando`. Si vive en un archivo, su `mundo` es el de esa ruta:
   `campos.ruta_abs` (absoluta, porque la de un repositorio anidado es relativa a él) o `campos.archivo` (una dirección
   `archivo:<ruta>`). Con `ruta_abs`, el objeto es ese documento: va en `datos.ruta_abs`, y Todo (y ⌘K) lo abre en el visor (que
   muestra al lado sus conexiones, si es de un grafo). Si su `listar` no trae ninguno y dice por qué (`fallas`), es la
-  `falla` de la fuente; si trae algunos, lo que no pudo leer se ve en `--listar`.
+  `falla` de la fuente; si trae algunos, lo que no pudo leer se ve en `telar objeto <tipo>:`.
 - **Calza** lo que tiene todas las palabras, sin tildes ni mayúsculas, en su `titulo` o en lo que lo acompaña (dónde
   vive, lo que dice, su dirección). `total` cuenta todas; `hallados`, hasta `limite` (50; 0: todas): primero las que lo
   tienen en el título, después las vigentes antes de las que ya pasaron (`pasada`: hecha, descartada, archivado) y las
@@ -1610,22 +2360,149 @@ muestra cada una en su grupo, en este orden (`pagina/src/web/hallados.ts`):
 - Una fuente que no se pudo leer trae `falla` y las demás salen igual; si se había leído antes, trae eso (`leida`).
   `leida` es `""` si nunca se pudo leer. Menos de dos letras: 422.
 
-### `telar mensaje <hilo> "…" --json`
+### `telar mensaje <destino> "…" --modo … --json`
 
-Un mensaje para un hilo o un agente, por el bus (también `POST /mensajes`, cuerpo `{para, texto, tipo, de, modo,
-plazo}`). Responde el mensaje como quedó:
+La orden para escribirle a quien sea. El destino se dice de cinco maneras:
+
+| destino | a quién | qué responde con `--json` |
+| --- | --- | --- |
+| `Faro`, `hilo:Faro@servidor`, `@144`, `Secretaría`, `agente:secretaria` | ese hilo o ese agente, a su casilla | el mensaje (abajo) |
+| `tarea:T84`, `proyecto:operacion/faro`, `archivo:…` y los demás tipos | el hilo donde se trabaja eso, con su contexto; si no tiene, se le abre uno | `Mandado` (abajo) |
+| `"trabajar en tarea:T84"` | lo mismo: la única dirección de la frase es el destino, y la frase va antes del texto (`trabajar en tarea:T84: <texto>`). Con dos direcciones, 422: telar no elige | `Mandado` |
+| `reunion:"<título>"` | el hilo del proyecto del que es esa reunión («A una reunión», abajo) | `Mandado`, con `proyecto` |
+| `ana+faro@servidor` | otra persona | «Un mensaje a otra persona», abajo |
+
+`--donde` dice adónde iría y no manda nada (lo de `POST /actuar/adonde`, arriba; con otra persona, `como` es `"otra
+persona"`). Cómo llega:
+
+- A la casilla, con su **modo** (abajo). Es lo de siempre para un hilo y un agente, y lo mismo para una tarea o un
+  proyecto que ya tiene su hilo.
+- `--escribir`: queda en la entrada del hilo, sin mandar: Enter es de la persona. De una tarea no hace falta texto (va
+  `[agente] pendiente`). Un agente, o un hilo de otra máquina, no tiene una entrada aquí: 409.
+- `--nuevo`: un hilo nuevo, en la carpeta de la tarea o del proyecto, que arranca con lo pedido. Con un nombre que no es
+  una dirección (`telar mensaje "✉ el informe" "…" --nuevo`), un hilo con ese nombre en la raíz; si hay uno abierto que
+  se llama así, 409.
+- `proyecto:<ruta>` sin texto: se va a su hilo, o se le abre uno que lo carga (`[agente] proyecto`); con `--nuevo`, otro
+  aunque ya tenga el suyo.
+- Una tarea o un proyecto sin hilo abierto: se le abre uno, si es un `pedido` (un `aviso` o un `encargo`, 422). Sin
+  bus, lo de una tarea o un proyecto se escribe en la entrada de su hilo y se manda, como hacía `telar actuar`.
+- `--sobre <dirección>` (con un hilo o un agente) lleva el contexto de esa entidad; `--skill`, la skill que corre;
+  `--contexto` (`-`, de la entrada), `--titulo` y `--origen`, un texto entero debajo, como en `telar actuar`.
+- `--guardado <clave>` manda un mensaje guardado, un `[atajos.<clave>]` de la configuración, como su botón en la página
+  (`POST /atajos/{tecla}`): `{"hilo", "mensaje"}`, con `encargo` (cómo quedó) si es de un agente. Va solo, porque ya dice a
+  quién y qué; sin clave, la lista: `{"atajos": [{"tecla", "nombre", "mensaje", "descripcion"}]}`. `telar atajo` es su alias.
+- `--nota N` manda la nota N de ese hilo como prompt (docs/notas-del-hilo.md), con el JSON de `POST /hilos/notas/mandar`.
+
+Las opciones van en cualquier parte, también entre el destino y el texto.
+
+`Mandado` es lo de `telar actuar`, `{destino, como, prompt, maquina, aviso}`; si fue a una casilla, `como` es `"en su
+casilla"` o `"retenido"` (sale con 3) y trae además lo del mensaje: `id`, `motivo`, `encargo`, `direccion`,
+`despertado`, `en_cola`. Lo que se manda sobre una tarea queda en su historia.
+
+**El modo.** Un mensaje entre hilos dice qué espera quien lo manda: `--modo aviso|pedido|encargo`. telar no lo
+adivina. Uno que no lo dice depende de `[mensaje] sin_modo` (docs/configuracion.md): con `"avisar"`, el de fábrica, va
+como `pedido` y lo dice en una línea por stderr (en la API, la respuesta trae `sin_modo` con ese texto; en la CLI, el
+JSON no cambia); con `"negar"`, no se manda: 2 en la CLI, 422 en la API. No llevan modo `--donde`, `--escribir`,
+`--nuevo`, un proyecto sin texto, lo que escribe la persona desde otra parte (`--tipo persona`) ni lo que va a otra
+persona.
+
+**A una reunión** (`telar mensaje reunion:"Comité" …`, telar.servicios.reuniones). No es un objeto: es una manera de
+decir a quién le toca. El título va como está en el calendario, entero después de `reunion:`.
+
+| opción | qué dice |
+| --- | --- |
+| `--hora HH:MM` | a qué hora es |
+| `--fecha AAAA-MM-DD` | qué día; si no, hoy |
+| `--asistentes "Ana <ana@x.cl>, …"` | los invitados, que ayudan a saber de qué proyecto es |
+| `--sobre proyecto:<ruta>` | es de ese proyecto, sin deducirlo; al mandar, se recuerda para la serie |
+
+La hora o los invitados que no se digan salen del calendario (`[proveedores.calendario]`) de ese día, con el id del evento
+y la videollamada. Que no esté ahí, que haya dos con ese título o que el calendario no se lea no detiene nada: lo dice
+`aviso`. Con otro destino, `--hora`, `--fecha` y `--asistentes` son un 422.
+
+De qué proyecto es lo dice, en orden: `--sobre`, lo que la persona eligió antes para esa serie, o el título y los
+invitados, si es claro (telar.reuniones). `--donde` trae lo de siempre y además:
+
+```json
+{"destino": "faro", "como": "hilo", "maquina": "", "carpeta": "operacion/faro", "contexto": "[contexto: reunión «Comité» · …]",
+ "titulo": "Comité", "proyecto": "operacion/faro", "recordado": false,
+ "candidatos": [{"ruta": "operacion/faro", "nombre": "faro", "puntaje": 3.0, "motivos": ["«faro» en el título"]}],
+ "hora": "15:30", "fecha": "2026-10-24", "evento": "…", "aviso": ""}
+```
+
+`proyecto` es `""` si no está claro, y `candidatos` dice de cuáles podría ser, con sus motivos, del más probable al menos.
+Con `proyecto` vacío y `recordado`, la persona eligió antes que esa serie no es de ninguno.
+
+Llega al hilo de su proyecto (`como`: `hilo`, `dormido`, `bus` si vive en otra máquina, o `abrir` si hay que abrirle uno).
+Sin proyecto claro, al agente de `[agentes] sin_proyecto` (`agente`) o, si no hay, a un hilo propio «◷ HH:MM título». Lo
+que se manda lleva su modo y, al final, de qué reunión se trata. Sin texto, va `[agente] reunion`, o `minuta` si ya empezó
+(o la regla de `[agenda.x]` que calce): es un pedido, y hace falta saber la hora. Con `--nuevo`, un hilo propio aunque el
+proyecto tenga el suyo. La página usa `POST /reunion`, que deduce con lo mismo pero teclea en el hilo y lleva a él.
+
+**Lo que aprueba la persona.** telar le instala al agente el permiso de correr `telar mensaje …` sin preguntar. Por eso,
+desde un agente (`TELAR_HILO` o `CLAUDECODE` en el entorno), dos cosas se niegan (2) si la orden no trae una bandera
+**antes** de `mensaje`; así escrita no calza con ese permiso, y su motor le pregunta a la persona:
+
+| qué | la forma que sirve |
+| --- | --- |
+| escribirle a otra persona | `telar --otra-persona mensaje ana+faro@servidor -s "asunto" -` |
+| abrir un hilo (`--nuevo`, o una tarea, un proyecto o una reunión sin hilo), ir al de un proyecto, o dejar algo en la entrada de otro (`--escribir`, `--nota`, o sin bus) | `telar --abrir mensaje tarea:T84 "…" --nuevo` |
+
+La negativa mira el destino ya resuelto y dice la orden exacta que sirve. Después de `mensaje` la bandera no existe, y
+una no vale por la otra. La persona, en su terminal, no las necesita. Una prueba (`pruebas/test_un_mensaje.py`) falla si
+un permiso que instala telar deja pasar cualquiera de las dos formas.
+
+**Lo que escribe la persona** (`--tipo persona`) llega al hilo como suyo y deja en cero su cadena de mensajes. Por eso a
+un agente se le niega (2), sin bandera que lo permita, y la negativa dice la misma orden de su parte: sin `--tipo` ni
+`--de`, y con su modo. Se mira en la orden, no en la API: `POST /mensajes` es la página, que es la persona aunque `telar
+serve` corra en el panel de un hilo. El comando de un periódico corre sin las marcas de quien lo disparó
+(`telar.entorno`), así que también puede.
+
+**Lo que reemplaza.** Estas siguen andando, con su mismo JSON, y avisan por stderr qué orden las reemplaza:
+
+| antes | ahora |
+| --- | --- |
+| `telar encargar <agente> "…"` | `telar mensaje <agente> "…" --modo encargo` |
+| `telar encargar --liberar` | `telar agentes liberar` |
+| `telar actuar <dirección> --nota "…" [--a X] [--nuevo\|--escribir\|--donde]` | `telar mensaje <dirección> "…" …`, o `telar mensaje X "…" --sobre <dirección>` |
+| `telar correo enviar <persona+hilo@…> -s "…"` | `telar mensaje <persona+hilo@…> -s "…" -` |
+| `telar compartir --a hilo:<nombre>` | `telar mensaje <nombre> "…" --modo pedido` |
+| `telar nota --mandar N [--enviar] [--esperar]` | `telar mensaje <hilo> --nota N --modo pedido\|--escribir [--esperar]` |
+| `telar reunion "<título>" HH:MM [--proyecto X]` | `telar mensaje reunion:"<título>" --hora HH:MM [--sobre proyecto:X] --modo pedido` |
+| `telar reunion … --donde`, `--preguntar` | `telar mensaje reunion:"<título>" --donde` (`destino` es `proyecto`; `hecho: "preguntar"`, `proyecto` vacío con sus `candidatos`) |
+| `telar proyectos abrir <ruta>` | `telar mensaje proyecto:<ruta>` |
+
+Un mensaje para un hilo o un agente va por el bus (también `POST /mensajes`, cuerpo `{para, texto, tipo, de, modo,
+plazo}`; `para`, un hilo o un agente). Responde el mensaje como quedó:
 
 ```json
 {"id": "20261022101500-1a2b3c4d", "de": "Molino", "para": "Faro", "tipo": "mensaje", "texto": "…",
  "persona": "ana", "saltos": 1, "creado": "…", "secuencia": 812, "duplicado": false}
 ```
 
-y `"estado": "retenido"` con su `motivo` si se retuvo (sale con 3). Entre un padre y su hijo directo, `saltos` es 0 y
-el mensaje lleva `"familia": {"padre", "hijo", "saltos"}`, la cuenta de su conversación, que vuelve a empezar con un
-commit en la carpeta del hijo (docs/arquitectura.md, «Entre hilos de una misma persona»). `--modo` dice qué espera quien manda
+Si lo manda un hilo lleva su **cadena** (`telar.cadenas`; docs/arquitectura.md, «Entre hilos de una misma persona»), y
+`saltos` es su `n`:
+
+```json
+"cadena": {"id": "20261022093000-5e6f7a8b", "empezo": "Faro", "desde": "2026-10-22T09:30:00-03:00", "n": 14,
+           "par": {"entre": ["Faro", "Molino"], "vueltas": 2, "hora": "…", "reinicio": "…",
+                   "vistos": {"Faro": "…", "Molino": "…"}, "avance": "commit 1a2b3c4"}}
+```
+
+`n`, qué número de mensaje es en su cadena; `par`, la cuenta entre los dos hilos: `vueltas`, los mensajes que
+despiertan desde el último avance, que fue en `reinicio` (`avance`, cuál, si lo hubo); `vistos`, hasta cuándo se miró a
+cada uno. Las horas van con su zona. Un mensaje de un telar anterior no la lleva.
+
+Si un freno lo corta, sale con 3 y trae `"estado": "retenido"`, su `motivo` (en palabras) y `corte`: `bucle`, `presupuesto`
+o `hora` (`[mensaje]` en la configuración). Y a quién le volvió la cadena: `avisado` (el hilo que la empezó, al que se le
+acaba de avisar), `ya_avisado` (ese hilo, si ya lo sabía) o `sin_avisar` (por qué no se pudo); ninguno si la empezó quien
+manda. El aviso es un pedido `de` `telar`, que lleva la misma `cadena` sin su `par`.
+
+`--modo` dice qué espera quien manda
 (docs/propuestas/mensajes-con-modos.md):
 
-- `pedido`, el de siempre: despierta. El mensaje no lleva `modo`, y queda igual que antes.
+- `pedido`: le pide algo, y despierta. El mensaje publicado no lleva `modo`, así que uno de un telar anterior, que no lo
+  decía, se lee como pedido.
 - `aviso`: `"modo": "aviso"`. Espera en la casilla (`<casilla>/avisos/`) y entra con el próximo turno del hilo;
   no lo despierta ni abre a un agente cerrado.
 - `encargo`: `"modo": "encargo"`, más `encargo` (el id), `direccion` (`encargo:<id>`), `plazo` si se dio
@@ -1657,15 +2534,25 @@ uno tiene su casilla, y el tema del bus es el de su ficha (la apartada, si su no
 
 ### `telar mensaje --soltar <id> --json` · `--descartar <id>`
 
-Lo que la persona decide de un mensaje retenido (`telar mensaje --retenidos`, la clase `retenido` de `telar esperas`).
+Lo que la persona puede hacer con un mensaje retenido (`telar mensaje --retenidos --json`, `GET /mensajes?retenidos=true`: los
+del registro que nadie soltó ni descartó, con `"retomada": true` si quien lo mandó le volvió a escribir al mismo y salió).
+No es una decisión que la espere, así que no está en `telar esperas`; la página lo dice en la franja («reanudarla»).
 Se busca entre los últimos 500 del registro; uno que no está ahí, o que ya se soltó o se descartó, no se hace: 2 en la
 CLI, 404 en la API, con «no hay un mensaje retenido con id …». Sin bus o con el bus caído, 502.
 
-- `--soltar` (`POST /mensajes/{id}/soltar`): sale ahora, con su mismo id, su modo y la cadena en cero. Responde el
-  mensaje como en `telar mensaje --json`.
+**Solo lo hace la persona.** Un agente que reanuda su propia cadena no tiene freno, así que se le niegan las dos cosas, por
+cualquier camino (`telar mensaje`, `telar contestar`, `telar objeto mensaje:<id> contestar`): 2 (o 1, con `contestar`) en
+la CLI, 403. Quién es lo fija telar (`por`, «De dónde sale `por`», arriba). En `telar mensaje`, además de `TELAR_HILO`
+cuenta `CLAUDECODE` (una sesión del motor que no es de un hilo), porque el permiso que instala telar cubre esa orden y
+su motor no pregunta. Desde la página, contesta la persona.
+
+- `--soltar` (`POST /mensajes/{id}/soltar`): reanuda la cadena. Sale ahora, con su mismo id, su modo y las cuentas de su
+  cadena en cero (`cadena.reanudada`, cuándo), y a quien lo mandó le llega un aviso de `telar`, que no lo despierta y vuelve
+  a cero también la suya. Uno retenido por un telar anterior, sin `cadena`, sale igual, sin ese aviso. Responde el mensaje
+  como en `telar mensaje --json`.
 - `--descartar` (`POST /mensajes/{id}/descartar`): no sale nunca. No se borra: el registro guarda otra copia, la del
-  retenido con `"estado": "descartado"`, `descartado` (cuándo, ISO) y `descartado_por` (quién: en la CLI, el hilo que
-  la corre o la persona y su máquina, `ana@laptop`; en la API, la persona y la máquina del `telar serve`), y deja de
+  retenido con `"estado": "descartado"`, `descartado` (cuándo, ISO) y `descartado_por` (quién: la persona y su
+  máquina, `ana@laptop`; en la API, la del `telar serve`), y deja de
   esperar en `telar esperas`. A quien lo mandó (su `de`) le llega un aviso de `telar` (`--modo aviso`: no lo despierta,
   ni corta ni suma a su cadena) que dice «tu mensaje a «Faro» (<id>) no se entregó: Ana lo descartó.» y el comienzo de
   lo que decía. Si era un encargo, la nota de quien lo mandó lo muestra `cancelado` (arriba, en `telar objeto`).
@@ -1674,9 +2561,22 @@ CLI, 404 en la API, con «no hay un mensaje retenido con id …». Sin bus o con
 
 ```json
 {"id": "20261022101500-1a2b3c4d", "de": "Molino", "para": "Faro", "texto": "…", "estado": "descartado",
- "motivo": "cadena de 7 mensajes…", "descartado": "2026-11-18T17:05:00-03:00", "descartado_por": "ana@laptop",
+ "motivo": "6 idas y vueltas…", "descartado": "2026-11-18T17:05:00-03:00", "descartado_por": "ana@laptop",
  "aviso": "20261118170500-9f8e7d6c"}
 ```
+
+### `telar agentes liberar --json`
+
+Cierra sesiones ociosas hasta caber bajo `[agente] max_vivos`, en la máquina donde viven los agentes (`--en` la cambia):
+`{"cerrados": ["Faro"]}`. Era `telar encargar --liberar`.
+
+### `telar agentes argumentos <hilo> [--carpeta C] --json`
+
+Con qué argumentos corre en esta máquina el agente de ese hilo, si es el de un residente: `{"hilo": "Faro", "agente":
+"faro", "argumentos": ["--model", "opus", "--permission-mode", "acceptEdits"]}` (el modelo y la política de su
+`agente.toml` y los `[agentes.<carpeta>] argumentos` de aquí). Si no es de ninguno, `agente` es `""` y `argumentos`, `[]`.
+Con `--carpeta`, se lo busca por la carpeta del hilo; si no, por su nombre. Lo pregunta otra máquina por ssh antes de
+abrirlo aquí.
 
 ### `telar agentes [agente] --json`
 
@@ -1690,7 +2590,7 @@ uno (su carpeta o su nombre), ese solo, sin envolver.
                  "para": "La lámpara y el turno de noche.", "modelo": "opus", "residente": true,
                  "presencia": "a-pedido", "publico": false, "icono": "☼", "mundo": "", "fuera_de_su_mundo": "al-final",
                  "politica": { "permite": ["Edit"], "pregunta": [], "niega": ["Read(~/.ssh/**)"] },
-                 "hilos": ["Faro", "◌ guardia*"], "en": "servidor",
+                 "hilos": ["Faro", "◌ guardia*"], "contexto": ["registro"], "en": "servidor",
                  "sin_uso": { "memoria": { "desde": "2026-10-01" } },
                  "problemas": [] } ] }
 ```
@@ -1701,13 +2601,15 @@ cuando le llega algo) o `no`; `residente` es si no es `no`. `icono` es el suyo, 
 dónde vive: `[agentes.<carpeta>] en` de esta máquina, y si no, su `lugar`. `mundo` es el de `[mundos]` que declara
 (`""` si no declara ninguno), tal cual: si esta máquina lo tiene, lo dicen `GET /mundos` y el `mundo` de `GET /agentes`.
 `fuera_de_su_mundo`, qué pasa con él con otro mundo puesto: `al-final` (el de fábrica, también sin la línea), `esconder`
-o `ver` (configuracion.md, «Su definición»). `sin_uso` son los campos declarados que
+o `ver` (configuracion.md, «Su definición»). `contexto` son los módulos cuyo texto para los agentes recibe entero al
+arrancar, tal como los nombra (si no están instalados, lo dice `telar doctor`). `sin_uso` son los campos declarados que
 telar todavía no usa (`instrucciones`, `memoria`, `capacidades`), tal cual. `problemas` dice, una frase por cosa, lo
 que no se pudo leer y se ignoró (el archivo entero si no es TOML, o un campo con el tipo equivocado) y las claves
 que no conoce. Un agente que no existe sale con 2 y la lista de los que hay.
 
 `GET /agentes` da todos, cada uno con su estado donde vive: `{"agentes": [{"agente": {lo de arriba}, "maquina",
-"aqui", "vivo", "atencion", "conversacion": {"id", "peso", "tope"} | null, "rotacion", "relevo": {"cuando"} | null,
+"aqui", "vivo", "atencion", "conversacion": {"id", "peso", "tope"} | null, "operando", "rotacion",
+"relevo": {"cuando"} | null,
 "encargos": [{"id", "estado", "texto", "de", "creado", "actualizado", "resultado"}], "abrio": [{"hilo", "vivo",
 "archivado", "cuando"}], "sin_noticias"?, "solo_aqui"?, "mundo"?}],
 "problemas": [...]}`. `mundo`, con `[mundos]`: el de la carpeta del agente (leída desde la raíz de aquí, viva donde viva;
@@ -1745,10 +2647,37 @@ de allá o llegue su carpeta).
 su `description`, `command` o `file_path`), no su salida. El razonamiento y los resultados
 de herramientas se omiten. `hilo` es el hilo donde telar anotó esa conversación, o `""`.
 
-### `telar correo enviar --json`
+### Un mensaje a otra persona: `telar mensaje ana+faro@servidor -s "asunto" - --json`
 
-`{"enviado": true, "a": "usuario+hilo@servidor", "via": "bus"|"mail"|"ssh"}`. A un hilo propio va por el bus;
-a otra persona, por el correo del servidor. Leer la Maildir (`telar correo` sin verbo, `correo leido`) se
+`{"enviado": true, "a": "usuario+hilo@servidor", "via": "…"}`; `via` dice por dónde salió. Es lo que hacía `telar correo
+enviar`, que queda como alias y pasa por la misma función: exigen lo mismo, ni más ni menos.
+
+**Cuándo es otra persona.** Cuando el destino es `usuario+hilo@servidor`, o `usuario@servidor` con un punto en el
+servidor o con `--asunto`, `--responde` o `--remoto`. `Faro@servidor`, sin nada de eso, es un hilo propio en esa máquina.
+Una dirección así dentro de una frase no se resuelve. Con el usuario propio (`yo+faro@servidor`) es un mensaje entre
+hilos, por el bus: dice su modo y no pide la bandera.
+
+**Qué exige, para mandarlo:**
+
+- la dirección bien formada;
+- el asunto (`-s`), obligatorio y en una sola línea: es una cabecera;
+- `--responde`, si va, un Message-Id (`<algo@servidor>`);
+- nada de modo: le llega como un pedido. `--modo pedido` se acepta; `aviso` y `encargo`, 422, y lo mismo lo que es de
+  los hilos propios (`--nuevo`, `--escribir`, `--skill`, `--sobre`, `--contexto`, `--nota`, `--tipo`);
+- desde un agente, que la persona lo apruebe: `telar --otra-persona mensaje …` (arriba, «Lo que aprueba la persona»). Vale
+  igual para el alias: `telar --otra-persona correo enviar …`.
+
+**Por dónde va, y qué exige quien recibe:**
+
+- **Por el bus**, si la dirección nombra un hilo y esa persona tiene nodo (telar.entre_personas). Quién escribe lo dice
+  el servidor del bus por la cuenta que lo mandó, no el mensaje. Su nodo lo acepta solo para un hilo que ella hizo
+  público (`telar hilo publicar`), con un texto de hasta 60 000 caracteres y un asunto de hasta 200, y guarda la copia en
+  la casilla de ese hilo y en su registro. Si contesta que no, no se manda por otro lado: 502 en la API, 2 en la CLI.
+- **Por el correo del servidor** (`mail`, aquí o por ssh), si nadie lo atiende por el bus. Allá el `cartero` despierta al
+  hilo solo si quien escribe está en `~/.cartero-permitidos`, hasta 20 por hora y 20 KB; lo demás espera en su Maildir
+  (servidor/README.md).
+
+No pasa por los frenos de los mensajes entre hilos propios, ni se retiene: su freno es que lo aprueba la persona. Leer la Maildir (`telar correo` sin verbo, `correo leido`) se
 retiró: ver docs/propuestas/telar-para-otros.md.
 
 ### `telar directorio --json`
@@ -1763,13 +2692,12 @@ retiró: ver docs/propuestas/telar-para-otros.md.
 
 Una persona con `error` no se pudo leer o no es quien dice ser. `telar directorio publicar
 --json` devuelve `{"publicado": {"casa": ""}}`, con el error de cada máquina o `""`.
-`telar correo enviar … --json` devuelve `{"enviado": true, "a": "…", "via": "usuario@casa"}`.
 
 `GET /directorio` da lo mismo que llegó por el bus (solo los hilos que cada persona hizo públicos), para la página (la sección EQUIPO de la barra, con cada persona aunque no publique ningún hilo): `{"yo",
 "personas": [{"persona", "maquinas": [{"maquina", "publicado", "visto", "al_dia", "hilos": [{"nombre", "ext", "vivo",
 "carpeta", "resumen"}]}]}]}`, sin la persona que mira, con los hilos vivos primero; `al_dia` es si su nodo publicó
 en los últimos 15 minutos. `POST /directorio/escribir` (`{"persona", "hilo", "texto", "asunto"}`, `hilo` es el `ext`)
-deja un mensaje en la casilla de ese hilo, como `telar correo enviar`, y devuelve `{"id", "persona", "hilo"}`.
+deja un mensaje en la casilla de ese hilo, como `telar mensaje` a otra persona por el bus, y devuelve `{"id", "persona", "hilo"}`.
 
 ### `telar atencion get --json`
 
@@ -1822,20 +2750,29 @@ no valen) y una si `modulos.toml` no se lee. Con todos legibles, una sola `módu
 `ok` y sus nombres; sin módulos, ninguna. Los repos de `[repos]` traen revisiones
 `repos` (uno que no existe o queda fuera de `raiz`, un `aviso`) y `perfiles` (las
 carpetas que reconocen dos repos y cuál gana, un `aviso`).
-La revisión `vistas` es un `aviso` por cada `[bloques.x]`, `[apps.x]`, `[secciones.x]` o `[resultados.x]`
-declarado a mano (lo de un módulo no cuenta): `dice` nombra la tabla, y `arreglo` trae la `[vistas.x]` que da
-la misma configuración, con sus claves en una línea (`cámbiala por [vistas.correo] con aparece = "pestana",
-comando = ["mi-correo"]`). Sin ninguna de antes y con `[vistas]`, un `ok`; sin nada de eso, ninguna.
+La revisión `traer solo` es una por cada repositorio de `[al_dia] traer`: `ok` con lo último que trajo y cuándo, o un
+`aviso` con por qué no puede (divergió, algo se pisaría, falló el fetch, sin rama de arriba); también si `traer` nombra uno
+que no está en `[repos]`, o si `cada` está apagado. Sin `traer`, ninguna.
+La revisión `commits` es un `aviso` por cada commit automático que falló y sigue así (hasta cinco, y cuántos más): el
+archivo que no se commiteó o no subió, cuándo y por qué, y en `arreglo` la orden para terminarlo y el resto de lo que
+dijo el hook. Lo que ya se arregló no sale; sin ninguno, no hay revisión.
+La revisión `vistas` es un `aviso` por cada `[bloques.x]`, `[apps.x]`, `[secciones.x]` o `[resultados.x]` de la
+configuración, la forma de antes: `dice` nombra la tabla y `arreglo`, la orden que la reescribe (`telar vista --migrar`) y
+la `[vistas.x]` que da lo mismo, en TOML. Una clave en dos de esas tablas es un solo aviso, que pide cambiarle el nombre a
+una; y un módulo con `[pestana]`, `[app]` o `[resultado]`, uno con su nombre y la orden para migrarlo. Con `[vistas]
+antes = "no"`, los mismos avisos, que dicen que ya no se lee. Sin nada de antes y con alguna vista, un `ok`; sin nada de
+eso, ninguna.
 Con `[agentes] carpeta`, la revisión `agentes` es un `aviso` por cada problema de un `agente.toml` y por
 cada agente cuyo `nombre` declarado no tiene conversación anotada y el de antes sí (el arreglo es el
 `telar hilo renombrar` que la lleva); sin nada de eso, un `ok` con sus nombres. Sin agentes, ninguna.
-La revisión `disparadores` (docs/propuestas/disparadores.md) es un `aviso` por cada `[atajos.x]` declarado a
-mano, con el `[disparadores.x]` que lo reemplaza en `arreglo` (TOML para copiar, una clave por línea); un `aviso`
-si un disparador de reloj activo no tiene su línea en el bloque de telar del crontab (`arreglo`: `telar
-periodicos aplicar`), otro si hay disparadores de cambio sin `[bus]`, y una `falla` por cada disparador de reloj
-o de cambio que se llama como un proceso de `periodicos.toml` o de un módulo (ese no corre). En una máquina que no es la de los
-periódicos, un `ok` que dice dónde corren. Sin nada de eso y con disparadores, un `ok` con cuántos hay de cada
-tipo; sin disparadores ni atajos, ninguna. La revisión `deseado` es lo que dejó el nodo en `<estado>/deseado.json`
+La revisión `disparadores` es un `aviso` por cada `[disparadores.x]`, la forma de antes, con el que lo reemplaza en
+`arreglo` (TOML para copiar, una clave por línea): uno de `periodicos.toml` o un `[atajos.<tecla>]`; y una `falla` por
+cada uno de reloj o de cambio que se llama como un proceso de `periodicos.toml` o de un módulo (ese no corre).
+La revisión `periódicos` es una `falla` si `periodicos.toml` no se entiende; un `aviso` si alguno corre al cambiar algo
+y no hay `[bus]` (nadie oye el cambio), u `ok` con cuáles son si lo hay; otro `aviso` si uno de reloj de
+`[disparadores]` no tiene su línea en el crontab (`arreglo`: `telar periodicos aplicar`). En una máquina que no es la de
+los periódicos, un `ok` que dice dónde corren. Sin nada de eso, ninguna de las dos.
+La revisión `deseado` es lo que dejó el nodo en `<estado>/deseado.json`
 en los últimos diez minutos: un `ok` con los residentes de aquí sin sesión (no es un aviso: se les abre cuando les
 llega algo), que todos la tienen, o que aquí no vive ninguno (si el nodo anotó `residentes`, que un nodo de antes
 no anota); si el nodo no corre, ninguna.
@@ -1858,7 +2795,8 @@ declarado a mano trae `instalado: false` y lo demás vacío. `instruccion` es lo
 instrucción: `procesar`, la línea que le llega al agente con un contexto libre y nada pedido, y, si se declaró
 `[instruccion] destino`, `destino` (tal cual) y `a` (el nombre que lo elige en la ventana: el de un agente aunque se
 haya declarado por su carpeta). `mundos` son los de `[mundos]`, en su orden:
-`[{"nombre", "areas", "rutas", "etiquetas", "color", "horario", "tema", "modos", "arte"}]` (vacío si no hay): `color` ya
+`[{"nombre", "areas", "rutas", "etiquetas", "color", "horario", "tema", "modos", "arte"}]` (vacío si no hay; `areas`, solo
+para leer las tareas que todavía dicen `area:`): `color` ya
 resuelto (el declarado o el que le toca por orden), `horario` como `[{"texto", "dias", "desde", "hasta"}]` (los días de
 0, domingo, a 6, sábado; `desde` y `hasta` en minutos del día; `hasta` menor que `desde` pasa la medianoche), `tema`, los
 colores de la página mientras rige (`""`: los del modo), `modos`, los que tiene (`[]`: todos), y `arte`, el dibujo de su
@@ -1901,6 +2839,74 @@ base no existe. `DELETE /temas/<tema>` quita la tabla de la raíz y de la máqui
 fábrica, uno propio deja de existir (409 si un modo o un mundo de esta máquina lo tiene puesto, con quién; 404 si no
 estaba). Todas devuelven lo de `GET /temas`, leído de nuevo de los archivos, con `"ok": true`.
 
+⚙ proyectos lee y cambia los tipos de la pantalla de proyectos ([configuracion.md](configuracion.md), `[dashboard.listas]`).
+`GET /listas` da:
+
+```json
+{ "listas": [ { "clave": "ventas", "nombre": "ventas", "icono": "etiqueta", "forma": "negocios",
+                "carpetas": ["equipo/tratos/*/"], "unidades": 12 } ],
+  "formas": ["proyectos", "negocios", "iniciativas"], "declaradas": true,
+  "carpetas": [ { "ruta": "equipo/tratos/*/", "repo": "equipo", "nombre": "trato", "descripcion": "", "unidades": 13,
+                  "excepciones": 1, "lista": "ventas" } ],
+  "perdidas": [], "archivo": "/…/.telar/dashboard.toml", "vive": "raiz" }
+```
+
+`unidades` de un tipo son las que muestra, contando las excepciones; de una carpeta, las que tiene dentro, y
+`excepciones`, cuántas de ellas dicen otro tipo en su documento. `declaradas` en `false`: son los que dicen los modos, y el
+primer cambio los escribe. `perdidas` son `{"ruta", "lista"}` de las carpetas que un tipo nombra y ningún perfil declara.
+`POST /listas` con `{"nombre": "cursos"}` crea uno (también `forma` e `icono`) y contesta su `clave`; `PATCH
+/listas/<clave>` cambia `nombre`, `icono`, `forma` o `lugar` (0, la primera pestaña); `DELETE /listas/<clave>` lo quita, y
+sus carpetas quedan sin tipo; `PUT /listas/carpetas` con `{"ruta": "cursos/*/", "lista": "cursos"}` pone una carpeta en un
+tipo y la saca del que la tenía (`""`: en ninguno). 404 si no hay ese tipo o esa carpeta; 422 si lo pedido no sirve (un
+nombre repetido, una forma que no hay, borrar el único). Todas devuelven lo de `GET /listas`, con `"ok": true`.
+
+`PUT /config/filtros` con `{"lista": "proyectos", "filtros": ["mundo", "campo:area"]}` deja los filtros de la barra de una
+lista (`proyectos`, `comercial` o `interno`) en `[dashboard.filtros]`, como `PUT /config/columnas` sus columnas: `null`
+vuelve a los de siempre, `[]` es ninguno. Contesta `{"filtros": {…}, "archivo": "/…/.telar/dashboard.toml"}`, con los de
+todas las listas que los dicen, que es también lo que trae `filtros` en `GET /config`. 422 si la lista no tiene filtros.
+
+`GET /campos` (y `telar campos --json`) dice qué campos declara el perfil de cada repositorio, carpeta por carpeta (⚙
+proyectos › campos):
+
+```json
+{ "repositorios": [ { "repo": "", "nombre": "casa", "archivo": "/…/.telar/perfil.yaml", "version": "9f2c41ab", "sube": true,
+                      "carpetas": [ { "arquetipo": "charla", "ruta": "taller/charlas/*/", "descripcion": "…", "unidades": 2,
+                                      "lista": "charlas", "programa": false, "estado_propio": true, "plazo_propio": false,
+                                      "campos": [ { "clave": "estado", "de": "campos", "tipo": "lista", "nombre": "estado",
+                                                    "en": "{frontmatter:estado}", "vacio": "sin estado",
+                                                    "valores": [{ "valor": "idea" }, { "valor": "dada" }] } ] } ] },
+                    { "repo": "huerta", "nombre": "huerta", "archivo": "", "version": "", "sube": false, "carpetas": [] } ] }
+```
+
+`repo` vacío es el de la raíz, y `archivo` vacío, uno sin perfil. `sube`: si un cambio suyo se sube solo. Una carpeta es un
+arquetipo, con su `ruta` desde la raíz y la clave del tipo en que va (`lista`, `""` en ninguno). `de` es de dónde sale el campo:
+`campos` (lo declara el arquetipo), `local` (`local.yaml`), `areas` (las del perfil) o `iniciativas` (`[iniciativas]`). `fijo`,
+si está, es por qué no se cambia desde aquí.
+
+Si los valores de un campo (o las `areas`) salen de una lista de un YAML del repositorio ([perfil.md](perfil.md), «Los valores de
+un archivo del repositorio»), trae además `"fuente": {"de": "docs/vocabularios.yaml", "lista": "estados", "archivo":
+"/…/docs/vocabularios.yaml", "version": "41ab9f2c", "se_cambia": true}`: `version` es la de ese archivo; `se_cambia`, si sus
+valores se cambian desde aquí (los de las `areas` también, aunque el campo sea `fijo`); `excepto`, si está, los de esa lista que el
+campo deja afuera; y `error`, si está, por qué no se leen (entonces `valores` viene vacío). `sinonimos` junta los del perfil y
+los del archivo. `clase`, en un valor, va solo si la dice la declaración o el archivo; `fijo`, si el archivo lo declara fijo: por qué, o `true`.
+También sale en
+`telar perfil --json`, sin `version` ni `se_cambia`.
+
+`POST /campos` con `{"repo": "", "arquetipo": "charla", "campo": "estado", "declaracion": {"tipo": "lista", "valores": ["idea",
+"dada"]}, "version": "9f2c41ab"}` lo declara; con `"como": "proyecto"`, parte de lo que dice ese campo en otro arquetipo del
+mismo repositorio. `PATCH /campos`, igual, cambia solo las claves que van en `declaracion` (una vacía o `null` se quita). Si
+los valores salen de un archivo, una lista en `valores` se escribe ahí: va sola en `declaracion`, `version` es la de la
+`fuente`, y `"renombra": {"dada": "contada"}` dice cuál de los de antes es cada uno que cambió de nombre; `archivo` es
+entonces ese, y `huerfanas`, cuántas unidades dicen algo que estaba en la lista y ya no. `POST
+/campos/quitar` (sin `declaracion`) lo quita. Con `"seco": true`, ninguno escribe. Contestan `{"ok": true, "repo", "nombre",
+"arquetipo", "campo", "archivo", "version", "cambio", "seco", "diff", "sube", "espera", "aviso"}` y, si no es en seco,
+`repositorios` como quedaron. `aviso` dice en palabras en qué repositorio quedó y si sube; `espera`, en cuántos segundos va el
+commit; `deshecho`, si volvió a como estaba dentro de esa espera (sin commit); `escritas`, al quitar, cuántas unidades lo dicen
+en su documento, que no se toca. 404 si no hay ese repositorio, ese arquetipo o ese campo; 409 si el archivo cambió desde
+`version` (con la de ahora y `quien`) o si el arquetipo ya tiene ese campo; 403 si lo manda otra fuente, si lo dice `local.yaml` o si la lista nueva quita o renombra un valor `fijo`;
+422 si la declaración no sirve o el perfil no quedaría legible. `telar campos agregar|cambiar|quitar … --json` da lo mismo, sin
+`repositorios`.
+
 ```json
 { "temas": [ { "clave": "telar", "propios": {}, "base": "", "de_fabrica": true, "vive": "", "en_raiz": [], "en_maquina": [] },
              { "clave": "brasa", "propios": { "azul": "#9aa982", "violeta": "#d19fb6" }, "base": "", "de_fabrica": true,
@@ -1913,35 +2919,55 @@ estaba). Todas devuelven lo de `GET /temas`, leído de nuevo de los archivos, co
 ```
 
 ⚙ mundos los lee y los cambia por la API. `GET /mundos` da los mismos mundos, cada uno con `color_propio` (el que
-declara; `""` si toma uno por orden) y `horario_vive` (de dónde sale su horario: `"raiz"`, de `<raiz>/.telar/mundos.toml`,
-todas las máquinas; `"maquina"`, solo esta; `""`, sin horario), y además `fuera` y `fuera_vive` (lo mismo para `fuera`),
-`raiz` (el archivo de la raíz; `""` sin raíz), `error_raiz` (por qué no se lee; `""` si se lee), `sobran_raiz` (lo de la raíz que
-esta máquina no aplica, en palabras), `choques` (dónde se pisan los horarios: `{"mundos": [...], "dia": 0-6 desde el
-domingo, "desde": minuto, "hasta": minuto}`, telar.horario.choques), `tintas` (los colores que puede llevar uno), `temas` (los temas
-de la página que puede llevar uno: los de `[modos] tema`, con los propios de `[temas]`) y `agentes`: cada
-agente residente con su `carpeta` (desde la raíz, o con `~`), su `mundo` (`""` sin clasificar) y por qué, `por`
-(`"agente.toml"`: lo declara su agente.toml, `valor` es `mundo = "…"`, y le gana a todo; `"ruta"`: `valor` es la ruta
-declarada que calza con su carpeta, como se escribió; `"etiqueta"`: `valor` es la etiqueta de su hilo que un mundo
-declara, que le gana a la carpeta; `""`: ninguna) y su `fuera_de_su_mundo` (`al-final`, `esconder` o `ver`).
-`PUT /mundos/agentes/<carpeta>` con `{"fuera_de_su_mundo": "esconder"}` lo escribe en su agente.toml (solo esa línea; el
-de fábrica la quita), lo commitea y lo sube al rato, solo ese archivo, y devuelve lo mismo que `GET /mundos`; un agente
-que no está aquí da 404 y un valor que no es uno de los tres, 422. `PATCH /mundos/<nombre>` con
-`{"valores": {"horario": …, "color": …, "tema": …, "arte": …, "etiquetas": […], "areas": […], "rutas": […]}}` escribe solo esos campos de
+declara; `""` si toma uno por orden), `vive` (`"raiz"`: está en `<raiz>/.telar/mundos.toml`, para todas las máquinas;
+`"maquina"`: solo en esta), `pisa` (los campos que la configuración de esta máquina dice en vez de la raíz) y
+`solo_aqui` (las `rutas` y `etiquetas` que esta le suma), y además `fuera` y `fuera_vive` (`"raiz"`, `"maquina"` o
+`""`), `raiz` (el archivo de la raíz; `""` sin raíz), `error_raiz` (por qué no se lee; `""` si se lee), `sobran_raiz`
+(lo de la raíz que no calza con esta máquina, en palabras), `choques` (dónde se pisan los horarios: `{"mundos": [...],
+"dia": 0-6 desde el domingo, "desde": minuto, "hasta": minuto}`, telar.horario.choques), `tintas` (los colores que puede
+llevar uno), `temas` (los temas de la página que puede llevar uno: los de `[modos] tema`, con los propios de `[temas]`)
+y `agentes`: cada agente residente con su `carpeta` (desde la raíz, o con `~`), su `mundo` (`""` sin clasificar) y por
+qué, `por` (`"agente.toml"`: lo declara su agente.toml, `valor` es `mundo = "…"`, y le gana a todo; `"ruta"`: `valor` es
+la ruta declarada que calza con su carpeta, como se escribió; `"etiqueta"`: `valor` es la etiqueta de su hilo que un
+mundo declara, que le gana a la carpeta; `""`: ninguna) y su `fuera_de_su_mundo` (`al-final`, `esconder` o `ver`). `PUT
+/mundos/agentes/<carpeta>` con `{"fuera_de_su_mundo": "esconder"}` lo escribe en su agente.toml (solo esa línea; el de
+fábrica la quita), lo commitea y lo sube al rato, solo ese archivo, y devuelve lo mismo que `GET /mundos`; un agente que
+no está aquí da 404 y un valor que no es uno de los tres, 422. `PATCH /mundos/<nombre>` con `{"valores": {"horario": …,
+"color": …, "tema": …, "arte": …, "etiquetas": […], "areas": […], "rutas": […]}}` escribe solo esos campos de
 `[mundos.<nombre>]`, línea por línea (lo demás del archivo, comentarios incluidos, queda igual); vacío o `null` quita la
-línea. El horario va como texto (un tramo) o lista, y se escribe en la raíz (`<raiz>/.telar/mundos.toml`) y sale de la
-configuración de la máquina si estaba; sin raíz, en la de la máquina. Un horario que se pisa con el de otro mundo da 422
-y nada se escribe (`mundos.personal.horario: «personal» y «trabajo» se pisan el lunes de 18:00 a 19:00 (y 4 más): a esa
-hora no regiría ninguno de los dos…`). Antes de escribir se lee `[mundos]` como quedaría: un área, una
-ruta o una etiqueta que ya es de otro mundo da 422 y nada se escribe, con el porqué dicho desde el que se cambia
-(`mundos.personal.rutas: «empresa/» ya es de «trabajo»`); lo mismo un color, un tema, un horario o un campo que no sirven; un
-mundo que no está, 404. `PATCH /mundos` con `{"fuera": "<mundo>"}` cambia `[mundos] fuera` (`""` lo quita: ambos), en
-la raíz como el horario. Lo escrito en la raíz se commitea y se sube solo, al rato, ese archivo y nada más.
-`PUT /mundos/<nombre>` agrega `[mundos.<nombre>]`, vacía, después del último (409 si ya está; 422 si el nombre no
-sirve). `DELETE /mundos/<nombre>` lo quita, y `fuera` si era él (404 si no estaba). Todas devuelven lo de `GET
-/mundos`, leído de nuevo del archivo, con `"ok": true`.
+línea. Se escribe en la raíz (`<raiz>/.telar/mundos.toml`) y sale de la configuración de la máquina si estaba; una ruta
+absoluta y las `areas`, en la de la máquina; sin raíz, todo en la de la máquina. El horario va como texto (un tramo) o
+lista. Un horario que se pisa con el de otro mundo da 422 y nada se escribe (`mundos.personal.horario: «personal» y
+«trabajo» se pisan el lunes de 18:00 a 19:00 (y 4 más): a esa hora no regiría ninguno de los dos…`). Antes de escribir
+se lee `[mundos]` como quedaría: un área, una ruta o una etiqueta que ya es de otro mundo da 422 y nada se escribe, con
+el porqué dicho desde el que se cambia (`mundos.personal.rutas: «empresa/» ya es de «trabajo»`); lo mismo un color, un
+tema, un horario o un campo que no sirven; un mundo que no está, 404. `PATCH /mundos` con `{"fuera": "<mundo>"}` cambia
+`[mundos] fuera` (`""` lo quita: ambos), en la raíz como el horario. Lo escrito en la raíz se commitea y se sube solo,
+al rato, ese archivo y nada más.
+`PUT /mundos/<nombre>` lo crea en la raíz, vacío, después del último (409 si ya está; 422 si el nombre no sirve).
+`POST /mundos/<nombre>/nombre` con `{"nombre": "<nuevo>"}` lo renombra, y responde además `pasaron`: los `agentes` y cuántas
+`tareas` de esta máquina decían el de antes y ya dicen el nuevo, en qué máquina viven las tareas (`en`, `""` si es esta) y
+`fallas`, lo que no se pudo pasar y por qué. `DELETE /mundos/<nombre>` lo quita, y `fuera` si era él (404 si no estaba).
+Todas devuelven lo de `GET /mundos`, leído de nuevo del archivo, con `"ok": true`.
+
+`GET /mundos/carpetas?en=&en=empresa` da las carpetas directas de cada `en` (`""`, la raíz; se repite) con el mundo de cada una:
+
+```json
+{ "carpetas": { "": [ { "ruta": "empresa", "nombre": "empresa", "mundo": "trabajo", "por": "suya", "de": "",
+                        "dentro": [ { "ruta": "empresa/norte/", "mundo": "personal" } ],
+                        "unidades": { "trabajo": 4, "personal": 1 }, "tiene": true } ] },
+  "sueltas": [ { "ruta": "~/worktrees/huerta-", "mundo": "personal", "que": "fuera" } ] }
+```
+
+`por`: `"suya"` (un mundo la nombra), `"heredada"` (nombra a `de`, que la contiene), `"agente"` (lo declara su agente.toml) o
+`""` (sin mundo). `dentro`, las rutas de otro mundo que tiene; `unidades`, cuántas unidades hay de cada mundo (`""`, las de
+ninguno); `tiene`, si hay carpetas adentro. `sueltas`, las rutas que no son una carpeta de la raíz: `fuera` (absoluta),
+`prefijo` (el comienzo de un nombre) o `falta` (no está en esta máquina). `POST /mundos/carpetas` con
+`{"ruta": "empresa/norte", "mundo": "personal"}` la pone en ese mundo y la saca del que la tenía; con `"mundo": ""`, la deja
+sin mundo propio, y lleva el de la que la contiene. Devuelve lo de `GET /mundos`.
 
 Cada mundo trae también su `arte` (el dibujo animado de su tarjeta en la ventana de mundos, ⌘M: la clave de uno de
-fábrica de la página o de uno de la raíz; `""`, el que le toca), que se escribe en la configuración de la máquina como el
+fábrica de la página o de uno de la raíz; `""`, el que le toca), que se escribe en la raíz como el
 color y el tema. `GET /arte` da los artes de la raíz, cada `<raiz>/.telar/arte/<clave>.txt` con su texto tal cual (la página
 los lee y los registra junto a los de fábrica; el formato, en [arte.md](arte.md)); `carpeta`, dónde se buscan (`""` sin
 raíz), y `errores`, los que no se entregaron y por qué (un nombre que no es una clave, más de 64 KB, no UTF-8):
@@ -1953,7 +2979,8 @@ raíz), y `errores`, los que no se entregaron y por qué (un nombre que no es un
 ```
 
 ```json
-{ "mundos": [ { "nombre": "trabajo", "…": "…", "color": "cian", "color_propio": "", "horario_vive": "raiz" } ],
+{ "mundos": [ { "nombre": "trabajo", "…": "…", "color": "cian", "color_propio": "",
+                "vive": "raiz", "pisa": [], "solo_aqui": {} } ],
   "fuera": "personal", "fuera_vive": "raiz", "raiz": "/home/ana/casa/.telar/mundos.toml", "error_raiz": "",
   "sobran_raiz": [], "choques": [],
   "tintas": ["azul", "amarillo", "verde", "rojo", "magenta", "cian", "violeta"],
@@ -2083,10 +3110,36 @@ línea y 0:
 
 ## `telar espejo` — los hilos de otra máquina
 
-El nodo de cada máquina (`telar nodo`) arma esta foto y la publica en el bus cada 30 s; el de las otras
+El nodo de cada máquina (`telar nodo`) arma esta foto y la publica en el bus cada 30 s, y al tiro si cambió qué hilos
+hay, cuáles viven o duermen, o lo que miran sus páginas; el de las otras
 la valida, le pone la hora de llegada —la de **ese** reloj, no la de la foto— y la guarda en
 `<estado>/espejos/<nombre>.json` con permisos 600. `<nombre>` es
 `a-z0-9_-`, hasta 32 caracteres; lo que no cabe en eso se rechaza.
+
+**Cómo viaja.** En el almacén `TELAR_ESPEJO`, en tres claves por máquina (telar.espejo `claves`):
+
+| clave | qué lleva | cuándo |
+|---|---|---|
+| `foto.<persona>.<maquina>` | la foto sin `archivados`, JSON comprimido con gzip | cada vez |
+| `archivados.<persona>.<maquina>` | `{"version": 1, "firma", "archivados": [...]}`, comprimido con gzip | solo si cambiaron, y antes que la foto |
+| `<persona>.<maquina>` | la foto entera, con `archivados`, JSON sin comprimir (la de un telar de antes) | solo mientras alguna otra máquina en línea la mande así |
+
+Así cada foto pesa unos pocos KB: la del laptop, con 36 hilos y 338 archivados, pasó de 79,7 KB a 2,7 KB, y sus
+archivados (8,3 KB comprimidos) viajan solo cuando cambian. Antes viajaba entera, con cada cambio, por la misma
+conexión que llevaba los pedidos, y el laptop la subía por un túnel a 7–11 KB/s: cada una tapaba esa conexión 10 a 20 s.
+
+Quien lee entiende las tres: lo que llega sin comprimir o comprimido (lo reconoce por sus dos primeros bytes), y con
+tope (más de 2 MB abierto se rechaza). Guarda los archivados aparte (`<estado>/espejos/archivados/<nombre>.json`) y
+`leer_todos` los junta con su foto. Cada foto guardada dice cómo llegó (`formato`: 1 la entera, 2 la liviana); de una
+máquina cuya liviana está vigente, la entera se ignora (es la que esa máquina publica para las de antes), y también
+una entera más antigua que la liviana guardada (la que quedó en el bus).
+
+**Entre una versión y otra.** Un telar de antes lee solo `<persona>.<maquina>` (mira `<persona>.>`, y las claves
+nuevas no empiezan así): por eso, mientras otra máquina en línea mande su foto entera (es de antes, o una guardada aquí
+por un telar de antes, hasta que llegue la siguiente), el nodo publica además la entera, como siempre, y esa máquina
+lo sigue viendo. Cuando ya ninguna la manda, la borra una vez (un telar de antes no hace nada con una clave borrada).
+Al desplegar, primero el servidor: ve la foto entera del laptop, que sigue con el de antes, y publica las dos; el
+laptop, al actualizarse, empieza a mandar la liviana, y los dos dejan la entera.
 
 La foto (versión 1):
 
@@ -2142,7 +3195,8 @@ se queda afuera.
              {"nombre": "roto", "error": "no se pudo leer: …", "en_linea": false, "edad": null, "hilos": []}]}
 ```
 
-`en_linea` es `edad < vigente`. Un archivo que no se puede leer aparece con `error`, no se esconde. Con `[mundos]`,
+`en_linea` es `edad < vigente`; `formato`, cómo llegó la foto (arriba; uno de antes no lo trae). Un archivo que no
+se puede leer aparece con `error`, no se esconde. Con `[mundos]`,
 cada hilo de cada foto, y cada uno de sus `archivados`, trae además `mundo`, derivado con la configuración de esta
 máquina (no viaja en la foto). Cada
 foto trae además `cola` y `hechos` de su máquina (lo de `telar hilos --red`, telar.alcance), y afuera, `al_dia`: si el
@@ -2153,12 +3207,41 @@ una foto sea vieja no dice que su máquina se fue: la que no tiene noticias es e
 
 `telar aviso "…" [--titulo T] [--a M] --json` da `{"maquinas": {"laptop": ""}}`: a cada máquina, "" si el
 aviso salió o el motivo si no. `telar archivo <ruta> --a M --json` da `{"ruta": "<dónde quedó allá>",
-"bytes": N}`. Los pedidos del bus son `aviso` (`{titulo, texto}`) y `archivo` (`{nombre, datos}` en base64).
+"bytes": N, "direccion": "M:~/telar-entrada/x.html"}`: `direccion` es la ruta con la máquina delante (con `~` si la de
+allá la dice así), la que hay que escribir para nombrarlo. Los pedidos del bus son `aviso` (`{titulo, texto}`) y
+`archivo` (`{nombre, datos}` en base64; responde `{"ok": true, "ruta", "corta", "bytes"}`, con `corta` la ruta con `~`
+si cae en la carpeta personal de allá; uno de antes no la trae, y la dirección va con la ruta entera).
 
 Cualquier pedido a un nodo (estos, `leer`, `resultado`, `encargo`…) puede volver como `{"ok": false, "ocupada":
 true, "error": "<máquina> está ocupada: …"}`: ese nodo ya tiene 64 pedidos de ese verbo en curso o esperando y
 contesta al tiro, en vez de dejar que el plazo se cumpla. No se hizo nada; se puede volver a probar en un rato
 (en [arquitectura.md](arquitectura.md), «Cuando el bus falla»).
+
+## Los pedidos entre máquinas: el plazo y los topes
+
+Un pedido a otra máquina (`telar.bus.pedir`) dice hasta cuándo lo espera quien lo pide, en el encabezado
+`Telar-Vence` (segundos desde 1970, con el reloj de quien pide). Su `espera` es el plazo entero: conectar si hace
+falta, y repetirlo una vez si nadie escuchaba (un nodo que se reinicia), van dentro; pasado eso vuelve, y no después.
+El nodo que lo recibe no lo atiende si ya venció, al llegar o después de esperar su turno: contesta `{"ok": false,
+"vencido": true, "error": "el pedido llegó a <máquina> N s después de su plazo y no se atendió …"}` (por si alguien
+sigue esperando: si los relojes de las dos máquinas difieren, así se ve) y lo anota en su registro, una línea cada
+diez minutos con cuántos hubo. Un pedido sin `Telar-Vence` (de un telar de antes) se atiende siempre, como antes.
+
+Lo de adentro vence antes que lo de afuera, para que nadie se rinda mientras lo de adentro sigue andando y termina
+después. Para una consulta de un módulo (`GET /modulos/<modulo>/<verbo>[?maquina=]`, `/lienzo/pedir` con `consulta`):
+
+| tope | segundos | qué espera |
+|---|---|---|
+| lo que corre en la otra máquina | lo que le queda al pedido, menos 2 (`MARGEN_RESPUESTA`) | la consulta del módulo allá: se corta ahí, y la respuesta alcanza a volver |
+| el bus | 25 (`telar.modulos.ESPERA_CONSULTA_OTRA`) | la consulta a otra máquina, todo incluido |
+| la consulta de aquí | 30 (`telar.modulos.ESPERA_CONSULTA`) | la consulta de un módulo en esta máquina: la de un módulo que le pregunta a la suya de otra máquina (con `?maquina=`) sabe cómo terminó antes de que se le acabe |
+| la página | 60 (`lienzoPedir` y `consultaModulo` en `pagina/src/cli.ts`) | lo que la página espera a la API |
+
+Si en la otra máquina no queda plazo para correrla (menos de 1 s), no se corre: `{"ok": false, "codigo": 504}`. Las
+del mismo verbo de un módulo se atienden allá de a una y en orden (dos envíos salen en el orden en que se pidieron);
+las demás, hasta cuatro a la vez. Lo que no se resuelve con los topes: si la consulta termina allá pero la respuesta
+no alcanza a volver antes del plazo, se hizo y quien pidió dice que no; un módulo que escribe se cuida con un id que no
+repite (lo pone la página y el módulo lo recuerda).
 
 Uno sin respuesta dice lo que se sabe de esa máquina por su foto (telar.alcance): si está fuera de línea, `{"ok":
 false, "fuera_de_linea": true, "desde": "<ISO>", "error": "laptop fuera de línea desde 14:02: «leer» tiene que esperar a
@@ -2284,7 +3367,8 @@ recibe un mensaje en su casilla con el `error`.
 
 ```json
 {"repo": "/home/x/casa", "rama": "main", "rutas": ["memory/x.md"], "commit": "a1b2c3d",
- "subido": true, "subidos": 1, "intentos": 1, "estado": "subido", "detalle": "", "stash": "", "apartados": []}
+ "subido": true, "subidos": 2, "intentos": 1, "estado": "subido", "detalle": "", "stash": "", "apartados": [],
+ "hook": "", "arrastrados": [{"commit": "9e8f7a6", "titulo": "lo que otro dejó local"}]}
 ```
 
 `estado` es `subido` (quedó arriba), `commiteado` (quedó local: se pidió `--local`, o la rama no tiene una
@@ -2294,12 +3378,24 @@ o el rebase no pasó: el commit queda local y `detalle` dice con qué), `apartad
 que se saca del árbol mientras se rebasa, no pudo volver: el commit queda local, `stash` es el hash del
 stash donde quedó, `apartados` sus archivos, y `detalle` dice cómo devolverlo) o `fallo` (no se pudo
 commitear, como una ruta que no existe ni está en el repositorio, o el push falló por algo que no es una
-carrera, como la red o la llave). Las rutas que se dan son relativas a donde se corre, como en git;
+carrera, como la red o la llave, o un hook del repositorio lo rechazó). Las rutas que se dan son relativas a donde se corre, como en git;
 `rutas` las devuelve relativas al repositorio. `subidos` cuenta los commits que llegaron arriba en esta
-corrida (0: ya estaba al día). `intentos` cuenta los push: más de uno es que otro subió en el mismo
+corrida (0: ya estaba al día). `arrastrados` nombra los que subieron y no hizo esta corrida (la rama sube entera,
+con lo que otros dejaron local), del más viejo al más nuevo y hasta 50; con `--subir`, todos. `intentos` cuenta los push: más de uno es que otro subió en el mismo
 momento. Sale con 0 si quedó como se pidió, 1 si quedó local, 2 si no se pudo commitear, 3 si quedó
 `apartado` y 4 si fue `nada`. Cada corrida
-deja una línea con estos mismos campos, más `fecha` y `mensaje`, en `<estado>/commits.log`.
+deja una línea con estos mismos campos, más `fecha` y `mensaje`, en `<estado>/commits.log`; con `--automatico` (la corre
+un programa y nadie mira cómo termina, como el commit de una tarea), también `automatico: true`, y si falla lo dice
+`telar doctor`.
+
+Los hooks del repositorio corren (los de `core.hooksPath`, o los de `.git/hooks`), también en los commits que telar hace
+solo: los de las tareas, los campos, los temas, los horarios y los agentes. Si uno rechaza, `estado` es `fallo`, `hook`
+dice cuál (`pre-commit`, `pre-push`…; los que haya, separados por ` | `, si el repositorio tiene varios del commit,
+porque git no dice cuál fue; vacío si lo que falló es otra cosa) y `detalle` trae lo que dijo, con sus saltos de línea.
+Uno del commit: `commit` viene vacío, no se sube nada, el índice queda como estaba y sale con 2. El `pre-push`: el commit
+queda local y sale con 1. El hook ve en el índice solo las rutas que se dan, no lo que otros tengan ahí o sucio en el
+árbol. `--sin-hook` es el `--no-verify` de git, para cuando el hook falla por error: salta los del commit (el `pre-push`
+corre igual) y, con `--subir`, el `pre-push`. Si un hook no termina en 10 minutos, es un `fallo`.
 
 ## `telar desplegar --json` — llevar main a cada máquina
 
@@ -2341,18 +3437,24 @@ declaración no se entiende), solo `{"ok": false, "negado": "…"}`.
 
 ```json
 {"maquina": "servidor", "archivo": "/home/ana/.config/telar/periodicos.toml", "zona": "America/Santiago",
- "procesos": [{"nombre": "correo", "cuando": "0 9-19/2 * * *", "tipo": "mensaje", "comando": "", "mensaje": "/correo",
-   "hilo": "✉ correo", "max_abiertos": 2, "argumentos": [], "carpeta": "", "descripcion": "", "activo": true,
-   "proxima": "2026-10-02T11:00-03:00",
+ "procesos": [{"nombre": "correo", "cuando": "0 9-19/2 * * *", "al": "", "que": [], "direccion": [], "quien": [],
+   "pausa": 30, "por_hora": 12, "tipo": "mensaje", "comando": "", "mensaje": "/correo",
+   "hilo": "✉ correo", "max_abiertos": 2, "efimero": false, "argumentos": [], "carpeta": "", "descripcion": "",
+   "activo": true, "proxima": "2026-10-02T11:00-03:00",
    "ultima": {"inicio": "2026-10-02T09:00:01-03:00", "fin": "…", "codigo": 0, "resultado": "abrí «✉ correo 10/02 09:00»",
               "tipo": "mensaje", "segundos": 0.8, "hilo": "✉ correo 10/02 09:00"}}]}
 ```
 
 `modulo` es el módulo que lo trae ("" si no) y `disparador` es `true` si lo declara un `[disparadores.x]` de la
-configuración: esos dos se listan y corren, pero `editar`, `pausar`, `activar` y `borrar` los rechazan.
-`proxima` va vacía si está pausado. `ultima` está vacía si nunca corrió, y trae `corriendo: true` mientras
-corre. `codigo` distinto de 0 es que falló (un comando que salió mal, un hilo que no se pudo abrir); un
-`mensaje` saltado por `max_abiertos` es 0 con `resultado` «saltado: …». Las órdenes que cambian algo
+configuración: esos dos se listan y corren, pero `editar`, `pausar`, `activar` y `borrar` los rechazan. `al` es la
+colección que lo hace correr al cambiar (`"cambio:tareas"`; "" si solo tiene horario, y entonces `cuando` no va vacío),
+`que`, `direccion` y `quien` son el filtro, y `pausa` (segundos) y `por_hora`, su freno
+([configuracion.md](configuracion.md)). Si la última corrida fue por un cambio, `ultima` trae `por`, en palabras
+(«tarea:T84 completar, persona (y 2 más)»); en `calendario`, también cada corrida de esas. `proxima` va vacía si está
+pausado o no tiene horario. `ultima` está vacía si nunca corrió, y trae `corriendo: true` mientras corre. `codigo`
+distinto de 0 es que falló (un comando que salió mal, un hilo que no se pudo abrir); un `mensaje` saltado por
+`max_abiertos` es 0 con `resultado` «saltado: …» (los hilos efímeros que ya se cerraron no cuentan: no tienen ventana).
+`efimero` es `true` si cada hilo que abre se cierra solo al terminar (telar.efimeros). Las órdenes que cambian algo
 responden `{"ok": true, "hecho": "…"}`; `log` responde `{"nombre", "log"}`.
 
 ## `telar bus … --json` y `/personas` — quién entra al bus
@@ -2379,8 +3481,10 @@ decidido), 422 si falta algo o el rol no existe, 502 si la máquina del bus no r
 
 `GET /agentes/del-hilo?hilo=Faro[&maquina=servidor]`: `{"agente": {lo de telar agentes --json}, "claude_md",
 "definicion_texto", "aqui", "relevo": {"texto", "ruta", "cuando"} | null, "conversacion": {"id", "peso", "tope"} |
-null, "rotacion"}`. `peso` y `tope` en bytes (`tope` 0: sin `rotar_mb`, no rota); `rotacion` es la fase si está
-rotando con relevo (`relevo`, `limpiar`, `retomar`) o `""`. Con `maquina` de otra (el agente vive allá), `aqui` es
+null, "operando", "rotacion"}`. `peso` y `tope` en bytes (`tope` 0: sin `rotar_mb`, no rota); `operando` es lo mismo
+que el `operando` de su hilo en `telar hilos --json` (si está rotando con relevo), o `null`. `rotacion` es lo que había
+antes de `operando` y queda para lo que lee la forma de antes: la fase de adentro (`relevo`, `limpiar`, `retomar`) o
+`""`. Con `maquina` de otra (el agente vive allá), `aqui` es
 false y el relevo y la conversación son null: son de su máquina. 404 si el hilo no es de un agente.
 
 ## `telar codigos --json` y `/codigos` — los códigos que un hilo nombra
@@ -2416,14 +3520,17 @@ versión no hace. `ramas` son las que sumaron algo; `de_rama`, los `archivo` (de
 `codigos` son los que la carpeta vinculada define y se nombran fuera de su archivo (en otro documento, o en la
 conversación), por prefijo y número; `archivo` es relativo a `carpeta`, y `forma` es `titulo`, `fila` o `viñeta`.
 `nombrado_en` es cuántos otros archivos lo nombran; `resumen`, el texto de su definición en una línea, si dice más que
-`titulo`. `conversacion` va del último nombrado al primero (`ultimo` es el índice del mensaje): solo los que la
-carpeta define y las tareas. Si las tareas viven en otra máquina, `tareas_en` la nombra y las tareas van sin `titulo`
-ni `estado` (se piden con `telar objeto tarea:T84`). Sin carpeta vinculada, o vinculado a la raíz, `carpeta` es `""` y
-`aviso` lo dice. Con `--codigo`, además `"detalle": {"codigo", "tipo", "definiciones": [{"codigo", "archivo",
-"linea", "forma", "titulo", "seccion", "texto", "campos"?}], "nombrado_en": [{"archivo", "lineas"}], "conversacion":
-{"veces", "ultimo", "extracto"}?}` (la definición que vale primero; una tarea trae su `direccion` en vez de
-definiciones); 404 si no está definido ni es una tarea. Con `maquina` de otra, lo calcula su nodo (pedido `codigos`
-por el bus) y la respuesta es la misma con `maquina`; si ese hilo está en `[bus] no_leer`, sin su conversación.
+`titulo`. `conversacion` va del último nombrado al primero (`ultimo` es el índice del mensaje): solo los que la carpeta
+define y las tareas. Una tarea es `T84` o el id de una de proyecto (`far-3f9a`), que se busca en la copia de aquí; la
+que se mudó se reconoce también por su id de antes (`T672`), y su `direccion` es la nueva (`tarea:far-3f9a`). Un id con
+esa forma que no es de ninguna tarea no sale. Si las tareas de la carpeta única viven en otra máquina, `tareas_en` la
+nombra y esas van sin `titulo` ni `estado` (se piden con `telar objeto tarea:T84`). Sin carpeta vinculada, o vinculado a
+la raíz, `carpeta` es `""` y `aviso` lo dice. Con `--codigo`, además `"detalle": {"codigo", "tipo", "definiciones":
+[{"codigo", "archivo", "linea", "forma", "titulo", "seccion", "texto", "campos"?}], "nombrado_en": [{"archivo",
+"lineas"}], "conversacion": {"veces", "ultimo", "extracto"}?}` (la definición que vale primero; una tarea trae su
+`direccion` en vez de definiciones); 404 si no está definido ni es una tarea. Con `maquina` de otra, lo calcula su nodo
+(pedido `codigos` por el bus) y la respuesta es la misma con `maquina`; si ese hilo está en `[bus] no_leer`, sin su
+conversación.
 
 ## `/version` y `/actualizar` — versiones nuevas
 
@@ -2441,6 +3548,23 @@ y solo esa) la instala y reinicia el servicio en un proceso aparte (telar.actual
 va: `{"version", "estado": "corriendo" | "listo" | "fallo", "desde", "hasta", "error", "log"}`. 409 si no se puede
 (no es la última, no es de uv, ya hay una corriendo).
 
+## `telar vista --migrar [qué] --json` — pasar a `[vistas]`
+
+Reescribe en la forma nueva la configuración, el `modulo.toml` de un módulo instalado (su nombre) o el de una carpeta (su
+ruta). Sin `--si` no escribe nada: muestra la diferencia; con `--seco`, solo los cambios.
+
+```json
+{"ok": true, "archivo": "/home/ana/.config/telar/config.toml",
+ "cambios": [{"antes": "[apps.juego]", "ahora": "[vistas.juego], aparece = \"apps\", pagina → comando"}],
+ "a_mano": [], "avisos": [], "diferencia": "--- config.toml (antes)\n…", "escrito": false, "respaldo": ""}
+```
+
+`a_mano`: lo que no puede pasar solo y queda en la forma de antes, con qué hacer; si hay algo, sale con 1 (lo demás se
+escribe igual con `--si`). `avisos`: lo que cambia sin cambiar qué se muestra (el orden). `respaldo`: la copia de como
+estaba, si git no la tenía. `{"ok": false, "error"}` y 1 si no se puede leer, si lo migrado no mostraría lo mismo, o si es
+la copia que telar bajó de un módulo (se migra su repositorio). Cómo se declara cada forma:
+[configuracion.md](configuracion.md), «La forma de antes».
+
 ## `telar modulos --json` y `/modulos` — los módulos y el catálogo
 
 `telar modulos --json` y `GET /modulos` (este, con `nueva` según el catálogo):
@@ -2450,7 +3574,7 @@ va: `{"version", "estado": "corriendo" | "listo" | "fallo", "desde", "hasta", "e
   "descripcion": "El índice del Niño, cada mañana.", "aporta": ["pestaña", "periódico nino34", "orden medir"],
   "fuente": "https://github.com/nicorivas/telar-nino34", "version": "a1b2c3d", "ref": "v0.1.0", "catalogo": "oficial",
   "confianza": "oficial", "nueva": "v0.2.0", "enlazado": false, "instalado": "2026-10-26", "a_mano": false,
-  "pide": ["red: psl.noaa.gov"],
+  "pide": ["red: psl.noaa.gov"], "de_antes": [],
   "permisos": {"leer": [], "escribir": ["~/.local/state/nino34"], "red": ["psl.noaa.gov"], "ordenes": [], "otros": {}}}]}
 ```
 
@@ -2459,7 +3583,8 @@ anotó al instalarlos). `ref` es la etiqueta o el commit de un catálogo (`""` s
 cuál vino, `confianza` (`oficial`, `equipo` o `sin revisar`) y `nueva`, la versión que el catálogo trae si no es la
 instalada. `a_mano`: declarado en la configuración (`[modulos.<nombre>]`), no instalado. `permisos` es su
 `[permisos]` (`leer`, `escribir`, `ordenes` ordenadas, `red` true/false/lista, `otros` lo que esta versión no
-entiende), o `null` si no trae la tabla.
+entiende), o `null` si no trae la tabla. `de_antes`: las secciones de su `modulo.toml` en la forma de antes de una vista
+(`["pestana", "app"]`; `telar vista --migrar <nombre>` las reescribe).
 
 `telar modulos catalogo --json` y `GET /modulos/catalogo` (`?forzar=true` baja los catálogos ya; `buscar`):
 `{"disponibles": [{"nombre", "descripcion", "fuente", "version", "autor", "etiquetas", "telar", "permisos",
@@ -2499,16 +3624,151 @@ corren una sola consulta por módulo. La forma que da el módulo, en [modulos.md
 
 `POST /ventanas/accion` (`{"modulo", "verbo", "params"}`): corre lo de un botón, una consulta del módulo de las de su
 `[ventanas]` (403 si no lo es, 404 si el módulo no pide ventanas), y devuelve lo que da. `POST /ventanas/silencio`
-(`{"si": bool}`): el «no molestar» de esta máquina; devuelve `{"a_mano", "desde"}`. Los dos tocan `<estado>/ventanas/`, y
-`/eventos` lo dice como `ventanas`: las otras pestañas de la máquina vuelven a preguntar al tiro.
+(`{"si": bool}`): el «no molestar» de esta máquina; devuelve `{"a_mano", "desde"}`. Los dos suben el
+número de `ventanas` («Los cambios»): las otras pestañas de la máquina vuelven a preguntar al tiro.
 
-## `telar disparadores --json` — lo que corre o manda algo solo
+## Los cambios — `GET /cambios`, `/eventos` y el bus
+
+Cada nodo numera lo que escribe, por **colección**: lo que se muestra junto y se relee junto (`tareas`, `hilos`,
+`proyectos`, `ideas`, `espejos`, `resultados`, `repos`…). Una casilla es una tarea, y va en `tareas`. El registro de cada
+colección es `<estado>/cambios/<colección>.jsonl`, una línea por cambio:
+
+```json
+{"n": 812, "direccion": "tarea:T84", "que": "completar", "quien": "persona", "cuando": "2026-12-16T10:02:11.482-03:00", "serie": "9f2c41ab"}
+```
+
+- `n` crece de a uno, sin huecos, dentro de cada colección y de cada nodo, aunque escriban varios procesos a la vez. Se
+  anota después de escribir: lo que se lea con el número 812 ya trae el cambio 812.
+- `direccion`, qué cambió. Vacía, no se sabe qué (un `telar cambio tareas` a secas, lo que trajo un `git pull`): hay que
+  releer la colección.
+- `que`, qué le pasó, en una palabra; `quien`, `persona` (la página), `hilo:<X>` (una orden corrida en ese hilo) o `telar`
+  (lo que hace solo).
+- `serie` nace con el archivo: si los números empiezan de nuevo, es otra.
+
+El registro guarda los últimos 1000 cambios, o más mientras quepan en 512 KB. Se numera en el punto por donde escriben los
+tipos, las casillas y los servicios, y no en cada orden; `pruebas/test_cambios_enganches.py` falla si un archivo nuevo
+escribe y nadie dijo si se numera.
+
+### `GET /cambios` — lo nuevo
+
+Sin parámetros, hasta dónde va cada colección; `tareas@puerto` es lo que numeró esa otra máquina:
+
+```json
+{"numeros": {"tareas": {"n": 812, "serie": "9f2c41ab"}, "tareas@puerto": {"n": 40, "serie": "77aa0c12"}}}
+```
+
+`GET /cambios?coleccion=tareas&desde=810[&serie=9f2c41ab][&maquina=puerto][&con=filas][&dia=AAAA-MM-DD]`, lo que pasó
+después del 810, en orden. Sirve también para saber qué cambió desde la última vez que se miró:
+
+```json
+{"coleccion": "tareas", "maquina": "", "serie": "9f2c41ab", "desde": 810, "hasta": 812, "todo": false, "motivo": "",
+ "cambios": [{"n": 811, "direccion": "tarea:T90", "que": "reagendar", "quien": "hilo:Faro", "cuando": "…"}, "…"],
+ "filas": [{"direccion": "tarea:T90", "…": "una fila de telar hoy"}], "casillas": null}
+```
+
+- Lo próximo se pide desde `hasta`, con esa `serie`.
+- `todo: true`, no se puede decir qué falta y `motivo` dice por qué: se relee la colección entera, una vez, y se sigue
+  desde `hasta`. Pasa con una `serie` que ya no es, un número más alto que el último, uno tan viejo que ya no se guarda,
+  más de 500 cambios y, con `con=filas`, un cambio sin dirección o un proveedor que no contestó.
+- `con=filas`, solo de `tareas`: cómo quedaron en el día las que cambiaron, iguales a las de `GET /hoy`. La que cambió y
+  no está en `filas` ya no es del día. `casillas` trae las de todos los documentos si cambió una de ellas; si no, `null`.
+- 422: una colección o una máquina que no se entienden, o `con=filas` de otra colección.
+
+**En lo que contesta la API.** La cabecera `X-Telar-Cambios` (`tareas=812:9f2c41ab,tareas@puerto=40:77aa0c12`) va en las
+lecturas que la página sigue, con los números de **antes** de leer, y en todo pedido que escribe, con los de **después**.
+
+### `/eventos` — el aviso
+
+Un WebSocket, con la llave y el mismo origen que `/pty`. Cada mensaje es una colección con su número y su serie:
+`tareas:812:9f2c41ab`, `tareas@puerto:40:77aa0c12`. Al conectarse van los de todas; después, cada uno apenas sube (se
+mira cada medio segundo). Un aviso perdido no importa: el siguiente trae un número más alto. Mientras haya una página
+conectada, el servicio numera también lo que cambia sin que nadie lo escriba, mirándolo cada 5 s (`telar.vigilancia`):
+un hilo que se cierra solo, la sesión que aparece, una máquina que se fue o volvió, un perfil editado a mano, y **el
+documento de una unidad** que cambió por fuera de telar (un editor, un agente, un `git pull`).
+
+Esto último va en `proyectos`, como `proyecto:<ruta>` con `que` `documento` y `quien` `telar`: el que cambió, el nuevo y el
+que ya no está, todos los de una mirada en una sola tanda. Se compara cuándo se escribió y cuánto mide, sin leerlo. El que
+no se pudo mirar queda como estaba, y lo que escribió telar (un campo, con su propio `que`) no se numera otra vez. La
+lista de unidades se rehace si cambia una carpeta donde las hay, y cada minuto. Sin páginas no se mira: lo que cambió
+mientras tanto se numera cuando se conecta una, si el servicio no se reinició. Un periódico con `al = "cambio:proyectos"`
+corre también con estos; para que no, `que = "!documento"`.
+
+Cada pestaña tiene el suyo (`pagina/src/web/eventos.ts`), y se reconecta sola. No es un `EventSource` porque un navegador
+abre como mucho seis conexiones HTTP/1.1 a una misma dirección, entre todas sus pestañas, y cada `EventSource` ocupa una
+mientras vive: con seis pestañas abiertas ningún otro pedido salía. Un WebSocket no cuenta ahí. `GET /eventos` da lo mismo
+como un flujo de eventos (SSE), para una página que se abrió con un telar de antes, hasta que se recargue. Nada en la
+página debe dejar un pedido HTTP abierto.
+
+La página guarda con qué números leyó lo que muestra, y solo pide si quedó atrás (`pagina/src/web/cambios.ts`, `seguir`).
+Lo que ella misma escribió no la deja atrás: los números vienen en la respuesta. De las tareas pide las filas que
+cambiaron. Una vista cuyas filas tienen dirección puede declarar cómo leer solo esas (`leerSolo`): se pregunta a
+`GET /cambios` cuáles son, y si no se puede decir (`todo`, un cambio sin dirección) o son más de 100, relee entero, una
+vez. Así lo hace la lista de proyectos, con `GET /proyectos?solo=`. Lo demás se relee: la pantalla de agentes, entera,
+con `agentes` y `encargos` de todas las máquinas (si cada uno está vivo y qué hace sale de los hilos y las fotos, que la
+página ya sigue). Lo que espera a la persona (`GET /esperas`, Táctica y «decisiones») se relee entero cuando sube
+`preguntas` de esta máquina (`pagina/src/web/esperas-cambios.ts`), y además cada minuto y medio, por las fuentes que no
+se numeran. La de otra máquina (`preguntas@servidor`) no lo relee: lo que escribió allá se lee aquí recién cuando llega
+el commit, y traerlo numera `tareas`, `hilos` y `preguntas` aquí, sin dirección (`[al_dia] traer`, que trae al aviso:
+docs/configuracion.md).
+
+La lista de proyectos es una sola en la página (`pagina/src/web/proyectos-lista.ts`): la leen la pantalla de proyectos,
+todo, Táctica (y su Ahora), la lista de tareas y la ficha de «Contestar». Cada una dice cuándo se ve (`usar`) y la pone al
+día al abrirse (`asegurar`). Se sigue mientras la use alguna que se ve; si no, no se pide nada hasta volver a una, que
+compara los números.
+
+### `telar cambio <tema> [dirección…] [--que X]`
+
+Para lo que se escribe **por fuera de telar** (la CLI de un proveedor, un script). Numera y avisa, con las direcciones si
+se saben; sin ellas, todo el tema. `--json` da `{"coleccion": "tareas", "n": 813, "serie": "9f2c41ab"}`; `--visto`, cuándo
+fue el último de ese tema.
+
+### Entre máquinas
+
+Cada nodo numera lo suyo, y los números de dos máquinas no se comparan. El nodo publica lo nuevo en
+`cambio.<persona>.<colección>`, con el número de origen:
+
+```json
+{"de": "puerto", "serie": "77aa0c12", "hasta": 40, "cambios": [{"n": 40, "direccion": "tarea:T12", "que": "crear", "quien": "persona", "cuando": "…"}]}
+```
+
+El que lo oye lo guarda en su copia, `<estado>/cambios/tareas@puerto.jsonl`, y su página lo pide con `maquina=puerto`. La
+copia no tiene huecos: si entre lo que tenía y lo que llegó falta algo, se lo pide al origen (el pedido `cambios`, con
+`coleccion`, `desde` y `serie`). Un pedido que escribe en la otra máquina (marcar hecha una tarea que vive allá) trae en su
+respuesta lo que numeró, así que quien lo pidió ya lo sabe al recibirla. Eso va directo a la copia, y el aviso que llega
+después ya no trae nada nuevo: por eso el nodo mira también las copias, cada medio segundo, para traer al aviso
+(docs/configuracion.md, `[al_dia] traer`), venga el cambio por donde venga. Una máquina con un telar de antes avisa sin
+número: se numera aquí, en su copia, con la serie `sin-numero` y sin dirección.
+
+No viajan `hilos`, `ventanas`, `campos`, `perfiles` (cambió un `.telar/perfil.yaml`, desde ⚙, con `telar campos` o a mano),
+`mensajes`, `mudanzas` ni `espejos`: son de la página de cada máquina. Lo de los
+hilos de otra llega en su foto, y la foto que llega se numera aquí, en `espejos`.
+
+### Cuando algo se reinicia o se pierde
+
+| qué pasa | con los números | en la página |
+| --- | --- | --- |
+| un nodo reinicia | siguen donde iban: están en el disco. Lo que se escribió con él apagado ya está numerado | se reconecta sola y recibe los de todas: pide lo que le falta |
+| el nodo de **otra** máquina estuvo apagado, o sin red | los avisos del bus no se guardan, pero su foto del espejo lleva sus números (`cambios`): al volver, si dice más que la copia de aquí, se le pide lo que falta | lo ve como cualquier cambio |
+| se borra `cambios/`, o un archivo de adentro | empiezan de nuevo en 1, con otra serie | lo que traía ya no calza: ver la fila de abajo |
+| una página trae un número más alto que el del nodo, o de otra serie | `GET /cambios` contesta `todo: true` y por qué | vuelve a pedir todo, **una vez**, y lo dice: «releo las tareas enteras (los números empezaron de nuevo)» |
+| se borra la copia de otra máquina | se vuelve a hacer con el próximo aviso o la próxima foto, con los números y la serie de origen | pide lo que le falta; si la copia no llega hasta ahí, todo |
+
+Los periódicos con `al` salen de cada cambio nuevo que el nodo ve, de aquí o de otra máquina, que pase su filtro y no
+sea suyo; lo que ya estaba numerado cuando arrancó no los dispara. Lo que escribe un periódico lleva `quien`
+`periodico:<nombre>` (un comando lo recibe en `TELAR_CAMBIO_QUIEN`). De una máquina con un telar de antes llega un solo
+cambio sin dirección, qué ni quién: pasa a los que no filtran.
+
+## `telar disparadores --json` — los `[disparadores]`, la forma de antes
+
+Alias desde el 16-dic-2026: avisa por stderr que es `telar periodicos` (o `telar periodicos correr <nombre>`), y entrega
+lo mismo de siempre.
 
 ```json
 {"maquina": "servidor", "corren_aqui": true,
  "disparadores": [{"nombre": "tablero", "tipo": "cambio", "cuando": "", "tecla": "", "al": "cambio:tareas",
    "tema": "tareas", "comando": "~/bin/tablero --rehacer", "mensaje": "", "agente": "", "hilo": "",
-   "max_abiertos": 1, "argumentos": [], "carpeta": "", "descripcion": "", "aparece": "", "activo": true,
+   "max_abiertos": 1, "efimero": false, "argumentos": [], "carpeta": "", "descripcion": "", "aparece": "",
+   "activo": true,
    "proxima": "", "ultima": {"inicio": "2026-10-22T10:00:01-03:00", "codigo": 0, "resultado": "ok", "…": "…"}}]}
 ```
 
@@ -2517,26 +3777,45 @@ Uno por cada `[disparadores.x]` de la configuración de esta máquina, en su ord
 uno de reloj ("" los demás y los pausados). `ultima` es la de `telar periodicos` (arriba), vacía en una tecla o si
 nunca corrió. `corren_aqui` es `false` en una máquina que no es la de los periódicos (`[periodicos] en`): ahí los
 de reloj y de cambio no corren. `telar disparadores correr <nombre> --json` corre uno de reloj o de cambio y
-responde `{nombre, …}` con lo mismo que su `ultima`; con una tecla, sale con 1 y dice el `telar atajo` que la corre.
+responde `{nombre, …}` con lo mismo que su `ultima`; con una tecla, sale con 1 y dice el `telar mensaje --guardado` que la corre.
 
 ## `telar hilo leer --json` — lo último de un hilo
 
 ```json
 {"hilo": "Faro", "fuente": "conversacion", "conversacion": "<id>", "origen": "mod", "total_turnos": 12, "recortado": false,
- "turnos": [[{"quien": "usuario", "hora": "2026-10-01T12:00:00Z", "texto": "…"},
-             {"quien": "herramienta", "hora": "…", "texto": "Bash · qué hace"},
-             {"quien": "agente", "hora": "…", "texto": "…"}]]}
+ "turnos": [[{"quien": "usuario", "id": "4f0c…", "hora": "2026-10-01T12:00:00Z", "texto": "…"},
+             {"quien": "herramienta", "id": "…", "hora": "…", "texto": "Bash · qué hace"},
+             {"quien": "agente", "id": "…", "hora": "…", "texto": "…"}]]}
 ```
 
+`id`: la identidad de cada mensaje (telar.conversacion.con_ids). Del `registro`, el `uuid` que le da el agente; del
+`mod`, que no lo guarda, `t-` y un hash de quién lo dijo y de su texto (`-2`, `-3` si se repite en la conversación).
+Dura lo que dura su conversación: una compactación no la cambia; un `/relevo` o un `/clear` empiezan otra, con otros.
+Una **respuesta** del agente es la de la lectura: en un turno, lo que escribió después de su último llamado a una
+herramienta (o lo último que dijo, si no escribió nada después), sus textos unidos por una línea en blanco; su id es el
+de su primer mensaje. Es a lo que se le pegan los comentarios de la persona («Los comentarios sobre las respuestas»).
+
 Con `--maquina <nombre>` se lee un hilo de otra máquina: lo lee su nodo (pedido `leer` por el bus) y la
-respuesta es la misma, con `"maquina"` agregado.
+respuesta es la misma, con `"maquina"` agregado. Sin ella, un hilo que no corre aquí (no está, o aquí está solo la
+ventana que mira al de allá, `remoto`) se busca en el espejo y se lee de la máquina que lo tiene, como si se la hubiera
+dicho (telar.servicios.historias.maquina_del_hilo): leído aquí sería el texto de una pantalla («panel»). `GET
+/hilos/leer?hilo=Faro&ultimos=20[&maquina=servidor][&enteras=true]` es lo mismo por la API.
 
 `origen` dice de dónde salió la conversación: `mod`, la que deja el mod de telar en la casilla del hilo
 (cuando es la conversación principal del hilo y el mod vive; esos mensajes no traen `hora`), o
 `registro`, el archivo que guarda el agente. Un turno empieza con un mensaje de `usuario`. `quien` es `usuario`, `agente` o `herramienta`; una herramienta
 es una línea (cuál y sobre qué), nunca su salida. `recortado` dice si se cortó un texto (más de 4000
-caracteres) o se soltaron turnos viejos para no pasar de 60 000 en total. Sin conversación en esta máquina:
-`{"hilo", "fuente": "panel", "texto", "recortado"}` con lo último del panel.
+caracteres) o se soltaron turnos viejos para no pasar de 60 000 en total. Con `enteras` (la API; la página lo pide donde
+se comentan las respuestas, que no tienen que cortarse) la respuesta de cada turno no se corta por mensaje: lo demás
+sí, y el total igual. Sin conversación en esta máquina: `{"hilo", "fuente": "panel", "texto", "recortado"}` con lo
+último del panel.
+
+**Los avisos del arnés.** Lo que Claude Code guarda como mensaje de la persona y ella no escribió (los bloques
+`<system-reminder>`, `<task-notification>`, `<local-command-…>`) no se muestra como suyo: se sacan del texto; si no queda
+nada, un recordatorio no queda como mensaje, y el fin de una tarea de fondo (`<task-notification>`) queda como un
+mensaje de `usuario` con `"arnes": true` y su resumen en una línea (`[aviso: …]`). Abre su turno (el agente le
+contesta), pero no es lo que preguntó la persona: la lectura no lo muestra, y la conversación lo dibuja como una línea
+tenue.
 
 **Las preguntas del agente.** Lo que el agente le pregunta a la persona con opciones (en Claude Code, la herramienta
 `AskUserQuestion`) es una herramienta más, y su mensaje trae además `pregunta`:
@@ -2582,14 +3861,15 @@ hilo de otra máquina, el pedido `responder` por el bus a su nodo, con lo que no
             "ruta": "/home/ana/.claude/memoria/MEMORY.md", "veces": 1, "tokens": 2000, "caracteres": 5200,
             "primera": "…", "ultima": "…"},
            {"grupo": "leido", "clase": "archivo", "nombre": "/home/ana/faro/README.md", "ruta": "/home/ana/faro/README.md",
-            "veces": 1, "tokens": 1000, "caracteres": 2600, "antes": {"veces": 2, "tokens": 2000}, "vias": ["Read", "adjunto"]},
+            "veces": 1, "tokens": 1000, "caracteres": 2600, "antes": {"veces": 2, "tokens": 2000}, "vias": ["Read", "adjunto"],
+            "piezas": ["48213.c0", "90412"]},
            {"grupo": "claude", "clase": "sistema", "nombre": "sus instrucciones de sistema y sus herramientas",
             "veces": 1, "tokens": 33600, "deducido": true}],
  "truncado": false}
 ```
 
 Lo que carga el contexto de la conversación del hilo (la de ahora: la primera de las suyas que está en disco), sin su
-contenido: solo rutas, nombres y tamaños. `desde.que` es `inicio`, `clear` (empezó con un /clear: también un relevo),
+contenido: rutas, nombres, tamaños y, de cada cosa, dónde está su texto (`piezas`, más abajo). `desde.que` es `inicio`, `clear` (empezó con un /clear: también un relevo),
 `retomada` o `compactacion` (con `como`, `auto` o `manual`, y los tokens de `antes` y `despues`). `total` son los
 tokens que entraron en el último pedido al modelo y `al_empezar` los del primero desde `desde`; los dos los mide el
 modelo (`medido`). Sin uso medido, `medido` es false y `total` es la suma de lo estimado. Los `grupos` van siempre los
@@ -2617,47 +3897,106 @@ archivo (o una carpeta) que se puede abrir, `vias` (por dónde llegó: `Read`, `
 sus medidas); los `deducido`, de lo medido. Lo que no se sabe sin adivinar no se cuenta como leído: un Bash que hace
 algo más que leer va a lo que devolvió Bash. Lo de un subagente no es de este contexto.
 
+`piezas`: dónde está en la conversación lo que el modelo vio de esa cosa, las últimas veces que entró (hasta 8; si ya no
+está en el contexto, las de antes de compactar). Cada una es `<byte>` o `<byte>.<parte>`: el byte donde empieza su
+registro en el `.jsonl` y, si el registro trae varias cosas, cuál (`c<i>`, el contenido número i de un mensaje: un
+texto, una llamada o lo que devolvió una herramienta; `f<i>`, el archivo número i de las instrucciones; `b<i>`, las
+instrucciones del MCP número i; `k<i>`, una skill vuelta a adjuntar; `t<servidor>`, los nombres de las herramientas a
+pedido de un servidor MCP, o sin servidor las de Claude Code; `s`, las instrucciones de sistema). Son etiquetas: se
+pasan tal cual a `--pieza`. Sin `piezas`, no hay texto que mostrar: lo `deducido` (el prompt base de Claude Code y los
+esquemas de sus herramientas no se guardan en la conversación; las versiones que guardan sus instrucciones de sistema
+las dan en `piezas` de `sistema`, sin los esquemas) y lo que leyó un telar anterior.
+
+`telar hilo contexto [hilo] --pieza P[,Q] [--sesion <conversacion>] [--desde N] [--maquina servidor] --json`, o
+`GET /contexto/pieza?hilo=Faro&conversacion=<id>&pieza=P,Q[&desde=N][&maquina=servidor]`: el texto de una cosa, lo que
+el modelo vio (lo que devolvió la herramienta, lo que el adjunto le mostró, el resumen de una compactación), no el
+archivo como está hoy:
+
+```json
+{"hilo": "Faro", "maquina": "", "conversacion": "<id>", "texto": "…", "caracteres": 48200, "desde": 0, "falta": 28200,
+ "partes": 2}
+```
+
+Con varias piezas, una detrás de otra, cada una con una línea que dice cuál es y a qué hora entró (`─── 1 de 2 · 12:04
+───`); las iguales seguidas, una vez, con cuántas fueron («igual las 12 veces»: lo que un hook repite). De a 20 000
+caracteres (`telar.conversacion.TOPE_PIEZA`): `falta` es lo que queda después de este trozo, que se pide con `desde`
+(el carácter donde sigue); `caracteres`, el largo entero; `partes`, cuántas piezas se juntaron. Sin `conversacion`, la
+de ahora. 404 si la conversación no es del hilo o una pieza no está en ella (una que no empieza donde empieza una
+línea, o una parte que el registro no tiene). Con `maquina` de otra, lo lee su nodo (pedido `contexto-pieza` por el
+bus), con el mismo veto de `[bus] no_leer` (403); un nodo con un telar anterior no lo atiende y se dice.
+
 404 si el hilo no tiene una conversación que telar sepa leer (no se anotó ninguna: la abrió otro agente) o si su agente
 no dice qué carga. Con `maquina` de otra, lo calcula su nodo (pedido `contexto` por el bus) y la respuesta es la misma
 con `maquina`; si ese hilo está en `[bus] no_leer`, 403. Lo lee `telar.conversacion.carga` de a poco: si el archivo no
 cambió, lo de antes; si creció, solo lo nuevo (una conversación de 180 MB se lee entera en unos 2 s, y después en
 milisegundos).
 
-## `telar hilo borradores --json` y `/hilos/borradores` — los próximos prompts de un hilo
+## `telar notas --json` y `/hilos/notas` — las notas de un hilo
 
-Lo que la persona escribe mientras el agente de un hilo trabaja, para mandárselo cuando le toque (`telar.borradores`; en
-la página, la pestaña «notas» de la barra de la derecha, `web/borradores.ts`). Viven en el estado de la máquina del hilo
-(`borradores.json`), no en el navegador, y viajan con él en la mudanza (`registro.borradores`).
+Lo que conviene recordar de la conversación de un hilo: una decisión, un dato, un pendiente, una idea. Las escribe la
+persona o se las deja un hilo o un agente; cualquiera se le puede mandar como prompt al agente del hilo. El modelo y el
+porqué: `docs/notas-del-hilo.md`. Es `telar.notas_hilo`; en la página, la pestaña «notas» de la barra de la derecha
+(`web/notas-hilo.ts`). Viven en el estado de la máquina del hilo (`notas-hilos.json`), no en el navegador, y viajan con
+él en la mudanza (`registro.notas`).
 
-`telar hilo borradores [hilo] [--maquina servidor] --json`, o `GET /hilos/borradores?hilo=Faro[&maquina=servidor]`:
+`telar notas [hilo] [--hilo X] [--maquina servidor] [--todas] --json`, o `GET /hilos/notas?hilo=Faro[&maquina=servidor]`:
 
 ```json
 {"hilo": "Faro", "maquina": "", "ocupado": "trabajando",
- "borradores": [{"id": "b1a2b3c", "texto": "revisa el plan\ny dime qué falta", "creado": "2026-11-25T11:50:40",
-                 "cambiado": "2026-11-25T11:52:10", "al_terminar": ""}]}
+ "notas": [{"id": "n1a2b3c", "texto": "decidimos dejar la migración para el lunes\nprimero, las pruebas",
+            "autor": "persona", "creado": "2026-12-03T10:02:00", "editado": "2026-12-03T10:05:12",
+            "nueva": false, "al_terminar": "", "mandada": "", "como": ""},
+           {"id": "n4d5e6f", "texto": "quedó agendada la revisión del jueves", "autor": "agente:asistente",
+            "creado": "2026-12-03T10:31:00", "editado": "2026-12-03T10:31:00", "nueva": true,
+            "al_terminar": "", "mandada": "", "como": ""}]}
 ```
 
-En orden: lo que viene primero, arriba. `ocupado` es `trabajando` (su agente está en un turno), `espera` (le pregunta
-algo a la persona) o `""`. `al_terminar` es `escribir` o `enviar` si sale solo cuando su agente termine el turno.
+En el orden en que se crearon, también las mandadas (con su `mandada`; sin `--todas`, la CLI no las lista). `autor` es
+`persona`, `hilo:<nombre>` o `agente:<clave>`. `nueva`: la dejó un hilo o un agente y la persona no la ha visto.
+`al_terminar` es `escribir` o `enviar` si sale como prompt cuando su agente termine el turno. `mandada`, la hora en que
+se mandó como prompt la última vez (y `como`: `escrito` o `enviado`); `""` si nunca. `ocupado` es `trabajando` (su
+agente está en un turno), `espera` (le pregunta algo a la persona) o `""`.
 
-- `POST /hilos/borradores {hilo, texto, id?, maquina?}` (`telar hilo borradores --agregar "…"|-`): sin `id`, uno nuevo
-  al final; con él, el mismo con su texto nuevo (404 si ya no está: se mandó o se borró en otra parte). Devuelve el
-  borrador. Hasta 50 por hilo y 100 000 caracteres cada uno (422).
-- `DELETE /hilos/borradores?hilo=…&id=…` (`--borrar N|ID`): lo saca; 404 si ya no estaba.
-- `POST /hilos/borradores/mandar {hilo, id, enviar?, esperar?, no_esperar?, maquina?}` (`--mandar N|ID [--enviar]
-  [--esperar]`): lo escribe en la entrada del agente de su hilo, por tmux (pegado entre corchetes si tiene varias
-  líneas), sin ⏎ o, con `enviar`, enviado; sale de la lista: `{"hilo", "id", "como": "escrito"|"enviado"}`. Si su
-  agente está ocupado, 409 con `"ocupado"`; con `esperar`, queda en espera (`"como": "en espera"`, `"al_terminar"`) y
-  sale solo cuando termine el turno: lo suelta el evento de fin de turno (`telar agente evento`, aparte: `telar hilo
-  borradores --soltar`) y, de respaldo, el nodo cada 30 s. Sale uno por turno, el primero en espera. `no_esperar` le
-  quita la espera. Un hilo cerrado: 409 con `"cerrado": true`; si no se pudo escribir, 502 y vuelve a su lugar.
+- `POST /hilos/notas {hilo, texto, autor?, maquina?}` (`telar nota "…"|- [--hilo X] [--de AUTOR]`): una nueva, al final;
+  devuelve la nota. `telar nota` desde adentro de un hilo la firma con él (`hilo:<nombre>`, o `agente:<clave>` si es el
+  de un agente residente) y sin `--hilo` la deja en ese hilo; fuera de un hilo, es de la persona. La de un hilo o un
+  agente nace `nueva`. Vacía, o con el hilo en 50 a la vista (sin las mandadas), o de más de 100 000 caracteres: 422.
+  Un hilo que no se conoce, ni aquí ni en el bus: 404.
+- `PATCH /hilos/notas {hilo, id, texto, autor?, maquina?}` (`telar nota --editar N|ID "…"`): su texto nuevo, en su
+  lugar; quién la escribió no cambia, y si la edita un hilo o un agente vuelve a estar `nueva`. 404 si ya no está.
+- `DELETE /hilos/notas?hilo=…&id=…` (`--borrar N|ID`): la saca; 404 si ya no estaba.
+- `POST /hilos/notas/mandar {hilo, id, enviar?, esperar?, no_esperar?, maquina?}` (`telar mensaje <hilo> --nota N`, y su alias `--mandar N|ID [--enviar]
+  [--esperar]`): la escribe en la entrada del agente de su hilo, por tmux (pegada entre corchetes si tiene varias
+  líneas), sin ⏎ o, con `enviar`, enviada: `{"hilo", "id", "como": "escrito"|"enviado"}`, y queda con su `mandada` (se
+  guardan las 30 mandadas más nuevas de cada hilo). Si su agente está ocupado, 409 con `"ocupado"`; con `esperar`, queda
+  en espera (`"como": "en espera"`, `"al_terminar"`) y sale sola cuando termine el turno: la suelta el evento de fin de
+  turno (`telar agente evento`, aparte: `telar nota --soltar`) y, de respaldo, el nodo cada 30 s. Sale una por turno, la
+  primera en espera. Dos que la mandan a la vez no la escriben dos veces (el segundo, 409). `no_esperar` le quita la
+  espera. Un hilo cerrado: 409 con `"cerrado": true`; si no se pudo escribir, 502 y vuelve a como estaba.
+- `POST /hilos/notas/vistas {hilo, maquina?}`: la persona las vio (la página tuvo la hoja a la vista un momento): las
+  nuevas dejan de serlo. `{"hilo", "vistas": N}`, cuántas lo eran.
 
-Con `maquina` de otra, lo hace su nodo (pedido `borradores` por el bus, con `accion`: `ver`, `guardar`, `borrar`,
-`mandar`, `no-esperar`), con la misma respuesta y el mismo error (`codigo` y `datos`, como `ocupado`).
+N es su número en `telar notas` (desde 1, sin las mandadas); ID, el suyo. Con `maquina` de otra, lo hace su nodo (pedido
+`hilo-notas` por el bus, con `accion`: `ver`, `crear`, `editar`, `borrar`, `mandar`, `no-esperar`, `vistas`), con la
+misma respuesta y el mismo error (`codigo` y `datos`, como `ocupado`). Si esa máquina tiene un telar de antes, que no
+sirve `hilo-notas`, se le pide lo mismo con `borradores` y lo que contesta se lee como notas de la persona (lo que el de
+antes no sabe hacer, como dejar una de un agente, sale como de la persona).
 
-## `telar resultado <clave> [día] --json` — lo que una skill dejó un día
+En el JSON de un hilo (`telar hilos --json`, la foto que publica el nodo) van `notas` (cuántas a la vista), `notas_nuevas`
+(cuántas de un hilo o un agente sin ver) y `borradores` (lo mismo que `notas`, para lo que lee la forma de antes).
 
-Lo que declara `[resultados.<clave>]` (carpeta y, con `en`, la máquina del bus donde vive). Siempre
+**Lo de antes, que sigue.** Hasta la 0.18 eran los próximos prompts de la persona: `telar hilo borradores`,
+`GET|POST|DELETE /hilos/borradores`, `POST /hilos/borradores/mandar` y el verbo `borradores` del bus. Siguen respondiendo,
+con su forma de entonces, sobre las notas: un borrador es una nota sin mandar (`borradores`, con `cambiado` por
+`editado`), uno nuevo es una nota de la persona y uno mandado deja la lista. Los datos guardados (`borradores.json`) se
+pasan a `notas-hilos.json` en la primera lectura, sin perder ninguno: cada uno es una nota de la persona con su id, su
+texto, su hora y su espera; el archivo viejo queda al lado, `borradores.json.migrado`, y si un telar de antes vuelve a
+escribirlo, lo nuevo se junta en la lectura siguiente (por id: nada se repite). Una mudanza desde un telar de antes trae
+`registro.borradores`, que se lee igual.
+
+## `telar vista <clave> [día] --json` — lo que una skill dejó un día
+
+Lo que declara `[vistas.<clave>]` (carpeta y, con `en`, la máquina del bus donde vive). Siempre
 un objeto con `ok`. Con `en` y bus se lee en esa máquina (pedido `resultado` a su nodo); si no
 responde, se lee la carpeta de aquí y `aviso` lo dice.
 
@@ -2672,20 +4011,20 @@ que existen, del más nuevo al más viejo (hasta 60). telar no fija la forma de 
 la skill, y quien lo muestra la conoce (el dashboard lee la del plan del día: táctica y el calendario).
 
 `comentable` dice si la máquina donde vive atiende comentarios sobre un día (`comentar` en su
-`[resultados.<clave>]`). `telar resultado <clave> <día> --comentar --json`, con el comentario por la
+`[vistas.<clave>]`). `telar vista <clave> <día> --comentar --json`, con el comentario por la
 entrada estándar, lo manda allá (pedido `resultado-comentar` a su nodo, si hay `en`): corre ese comando
 con el texto por su entrada y `TELAR_RESULTADO_DIA` y `TELAR_RESULTADO_CARPETA` en el entorno, y responde
 `{"ok": true, "abrio": "✎ plan"}` (la primera línea que imprimió, normalmente el hilo que abrió) o
 `{"ok": false, "error": "…"}`. Hasta 4000 caracteres; un día sin resultado no se comenta.
 
-## `telar resultado <clave> --agregar` — las pasadas de una skill que corre varias veces al día
+## `telar vista <clave> --agregar` — las pasadas de una skill que corre varias veces al día
 
 Un resultado con `pasadas` en su vista (`pasadas = "pulso"`, telar.pasadas) es una lista por día que se va llenando:
 `{"pasadas": [...]}` en `<prefijo>AAAA-MM-DD.json`, en el orden en que llegaron. Se lee como cualquier resultado
 (arriba); el día de una pasada es el de su `id`, la hora local en que empezó (`2026-11-18T23:30` es del 18 aunque
 termine pasada la medianoche).
 
-- `telar resultado pulso --agregar --json`, con UNA pasada en JSON por la entrada estándar: la valida contra su esquema
+- `telar vista pulso --agregar --json`, con UNA pasada en JSON por la entrada estándar: la valida contra su esquema
   y la agrega al final de su día, de forma atómica (bajo un candado de la carpeta, el día entero en un temporal que
   reemplaza al de antes). Un id que ya está es un error (`repetida`); una pasada que ya está nunca se reescribe.
 - `--agregar --desde archivo.jsonl`: importa una por línea. Todas se validan antes de escribir nada (una mala, y no
@@ -2694,7 +4033,7 @@ termine pasada la medianoche).
 
 ```json
 {"ok": true, "clave": "pulso", "agregadas": ["2026-11-18T13:00"], "ya_estaban": [], "en_el_dia": {"2026-11-18": 4}, "desde": "servidor"}
-{"ok": false, "error": "2 problemas; el primero: resumen: falta", "errores": ["resumen: falta", "te_esperan[0].peso: de 1 a 3; llegó 4"]}
+{"ok": false, "error": "2 problemas; el primero: fuentes: falta (una lista, aunque esté vacía)", "errores": ["fuentes: falta (una lista, aunque esté vacía)", "te_esperan[0].peso: de 1 a 3; llegó 4"]}
 ```
 
 Un mundo que no está en `[mundos]` (en `mundo` o en `resumenes`, abajo) no rechaza la pasada: entra, se avisa en
@@ -2705,7 +4044,7 @@ Un mundo que no está en `[mundos]` (en `mundo` o en `resumenes`, abajo) no rech
  "avisos": ["te_esperan[0].mundo: «ocio» no es un mundo de aquí (trabajo, personal); queda sin clasificar"]}
 ```
 
-- `telar resultado pulso --sin-ver --json` (GET `/resultados/<clave>/visto`): las que tienen algo que la persona no ha
+- `telar vista pulso --sin-ver --json` (GET `/resultados/<clave>/visto`): las que tienen algo que la persona no ha
   visto en algún mundo, de la más nueva a la más vieja, hasta 40 enteras (`total`, cuántas son), y hasta cuál vio con
   ambos (`visto`: `id`, `dia`, `cuando`; vacío si nada) y con cada mundo (`vistos`: `{"trabajo": {"id", "dia",
   "cuando"}, "": …}`; "" es lo sin clasificar). Lo que se ve de una pasada es lo que cambió (abajo, «Lo que cambió»);
@@ -2716,7 +4055,7 @@ Un mundo que no está en `[mundos]` (en `mundo` o en `resumenes`, abajo) no rech
   `mundos_cambios` (los de lo que cambió; `[]` si nada) y `sin_ver_en` (los mundos en que tiene algo sin ver). Con
   `--mundo trabajo` (solo la orden), lo que se ve con ese mundo puesto: las pasadas con algo sin ver de ese mundo o sin
   clasificar, cada una con solo lo que se ve (telar.pasadas.para_mundo).
-- `telar resultado pulso --visto [id] [--mundo trabajo] --json` (POST `/resultados/<clave>/visto` con
+- `telar vista pulso --visto [id] [--mundo trabajo] --json` (POST `/resultados/<clave>/visto` con
   `{"id": "…", "mundo": "trabajo"}`; `id` vacío, hasta la más nueva): marca vistas hasta esa. Con `mundo` (uno declarado
   donde viven), lo de ese mundo y lo sin clasificar, que se ve con cualquiera; lo de otro mundo de esas pasadas sigue sin
   ver hasta marcarlo con él. Sin `mundo` (ambos), todo. Solo avanza, mundo por mundo: una más vieja que la vista no cambia
@@ -2727,18 +4066,39 @@ Un mundo que no está en `[mundos]` (en `mundo` o en `resumenes`, abajo) no rech
  "vistos": {"trabajo": {"id": "2026-11-18T15:00", "dia": "2026-11-18", "cuando": "2026-11-18T15:41:02-03:00"}, "": {"id": "2026-11-18T15:00", …}}}
 ```
 
+**«Hasta esa» es por orden de llegada**, no por el id. Una pasada que empezó a las 13:00 y terminó 13:12 llega después de
+una cosa suelta de las 13:05: haber visto la suelta no la da por vista. El día guarda cuándo llegó cada una (`llegadas`,
+`{id: hora local}`, al lado de `pasadas`, que quedan tal cual); al leer, cada una trae `llego`, y cada marca, `hasta` (la
+llegada de la que marca). Las listas van de la última que llegó a la primera. La que no tiene su llegada (las de antes de
+anotarla, las de `--desde`, y una que se repone más de un día después de haber empezado) vale por su id.
+
 Lo visto vive en `visto.json`, en la carpeta del resultado y en la máquina donde vive: `id`, `dia` y `cuando` (lo visto
 con ambos, que vale para todos los mundos) y `mundos` (lo visto con cada mundo puesto; se olvida lo que queda atrás de lo
-de ambos). Un `visto.json` de antes, sin `mundos`, se lee igual. Con `en` y bus, las tres se le piden a esa máquina
-(pedidos `resultado-agregar`, `resultado-sin-ver` y `resultado-visto`, este con `mundo`, a su nodo); si no responde, se
-dice y no se hace nada aquí: no hay copia, para que no se separen dos listas de lo visto.
+de ambos). Un `visto.json` de antes, sin `mundos`, se lee igual.
+
+- GET `/resultados/<clave>/pasadas?dia=AAAA-MM-DD` (sin `dia`, el último que hay): las pasadas de ese día, vistas o no,
+  la más nueva primero, clasificadas y con `sin_ver_en` como lo sin ver (vacío: ya vista en todos sus mundos); `dias`,
+  todos los que hay, el más nuevo primero; `visto` y `vistos`, como arriba. Solo lee: para volver a ver lo que ya se
+  vio. Un día sin archivo trae `pasadas` vacía; uno mal escrito, `ok: false`.
+
+```json
+{"ok": true, "clave": "pulso", "dia": "2026-11-17", "dias": ["2026-11-18", "2026-11-17"], "visto": {"id": "2026-11-18T15:00", …},
+ "vistos": {}, "pasadas": [{"id": "2026-11-17T23:30", "sin_ver_en": [], "mundos_cambios": ["personal"], …}]}
+```
+
+Con `en` y bus, todo se le pide a esa máquina (pedidos `resultado-agregar`, `resultado-sin-ver`, `resultado-pasadas` y
+`resultado-visto`, este con `mundo`, a su nodo); si no responde, se dice y no se hace nada aquí: no hay copia, para que
+no se separen dos listas de lo visto.
 
 **El esquema `pulso`** (la pasada de Secretaría, skill `/pulso`). Lo que nombra se revisa estricto y cada error dice dónde
 está (`tareas.cerradas[0].como: …`); lo que no nombra se guarda tal cual. Una pasada pesa hasta 256 KB.
 
 ```json
 {"id": "2026-11-18T13:00", "termino": "2026-11-18T13:12", "modo": "dia", "pedida": false, "seco": true,
- "resumen": "una línea",
+ "quien": "agente:secretaria",
+ "decisiones": ["pregunta:trabajo/2026-11-18-sale-la-carta"],
+ "barrido": {"revisadas": 12, "cerradas": 3, "vivas": 9},
+ "hechos": [{"id": "proyecto:trabajo/faro", "linea": "…", "por": "correo de Ana", "deshacer": "…"}],
  "fuentes": [{"fuente": "correo-trabajo", "llegaron": 12, "archivados": 7, "error": "", "nota": "ventana desde 12:41"}],
  "tareas": {"nuevas": [{"id": "tarea:T580", "linea": "…", "por": "correo de Carla Rojas", "fuente": "correo-trabajo",
                         "enlace": "https://mail.google.com/…"}],
@@ -2749,34 +4109,59 @@ está (`tareas.cerradas[0].como: …`); lo que no nombra se guarda tal cual. Una
  "vencidas_sin_propuesta": ["tarea:T405", "tarea:T566"]}
 ```
 
-`modo` es `dia` o `noche`; `pedida` (la pidió la persona) y `seco` (solo leyó y dice lo que habría hecho) son opcionales.
-`resumen` no va vacío. `fuentes` y `borradores` son listas, aunque estén vacías, y `tareas` trae las tres. En una fuente,
+`modo` es `dia` o `noche` (`suelto`, abajo, en `telar hecho`); `pedida` (la pidió la persona) y `seco` (solo leyó y dice lo que habría hecho) son opcionales.
+`fuentes` y `borradores` son listas, aunque estén vacías, y `tareas` trae las tres. En una fuente,
 `llegaron` y `archivados` son enteros desde 0; `error` dice por qué falló (sin él, o vacío, no falló) y `nota`, lo que se
 dice de ella sin que haya fallado. El `id` de una tarea es su dirección; la que todavía no existe (en seco) va con `""`,
 y lo que habría sido, en `linea`. `como` es `hecha`, `caduca` o `descartada`. El esquema `libre` solo pide el `id`.
+Opcionales también: `quien`, quién la corrió (`agente:<clave>`, `hilo:<nombre>`; si no viene, telar pone el que corre
+`--agregar`); `hechos`, lo que hizo que no es una tarea ni un borrador, con la forma y el criterio de los de `telar hecho` (la rutina
+se cuenta en `fuentes`, no se lista); `barrido`, el de las tareas vencidas en tres enteros desde 0 (`revisadas`, `cerradas`,
+que van además en `tareas.cerradas`, y `vivas`); `decisiones`, abajo; y en cualquier cambio, `deshacer`, cómo se deshace.
+Con `quien` y `deshacer`, ese cambio lleva «deshazlo» en la página.
 
-**Lo que cambió y qué lo causó.** Lo que cambió en una pasada son sus tareas (`nuevas`, `avanzadas`, `cerradas`) y sus
-borradores, y cada uno dice qué lo causó: `por`, obligatorio y corto («correo de Beto Soto», «WhatsApp de Dani»,
+**Las decisiones de una pasada** (telar.pasadas_decisiones). `decisiones` guarda direcciones (`pregunta:<repo>/<id>`), nunca una
+copia. Al agregar una pasada entera, telar suma las que `quien` planteó o volvió a plantear entre `id` y `termino`, que lee de
+la historia de cada una; así que solo hace falta declarar las que planteó otro. En seco y con `--desde` no suma nada. Al leer
+(`--sin-ver`, `/visto`, `/pasadas`), cada dirección viene resuelta, con la decisión como está ahora:
+
+```json
+{"id": "pregunta:trabajo/2026-11-18-sale-la-carta", "titulo": "¿Sale así la carta?", "motivos": [{"id": "terceros", "texto": "sale a otras personas"}],
+ "tarea": "tarea:T84", "tarea_titulo": "La carta", "de": "agente:secretaria", "urgencia": "media", "vence": "2026-11-20", "espera": false, "pasos": 2,
+ "cierre": {"como": "contestada", "por": "ana", "de_ella": true, "cuando": "2026-11-18T13:40", "dicho": "sí, sale"}, "mundo": "trabajo"}
+```
+
+`espera` dice si todavía se puede contestar; si no, `cierre` dice cómo terminó (`contestada`, `anotada`, `retirada` o
+`vencida`; la de una tarea que se cerró, `retirada`). La que no se encuentra en los repositorios trae solo su `id` y su `mundo`. Su mundo es el de su
+tarea. Con `en`, la que contesta es la máquina del registro, y la que pregunta vuelve a mirar en sus repositorios: vale la copia
+con más historia (`pasos`).
+
+`resumen` y `resumenes` son la prosa de antes: opcionales, y no van vacíos. En una pasada que trae `decisiones`, `hechos` o
+`barrido`, aunque estén vacíos, se guardan y no se muestran.
+
+**Lo que cambió y qué lo causó.** Lo que cambió en una pasada son sus decisiones, sus tareas (`nuevas`, `avanzadas`,
+`cerradas`), sus borradores y sus `hechos`. Una decisión trae sus motivos; cada uno de los otros dice qué lo causó: `por`, obligatorio y corto («correo de Beto Soto», «WhatsApp de Dani»,
 «minuta del 17-nov», «respuesta de Ana»); `fuente`, opcional, la clave de la fuente (`correo-trabajo`, `whatsapp`,
 `minutas`…: su ícono); y en una tarea, `enlace`, opcional, una dirección de telar o una web (en un borrador, `enlace` es
 el del borrador, como antes). `--agregar` exige `por` en cada pasada nueva; las ya guardadas no se revalidan, y un cambio
 sin `por` se muestra sin causa.
 
 `te_esperan` y `vencidas_sin_propuesta` son opcionales: se aceptan, se revisan si vienen y se guardan, y la página no los
-muestra (lo que te espera está en Táctica, que lo lee de `telar esperas`). En `te_esperan`, `pide` es una de las cuatro
-vías de Táctica (`decidir`, `aprobar`, `cerrar`, `hacer`), `peso` de 1 a 3 y `vence` AAAA-MM-DD o vacío;
+muestra (lo que te espera está en Táctica, que lo lee de `telar esperas`). En `te_esperan`, `pide` es `decidir` (también
+aprobar un borrador: sale a otras personas, y su material es el borrador) o `hacer` (lo que solo la persona puede hacer, por su
+impedimento); `aprobar` y `cerrar`, las de antes, se aceptan. `peso` de 1 a 3 y `vence` AAAA-MM-DD o vacío;
 `vencidas_sin_propuesta` son las tareas vencidas que nadie propuso cerrar ni mover, por su dirección (`tarea:T405`, no
 `T405`).
 
 **El mundo de cada cosa** (`[mundos]`). Cada fuente, tarea (`nuevas`, `avanzadas`, `cerradas`), espera y borrador puede
 decir su `mundo`, opcional: uno declarado en `[mundos]` o `""`; la causa de un cambio es del mundo del cambio. Al leerlas, telar lo resuelve: una cosa con la dirección
-de una tarea (su `id`; en un borrador, su `tarea`) es del mundo de la tarea misma (el de su `area` o la carpeta de su
-`proyecto`, `telar tipo tarea lista`), y ese manda; si no tiene dirección o la tarea no se clasifica (o no está), vale el
+de una tarea (su `id`; en un borrador, su `tarea`) es del mundo de la tarea misma (el que dice o el de la carpeta de su
+`proyecto`, `telar objeto tarea:`), y ese manda; si no tiene dirección o la tarea no se clasifica (o no está), vale el
 que dijo el agente; si tampoco, ninguno (`""`, sin clasificar: se ve con cualquier mundo). Cada vencida sin propuesta, por
 su tarea. Las pasadas de antes, que no dicen mundo, se leen igual: sus tareas por la tarea, lo demás sin clasificar. Lo
 clasifica la máquina donde viven las pasadas, con su configuración y sus tareas.
 
-`resumenes`, opcional, es el resumen de cada mundo (`{"trabajo": "una línea", "personal": "…"}`, cada uno no vacío), y
+`resumenes`, de las pasadas en prosa, es el resumen de cada mundo (`{"trabajo": "una línea", "personal": "…"}`, cada uno no vacío), y
 entonces `resumen` queda neutro: las cuentas, sin nombres ni cosas de un mundo. Con un mundo puesto, la página muestra el
 de ese mundo (las cuentas de lo que se ve las dice la línea); con ambos, `resumen` y el de cada mundo, con su nombre.
 
@@ -2786,18 +4171,80 @@ de ese mundo (las cuentas de lo que se ve las dice la línea); con ambos, `resum
  "fuentes": [{"fuente": "correo-personal", "llegaron": 3, "archivados": 0, "mundo": "personal"}]}
 ```
 
-La página muestra, debajo de la franja de avisos, la última pasada con cambios sin ver y lo que cambió («pulso 16:00 ·
-2 nuevas · 3 avanzadas · 1 borrador», y «falló whatsapp» si una fuente falló; «+N», las demás con cambios). Un clic abre
-todas las sin ver, la más nueva arriba: cada una con su resumen, lo que falló y cada cambio con su dirección enlazada y,
-debajo, su causa, tenue, con el ícono de su fuente y su enlace. Una pasada que no cambió nada es una sola línea («sin
-cambios» y lo que llegó de cada fuente, tenue) y no cuenta en la línea. Al cerrar, quedan vistas hasta la más nueva que
+La página muestra, debajo de la franja de avisos, cuántas decisiones nuevas esperan, cuántas otras cosas hay sin ver y de quiénes («lo
+hecho · 2 por decidir · 7 sin ver · Faro y pulso», y «falló whatsapp» si una fuente falló en la última que leyó). Lo de una pasada en seco no se cuenta como hecho: la
+línea lo dice solo si no hay más («3 en seco»); el título de la ventana, siempre. Un clic abre
+todas las sin ver, la más nueva arriba. Una pasada se lee por su forma, en este orden, y lo que no trae no está:
+
+- **decidir**: sus decisiones, primero las que esperan, con la línea de la pestaña «decisiones». Un clic abre «Contestar» encima,
+  con la cola de Decidir (resuelta una, se abre la siguiente); al cerrarla, cada línea dice cómo quedó. Una ya cerrada dice cómo se cerró, y un clic la abre donde vive.
+- **tareas**: nuevas, avanzadas y cerradas, cada una con el ícono de su clase, su dirección enlazada y, debajo, su causa con el
+  ícono de su fuente y su enlace; y el barrido, en números («12 vencidas · 3 cerradas · 9 vivas»).
+- **hecho**: los `hechos` y los borradores, con «deshazlo» donde dicen cómo.
+- **fuentes**: lo que llegó y se archivó de cada una; la que falló, en su color, con el motivo al pasar encima.
+
+Una de antes, sin esas partes, muestra además su resumen arriba. Una pasada que no cambió nada es una sola línea («sin
+cambios», su barrido y lo que llegó de cada fuente, tenue) y no cuenta en la línea. Al cerrar, quedan vistas hasta la más nueva que
 mostró. Con un mundo puesto, la línea y la ventana muestran solo lo de ese mundo y lo sin clasificar: una pasada sin
 nada de eso sin ver no aparece ni cuenta, y las cuentas de la línea son las de lo que se ve. De una pasada ya mirada con
 otro mundo vuelve solo lo que falta ver: lo de ese mundo ya visto, y lo sin clasificar, que se vio con el primero, no
 (con ambos, tampoco; ni su resumen neutro, que contaba lo ya visto). El resumen de una pasada sin
 `resumenes` (las de antes) puede nombrar lo de cualquier mundo (también lo que te espera): con un mundo puesto se muestra
 solo si la pasada no trae nada de otro; si no, solo las cuentas. Al cerrar, se marca visto con el mundo que tenía al
-abrirse; con ambos (o en el modo todo), todo.
+abrirse; con ambos (o en el modo todo), todo. Y un aviso dice «N cosas · vistas» y ofrece «volver a abrir» por unos
+segundos: la misma ventana, con lo que mostró (ya vista; cerrarla otra vez no marca nada).
+
+Con todo visto, la línea no se va: queda tenue, con la hora de lo último («lo hecho 13:00 · visto»), y un clic abre las
+anteriores (también «lo hecho: anteriores» en ⌘K): las pasadas de un día (`/resultados/<clave>/pasadas`), vistas o no, la
+más nueva arriba, dibujadas como las sin ver, las ya vistas más tenues; ‹ ›, ← → y un selector pasan a otro día.
+Abrirla no marca nada ni deja de marcar. Con un mundo puesto, las que cambiaron algo de ese mundo o sin clasificar (y
+las que no cambiaron nada), con todo lo de ese mundo y lo sin clasificar, visto o no; una es «vista» si no le falta ver
+nada de lo que se ve con ese mundo. Sin ninguna pasada, no hay línea.
+
+## `telar hecho` — una cosa suelta en lo hecho
+
+«Lo hecho» es ese mismo registro, abierto a cualquier agente: un hilo, un nocturno, un proceso periódico. Va a la primera
+vista con `pasadas = "pulso"`; sin ninguna, es un error que lo dice (sale 2).
+
+```
+telar hecho "Pasé la entrega al viernes" --sobre tarea:T84 --por "correo de Ana" \
+    [--deshacer "volver la fecha al miércoles 14"] [--fuente correo] [--enlace URL] [--mundo trabajo] [--de periodico:respaldo] [--json]
+```
+
+**Qué se anota.** Todo lo que hace un agente queda en la historia del objeto que tocó, y casi siempre basta. Aquí va solo lo
+que cambia algo que la persona usa (sus tareas, su calendario, el estado de un proyecto, un documento suyo) o lo que tiene
+peso aunque se deshaga (borrar 20 GB, mover una carpeta). Lo decide el agente con ese criterio, que está en el contexto de
+cada sesión y en la skill hilos (`telar.pasadas.CRITERIO`).
+
+Es una pasada con `modo` `suelto`, con `quien` y sus `hechos` (uno), y nada más de lo que pide el esquema `pulso`:
+
+```json
+{"id": "2026-11-18T13:05:12.345", "modo": "suelto", "quien": "hilo:Faro",
+ "hechos": [{"id": "tarea:T84", "linea": "Pasé la entrega al viernes", "por": "correo de Ana", "fuente": "correo",
+             "enlace": "https://…", "mundo": "trabajo", "deshacer": "volver la fecha al miércoles 14"}]}
+```
+
+- `id` de la pasada: la hora en que llegó, con milésimas. Lo pone la máquina donde vive el registro, bajo su candado.
+- `quien`: el hilo desde el que se corre (`hilo:`) o su agente (`agente:`), que telar toma del entorno: `--de` con otro se
+  niega. Fuera de un hilo, `--de periodico:<nombre>` o `agente:<clave>`; sin él, `persona`. Un agente que
+  no corre en un hilo firma solo como `periodico:`.
+- `linea`: qué se hizo, una línea de hasta 240 caracteres. `por`, obligatorio, qué lo causó. `id`, una dirección.
+- `mundo`: el de `--mundo`; si no, el de lo que se tocó; si no, el de quien lo hizo. En una tarea manda el de la tarea.
+
+`--json` da lo de `--agregar`, con `quien` y `hecho` (lo que se pidió anotar); si no se pudo,
+`{"ok": false, "error", "codigo"}`. Si la máquina del registro no responde, no quedó anotado, y se dice (sale 1).
+
+**Deshacer.** Al leer, cada cambio trae su `cosa`, su lugar en la pasada entera (`hechos[0]`, `tareas.nuevas[2]`). POST
+`/resultados/<clave>/deshacer` con `{"id": "<la pasada>", "cosa": "hechos[0]"}` le manda a `quien` un mensaje de la persona,
+en modo `pedido`, con lo que anotó de cómo se deshace; da lo de `telar mensaje`, con `quien`. telar no deshace nada: lo hace
+quien lo hizo. 404 si ese hilo o agente ya no existe (y dice cómo se deshacía) o si la cosa no está; 409 si no dice cómo, o
+lo hizo un proceso, que no lee mensajes. No queda anotado que se pidió: la página lo recuerda hasta recargarla.
+
+**El feedback.** POST `/resultados/<clave>/feedback` con `{"id", "cosa", "juicio", "texto"}`: `juicio` es
+`debiste-preguntar` o `no-hacia-falta`, `texto` sus palabras; uno de los dos o ambos. Se guarda donde el de las
+[decisiones](#telar-decisiones---json): en la historia de la tarea, si lo hecho es de una, y en el documento de criterios; a quien lo
+hizo le llega un aviso que no lo despierta. Da `{"feedback", "criterios", "historia", "aviso", "nota"}` (`nota`, lo que no se
+pudo; `criterios` vacío, que no quedó en el documento, y la página lo dice en vez de «anotado»); si no quedó en ninguna parte, 409. Lo sin ver y las pasadas de un día traen `feedback`, si hay dónde guardarlo.
 
 ## `telar compartir --json` — llevar algo de afuera a un hilo o a un proveedor
 
@@ -2808,7 +4255,7 @@ abrirse; con ambos (o en el modo todo), todo.
 ```
 
 `telar compartir --a <destino> [--url U] [--texto T] [--titulo X] --json` lo lleva: a `hilo:<nombre>`
-como mensaje (`telar mensaje`), o a un proveedor corriendo su `recibir` con `{url}`, `{texto}` y
+como mensaje (un **alias** de `telar mensaje <nombre> "…" --modo pedido`, que avisa por stderr), o a un proveedor corriendo su `recibir` con `{url}`, `{texto}` y
 `{titulo}` reemplazados (sin shell; una palabra que queda vacía se cae con su `--opción`). Responde
 `{"ok": true, "dicho": "…"}` (la primera línea que imprimió el proveedor, o a quién le llegó) o
 `{"ok": false, "error": "…"}`. La dirección tiene que ser http o https; nada pasa de 8000 caracteres.
@@ -2914,8 +4361,9 @@ vio ahí al seleccionar: si el archivo cambió desde entonces se la busca con `a
 `borrar` (un comentario; sin `comentario`, o si era el único, el hilo entero). `autor`, quién firma; sin él, el
 `user.name` de git del repositorio del archivo (desde la orden, el hilo: `TELAR_HILO`, o `--autor`). Errores: 403 (fuera
 de lo que la página recorre: la raíz, `[repos]`, la carpeta de un hilo), 404 (no hay ese archivo, ese hilo o ese
-comentario), 409 (el texto cambió, o el archivo de al lado no se entiende y no se pisa), 413 (más de 2 MB), 422 (el
-pedido no sirve: sin texto, sin hilo, una acción que no existe).
+comentario), 409 (el texto cambió, o el archivo de al lado no se entiende y no se pisa), 413 (un .md o un texto de más
+de 32 MB, que el visor no muestra entero; un .html se comenta pese lo que pese), 422 (el pedido no sirve: sin texto,
+sin hilo, una acción que no existe).
 
 - **De otra máquina**: con «máquina:» delante (`servidor:docs/x.md`), lo hace el nodo de esa máquina, por el bus
   (`comentarios`: `{"ruta"}` lee, `{"pedido": {…}}` cambia, `{"listar", "todos"}` lista; responde `{"ok", "comentarios"}`,
@@ -2929,3 +4377,276 @@ pedido no sirve: sin texto, sin hilo, una acción que no existe).
   `telar objeto` lo abre (lo comentado, dónde está hoy, lo respondido) y le aplica `responder`, `resolver` o `reabrir`
   (`{"texto": …}`).
 - La skill `/comentarios` (la instala `telar agente instalar`) le dice a un agente cómo atenderlos.
+
+### Un .html: sobre lo que se ve
+
+Un .html se comenta sobre su **texto dibujado**, no sobre su código: lo que la persona selecciona en la página no tiene
+etiquetas ni entidades, y una cita como «Fase 1 · diseño» puede estar escrita `<b>Fase 1</b> &middot; dise&ntilde;o`.
+
+- **El texto dibujado** (telar.dibujado) son los nodos de texto del documento, en orden y pegados, con las entidades
+  convertidas, sin `head`, `script`, `style`, `template`, `noscript`, `iframe` ni los `title` y `desc` de un SVG, y sin el
+  salto de línea que abre un `pre` o un `textarea`. Lo saca un parser, sin correr los scripts del .html: así
+  `telar comentarios` lo lee sin un navegador. El navegador hace el mismo recorrido; los blancos de entre etiquetas
+  pueden contarse distinto, y el anclaje los perdona («normalizado»).
+- **El ancla lo dice**: `"sobre": "dibujado"` junto a la cita; `cita`, `antes`, `despues`, `inicio` y `fin` son de ese
+  texto. La extensión de editor no conoce el campo y lo conserva. En `telar comentarios --json` y `/comentarios`, cada
+  hilo trae `sobre` (`"dibujado"`, o `""` si es sobre el texto del archivo), y `linea` es **la del archivo** donde
+  empieza ese tramo (la que el agente abre), no la del texto dibujado.
+- **Lo que dibuja un script** (una gantt que arma sus filas desde una lista) no está en el texto dibujado. Si la cita está
+  tal cual en el archivo (en sus datos), el hilo se ancla en el archivo, como el de un .md, sin `sobre`; si tampoco está
+  ahí (un total que el script calcula), `comentar` responde 409 y lo dice.
+- Para `comentar`, la página manda la cita y su vecindario tal como los ve el navegador, y sus posiciones como pista: la
+  cita manda (se la busca exacta, entre repeticiones o con otros blancos).
+
+**El iframe.** `GET /archivos/ver?ruta=<ruta>` (con «máquina:» delante, uno de otra) contesta 303 hacia la dirección
+del .html en su carpeta, `/archivos/carpeta/<boleto>/<ruta en la carpeta>?comentar=1`, y desde ahí se entrega entero,
+pese lo que pese, de a 1 MB (de otra máquina, traído antes por trozos), aislado (`Content-Security-Policy: sandbox
+allow-scripts allow-popups`, sin `allow-same-origin`: un origen propio, `"null"`) y con un script inyectado antes de su
+último `</body>` (`<script data-telar="comentar">`, src/telar/web/comentar-html.js; sin `body`, al final). Nada más del
+archivo cambia. Con `codigo=1`, `/archivos/ver` da su código tal cual (`text/plain`, sin el script ni el 303): el
+visor lo pide la primera vez que se mira, porque el documento no trae el .html. Lo que no llega (no existe, la máquina
+no contesta, un nodo de antes y un .html de más de 2 MB) vuelve, en lugar del .html, como una página chica que se lo
+dice a la del visor por `postMessage` (`{tipo: "falla", caso, error, ruta, navego}`, abajo), con el código del error:
+el visor muestra el estado de esa falla y no la página en el iframe. Lo mismo si el .html navega (un enlace suyo, que
+el iframe pide con `Sec-Fetch-Dest: iframe`) a una página de su carpeta que no está; una imagen o un CSS que no está
+es un error y nada más.
+
+El script no toca el DOM del .html: resalta con la Custom Highlight API (`CSS.highlights`) y pone el número
+de cada tramo en una capa propia (`#telar-comentar-capa`). La página y el script se hablan por `postMessage`, cada mensaje
+con `telar: "telar-comentar-html"` (pagina/src/web/html-protocolo.ts):
+
+| del iframe a la página | |
+|---|---|
+| `{tipo: "listo"}` | el script está listo: que le manden las marcas |
+| `{tipo: "seleccion", seleccion?}` | lo seleccionado: `{cita, antes, despues, inicio, fin, caja: {izquierda, arriba, derecha, abajo}}` (la caja, en el iframe); sin `seleccion`, nada |
+| `{tipo: "comentar", seleccion}` | la tecla c con algo seleccionado |
+| `{tipo: "abrir", hilo}` · `{tipo: "encender", hilo}` | un clic en un tramo o en su número · el mouse sobre uno (`""`: ninguno) |
+| `{tipo: "tecla", tecla: "Escape"}` | ⎋ con el foco en el iframe: es de la página |
+| `{tipo: "falla", caso, error, ruta, navego}` | el .html no llegó, o no está lo que abrió un enlace suyo (lo manda la página que lo dice, no el script): `caso` como en una falla del visor (abajo), la frase, la ruta de lo que faltó como se pidió (`""`: el .html mismo) y `navego` (es adonde fue el .html: el visor lo nombra y su «volver» vuelve al .html) |
+
+| de la página al iframe | |
+|---|---|
+| `{tipo: "marcas", marcas, activa, colores}` | todas las marcas, cada una `{id, n, estado, texto, antes, despues, inicio, ayuda}` (`texto`: lo que dice hoy, `actual` o la cita; `estado`: `abierto`, `resuelto` o `nuevo`, lo que se está por comentar), y los colores de la página |
+| `{tipo: "activa", hilo}` · `{tipo: "encender", hilo}` · `{tipo: "ir", hilo}` | el hilo abierto · el encendido · llevar su tramo a la vista |
+| `{tipo: "soltar"}` | soltar la selección: ya se tomó |
+
+La página solo atiende lo que viene de su iframe (`event.source`) con el origen `"null"`, y revisa la forma de cada
+mensaje (el .html mismo podría mandar cualquier cosa: lo peor que logra es abrir la caja de comentar con una cita que la
+persona no eligió, o abrir un hilo); el script, solo lo que viene de `parent`. El script busca cada tramo en el texto que
+ve ahora (con los blancos colapsados, por lo que dice y su vecindario), al recibir las marcas, al terminar de cargar y un
+par de veces después: lo que los scripts del .html dibujan tarde también se marca.
+
+**Lo que el .html carga a su lado.** `GET /archivos/carpeta/<boleto>/<ruta>` sirve un archivo de la carpeta del .html,
+y así lo que nombra con rutas relativas (`assets/x.png`, `../comun/estilo.css`, un JS, un `fetch("datos.json")`) se
+pide al lado y llega. El iframe no lleva la cookie de la página (medido: un pedido suyo a otra dirección de la API
+vuelve 403), así que no la pide: el `boleto` es un tramo de la dirección, firmado con un secreto que la API inventa al
+arrancar (no la llave de la página, que nunca llega al iframe), que dice qué carpeta y de qué máquina y vale 4 horas.
+La API lo deja pasar sin llave (telar.api_web). La carpeta (`alcance_html`) es la del .html y la de arriba (para un
+`../assets/` de unas láminas), salvo que la de arriba sea la raíz de una carpeta conocida (la raíz, un repo, la
+carpeta de un hilo), la casa o `/`: ahí, solo la suya. Un `../` de más pierde el boleto y no sale de ella. No se sirve
+nada fuera de la carpeta (tampoco por un enlace simbólico), nada secreto y nada de lo que veta `[bus] no_leer`, tampoco
+en la máquina misma: corre código que nadie revisó. Todo va con `sandbox` y `Access-Control-Allow-Origin: *` (un
+módulo de JS o un `fetch` desde el origen `"null"`); de otra máquina, cada archivo se trae por trozos, y su nodo revisa
+que caiga en la carpeta (`trozo` con `dentro`).
+
+**La pestaña propia.** `GET /ver?ruta=<ruta>` es la página con solo el visor de ese archivo, a todo el ancho, sin la
+cabecera, la lista de hilos ni la ✕, con la barra de la derecha (comentarios, conexiones) plegable; «máquina:ruta» para
+uno de otra máquina. No monta el dashboard ni sondea los hilos. Desde el visor en su ventana, el botón «abrir afuera» de
+su barra (o la tecla p) abre el mismo archivo en esta pestaña, con la ruta como la tiene el visor; en el teléfono no está,
+porque ahí la ventana ya ocupa la pantalla. **`telar abrir <ruta> [--en <máquina>] [--json]`** la abre
+en el navegador de la persona: aquí, si la máquina tiene escritorio (macOS, o un Linux con pantalla), con la dirección de
+su propia página; si no, por el bus en las otras máquinas en línea (o en `--en`). Por el bus va `abrir`, `{"ruta",
+"maquina"}` (la ruta y de qué máquina es, nunca una dirección), y la que lo recibe abre su propia página en esa ruta
+(`{"ok", "url"}`, o `{"ok": false, "error"}` si no tiene escritorio). `--json`: `{"maquinas": {<máquina>: {"url"} o
+{"error"}}, "aviso"}` (`aviso`: si el archivo se ve pero no se comenta, por estar fuera de la raíz, los repos y las
+carpetas de los hilos).
+
+## Los comentarios sobre las respuestas — `telar hilo comentarios --json` y `/hilos/comentarios`
+
+Lo que la persona marca sobre una respuesta del agente de un hilo, como marca un archivo (telar.respuestas). En la
+página, donde la lee: en la conversación del hilo (⌥C), sobre cualquier respuesta que se vea, y en la lectura (⌥L);
+se selecciona un tramo y «comentar», junto a la selección (o la tecla c). La lista, en la hoja «comentarios» de la
+barra del hilo, que está siempre: vacía, dice cómo se comenta en la vista que se ve, y en la terminal (que no comenta:
+no tiene la fuente de las respuestas), que se comenta en la conversación, con un botón que la abre
+(pagina/src/web/respuestas.ts). Le llegan al agente con el próximo mensaje de la persona, sin que telar teclee nada.
+
+**Dónde viven.** En la máquina del hilo, fuera de todo repositorio, en `$XDG_DATA_HOME/telar/respuestas/` (de fábrica
+`~/.local/share/telar/respuestas/`): un archivo por conversación, `.<conversación>.marginalia.json`, en la forma de los
+de un archivo («Los comentarios de un archivo»), con lo suyo agregado:
+
+```json
+{"version": 1, "archivo": "<conversación>", "conversacion": "<conversación>", "hilo": "Faro",
+ "hilos": [{"id": "h1", "estado": "abierto", "ancla": {"cita": "2. Un archivo por hilo.", "antes": "…", "despues": "…",
+            "inicio": 58, "fin": 81},
+            "creado": "…", "comentarios": [{"id": "c1", "autor": "…", "cuerpo": "esto no, prefiero lo otro", "fecha": "…"}],
+            "respuesta": {"id": "<id de su primer mensaje>", "huella": "<sha1 de su comienzo>", "inicio": "Te propongo…",
+                          "pregunta": "¿dónde guardo esto?", "hora": "…"},
+            "entregado": "",
+            "entrega": {"id": "cr-…", "hora": 1765700000.0, "pid": 4242, "conversacion": "<ruta del registro>", "desde": 0,
+                        "intentos": 1}}]}
+```
+
+No en el estado (`~/.local/state/telar`), que se puede borrar sin perder nada (docs/principios.md, «El lugar»): un
+comentario que no se entregó es de la persona y no se deriva de ningún otro lado. `hilo` dice de quién es (un `/clear`
+saca la conversación de las del hilo, y sus comentarios siguen siendo suyos). `entrega` está solo mientras va en
+camino (más abajo); entregado, queda `entregado` con la fecha y el hilo `resuelto`. Las posiciones del ancla, en unidades
+UTF-16, son sobre el texto de su respuesta. Un archivo con todo entregado se borra a los 30 días de su último cambio.
+
+**Cómo se reubica uno.** Por el id de su respuesta, si sigue; si no, por su `huella` (el hash de los primeros 300
+caracteres, con los blancos colapsados: la misma se lea del registro o del mod, cuyos ids son otros); si las dos
+fallan, por su cita, buscada en cada respuesta con certeza (`exacto`, `contexto` o `normalizado`; entre varias, la
+que empieza como la comentada). Sin respuesta, queda sin ancla, con su cita.
+
+**Leerlos.** `GET /hilos/comentarios?hilo=Faro[&maquina=servidor]`, o `telar hilo comentarios [hilo] [--todos]
+[--maquina M] --json` (sin `--todos`, solo los que no se entregaron):
+
+```json
+{"hilo": "Faro", "maquina": "", "conversacion": "<la de ahora>", "autor": "…", "gancho": true, "hecho": "",
+ "hilos": [{"id": "<conversación>:h1", "estado": "abierto", "cita": "…", "antes": "…", "despues": "…", "creado": "…",
+            "anclado": true, "metodo": "exacto", "confianza": 1.0, "linea": 3, "linea_fin": null, "inicio": 58, "fin": 81,
+            "actual": "…", "comentarios": [{"id": "c1", "autor": "…", "cuerpo": "…", "fecha": "…"}],
+            "conversacion": "<conversación>",
+            "respuesta": {"id": "…", "inicio": "…", "pregunta": "…", "hora": "…", "numero": 2, "total": 2,
+                          "hallada": true, "actual": true},
+            "entregado": "", "en_camino": false}]}
+```
+
+Los de todas las conversaciones del hilo, en el orden de la conversación (las de antes primero). `estado`: `abierto`
+mientras no se entregó, `resuelto` ya entregado (`entregado`, cuándo). `en_camino`: el gancho lo llevó con un mensaje
+y la conversación todavía no lo muestra. `respuesta.actual`: si es de la conversación de ahora (`null` si el hilo no
+tiene una aquí); `hallada`, si su respuesta sigue en su conversación (si no, sin ancla). `gancho`: si el agente del
+hilo los recibe solo (Claude Code con el gancho de la casilla en `UserPromptSubmit`, que pone `telar agente
+instalar`); sin él, la hoja lo dice y el agente los lee con `telar hilo comentarios --leer`, que imprime lo mismo que
+le llegaría y los da por entregados.
+
+**Cambiarlos.** `POST /hilos/comentarios`:
+
+```json
+{"hilo": "Faro", "maquina": "", "accion": "comentar", "conversacion": "<id>", "respuesta": "<id de la respuesta>",
+ "texto": "esto no, prefiero lo otro", "inicio": 58, "fin": 81, "cita": "2. Un archivo por hilo.", "antes": "…", "despues": "…"}
+{"hilo": "Faro", "accion": "editar", "id": "<conversación>:h1", "texto": "…"}
+{"hilo": "Faro", "accion": "borrar", "id": "<conversación>:h1"}
+```
+
+Responde lo mismo que leerlos, con `hecho` (el id del creado o del cambiado). `comentar`: 404 si esa respuesta ya no
+está, 409 si la cita no está en ella. `editar`: solo antes de entregarse (409 después: el agente ya lo leyó). `borrar`:
+siempre (entregado, lo saca de la lista). A un hilo de otra máquina, lo hace su nodo (pedido `hilo-comentarios` por el
+bus, con `accion`: `ver`, `comentar`, `editar`, `borrar`), con el veto de `[bus] no_leer`; un nodo con un telar de
+antes no lo atiende y se dice. Sin `maquina`, uno que no corre aquí se busca en el espejo, como su conversación («telar
+hilo leer»).
+
+**Cómo le llegan al agente.** El gancho de la casilla (`telar agente casilla claude-code`, en `UserPromptSubmit`;
+telar.casilla.para_gancho) agrega al `additionalContext` los que no se entregaron, de cualquier conversación del hilo,
+**solo con un mensaje de la persona**: lo que ella escribe en la terminal, o un mensaje suyo que entrega la casilla
+(`tipo: persona`). No con el «↯» de la casilla, ni con lo que teclea telar (`[telar] …`, el aviso de un relevo), ni con
+`/clear`, `/compact` o `/relevo`, ni en `Stop`. Como un mensaje de la casilla, quedan en camino hasta que la
+conversación muestre la cabecera con su id; si no la muestra (Claude Code mató al gancho), vuelven a salir con el
+mensaje siguiente, «otra vez». Entregados, no se mandan de nuevo. Lo que recibe el agente:
+
+```
+[comentarios de tu persona sobre tus respuestas, 2026-12-14 09:35, id cr-20261214093535-7d3e80c7]
+
+Tu persona leyó tus respuestas en telar y marcó tramos de ellas con comentarios, como quien comenta un documento. Cada
+uno dice de qué respuesta tuya es, el tramo que marcó (entre ⟦ ⟧, con lo que lo rodeaba) y lo que escribió. Vienen con
+su mensaje de ahora: tenlos en cuenta al contestarlo; no hace falta que los respondas uno por uno si su mensaje no lo pide.
+
+1. En tu última respuesta (a «¿dónde guardo esto?»; empieza «Te propongo tres caminos: 1. Guardarlo en una base. …»):
+   «…tres caminos: 1. Guardarlo en una base. ⟦2. Un archivo por hilo.⟧ 3. Dejarlo en el navegador.…»
+   Comentario: esto no, prefiero lo otro
+```
+
+(la línea larga va entera, sin cortes). De una conversación anterior del hilo (antes de un `/relevo` o un `/clear`):
+«En una respuesta tuya de una conversación anterior de este hilo (… ya no la tienes; …)», por eso cada uno va con su
+cita y lo que la rodeaba.
+
+## Lo que lee el visor — `GET /hilos/documento`, y lo que no pudo
+
+**`GET /hilos/documento?archivo=<ruta>`** (o `?hilo=<hilo>[&archivo=<ruta en su carpeta>]`) da el archivo o la
+carpeta, con los de al lado. Se lee cualquier archivo de la máquina salvo lo secreto (docs/configuracion.md, «Lo que
+lee el visor de la página»); a otra máquina, por el bus, tampoco lo que veta `[bus] no_leer`. Uno fuera de la raíz
+viene con `solo_lectura`. Siempre 200: lo que no se pudo viene en el cuerpo, con la frase en `error` y lo que la
+página necesita para decirlo bien en `falla`:
+
+```json
+{"hilo": "", "titulo": "x.html · en servidor", "error": "no existe en servidor ni en laptop",
+ "falla": {"caso": "no-existe", "ruta": "servidor:~/telar-entrada/x.html", "maquina": "servidor",
+           "buscado": ["laptop"], "carpeta": "servidor:~/telar-entrada"}}
+```
+
+- `caso`: `no-existe` (no está, en ninguna de las máquinas donde se buscó), `secreto` (una llave, o lo que veta
+  `no_leer`), `no-contesta` (la máquina no responde por el bus), `no-se-lee` (otra cosa: un permiso, un hilo sin
+  carpeta) o `binario` (está, pero no es texto ni un .html: un 0 en sus primeros 8000 bytes; con `descarga`, y el
+  visor ofrece bajarlo y, si el navegador lo muestra solo, abrirlo en una pestaña). Una API de antes no trae `falla`:
+  solo `error`, y un binario como su `texto`.
+- `ruta`: como se pidió, con «máquina:» si es de otra. `maquina`: dónde se pidió (`""` esta). `buscado`: las otras
+  máquinas donde también se buscó. `carpeta`: la más cercana que sí está, como se vuelve a pedir (`""` si ninguna).
+
+**Si no está donde se pidió** (`no-existe`, sin hilo), se busca con la misma ruta en la máquina de la página y en las
+otras que no se sabe que están fuera de línea (telar.alcance), con una espera corta (8 s), y se abre donde esté:
+
+```json
+{"titulo": "x.html · en laptop", "archivo": "~/telar-entrada/x.html", "texto": "<p>…</p>", "hallado_en": "laptop",
+ "aviso": "no está en servidor: este es el de laptop", "maquina": ""}
+```
+
+`hallado_en` dice dónde se halló (también si es esta máquina, y entonces `maquina` es `""` y `archivo` va sin
+máquina delante). Lo que no contesta no se da por buscado: una `no-contesta` vuelve tal cual, sin buscar en las otras.
+Un nodo que pide `archivo-leer` con `documento` recibe el mismo `Documento`, con su `falla`.
+
+**Lo que pesa.** `bytes` dice lo que pesa el archivo. Un `.html` viene sin `texto`: el visor lo pide a
+`/archivos/ver`. Un `.md` o un texto viene entero hasta 32 MB (telar.servicios.documentos, `TOPE_MOSTRAR`); más grande,
+sus primeros 4 MB hasta la última línea entera, sin `version`, con `solo_lectura`, con `aviso` («pesa 40,2 MB: se
+muestran los primeros 4,0 MB…») y con `descarga`, la ruta para bajarlo entero (`GET /archivos/bajar`; con «máquina:»
+delante si es de otra). Al nodo que pide un `documento`, uno de más de 512 KB le llega sin su contenido
+(`por_trozos: true`): lo trae él por trozos.
+
+**Por trozos, entre máquinas.** `archivo-leer` con `{"ruta", "trozo": {"desde", "dentro"?}}` contesta
+`{"ok": true, "trozo": {"ruta", "bytes", "mtime", "desde", "zlib", "datos", "alcance"?}}`: hasta 512 KB desde
+`desde`, en base64 (`datos`), comprimidos con zlib si así pesan menos (`zlib`), con lo que pesa el archivo entero y su
+fecha (si cambian entre un trozo y otro, quien junta se niega con 409), y de un .html, su carpeta (`alcance`). Con
+`dentro`, solo lo que cae en esa carpeta (403). Un `desde` más allá del final no trae datos: sirve para preguntar la
+ruta y el alcance de un .html sin traerlo. Los mismos límites que `archivo-leer` (nada secreto, nada de `no_leer`).
+Un nodo de antes no conoce `trozo` y contesta el `archivo` hasta 2 MB: si cabe, sirve; si no, se dice que se actualice.
+
+**Bajar.** `GET /archivos/bajar?ruta=<ruta>` da el archivo entero (lo que el visor no muestra entero), de esta máquina o
+de otra (traído por trozos, hasta 200 MB). Con `ver=1`, una imagen, un PDF, un audio o un video va para mostrarse en
+una pestaña (`inline`; aislado con `sandbox`, salvo el PDF, que el visor de PDF de Chrome no abre aislado); lo demás se
+baja igual.
+
+## Editar un .md desde el visor — `GET /hilos/documento` y `PUT /archivos/md`
+
+El visor de documentos de la página lee un archivo con **`GET /hilos/documento?archivo=<ruta>`** (o `?hilo=<hilo>`).
+Un `.md` que se muestra entero trae, además de su `markdown`, dos campos para editarlo:
+
+```json
+{"archivo": "notas/plan.md", "markdown": "# Plan\n…", "version": "9d99afdf…", "solo_lectura": "", "maquina": ""}
+```
+
+- `version`: el sha256 (hexadecimal) de los bytes del archivo tal como se leyó. No depende del reloj ni de la máquina.
+- `solo_lectura`: por qué no se guarda desde la página, para la persona; `""` si se puede. Se puede solo con un `.md`
+  que está bajo la raíz de su máquina (`raiz`): uno de `[repos]` o de la carpeta de un hilo que cae fuera, se lee y
+  no se guarda. Tampoco uno que no es UTF-8 válido (guardarlo cambiaría lo que no se leyó), ni el de una máquina con un
+  telar de antes (no trae `version`).
+
+**`PUT /archivos/md`** lo guarda:
+
+```json
+{"ruta": "notas/plan.md", "texto": "# Plan\n…", "version": "9d99afdf…"}
+→ {"ruta": "/…/notas/plan.md", "bytes": 1234, "version": "5be1c0…", "maquina": ""}
+```
+
+`ruta`, como la entiende el visor: desde la raíz, absoluta o con `~`, y con «máquina:» delante si es de otra. `version`,
+la que dio la lectura (o el guardado anterior): si el archivo cambió en el disco desde entonces (un agente, otro editor),
+**409** y no se toca. Se escribe en su lugar (el mismo archivo y el mismo inodo, sin temporal ni rename), con un candado
+(`flock`) entre comparar y escribir, y **no se commitea**. La respuesta trae la `version` nueva, que es la que va en el
+próximo guardado. Errores: 403 (no es un `.md`, o está fuera de la raíz, también por un enlace simbólico que sale), 409
+(cambió, o ya no está: no se crea uno nuevo), 413 (más de 32 MB: lo que el visor no muestra entero), 422 (sin
+`version`).
+
+- **De otra máquina**: con «máquina:» delante, lo guarda el nodo de esa máquina, por el bus (`archivo-escribir`:
+  `{"ruta", "texto", "version"}` → `{"ok": true, "escrito": {…}}` o `{"ok": false, "error", "codigo"}`), con sus propios
+  límites (su raíz). Un nodo con un telar de antes no lo atiende, y se dice así; su `GET` ya no trae `version`, así que
+  el visor lo deja de solo lectura antes de intentarlo. Un pedido del bus lleva hasta 1 MB: un `.md` de otra máquina de
+  más de 512 KB (el que llega por trozos) viene con `solo_lectura`, que lo dice.
+- Los comentarios del archivo (arriba) no se mueven al guardar: se vuelven a ubicar en el texto nuevo la próxima vez que
+  se leen, como tras cualquier cambio hecho afuera.

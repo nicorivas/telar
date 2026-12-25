@@ -82,10 +82,13 @@ export const dormido = (sinVer = false, ayuda?: string): Pieza =>
  *  y tenue, el de «sin noticias» (`presente(false)`), en la ranura de su estado: lo que dijo antes de irse no se muestra
  *  como si fuera de ahora. */
 export const inalcanzable = (ayuda?: string): Pieza => conAyuda({ circulo: { tam: 'chico', lleno: 0 }, tono: 'tenue' }, ayuda);
-/** Vive en otra máquina: un aro chico con un punto afuera («en otra parte»: aquí no, allá sí). */
-export const remoto = (ayuda?: string): Pieza => conAyuda({ circulo: { figura: 'satelite' }, tono: 'remoto' }, ayuda);
-/** Viaja a otra máquina: el mismo satélite, y el punto da la vuelta («en camino»). */
-export const viaja = (ayuda?: string): Pieza => conAyuda({ circulo: { figura: 'satelite', mov: 'gira' }, tono: 'remoto' }, ayuda);
+/** Vive en otra máquina: un punto tenue («solo está»: allá), en la ranura del lugar, la última de la fila. No pide nada, así
+ *  que no destaca: el color es de lo que requiere atención, y una máquina que no responde lo dice aparte, en el tono
+ *  remoto (componentes/estado-terminal.ts). El nombre de la máquina va en la ayuda. */
+export const remoto = (ayuda?: string): Pieza => conAyuda({ circulo: { tam: 'punto' }, tono: 'tenue' }, ayuda);
+/** Viaja a otra máquina: girando («en camino»), tenue como el punto que será al llegar; chico, porque un punto no lleva
+ *  llenado. */
+export const viaja = (ayuda?: string): Pieza => conAyuda({ circulo: { tam: 'chico', mov: 'gira' }, tono: 'tenue' }, ayuda);
 /** Se va (se cierra, se archiva): se vacía, en tenue. */
 export const sale = (ayuda?: string): Pieza => conAyuda({ circulo: { mov: 'vacia' }, tono: 'tenue' }, ayuda);
 /** Público: dos aros que se cruzan («comparte»: lo ven otros). */

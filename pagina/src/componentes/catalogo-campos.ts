@@ -31,6 +31,9 @@ export const ESTADO: CE.Campo = { clave: 'estado', nombre: 'estado', plural: 'es
 export const AREA: CE.Campo = { clave: 'area', nombre: 'área', plural: 'áreas', tipo: 'lista', opciones: [
     { valor: 'trabajo', senal: { icono: I.carpeta, tono: 'acento' } }, { valor: 'personal', senal: { icono: I.casa, tono: 'exito' } },
     { valor: 'estudio', senal: { icono: I.libro, tono: 'agente' } }] };
+/** una lista abierta: sus valores son los que ya se usan, y se puede escribir otro */
+const ZONA: CE.Campo = { clave: 'zona', nombre: 'zona', plural: 'zonas', tipo: 'lista', abierta: true, largo: 60, vacio: 'sin zona',
+    opciones: [{ valor: 'Costa' }, { valor: 'Norte' }] };
 export const PERSONAS: [string, string][] = [['ana', 'Ana'], ['bruno', 'Bruno'], ['carla', 'Carla'], ['diego', 'Diego'], ['eva', 'Eva']];
 /** quien mira: «tú» en el menú de las personas */
 export const YO = 'ana';
@@ -85,6 +88,7 @@ const editorDe = (c: CE.Campo, o: Iniciativa, escrito = ''): string => {
         const f = CE.opcionesFecha(c, valor, escrito);
         return menuDeMuestra(tituloEditor(c, o), 'para cuándo', f.opciones, { escrito, problema: f.problema, sel: 0 });
     }
+    if (c.abierta) return menuDeMuestra(tituloEditor(c, o), c.plural ?? c.nombre, CE.opcionesAbierta(c, valor, escrito).opciones, { escrito, ...(escrito ? { sel: 0 } : {}) });
     const ops = CE.opcionesEditor(c, valor, { yo: YO });
     const q = escrito.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     const filtradas = q ? ops.filter(x => !x.separador && x.label.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(q)) : ops;
@@ -261,6 +265,8 @@ function escenasEditores(): [string, string, string][] {
     return [
         ['lista cerrada, con señal', 'el estado: cada valor con su círculo (el de la fila); la de ahora, ✓ en el acento, y el menú abre en ella', junto(ESTADO, editorDe(ESTADO, f))],
         ['lista cerrada, con ícono', 'el área: su ícono en su color (`--c` tiñe la ranura y el nombre)', junto(AREA, editorDe(AREA, f))],
+        ['lista abierta', 'los valores que ya se usan; al final, cómo se escribe otro', junto(ZONA, editorDe(ZONA, f))],
+        ['lista abierta, buscando', 'lo que calza y, al final, lo escrito como valor nuevo (si ya está, no se ofrece otra vez)', junto(ZONA, editorDe(ZONA, f, 'no'))],
         ['persona', 'quien mira primero («tú»), las demás en orden; «quitar» al último, en rojo, si se puede dejar sin nadie', junto(RESPONSABLE, editorDe(RESPONSABLE, f))],
         ['persona, buscando', 'el filtro es el buscador de la casa: «car» deja a Carla; ⏎ la elige', junto(RESPONSABLE, editorDe(RESPONSABLE, f, 'car'))],
         ['fecha', 'las rápidas con su día (las mismas de las tareas y de foco: hoy, mañana, el viernes, el lunes, en una semana, fin de mes)', junto(PLAZO, editorDe(PLAZO, f))],
@@ -763,11 +769,11 @@ export const CATASTRO: { que: string; donde: string; gesto: string; escribe: str
     { que: 'prioridad, fecha, responsable, espera, tamaño de una tarea', donde: 'vistas/dashboard/tareas.ts (`camposDeFicha`) → web/campos.ts; su ⋯, `elegirPorRol`',
         gesto: 'en su ficha, cada uno un campo, con el editor junto al valor (hecho: etapa 5); desde el ⋯, ui.elegir al centro con la ✓ de `marcada`',
         escribe: 'POST /tareas/<id>/accion con versión (409) → su archivo; commit y subida aparte', deshacer: 'sí, en la ficha: 8 s, ⌘Z', pasa: 'ya pasó en la ficha; el ⋯ de una fila, pendiente' },
-    { que: 'fecha y tamaño desde foco', donde: 'vistas/dashboard/foco.ts, componentes/casillas.ts', gesto: 'casilla o arrastre; rápidas +1, viernes, lunes (otras que las de la ficha)',
+    { que: 'fecha y tamaño desde «tareas»', donde: 'vistas/dashboard/lista-tareas.ts, componentes/casillas.ts', gesto: 'casilla o arrastre; rápidas +1, viernes, lunes (otras que las de la ficha)',
         escribe: 'la acción de la tarea', deshacer: 'no', pasa: 'las rápidas de la fecha, las mismas en todas partes' },
     { que: 'la estrella y hecha de una tarea', donde: 'vistas/dashboard/fila-tarea.ts', gesto: 'un clic alterna (✓ sin confirmar en la fila, con confirmar en la ficha)',
         escribe: 'la acción de la tarea', deshacer: '«reabrir» en su ficha', pasa: 'no: es un interruptor, no un campo; sí la línea de cambio con deshacer' },
-    { que: 'una casilla de un README', donde: 'proyectos.ts (⋯), tareas.ts (✓)', gesto: '⋯ → confirma; ✓ de la fila, no', escribe: 'POST /pendiente/casilla → su línea; sin commit',
+    { que: 'una casilla de un README', donde: 'proyectos.ts (⋯), tareas.ts (✓)', gesto: '⋯ → confirma; ✓ de la fila, no', escribe: 'su acción completar → su línea; sin commit',
         deshacer: 'no', pasa: 'la línea de cambio con deshacer' },
     { que: 'prioridad, etiquetas y nombre de un hilo', donde: 'web/ordenes.ts', gesto: 'ui.menu (prioridad, la de ahora con la ✓ de `marcada`), ui.campo (etiquetas, nombre)',
         escribe: 'POST /hilo/<verbo>, estado de telar', deshacer: 'no; la prioridad vuelve sola si falla (la única optimista)', pasa: 'lista; el optimista de la prioridad es el modelo' },
@@ -781,7 +787,7 @@ export const CATASTRO: { que: string; donde: string; gesto: string; escribe: str
         escribe: 'la configuración de la máquina (algunos, localStorage)', deshacer: 'descartar, en algunos', pasa: 'texto, número y lista donde son un valor suelto' },
     { que: 'filtros y orden', donde: 'componentes/filtros.ts, orden.ts', gesto: 'una palabra o un ícono; otro clic suelta; plegado, ui.menu con ✓', escribe: 'localStorage',
         deshacer: 'otro clic', pasa: 'no: eligen qué se ve, no cambian un dato. Su ✓ es el de `marcada`' },
-    { que: 'las notas de un hilo', donde: 'web/borradores.ts', gesto: 'se escribe; se guarda sola a los 600 ms', escribe: 'POST /hilos/borradores',
+    { que: 'las notas de un hilo', donde: 'web/notas-hilo.ts', gesto: 'se escribe; se guarda sola a los 600 ms; ⏎ la anota', escribe: 'POST|PATCH /hilos/notas',
         deshacer: '—', pasa: 'no; su «guardando… / guardado / no se guardó» es el modelo del estado del campo' },
     { que: 'los datos del detalle de un proyecto', donde: 'proyectos.ts `htmlDatos` → web/campos.ts', gesto: 'cada dato, un campo: los declarados se cambian; los de su README, con su candado (hecho: etapa 2)',
         escribe: 'POST /objetos/proyecto:…/campos/<campo>, con versión; commit al cerrarse la ventana', deshacer: 'sí: 8 s, ⌘Z; la línea bajo el campo', pasa: 'ya pasó' },

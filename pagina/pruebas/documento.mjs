@@ -4,7 +4,8 @@
 // referencia, una tabla, un bloque de código, una cita con una entidad, una frase repetida), cada selección tiene que caer
 // en su lugar de la fuente, y de vuelta: el tramo de la fuente, en lo dibujado. Y el visor: la primera fila con el nombre
 // del archivo y la ✕, sin la lista de la carpeta; una carpeta como su lista; un .html dibujado con «código»; uno de otra
-// máquina con ella delante. Corre en Node: lo dibujado se lee de los tokens de markdown-it; y al final, con un DOM
+// máquina con ella delante; uno hallado en otra máquina que la que se pidió; lo que no se pudo mostrar (no está, es secreto,
+// su máquina no contesta, una API de antes), con la ruta y lo que se puede hacer. Corre en Node: lo dibujado se lee de los tokens de markdown-it; y al final, con un DOM
 // (happy-dom), la barra de la derecha del visor (web/documento-lado.ts) con sus comentarios: plegar y desplegar, las
 // pestañas, el número en el texto y en la barra, el clic en los dos sentidos, comentar desde la selección, el modo foco y
 // el teléfono. npm run prueba:documento
@@ -117,6 +118,25 @@ function seleccionar(trozo, n = 0) {
     assert.equal(fuente.lineas('x'), undefined);
     // el markdown se dibuja como en la página: sin el HTML que traiga
     assert.match(fuente.dibujar('a <b>c</b>'), /&lt;b&gt;/);
+}
+
+// 1b. lo que escribe un agente (`saltos`): un salto simple se respeta; una línea entera en negrita es un título (con su
+// texto debajo, `titulado`; sola, `titulo`); un bloque justo debajo de otro, `pegado`. Un documento, como siempre
+{
+    const AGENTE = 'Un párrafo.\n\n**Ver lo construido**\nEl texto, en la línea siguiente.\n\n**Lo que falta**\n1. uno\n2. dos\n\n'
+        + 'Para mañana:\n- a\n\n**en negrita** y sigue en la misma línea';
+    const html = fuente.dibujar(AGENTE, { saltos: true });
+    assert.match(html, /<p data-src="2-4" class="titulado"><strong>Ver lo construido<\/strong><br>\nEl texto/, 'el título y su texto, en líneas distintas');
+    assert.match(html, /<p data-src="5-6" class="titulo"><strong>Lo que falta<\/strong><\/p>/);
+    assert.match(html, /<ol data-src="6-9" class="pegado">/, 'la lista justo debajo de su título');
+    assert.match(html, /<p data-src="9-10">Para mañana:/, 'tras una línea en blanco, no va pegado');
+    assert.match(html, /<ul data-src="10-12" class="pegado">/, 'y la de «Para mañana:», sí');
+    assert.match(html, /<p data-src="12-13"><strong>en negrita<\/strong> y sigue/, 'una negrita dentro de la línea no es un título');
+    assert.match(html, /<p data-src="0-1">Un párrafo/, 'el primero no va pegado a nada');
+    assert.doesNotMatch(fuente.dibujar(AGENTE, { saltos: true, sinLineas: true }), /data-src/);
+    // un documento: los saltos simples se juntan, sin clases
+    const doc = fuente.dibujar(AGENTE);
+    assert.doesNotMatch(doc, /<br>|titulado|pegado/);
 }
 
 // 2. del dibujado a la fuente: la cita queda entera y en su lugar, aunque haya formato de por medio
@@ -284,15 +304,15 @@ function seleccionar(trozo, n = 0) {
     await carpeta.montar(c, '', 'proyectos/faro', t => t, {});
     assert.match(c.innerHTML, /<span class="pantalla-nombre literal"[^>]*>faro\/<\/span>/);
     assert.match(c.innerHTML, /<nav class="carpeta"><a class="dir" data-hilo="" data-archivo="proyectos">\.\.\/<\/a><a class="dir"[^>]*>docs\/<\/a><a class=""[^>]*>README\.md<\/a><\/nav>/);
-    // un .html: dibujado en su iframe aislado, y «código» en la barra
+    // un .html: dibujado en su iframe aislado, y «código» en la barra (el documento no lo trae: se pide al mirarlo)
     contestar = u => (u.pathname === '/api/hilos/documento'
-        ? { status: 200, cuerpo: { hilo: '', titulo: 'x.html', carpeta: '.', archivo: 'x.html', archivos: [], markdown: '', texto: '<p>hola</p>' } }
+        ? { status: 200, cuerpo: { hilo: '', titulo: 'x.html', carpeta: '.', archivo: 'x.html', archivos: [], markdown: '', texto: '', bytes: 11 } }
         : { status: 404, cuerpo: {} });
     const h = nuevoEl();
     await carpeta.montar(h, '', 'x.html', t => t, {});
     assert.match(h.innerHTML, /<iframe sandbox="allow-scripts allow-popups" src="\/api\/archivos\/ver\?ruta=x\.html"/);
     assert.match(h.innerHTML, /data-accion="doc-codigo"[^>]*>.*código/);
-    assert.match(h.innerHTML, /<pre class="doc-texto" hidden>&lt;p&gt;hola&lt;\/p&gt;<\/pre>/);
+    assert.match(h.innerHTML, /<pre class="doc-texto" hidden><\/pre>/);
     // uno de otra máquina: con ella delante
     contestar = u => (u.pathname === '/api/hilos/documento'
         ? { status: 200, cuerpo: { hilo: '', titulo: 'x.md · en servidor', archivo: 'servidor:docs/x.md', archivos: [], markdown: 'hola\n', texto: '', maquina: 'servidor' } }
@@ -300,6 +320,89 @@ function seleccionar(trozo, n = 0) {
     const o = nuevoEl();
     await carpeta.montar(o, '', 'servidor:docs/x.md', t => t, {});
     assert.match(o.innerHTML, /<span class="pantalla-nombre literal"[^>]*>servidor:x\.md<\/span>/);
+    // su pestaña propia (`/ver?ruta=…`): el botón, desde la ventana (con ✕), y no en `/ver` misma (sin ella); el botón y la
+    // tecla p la abren con la ruta como la tiene el visor (con su máquina delante, si es de otra)
+    assert.doesNotMatch(o.innerHTML, /data-accion="doc-pestana"/, 'sin a qué volver (`/ver`), no está');
+    assert.match(el.innerHTML, /data-accion="doc-pestana"[^>]*title="abrirlo en una pestaña propia del navegador \(p\)/, 'en la ventana, sí');
+    {
+        const abiertas = [];
+        globalThis.location = { origin: 'http://pagina' };
+        globalThis.window.open = () => ({ document: { body: { appendChild() {} }, createElement: () => ({ click() { abiertas.push(this.href); } }) } });
+        const oyentes = {};
+        const conOyentes = () => ({ ...nuevoEl(), addEventListener(t, f) { oyentes[t] = f; } });
+        const tecla = key => oyentes.keydown({ key, target: { closest: () => null }, preventDefault() {}, stopPropagation() {} });
+        const clic = () => oyentes.click({ target: { closest: () => ({ dataset: { accion: 'doc-pestana' } }) }, preventDefault() {} });
+        const ve = conOyentes();
+        ve.contains = () => true;
+        await carpeta.montar(ve, '', 'servidor:docs/x.md', t => t, { cerrar() {} });
+        assert.match(ve.innerHTML, /data-accion="doc-pestana"/, 'uno de otra máquina, también');
+        tecla('p');
+        clic();
+        contestar = u => (u.pathname === '/api/hilos/documento'
+            ? { status: 200, cuerpo: { hilo: 'Faro', titulo: 'a.md', carpeta: 'docs', archivo: 'docs/a.md', archivos: [], markdown: 'hola\n', texto: '' } }
+            : { status: 404, cuerpo: {} });
+        await carpeta.montar(ve, 'Faro', 'docs/a.md', t => t, { cerrar() {} });
+        tecla('P');
+        assert.deepEqual(abiertas, ['http://pagina/ver?ruta=servidor%3Adocs%2Fx.md', 'http://pagina/ver?ruta=servidor%3Adocs%2Fx.md',
+            'http://pagina/ver?ruta=%2Fcasa%2Ffaro%2Fdocs%2Fa.md'], 'de otra máquina con ella delante; de la carpeta de un hilo, entera');
+        delete globalThis.window.open;
+    }
+    // uno que no estaba donde se pidió y la API halló en esta máquina: con ella delante, y una línea que lo dice
+    contestar = u => (u.pathname === '/api/hilos/documento'
+        ? { status: 200, cuerpo: { hilo: '', titulo: 'x.html · en laptop', carpeta: '~/telar-entrada', archivo: '~/telar-entrada/x.html', archivos: [],
+            markdown: '', texto: '<p>hola</p>', hallado_en: 'laptop', aviso: 'no está en servidor: este es el de laptop' } }
+        : { status: 404, cuerpo: {} });
+    const ha = nuevoEl();
+    await carpeta.montar(ha, '', 'servidor:~/telar-entrada/x.html', t => t, {});
+    assert.match(ha.innerHTML, /<span class="pantalla-nombre literal"[^>]*>laptop:x\.html<\/span>/, 'la máquina donde se halló, delante');
+    assert.match(ha.innerHTML, /<p class="nada doc-hallado"><span class="i tono-remoto">[^<]*<\/span> no está en servidor: este es el de laptop<\/p>/);
+    assert.match(ha.innerHTML, /src="\/api\/archivos\/ver\?ruta=~%2Ftelar-entrada%2Fx\.html"/, 'se ve el de aquí');
+    // lo que no se pudo: el estado de una falla, con la ruta y lo que se puede hacer
+    contestar = u => (u.pathname === '/api/hilos/documento'
+        ? { status: 200, cuerpo: { hilo: '', titulo: 'x.html · en servidor', carpeta: '.', archivo: '', archivos: [], markdown: '', texto: '',
+            error: 'no existe en servidor ni en laptop',
+            falla: { caso: 'no-existe', ruta: 'servidor:~/telar-entrada/x.html', maquina: 'servidor', buscado: ['laptop'], carpeta: 'servidor:~/telar-entrada' } } }
+        : { status: 404, cuerpo: {} });
+    const f = nuevoEl();
+    await carpeta.montar(f, '', 'servidor:~/telar-entrada/x.html', t => t, {});
+    assert.match(f.innerHTML, /class="estado-capa estado-falla estado-documento caso-no-existe"/);
+    assert.match(f.innerHTML, /<span class="estado-nombre">x\.html<\/span><span class="estado-verbo">» no está<\/span>/);
+    assert.match(f.innerHTML, /<div class="ventana-ayuda">no existe en servidor ni en laptop<\/div>/);
+    assert.match(f.innerHTML, /<code class="estado-ruta"[^>]*>servidor:~\/telar-entrada\/x\.html<\/code>/);
+    assert.match(f.innerHTML, /data-accion="falla-carpeta"[^>]*aria-keyshortcuts="Enter"/, 'abrir la carpeta, con ⏎');
+    assert.match(f.innerHTML, /data-accion="falla-copiar"/);
+    assert.match(f.innerHTML, /data-accion="doc-cerrar"[^>]*aria-keyshortcuts="Escape"/);
+    assert.match(f.innerHTML, /<span class="pantalla-nombre literal"[^>]*>servidor:x\.html<\/span>/, 'en la barra, lo que se pidió');
+    assert.equal(f.dataset.archivo, 'servidor:~/telar-entrada/x.html', 'reintentar y volver piden lo mismo');
+    // de una API de antes (sin `falla`), o que no respondió: «no se pudo leer», con lo que dijo
+    contestar = u => (u.pathname === '/api/hilos/documento'
+        ? { status: 200, cuerpo: { hilo: '', titulo: 'y.md', carpeta: '.', archivos: [], error: 'ese archivo está fuera de la raíz del repositorio' } }
+        : { status: 404, cuerpo: {} });
+    const v = nuevoEl();
+    await carpeta.montar(v, '', '~/y.md', t => t, {});
+    assert.match(v.innerHTML, /caso-no-se-lee/);
+    assert.match(v.innerHTML, /<div class="ventana-ayuda">ese archivo está fuera de la raíz del repositorio<\/div>/);
+    assert.match(v.innerHTML, /<code class="estado-ruta"[^>]*>~\/y\.md<\/code>/);
+    assert.doesNotMatch(v.innerHTML, /falla-carpeta/, 'sin carpeta que abrir');
+    // lo secreto: el candado, y solo copiar
+    contestar = u => (u.pathname === '/api/hilos/documento'
+        ? { status: 200, cuerpo: { hilo: '', titulo: 'id_ed25519', archivos: [], error: '~/.ssh guarda llaves y credenciales: no se lee desde la página',
+            falla: { caso: 'secreto', ruta: '~/.ssh/id_ed25519' } } }
+        : { status: 404, cuerpo: {} });
+    const sec = nuevoEl();
+    await carpeta.montar(sec, '', '~/.ssh/id_ed25519', t => t, {});
+    assert.match(sec.innerHTML, /caso-secreto/);
+    assert.match(sec.innerHTML, new RegExp(`<span class="estado-icono tono-tenue"><span class="i">${I.privado}</span>`));
+    assert.match(sec.innerHTML, /data-accion="falla-copiar"[^>]*aria-keyshortcuts="Enter"/, 'copiar, con ⏎');
+    // la máquina no contesta: su nombre en el título, y reintentar primero
+    contestar = u => (u.pathname === '/api/hilos/documento'
+        ? { status: 200, cuerpo: { hilo: '', titulo: 'plan.md · en servidor', archivos: [], error: 'servidor no respondió a tiempo', maquina: 'servidor',
+            falla: { caso: 'no-contesta', ruta: 'servidor:docs/plan.md', maquina: 'servidor' } } }
+        : { status: 404, cuerpo: {} });
+    const nc = nuevoEl();
+    await carpeta.montar(nc, '', 'servidor:docs/plan.md', t => t, {});
+    assert.match(nc.innerHTML, /<span class="estado-nombre">servidor<\/span><span class="estado-verbo">» no contesta<\/span>/);
+    assert.match(nc.innerHTML, /data-accion="falla-reintentar"[^>]*aria-keyshortcuts="Enter"/);
     // un texto: tal cual, en un <pre> con sus líneas (también se comenta)
     contestar = u => (u.pathname === '/api/hilos/documento'
         ? { status: 200, cuerpo: { hilo: 'Faro', titulo: 'Faro', carpeta: '.', archivo: 'notas.txt', archivos: [], markdown: '', texto: 'a\nb\n' } }

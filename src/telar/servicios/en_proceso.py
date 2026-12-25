@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from telar.servicios import ErrorDeServicio
 
 #: las órdenes que se pueden correr así, y nada más
-ORDENES = ("hilo", "tejer", "periodicos", "reunion", "agentes")
+ORDENES = ("hilo", "tejer", "periodicos", "agentes")
 
 _candado = threading.Lock()
 
@@ -33,9 +33,11 @@ class Corrida(BaseModel):
 def correr(ctx, orden: str, argv: list[str]) -> Corrida:
     if orden not in ORDENES:
         raise ErrorDeServicio(f"«{orden}» no se corre en el proceso", 422)
+    from telar.ordenes._comun import alias_callado
+
     mod = importlib.import_module(f"telar.ordenes.{orden}")
     out, err = io.StringIO(), io.StringIO()
-    with _candado, redirect_stdout(out), redirect_stderr(err):
+    with _candado, alias_callado(), redirect_stdout(out), redirect_stderr(err):
         try:
             codigo = mod.main(list(argv), ctx)
         except SystemExit as e:  # argparse sale así con un argumento que no calza

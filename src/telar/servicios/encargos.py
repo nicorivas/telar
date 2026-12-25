@@ -4,7 +4,7 @@ Con bus, el encargo va a la casilla del agente y lo recoge su máquina, esté do
 bus no responde), se encarga aquí si el agente vive aquí. Los caminos viejos a otra máquina (por la
 puerta o por ssh) siguen en la CLI.
 
-Lo usan `telar encargar` y `POST /encargos`; el atajo de un agente (`telar atajo`) también.
+Lo usan `telar encargar` (alias de `telar mensaje … --modo encargo`) y `POST /encargos`; un mensaje guardado para un agente (`telar mensaje --guardado`) también.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ def encargar(ctx, agente: str, texto: str) -> Encargo:
                 raise
     elif donde_vive(ctx, agente):
         raise ErrorDeServicio(f"{agente} vive en {donde_vive(ctx, agente)} y no hay bus: encárgaselo desde una "
-                              "terminal (telar encargar), que sabe ir por ssh", 502)
+                              "terminal (telar mensaje … --modo encargo), que sabe ir por ssh", 502)
     return aqui(ctx, agente, texto)
 
 

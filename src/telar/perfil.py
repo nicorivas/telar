@@ -25,7 +25,7 @@ El esquema entero está en `docs/perfil.md`, y esa página manda.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 __all__ = [
@@ -124,9 +124,23 @@ class Arquetipo:
     #: los campos que se cambian desde telar en una unidad de este tipo (`campos`, telar.campos.Campo): su estado, su
     #: responsable, su plazo… Vacío: ninguno (el `estado` de una iniciativa sale de `[iniciativas]`, telar.campos)
     campos: tuple = ()
+    #: las `areas` del perfil que lo declara: son el campo `area` de sus unidades, y de las de ningún otro perfil
+    #: (telar.campos, `de_areas`). Textos, o telar.campos.Opcion si salen de un archivo del repositorio
+    areas: tuple = ()
+    #: de qué archivo salen esas `areas` (telar.vocabularios.Fuente); None si las dice el perfil
+    areas_de: object = None
     #: si sus unidades son programas (telar.programas): juntan proyectos, y no son uno. No salen en la lista de
     #: proyectos ni en sus cuentas; siguen siendo objetos (`telar objeto`, su ficha, ⌘K)
     programa: bool = False
+    #: el `montaje` del perfil que lo declara: dónde monta su repositorio los clones de los repositorios que nombran
+    #: sus unidades (telar.repositorios), un patrón con `{nombre}`; "" si no lo dice
+    montaje: str = ""
+
+    @property
+    def fuera_de_listas(self) -> bool:
+        """Si sus unidades no van en la pantalla de proyectos: las de un programa (juntan proyectos). Las fichas de un
+        producto sí van, en la lista de forma «productos» (telar.listas)."""
+        return self.programa
 
     @property
     def por_carpeta(self) -> bool:
@@ -196,6 +210,10 @@ class Perfil:
     internos: tuple[str, ...] = ()
     #: de qué archivo salió; None si es el perfil mínimo.
     origen: Path | None = None
+    #: lo que se leyó pero no se entiende y se dejó fuera (una clave que este telar no conoce, en un arquetipo, en una
+    #: sección o arriba): no es un error, para que un perfil escrito para un telar más nuevo cargue igual en uno más viejo.
+    #: Lo dicen `telar perfil` y `telar doctor`
+    avisos: tuple[str, ...] = ()
 
     @property
     def minimo(self) -> bool:
@@ -206,6 +224,17 @@ class Perfil:
 
     def accion(self, nombre: str) -> Accion | None:
         return next((a for a in self.acciones if a.nombre == nombre), None)
+
+    def fuentes(self) -> dict:
+        """Las listas de valores que salen de un archivo de su repositorio (telar.vocabularios.Fuente), cada una con lo que
+        la usa: «charla.estado», «areas»."""
+        salida: dict = {}
+        for a in self.arquetipos:
+            suyas = [(c.fuente, f"{a.nombre}.{c.clave}") for c in a.campos] + [(a.areas_de, "areas")]
+            for fuente, uso in suyas:
+                if fuente is not None and uso not in salida.setdefault(fuente, []):
+                    salida[fuente].append(uso)
+        return salida
 
     def documentos(self, raiz: Path) -> dict[str, list[Path]]:
         """Todos los documentos del repositorio, por arquetipo."""
@@ -280,13 +309,21 @@ def _mapa(valor: object, contexto: str) -> dict:
     return valor
 
 
-def _seccion(nombre: str, cuerpo: object) -> Seccion:
-    contexto = f"secciones.{nombre}"
+def _sobran(cuerpo: dict, conocidas: set[str], contexto: str, avisos: list[str] | None) -> None:
+    """Las claves de `cuerpo` que este telar no conoce: un aviso (en `avisos`), no un error. Un perfil escrito para un telar
+    más nuevo (con una clave que llegó después) se lee igual en uno más viejo, sin lo que no entiende. Sin `avisos`, se
+    pierden en silencio."""
+    sobra = sorted(str(k) for k in set(cuerpo) - conocidas)
+    if sobra and avisos is not None:
+        avisos.append(f"{contexto}: {'una clave' if len(sobra) == 1 else 'claves'} que este telar no conoce, y no lee: "
+                      f"{', '.join(sobra)} (¿de un telar más nuevo, o mal escrita?)")
+
+
+def _seccion(nombre: str, cuerpo: object, avisos: list[str] | None = None, de: str = "") -> Seccion:
+    contexto = f"{de}secciones.{nombre}"
     cuerpo = _mapa(cuerpo, contexto)
 
-    sobra = set(cuerpo) - {"tipo", "encabezado", "maximo", "requerida"}
-    if sobra:
-        raise ErrorDePerfil(f"{contexto}: claves que telar no conoce: {', '.join(sorted(sobra))}")
+    _sobran(cuerpo, {"tipo", "encabezado", "maximo", "requerida"}, contexto, avisos)
 
     tipo = cuerpo.get("tipo", "texto")
     if tipo not in TIPOS:
@@ -317,13 +354,11 @@ def _seccion(nombre: str, cuerpo: object) -> Seccion:
     )
 
 
-def _arquetipo(nombre: str, cuerpo: object) -> Arquetipo:
+def _arquetipo(nombre: str, cuerpo: object, lector=None, avisos: list[str] | None = None) -> Arquetipo:
     contexto = f"arquetipos.{nombre}"
     cuerpo = _mapa(cuerpo, contexto)
 
-    sobra = set(cuerpo) - {"ruta", "documento", "descripcion", "secciones", "etiqueta", "campos", "programa"}
-    if sobra:
-        raise ErrorDePerfil(f"{contexto}: claves que telar no conoce: {', '.join(sorted(sobra))}")
+    _sobran(cuerpo, {"ruta", "documento", "descripcion", "secciones", "etiqueta", "campos", "programa"}, contexto, avisos)
 
     ruta = _texto(cuerpo.get("ruta"), f"{contexto}.ruta")
     if ruta.startswith("/") or ".." in Path(ruta).parts:
@@ -336,7 +371,7 @@ def _arquetipo(nombre: str, cuerpo: object) -> Arquetipo:
     from telar import campos as mod_campos
 
     try:
-        campos = mod_campos.leer(cuerpo.get("campos"), f"{contexto}.campos")
+        campos = mod_campos.leer(cuerpo.get("campos"), f"{contexto}.campos", lector)
     except mod_campos.ErrorDeCampos as e:
         raise ErrorDePerfil(str(e)) from e
     programa = cuerpo.get("programa", False)
@@ -348,7 +383,7 @@ def _arquetipo(nombre: str, cuerpo: object) -> Arquetipo:
         documento=documento,
         descripcion=_texto(cuerpo.get("descripcion", ""), f"{contexto}.descripcion", obligatorio=False),
         etiqueta=_texto(cuerpo.get("etiqueta", ""), f"{contexto}.etiqueta", obligatorio=False),
-        secciones=tuple(_seccion(n, c) for n, c in secciones.items()),
+        secciones=tuple(_seccion(n, c, avisos, f"{contexto}.") for n, c in secciones.items()),
         campos=campos,
         programa=programa,
     )
@@ -391,13 +426,13 @@ def _accion(cuerpo: object, indice: int) -> Accion:
     )
 
 
-def desde_dict(datos: dict, *, origen: Path | None = None) -> Perfil:
-    """Arma un `Perfil` desde el YAML ya parseado, validando lo que llegó."""
+def desde_dict(datos: dict, *, origen: Path | None = None, carpeta: Path | None = None) -> Perfil:
+    """Arma un `Perfil` desde el YAML ya parseado, validando lo que llegó. `carpeta`, la de su repositorio: desde ahí se leen
+    los valores que vienen de un archivo (telar.vocabularios); sin ella, nombrar uno es un error."""
     datos = _mapa(datos, "el perfil")
 
-    sobra = set(datos) - {"version", "nombre", "arquetipos", "acciones", "areas", "internos"}
-    if sobra:
-        raise ErrorDePerfil(f"claves que telar no conoce: {', '.join(sorted(sobra))}")
+    avisos: list[str] = []
+    _sobran(datos, {"version", "nombre", "arquetipos", "acciones", "areas", "internos", "montaje"}, "el perfil", avisos)
 
     version = datos.get("version", VERSION)
     if version != VERSION:
@@ -411,15 +446,40 @@ def desde_dict(datos: dict, *, origen: Path | None = None) -> Perfil:
     if not isinstance(acciones, list):
         raise ErrorDePerfil("acciones: se esperaba una lista")
 
+    lector = None
+    if carpeta is not None:
+        from telar.vocabularios import Lector
+
+        lector = Lector(carpeta)
+    areas, areas_de = _areas(datos.get("areas", []), lector)
+    montaje = _texto(datos.get("montaje", ""), "montaje", obligatorio=False)
+    if montaje and ("{nombre}" not in montaje or montaje.startswith("/") or ".." in Path(montaje).parts):
+        raise ErrorDePerfil("montaje: una ruta relativa al repositorio con {nombre} (el del repositorio remoto), como "
+                            "«clones/{nombre}»")
     return Perfil(
         nombre=_texto(datos.get("nombre", ""), "nombre", obligatorio=False),
         version=version,
-        arquetipos=tuple(_arquetipo(n, c) for n, c in arquetipos.items()),
+        arquetipos=tuple(replace(_arquetipo(n, c, lector, avisos), areas=areas, areas_de=areas_de, montaje=montaje)
+                         for n, c in arquetipos.items()),
         acciones=tuple(_accion(c, i) for i, c in enumerate(acciones)),
-        areas=_nombres(datos.get("areas", []), "areas"),
+        areas=tuple(getattr(x, "valor", x) for x in areas),
         internos=_nombres(datos.get("internos", []), "internos"),
         origen=origen,
+        avisos=tuple(avisos),
     )
+
+
+def _areas(valor, lector) -> tuple[tuple, object]:
+    """(las áreas, el archivo del que salen o None): una lista de nombres, o `{ de: ruta, lista: clave }`."""
+    if not isinstance(valor, dict) or lector is None:
+        return _nombres(valor, "areas"), None
+    from telar.campos import ErrorDeCampos
+
+    try:
+        fuente, areas = lector.leer(valor, "areas")
+    except ErrorDeCampos as e:
+        raise ErrorDePerfil(str(e)) from e
+    return areas, fuente
 
 
 def _nombres(valor, contexto: str) -> tuple[str, ...]:
@@ -447,10 +507,19 @@ def cargar(raiz: Path, *, ruta: Path | None = None) -> Perfil:
     datos = _yaml(destino)
     if local is not None and local.exists():
         datos = mezclar(datos, _yaml(local))
-    return desde_dict(datos, origen=destino)
+    return desde_dict(datos, origen=destino, carpeta=Path(raiz))
 
 
 def _yaml(destino: Path) -> dict:
+    try:
+        texto = destino.read_text(encoding="utf-8")
+    except OSError as e:
+        raise ErrorDePerfil(f"{destino}: no se pudo leer: {e}") from e
+    return _yaml_de(texto, destino)
+
+
+def _yaml_de(texto: str, destino: Path) -> dict:
+    """El mapa que dice un perfil; `destino`, su archivo, para nombrarlo si no se lee."""
     try:
         import yaml
     except ModuleNotFoundError as e:  # pragma: no cover - depende del entorno
@@ -458,11 +527,9 @@ def _yaml(destino: Path) -> dict:
             f"{destino} existe pero falta PyYAML para leerlo (pip install PyYAML)"
         ) from e
     try:
-        datos = yaml.safe_load(destino.read_text(encoding="utf-8")) or {}
+        datos = yaml.safe_load(texto) or {}
     except yaml.YAMLError as e:
         raise ErrorDePerfil(f"{destino}: YAML mal formado: {e}") from e
-    except OSError as e:
-        raise ErrorDePerfil(f"{destino}: no se pudo leer: {e}") from e
     if not isinstance(datos, dict):
         raise ErrorDePerfil(f"{destino}: se esperaba un mapa (clave: valor) arriba de todo")
     return datos
@@ -491,8 +558,6 @@ def cargar_todos(config) -> Perfil:
     con el primer arquetipo que la reconoce, y los más profundos van primero). Un repo sin perfil no aporta
     nada: su perfil mínimo reconocería cualquier carpeta. Un repo fuera de la raíz todavía no se suma.
     """
-    from dataclasses import replace
-
     raiz = Path(config.raiz).expanduser()
     base = cargar(raiz, ruta=getattr(config, "perfil", None))
     partes: list[tuple[str, str, Perfil]] = []
@@ -518,8 +583,10 @@ def cargar_todos(config) -> Perfil:
     # las áreas y los clientes internos de todos, los de los repos más profundos primero
     areas = tuple(dict.fromkeys(x for p in [*(p for _, _, p in partes), base] for x in p.areas))
     internos = tuple(dict.fromkeys(x for p in [*(p for _, _, p in partes), base] for x in p.internos))
+    # los avisos de cada perfil, con de qué repositorio son
+    avisos = tuple(f"{nombre}: {x}" for nombre, _, p in partes for x in p.avisos) + base.avisos
     return replace(base, arquetipos=(*arquetipos, *base.arquetipos), acciones=tuple(acciones), areas=areas,
-                   internos=internos)
+                   internos=internos, avisos=avisos)
 
 
 def ruta_de_repo(config, repo) -> Path:

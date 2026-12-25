@@ -12,7 +12,9 @@ vive (telar/mod/); si no, la conversación anotada del agente, la primera que te
 panel, si sigue vivo.
 
 Todo tiene tope: cuántos turnos, cuánto texto por mensaje y cuánto en total. Al pasarse del total
-se sueltan los turnos más viejos, y si uno solo no cabe, se corta su texto.
+se sueltan los turnos más viejos, y si uno solo no cabe, se corta su texto. Con `enteras` (la página: la lectura y la
+conversación, donde se comentan) la respuesta de cada turno (`finales`, la que comenta la persona, telar.respuestas) no
+se corta por mensaje: lo que viene después del corte no se podría comentar. El total sigue mandando.
 
 Lo que el agente le pregunta a la persona con opciones (AskUserQuestion) viaja en el mensaje de esa herramienta,
 en `pregunta`: lo preguntado, lo respondido y su estado. La que espera respuesta es `contestable` si el mod de
@@ -52,6 +54,14 @@ def turnos(mensajes: list[dict]) -> list[list[dict]]:
     return salida
 
 
+def finales(turno: list[dict]) -> list[int]:
+    """Las posiciones de la respuesta de un turno: lo que el agente escribió después de su último llamado a una
+    herramienta (si todavía no escribió nada después, lo último que dijo). La misma de telar.respuestas y la página."""
+    dichos = [i for i, m in enumerate(turno) if m.get("quien") == "agente" and m.get("texto")]
+    ultima = max((i for i, m in enumerate(turno) if m.get("quien") == "herramienta"), default=-1)
+    return [i for i in dichos if i > ultima] or dichos[-1:]
+
+
 def _cortar(texto: str, tope: int) -> str:
     return texto if len(texto) <= tope else texto[:tope].rstrip() + f" […{len(texto) - tope} caracteres más]"
 
@@ -60,37 +70,44 @@ def _peso(turno: list[dict]) -> int:
     return sum(len(m.get("texto", "")) for m in turno)
 
 
-def recortar(todos: list[list[dict]], ultimos: int) -> tuple[list[list[dict]], bool]:
-    """Los últimos `ultimos` turnos, con los topes. (turnos, si se cortó algo)."""
-    elegidos = [[{**m, "texto": _cortar(m.get("texto", ""), MAX_MENSAJE)} for m in t] for t in todos[-ultimos:]]
+def recortar(todos: list[list[dict]], ultimos: int, enteras: bool = False) -> tuple[list[list[dict]], bool]:
+    """Los últimos `ultimos` turnos, con los topes. (turnos, si se cortó algo). `enteras`: la respuesta de cada turno
+    (`finales`) no se corta por mensaje."""
+    def tope(t: list[dict]) -> list[dict]:
+        quedan = set(finales(t)) if enteras else set()
+        return [{**m, "texto": m.get("texto", "") if i in quedan else _cortar(m.get("texto", ""), MAX_MENSAJE)}
+                for i, m in enumerate(t)]
+
+    elegidos = [tope(t) for t in todos[-ultimos:]]
     cortado = any(len(m["texto"]) != len(o.get("texto", ""))
                   for t, ot in zip(elegidos, todos[-ultimos:]) for m, o in zip(t, ot))
     while len(elegidos) > 1 and sum(_peso(t) for t in elegidos) > MAX_TOTAL:
         elegidos.pop(0)
         cortado = True
     if elegidos and _peso(elegidos[0]) > MAX_TOTAL:
-        # un turno solo que no cabe: el reparto parejo entre sus mensajes
-        cada = max(200, MAX_TOTAL // max(1, len(elegidos[0])))
-        elegidos[0] = [{**m, "texto": _cortar(m["texto"], cada)} for m in elegidos[0]]
+        # un turno solo que no cabe: el reparto parejo entre sus mensajes (con `enteras`, entre los que no son su
+        # respuesta)
+        quedan = set(finales(elegidos[0])) if enteras else set()
+        cada = max(200, MAX_TOTAL // max(1, len(elegidos[0]) - len(quedan)))
+        elegidos[0] = [m if i in quedan else {**m, "texto": _cortar(m["texto"], cada)} for i, m in enumerate(elegidos[0])]
         cortado = True
     return elegidos, cortado
 
 
-def leer(ctx, tel, hilo, ultimos: int = POR_DEFECTO) -> dict:
-    """Lo último de un hilo. Levanta ErrorDeHistoria si no hay conversación ni panel."""
+def leer(ctx, tel, hilo, ultimos: int = POR_DEFECTO, enteras: bool = False) -> dict:
+    """Lo último de un hilo. Levanta ErrorDeHistoria si no hay conversación ni panel. `enteras`: sin cortar las
+    respuestas (`recortar`)."""
     ultimos = max(1, min(int(ultimos), MAX_TURNOS))
     # los mensajes los lee `telar.conversacion`, el único lector: la misma conversación que ve la web
     from telar import conversacion
 
-    del_mod = _del_mod(ctx.config, hilo)
     try:
-        sid, mensajes, origen = (*del_mod, "mod") if del_mod else (
-            *conversacion.mensajes_del_hilo(ctx.config, list(hilo.sesiones))[:2], "registro")
+        sid, mensajes, origen = conversacion_de(ctx.config, hilo)
     except conversacion.ErrorDeConversacion:
         pass  # sin conversación aquí: el panel, si sigue vivo
     else:
         todos = turnos(_con_preguntas(ctx.config, tel, hilo, mensajes))
-        elegidos, cortado = recortar(todos, ultimos)
+        elegidos, cortado = recortar(todos, ultimos, enteras)
         return {"hilo": hilo.nombre, "fuente": "conversacion", "conversacion": sid, "origen": origen,
                 "total_turnos": len(todos), "turnos": elegidos, "recortado": cortado}
     if tel.mux is not None and tel.vivo(hilo):
@@ -101,6 +118,21 @@ def leer(ctx, tel, hilo, ultimos: int = POR_DEFECTO) -> dict:
             return {"hilo": hilo.nombre, "fuente": "panel", "texto": texto[-MAX_TOTAL:],
                     "recortado": len(texto) > MAX_TOTAL}
     raise ErrorDeHistoria(f"«{hilo.nombre}» no tiene conversación en esta máquina ni panel vivo que leer")
+
+
+def conversacion_de(config, hilo) -> tuple[str, list[dict], str]:
+    """La conversación de un hilo como la lee `leer` (y la lectura de la página): `(id, mensajes, origen)`, con la del
+    mod si es la principal y vive (`origen` «mod») y si no la del registro del agente («registro»), cada mensaje con su
+    `id` (telar.conversacion.con_ids). Levanta telar.conversacion.ErrorDeConversacion si no hay ninguna aquí."""
+    from telar import conversacion
+
+    del_mod = _del_mod(config, hilo)
+    if del_mod:
+        sid, mensajes, origen = (*del_mod, "mod")
+    else:
+        sid, mensajes = conversacion.mensajes_del_hilo(config, list(hilo.sesiones))[:2]
+        origen = "registro"
+    return sid, conversacion.con_ids(mensajes), origen
 
 
 def _con_preguntas(config, tel, hilo, mensajes: list[dict]) -> list[dict]:

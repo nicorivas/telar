@@ -43,6 +43,7 @@ __all__ = [
     "ErrorDeMux",
     "SinPrograma",
     "SinSesion",
+    "Ciego",
     "NoExiste",
     "comprobar_direccion",
 ]
@@ -59,6 +60,16 @@ class SinPrograma(ErrorDeMux):
 
 class SinSesion(ErrorDeMux):
     """La sesión que pide la configuración no existe todavía. Se levanta con `tejer`."""
+
+
+class Ciego(ErrorDeMux):
+    """El servidor del multiplexor está vivo y no se lo puede ver: no se sabe qué ventanas tiene.
+
+    No es `SinSesion`, que dice «no hay nada» y deja levantar una sesión. Aquí hay algo y no se lo ve (en tmux: su
+    socket ya no está, y pedírselo de vuelta no bastó), y quien lo reciba no crea ni borra nada por eso: levantar una
+    sesión dejaría a todas las ventanas vivas aisladas en un servidor que nadie ve, y olvidar lo de una ventana porque
+    «no está» sería borrar lo de todas.
+    """
 
 
 class NoExiste(ErrorDeMux):
@@ -143,6 +154,8 @@ class MultiplexorBase(ABC):
 
       · nada inventa. Si la sesión no existe, `tabs` y `panes` devuelven listas vacías
         y `viva` es falso; la única operación que crea algo sin pedir permiso es `tejer`;
+      · si el servidor está y no se lo ve, nada contesta «no hay»: todo levanta `Ciego`, `viva`
+        también, y nada se crea (una sesión nueva sería un segundo servidor en el lugar del primero);
       · los errores son `ErrorDeMux` y dicen qué se le pidió al programa y qué contestó;
       · `escribir` deja el texto puesto y **no** lo envía salvo que se lo pidan, porque
         del otro lado hay un agente trabajando y la última palabra es de la persona.
@@ -162,7 +175,8 @@ class MultiplexorBase(ABC):
 
     @abstractmethod
     def viva(self) -> bool:
-        """¿Existe la sesión que dice la configuración? Tampoco levanta excepción."""
+        """¿Existe la sesión que dice la configuración? No levanta excepción, salvo `Ciego`: si el servidor está y no
+        se lo ve, decir que no hay sesión sería mentir, y lo que viene después de un «no» es levantar una."""
 
     @abstractmethod
     def tejer(self) -> None:
@@ -380,7 +394,9 @@ class MultiplexorBase(ABC):
             principal = next((p for p in vivos if p.foco), vivos[0] if vivos else None)
             if principal is not None and principal.comando in CLIENTES_REMOTOS:
                 remoto = "?"
-        return Hilo(id=tab.id, nombre=tab.nombre, ruta=ruta, activo=tab.activo, remoto=remoto)
+        # la ventana de un hilo de otra máquina corre mosh: su cwd es el de ese cliente aquí (el del servicio, «/»), no la
+        # carpeta del hilo, que es de allá (su vínculo: telar.estado.vestir)
+        return Hilo(id=tab.id, nombre=tab.nombre, ruta=None if remoto else ruta, activo=tab.activo, remoto=remoto)
 
     def hilos(self) -> list[Hilo]:
         tabs = self.tabs()

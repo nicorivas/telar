@@ -1,6 +1,6 @@
-// Los modos de la página (web/modos.ts, telar.modos): cuál está puesto, lo que dice cada uno, y cambiarlo. Un clic en
-// un ajuste lo cambia a mano en el modo puesto (vale hasta cambiar de modo); «guardar en este modo» lo deja escrito en
-// la configuración (`[modos.<n>]`). «nuevo modo…» guarda lo que se ve ahora con otro nombre.
+// Los modos de la página (web/modos.ts, telar.modos): cuál está puesto, lo que dice cada uno, y cambiarlo. Un ajuste se
+// cambia donde se ve, a mano en el modo puesto (vale hasta cambiar de modo); guardar, en su cabecera, lo deja escrito en
+// la configuración (`[modos.<n>]`). El «+» de los modos guarda lo que se ve ahora con otro nombre.
 //
 // Qué agentes residentes se ven en cada modo es aparte: una grilla con un agente por fila y un modo por columna, todos
 // a la vez, donde un clic prende o apaga uno y lo guarda al tiro en ese modo (`agentes`, web/modos-agentes.ts), sin
@@ -9,40 +9,38 @@
 // qué), y arriba se elige un mundo (de entrada, el puesto): lo que ese mundo deja afuera se apaga, salvo en un modo
 // todo, donde el mundo no esconde nada. Así se lee «en este modo y este mundo se ven estos».
 //
-// Qué pestañas de DASHBOARD ve cada modo, también aparte (`filas`, web/modos-pestanas.ts): una fila por modo, con cada
-// pestaña con su ícono y ✓, y «todas» al final, como los modos de un mundo en ⚙ mundos. Un clic la prende o la apaga y lo
-// guarda al tiro en ese modo; si es el puesto, la barra cambia sin recargar. Arriba de cada fila dice de dónde salen
-// (de fábrica, de su base o propias del modo) y, si son propias, a cuáles vuelve. ⚙ pestañas manda sobre ellas: el orden de
+// Qué pestañas de DASHBOARD ve cada modo, también aparte (`filas`, web/modos-pestanas.ts): una fila por modo y, debajo, cada
+// pestaña con su sí o no, y «todas» al final, como los modos de un mundo en ⚙ mundos. Un clic la prende o la apaga y lo
+// guarda al tiro en ese modo; si es el puesto, la barra cambia sin recargar. La fila dice de dónde salen
+// (de fábrica, de su base o propias del modo) y, si son propias, tiene con qué volver a las otras. ⚙ pestañas manda sobre ellas: el orden de
 // un modo con todas, y las que no se ven en ningún modo.
 
 import * as cli from '../../../cli';
+import { nuevo as botonNuevo } from '../../../componentes/acciones';
+import type { Editable } from '../../../componentes/campo-editable';
+import { marcaUna } from '../../../componentes/elegir-una';
+import { item, type Accion } from '../../../componentes/item';
+import { pestanas } from '../../../componentes/pestanas';
+import { secciones } from '../../../componentes/seccion';
+import { marcaSiNo, siNo } from '../../../componentes/si-no';
+import * as temas from '../../../componentes/temas';
 import { esc } from '../../../estilo';
 import { modelo } from '../../../modelo';
+import { C, I } from '../../../web/iconos';
 import * as modos from '../../../web/modos';
 import * as agentesModo from '../../../web/modos-agentes';
-import * as mundo from '../../../web/mundo';
-import * as temas from '../../../componentes/temas';
-import * as ma from '../../../web/mundos-agentes';
-import { rayaMundo, selectorMundos } from './mundos';
-import * as ui from '../../../web/ui';
-import type { FabricaSeccion, Contexto } from './seccion';
-import { I } from '../../../web/iconos';
 import * as filasModo from '../../../web/modos-pestanas';
+import * as mundo from '../../../web/mundo';
+import * as ma from '../../../web/mundos-agentes';
+import * as ui from '../../../web/ui';
+import type { MensajeDia } from '../vista';
+import { camposDeConfig, type CampoConfig } from './campos-config';
+import { grupo, subgrupo, varias } from './grupos';
+import { AMBOS, rayaMundo, selectorMundos } from './mundos';
 import { decirPestanas, pestanasEnOrden } from './pestanas';
+import { LEYENDO, nota, type Contexto, type FabricaSeccion } from './seccion';
 
-const mostrarValor = (clave: string, v: modos.Valor | undefined): string => {
-    if (clave === 'etiquetas') return v ? String(v).split(',').join(', ') : 'todos los hilos';
-    if (clave === 'campo') return v ? String(v) : 'en ninguna pantalla';
-    if (clave === 'proyectos') return v ? String(v).split(',').join(', ') : 'todas las unidades';
-    if (clave === 'negocios') return v ? String(v).split(',').join(', ') : 'no los cuenta';
-    if (clave === 'iniciativas') return v ? String(v).split(',').join(', ') : 'sin sección de iniciativas';
-    if (clave === 'agrupar_iniciativas') return v ? String(v) : 'sin agrupar';
-    if (v === undefined || v === '') return '—';
-    if (clave === 'sin_etiqueta') return String(v).replace(/-/g, ' ');
-    if (clave === 'tema') return temas.nombre(String(v));
-    if (clave === 'columnas') return v === 0 ? 'todo el ancho' : `${v} columnas`;
-    return String(v).replace(/^si$/, 'sí');
-};
+const mostrarValor = (clave: string, v: string): string => clave === 'tema' ? temas.nombre(v) : v.replace(/^si$/, 'sí');
 
 /** Una línea que resume un modo: lo que más cambia de cómo se ve. */
 const resumen = (m: modos.Modo): string => {
@@ -52,6 +50,10 @@ const resumen = (m: modos.Modo): string => {
         ...(v.glifos === 'si' ? [`glifos${v.iconos === 'glifos' ? ' en la barra' : ''}${v.campo ? `, campo ${v.campo}` : ''}`] : [])]
         .filter(x => !x.includes('undefined')).join(' · ');
 };
+
+/** Los ajustes del grupo «proyectos»: la forma de antes de decir qué es cada tipo y por qué se agrupa. Se leen igual, pero no se
+ *  eligen aquí: si un modo los dice, se ven en ⚙ proyectos › tipos, donde se quitan. */
+const deProyectos = (a: { grupo: string }): boolean => a.grupo === 'proyectos';
 
 /** Los agentes residentes, en el orden de la barra (sus secciones del grupo «agentes»). */
 const residentes = () => modelo.secciones.filter(s => s.grupo === 'agentes');
@@ -67,18 +69,20 @@ function grillaAgentes(verModo: string, verMundo: string): string[] {
     const agentes = residentes();
     const lista = modos.lista();
     const puesto = modos.puesto();
-    const h = ['<h2>agentes<small>cuáles salen en AGENTES, en cada modo; un clic lo cambia y queda guardado en ese modo</small></h2>'];
-    if (!agentes.length) return [...h, '<div class="fila dim">no hay agentes residentes</div>'];
+    const h: string[] = [];
+    if (!agentes.length) return h;
     const conMundos = mundo.declarados().length > 0;
     const suMundo = (a: { clave: string }) => mundo.delAgente(a.clave)?.mundo ?? '';
     /** si el mundo elegido lo deja afuera en ese modo (sin modo: en alguno que no es todo) */
     const afuera = (a: { clave: string }, m?: modos.Modo) => conMundos && !ma.seVeEn(suMundo(a), verMundo, !!m && modos.actitud(m) === 'todo');
-    const marca = (m: modos.Modo, a: { clave: string; nombre: string }, clase: string, texto = '') => {
-        const si = modos.seVeAgente(a.clave, m);
-        const fuera = afuera(a, m) ? ` · ${mundo.declarados().find(x => x.clave === verMundo)?.nombre ?? ''} lo deja afuera` : '';
-        return `<a class="${clase}${si ? '' : ' no'}${fuera ? ' fuera' : ''}" data-accion="modo-agente" data-valor="${esc(`${m.clave} ${a.clave}`)}" `
-            + `title="${esc(`${a.nombre} ${si ? 'sale' : 'no sale'} en «${m.nombre}»${fuera}: un clic lo ${si ? 'esconde' : 'muestra'}`)}">`
-            + `<span class="i">${si ? I.hecha : I.punto}</span>${texto}</a>`;
+    const deSu = (m: modos.Modo, a: { clave: string; nombre: string }) => {
+        const si = modos.seVeAgente(a.clave, m), fuera = afuera(a, m);
+        return { si, fuera, valor: `${m.clave} ${a.clave}`, ayuda: `${a.nombre} ${si ? 'sale' : 'no sale'} en «${m.nombre}»`
+            + `${fuera ? ` · ${mundo.declarados().find(x => x.clave === verMundo)?.nombre ?? ''} lo deja afuera` : ''}: un clic lo ${si ? 'esconde' : 'muestra'}` };
+    };
+    const celda = (m: modos.Modo, a: { clave: string; nombre: string }) => {
+        const d = deSu(m, a);
+        return `<a class="ma-celda${d.si ? '' : ' no'}${d.fuera ? ' fuera' : ''}" data-accion="modo-agente" data-valor="${esc(d.valor)}" title="${esc(d.ayuda)}">${marcaSiNo(d.si)}</a>`;
     };
     /** el agente: la raya de su mundo (por qué, al pasar el mouse) y su nombre, apagado si el mundo elegido lo deja afuera */
     const nombre = (a: { clave: string; nombre: string }) => (conMundos
@@ -94,63 +98,60 @@ function grillaAgentes(verModo: string, verMundo: string): string[] {
     }
     h.push('</div>');
     for (const a of agentes) {
-        h.push(`<div class="ma-fila">${nombre(a)}${lista.map(m => marca(m, a, 'ma-celda')).join('')}</div>`);
+        h.push(`<div class="ma-fila">${nombre(a)}${lista.map(m => celda(m, a)).join('')}</div>`);
     }
     h.push('</div>');
     // en el teléfono: el modo arriba, sus agentes debajo
     const visto = lista.find(m => m.clave === verModo) ?? puesto;
-    h.push('<div class="ma-telefono"><div class="ma-modos">' + lista.map(m => `<a data-accion="modo-agentes-ver" data-valor="${esc(m.clave)}"`
-        + `${m.clave === visto.clave ? ' class="si"' : ''}><span class="i">${iconoDe(m)}</span>${esc(m.nombre)}</a>`).join('') + '</div>');
-    for (const a of agentes) h.push(marca(visto, a, 'fila ma-linea', `${conMundos ? rayaMundo(suMundo(a)) : ''}${esc(a.nombre)}`));
+    h.push('<div class="ma-telefono">' + pestanas({ nombre: 'modo', accion: 'modo-agentes-ver', activa: visto.clave, clases: ['ma-modos'],
+        pestanas: lista.map(m => ({ valor: m.clave, nombre: m.nombre, icono: iconoDe(m),
+            ayuda: m.clave === puesto.clave ? 'sus agentes (el puesto)' : 'sus agentes' })) }));
+    for (const a of agentes) {
+        const d = deSu(visto, a);
+        h.push(item({ tituloHtml: siNo({ si: d.si, texto: a.nombre, accion: 'modo-agente', valor: d.valor }), accion: 'modo-agente', datos: { valor: d.valor }, ayuda: d.ayuda,
+            apagada: d.fuera, ...conMundos ? { meta: { html: rayaMundo(suMundo(a)), ayuda: ma.porQue(mundo.delAgente(a.clave)) } } : {} }));
+    }
     h.push('</div>');
-    h.push('<div class="fila dim">Un modo con todos marcados muestra también los agentes que vengan; en los otros, uno nuevo sale cuando se marca.</div>');
+    h.push(nota('Un modo con todos marcados muestra también los agentes que vengan; en los otros, uno nuevo sale cuando se marca.'));
     return h;
 }
 
-/** De dónde salen las pestañas de un modo, en una línea: de fábrica (las suyas o las de la base), de otro modo (una de
- *  sus bases), o propias (y a cuáles vuelve sin su línea). */
-function origenFilas(m: modos.Modo, hay: readonly { clave: string; nombre: string }[]): string {
+/** La fila de un modo sobre sus pestañas: de dónde salen (de fábrica, las suyas o las de la base; de otro modo, una de sus
+ *  bases; o propias) y, si son propias, con qué volver a las otras. */
+function filaDePestanas(m: modos.Modo, hay: readonly { clave: string; nombre: string }[]): string {
     const o = modos.origen(m, 'filas');
     const nombre = (k: string) => modos.lista().find(x => x.clave === k)?.nombre ?? k;
     const de = o === 'fabrica' ? 'de fábrica' : `de ${nombre(o)}`;
-    if (modos.deDonde(m, 'filas') === 'heredado') {
-        const ayuda = o === 'fabrica' ? 'las que trae de fábrica' : `las de «${nombre(o)}»: este modo no dice las suyas`;
-        return `<span class="dim" title="${esc(ayuda)}">${esc(de)}</span>`;
-    }
     const heredado = m.heredados?.filas;
-    return `<span class="dim">propias del modo · </span><a data-accion="modo-filas-heredar" data-valor="${esc(m.clave)}" `
-        + `title="${esc(`quitar la línea: vuelve a las ${de}${heredado !== undefined ? ` (${decirPestanas(heredado, hay)})` : ''}`)}">volver a las ${esc(de)}</a>`;
+    const propias = modos.deDonde(m, 'filas') !== 'heredado';
+    return item({ titulo: m.nombre, inicio: [{ icono: iconoDe(m), tono: 'tenue' }],
+        sufijo: [{ texto: [m.clave === modos.puesto().clave ? 'el puesto' : '', propias ? 'propias del modo' : de].filter(Boolean).join(' · '), tono: 'tenue' }],
+        ayuda: propias ? 'las dice este modo' : o === 'fabrica' ? 'las que trae de fábrica' : `las de «${nombre(o)}»: este modo no dice las suyas`,
+        fijas: propias ? [{ accion: 'modo-filas-heredar', icono: I.deshacer, datos: { valor: m.clave },
+            ayuda: `volver a las ${de}${heredado !== undefined ? ` (${decirPestanas(heredado, hay)})` : ''}` }] : [] });
 }
 
-/** Las pestañas de DASHBOARD de cada modo: una fila por modo, cada pestaña con su ícono y ✓ (las que ve), y «todas» al
- *  final; las que oculta ⚙ pestañas, apagadas (no se ven en ningún modo). Cada una es un clic. */
-function pestanasDeModos(ctx: Contexto): string[] {
+/** Las pestañas de DASHBOARD de cada modo: su fila y, debajo, cada pestaña con su sí o no, y «todas» al final; las que
+ *  oculta ⚙ pestañas, apagadas (no se ven en ningún modo). Cada una es un clic. */
+function pestanasDeModos(ctx: Contexto): string {
     const hay = pestanasEnOrden(ctx);
-    const h = ['<h2>pestañas<small>cuáles de DASHBOARD ve cada modo, en el orden en que las nombra; un clic la cambia y queda guardado en ese modo</small></h2>'];
-    if (!hay.length) return [...h, '<div class="fila dim">leyendo las pestañas…</div>'];
-    const puesto = modos.puesto();
-    for (const m of modos.lista()) {
+    if (!hay.length) return LEYENDO;
+    return modos.lista().map(m => {
         const filas = modos.filasDe(m);
-        h.push(`<div class="fila dim"><span class="i">${iconoDe(m)}</span>${esc(m.nombre)}`
-            + `${m.clave === puesto.clave ? '<span class="dim"> · el puesto</span>' : ''}<span class="der">${origenFilas(m, hay)}</span></div>`);
-        const opcion = (clave: string, texto: string, si: boolean, ayuda: string, icono: string, oculta = false) =>
-            `<a class="mu-modo${si ? ' si' : ''}${oculta ? ' oculta' : ''}" data-accion="modo-fila" data-valor="${esc(`${m.clave} ${clave}`)}" title="${esc(ayuda)}">`
-            + `<span class="i">${si ? I.hecha : ''}</span><span class="i">${icono}</span>${esc(texto)}</a>`;
         const todas = !filasModo.elegidas(filas);
         const primera = filasModo.elegidas(filas)?.find(k => hay.some(x => x.clave === k && !x.oculta));
-        h.push(`<div class="mu-modos">${hay.map(p => {
+        return filaDePestanas(m, hay) + varias(`las pestañas de «${m.nombre}»`, 'modo-fila', [...hay.map(p => {
             const si = filasModo.ve(filas, p.clave);
-            const ayuda = p.oculta ? `${p.nombre}: oculta en ⚙ pestañas, no se ve en ningún modo; un clic la ${si ? 'quita de' : 'agrega a'} «${m.nombre}» igual`
-                : todas ? `«${m.nombre}» las ve todas: un clic la quita`
-                    : si ? `${p.clave === primera ? 'la primera: a la que lleva poner el modo · ' : ''}un clic la quita`
-                        : 'un clic la agrega, tras la que la precede en ⚙ pestañas';
-            return opcion(p.clave, p.nombre, si, ayuda, filasModo.icono(p.clave), p.oculta);
-        }).join('')}${opcion('*', 'todas', todas, 'todas, también las de los módulos que vengan, en el orden de ⚙ pestañas', I.lista)}</div>`);
-    }
-    h.push('<div class="fila dim">⚙ pestañas manda sobre esto: lo que oculta ahí no se ve en ningún modo (aquí, apagado), y un modo con '
-        + 'todas las ve en su orden. Un modo que nombra las suyas las muestra en el orden en que las nombra: una que se agrega entra tras '
-        + 'la que la precede en ⚙ pestañas. <a data-accion="config" data-valor="pestanas">⚙ pestañas</a></div>');
-    return h;
+            return { valor: `${m.clave} ${p.clave}`, texto: p.nombre, si, nula: p.oculta,
+                ayuda: p.oculta ? `${p.nombre}: oculta en ⚙ pestañas, no se ve en ningún modo; un clic la ${si ? 'quita de' : 'agrega a'} «${m.nombre}» igual`
+                    : todas ? `«${m.nombre}» las ve todas: un clic la quita`
+                        : si ? `${p.clave === primera ? 'la primera: a la que lleva poner el modo · ' : ''}un clic la quita`
+                            : 'un clic la agrega, tras la que la precede en ⚙ pestañas' };
+        }), { valor: `${m.clave} *`, texto: 'todas', si: todas, ayuda: 'todas, también las de los módulos que vengan, en el orden de ⚙ pestañas' }]);
+    }).join('')
+        + nota('<a data-accion="config" data-valor="pestanas">⚙ pestañas</a> manda sobre esto: lo que oculta ahí no se ve en ningún modo (aquí, apagado), y un modo con '
+            + 'todas las ve en su orden. Un modo que nombra las suyas las muestra en el orden en que las nombra: una que se agrega entra tras '
+            + 'la que la precede en ⚙ pestañas.');
 }
 
 export const modosSeccion: FabricaSeccion = ctx => {
@@ -189,68 +190,63 @@ export const modosSeccion: FabricaSeccion = ctx => {
         if (error) void ui.falla(`telar: no se guardó: ${error}`);
     };
 
-    const elegirValor = async (a: modos.Ajuste) => {
-        const actual = modos.valor(a.clave);
+    /** Un ajuste del modo puesto, como campo: cómo se elige o se escribe, y qué de lo escrito vale. */
+    const deAjuste = (a: modos.Ajuste): CampoConfig => {
+        const base = { nombre: a.nombre, ayuda: a.ayuda || 'para este modo, hasta cambiar de modo' };
+        const campo = (editable: Omit<Editable, 'valor'>, leer: (t: string) => modos.Valor | { error: string } = t => t): CampoConfig => ({ editable,
+            valor: () => { const v = modos.valor(a.clave); return v === undefined || (a.clave === 'columnas' && v === 0) ? '' : String(v); },
+            guardar: async t => {
+                const v = leer(t);
+                if (typeof v === 'object') return v.error;
+                modos.poner(a.clave, v);
+                return '';
+            } });
+        // de un tema, además, cómo es; y los temas son los de la página, con los propios (⚙ temas)
         if (a.opciones.length) {
-            // de un tema, además, cómo es; y los temas son los de la página, con los propios (⚙ temas)
-            const como = (o: string) => (a.clave === 'tema' ? temas.de(o)?.descripcion ?? '' : '');
-            const opciones = a.clave === 'tema' ? temas.todos().map(t => t.clave) : a.opciones;
-            const e = await ui.elegir(opciones.map(o => ({ label: mostrarValor(a.clave, o), ...o === actual ? { marcada: true } : {},
-                description: como(o), id: o })),
-                { titulo: `${a.nombre} · en «${modos.puesto().nombre}»`, placeholder: a.ayuda || 'para este modo, hasta cambiar de modo' });
-            if (e) modos.poner(a.clave, e.id);
-            return;
+            return campo({ ...base, tipo: 'lista', valores: (a.clave === 'tema' ? temas.todos().map(t => t.clave) : a.opciones)
+                .map(o => ({ valor: o, nombre: mostrarValor(a.clave, o), ...a.clave === 'tema' ? { ayuda: temas.de(o)?.descripcion ?? '' } : {} })) });
         }
+        // vacío: el modo no filtra
         if (a.clave === 'etiquetas') {
-            // separadas por coma; vacío: el modo no filtra
-            const t = await ui.campo({ titulo: `${a.nombre} · en «${modos.puesto().nombre}»`, valor: String(actual ?? '').split(',').join(', '),
-                placeholder: 'trabajo', ayuda: `${a.ayuda}. Separadas por coma; a un hilo se le ponen desde su menú (${I.menu} › etiquetas…)` });
-            if (t === undefined) return;
-            const lista = t.toLowerCase().split(/[,\s]+/).map(e => e.replace(/^#/, '')).filter(Boolean);
-            if (lista.some(e => !/^[a-z0-9áéíóúüñ][a-z0-9áéíóúüñ-]{0,23}$/.test(e))) { void ui.falla('telar: minúsculas, números y guiones; hasta 24 letras cada una'); return; }
-            modos.poner('etiquetas', [...new Set(lista)].join(','));
-            return;
+            return campo({ ...base, tipo: 'texto', vacio: 'todos los hilos', ayuda: `${a.ayuda}. Separadas por coma; a un hilo se le ponen desde su ⋯ › etiquetas…` }, t => {
+                const lista = t.toLowerCase().split(/[,\s]+/).map(e => e.replace(/^#/, '')).filter(Boolean);
+                return lista.some(e => !/^[a-z0-9áéíóúüñ][a-z0-9áéíóúüñ-]{0,23}$/.test(e)) ? { error: 'minúsculas, números y guiones; hasta 24 letras cada una' }
+                    : [...new Set(lista)].join(',');
+            });
         }
-        if (a.clave === 'proyectos' || a.clave === 'negocios' || a.clave === 'iniciativas') {
-            // nombres de arquetipos del perfil, separados por coma (llevan espacios: «proyecto cerrado»); vacío vale
-            const t = await ui.campo({ titulo: `${a.nombre} · en «${modos.puesto().nombre}»`, valor: String(actual ?? '').split(',').join(', '),
-                placeholder: { proyectos: 'proyecto, proyecto propio', negocios: 'deal', iniciativas: 'iniciativa' }[a.clave], ayuda: `${a.ayuda}. Separados por coma` });
-            if (t === undefined) return;
-            const lista = t.toLowerCase().split(',').map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean);
-            modos.poner(a.clave, [...new Set(lista)].join(','));
-            return;
-        }
-        if (a.clave === 'agrupar_iniciativas') {
-            // un campo del frontmatter de cada iniciativa; vacío: sin agrupar
-            const t = await ui.campo({ titulo: `${a.nombre} · en «${modos.puesto().nombre}»`, valor: String(actual ?? ''),
-                placeholder: '{frontmatter:programa}', ayuda: a.ayuda,
-                validar: t => !t.trim() || /^\{?\s*(?:frontmatter\s*:\s*)?[A-Za-z_][\w-]*\s*\}?$/.test(t.trim()) ? undefined
-                    : 'un campo del frontmatter: {frontmatter:<clave>}' });
-            if (t === undefined) return;
-            const clave = /([A-Za-z_][\w-]*)\s*\}?$/.exec(t.trim())?.[1];
-            modos.poner('agrupar_iniciativas', clave ? `{frontmatter:${clave}}` : '');
-            return;
-        }
+        // vacío: en ninguna pantalla. Las claves son las de las pestañas (⚙ pestañas) y las vistas de un hilo
         if (a.clave === 'campo') {
-            // vacío: en ninguna pantalla. Las claves son las de las pestañas (⚙ pestañas) y las vistas de un hilo
-            const t = await ui.campo({ titulo: `${a.nombre} · en «${modos.puesto().nombre}»`, valor: String(actual ?? ''),
-                placeholder: 'ahora=banda, calendario=fondo 0.15',
-                ayuda: `${a.ayuda}. Pantallas: ${ctx.dashboard.pestanas().map(p => p.clave).join(', ')}, conversacion, lectura; * las demás`,
-                validar: t => t.split(',').every(x => !x.trim() || /^\s*[^=\s]+\s*=\s*(banda|fondo|nada)(\s+\d*\.?\d+)?\s*$/.test(x)) ? undefined
-                    : 'cada una «pantalla=banda|fondo|nada [intensidad]», separadas por coma' });
-            if (t !== undefined) modos.poner('campo', t.split(',').map(x => x.trim()).filter(Boolean).join(', '));
-            return;
+            return campo({ ...base, tipo: 'texto', vacio: 'en ninguna pantalla',
+                ayuda: `${a.ayuda}. Pantallas: ${ctx.dashboard.pestanas().map(p => p.clave).join(', ')}, conversacion, lectura; * las demás` },
+            t => t.split(',').every(x => !x.trim() || /^\s*[^=\s]+\s*=\s*(banda|fondo|nada)(\s+\d*\.?\d+)?\s*$/.test(x))
+                ? t.split(',').map(x => x.trim()).filter(Boolean).join(', ') : { error: 'cada una «pantalla=banda|fondo|nada [intensidad]», separadas por coma' });
         }
-        const texto = (await ui.campo({
-            titulo: `${a.nombre} · en «${modos.puesto().nombre}»`, valor: actual === 0 ? 'todo' : String(actual ?? ''),
-            ayuda: a.ayuda,
-        }))?.trim();
-        if (!texto) return;
-        if (a.clave === 'columnas') {
-            const n = /^todo$/i.test(texto) ? 0 : Number(texto);
-            if (!Number.isInteger(n) || (n !== 0 && (n < 40 || n > 400))) { void ui.falla('telar: un número de 40 a 400, o «todo»'); return; }
-            modos.poner('columnas', n);
-        } else modos.poner(a.clave, texto);
+        if (a.clave === 'columnas') return campo({ ...base, tipo: 'numero', vacio: 'todo el ancho', unidad: 'columnas', min: 40, max: 400, entero: true }, t => Number(t || 0));
+        return campo({ ...base, tipo: 'texto' });
+    };
+    /** Los que se cambian aquí. Qué agentes y qué pestañas se ven no: lo dicen la grilla y las filas de arriba, para todos
+     *  los modos; y lo de proyectos, ⚙ proyectos. */
+    const ajustes = () => modos.ajustes().filter(x => x.clave !== 'agentes' && x.clave !== 'filas' && !deProyectos(x));
+    const campos = camposDeConfig({
+        // la del modo puesto: con otro, lo que se estaba diciendo de un cambio ya no va
+        get direccion() { return `config:modos/${modos.puesto().clave}`; }, titulo: 'este modo', seVe: () => ctx.seVe('modos'), pintar: () => seccion.pintar(),
+        declarados: () => Object.fromEntries(ajustes().map(a => [a.clave, deAjuste(a)])),
+    });
+
+    /** Los ajustes del modo puesto, por grupos, y lo que hay que saber de ellos. */
+    const filasDeAjustes = (cambios: Record<string, unknown>): string => {
+        const todos = ajustes();
+        if (!todos.length) return LEYENDO;
+        const aMano = todos.filter(a => a.clave in cambios).map(a => a.nombre);
+        const tema = modos.tema();
+        return (aMano.length ? nota(`A mano, hasta cambiar de modo: ${esc(aMano.join(', '))}.`) : '')
+            + [...new Set(todos.map(a => a.grupo))].map(g => subgrupo({ clave: `modos:ajustes:${g}`, titulo: g, ayuda: `los ajustes de ${g}`,
+                filas: () => campos.filas(todos.filter(a => a.grupo === g).map(a => a.clave))
+                    // el tema del mundo le gana al del modo: se dice cuál se ve y por qué
+                    + (todos.some(a => a.grupo === g && a.clave === 'tema') ? nota(`${tema.por === 'mundo' ? `Se ve ${esc(temas.nombre(tema.clave))}, el tema del mundo «${esc(mundo.puesto().mundo)}» `
+                        + '(<a data-accion="config" data-valor="mundos">⚙ mundos</a>); elegir otro aquí vale mientras sigas en él. ' : ''}`
+                        + 'El color de cada tinta, en <a data-accion="config" data-valor="temas">⚙ temas</a>; los temas y las densidades, uno al lado del otro, en '
+                        + '<a href="/componentes" target="_blank">el catálogo</a>.') : '') })).join('');
     };
 
     const nuevo = async () => {
@@ -261,7 +257,8 @@ export const modosSeccion: FabricaSeccion = ctx => {
         }))?.trim();
         if (!nombre) return;
         const valores: Record<string, modos.Valor> = {};
-        for (const a of modos.ajustes()) { const v = modos.valor(a.clave); if (v !== undefined) valores[a.clave] = v; }
+        // lo de proyectos va en ⚙ proyectos: un modo nuevo lo lleva solo si el puesto todavía lo dice
+        for (const a of modos.ajustes()) { const v = modos.valor(a.clave); if (v !== undefined && !(deProyectos(a) && !v)) valores[a.clave] = v; }
         // armado sobre la misma actitud que el puesto: hecho en foco, sigue siendo de foco
         const r = await cli.guardarModo(nombre, valores, nombre, modos.baseDeNuevo(nombre));
         if (!r.datos) { void ui.falla(`telar: no se pudo: ${r.error ?? 'sin respuesta'}`); return; }
@@ -290,53 +287,47 @@ export const modosSeccion: FabricaSeccion = ctx => {
         pintar(): void {
             const puesto = modos.puesto();
             const cambios = modos.cambiosAMano();
-            const h: string[] = ['<div class="fila dim">⌥⇧F foco y vuelta · ⌥⇧M el siguiente · su ícono arriba, para elegir</div>'];
-            h.push('<h2>modos<small>uno a la vez; cuál está puesto es de este navegador</small></h2>');
-            for (const m of modos.lista()) {
-                const es = m.clave === puesto.clave;
-                const acciones = [
-                    es ? '<span class="dim">puesto</span>' : modos.permitido(m.clave) ? `<a data-accion="modo-poner" data-valor="${esc(m.clave)}">poner</a>`
-                        : `<span class="dim" title="${esc(`${mundo.mundo()?.nombre ?? 'ambos'} no lo tiene: ⚙ mundos › modos`)}">no es de ${esc(mundo.mundo()?.nombre ?? 'ambos')}</span>`,
-                    m.cambiado ? `<a data-accion="modo-borrar" data-valor="${esc(m.clave)}" title="${m.de_fabrica ? 'quitar lo cambiado en la configuración' : 'borrarlo de la configuración'}">${m.de_fabrica ? 'de fábrica' : 'borrar'}</a>` : '',
-                ].filter(Boolean).join(' · ');
-                h.push(`<div class="item-pag"><div class="fila"><b>${esc(m.nombre)}</b>${m.cambiado && m.de_fabrica ? '<span class="dim"> · cambiado</span>' : ''}`
-                    + `<span class="der">${acciones}</span></div><div class="fila dim">${esc(resumen(m))}</div></div>`);
-            }
-            h.push(`<div class="fila"><a data-accion="modo-nuevo">nuevo modo…</a><span class="dim"> · con lo que se ve ahora</span></div>`);
-            h.push(...grillaAgentes(verModo, verMundo ?? mundo.puesto().mundo));
-            h.push(...pestanasDeModos(ctx));
-
             const n = Object.keys(cambios).length;
-            h.push(`<h2>«${esc(puesto.nombre)}», ahora<small>un clic cambia un ajuste en este modo, hasta cambiar de modo</small></h2>`);
-            if (n) {
-                h.push(`<div class="fila">${n === 1 ? 'un cambio' : `${n} cambios`} a mano<span class="der">`
-                    + '<a data-accion="modo-guardar" title="dejarlos escritos en este modo">guardar en este modo</a> · '
-                    + '<a data-accion="modo-descartar" title="volver a lo que dice el modo">descartar</a></span></div>');
-            }
-            let grupo = '';
-            // qué agentes y qué pestañas se ven no van aquí: lo dicen la grilla y las filas de arriba, para todos los modos
-            for (const a of modos.ajustes().filter(x => x.clave !== 'agentes' && x.clave !== 'filas')) {
-                if (a.grupo !== grupo) { grupo = a.grupo; h.push(`<div class="fila dim">${esc(grupo)}</div>`); }
-                const cambiado = a.clave in cambios;
-                h.push(`<div class="fila">&nbsp;&nbsp;${esc(a.nombre)}<span class="der">`
-                    + `<a data-accion="modo-ajuste" data-valor="${esc(a.clave)}" title="${esc(a.ayuda || 'cambiarlo en este modo')}">${esc(mostrarValor(a.clave, modos.valor(a.clave)))}</a>`
-                    + `${cambiado ? '<span class="dim"> · a mano</span>' : ''}`
-                    // el tema del mundo le gana al del modo: se dice cuál se ve y por qué
-                    + `${a.clave === 'tema' && modos.tema().por === 'mundo' ? `<span class="dim" title="lo declara el mundo (⚙ mundos); elegir uno aquí vale mientras sigas en este mundo"> · se ve ${esc(mostrarValor('tema', modos.tema().clave))}, el de «${esc(mundo.puesto().mundo)}»</span>` : ''}`
-                    // los temas y las densidades, lado a lado y en todos los estados: el catálogo de componentes (/componentes)
-                    + `${a.clave === 'tema' || a.clave === 'densidad' ? ' · <a href="/componentes" target="_blank" title="el catálogo de componentes: uno al lado del otro">verlos</a>' : ''}`
-                    // el color de cada tinta del tema que se ve: ⚙ temas
-                    + `${a.clave === 'tema' ? ` · <a data-accion="config" data-valor="temas" title="el color de cada tinta del tema que ves (⚙ temas)">colores…</a>` : ''}</span></div>`);
-            }
-            if (!modos.ajustes().length) h.push('<div class="fila dim">leyendo…</div>');
-            ctx.pintar(h);
+            const suyo = mundo.mundo()?.nombre ?? 'ambos';
+            campos.usar();
+            ctx.pintar([secciones([
+                grupo({ clave: 'modos:lista', titulo: 'modos', ayuda: 'uno a la vez; cuál está puesto es de este navegador',
+                    nuevo: botonNuevo({ accion: 'modo-nuevo' }, 'un modo nuevo, con lo que se ve ahora'),
+                    filas: () => modos.lista().map(m => {
+                        const es = m.clave === puesto.clave, puede = !es && modos.permitido(m.clave);
+                        return item({ titulo: m.nombre, inicio: [marcaUna(es)], prefijo: [{ icono: iconoDe(m), tono: 'tenue' }], sufijo: [{ texto: resumen(m), tono: 'tenue' }],
+                            apagada: !es && !puede, ayuda: `${es ? 'el puesto' : puede ? 'clic: ponerlo' : `${suyo} no lo tiene: ⚙ mundos › modos`} · ${resumen(m)}`,
+                            ...es || puede ? m.cambiado && m.de_fabrica ? { meta: { texto: 'cambiado', tono: 'tenue' as const } } : {} : { meta: { texto: `no es de ${suyo}`, tono: 'tenue' as const } },
+                            ...puede ? { accion: 'modo-poner', datos: { valor: m.clave } } : {},
+                            ...m.cambiado ? { menu: { accion: 'modo-menu', icono: I.menu, ayuda: m.de_fabrica ? 'ponerlo, o volverlo a como viene de fábrica' : 'ponerlo o borrarlo', datos: { valor: m.clave } } } : {} });
+                    }).join('') + nota('⌥⇧F foco y vuelta · ⌥⇧M el siguiente · su ícono arriba, para elegir') }),
+                grupo({ clave: 'modos:agentes', titulo: 'agentes', ayuda: 'cuáles salen en AGENTES, en cada modo; un clic lo cambia y queda guardado en ese modo',
+                    filas: () => grillaAgentes(verModo, verMundo ?? mundo.puesto().mundo).join(''), vacia: { titulo: 'no hay agentes residentes', apagada: true, inicio: [null] } }),
+                grupo({ clave: 'modos:pestanas', titulo: 'pestañas', ayuda: 'cuáles de DASHBOARD ve cada modo, en el orden en que las nombra; un clic la cambia y queda guardado en ese modo',
+                    filas: () => pestanasDeModos(ctx) }),
+                grupo({ clave: 'modos:ajustes', titulo: `«${puesto.nombre}», ahora`, ayuda: 'cada ajuste se cambia en este modo, hasta cambiar de modo',
+                    acciones: n ? [{ accion: 'modo-guardar', icono: I.guardar, ayuda: `guardar en este modo ${n === 1 ? 'el cambio' : `los ${n} cambios`} a mano` },
+                        { accion: 'modo-descartar', icono: I.deshacer, ayuda: 'descartarlos: volver a lo que dice el modo' }] as Accion[] : [],
+                    filas: () => filasDeAjustes(cambios) }),
+            ])]);
+            campos.enfocar();
         },
-        async accion(accion: string, valor: string): Promise<boolean> {
+        async accion(accion: string, valor: string, msg?: MensajeDia): Promise<boolean> {
             switch (accion) {
                 case 'modo-poner':
                     if (valor && !modos.cambiar(valor)) void ui.estado('telar: este mundo no tiene ese modo (⚙ mundos › modos)', 4000);
                     return true;
-                case 'modo-borrar': if (valor) await borrar(valor); return true;
+                case 'modo-menu': {
+                    const m = modos.lista().find(x => x.clave === valor);
+                    if (!m) return true;
+                    const e = await ui.menu([
+                        ...valor !== modos.puesto().clave && modos.permitido(valor) ? [{ label: 'ponerlo', icono: I.modo, color: C.cambiar, como: 'poner' }] : [],
+                        { label: m.de_fabrica ? 'volver a como viene de fábrica…' : 'borrarlo…', icono: m.de_fabrica ? I.deshacer : I.descartar, color: C.quitar, como: 'borrar' },
+                    ], msg?.donde, m.nombre);
+                    if (e?.como === 'poner') modos.cambiar(valor);
+                    if (e?.como === 'borrar') await borrar(valor);
+                    return true;
+                }
                 case 'modo-nuevo': await nuevo(); return true;
                 case 'modo-guardar': {
                     const error = await modos.guardarCambios();
@@ -356,12 +347,7 @@ export const modosSeccion: FabricaSeccion = ctx => {
                     return true;
                 }
                 case 'modo-agentes-ver': verModo = valor; seccion.pintar(); return true;
-                case 'modo-agentes-mundo': verMundo = valor; seccion.pintar(); return true;
-                case 'modo-ajuste': {
-                    const a = modos.ajustes().find(x => x.clave === valor);
-                    if (a) await elegirValor(a);
-                    return true;
-                }
+                case 'modo-agentes-mundo': verMundo = valor === AMBOS ? '' : valor; seccion.pintar(); return true;
             }
             return false;
         },

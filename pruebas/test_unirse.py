@@ -161,6 +161,12 @@ except ImportError:  # sin el extra «serve»
 
 @unittest.skipIf(api_web is None, "sin fastapi")
 class LaPuertaEnLaPagina(LaPuerta):
+    def setUp(self):
+        super().setUp()
+        parche = mock.patch("telar.puerta.mis_direcciones", return_value={"100.70.1.1"})
+        parche.start()
+        self.addCleanup(parche.stop)
+
     def cliente(self, ip):
         from fastapi import FastAPI
 
@@ -187,6 +193,17 @@ class LaPuertaEnLaPagina(LaPuerta):
             self.assertEqual(self.cliente("100.70.1.5").post("/unirse", json={**cuerpo, "persona": "ana"}).status_code, 409)
         (cuentas.carpeta() / "servidor.conf").unlink()
         self.assertEqual(self.cliente("100.70.1.2").post("/unirse", json=cuerpo).status_code, 404)
+
+    def test_desde_la_maquina_misma_no_se_sabe_quien_pide(self):
+        # con un `tailscale serve` delante, o desde otra cuenta del servidor: whois diría que es quien administra
+        cuerpo = {"persona": "beto", "maquina": "mac", "hash": self.hash, "equipo": "faro"}
+        with mock.patch.object(unirse, "quien_es", return_value={"cuenta": "ana@example.com", "maquina": "bus"}) as quien:
+            for ip in ("100.70.1.1", "127.0.0.1"):
+                r = self.cliente(ip).post("/unirse", json=cuerpo, headers={"x-forwarded-for": "100.70.1.2"})
+                self.assertEqual(r.status_code, 403, ip)
+        quien.assert_not_called()
+        self.assertEqual(unirse.leer_pedidos(), {})
+        self.assertEqual(self.cliente("127.0.0.1").get("/unirse/servidor").status_code, 404)
 
     def test_el_tope_de_la_pagina(self):
         cuerpo = {"persona": "beto", "maquina": "mac", "hash": self.hash, "equipo": "faro"}

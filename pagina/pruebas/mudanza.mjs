@@ -75,24 +75,24 @@ function preparar() {
         : { paso: 'revisar', hora: ahora(), pendiente: PENDIENTE, destino: [{ relativa: 'proyectos/faro', existe: true, tiene: false }],
             avisos: ['sus hijos con rama (Calendario) se quedan aquí'] };
 }
-const boton = texto => [...document.querySelectorAll('dialog.mudanza button')].find(b => b.textContent.includes(texto));
+const boton = texto => [...document.querySelectorAll('dialog.ventana-mudanza button')].find(b => b.textContent.includes(texto));
 
 // ── subir y llevar ──
 {
     preparar();
     let llego = false;
     const va = M.llevar('Faro', 'servidor', () => { llego = true; });
-    await esperar(() => document.querySelector('dialog.mudanza .pendiente') && !document.querySelector('dialog.mudanza .pendiente').hidden);
-    const texto = document.querySelector('dialog.mudanza .pendiente').textContent;
+    await esperar(() => document.querySelector('dialog.ventana-mudanza .pendiente') && !document.querySelector('dialog.ventana-mudanza .pendiente').hidden);
+    const texto = document.querySelector('dialog.ventana-mudanza .pendiente').textContent;
     assert.match(texto, /proyectos\/faro · main/);
     assert.match(texto, /1 archivo de este hilo sin commitear: se commitea y se sube/);
     assert.match(texto, /plan\.md/);
     assert.match(texto, /1 archivo más sin commitear en su carpeta: no sé si es suyo, no se sube/);
     assert.match(texto, /servidor va atrás \(no tiene a1b2c3d\)/);
     assert.match(texto, /sus hijos con rama \(Calendario\) se quedan aquí/);
-    assert.deepEqual([...document.querySelectorAll('dialog.mudanza .seccion')].map(s => s.dataset.tono), ['sube', 'queda', 'info', 'aviso']);
+    assert.deepEqual([...document.querySelectorAll('dialog.ventana-mudanza .seccion')].map(s => s.dataset.tono), ['sube', 'queda', 'info', 'aviso']);
     // los tres botones, y el primero (con el foco) es subir
-    const textos = [...document.querySelectorAll('dialog.mudanza button')].map(b => b.textContent.trim());
+    const textos = [...document.querySelectorAll('dialog.ventana-mudanza button')].map(b => b.textContent.trim());
     assert.equal(textos.length, 3);
     ['subir y llevar', 'llevar igual', 'no llevarlo'].forEach((x, i) => assert.ok(textos[i].includes(x), textos[i]));
     boton('subir y llevar').click();
@@ -100,7 +100,7 @@ const boton = texto => [...document.querySelectorAll('dialog.mudanza button')].f
     assert.ok(llego, 'al llegar va a su terminal allá');
     const pedidas = cli.pedidos.filter(p => p[0] === 'llevar');
     assert.deepEqual(pedidas, [['llevar', 'Faro', 'servidor', false, false], ['llevar', 'Faro', 'servidor', false, true]]);
-    assert.equal(document.querySelector('dialog.mudanza'), null, 'el panel se cierra');
+    assert.equal(document.querySelector('dialog.ventana-mudanza'), null, 'el panel se cierra');
 }
 
 // ── llevar igual, y no llevarlo ──
@@ -120,7 +120,7 @@ const boton = texto => [...document.querySelectorAll('dialog.mudanza button')].f
     await no;
     assert.equal(llego, false);
     assert.equal(cli.pedidos.filter(p => p[0] === 'llevar').length, 1, 'no se vuelve a pedir');
-    assert.equal(document.querySelector('dialog.mudanza'), null);
+    assert.equal(document.querySelector('dialog.ventana-mudanza'), null);
 }
 
 // ── nada que subir de este hilo, solo lo de su carpeta: no se ofrece subir ──
@@ -143,7 +143,7 @@ const boton = texto => [...document.querySelectorAll('dialog.mudanza button')].f
     preparar();
     const va = M.llevar('Faro', 'laptop', () => {}, { desde: 'servidor', a: '' });
     await esperar(() => boton('subir y llevar'));
-    assert.match(document.querySelector('dialog.mudanza .arriba').textContent, /trayendo «Faro» de servidor a/);
+    assert.match(document.querySelector('dialog.ventana-mudanza .arriba').textContent, /trayendo «Faro» de servidor a/);
     boton('subir y llevar').click();
     await va;
     assert.deepEqual(cli.pedidos.filter(p => p[0] === 'traer'), [['traer', 'Faro', 'servidor', false, '', false], ['traer', 'Faro', 'servidor', false, '', true]]);
@@ -171,16 +171,16 @@ const boton = texto => [...document.querySelectorAll('dialog.mudanza button')].f
     let llego = false;
     const va = M.seguirAqui('Faro', 'laptop', 'servidor', () => { llego = true; });
     await esperar(() => boton('seguir aquí'));
-    assert.match(document.querySelector('dialog.mudanza .arriba').textContent, /siguiendo «Faro», con laptop apagada, en/);
-    assert.match(document.querySelector('dialog.mudanza .pendiente').textContent, /faltan unos 2,6 MB/);
-    assert.deepEqual([...document.querySelectorAll('dialog.mudanza .paso')].map(s => s.textContent.slice(1)),
+    assert.match(document.querySelector('dialog.ventana-mudanza .arriba').textContent, /siguiendo «Faro», con laptop apagada, en/);
+    assert.match(document.querySelector('dialog.ventana-mudanza .pendiente').textContent, /faltan unos 2,6 MB/);
+    assert.deepEqual([...document.querySelectorAll('dialog.ventana-mudanza .paso')].map(s => s.textContent.slice(1)),
         ['mirar la copia de aquí', 'tomarlo y abrirlo aquí', 'listo'], 'ni copiar ni cerrar allá');
     assert.ok(boton('no seguirlo'));
     boton('seguir aquí').click();
     await va;
     assert.ok(llego, 'al seguirlo, a su terminal aquí');
     assert.deepEqual(cli.pedidos.map(p => p[0]), ['seguirRevisar', 'seguir']);
-    assert.equal(document.querySelector('dialog.mudanza'), null);
+    assert.equal(document.querySelector('dialog.ventana-mudanza'), null);
 
     // no seguirlo: no se toma nada
     cli.pedidos.length = 0;
@@ -194,7 +194,7 @@ const boton = texto => [...document.querySelectorAll('dialog.mudanza button')].f
     cli.respuestas.revision = () => ({ puede: false, por_que_no: 'laptop está en línea: «traer aquí» lo trae entero' });
     const ya = M.seguirAqui('Faro', 'laptop', 'servidor', () => {});
     await esperar(() => boton('cerrar'));
-    assert.match(document.querySelector('dialog.mudanza .linea').textContent, /está en línea/);
+    assert.match(document.querySelector('dialog.ventana-mudanza .linea').textContent, /está en línea/);
     boton('cerrar').click();
     await ya;
 
@@ -207,7 +207,7 @@ const boton = texto => [...document.querySelectorAll('dialog.mudanza button')].f
     boton('seguir aquí').click();
     await cambio;
     assert.equal(llego, false);
-    assert.match(document.querySelector('dialog.mudanza .linea').textContent, /no lo tomé/);
+    assert.match(document.querySelector('dialog.ventana-mudanza .linea').textContent, /no lo tomé/);
     boton('cerrar').click();
 }
 

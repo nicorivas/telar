@@ -15,7 +15,7 @@
 //   cuidado. Si además tienen dueño, el título lo dice («· la hace Leo»).
 // · **delegadas**: activas con un dueño que no es la persona (`dueño`), agrupadas por su dueño; la persona, en la tinta
 //   de lo que es de otro. Son lo que la persona le pidió a otro: también es lo que le deben, pero no está detenido.
-// Lo de la persona (sin dueño, o a su nombre) no entra.
+// Lo que no dice dueño, o está a nombre de la persona, no entra: nadie se lo debe.
 //
 // La antigüedad es desde cuándo la tiene otro (`desde`: la línea de la historia que la puso a esperar o le dio dueño; sin
 // ninguna, su creación). Lo último que pasó es la última línea de su historia que no edita campos sueltos (`ultimo`):
@@ -31,11 +31,12 @@
 import { barraBuscar } from '../../componentes/buscador';
 import { contarFiltro, filtros, marcarFiltros } from '../../componentes/filtros';
 import { item, pieza, type Pieza } from '../../componentes/item';
-import { Plegado, seccion, type Memoria } from '../../componentes/seccion';
+import { Plegado, seccion } from '../../componentes/seccion';
+import { enNavegador } from '../../web/memoria';
 import { esc, limpiarMd, normalizar } from '../../estilo';
 import { I } from '../../web/iconos';
-import { esMia, leidoProveedores, pendientes, type Pendiente } from './dia';
-import { edad } from './esperas';
+import { esMiNombre, fueraDe, leidoProveedores, pendientes, type Pendiente } from './dia';
+import { edad } from './espera';
 import { fecha, piezasTarea } from './fila-tarea';
 import type { Accion, Pantalla, Tablero } from './pantalla';
 
@@ -64,9 +65,12 @@ export function compromisos(lista: Pendiente[]): Compromiso[] {
     const salida: Compromiso[] = [];
     for (const p of lista) {
         const f = p.fila;
+        // lo fuera de formato (una casilla que solo copia una tarea, o no dice de quién es) se ve solo con su filtro, en
+        // «tareas»: aquí estaría dos veces, o sin persona
+        if (fueraDe(f)) continue;
         const espera = (f.espera ?? '').replace(/^@/, '').trim();
         const dueno = (f.dueno ?? '').trim();
-        const ajeno = !!dueno && !esMia(dueno);
+        const ajeno = !!dueno && !esMiNombre(dueno);
         if (espera) salida.push({ p, clase: 'espera', persona: espera, dueno: ajeno && normalizar(dueno) !== normalizar(espera) ? dueno : '', desde: iso(f.desde) });
         else if (ajeno) salida.push({ p, clase: 'delegada', persona: dueno, dueno: '', desde: iso(f.desde) });
     }
@@ -176,7 +180,7 @@ export function cuerpo(cs: Compromiso[], abierta: (clave: string) => boolean, o:
     // cuántas hay de cada una, también las de una persona plegada (sus filas no están en la página): las cuentas sin buscar
     const g = grupoFiltro(cs, o.filtro ?? '');
     const cuentas = g.opciones.map(x => ` data-n-${x.clave}="${x.cuenta}"`).join('');
-    const h = [`<div id="esperando" class="lista-tareas lista-esperando" data-total="${cs.length}"${cuentas}>`,
+    const h = [`<div id="esperando" class="lista-tareas lista-esperando a-sangre" data-total="${cs.length}"${cuentas}>`,
         barraBuscar({ id: 'buscar-esperando', cuenta: { id: 'esperando-cuenta' }, claseBarra: 'herram', placeholder: 'lo que te deben',
             ayuda: 'buscar en el código, el texto, la persona y lo último que pasó · ⎋ borra' }),
         filtros({ accion: 'esperando-filtro', grupos: [g] })];
@@ -203,11 +207,6 @@ export function resumen(cs: Compromiso[]): string {
     return `${cs.length} que tiene otro (${esperan} esperan, ${cs.length - esperan} delegadas) · ${personas} ${personas === 1 ? 'persona' : 'personas'}`;
 }
 
-/** El plegado de cada persona se recuerda en el navegador. */
-const memoria: Memoria = {
-    get<T>(clave: string): T | undefined { try { return JSON.parse(localStorage.getItem(clave) ?? 'null') ?? undefined; } catch { return undefined; } },
-    update(clave: string, valor: unknown) { try { localStorage.setItem(clave, JSON.stringify(valor)); } catch { /* sin almacén: dura lo que la página */ } return Promise.resolve(); },
-};
 
 export class PantallaEsperando implements Pantalla {
     readonly pantallas = ['esperando'] as const;
@@ -215,7 +214,7 @@ export class PantallaEsperando implements Pantalla {
     readonly conReloj = ['esperando'] as const;
     private q = '';
     private filtro = '';
-    private readonly plegado = new Plegado(() => memoria, 'telar.esperando.plegado');
+    private readonly plegado = new Plegado(() => enNavegador, 'telar.esperando.plegado');
 
     readonly acciones: Record<string, Accion> = {
         esperando: () => this.abrir(),

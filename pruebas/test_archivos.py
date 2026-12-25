@@ -1,4 +1,5 @@
-"""Leer y escribir archivos desde la página: dentro de la raíz o de lo que declaran las apps, y nada más."""
+"""Leer y escribir archivos desde la página: se lee todo menos lo secreto (y, a otra máquina, menos lo que veta
+`[bus] no_leer`); se escribe solo bajo la raíz o lo que declaran las apps."""
 
 from __future__ import annotations
 
@@ -32,22 +33,48 @@ class LosArchivos(Prueba):
         self.ctx = SimpleNamespace(config=SimpleNamespace(raiz=self.raiz, apps=(
             SimpleNamespace(archivo=str(self.app), memoria=str(self.memoria)),)))
 
-    def test_leer_dentro_y_no_afuera(self):
+    def test_leer_dentro_y_fuera_de_la_raiz(self):
         self.assertEqual(archivos.leer(self.ctx, "proyectos/faro/README.md").texto, "# Faro\n")
         self.assertEqual(archivos.leer(self.ctx, str(self.app)).texto, "<p>vivero</p>")
+        # fuera de la raíz: el clic de la persona ya es la decisión, y se lee
         for ruta in (str(self.afuera), "../secreto.txt", "proyectos/../../secreto.txt"):
-            with self.assertRaises(ErrorDeServicio) as e:
-                archivos.leer(self.ctx, ruta)
-            self.assertEqual(e.exception.codigo, 403, ruta)
+            self.assertEqual(archivos.leer(self.ctx, ruta).texto, "no", ruta)
         with self.assertRaises(ErrorDeServicio) as e:
             archivos.leer(self.ctx, "proyectos/faro/NO.md")
         self.assertEqual(e.exception.codigo, 404)
 
-    def test_un_enlace_que_escapa_no_se_sigue(self):
+    def test_lo_secreto_no_se_lee_en_ninguna_parte(self):
+        from unittest import mock
+
+        casa = Path(self.tmp.name) / "casa"
+        (casa / ".ssh").mkdir(parents=True)
+        (casa / ".ssh" / "config").write_text("Host x")
+        (casa / ".config" / "gh").mkdir(parents=True)
+        (casa / ".config" / "gh" / "hosts.yml").write_text("token")
+        token = Path(self.tmp.name) / "bus-token"
+        token.write_text("t")
+        for n in (".env", ".env.local", "id_ed25519", "servidor.pem", "panel.llave"):
+            (self.raiz / n).write_text("llave")
+        (self.raiz / ".env.example").write_text("A=")
+        (self.raiz / "id_ed25519.pub").write_text("publica")
+        os.symlink(casa / ".ssh" / "config", self.raiz / "atajo-a-ssh")
+        self.ctx.config.bus = SimpleNamespace(token=str(token), no_leer=())
+        with mock.patch.dict(os.environ, {"HOME": str(casa)}):
+            for ruta in (str(casa / ".ssh" / "config"), str(casa / ".ssh"), "~/.config/gh/hosts.yml", str(token),
+                         ".env", ".env.local", "id_ed25519", "servidor.pem", "panel.llave", "atajo-a-ssh"):
+                with self.assertRaises(ErrorDeServicio) as e:
+                    archivos.leer(self.ctx, ruta)
+                self.assertEqual(e.exception.codigo, 403, ruta)
+                with self.assertRaises(ErrorDeServicio):
+                    archivos.para_bajar(self.ctx, ruta)
+            # lo de muestra y la llave pública, sí
+            self.assertEqual(archivos.leer(self.ctx, ".env.example").texto, "A=")
+            self.assertEqual(archivos.leer(self.ctx, "id_ed25519.pub").texto, "publica")
+            self.assertIn("~/.ssh", archivos.secreto(self.ctx, (casa / ".ssh" / "config").resolve()))
+
+    def test_un_enlace_se_sigue_y_cuenta_lo_que_apunta(self):
         os.symlink(self.afuera, self.raiz / "atajo.txt")
-        with self.assertRaises(ErrorDeServicio) as e:
-            archivos.leer(self.ctx, "atajo.txt")
-        self.assertEqual(e.exception.codigo, 403)
+        self.assertEqual(archivos.leer(self.ctx, "atajo.txt").texto, "no")
 
     def test_buscar_md_sin_ocultos(self):
         r = archivos.buscar_md(self.ctx, "proyectos/faro")
@@ -71,16 +98,15 @@ class LosArchivos(Prueba):
         archivos._de_paginas["memoria"].clear()
         self.addCleanup(archivos._de_paginas["archivo"].clear)
         self.addCleanup(archivos._de_paginas["memoria"].clear)
-        with self.assertRaises(ErrorDeServicio):
-            archivos.leer(self.ctx, str(estado / "babel.html"))
         from telar.servicios import Pagina
         archivos.anotar_lienzos(Pagina(bloques=[{"lienzo": {"archivo": str(estado / "babel.html"),
                                                              "memoria": str(estado / "babel.json")}}]))
         self.assertEqual(archivos.leer(self.ctx, str(estado / "babel.html")).texto, "<p>babel</p>")
         archivos.escribir(self.ctx, str(estado / "babel.json"), '{"nivel": 2}')
         self.assertEqual((estado / "babel.json").read_text(), '{"nivel": 2}')
+        # la memoria se escribe solo si una página la nombró
         with self.assertRaises(ErrorDeServicio):
-            archivos.leer(self.ctx, str(estado / "otro.html"))
+            archivos.escribir(self.ctx, str(estado / "otra.json"), "{}")
 
     def test_un_repo_de_la_configuracion_se_lee_y_no_se_escribe(self):
         otro = Path(self.tmp.name) / "empresa"
@@ -116,13 +142,33 @@ class LosArchivos(Prueba):
 
     def test_lo_que_responde_el_nodo(self):
         self.assertTrue(archivos.leer_para_otra(self.ctx, {"ruta": "proyectos/faro/README.md"})["ok"])
-        r = archivos.leer_para_otra(self.ctx, {"ruta": str(self.afuera)})
+        self.assertTrue(archivos.leer_para_otra(self.ctx, {"ruta": str(self.afuera)})["ok"])
+        (self.raiz / ".env").write_text("llave")
+        r = archivos.leer_para_otra(self.ctx, {"ruta": ".env"})
         self.assertEqual((r["ok"], r["codigo"]), (False, 403))
+
+    def test_lo_que_veta_no_leer_no_se_lo_da_a_otra_maquina(self):
+        (self.raiz / "personal").mkdir()
+        (self.raiz / "personal" / "diario.md").write_text("hoy")
+        self.ctx.config.bus = SimpleNamespace(no_leer=("personal",))
+        # aquí, se lee: no_leer es lo que no lee otra máquina
+        self.assertEqual(archivos.leer(self.ctx, "personal/diario.md").texto, "hoy")
+        for pedido in ({"ruta": "personal/diario.md"}, {"ruta": str(self.raiz / "personal" / "diario.md")}):
+            r = archivos.leer_para_otra(self.ctx, pedido)
+            self.assertEqual((r["ok"], r["codigo"]), (False, 403), pedido)
+            self.assertIn("no_leer", r["error"])
+        d = archivos.leer_para_otra(self.ctx, {"ruta": "personal/diario.md", "documento": True})["documento"]
+        self.assertEqual((d["falla"]["caso"], d["markdown"]), ("secreto", ""))
+        r = archivos.escribir_para_otra(self.ctx, {"ruta": "personal/diario.md", "texto": "x", "version": "v"})
+        self.assertEqual((r["ok"], r["codigo"]), (False, 403))
+        self.assertEqual((self.raiz / "personal" / "diario.md").read_text(), "hoy")
+        # lo demás, sí
+        self.assertTrue(archivos.leer_para_otra(self.ctx, {"ruta": "proyectos/faro/README.md"})["ok"])
 
 
 class LaCarpetaDeUnHilo(Prueba):
-    """La carpeta de un hilo de aquí se lee aunque esté fuera de la raíz (el worktree de un hijo con rama, un repo
-    aparte): es de la lista cerrada. Una ruta cualquiera, no; un enlace que sale de ella, tampoco."""
+    """La carpeta de un hilo de aquí es una carpeta conocida aunque esté fuera de la raíz (el worktree de un hijo con
+    rama, un repo aparte): el visor la recorre y ahí se comenta. Una que abarca demasiado (la carpeta personal), no."""
 
     def setUp(self):
         super().setUp()
@@ -162,14 +208,15 @@ class LaCarpetaDeUnHilo(Prueba):
         self.assertEqual(archivos.leer(self.ctx, str(self.aparte / "nota.md")).texto, "aparte")
         self.assertEqual(archivos.base_de(self.ctx, self.worktree / "docs" / "oauth.md"), self.worktree)
 
-    def test_lo_de_afuera_no(self):
+    def test_lo_de_afuera_se_lee_pero_no_es_una_carpeta_conocida(self):
         for ruta in (str(self.afuera), "../secreto.txt", str(self.worktree / "atajo.txt"), "../worktrees/faro-calendario/atajo.txt",
-                     str(self.ajeno / "nota.md"), str(Path.home() / ".ssh" / "id_ed25519")):
-            with self.assertRaises(ErrorDeServicio) as e:
-                archivos.leer(self.ctx, ruta)
-            self.assertEqual(e.exception.codigo, 403, ruta)
-            with self.assertRaises(ErrorDeServicio):
-                archivos.para_bajar(self.ctx, ruta)
+                     str(self.ajeno / "nota.md")):
+            self.assertTrue(archivos.leer(self.ctx, ruta).texto, ruta)
+            self.assertTrue(archivos.para_bajar(self.ctx, ruta).is_file())
+        self.assertIsNone(archivos.base_de(self.ctx, self.afuera.resolve()))
+        self.assertIsNone(archivos.base_de(self.ctx, (self.ajeno / "nota.md").resolve()))
+        # la carpeta personal no es la de un hilo, aunque uno esté vinculado a ella
+        self.assertNotIn(Path.home().resolve(), archivos.carpetas_de_hilos(self.ctx))
 
     def test_se_lee_y_no_se_escribe(self):
         self.assertEqual(archivos.para_bajar(self.ctx, str(self.worktree / "docs" / "oauth.md")).name, "oauth.md")

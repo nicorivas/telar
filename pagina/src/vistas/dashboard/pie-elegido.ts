@@ -1,8 +1,9 @@
 // El pie de lo elegido: al pie de la pantalla entera, de borde a borde, dos filas del alto de las barras, cada una con su
 // línea arriba: las acciones de lo elegido (componentes/casillas.ts) y la barra de mensaje sobre él (web/mensaje.ts:
-// escribirle a su hilo, a otro o a un agente con lo elegido como contexto). Lo ponen «tareas» (foco.ts: la tarjeta
-// elegida), proyectos (proyectos.ts: el proyecto elegido) y la ficha de una lectura (leer.ts), en el mismo lugar y con
-// el mismo alto. Sin nada elegido, no hay pie: ni acciones ni barra.
+// escribirle a su hilo, a otro o a un agente con lo elegido como contexto). Lo ponen «tareas» (lista-tareas.ts: la
+// tarea elegida), proyectos (proyectos.ts: el proyecto elegido) y la ficha de una lectura (leer.ts), en el mismo lugar y con
+// el mismo alto. Sin nada elegido, no hay pie: ni acciones ni barra. La pestaña de un módulo (bloques.ts) lo pone solo con
+// la barra (`pieMensaje`): las acciones de lo elegido son de su lienzo.
 //
 // Si lo elegido tiene una conversación («conversar» en la barra: web/conversar.ts), el pie lleva además su panel: la
 // conversación con el agente sobre lo elegido, como un hilo abierto con lo que se lee arriba. Lo pone la barra de mensaje
@@ -24,4 +25,9 @@ export function pieElegido(acciones: PropsCasillas, mensaje: string): string {
  *  casillas. `clase`: la de más del pie (`con-actos`: los actos de una lectura, que en el teléfono van arriba). */
 export function pieConBotones(botones: Boton[], mensaje: string, clase = ''): string {
     return `<div class="pie-elegido con-botones${clase ? ` ${clase}` : ''}"><div class="pie-acciones">${pieBotones(botones, { clase: 'pie-botones' })}</div>${mensaje}</div>`;
+}
+
+/** El pie solo con la barra de mensaje, sin acciones: el de la pestaña de un módulo (bloques.ts), cuyo lienzo tiene las suyas. */
+export function pieMensaje(mensaje: string): string {
+    return `<div class="pie-elegido solo-mensaje">${mensaje}</div>`;
 }

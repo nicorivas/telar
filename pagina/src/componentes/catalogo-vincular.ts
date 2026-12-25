@@ -54,11 +54,7 @@ function escenas(variante: VarianteVincular): [string, string, EstadoVincular][]
 /** «las dos»: la frase y el formulario, en las mismas escenas, una al lado de la otra (en la primera columna de temas). */
 export function seccionDos<C>(columna: C, celda: Celda<C>): string {
     const h = ['<section class="cat-vincular">',
-        '<p class="dim">La ventana de vincular (<code>componentes/vincular.ts</code>, <code>media/css/vincular.css</code>; en la página, '
-        + '<code>vistas/dashboard/vincular.ts</code>). A la izquierda <b>la frase</b>, la elegida: cada parte del vínculo es un campo de la casa '
-        + '(<a href="#campo-editable">campo editable</a>) y sus etiquetas se leen como la frase, «esta lectura · complementa · a la nota · El eslabón… · '
-        + 'porque · …». A la derecha <b>el formulario</b>: lo mismo de antes ordenado y con títulos, la frase en vivo arriba, la nota y después el vínculo. '
-        + 'Aquí, vincular y elegir dicen qué harían.</p>',
+        '<p class="dim">A la izquierda la frase, que quedó; a la derecha el formulario. Vincular y elegir dicen qué harían.</p>',
         '<div class="cat-grilla" style="grid-template-columns: minmax(18ch, 24ch) repeat(2, 520px)">',
         '<div></div><div class="cat-tema">la frase (elegida)</div><div class="cat-tema">el formulario</div>'];
     const frases = escenas('frase'), forms = escenas('formulario');
@@ -72,7 +68,7 @@ export function seccionDos<C>(columna: C, celda: Celda<C>): string {
 
 /** «estados»: la frase, en cada escena y cada tema. */
 export function seccionEstados<C>(columnas: C[], celda: Celda<C>, titulos: string, grilla: string): string {
-    const h = ['<section class="cat-vincular">', '<p class="dim">La variante elegida, la frase, en cada estado y con cada tema.</p>',
+    const h = ['<section class="cat-vincular">', '',
         `<div class="cat-grilla" style="${grilla}">${titulos}`];
     for (const [nombre, nota, e] of escenas('frase')) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -101,9 +97,7 @@ export function seccionFicha<C>(columnas: C[], celda: Celda<C>, titulos: string,
         + `<div class="rotulo rotulo-grupo-rel">para vincular <span class="cuenta-rel">2</span></div>${listaTarjetas([propuesta, nombrada], 'lista-rel por-vincular')}`
         + '</section></div>';
     return ['<section>',
-        '<p class="dim">Un vínculo hecho se lee con <b>la misma frase</b> de la ventana, en la sección «vínculos» de la ficha: el círculo lleno en el '
-        + 'color de su tipo, «esta lectura», el tipo, la nota y su porqué. Debajo, <b>para vincular</b>: lo que propone la ficha (con lo que propone) '
-        + 'y lo que nombra el texto. Un clic en cualquiera abre la ventana.</p>',
+        '<p class="dim">En la ficha de una lectura: arriba lo vinculado, con su frase; debajo lo que se puede vincular. Un clic en cualquiera abre la ventana.</p>',
         `<div class="cat-grilla" style="${grilla}">${titulos}`,
         '<div class="cat-nombre">vínculos<span class="dim"> · uno hecho, una propuesta y una nombrada</span></div>',
         ...columnas.map(c => celda(c, seccionHtml, 'cat-vinculos')),
@@ -126,9 +120,7 @@ export function seccionPorQue(): string {
         ['la lista y el editor, juntos', 'La sección «vínculos» era a la vez la lista y el lugar de editar (la tarjeta se abría ahí, abajo en el teléfono). '
             + 'Ahora la sección es la lista (lo vinculado con su frase; lo que se puede vincular) y editar es la ventana; en el teléfono, la pantalla entera.'],
     ];
-    return '<section><p class="dim">Lo que confundía de la tarjeta de antes, y cómo lo resuelve la frase. El formulario arreglaba las letras y los títulos, '
-        + 'pero seguía pidiendo leer «relación», «con la nota» y «por qué» y armar la frase en la cabeza; la frase la da armada, y es la misma con que se lee '
-        + 'el vínculo hecho.</p>'
+    return '<section><p class="dim">Lo que confundía de la tarjeta de antes, y cómo lo resuelve la frase.</p>'
         + '<table class="gr-tabla cat-tabla"><tr><th>lo que confundía</th><th>ahora</th></tr>'
         + filas.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('') + '</table></section>';
 }

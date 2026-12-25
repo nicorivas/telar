@@ -1,5 +1,5 @@
-// Todo: ver y buscar todo, sin filtros ni topes (docs/propuestas/orden-por-modos.md, pasos 2 y 5). PROTOTIPO: lo muestra
-// el catálogo (/componentes#modos-mundos/todo) con datos inventados; la página todavía no lo usa. Nunca es la vista de partida,
+// Todo: ver y buscar todo, sin filtros ni topes (docs/propuestas/orden-por-modos.md, pasos 2 y 5). La usa
+// vistas/dashboard/todo.ts; el catálogo la muestra con datos inventados (/componentes#todo). Nunca es la vista de partida,
 // pero siempre está a un paso: su modo en la cabecera, ⌥⇧4, el «ver todo» de Táctica y ⌘K (que va a una cosa; Todo las
 // muestra todas).
 //
@@ -7,7 +7,7 @@
 //   / buscar en todo: tareas, casillas, esperas, correos, hilos, proyectos ________  23 de 412
 //
 //   sin buscar, las fuentes, cada una entera a un clic:
-//   ◔ te esperan   50 · 18 preguntan · la más vieja, hace 6 semanas          +14 en personal  ›
+//   ▷ táctica      50 esperan                                                 +14 en personal  ›
 //   ✓ tareas       64 · 9 vencen esta semana · 14 de deuda                    +23 en personal  ›
 //
 //   buscando, lo hallado por fuente (hasta 4 de cada una, y «+N más en tareas» la abre con lo buscado; filtrado a una

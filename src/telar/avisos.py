@@ -138,6 +138,7 @@ def _leer_vistos(config) -> dict:
 def _cambiar_vistos(config, cambio) -> dict:
     """Leer lo visto, cambiarlo (`cambio` recibe el dict y lo cambia ahí) y escribirlo entero, con candado: el nodo y la
     API lo tocan a la vez. Devuelve cómo quedó."""
+    from telar import cambios
     from telar.estado import _candado
     from telar.pasadas import _escribir
 
@@ -148,6 +149,7 @@ def _cambiar_vistos(config, cambio) -> dict:
         cambio(vistos)
         if json.dumps(vistos, sort_keys=True) != antes:
             _escribir(ruta, vistos)
+            cambios.anotar_varios(config, "avisos", [(f"archivo:{a}", "visto") for a in cambios.tocadas(json.loads(antes), vistos)])
     return vistos
 
 
@@ -165,17 +167,28 @@ def es_el_mismo(visto: dict | None, aviso: dict) -> bool:
     return isinstance(vistos, list) and set(actuales) <= set(vistos)
 
 
+#: los avisos de telar mismo que también se ven en la página de las otras máquinas (`propios`): la de cada una se los
+#: pide al nodo de esta por el bus. Lo que se cedió al volver (`seguidos`) es solo de aquí
+DE_LA_RED = ("tmux",)
+
+
+def _propios(config) -> dict:
+    """Los archivos de aviso que escribe telar mismo, sin que se declaren: clave → ruta en esta máquina."""
+    from telar import ceguera, seguir
+
+    return {"seguidos": seguir.aviso_archivo(config), ceguera.CLAVE: ceguera.aviso_archivo(config)}
+
+
 def _fuentes(config) -> list:
-    """Las fuentes declaradas (`[avisos.<clave>]`), y las de telar mismo que esta máquina tiene: lo que se cedió al
-    volver (telar.seguir), que no se declara."""
+    """Las fuentes declaradas (`[avisos.<clave>]`), y las de telar mismo que esta máquina tiene (`_propios`, las que
+    tienen archivo): lo que se cedió al volver (telar.seguir) y que no ve a tmux (telar.ceguera), que no se declaran."""
     fuentes = list(getattr(config, "avisos", ()))
     try:
-        from telar import seguir
         from telar.config import AvisoArchivo
 
-        propio = seguir.aviso_archivo(config)
-        if propio.is_file() and not any(f.clave == "seguidos" for f in fuentes):
-            fuentes.append(AvisoArchivo(clave="seguidos", archivo=str(propio)))
+        for clave, propio in _propios(config).items():
+            if propio.is_file() and not any(f.clave == clave for f in fuentes):
+                fuentes.append(AvisoArchivo(clave=clave, archivo=str(propio)))
     except Exception:  # noqa: BLE001 - sin carpeta de estado, solo las declaradas
         pass
     return fuentes
@@ -223,16 +236,32 @@ def marcar_visto_local(config, archivo: str, nivel: str = "", problemas: list | 
 
 
 def visto_para_otra(config, pedido: dict) -> dict:
-    """Lo que responde el nodo a `avisos-visto`: dar por visto un archivo que esta máquina declara."""
+    """Lo que responde el nodo a `avisos-visto`: dar por visto un archivo que esta máquina declara, o uno de telar mismo
+    de los que se ven en las otras (`propio`: su clave, DE_LA_RED)."""
     problemas = pedido.get("problemas")
-    return marcar_visto_local(config, str(pedido.get("archivo") or ""), str(pedido.get("nivel") or ""),
+    archivo = str(pedido.get("archivo") or "")
+    if pedido.get("propio") in DE_LA_RED:
+        archivo = str(_propios(config)[pedido["propio"]])
+    return marcar_visto_local(config, archivo, str(pedido.get("nivel") or ""),
                               problemas if isinstance(problemas, list) else None)
 
 
-def marcar_visto(config, clave: str, nivel: str = "", problemas: list | None = None) -> dict:
-    """Dar por visto el aviso de la fuente `clave`, en la máquina donde vive su archivo (por el bus si es otra)."""
+def marcar_visto(config, clave: str, nivel: str = "", problemas: list | None = None, maquina: str = "") -> dict:
+    """Dar por visto el aviso de la fuente `clave`, en la máquina donde vive su archivo (por el bus si es otra). Uno de
+    telar mismo que se ve en todas (DE_LA_RED) va con su `maquina` (la de aquí, sin ella)."""
     from telar import bus as mod_bus
 
+    if clave in DE_LA_RED and maquina and maquina != _maquina(config):
+        if not mod_bus.hay_bus(config):
+            return {"ok": False, "error": f"{clave} vive en {maquina} y no hay bus"}
+        try:
+            r = mod_bus.pedir(config, maquina, "avisos-visto", {"propio": clave, "nivel": nivel, "problemas": problemas},
+                              espera=ESPERA)
+        except Exception as e:  # noqa: BLE001 - se dice, no se cae
+            return {"ok": False, "error": str(e)}
+        if not isinstance(r, dict) or not r.get("ok"):
+            return {"ok": False, "error": str((r or {}).get("error") or f"{maquina} no contestó")}
+        return {**r, "clave": clave, "desde": maquina}
     fuente = next((f for f in _fuentes(config) if f.clave == clave), None)
     if fuente is None:
         return {"ok": False, "error": f"no hay un aviso «{clave[:40]}» en la configuración ([avisos.<clave>])"}
@@ -267,9 +296,31 @@ def locales(config, archivos: list[str] | None = None) -> list[dict]:
 
 
 def para_otra(config, pedido: dict) -> dict:
-    """Lo que responde el nodo a `avisos-archivo`: los avisos de los archivos pedidos que esta máquina declara."""
+    """Lo que responde el nodo a `avisos-archivo`: los avisos de los archivos pedidos que esta máquina declara, y los de
+    telar mismo que se pidan por clave (`propios`, de DE_LA_RED), cada uno con su `propio`."""
     archivos = [str(a) for a in pedido.get("archivos") or [] if isinstance(a, str)]
-    return {"ok": True, "avisos": locales(config, archivos)}
+    salida = locales(config, archivos) if archivos else []
+    pedidos = [c for c in pedido.get("propios") or [] if c in DE_LA_RED]
+    if pedidos:
+        rutas = {str(r): c for c, r in _propios(config).items() if c in pedidos}
+        salida += [{**a, "propio": rutas[_llave(a["archivo"])]} for a in locales(config, list(rutas))
+                   if _llave(a["archivo"]) in rutas]
+    return {"ok": True, "avisos": salida}
+
+
+def _otras_en_linea(config) -> list[str]:
+    """Las otras máquinas de esta persona que están en línea (su foto del espejo, vigente): a esas se les piden los
+    avisos de telar mismo (DE_LA_RED). Una fuera de línea no contestaría, y esperarla demoraría la franja."""
+    from telar import bus as mod_bus
+    from telar import espejo
+
+    if not mod_bus.hay_bus(config):
+        return []
+    aqui = _maquina(config)
+    try:
+        return [f["nombre"] for f in espejo.leer_todos(config) if f.get("en_linea") and f.get("nombre") != aqui]
+    except Exception:  # noqa: BLE001 - sin fotos legibles, ninguna
+        return []
 
 
 def de_todas(config) -> dict:
@@ -284,24 +335,34 @@ def de_todas(config) -> dict:
     for f in fuentes:
         if _de_aqui(config, f):
             if f.archivo in aqui:
-                avisos.append({"clave": f.clave, "maquina": "", **_sin_archivo(aqui[f.archivo])})
+                avisos.append({"clave": f.clave, "maquina": "", **_sin_archivo(aqui[f.archivo]),
+                               **({"propio": True} if f.clave in DE_LA_RED else {})})
         else:
             otras.setdefault(f.en, []).append(f)
+    # y a cada otra máquina en línea, los de telar mismo que se ven en todas (que no ve a su tmux): en el mismo pedido
+    # que lo declarado allá, si hay
+    for maquina in _otras_en_linea(config):
+        otras.setdefault(maquina, [])
     for maquina, lista in otras.items():
         if not mod_bus.hay_bus(config):
             fallas.update({f.clave: f"vive en {maquina} y no hay bus" for f in lista})
             continue
         try:
-            r = mod_bus.pedir(config, maquina, "avisos-archivo", {"archivos": [f.archivo for f in lista]}, espera=ESPERA)
+            r = mod_bus.pedir(config, maquina, "avisos-archivo",
+                              {"archivos": [f.archivo for f in lista], "propios": list(DE_LA_RED)}, espera=ESPERA)
         except Exception as e:  # noqa: BLE001 - una máquina que no contesta no tumba las demás
             r = {"ok": False, "error": str(e)}
         if not r.get("ok"):
             fallas.update({f.clave: str(r.get("error") or f"{maquina} no contestó") for f in lista})
             continue
-        suyos = {a.get("archivo"): a for a in r.get("avisos") or [] if isinstance(a, dict)}
+        suyos = {a.get("archivo"): a for a in r.get("avisos") or [] if isinstance(a, dict) and not a.get("propio")}
         for f in lista:
             if f.archivo in suyos:
                 avisos.append({"clave": f.clave, "maquina": maquina, **_sin_archivo(suyos[f.archivo])})
+        # los de telar mismo: lo que llega de otra máquina no se confía, solo las claves que se pidieron
+        for a in r.get("avisos") or []:
+            if isinstance(a, dict) and a.get("propio") in DE_LA_RED and a.get("nivel") in ("aviso", "mal"):
+                avisos.append({"clave": a["propio"], "maquina": maquina, "propio": True, **_sin_archivo(a)})
     return {"avisos": avisos, "fallas": fallas}
 
 

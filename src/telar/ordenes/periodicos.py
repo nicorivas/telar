@@ -1,10 +1,11 @@
-"""`telar periodicos` — los procesos que corren solos cada cierto tiempo: verlos, crearlos, cambiarlos.
+"""`telar periodicos` — los procesos que corren solos, cada cierto tiempo o al cambiar algo: verlos, crearlos, cambiarlos.
 
     telar periodicos                              la lista: cuándo, qué, la próxima y la última corrida
     telar periodicos log <nombre> [--lineas N]    lo que escribió en sus últimas corridas
     telar periodicos nuevo <nombre> --cuando "0 9 * * 1-5" --comando "~/bin/resumen"
-    telar periodicos nuevo <nombre> --cuando "0 */2 * * *" --mensaje "/correo" --hilo "✉ correo" [--max 2] [--padre Secretaría]
+    telar periodicos nuevo <nombre> --cuando "0 */2 * * *" --mensaje "/correo" --hilo "✉ correo" [--max 2] [--padre Secretaría] [--efimero si]
     telar periodicos nuevo <nombre> --cuando "30 20 * * 0-4" --mensaje "/planear" --agente secretaria --despues retro-dia
+    telar periodicos nuevo <nombre> --al cambio:tareas --que completar [--quien '!hilo:Faro'] --comando "~/bin/tablero"
     telar periodicos editar <nombre> [--cuando …] [--comando …|--mensaje …] [--hilo …] [--descripcion …]
     telar periodicos pausar|activar|borrar <nombre>
     telar periodicos ahora <nombre>               correrlo ya, en segundo plano
@@ -20,9 +21,14 @@ Al editar, `--arg` se repite (con `=` si el valor empieza con guion: `--arg=--pe
 se repite (los procesos cuyo resultado usa este; `--sin-despues` los quita): es para verlo en el
 calendario, cron no espera a nadie.
 
+`--al cambio:<colección>` lo corre cuando algo de esa colección cambia, en cualquier máquina (telar.al_cambiar), en vez
+de un horario o además de él. `--que`, `--direccion` y `--quien` (se repiten; con `!`, los que no) eligen cuáles de esos
+cambios; lo que el mismo periódico escribe no lo hace correr nunca. Como mucho, una vez cada `--pausa` segundos y
+`--por-hora` veces en una hora. Lo corre el nodo, no cron. Con editar, `--al ""` se lo quita y `--cuando ""`, el horario.
+
 Se definen en `periodicos.toml`, al lado de config.toml, en la máquina que los corre; ver
 `telar.periodicos`. Todo cambio hecho por aquí reescribe el crontab al tiro (`aplicar`). Los de un
-módulo y los `[disparadores.x]` con `cuando` de la configuración (telar.disparadores) también se listan
+módulo y los `[disparadores.x]` de la configuración, la forma de antes (telar.disparadores), también se listan
 y corren aquí, pero se cambian donde se declaran.
 
 Con `--en <remoto>` (o `[periodicos] en = "<remoto>"` en la config de esta máquina) la orden
@@ -41,7 +47,7 @@ from datetime import datetime
 from telar import periodicos as mod
 from telar.ordenes import _comun
 
-AYUDA = "Los procesos que corren solos cada cierto tiempo: verlos, crearlos, cambiarlos."
+AYUDA = "Los procesos que corren solos, cada cierto tiempo o al cambiar algo: verlos, crearlos, cambiarlos."
 
 VERBOS = ("ver", "log", "nuevo", "editar", "pausar", "activar", "borrar", "ahora", "correr", "aplicar", "zona",
           "horario", "skills", "calendario")
@@ -53,12 +59,21 @@ def _analizador():
     p.add_argument("verbo", nargs="?", default="ver", choices=VERBOS)
     p.add_argument("nombre", nargs="?", default="", help="el proceso (o la zona, con `zona`)")
     p.add_argument("--cuando", default=None, help="el horario, en cron: minuto hora día mes día-semana")
+    p.add_argument("--al", default=None, metavar="cambio:COLECCIÓN", help="al cambiar algo de esa colección (cambio:tareas)")
+    p.add_argument("--que", action="append", default=None, help="con --al: solo si le pasó eso (completar); «!x», si no")
+    p.add_argument("--direccion", action="append", default=None, help="con --al: solo si fue a eso (tarea:T84, «proyecto:*»)")
+    p.add_argument("--quien", action="append", default=None, help="con --al: solo si lo hizo ese (persona, telar, hilo:Faro)")
+    p.add_argument("--pausa", type=int, default=None, help=f"con --al: segundos entre dos corridas ({mod.PAUSA})")
+    p.add_argument("--por-hora", dest="por_hora", type=int, default=None,
+                   help=f"con --al: cuántas corridas en una hora, como mucho ({mod.POR_HORA})")
     p.add_argument("--comando", default=None, help="una línea de shell")
     p.add_argument("--mensaje", default=None, help="un prompt: abre un hilo con el agente")
     p.add_argument("--agente", default=None, help="con --mensaje: encargárselo a ese agente residente (su carpeta)")
     p.add_argument("--hilo", default=None, help="con --mensaje: el nombre del hilo")
     p.add_argument("--padre", default=None, help="con --mensaje y sin --agente: el hilo del que cuelga cada hilo que abre (vacío: ninguno)")
     p.add_argument("--max", type=int, default=None, help="con --mensaje: cuántos abiertos a la vez, como mucho")
+    p.add_argument("--efimero", choices=("si", "no"), default=None,
+                   help="con --mensaje y sin --agente: cada hilo que abre se cierra solo, archivado, al terminar")
     p.add_argument("--arg", action="append", default=None, help="con --mensaje: un argumento más para el agente")
     p.add_argument("--carpeta", default=None, help="dónde corre (por defecto, el hogar)")
     p.add_argument("--descripcion", default=None, help="para qué es, en una línea")
@@ -118,12 +133,14 @@ def _en_otra(ctx, nombre: str, argv: list[str]) -> int:
     return en_otra(ctx, nombre, "periodicos", argv)
 
 
-def en_otra(ctx, nombre: str, orden_telar: str, argv: list[str]) -> int:
-    """La misma orden de telar, en la otra máquina. La salida (texto o JSON) llega tal cual."""
+def en_otra(ctx, nombre: str, orden_telar: str, argv: list[str], *, aqui: bool = True) -> int:
+    """La misma orden de telar, en la otra máquina. La salida (texto o JSON) llega tal cual. `aqui`: con `--en aqui`, para
+    que allá no rebote; una orden que no tiene esa opción (`mensaje`) va sin ella."""
     remoto = next((r for r in ctx.config.remotos if r.nombre == nombre), None)
     if remoto is None:
         return _comun.queja(f"no hay un remoto «{nombre}» en [remotos]")
-    linea = f"PATH=$HOME/.local/bin:$PATH LANG=C.UTF-8 telar {orden_telar} " + shlex.join(sin_en(argv))
+    # si allá es un alias, no avisa: el nombre lo puso telar
+    linea = f"PATH=$HOME/.local/bin:$PATH LANG=C.UTF-8 {_comun.SIN_AVISO_DE_ALIAS}=1 telar {orden_telar} " + shlex.join(sin_en(argv) if aqui else argv)
     orden = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", remoto.destino, "bash -lc " + shlex.quote(linea)]
     try:
         r = subprocess.run(orden, capture_output=True, text=True, timeout=60)
@@ -154,10 +171,16 @@ def _aqui(ctx, o) -> int:
             ult = d["ultima"]
             marca = "⏸" if not d["activo"] else ("✗" if ult.get("codigo") not in (None, 0) else "●")
             que = d["mensaje"] and (f"✦ {d['mensaje']}" + (f" → {d['agente']}" if d.get("agente") else "")) or d["comando"]
-            print(f"{marca} {d['nombre']:<20} {d['cuando']:<18} {que}")
-            detalle = [f"próxima {d['proxima'][5:16].replace('T', ' ')}" if d["proxima"] else "pausado"]
+            print(f"{marca} {d['nombre']:<20} {d['cuando'] or d['al']:<18} {que}")
+            detalle = [] if d["activo"] else ["pausado"]
+            if d["proxima"]:
+                detalle.append(f"próxima {d['proxima'][5:16].replace('T', ' ')}")
+            if d["al"]:
+                filtro = [f"{k} {' '.join(d[k])}" for k in mod.FILTROS if d[k]]
+                detalle.append("al cambiar " + ", ".join([d["al"].partition(":")[2], *filtro]))
             if ult.get("inicio"):
-                detalle.append(f"última {ult['inicio'][5:16].replace('T', ' ')} · {ult.get('resultado', 'corriendo')}")
+                detalle.append(f"última {ult['inicio'][5:16].replace('T', ' ')} · {ult.get('resultado', 'corriendo')}"
+                               + (f" · por {ult['por']}" if ult.get("por") else ""))
             print(_comun.tenue("    " + " · ".join(detalle)))
         return 0
 
@@ -218,8 +241,8 @@ def _aqui(ctx, o) -> int:
 
     if o.verbo == "aplicar":
         mod.aplicar(archivo, _telar())
-        activos = sum(1 for p in archivo.procesos if p.activo)
-        return _hecho(o, f"crontab al día: {activos} activo(s) de {len(archivo.procesos)}")
+        de_cron = [p for p in archivo.procesos if p.cuando]
+        return _hecho(o, f"crontab al día: {sum(1 for p in de_cron if p.activo)} activo(s) de {len(de_cron)}")
 
     # lo que cambia el archivo; un proceso de un módulo se cambia en su modulo.toml
     de_modulo = archivo.por_nombre(o.nombre) if o.verbo in ("editar", "pausar", "activar", "borrar") and o.nombre else None
@@ -238,7 +261,7 @@ def _aqui(ctx, o) -> int:
         if not o.nombre:
             return _comun.queja("¿cómo se llama? telar periodicos nuevo <nombre> --cuando … --comando …")
         # el nombre de un disparador de reloj o de cambio tampoco: anotarían su corrida en el mismo archivo
-        # (telar.periodicos.choques), y el de cambio no está en `archivo`
+        # (telar.periodicos.choques)
         de_config = next((d for d in getattr(ctx.config, "disparadores", ()) if d.nombre == o.nombre and d.tipo != "tecla"), None)
         if de_config is not None:
             return _comun.queja(f"«{o.nombre}» ya es [disparadores.{o.nombre}] en {ctx.config.origen or 'config.toml'}:"
@@ -248,9 +271,11 @@ def _aqui(ctx, o) -> int:
             return _comun.queja(f"«{o.nombre}» ya lo trae el módulo {previo.modulo}: elige otro nombre")
         if previo is not None:
             return _comun.queja(f"ya hay un proceso «{o.nombre}»: telar periodicos editar {o.nombre}")
-        p = mod.Proceso(nombre=o.nombre, cuando=o.cuando or "", comando=o.comando or "", mensaje=o.mensaje or "",
+        p = mod.Proceso(nombre=o.nombre, cuando=o.cuando or "", al=o.al or "", **_filtros(o),
+                        pausa=mod.PAUSA if o.pausa is None else o.pausa,
+                        por_hora=mod.POR_HORA if o.por_hora is None else o.por_hora, comando=o.comando or "", mensaje=o.mensaje or "",
                         agente=o.agente or "", padre=o.padre or "",
-                        hilo=o.hilo or "", max_abiertos=o.max or 1, argumentos=tuple(o.arg or ()),
+                        hilo=o.hilo or "", max_abiertos=o.max or 1, efimero=o.efimero == "si", argumentos=tuple(o.arg or ()),
                         carpeta=o.carpeta or "", descripcion=o.descripcion or "", activo=not o.pausado,
                         despues=_despues(o.despues, archivo))
         p.validar()
@@ -258,18 +283,21 @@ def _aqui(ctx, o) -> int:
         hecho = f"{p.nombre}: creado"
     elif o.verbo == "editar":
         _requerir(archivo, o.nombre)
-        campos = {k: v for k, v in (("cuando", o.cuando), ("comando", o.comando), ("mensaje", o.mensaje), ("agente", o.agente),
+        campos = {k: v for k, v in (("cuando", o.cuando), ("al", o.al), ("pausa", o.pausa), ("por_hora", o.por_hora), ("comando", o.comando), ("mensaje", o.mensaje), ("agente", o.agente),
                                      ("hilo", o.hilo), ("padre", o.padre), ("max_abiertos", o.max), ("argumentos", o.arg),
                                      ("carpeta", o.carpeta), ("descripcion", o.descripcion)) if v is not None}
+        campos.update(_filtros(o))
         if o.sin_args:
             campos["argumentos"] = ()
         if o.despues is not None or o.sin_despues:
             campos["despues"] = _despues(o.despues, archivo)
         if o.activo is not None:
             campos["activo"] = o.activo == "si"
+        if o.efimero is not None:
+            campos["efimero"] = o.efimero == "si"
         if not campos:
-            return _comun.queja("¿qué cambio? --cuando, --comando, --mensaje, --agente, --hilo, --padre, --max, --arg, --sin-args, --carpeta,"
-                                " --descripcion, --activo, --despues, --sin-despues")
+            return _comun.queja("¿qué cambio? --cuando, --al, --que, --direccion, --quien, --pausa, --por-hora, --comando, --mensaje, --agente, --hilo, --padre, --max, --efimero, --arg, --sin-args,"
+                                " --carpeta, --descripcion, --activo, --despues, --sin-despues")
         mod.cambiar(archivo, o.nombre, **campos)
         hecho = f"{o.nombre}: cambiado ({', '.join(campos)})"
     elif o.verbo in ("pausar", "activar"):
@@ -287,7 +315,23 @@ def _aqui(ctx, o) -> int:
         # el archivo ya cambió: que no parezca hecho del todo, que cron sigue con lo de antes
         raise mod.ErrorDePeriodicos(f"{hecho} en {destino.name}, pero el crontab sigue como estaba ({e}): "
                                     "`telar periodicos aplicar` cuando se pueda") from e
-    return _hecho(o, hecho, nombre=o.nombre)
+    return _hecho(o, hecho + _no_corre(ctx, archivo.por_nombre(o.nombre)), nombre=o.nombre)
+
+
+def _filtros(o) -> dict:
+    """Los `--que`, `--direccion` y `--quien` que se dieron, cada uno con sus textos; uno vacío (`--que ""`) lo quita."""
+    return {k: tuple(x.strip() for x in v if x.strip()) for k in mod.FILTROS if (v := getattr(o, k)) is not None}
+
+
+def _no_corre(ctx, p: mod.Proceso | None) -> str:
+    """Si uno que corre al cambiar no va a correr desde aquí, por qué. "" si corre."""
+    from telar import bus as mod_bus
+
+    if p is None or not p.al or not p.activo:
+        return ""
+    if not mod.corren_aqui(ctx.config):
+        return f" (ojo: al cambiar corren en {ctx.config.periodicos_en}, no aquí)"
+    return "" if mod_bus.hay_bus(ctx.config) else " (ojo: sin bus no hay nodo que oiga el cambio)"
 
 
 def _despues(nombres: list[str] | None, archivo: mod.Archivo) -> tuple[str, ...]:

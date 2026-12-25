@@ -21,8 +21,9 @@ Cada cosa en su archivo, casi todos JSON de una sola forma (`hilo` → valor):
     esperas.json      hilo → {"pide": …, "clase": …, "cuando": ISO}: lo que su agente dijo al pedir algo
                       (un dato de más: roto, cuenta como vacío; ver DE_MAS)
     sesiones.json     hilo → [id de conversación, …], la principal primero
-    borradores.json   hilo → [{id, texto, creado, cambiado, al_terminar}]: los próximos prompts que la persona guarda
-                      para mandarle después (telar.borradores)
+    notas-hilos.json  hilo → [{id, texto, autor, creado, editado, …}]: las notas de cada hilo, lo que conviene recordar de
+                      su conversación, de la persona o de un hilo o un agente (telar.notas_hilo). El `borradores.json`
+                      de antes (los próximos prompts) se pasa solo la primera vez que se leen
     conversaciones.json  llave de una cosa → {hilo, desde, sobre}: la conversación ligada a lo que se mira en la página
                       (una lectura, una tarea, un proyecto), la que «conversar sobre esto» retoma (telar.servicios.conversar)
     ajenos.json       hilo de otra máquina → lo último que su dueño publicó en el bus
@@ -68,7 +69,9 @@ from datetime import date, datetime, timedelta
 from enum import Enum
 from pathlib import Path
 
+from telar import cambios
 from telar.config import Config
+from telar.direcciones import direccion_de
 from telar.modelo import Atencion, Hilo, Marca, Prioridad, normalizar_etiquetas
 from telar.salida import visible
 
@@ -117,8 +120,11 @@ ARCHIVOS = {
     "paneles": "paneles.json",
     "ids": "ids.json",
     "remotos": "remotos.json",
-    #: hilo → los próximos prompts que la persona le guarda, en orden (telar.borradores): [{id, texto, creado, cambiado,
-    #: al_terminar}]. Lo escribió ella, así que olvidar el hilo no los borra; viajan con él en la mudanza
+    #: hilo → sus notas, en el orden en que se crearon (telar.notas_hilo): [{id, texto, autor, creado, editado, nueva,
+    #: al_terminar, mandada, como}]. Son memoria de la persona, así que olvidar el hilo no las borra; viajan con él en la
+    #: mudanza
+    "notas_hilos": "notas-hilos.json",
+    #: lo de antes de las notas: los próximos prompts de la persona. Se pasa solo a `notas_hilos` (Estado._migrar_notas)
     "borradores": "borradores.json",
     #: hilo → su rama propia, si es un hijo que trabaja en su worktree (telar.ramas): ruta, carpeta, rama, base, repo
     "ramas": "ramas.json",
@@ -127,6 +133,8 @@ ARCHIVOS = {
     #: hilo → {desde, panel, conversacion, atencion, atencion_desde}: los que duermen (telar.dormir): su ventana sigue,
     #: sin su agente, hasta que algo los despierte
     "dormidos": "dormidos.json",
+    #: hilo → {desde, por, arranco, cerrado, deja}: los efímeros (telar.efimeros), que se cierran solos al terminar
+    "efimeros": "efimeros.json",
     #: página → {hilo, maquina, cuando}: lo que cada página abierta muestra ahora (telar.dormir: lo que se mira no duerme)
     "mirando": "mirando.json",
     #: hilo de otra máquina → lo último que su dueño publicó de él en el bus (lo escribe el nodo, entero)
@@ -156,6 +164,11 @@ AJENOS_CADUCA = 120
 #: los archivos que solo traen un dato de más: si están rotos (o no se leen) cuentan como vacíos y la siguiente
 #: escritura los rehace, en vez de tumbar lo que los toca de paso (renombrar, olvidar)
 DE_MAS = frozenset({"esperas", "mirando"})
+
+#: lo que no se numera como un cambio de los hilos (telar.cambios), porque se reescribe solo, cada tanto, sin que nada
+#: cambie para quien mira: los vivos (cada 30 s), lo que cada página muestra (cada 30 s) y lo que publican las otras
+#: máquinas, que la página ve por su foto (se numera al llegar, como `espejos`)
+SIN_NUMERAR = frozenset({"vivos", "mirando", "ajenos"})
 
 #: lo que se guarda del texto con que un agente pide algo (`anotar_espera`): es una línea, no un documento
 TOPE_PIDE = 400
@@ -476,6 +489,7 @@ class Estado:
         ruta = self.ruta(nombre)
         self.preparar()
         texto = json.dumps(datos, ensure_ascii=False, indent=2) + "\n"
+        antes = self._antes(nombre, datos)
         import tempfile  # aquí y no arriba: los ganchos leen el estado en cada turno, y escribir es lo raro
 
         try:
@@ -486,6 +500,29 @@ class Estado:
             os.replace(tmp, ruta)
         except OSError as e:
             raise ErrorDeEstado(f"{ruta}: no se pudo escribir: {e}") from e
+        self._numerar(nombre, antes, datos)
+
+    def _antes(self, nombre: str, datos):
+        """Lo que decía el archivo, para saber de qué hilos cambió algo; None si no se numera."""
+        if nombre in SIN_NUMERAR:
+            return None
+        try:
+            return self._leer(nombre, type(datos)())
+        except ErrorDeEstado:
+            return type(datos)()
+
+    def _numerar(self, nombre: str, antes, despues) -> None:
+        """Cada hilo del que cambió algo en un archivo del estado es un cambio de `hilos`, con el nombre del archivo como lo
+        que pasó («atencion», «prioridades»). Es el punto común por donde se escribe el estado; `marcar` y `ordenar_por`,
+        que no son JSON, numeran aparte."""
+        if antes is None:
+            return
+        tocados = cambios.tocadas(antes, despues)
+        if nombre in ("ids", "conversaciones"):
+            # id → nombre, y cosa → {hilo}: el hilo es el valor, no la clave
+            de = lambda k: (despues if k in despues else antes).get(k)  # noqa: E731
+            tocados = sorted({str(v.get("hilo", "") if isinstance(v, dict) else v) for k in tocados if (v := de(k))})
+        cambios.anotar_varios(self.carpeta, "hilos", [(direccion_de("hilo", h), nombre) for h in tocados if h])
 
     def _actualizar(self, nombre: str, cambio, defecto):
         """Leer-modificar-escribir bajo candado. `cambio(d)` muta `d` y no devuelve nada."""
@@ -811,64 +848,126 @@ class Estado:
                     if r.get("por") == padre and h not in explicitos and h not in sueltos}
         return sorted({h for h, p in explicitos.items() if p == padre} | abiertos)
 
-    # ── los borradores: los próximos prompts de la persona (telar.borradores) ─────
+    # ── las notas de cada hilo (telar.notas_hilo) ───────────────────────────────────
 
-    def borradores(self, hilo: str) -> list[dict]:
-        """Los borradores de un hilo, en orden: [{id, texto, creado, cambiado, al_terminar}]. Los que no tienen esa forma
-        (un archivo escrito a mano) no se ven."""
-        lista = self._leer("borradores", {}).get(hilo)
-        return [dict(b) for b in lista if _es_borrador(b)] if isinstance(lista, list) else []
+    def _migrar_notas(self) -> None:
+        """Los `borradores.json` de antes (los próximos prompts de la persona) pasan a `notas-hilos.json` como notas suyas,
+        sin perder ninguno: cada uno que no esté ya (por su id) va al final de su hilo, y el archivo viejo queda al lado
+        como `borradores.json.migrado`. Se mira en cada lectura: un telar más viejo que siga corriendo y escriba el viejo
+        no pierde lo suyo."""
+        viejo = self.ruta("borradores")
+        if not viejo.exists():
+            return
 
-    def todos_los_borradores(self) -> dict[str, list[dict]]:
-        """hilo → sus borradores, solo los que tienen alguno."""
+        def cambio(d):
+            try:
+                antes = json.loads(viejo.read_text(encoding="utf-8") or "{}")
+            except (OSError, json.JSONDecodeError):
+                return  # roto o a medio escribir: se intenta en la próxima lectura
+            if not isinstance(antes, dict):
+                antes = {}
+            for hilo, lista in antes.items():
+                if not isinstance(hilo, str) or not isinstance(lista, list):
+                    continue
+                actuales = d.get(hilo) if isinstance(d.get(hilo), list) else []
+                ids = {n.get("id") for n in actuales if isinstance(n, Mapping)}
+                nuevas = [_nota_de_borrador(b) for b in lista if _es_nota(b) and b["id"] not in ids]
+                if nuevas:
+                    d[hilo] = [*actuales, *nuevas]
+            try:
+                os.replace(viejo, viejo.with_name(viejo.name + ".migrado"))
+            except OSError:
+                pass
+
+        self._actualizar("notas_hilos", cambio, {})
+
+    def _leer_notas(self) -> dict:
+        self._migrar_notas()
+        return self._leer("notas_hilos", {})
+
+    def _actualizar_notas(self, cambio) -> dict:
+        self._migrar_notas()
+        return self._actualizar("notas_hilos", cambio, {})
+
+    def notas(self, hilo: str) -> list[dict]:
+        """Las notas de un hilo, en el orden en que se crearon: [{id, texto, autor, creado, editado, …}]. Las que no tienen
+        forma de nota (un archivo escrito a mano) no se ven; las de antes, sin `autor` ni `editado`, salen como de la
+        persona y editadas cuando se crearon (o con su `cambiado`)."""
+        lista = self._leer_notas().get(hilo)
+        return [_nota_leida(b) for b in lista if _es_nota(b)] if isinstance(lista, list) else []
+
+    def todas_las_notas(self) -> dict[str, list[dict]]:
+        """hilo → sus notas, solo los que tienen alguna."""
         salida = {}
-        for hilo, lista in self._leer("borradores", {}).items():
-            if isinstance(hilo, str) and isinstance(lista, list) and (buenos := [dict(b) for b in lista if _es_borrador(b)]):
-                salida[hilo] = buenos
+        for hilo, lista in self._leer_notas().items():
+            if isinstance(hilo, str) and isinstance(lista, list) and (buenas := [_nota_leida(b) for b in lista if _es_nota(b)]):
+                salida[hilo] = buenas
         return salida
 
-    def cuentas_borradores(self) -> dict[str, int]:
-        """hilo → cuántos borradores tiene: los de aquí y, de un hilo de otra máquina, los que publica su dueño (vale lo
-        de allá: lo de aquí de uno que se llevó es una copia vieja)."""
-        salida = {h: len(v) for h, v in self.todos_los_borradores().items()}
+    def cuentas_notas(self) -> dict[str, dict[str, int]]:
+        """hilo → {notas, nuevas}: cuántas tiene a la vista (sin las mandadas) y cuántas de un hilo o un agente no vio la
+        persona. Las de aquí y, de un hilo de otra máquina, lo que publica su dueño (vale lo de allá: lo de aquí de uno que
+        se llevó es una copia vieja; un telar de allá más viejo publica `borradores`)."""
+        salida = {}
+        for h, v in self.todas_las_notas().items():
+            vivas = [n for n in v if not n.get("mandada")]
+            if vivas:
+                salida[h] = {"notas": len(vivas), "nuevas": sum(1 for n in vivas if n.get("nueva"))}
         for hilo, r in self.ajenos().items():
-            n = r.get("borradores")
+            n = r.get("notas", r.get("borradores"))
+            nuevas = r.get("notas_nuevas")
             if isinstance(n, int) and not isinstance(n, bool) and n > 0:
-                salida[hilo] = n
+                salida[hilo] = {"notas": n, "nuevas": nuevas if isinstance(nuevas, int) and not isinstance(nuevas, bool) and nuevas > 0 else 0}
             else:
                 salida.pop(hilo, None)
         return salida
 
-    def guardar_borrador(self, hilo: str, texto: str, id: str = "", *, cuando: datetime | None = None) -> dict:
-        """Escribe un borrador: con `id`, el que ya estaba (su texto, en su lugar); sin él, uno nuevo al final. Devuelve
-        el borrador como quedó. KeyError si el `id` no es de ese hilo (se mandó o se borró en otra parte)."""
+    def crear_nota(self, hilo: str, texto: str, autor: str = "persona", *, cuando: datetime | None = None) -> dict:
+        """Una nota nueva, al final. La de un hilo o un agente queda `nueva` hasta que la persona la vea."""
         import secrets
 
         marca = (cuando or datetime.now()).isoformat(timespec="seconds")
         hecho: list[dict] = []
 
         def cambio(d):
-            lista = [b for b in d.get(hilo, []) if _es_borrador(b)] if isinstance(d.get(hilo), list) else []
-            if id:
-                b = next((x for x in lista if x["id"] == id), None)
-                if b is None:
-                    raise KeyError(id)
-                b.update(texto=texto, cambiado=marca)
-            else:
-                usados = {x["id"] for x in lista}
-                nuevo = f"b{secrets.token_hex(3)}"
-                while nuevo in usados:
-                    nuevo = f"b{secrets.token_hex(3)}"
-                b = {"id": nuevo, "texto": texto, "creado": marca, "cambiado": marca}
-                lista.append(b)
+            lista = [b for b in d.get(hilo, []) if _es_nota(b)] if isinstance(d.get(hilo), list) else []
+            usados = {x["id"] for x in lista}
+            nuevo = f"n{secrets.token_hex(3)}"
+            while nuevo in usados:
+                nuevo = f"n{secrets.token_hex(3)}"
+            n = {"id": nuevo, "texto": texto, "autor": autor or "persona", "creado": marca, "editado": marca}
+            if n["autor"] != "persona":
+                n["nueva"] = True
+            lista.append(n)
             d[hilo] = lista
-            hecho.append(dict(b))
+            hecho.append(_nota_leida(n))
 
-        self._actualizar("borradores", cambio, {})
+        self._actualizar_notas(cambio)
         return hecho[0]
 
-    def quitar_borrador(self, hilo: str, id: str) -> dict | None:
-        """Saca un borrador de la lista (se mandó o se borró). Devuelve el que era, o None si ya no estaba."""
+    def editar_nota(self, hilo: str, id: str, texto: str, autor: str = "persona", *, cuando: datetime | None = None) -> dict:
+        """Su texto nuevo, en su lugar (quién la escribió no cambia). Si la edita un hilo o un agente, vuelve a estar
+        `nueva`. KeyError si el `id` no es de ese hilo (se borró en otra parte)."""
+        marca = (cuando or datetime.now()).isoformat(timespec="seconds")
+        hecho: list[dict] = []
+
+        def cambio(d):
+            lista = d.get(hilo) if isinstance(d.get(hilo), list) else []
+            b = next((x for x in lista if _es_nota(x) and x["id"] == id), None)
+            if b is None:
+                raise KeyError(id)
+            b.pop("cambiado", None)
+            b.update(texto=texto, editado=marca)
+            b.setdefault("autor", "persona")
+            if (autor or "persona") != "persona":
+                b["nueva"] = True
+            hecho.append(_nota_leida(b))
+
+        self._actualizar_notas(cambio)
+        return hecho[0]
+
+    def quitar_nota(self, hilo: str, id: str) -> dict | None:
+        """La borra. Devuelve la que era, o None si ya no estaba."""
         quitado: list[dict] = []
 
         def cambio(d):
@@ -876,60 +975,95 @@ class Estado:
             if not isinstance(lista, list):
                 return
             for b in list(lista):
-                if _es_borrador(b) and b["id"] == id:
+                if _es_nota(b) and b["id"] == id:
                     lista.remove(b)
-                    quitado.append(dict(b))
+                    quitado.append(_nota_leida(b))
             if not lista:
                 d.pop(hilo, None)
 
-        self._actualizar("borradores", cambio, {})
+        self._actualizar_notas(cambio)
         return quitado[0] if quitado else None
 
-    def esperar_borrador(self, hilo: str, id: str, como: str) -> dict:
-        """Marca un borrador para que salga cuando el agente termine su turno: `como` es `escribir` (dejarlo en su entrada)
-        o `enviar` (y apretar ⏎); "" le quita la espera. Devuelve el borrador. KeyError si no está."""
+    def esperar_nota(self, hilo: str, id: str, como: str) -> dict:
+        """Marca una nota para que salga como prompt cuando el agente termine su turno: `como` es `escribir` (dejarla en
+        su entrada) o `enviar` (y apretar ⏎); "" le quita la espera. Devuelve la nota. KeyError si no está."""
         hecho: list[dict] = []
 
         def cambio(d):
             lista = d.get(hilo) if isinstance(d.get(hilo), list) else []
-            b = next((x for x in lista if _es_borrador(x) and x["id"] == id), None)
+            b = next((x for x in lista if _es_nota(x) and x["id"] == id), None)
             if b is None:
                 raise KeyError(id)
             if como:
                 b["al_terminar"] = como
             else:
                 b.pop("al_terminar", None)
-            hecho.append(dict(b))
+            hecho.append(_nota_leida(b))
 
-        self._actualizar("borradores", cambio, {})
+        self._actualizar_notas(cambio)
         return hecho[0]
 
-    def tomar_borrador_en_espera(self, hilo: str) -> dict | None:
-        """Saca de la lista el primer borrador que espera el fin del turno, y lo devuelve (None si no hay). Es lo que se
-        hace bajo el candado antes de escribirlo: dos que lo intentan a la vez no lo escriben dos veces."""
-        tomado: list[dict] = []
+    def marcar_mandada(self, hilo: str, id: str, como: str, *, antes: str | None, cuando: datetime | None = None,
+                       tope: int = 30) -> dict | None:
+        """La marca mandada como prompt ahora (`como`: `escrito` o `enviado`) y le quita la espera, si sigue como se la
+        leyó (`antes`: su `mandada` de entonces): dos que la mandan a la vez no la escriben dos veces (el segundo recibe
+        None). Quedan las `tope` mandadas más nuevas del hilo. Devuelve la nota como quedó; None si ya no está o otro la
+        mandó."""
+        marca = (cuando or datetime.now()).isoformat(timespec="seconds")
+        hecho: list[dict] = []
 
         def cambio(d):
-            lista = d.get(hilo)
-            if not isinstance(lista, list):
+            lista = d.get(hilo) if isinstance(d.get(hilo), list) else []
+            b = next((x for x in lista if _es_nota(x) and x["id"] == id), None)
+            if b is None or (b.get("mandada") or None) != (antes or None):
                 return
-            b = next((x for x in lista if _es_borrador(x) and x.get("al_terminar")), None)
+            b.pop("al_terminar", None)
+            b.update(mandada=marca, como=como)
+            hecho.append(_nota_leida(b))
+            mandadas = sorted((x for x in lista if _es_nota(x) and x.get("mandada")), key=lambda x: str(x["mandada"]))
+            for x in mandadas[:max(0, len(mandadas) - tope)]:
+                lista.remove(x)
+
+        self._actualizar_notas(cambio)
+        return hecho[0] if hecho else None
+
+    def desmarcar_mandada(self, hilo: str, id: str, nota: Mapping) -> None:
+        """Una que se marcó mandada y no se pudo escribir: vuelve a como estaba (`nota`, la de antes), sin la espera."""
+
+        def cambio(d):
+            lista = d.get(hilo) if isinstance(d.get(hilo), list) else []
+            b = next((x for x in lista if _es_nota(x) and x["id"] == id), None)
             if b is None:
                 return
-            lista.remove(b)
-            tomado.append(dict(b))
-            if not lista:
-                d.pop(hilo, None)
+            for k in ("mandada", "como", "al_terminar"):
+                b.pop(k, None)
+            b.update({k: nota[k] for k in ("mandada", "como") if nota.get(k)})
 
-        self._actualizar("borradores", cambio, {})
-        return tomado[0] if tomado else None
+        self._actualizar_notas(cambio)
 
-    def poner_borradores(self, hilo: str, lista: Iterable[Mapping]) -> list[dict]:
-        """Reemplaza los borradores de un hilo por estos (los que trae en la mudanza); vacío los quita. Los que no tienen
-        la forma de un borrador se descartan. Devuelve los que quedaron."""
-        buenos = [dict(b) for b in lista if _es_borrador(b)]
-        self._actualizar("borradores", lambda d: d.__setitem__(hilo, buenos) if buenos else d.pop(hilo, None), {})
-        return buenos
+    def primera_en_espera(self, hilo: str) -> dict | None:
+        """La primera nota que espera el fin del turno, en el orden de la lista (None si no hay)."""
+        return next((n for n in self.notas(hilo) if n.get("al_terminar")), None)
+
+    def ver_notas(self, hilo: str) -> int:
+        """La persona vio las notas de un hilo: las de un hilo o un agente dejan de ser `nuevas`. Cuántas lo eran."""
+        vistas: list[int] = [0]
+
+        def cambio(d):
+            for b in d.get(hilo) if isinstance(d.get(hilo), list) else []:
+                if _es_nota(b) and b.pop("nueva", None):
+                    vistas[0] += 1
+
+        if any(n.get("nueva") for n in self.notas(hilo)):
+            self._actualizar_notas(cambio)
+        return vistas[0]
+
+    def poner_notas(self, hilo: str, lista: Iterable[Mapping]) -> list[dict]:
+        """Reemplaza las notas de un hilo por estas (las que trae en la mudanza; las de un telar de antes, como
+        borradores); vacío las quita. Las que no tienen forma de nota se descartan. Devuelve las que quedaron."""
+        buenas = [_nota_leida(b) for b in lista if _es_nota(b)]
+        self._actualizar_notas(lambda d: d.__setitem__(hilo, buenas) if buenas else d.pop(hilo, None))
+        return buenas
 
     # ── la conversación sobre una cosa (telar.servicios.conversar) ──────────────
 
@@ -1269,6 +1403,7 @@ class Estado:
                 fh.write(linea)
         except OSError as e:
             raise ErrorDeEstado(f"{self.ruta(FOCO)}: no se pudo escribir: {e}") from e
+        cambios.anotar(self.carpeta, "hilos", direccion_de("hilo", hilo), "foco")
         return True
 
     def marcas(self) -> list[Marca]:
@@ -1355,6 +1490,7 @@ class Estado:
                 ruta.write_text(elegido.value + "\n", encoding="utf-8")
             except OSError as e:
                 raise ErrorDeEstado(f"{ruta}: no se pudo escribir: {e}") from e
+        cambios.anotar(self.carpeta, "hilos", "", "orden")
         return elegido
 
     # ── todo de una vez ────────────────────────────────────────────────────────
@@ -1478,9 +1614,11 @@ class Estado:
         # los cinco archivos de una sola vez: a medio camino, el hilo tendría el
         # vínculo con un nombre y la prioridad con el otro. `paneles.json` no se toca:
         # está indexado por panel, no por hilo, así que un renombre no lo alcanza.
+        # (las notas de antes, en borradores.json, primero a su archivo de hoy: el renombre las lleva desde ahí)
+        self._migrar_notas()
         with self.bajo_candado():
             for nombre in ("vinculos", "prioridades", "atencion", "esperas", "actividad", "vivos", "remotos", "de_agente",
-                           "abierto_por", "etiquetas", "ramas", "esfuerzos", "dormidos", "borradores"):
+                           "abierto_por", "etiquetas", "ramas", "esfuerzos", "dormidos", "notas_hilos", "efimeros"):
                 self._actualizar(nombre, mover, {})
             self._actualizar("sesiones", mover_sesiones, {})
             # el padre: su propia entrada, y la de sus hijos, que lo nombran
@@ -1535,7 +1673,7 @@ class Estado:
         """
         with self.bajo_candado():
             for nombre in ("vinculos", "prioridades", "atencion", "esperas", "sesiones", "remotos", "de_agente",
-                           "abierto_por", "etiquetas", "padres", "esfuerzos", "dormidos"):
+                           "abierto_por", "etiquetas", "padres", "esfuerzos", "dormidos", "efimeros"):
                 self._actualizar(nombre, lambda d: d.pop(hilo, None), {})
             self.desarchivar(hilo)
             self.privar(hilo)
@@ -1558,9 +1696,28 @@ def _fecha(valor: object) -> datetime | None:
         return None
 
 
-def _es_borrador(b: object) -> bool:
-    """Si tiene la forma de un borrador: un id y un texto."""
+def _es_nota(b: object) -> bool:
+    """Si tiene la forma de una nota (o de un borrador de antes): un id y un texto."""
     return isinstance(b, Mapping) and isinstance(b.get("id"), str) and bool(b["id"]) and isinstance(b.get("texto"), str)
+
+
+def _nota_leida(b: Mapping) -> dict:
+    """Una nota con sus campos de siempre: la de antes (un borrador: sin `autor`, con `cambiado`) sale como de la persona y
+    editada cuando se cambió."""
+    n = dict(b)
+    cambiado = n.pop("cambiado", None)
+    if not isinstance(n.get("autor"), str) or not n["autor"]:
+        n["autor"] = "persona"
+    if not isinstance(n.get("creado"), str):
+        n["creado"] = ""
+    if not isinstance(n.get("editado"), str) or not n["editado"]:
+        n["editado"] = cambiado if isinstance(cambiado, str) and cambiado else n["creado"]
+    return n
+
+
+def _nota_de_borrador(b: Mapping) -> dict:
+    """Un borrador de `borradores.json` como nota: de la persona, con lo que tenía."""
+    return _nota_leida({**b, "autor": "persona"})
 
 
 def _ids(valor: object) -> tuple[str, ...]:

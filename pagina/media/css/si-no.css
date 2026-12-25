@@ -1,0 +1,19 @@
+/* Un «sí o no» (componentes/si-no.ts): la marca en una celda de ícono y el nombre, sin marco ni fondo propio; la ✓ en el
+   acento y el punto tenue; al pasar el mouse, el fondo del hover, y con el teclado, la línea del foco. */
+.si-no {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0 var(--h-1);
+  padding: 0 var(--h-1) 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+
+  & > .i { display: inline-block; inline-size: 2ch; text-align: center; color: var(--texto-tenue); }
+  &[aria-checked="true"] > .i { color: var(--acento); }
+  &:hover { background: var(--hover); }
+  &:focus-visible { outline: none; box-shadow: inset 0 -2px 0 var(--acento); }
+}

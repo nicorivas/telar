@@ -73,15 +73,14 @@ class Validar(Prueba):
         self.assertEqual(pasadas.validar("pulso", p), [])
 
     def test_lo_que_el_esquema_nombra_se_revisa_estricto_y_dice_donde(self):
-        p = una(modo="tarde", pedida="sí")
-        del p["resumen"]
+        p = una(modo="tarde", pedida="sí", resumen=" ")
         p["fuentes"][0]["llegaron"] = True
         p["tareas"]["cerradas"][0]["como"] = "lista"
         p["te_esperan"][0].update(peso=4, vence="20-nov", pide="mirar")
         p["borradores"][0]["para"] = "  "
         del p["tareas"]["avanzadas"]
         errores = pasadas.validar("pulso", p)
-        for esperado in ("modo: dia | noche; llegó 'tarde'", "pedida: true o false; llegó un texto", "resumen: falta",
+        for esperado in ("modo: dia | noche; llegó 'tarde'", "pedida: true o false; llegó un texto", "resumen: está vacío",
                          "fuentes[0].llegaron: se esperaba un número entero, llegó true",
                          "tareas.avanzadas: falta (una lista, aunque esté vacía)",
                          "tareas.cerradas[0].como: hecha | caduca | descartada; llegó 'lista'",
@@ -89,6 +88,26 @@ class Validar(Prueba):
                          "te_esperan[0].pide: decidir | aprobar | cerrar | hacer; llegó 'mirar'", "borradores[0].para: está vacío"):
             self.assertIn(esperado, errores)
         self.assertEqual(len(errores), 10, errores)
+
+    def test_las_decisiones_van_por_su_direccion_el_barrido_en_numeros_y_la_prosa_es_opcional(self):
+        p = una(decisiones=["pregunta:casa/precio", "pregunta:casa/mesa/fecha"], barrido={"revisadas": 12, "cerradas": 3, "vivas": 9}, hechos=[])
+        del p["resumen"]
+        self.assertEqual(pasadas.validar("pulso", p), [])
+        p.update(decisiones=["casa/precio", "tarea:T84", "pregunta:casa/x@puerto", {"id": "pregunta:casa/x"}],
+                 barrido={"revisadas": -1, "cerradas": "3"})
+        self.assertEqual(pasadas.validar("pulso", p), [
+            "decisiones[0]: la dirección de una decisión (pregunta:<repo>/<id>); llegó 'casa/precio'",
+            "decisiones[1]: la dirección de una decisión (pregunta:<repo>/<id>); llegó 'tarea:T84'",
+            "decisiones[2]: la dirección de una decisión (pregunta:<repo>/<id>); llegó 'pregunta:casa/x@puerto'",
+            "decisiones[3]: la dirección de una decisión (pregunta:<repo>/<id>); llegó un objeto",
+            "barrido.revisadas: desde 0; llegó -1", "barrido.cerradas: se esperaba un número entero, llegó un texto", "barrido.vivas: falta"])
+        self.assertEqual(pasadas.validar("pulso", una(barrido=3, decisiones="x")),
+                         ["decisiones: se esperaba una lista, llegó un texto", "barrido: se esperaba un objeto, llegó un número"])
+
+    def test_se_lee_por_partes_la_que_trae_alguna_aunque_este_vacia(self):
+        self.assertFalse(pasadas.por_partes(una()), "una de antes, solo con su prosa")
+        for parte in ({"decisiones": []}, {"hechos": []}, {"barrido": {"revisadas": 0, "cerradas": 0, "vivas": 0}}):
+            self.assertTrue(pasadas.por_partes(una(**parte)), parte)
 
     def test_las_vencidas_sin_propuesta_son_opcionales_y_van_por_su_direccion(self):
         self.assertEqual(pasadas.validar("pulso", una(vencidas_sin_propuesta=["tarea:T405", "tarea:T566"])), [])
@@ -320,6 +339,10 @@ class PorElBus(ConCarpeta):
             self.assertEqual(pedir.call_args[0][3], {"clave": "pulso", "id": "2026-11-18T13:00", "mundo": "trabajo"})
             pasadas.sin_ver(cfg, "pulso")
             self.assertEqual(pedir.call_args[0][1:4], ("servidor", "resultado-sin-ver", {"clave": "pulso"}))
+            pasadas.del_dia(cfg, "pulso", "2026-11-17")
+            self.assertEqual(pedir.call_args[0][1:4], ("servidor", "resultado-pasadas", {"clave": "pulso", "dia": "2026-11-17"}))
+            pasadas.del_dia(cfg, "pulso")
+            self.assertEqual(pedir.call_args[0][3], {"clave": "pulso"})
         self.assertFalse(self.carpeta.exists(), "aquí no se escribió nada")
 
     def test_si_alla_no_responde_se_dice_y_aqui_no_se_escribe(self):
@@ -359,9 +382,12 @@ class PorElBus(ConCarpeta):
         asyncio.run(n._resultado_agregar(M({"clave": "pulso", "pasadas": [una()], "saltar_repetidas": True})))
         asyncio.run(n._resultado_visto(M({"clave": "pulso", "id": ""})))
         asyncio.run(n._resultado_sin_ver(M({"clave": "pulso"})))
-        self.assertEqual([r["ok"] for r in respuestas], [True, True, True])
+        asyncio.run(n._resultado_pasadas(M({"clave": "pulso"})))
+        self.assertEqual([r["ok"] for r in respuestas], [True, True, True, True])
         self.assertEqual((respuestas[0]["agregadas"], respuestas[1]["visto"]["id"], respuestas[2]["total"]),
                          (["2026-11-18T13:00"], "2026-11-18T13:00", 0))
+        self.assertEqual((respuestas[3]["dia"], [p["id"] for p in respuestas[3]["pasadas"]], respuestas[3]["pasadas"][0]["sin_ver_en"]),
+                         ("2026-11-18", ["2026-11-18T13:00"], []), "las de un día, también las ya vistas")
 
 
 class ConMundos(ConCarpeta):
@@ -537,6 +563,45 @@ class LoVistoPorMundo(ConMundos):
                                              "13:00": ["trabajo"]})
 
 
+class LasDeUnDia(ConMundos):
+    """Para volver a ver lo que ya se vio: todas las de un día, vistas o no, y los días que hay."""
+
+    def setUp(self):
+        super().setUp()
+        r = pasadas.agregar_local(self.cfg, "pulso", [
+            mezclada("2026-11-17T22:00"), mezclada("2026-11-18T13:00"),
+            una("2026-11-18T15:00", tareas={"nuevas": [{"id": "tarea:T1", "linea": "x", "por": "y"}], "avanzadas": [], "cerradas": []},
+                te_esperan=[], borradores=[])])
+        self.assertTrue(r["ok"], r)
+
+    def test_el_ultimo_dia_entero_la_mas_nueva_arriba_y_los_dias_que_hay(self):
+        r = pasadas.del_dia_local(self.cfg, "pulso")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["dia"], r["dias"], [p["id"] for p in r["pasadas"]]),
+                         ("2026-11-18", ["2026-11-18", "2026-11-17"], ["2026-11-18T15:00", "2026-11-18T13:00"]))
+        self.assertEqual(r["pasadas"][1]["tareas"]["nuevas"][0]["mundo"], "trabajo", "clasificadas como lo sin ver")
+        otro = pasadas.del_dia_local(self.cfg, "pulso", "2026-11-17")
+        self.assertEqual([p["id"] for p in otro["pasadas"]], ["2026-11-17T22:00"])
+        self.assertEqual(otro["pasadas"][0]["sin_ver_en"], [], "sin nada marcado, lo de antes del último día cuenta como visto")
+
+    def test_las_vistas_siguen_ahi_con_lo_que_falta_ver_y_leerlas_no_marca_nada(self):
+        pasadas.marcar_visto_local(self.cfg, "pulso", "2026-11-18T13:00", "trabajo")
+        antes = (self.carpeta / pasadas.VISTO).read_text()
+        r = pasadas.del_dia_local(self.cfg, "pulso", "2026-11-18")
+        self.assertEqual({p["id"][11:]: p["sin_ver_en"] for p in r["pasadas"]}, {"15:00": ["trabajo"], "13:00": ["personal"]})
+        self.assertEqual(r["vistos"]["trabajo"]["id"], "2026-11-18T13:00")
+        self.assertEqual((self.carpeta / pasadas.VISTO).read_text(), antes, "leer no marca")
+        pasadas.marcar_visto_local(self.cfg, "pulso", "2026-11-18T15:00")
+        self.assertEqual([p["sin_ver_en"] for p in pasadas.del_dia_local(self.cfg, "pulso")["pasadas"]], [[], []])
+
+    def test_un_dia_sin_pasadas_esta_vacio_y_uno_mal_escrito_se_dice(self):
+        r = pasadas.del_dia_local(self.cfg, "pulso", "2026-11-01")
+        self.assertEqual((r["ok"], r["dia"], r["pasadas"]), (True, "2026-11-01", []))
+        self.assertIn("no es un día", pasadas.del_dia_local(self.cfg, "pulso", "ayer")["error"])
+        self.assertIn("no es un día", pasadas.del_dia_local(self.cfg, "pulso", "../x")["error"])
+        self.assertIn("no hay un resultado", pasadas.del_dia_local(self.cfg, "otro")["error"])
+
+
 class LasDeAntes(ConMundos):
     """Las pasadas de antes no dicen mundo: las tareas con dirección van por su tarea; lo demás, sin clasificar. Y su
     resumen puede nombrar lo de cualquier mundo."""
@@ -686,7 +751,9 @@ class LaConfiguracion(Prueba):
         with self.assertRaisesRegex(mod_config.ErrorDeConfig, r"vistas\.pulso\.pasadas: pulso o libre; llegó 'otro'"):
             mod_config.desde_dict({"vistas": {"pulso": {"carpeta": "/a", "pasadas": "otro"}}})
         # doctor lo devuelve en la forma nueva, y leída da lo mismo
-        vista = mod_config.como_vista("resultados", cfg.resultados[0])
+        from telar.vistas import como_vista
+
+        vista = como_vista("resultados", cfg.resultados[0])
         self.assertEqual(vista["pasadas"], "pulso")
 
     @unittest.skipUnless(HAY_FASTAPI, "sin fastapi")
@@ -751,6 +818,14 @@ class LaApi(ConCarpeta):
         self.assertEqual((v["ok"], v["mundo"], v["visto"], v["vistos"]["trabajo"]["id"]), (True, "trabajo", {}, "2026-11-18T13:00"))
         self.assertEqual(self.c.get("/resultados/pulso/visto").json()["total"], 1, "lo sin clasificar quedó visto")
         self.assertIn("no hay un mundo", self.c.post("/resultados/pulso/visto", json={"mundo": "ocio"}).json()["error"])
+
+    def test_las_de_un_dia_sin_marcar_nada(self):
+        self.c.post("/resultados/pulso/visto", json={})
+        r = self.c.get("/resultados/pulso/pasadas").json()
+        self.assertEqual((r["ok"], r["dia"], r["dias"], [p["id"] for p in r["pasadas"]]),
+                         (True, "2026-11-18", ["2026-11-18"], ["2026-11-18T14:00", "2026-11-18T13:00"]))
+        self.assertEqual(self.c.get("/resultados/pulso/pasadas", params={"dia": "2026-11-17"}).json()["pasadas"], [])
+        self.assertEqual(self.c.get("/resultados/pulso/visto").json()["total"], 0, "sigue todo visto")
 
     def test_un_resultado_sin_pasadas_se_dice(self):
         r = self.c.get("/resultados/otro/visto").json()

@@ -19,6 +19,12 @@ import * as ui from './ui';
 /** Lo que dice el globo del ✓. */
 export const AYUDA_VISTO = 'dar por visto: no vuelve a salir hasta que aparezca un problema nuevo, empeore o vuelva después de estar bien';
 
+/** La clave del aviso en la franja: la de su fuente; la de uno de telar mismo que viene de otra máquina (`propio`: el de
+ *  tmux de cada una), con su máquina, porque la misma fuente puede estar en varias a la vez. */
+export function claveDe(a: cli.JsonAvisoArchivo): string {
+    return `archivo:${a.clave}${a.propio && a.maquina ? `@${a.maquina}` : ''}`;
+}
+
 /** Los avisos de la franja, uno por fuente que hay que decir y que no está vista. `abrir` recibe la ruta del informe (con
  *  «máquina:» delante si vive en otra); `marcar`, el aviso como vino, para darlo por visto (abrir el informe también
  *  lo marca). */
@@ -30,7 +36,7 @@ export function avisosDeArchivos(lista: readonly cli.JsonAvisoArchivo[], abrir: 
         const informe = a.informe ? (a.maquina ? `${a.maquina}:${a.informe}` : a.informe) : '';
         const sugerencias = a.sugerencias ? `${a.sugerencias} ${a.sugerencias === 1 ? 'sugerencia' : 'sugerencias'} en el informe` : '';
         return {
-            clave: `archivo:${a.clave}`, nivel: a.nivel === 'mal' ? 'problema' as const : 'falla' as const, icono: I.campana,
+            clave: claveDe(a), nivel: a.nivel === 'mal' ? 'problema' as const : 'falla' as const, icono: I.campana,
             conConexion: true, cuando: 'hace' as const, desde: Number.isNaN(desde) ? undefined : desde,
             texto: a.linea,
             detalle: [`${a.clave}${a.maquina ? `, en ${a.maquina}` : ''}`, medido, sugerencias].filter(Boolean).join(' · ') + '.',
@@ -42,7 +48,7 @@ export function avisosDeArchivos(lista: readonly cli.JsonAvisoArchivo[], abrir: 
     });
 }
 
-/** Leerlos ahora y cada minuto, mientras la página se vea. Lo que deja de venir se va (`archivo:`), y lo visto también.
+/** Leerlos ahora y cada minuto, mientras la página se vea (deuda: los escriben programas de afuera, que no los numeran). Lo que deja de venir se va (`archivo:`), y lo visto también.
  *  Sin respuesta de telar, lo que se sabía sigue (lo dice el aviso de la conexión). */
 export function vigilar(): void {
     const leer = async () => {
@@ -52,8 +58,8 @@ export function vigilar(): void {
     };
     // se va al tiro; si telar no lo pudo guardar, se dice y vuelve con la lectura siguiente
     const marcar = async (a: cli.JsonAvisoArchivo) => {
-        avisos.quitar(`archivo:${a.clave}`);
-        const r = await cli.avisoVisto(a.clave, a.nivel, a.problemas);
+        avisos.quitar(claveDe(a));
+        const r = await cli.avisoVisto(a.clave, a.nivel, a.problemas, a.propio ? a.maquina : '');
         if (!r.datos?.ok) ui.estado(`no quedó visto: ${r.datos?.error ?? r.error ?? 'telar no contestó'}`);
         void leer();
     };

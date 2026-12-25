@@ -1,5 +1,5 @@
-"""`[vistas.<clave>]` en la configuración: se traduce al leerla a `[bloques]`, `[apps]`, `[secciones]` o
-`[resultados]`, que se siguen leyendo, así que el resto de telar no cambia (docs/propuestas/vistas.md).
+"""`[vistas.<clave>]` en la configuración y en un módulo (telar.vistas), y la forma de antes (`[bloques]`, `[apps]`,
+`[secciones]` y `[resultados]`; `[pestana]`, `[app]` y `[resultado]`), que se sigue leyendo, traducida.
 
 Lo central es que cada forma de antes y su vista den la misma configuración. Además: los errores nombran la
 vista, un nombre en las dos formas es un error, el orden, los módulos y la revisión `vistas` de `telar doctor`.
@@ -21,8 +21,9 @@ from comun import EJEMPLO, Prueba  # noqa: E402  (pone src/ en el camino)
 
 from telar import cli, modos
 from telar.cli import Contexto
-from telar.config import ErrorDeConfig, como_vista, desde_dict, vista_en_toml
+from telar.config import ErrorDeConfig, Vista, desde_dict
 from telar.ordenes import doctor
+from telar.vistas import como_vista, vista_en_toml
 
 #: cada forma de antes, con su vista equivalente. Cubren lo que hacen hoy las cuatro tablas: una página que
 #: imprime un comando (en una pestaña, en la barra o como página de un grupo), un lienzo, una url, un grupo de
@@ -85,8 +86,8 @@ class CadaFormaYSuVista(Prueba):
     def test_dice_de_que_forma_se_declaro(self):
         antes, ahora = PARES["pestaña con color y tecla"]
         self.assertEqual(leer(antes).vistas_de_antes, (("bloques", "correo"),))
-        self.assertEqual(leer(antes).vistas, ())
-        self.assertEqual(leer(ahora).vistas, ("correo",))
+        self.assertEqual(leer(antes).vistas, (Vista("correo", "pestana", donde="bloques.correo"),))
+        self.assertEqual(leer(ahora).vistas, (Vista("correo", "pestana", donde="vistas.correo"),))
         self.assertEqual(leer(ahora).vistas_de_antes, ())
 
     def test_sin_nada_todo_como_antes(self):
@@ -107,7 +108,7 @@ class ElLugar(Prueba):
             leer('[vistas.a]\ncomando = ["a"]\n')
 
     def test_un_lugar_que_no_existe(self):
-        with self.assertRaisesRegex(ErrorDeConfig, r"vistas\.a\.aparece: pestana, apps, hilos o dia"):
+        with self.assertRaisesRegex(ErrorDeConfig, r"vistas\.a\.aparece: pestana, apps, hilos, dia o decisiones"):
             leer('[vistas.a]\naparece = "barra"\ncomando = ["a"]\n')
 
     def test_claves_de_dos_lugares(self):
@@ -159,7 +160,7 @@ class LosErrores(Prueba):
     def test_aparece_que_no_es_un_texto(self):
         for valor in ('["apps"]', '{ a = 1 }', "3"):
             with self.subTest(valor):
-                with self.assertRaisesRegex(ErrorDeConfig, r"^vistas\.x\.aparece: pestana, apps, hilos o dia"):
+                with self.assertRaisesRegex(ErrorDeConfig, r"^vistas\.x\.aparece: pestana, apps, hilos, dia o decisiones"):
                     leer(f'[vistas.x]\naparece = {valor}\nurl = "https://a.org"\n')
 
     def test_en_con_una_fuente_que_no_corre_en_otra_maquina(self):
@@ -213,7 +214,7 @@ class LaPestanaDelPlanSeSaco(Prueba):
 
     def test_doctor_lo_dice(self):
         cfg = replace(leer(self.CORREO + '[vistas.retro]\naparece = "plan"\ncomando = ["mi-retro"]\n'),
-                      dashboard_orden=("ahora", "plan"), dashboard_ocultas=("plan",))
+                      dashboard_orden=("tactica", "plan"), dashboard_ocultas=("plan",))
         revisiones = doctor._retirados(Contexto(config=cfg))
         self.assertEqual([r["estado"] for r in revisiones], [doctor.AVISO] * 3)
         self.assertIn('[vistas.retro] dice aparece = "plan"', revisiones[0]["dice"])
@@ -258,7 +259,7 @@ class LaPantallaEstrategiaSeSaco(Prueba):
     def test_doctor_lo_dice(self):
         cfg = replace(leer(self.CORREO + '[bloques.x]\ncomando = ["x"]\nen = "estrategia"\n'
                            '[modos.estrategia]\nfilas = "estrategia, proyectos"\n[modos.casa]\nfilas = "calendario"\n'),
-                      dashboard_orden=("estrategia", "ahora"), dashboard_ocultas=("estrategia",))
+                      dashboard_orden=("estrategia", "tactica"), dashboard_ocultas=("estrategia",))
         dice = [r["dice"] for r in doctor._retirados(Contexto(config=cfg))]
         self.assertEqual(len(dice), 4, dice)
         self.assertIn('[bloques.x] dice en = "estrategia": la pantalla estrategia ya no está', dice[0])
@@ -267,13 +268,87 @@ class LaPantallaEstrategiaSeSaco(Prueba):
         self.assertIn("[modos.estrategia] filas nombra «estrategia»", dice[3])
 
 
+
+class TeEsperanSeFue(Prueba):
+    """«te esperan» se sacó del dashboard el 3-dic-2026 (lo que espera se ve y se contesta en táctica). Una configuración
+    que todavía la nombra (`[dashboard] orden` u `ocultas`, `filas` de un modo, un mundo con ese modo) se lee igual: no
+    cuenta, y doctor lo dice."""
+
+    def test_no_es_una_pestana_que_haya(self):
+        self.assertNotIn("esperas", modos.pestanas_que_hay(leer("")))
+        for clave, modo in ((x["clave"], x) for x in modos.todos(leer(""))):
+            self.assertNotIn("esperas", modo["valores"]["filas"].split(", "), clave)
+
+    def test_una_configuracion_vieja_se_lee_y_doctor_lo_dice(self):
+        texto = ('[dashboard]\norden = ["tactica", "esperas", "calendario"]\nocultas = ["esperas"]\n'
+                 '[modos.casa]\nfilas = "tactica, esperas"\n[modos.solo]\nfilas = "esperas"\n'
+                 '[mundos.trabajo]\nmodos = ["casa", "solo"]\n')
+        cfg = leer(texto)
+        self.assertEqual(cfg.dashboard_orden, ("tactica", "esperas", "calendario"))
+        m = {x["clave"]: x for x in modos.todos(cfg)}
+        self.assertEqual(m["casa"]["valores"]["filas"], "tactica, esperas")
+        dice = [r["dice"] for r in doctor._retirados(Contexto(config=cfg))]
+        self.assertEqual(len(dice), 4, dice)
+        self.assertIn("[dashboard] orden nombra «esperas», la pestaña «te esperan» (lo que espera está en táctica), que ya no"
+                      " está: no cuenta", dice[0])
+        self.assertIn("[dashboard] ocultas nombra «esperas»", dice[1])
+        self.assertIn("[modos.casa] filas nombra «esperas»", dice[2])
+        self.assertIn("[modos.solo] filas nombra «esperas»", dice[3])
+
+    def test_escribir_filas_la_quita(self):
+        cfg = leer('[modos.casa]\nfilas = "tactica, esperas"\n')
+        self.assertEqual(modos.revisar_filas(cfg, "casa", "tactica, esperas, calendario"), "tactica, calendario")
+
+
+class AhoraSeFue(Prueba):
+    """«ahora» se sacó del dashboard el 3-dic-2026 (lo del bloque en curso se despliega en Ahora, en táctica). Una
+    configuración que todavía la nombra (`[dashboard] orden` u `ocultas`, `filas` de un modo, un mundo con ese modo, un
+    bloque `dentro` de ella) se lee igual: no cuenta (el bloque se deja fuera), y doctor lo dice."""
+
+    def test_no_es_una_pestana_que_haya(self):
+        self.assertNotIn("ahora", modos.pestanas_que_hay(leer("")))
+        self.assertNotIn("ahora", modos.PESTANAS_FIJAS)
+        for clave, modo in ((x["clave"], x) for x in modos.todos(leer(""))):
+            self.assertNotIn("ahora", modo["valores"]["filas"].split(", "), clave)
+
+    def test_una_configuracion_vieja_se_lee_y_doctor_lo_dice(self):
+        texto = ('[dashboard]\norden = ["tactica", "ahora", "calendario"]\nocultas = ["ahora"]\n'
+                 '[modos.casa]\nfilas = "tactica, ahora"\n[modos.solo]\nfilas = "ahora"\n'
+                 '[mundos.trabajo]\nmodos = ["casa", "solo"]\n'
+                 '[bloques.correo]\ncomando = ["mi-correo"]\n[bloques.foto]\ncomando = ["foto"]\ndentro = "ahora"\n')
+        cfg = leer(texto)
+        self.assertEqual(cfg.dashboard_orden, ("tactica", "ahora", "calendario"))
+        self.assertEqual([b.clave for b in cfg.bloques], ["correo"], "el bloque que iba dentro de «ahora» se deja fuera")
+        self.assertEqual(cfg.retirados, (("bloques.foto", 'dentro = "ahora"'),))
+        m = {x["clave"]: x for x in modos.todos(cfg)}
+        self.assertEqual(m["casa"]["valores"]["filas"], "tactica, ahora")
+        dice = [r["dice"] for r in doctor._retirados(Contexto(config=cfg))]
+        self.assertEqual(len(dice), 5, dice)
+        self.assertIn('[bloques.foto] dice dentro = "ahora": la pestaña «ahora» (lo del bloque en curso se despliega en'
+                      ' Ahora, en táctica) ya no está, y se deja fuera', dice[0])
+        self.assertIn("[dashboard] orden nombra «ahora», la pestaña «ahora»", dice[1])
+        self.assertIn("[dashboard] ocultas nombra «ahora»", dice[2])
+        self.assertIn("[modos.casa] filas nombra «ahora»", dice[3])
+        self.assertIn("[modos.solo] filas nombra «ahora»", dice[4])
+
+    def test_escribir_filas_la_quita(self):
+        cfg = leer('[modos.casa]\nfilas = "tactica, ahora"\n')
+        self.assertEqual(modos.revisar_filas(cfg, "casa", "tactica, ahora, calendario"), "tactica, calendario")
+
+    def test_dentro_de_otra_fija_sigue(self):
+        cfg = leer('[bloques.gantt]\ncomando = ["gantt"]\ndentro = "proyectos"\n')
+        self.assertEqual([(b.clave, b.dentro) for b in cfg.bloques], [("gantt", "proyectos")])
+        with self.assertRaisesRegex(ErrorDeConfig, r"bloques\.x\.dentro: tareas, proyectos o calendario"):
+            leer('[bloques.x]\ncomando = ["x"]\ndentro = "hoy"\n')
+
+
 class ElOrden(Prueba):
     def test_primero_las_de_antes_y_las_vistas_en_el_orden_del_archivo(self):
         cfg = leer('[vistas.z]\naparece = "pestana"\ncomando = ["z"]\n'
                    '[bloques.m]\ncomando = ["m"]\n'
                    '[vistas.a]\naparece = "pestana"\ncomando = ["a"]\n')
         self.assertEqual([b.clave for b in cfg.bloques], ["m", "z", "a"])
-        self.assertEqual(cfg.vistas, ("z", "a"))
+        self.assertEqual([v.donde for v in cfg.vistas], ["bloques.m", "vistas.z", "vistas.a"])
 
 
 class LoQueSugiereDoctor(Prueba):
@@ -299,9 +374,9 @@ class LoQueSugiereDoctor(Prueba):
         r = revisiones[0]
         self.assertEqual((r["nombre"], r["estado"]), ("vistas", doctor.AVISO))
         self.assertIn("[bloques.correo] es de la forma de antes", r["dice"])
-        self.assertTrue(r["arreglo"].startswith("cámbiala por:\n[vistas.correo]\n"))
+        self.assertTrue(r["arreglo"].startswith("telar vista --migrar la reescribe, o cámbiala por:\n[vistas.correo]\n"))
         # lo que sugiere es TOML que se copia tal cual y da la misma configuración
-        texto = r["arreglo"].removeprefix("cámbiala por:\n")
+        texto = r["arreglo"].split("cámbiala por:\n")[1]
         self.assertEqual(sin_marcas(leer(texto)).bloques, cfg.bloques)
 
     def test_doctor_escribe_la_vista_entera_y_con_comillas(self):
@@ -310,21 +385,18 @@ class LoQueSugiereDoctor(Prueba):
             with self.subTest(antes):
                 cfg = leer(antes)
                 (r,) = doctor._vistas(Contexto(config=cfg))
-                self.assertTrue(r["arreglo"].startswith("cámbiala por:\n"))
-                texto = r["arreglo"].removeprefix("cámbiala por:\n")
+                texto = r["arreglo"].split("cámbiala por:\n")[1]
                 self.assertEqual(sin_marcas(leer(texto)), sin_marcas(cfg))
 
     def test_doctor_con_la_misma_clave_en_dos_tablas_de_antes(self):
         # una vista es una sola cosa: [bloques.x] y [apps.x] no caben en una [vistas.x], y sugerir dos daría un
-        # TOML que no se lee. Se dice que se quedan como están, sin aviso que no tenga arreglo.
+        # TOML que no se lee. Se pide cambiarle el nombre a una, en un solo aviso.
         cfg = leer('[bloques.x]\ncomando = ["a"]\n[apps.x]\nurl = "https://a.org"\n[bloques.y]\ncomando = ["y"]\n')
         revisiones = doctor._vistas(Contexto(config=cfg))
-        avisos = [r for r in revisiones if r["estado"] == doctor.AVISO]
-        self.assertEqual([r["dice"] for r in avisos], ["[bloques.y] es de la forma de antes: telar la sigue leyendo"])
-        otros = [r for r in revisiones if r["estado"] != doctor.AVISO]
-        self.assertEqual(len(otros), 1)
-        self.assertEqual(otros[0]["estado"], doctor.OK)
-        self.assertIn("[bloques.x] y [apps.x]", otros[0]["dice"])
+        self.assertEqual([r["dice"] for r in revisiones],
+                         ["[bloques.y] es de la forma de antes: telar la sigue leyendo",
+                          "[bloques.x] y [apps.x] comparten clave, y en [vistas] cada una lleva la suya: telar la sigue leyendo"])
+        self.assertIn("cámbiale el nombre a una", revisiones[1]["arreglo"])
 
     def test_la_sugerencia_de_un_resultado_con_nombre(self):
         cfg = leer('[resultados.x]\nen = "srv"\nnombre = "x"\n')
@@ -347,7 +419,7 @@ class LoQueSugiereDoctor(Prueba):
     def test_doctor_sin_nada_de_antes(self):
         cfg = leer(PARES["app de una url"][1])
         self.assertEqual([(r["estado"], r["dice"]) for r in doctor._vistas(Contexto(config=cfg))],
-                         [(doctor.OK, "1 vista en [vistas], ninguna de antes")])
+                         [(doctor.OK, "1 vista, ninguna en la forma de antes")])
         self.assertEqual(doctor._vistas(Contexto(config=leer(""))), [])
 
     def test_doctor_corre_la_revision(self):
@@ -355,7 +427,7 @@ class LoQueSugiereDoctor(Prueba):
 
 
 class ConModulos(Prueba):
-    """Los módulos siguen igual: aportan a las tablas de antes, y no cuentan como «de antes» para doctor."""
+    """Las vistas de un módulo, junto a las de la configuración."""
 
     def setUp(self):
         super().setUp()
@@ -363,7 +435,8 @@ class ConModulos(Prueba):
         self.addCleanup(self.tmp.cleanup)
         self.carpeta = Path(self.tmp.name) / "faro"
         self.carpeta.mkdir()
-        (self.carpeta / "modulo.toml").write_text('[pestana]\ncomando = ["faro"]\n', encoding="utf-8")
+        (self.carpeta / "modulo.toml").write_text('[vistas.pestana]\naparece = "pestana"\ncomando = ["faro"]\n',
+                                                  encoding="utf-8")
         self.modulo = f'[modulos.faro]\ncarpeta = "{self.carpeta}"\n'
 
     def test_un_modulo_junto_a_las_vistas(self):
@@ -418,8 +491,8 @@ class DePuntaAPunta(Prueba):
         self.assertEqual(json.loads(a), json.loads(b))
 
     def test_la_lista_de_apps(self):
-        _, a = self.correr(PARES["app de un archivo"][0] + PARES["app de una url"][0], "app")
-        _, b = self.correr(PARES["app de un archivo"][1] + PARES["app de una url"][1], "app")
+        _, a = self.correr(PARES["app de un archivo"][0] + PARES["app de una url"][0], "vista", "--aparece", "apps")
+        _, b = self.correr(PARES["app de un archivo"][1] + PARES["app de una url"][1], "vista", "--aparece", "apps")
         self.assertEqual(a, b)
         self.assertIn("atlas", b)
 

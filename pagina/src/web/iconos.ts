@@ -15,14 +15,14 @@ export const I = {
     remoto: '\u{ebcb}', abierto: '\u{eab4}', plegado: '\u{eab6}', persona_dot: '\u{ea71}', pedido: '\u{eb9a}',
     maquinas: '\u{eb50}', config: '\u{eb51}', actualizar: '\u{ebff}', etiqueta: '\u{ea66}', modo: '\u{ebeb}', enviar: '\u{ec0f}', reloj: '\u{ea82}',
     alfabetico: '\u{eab1}', urgencia: '\u{eaf2}',
-    menu: '\u{ea7c}', pausa: '\u{ead1}', correr: '\u{ead3}', editar: '\u{ea73}', estrella: '\u{eb59}', sinEstrella: '\u{ea6a}',
-    externo: '\u{eb14}', ordenar: '\u{eb73}', asc: '\u{eb71}', desc: '\u{eb6e}', atras: '\u{eab5}', siguiente: '\u{eab6}', subir: '\u{eab7}',
+    menu: '\u{ea7c}', pausa: '\u{ead1}', correr: '\u{ead3}', editar: '\u{ea73}', guardar: '\u{eb4b}', estrella: '\u{eb59}', sinEstrella: '\u{ea6a}',
+    externo: '\u{eb14}', ordenar: '\u{eb73}', asc: '\u{eb71}', desc: '\u{eb6e}', atras: '\u{eab5}', siguiente: '\u{eab6}', subir: '\u{eab7}', bajar: '\u{eab4}',
     deshacer: '\u{eae2}', lista: '\u{eb84}', lleno: '\u{ea71}', vacio: '\u{ebb5}', medio: '\u{eac6}', punto: '\u{eb8a}',
     chispa: '\u{ec10}', filtro: '\u{eaf1}', ninguno: '\u{eabd}', casa: '\u{eb06}', ventana: '\u{eb7f}', compartir: '\u{eb18}',
     adelante: '\u{ea9c}', marca: '\u{eb2b}', hijo: '\u{f060d}', rama: '\u{f062c}',
     terminal: '\u{ea85}', lectura: '\u{eb2f}', conversacion: '\u{eac7}',
     codigos: '\u{ea90}', buscar: '\u{ea6d}', irArchivo: '\u{ea94}', ficha: '\u{ea74}',
-    // los próximos prompts de un hilo (web/borradores.ts): la nota
+    // las notas de un hilo (web/notas-hilo.ts): la nota
     borrador: '\u{eb26}',
     etapa: '\u{eb20}', ancho: '\u{ea99}',
     // las apps (juegos, visores): el de las extensiones, cuatro cuadrados, el mismo de una skill
@@ -54,8 +54,21 @@ export const I = {
     // lo que la persona dice y lo que dice otra fuente no calzan (un estado a mano distinto del de su gestor de
     // proyectos): el de comparar dos versiones
     desacuerdo: '\u{eae1}',
+    // una tarea de cadencia (la que nace del ritmo de su proyecto): el metrónomo (de Material Design: Codicons no tiene). No es
+    // el reloj (una hora), ni la fecha, ni el pulso (la pasada de un agente)
+    cadencia: '\u{f07da}',
     // las columnas de una lista (cuáles se ven y en qué orden): el de la disposición del editor, paneles lado a lado
     columnas: '\u{eae3}',
+    // por qué se agrupa una lista: el de un árbol (cada grupo con lo suyo adentro)
+    agrupar: '\u{eb86}',
+    // por qué algo lo decide la persona, y no un agente: no hay cómo volver atrás (la vuelta con candado), compromete dinero o
+    // su palabra (el apretón de manos; los dos de Material Design: Codicons no tiene) o pide su criterio (la balanza)
+    irreversible: '\u{f0773}', compromiso: '\u{f1218}', criterio: '\u{eb12}',
+    // el botón claro/oscuro de la cabecera: el sol pasa a claro, la luna a oscuro (de Octicons, en Nerd Fonts: Codicons no
+    // tiene; de trazo, como los de al lado)
+    sol: '\u{f522}', luna: '\u{f4ee}',
+    // lo que se vende (un servicio, un producto): el paquete, el mismo glifo de la etapa de cierre (lo que se entrega)
+    paquete: '\u{eb29}',
 } as const;
 
 /** La etapa de un plazo (la fase que dice su fuente) como la clase de trabajo que hay en ella: preparar (la lista),

@@ -163,6 +163,9 @@ class Agente:
     #: si el agente recibe al empezar unas líneas sobre su hilo y cómo hablar con los otros
     #: (el gancho SessionStart de `telar agente contexto`).
     contexto: bool = True
+    #: los módulos cuyo `[contexto]` va entero a todos los agentes; de los demás les llega una línea, salvo al que
+    #: los pida en su agente.toml. Un nombre que no es de un módulo lo avisa `telar doctor`.
+    contexto_modulos: tuple[str, ...] = ()
     #: cuántos hilos pueden estar vivos a la vez en esta máquina, si nadie mira su sesión del telar directo
     #: (un servidor); 0 es sin tope. Al abrir otro (un periódico, un encargo) se cierran los ociosos.
     max_vivos: int = 0
@@ -194,7 +197,7 @@ class Atajo:
     hacen varias veces al día. Cada vez es un hilo nuevo, con la hora en el nombre, porque la
     revisión de las 9 y la de las 15 son dos conversaciones. `tecla` es su clave (`[atajos.m]`):
     ya no se aprieta, porque una tecla suelta nunca encarga trabajo; se lanza con un clic, desde
-    ⌘K o con `telar atajo m`.
+    ⌘K o con `telar mensaje --guardado m`.
     """
 
     tecla: str
@@ -212,12 +215,11 @@ class Atajo:
 
 @dataclass(frozen=True, slots=True)
 class Bloque:
-    """Una sección del dashboard que llena un comando (`[bloques.<clave>]`): los correos de hoy,
+    """Una pestaña del dashboard que llena un comando (una vista con `aparece = "pestana"`): los correos de hoy,
     el Gantt. El comando imprime el mismo JSON que una página de sección (docs/contratos.md); telar lo
     pide con el ritmo de la red. Cada bloque es su propia pestaña, salvo que `dentro` lo haga una
-    subpestaña de una de las fijas (el Gantt, dentro de «proyectos»). `en = "plan"` (arriba de la pestaña
-    del plan) se retiró con esa pestaña, y lo mismo `en` o `dentro` = "estrategia": un bloque que lo dice se
-    deja fuera (`Config.retirados`)."""
+    subpestaña de una de las fijas (el Gantt, dentro de «proyectos»). Uno que iba en una pestaña que ya no está
+    (`PESTANAS_RETIRADAS`) se deja fuera (`Config.retirados`)."""
 
     clave: str
     nombre: str
@@ -232,17 +234,49 @@ class Bloque:
     dentro: str = ""
 
 
-#: las pestañas fijas del dashboard que aceptan subpestañas (`[bloques.x] dentro`)
-DENTRO_DE = ("ahora", "tareas", "proyectos", "calendario")
+#: las pestañas fijas del dashboard que aceptan subpestañas (`[vistas.x] dentro`)
+DENTRO_DE = ("tareas", "proyectos", "calendario")
 
-#: lo que un bloque decía para ir en la pestaña del plan, que se sacó del dashboard (18-nov-2026): `en = "plan"`,
-#: `dentro = "plan"` o una `[vistas.x]` con `aparece = "plan"`. Un bloque así no rompe la configuración: se deja
+#: lo que una vista decía para ir en la pestaña del plan, que se sacó del dashboard (18-nov-2026): `aparece = "plan"` o
+#: `dentro = "plan"` (y `en = "plan"`, en un bloque de antes). Una así no rompe la configuración: se deja
 #: fuera, y `telar doctor` lo dice (`Config.retirados`).
 PESTANA_RETIRADA = "plan"
-#: las pestañas fijas que se sacaron del dashboard, con cómo se nombran al avisar: el plan (18-nov-2026) y estrategia
-#: (19-nov-2026; el modo estrategia sigue, y abre en proyectos). Lo que todavía las nombre (un bloque con `en` o
-#: `dentro`, `[dashboard] orden` u `ocultas`, `filas` de un modo) no rompe nada: no cuenta, y `telar doctor` lo avisa.
-PESTANAS_RETIRADAS = {"plan": "la pestaña del plan", "estrategia": "la pantalla estrategia"}
+#: las pestañas fijas que se sacaron del dashboard, con cómo se nombran al avisar: el plan (18-nov-2026), estrategia
+#: (19-nov-2026; el modo estrategia sigue, y abre en proyectos), «te esperan» (3-dic-2026; lo que espera se ve y se
+#: contesta en táctica) y «ahora» (3-dic-2026; lo del bloque en curso se despliega en Ahora, en táctica). Lo que todavía
+#: las nombre (un bloque con `en` o `dentro`, `[dashboard] orden` u `ocultas`, `filas` de un modo) no rompe nada: no
+#: cuenta, y `telar doctor` lo avisa.
+PESTANAS_RETIRADAS = {"plan": "la pestaña del plan", "estrategia": "la pantalla estrategia",
+                      "esperas": "la pestaña «te esperan» (lo que espera está en táctica)",
+                      "ahora": "la pestaña «ahora» (lo del bloque en curso se despliega en Ahora, en táctica)"}
+
+
+@dataclass(frozen=True, slots=True)
+class Franja:
+    """Una línea arriba de la pestaña «decisiones» (una vista con `aparece = "decisiones"`): algo que un módulo tiene para
+    que la persona mire y que no es una decisión que detenga un trabajo. El comando dice cuántas (docs/contratos.md, «Una
+    franja»); con ninguna, no se muestra. Un clic abre la pestaña del módulo."""
+
+    clave: str
+    nombre: str
+    comando: tuple[str, ...]
+    #: la clave de la pestaña que abre (la de una vista con `aparece = "pestana"`); "" es la del módulo que la declara
+    pestana: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Vista:
+    """Una vista declarada (`[vistas.<clave>]`, telar.vistas): qué clave tiene y dónde aparece. Lo que muestra está en el
+    `Bloque`, la `App`, la `Seccion` o el `Resultado` con esa clave."""
+
+    clave: str
+    #: «pestana», «apps», «hilos», «dia» o «decisiones»
+    aparece: str
+    #: el módulo que la trae; "" si está en la configuración
+    modulo: str = ""
+    #: dónde está escrita, como se nombra en un error: «vistas.correo», «bloques.correo» (la forma de antes), o la sección
+    #: del `modulo.toml` («vistas.pestana», «app»)
+    donde: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,9 +284,9 @@ class App:
     """Algo que se abre en el panel y no es un hilo: un juego, un vivero, un atlas.
 
     Viene de una de tres fuentes, y solo una: `pagina`, un comando que imprime el JSON de una
-    página (el contrato de `telar seccion`); `archivo`, un HTML autocontenido que llena el panel;
-    o `url`, una página servida que se muestra en un marco. `telar app <clave> --json` las vuelve
-    las tres una página, así el panel dibuja una sola cosa (ver docs/configuracion.md, `[apps]`).
+    página (el contrato de una página, docs/contratos.md); `archivo`, un HTML autocontenido que llena el panel;
+    o `url`, una página servida que se muestra en un marco. `telar vista <clave> --json` las vuelve
+    las tres una página, así el panel dibuja una sola cosa (ver docs/configuracion.md, `[vistas]`).
     """
 
     clave: str
@@ -314,7 +348,7 @@ class Bus:
 
 @dataclass(frozen=True, slots=True)
 class Resultado:
-    """Lo que una skill deja por día y se quiere ver en el dashboard (`[resultados.<clave>]`, ver
+    """Lo que una skill deja por día y se quiere ver en el dashboard (una vista con `aparece = "dia"`, ver
     telar.resultados): un `AAAA-MM-DD.json` (o `.md`) por día en una carpeta, o `<prefijo>AAAA-MM-DD…` si declara
     uno (dos resultados en la misma carpeta: el plan del día y el resumen de la semana)."""
 
@@ -447,11 +481,12 @@ TINTAS_MUNDO = ("azul", "amarillo", "verde", "rojo", "magenta", "cian", "violeta
 @dataclass(frozen=True, slots=True)
 class Mundo:
     """Una parte de la vida de la persona (`[mundos.<nombre>]`): trabajo, personal. Lo que espera a la persona y sus
-    tareas dicen a cuál pertenecen, derivado de lo que se declara aquí (telar.mundos), nunca del título: el `area` de
-    una tarea, o la carpeta de su proyecto, documento o hilo. El orden de las tablas es el orden en que se muestran."""
+    tareas dicen a cuál pertenecen, uno de estos (telar.mundos): el que dice la tarea
+    (`mundo`) o, si no dice, el de la carpeta de su proyecto, documento o hilo; nunca por el título. El orden de las tablas es el orden en que se muestran."""
 
     nombre: str
-    #: los valores del campo `area` de una tarea que son de este mundo
+    #: lo de antes: los valores del campo `area` de una tarea que eran de este mundo. Solo sirve para leer lo que
+    #: todavía diga `area` (`telar mundos migrar-tareas` lo pasa a `mundo`; `telar doctor` dice cuándo ya no hace falta)
     areas: tuple[str, ...] = ()
     #: prefijos de la carpeta de un documento, un proyecto o un hilo: relativos a la raíz, o absolutos (con `~`)
     rutas: tuple[str, ...] = ()
@@ -519,6 +554,9 @@ class AlDia:
     #: la tecla del atajo que sincroniza (el que ofrece el aviso de un repositorio que divergió); None: el de
     #: `[atajos]` cuyo mensaje es /sincronizar; "" ninguno
     sincronizar: str | None = None
+    #: los repositorios que se traen solos después de cada fetch, si van solo atrás y nada se pisa: "raiz", nombres de
+    #: `[repos]` o "todos"; vacío, ninguno (lo trae el botón del aviso)
+    traer: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,6 +619,11 @@ class Config:
     #: a quién va, de entrada, lo que la pestaña de un módulo manda con la ventana «instrucción» sin decir a quién
     #: (`[instruccion] destino`): «agente:<nombre>» o «hilo:<nombre>»; "" la abre sin destino elegido.
     instruccion_destino: str = ""
+    #: a quién se le pide registrar una decisión que la persona marcó al contestarla (`[decisiones] registrar`):
+    #: «agente:<nombre>» o «hilo:<nombre>»; "" es que no hay registro, y la ventana no lo ofrece.
+    decisiones_registrar: str = ""
+    #: cuándo conviene marcarla, en una frase (`[decisiones] registrar_ayuda`): va junto a la casilla
+    decisiones_registrar_ayuda: str = ""
     #: cómo se abre aquí el hilo de un agente: «sesion» (una sesión tmux propia, como en un servidor) o
     #: «tab» (un hilo más de la lista, como en el laptop).
     agentes_abrir: str = "sesion"
@@ -591,7 +634,7 @@ class Config:
     #: `[catalogos]` (telar.catalogo): si se lee el oficial, y otros catálogos (URL o ruta), «sin revisar»
     catalogos_oficial: bool = True
     catalogos_fuentes: tuple[str, ...] = ()
-    #: lo que dejan las skills por día, para verlo en el dashboard (`[resultados.<clave>]`).
+    #: lo que dejan las skills por día, para verlo en el dashboard (las vistas con `aparece = "dia"`).
     resultados: tuple[Resultado, ...] = ()
     #: los avisos que vienen de un archivo (`[avisos.<clave>]`, telar.avisos): la franja de la página los dice
     avisos: tuple[AvisoArchivo, ...] = ()
@@ -635,26 +678,31 @@ class Config:
     hilos: Hilos = field(default_factory=Hilos)
     #: las teclas del dashboard que abren un hilo con el agente haciendo algo (`[atajos.m]`).
     atajos: tuple[Atajo, ...] = ()
-    #: lo que corre o manda algo solo (`[disparadores.x]`, telar.disparadores), en el orden del archivo: por un
-    #: reloj, una tecla o un cambio. Los de tecla ya están sumados a `atajos`; los de reloj los suma
-    #: `telar.periodicos` a lo de periodicos.toml, y los de cambio los despacha el nodo.
+    #: los `[disparadores.x]`, la forma de antes de un periódico o de un atajo (telar.disparadores), en el orden del
+    #: archivo. Los de tecla ya están sumados a `atajos`; los de reloj y de cambio los suma `telar.periodicos` a lo de
+    #: periodicos.toml.
     disparadores: tuple = ()
-    #: secciones del día llenadas por un comando (`[bloques.<clave>]`), en el orden del archivo.
+    #: las pestañas que llena un comando (las vistas con `aparece = "pestana"`), en su orden.
     bloques: tuple[Bloque, ...] = ()
+    #: las líneas de los módulos arriba de la pestaña «decisiones» (las vistas con `aparece = "decisiones"`), en su orden.
+    franjas: tuple[Franja, ...] = ()
     #: lo declarado para una pestaña que ya no está (la del plan, `PESTANA_RETIRADA`), como (dónde, qué decía): se
     #: deja fuera sin que la configuración falle, y `telar doctor` lo avisa.
     retirados: tuple[tuple[str, str], ...] = ()
     #: qué abre cada tipo de evento de la agenda (`[agenda.<clave>]`), en el orden del archivo.
     agenda: tuple[ReglaAgenda, ...] = ()
-    #: grupos propios en la lista de hilos (`[secciones.x]`), en el orden del archivo.
+    #: grupos propios en la lista de hilos (las vistas con `aparece = "hilos"`), en su orden.
     secciones: tuple[Seccion, ...] = ()
-    #: lo que se abre en el panel y no es un hilo (`[apps.x]`), en el orden del archivo.
+    #: lo que se abre en el panel y no es un hilo (las vistas con `aparece = "apps"`), en su orden.
     apps: tuple[App, ...] = ()
-    #: las claves de `[vistas.x]`, en el orden del archivo. Cada una ya está traducida a su bloque, app,
-    #: sección o resultado (ver `_con_vistas`); esto solo dice cuáles se declararon en la forma nueva.
-    vistas: tuple[str, ...] = ()
+    #: las vistas, todas (telar.vistas): cuál, dónde aparece y de qué módulo es. Primero las de la forma de antes, después
+    #: las de `[vistas]` y al final las de los módulos. Lo que pide cada lugar está en `bloques` (pestana), `apps`,
+    #: `secciones` (hilos) y `resultados` (dia), en el mismo orden.
+    vistas: tuple[Vista, ...] = ()
+    #: `[vistas] antes`: "leer" (la forma de antes se lee, traducida) o "no" (se queda fuera, y `telar doctor` lo dice)
+    vistas_antes: str = "leer"
     #: lo declarado a mano en las tablas que `[vistas]` reemplaza, como (tabla, clave): `telar doctor` sugiere
-    #: la forma nueva. Lo que aporta un módulo no está aquí.
+    #: la forma nueva. Lo que un módulo declara en la forma de antes está en el módulo (`de_antes`).
     vistas_de_antes: tuple[tuple[str, str], ...] = ()
     #: los módulos instalados (`[modulos.x]`, ver telar.modulos); lo que aportan ya está sumado a
     #: los bloques, las apps y los resultados.
@@ -670,22 +718,44 @@ class Config:
     #: las columnas de una lista del dashboard (`[dashboard.columnas]`): la lista → las claves de sus columnas, en su
     #: orden (`proyectos`, la lista de proyectos; `proyectos_tabla`, su tabla extendida). La que no está, la de fábrica
     #: (la página la sabe); una lista vacía, ninguna columna
+    #: Juntas las de la raíz (valen en todas las máquinas) y las de esta configuración, que pisan lista por lista
     dashboard_columnas: dict = field(default_factory=dict)
+    #: por qué campo se agrupa cada una de esas listas (`[dashboard.agrupar]`): la lista → `campo:<clave>`, `mundo` o `nada`. La
+    #: que no está se agrupa como siempre (por estado, por etapa, por `agrupar_iniciativas` del modo)
+    dashboard_agrupar: dict = field(default_factory=dict)
+    #: los filtros que se ven en la barra de cada una (`[dashboard.filtros]`, LISTAS_CON_FILTROS): la lista → sus claves, en
+    #: su orden. La que no está, como siempre: todos los que parten la lista; una vacía, ninguno
+    dashboard_filtros: dict = field(default_factory=dict)
+    #: el archivo de la raíz con esas columnas (`<raiz>/.telar/dashboard.toml`, telar.columnas_raiz); None sin `raiz`
+    columnas_archivo: Path | None = None
+    #: por qué ese archivo no se lee ("" si se lee o no está): no se aplica, y doctor lo dice
+    columnas_error: str = ""
+    #: de dónde salen las de cada lista: lista → "raiz" | "maquina"
+    columnas_donde: dict = field(default_factory=dict)
+    agrupar_donde: dict = field(default_factory=dict)
+    filtros_donde: dict = field(default_factory=dict)
+    #: los tipos de la pantalla de proyectos (`[dashboard.listas]`, telar.listas.Lista), en el orden de sus pestañas; vacío,
+    #: los dicen los modos (la forma de antes). Y de dónde salen: "raiz", "maquina", o "" sin ninguno
+    dashboard_listas: tuple = ()
+    listas_donde: str = ""
     #: máquinas donde pueden vivir hilos. Sin ninguna, no hay hilos remotos.
     #: las partes de la vida (`[mundos]`), en el orden en que se declaran; vacío, nada dice mundo
     mundos: tuple[Mundo, ...] = ()
     #: el mundo que rige fuera de todo horario (`[mundos] fuera`); vacío, ambos (no filtra)
     mundos_fuera: str = ""
-    #: el archivo de la raíz con el horario de cada mundo y `fuera` (`<raiz>/.telar/mundos.toml`, telar.mundos_raiz): vale en
-    #: todas las máquinas; None sin `raiz` (todo queda en la de la máquina)
+    #: el archivo de la raíz que dice qué mundos hay y lo de cada uno (`<raiz>/.telar/mundos.toml`, telar.mundos_raiz): vale en
+    #: todas las máquinas; None sin `raiz` (todo queda en la configuración de la máquina)
     mundos_archivo: Path | None = None
-    #: por qué ese archivo no se lee ("" si se lee o no está): sus horarios no se aplican, y doctor lo dice
+    #: por qué ese archivo no se lee ("" si se lee o no está): vale su última versión commiteada, si hay, y doctor lo dice
     mundos_error: str = ""
-    #: de dónde sale el horario de cada mundo y `fuera`: {"horario": {mundo: "raiz" | "maquina"}, "fuera": "raiz" |
-    #: "maquina" | ""}
+    #: de dónde sale cada cosa: {"mundos": {mundo: "raiz" | "maquina"}, "campos": {mundo: {campo: "raiz" | "maquina" |
+    #: "ambas"}}, "aqui": {mundo: {"rutas" | "etiquetas": las que agrega esta máquina}}, "fuera": "raiz" | "maquina" | ""}
     mundos_donde: dict = field(default_factory=dict)
-    #: lo de la raíz que esta máquina no aplica (el horario de un mundo que no declara, un `fuera` que no es de los suyos)
+    #: lo que no calza entre la raíz y esta máquina, en frases (una ruta que cada una le da a otro mundo, un nombre de antes)
     mundos_sobran: tuple[str, ...] = ()
+    #: los nombres de mundo que ya no se usan (`[antes]` de la raíz): nombre → cómo se llama hoy, "" si se borró
+    #: (telar.mundos.vigente)
+    mundos_antes: dict = field(default_factory=dict)
     #: los modos que un mundo nombra (`[mundos.<n>] modos`) y no hay: (mundo, modo). No cuentan (sin ninguno que haya,
     #: el mundo los tiene todos) y `telar doctor` lo dice
     mundos_modos_raros: tuple[tuple[str, str], ...] = ()
@@ -698,6 +768,17 @@ class Config:
     iniciativas: Iniciativas = field(default_factory=Iniciativas)
     #: si los repositorios están al día con los de arriba (`[al_dia]`)
     al_dia: AlDia = field(default_factory=AlDia)
+    #: la carpeta del socket propio de tmux (`[tmux] carpeta`, el `TMUX_TMPDIR` de telar), tal como se escribió; vacía,
+    #: el socket de siempre (la regla de tmux). La fija `cli.main` para el proceso (telar.mux.tmux.fijar_carpeta) y la
+    #: pone `telar tmux mudar-socket`, en el momento del reinicio de tmux: antes, nada cambia
+    tmux_carpeta: str = ""
+    #: `[mensaje] sin_modo`: qué pasa con un mensaje que no dice su modo: «avisar» (va como pedido, y lo dice) o «negar»
+    mensaje_sin_modo: str = "avisar"
+    #: `[mensaje]`: los frenos de los mensajes entre hilos (telar.cadenas): `rondas` sin avance entre dos hilos, el
+    #: `presupuesto` de una cadena y lo que manda un hilo `por_hora`
+    mensaje_rondas: int = 6
+    mensaje_presupuesto: int = 200
+    mensaje_por_hora: int = 120
     #: de qué archivo salió esta configuración; None si son puros valores por defecto.
     origen: Path | None = None
 
@@ -765,8 +846,10 @@ AL_DIA_CADA = 300.0
 
 def _al_dia(tabla: dict) -> AlDia:
     """`[al_dia]`: declararla lo enciende. `cada` (una duración: «5m», «30s», un número son minutos; 0 o «no» lo apaga;
-    sin decirla, AL_DIA_CADA), `tope` (segundos) y `sincronizar` (la tecla de un atajo, "" ninguno)."""
-    sobra = set(tabla) - {"cada", "tope", "sincronizar"}
+    sin decirla, AL_DIA_CADA), `tope` (segundos), `sincronizar` (la tecla de un atajo, "" ninguno) y `traer` (los que se
+    traen solos: "raiz", el nombre de uno de `[repos]`, una lista de ellos, o "todos"; "no" o sin decirla, ninguno). Un
+    nombre que no está en `[repos]` no tumba la configuración: lo dice `telar doctor`."""
+    sobra = set(tabla) - {"cada", "tope", "sincronizar", "traer"}
     if sobra:
         raise ErrorDeConfig(f"al_dia.{sorted(sobra)[0]}: no existe")
     valores: dict = {"cada": AL_DIA_CADA}
@@ -782,7 +865,48 @@ def _al_dia(tabla: dict) -> AlDia:
         if not isinstance(v, str):
             raise ErrorDeConfig(f"al_dia.sincronizar: se esperaba la tecla de un atajo, llegó {v!r}")
         valores["sincronizar"] = v.strip()
+    if "traer" in tabla:
+        v = tabla["traer"]
+        lista = ([] if v.strip() in ("", "no") else [v]) if isinstance(v, str) else v
+        if not isinstance(lista, list) or not all(isinstance(x, str) and x.strip() for x in lista):
+            raise ErrorDeConfig('al_dia.traer: se esperaba "raiz", el nombre de uno de [repos], una lista de ellos, '
+                                f'"todos" o "no", llegó {v!r}')
+        valores["traer"] = tuple(dict.fromkeys(x.strip() for x in lista))
     return AlDia(**valores)
+
+
+def _tmux(tabla: dict) -> str:
+    """`[tmux]`: `carpeta`, la del socket propio (absoluta o con `~`; vacía, la de siempre)."""
+    sobra = set(tabla) - {"carpeta"}
+    if sobra:
+        raise ErrorDeConfig(f"tmux: claves que telar no conoce: {', '.join(sorted(sobra))}")
+    carpeta = tabla.get("carpeta", "")
+    if not isinstance(carpeta, str):
+        raise ErrorDeConfig(f"tmux.carpeta: se esperaba un texto, llegó {carpeta!r}")
+    carpeta = carpeta.strip()
+    if carpeta and not carpeta.startswith(("/", "~")):
+        raise ErrorDeConfig(f"tmux.carpeta: {carpeta!r} no es una ruta absoluta (ni empieza con ~)")
+    return carpeta
+
+
+#: lo que puede decir `[mensaje] sin_modo`
+SIN_MODO = ("avisar", "negar")
+
+
+def _mensaje(tabla: dict) -> dict:
+    """`[mensaje]`: `sin_modo`, qué se hace con un mensaje que no dice su modo (telar.servicios.mensajes.con_modo), y los
+    frenos (telar.cadenas): `rondas`, `presupuesto` y `por_hora`, enteros desde 1. Solo lo que trae la tabla."""
+    frenos = ("rondas", "presupuesto", "por_hora")
+    sobra = set(tabla) - {"sin_modo", *frenos}
+    if sobra:
+        raise ErrorDeConfig(f"mensaje: claves que telar no conoce: {', '.join(sorted(sobra))}")
+    valor = tabla.get("sin_modo", SIN_MODO[0])
+    if valor not in SIN_MODO:
+        raise ErrorDeConfig(f"mensaje.sin_modo: «avisar» o «negar», llegó {valor!r}")
+    for k in frenos:
+        if k in tabla and (not isinstance(tabla[k], int) or isinstance(tabla[k], bool) or tabla[k] < 1):
+            raise ErrorDeConfig(f"mensaje.{k}: un número entero desde 1, llegó {tabla[k]!r}")
+    return {"mensaje_sin_modo": valor, **{f"mensaje_{k}": tabla[k] for k in frenos if k in tabla}}
 
 
 def _tabla(valor: object, contexto: str) -> dict:
@@ -791,11 +915,11 @@ def _tabla(valor: object, contexto: str) -> dict:
     return valor
 
 
-def _con_modulos(datos: dict, rotos: list | None = None) -> tuple[dict, tuple]:
-    """Lo que aportan los módulos (`[modulos.x]`), sumado a lo declarado a mano, para que pase por
-    la misma validación: la pestaña es un `[bloques.x]`, la app un `[apps.x]`, el resultado un
-    `[resultados.x]` que vive donde corren los periódicos. Los periódicos no van aquí: los suma
-    `telar.periodicos` al leer `periodicos.toml`. Un nombre que ya está declarado es un error.
+def _con_modulos(datos: dict, vistas: list, rotos: list | None = None, *, antes: bool = True) -> tuple[dict, tuple]:
+    """Lo que aportan los módulos (`[modulos.x]`), sumado a lo declarado a mano: sus vistas, al final de `vistas` (las de
+    la configuración, ya leídas: telar.vistas), y su fuente de fechas, un `[proveedores.x]`. Los periódicos no van aquí:
+    los suma `telar.periodicos` al leer `periodicos.toml`. Un nombre que ya está declarado es un error. Sin `antes`, lo
+    que un módulo declara en la forma de antes no se lee (`[vistas] antes = "no"`).
 
     Un módulo que no se puede leer (su entrada en `[modulos]` está mal, su manifiesto no se lee, o lo que
     aporta no vale o choca con algo declarado a mano) es un error, salvo que llegue `rotos`: entonces se
@@ -806,7 +930,7 @@ def _con_modulos(datos: dict, rotos: list | None = None) -> tuple[dict, tuple]:
     lista = []
     for nombre, cuerpo in _tabla(datos.pop("modulos"), "modulos").items():
         try:
-            m, aportes = _un_modulo(nombre, cuerpo, datos)
+            m, suyas, proveedor = _un_modulo(nombre, cuerpo, datos, vistas, antes)
         except ErrorDeConfig as e:
             if rotos is None:
                 raise
@@ -814,21 +938,18 @@ def _con_modulos(datos: dict, rotos: list | None = None) -> tuple[dict, tuple]:
             continue
         if m is None:
             continue
-        for tabla, aporte in aportes.items():
-            datos.setdefault(tabla, {})[nombre] = aporte
+        vistas += suyas
+        if proveedor:
+            datos.setdefault("proveedores", {})[nombre] = proveedor
         lista.append(m)
     return datos, tuple(lista)
 
 
-#: la sección de `modulo.toml` que se vuelve cada tabla de la configuración, para nombrarla en un error
-_SECCION_DEL_MODULO = {"bloques": "pestana", "apps": "app", "resultados": "resultado", "proveedores": "fechas"}
-
-
-def _un_modulo(nombre: str, cuerpo: object, datos: dict) -> tuple[object, dict]:
-    """Un `[modulos.x]`: (el módulo, lo que aporta por tabla), o (None, {}) si está apagado. Lo que aporta
-    se valida aquí, solo, para que un error nombre al módulo y la sección de su `modulo.toml` (y no un
-    `[bloques.x]` que nadie escribió); lo que choca con otro módulo lo ve recién la validación de todo."""
+def _un_modulo(nombre: str, cuerpo: object, datos: dict, vistas: list, antes: bool) -> tuple[object, list, dict]:
+    """Un `[modulos.x]`: (el módulo, sus vistas, su proveedor de fechas), o (None, [], {}) si está apagado. Un error nombra
+    al módulo y la sección de su `modulo.toml`."""
     from telar import modulos as mod_modulos
+    from telar.vistas import DE_ANTES
 
     cuerpo = _tabla(cuerpo, f"modulos.{nombre}")
     sobra = set(cuerpo) - {"carpeta", "activo", "atajo"}
@@ -841,39 +962,47 @@ def _un_modulo(nombre: str, cuerpo: object, datos: dict) -> tuple[object, dict]:
     if not isinstance(cuerpo.get("atajo", ""), str):
         raise ErrorDeConfig(f"modulos.{nombre}.atajo: se esperaba un texto como «⌥W», llegó {cuerpo['atajo']!r}")
     if not cuerpo.get("activo", True):
-        return None, {}
+        return None, [], {}
     try:
-        m = mod_modulos.leer(nombre, Path(cuerpo["carpeta"]))
+        m = mod_modulos.leer(nombre, Path(cuerpo["carpeta"]), antes=antes)
     except mod_modulos.ErrorDeModulo as e:
         raise ErrorDeConfig(f"modulos.{e}") from None
     en = datos.get("periodicos", {}).get("en", "") if isinstance(datos.get("periodicos"), dict) else ""
-    aportes = {}
-    vistas = datos.get("vistas") if isinstance(datos.get("vistas"), dict) else {}
-    # el atajo de su pestaña es de la persona, no del módulo: va en su [modulos.x] (sin pestaña, no hace nada)
-    pestana = {**m.pestana, "atajo": cuerpo["atajo"]} if m.pestana and cuerpo.get("atajo") else m.pestana
-    for tabla, aporte in (("bloques", pestana), ("apps", {"descripcion": m.descripcion, **m.app} if m.app else {}),
-                          ("resultados", {"nombre": m.nombre, **m.resultado, **({"en": en} if en else {})} if m.resultado else {}),
-                          # su fuente de fechas es un proveedor `fechas` de tipo `comando`, que corre en su carpeta
-                          ("proveedores", {"como": "fechas", "tipo": "comando", "donde": str(m.carpeta), **m.fechas}
-                           if m.fechas else {})):
-        if not aporte:
-            continue
+    a_mano = datos.get("vistas") if isinstance(datos.get("vistas"), dict) else {}
+    tabla_de = {lugar: tabla for tabla, (lugar, _, _) in DE_ANTES.items()}
+    atajo, suyas = cuerpo.get("atajo", ""), []
+    for leida in m.vistas:
+        v = leida.vista
         # una vista con su nombre choca aunque esté en otro lugar: serían dos cosas llamadas igual
-        if nombre in vistas:
-            raise ErrorDeConfig(f"modulos.{nombre}: ya hay una [vistas.{nombre}] declarada a mano")
-        if isinstance(datos.get(tabla), dict) and nombre in datos[tabla]:
-            raise ErrorDeConfig(f"modulos.{nombre}: ya hay un [{tabla}.{nombre}] declarado a mano")
+        if v.clave in a_mano:
+            raise ErrorDeConfig(f"modulos.{nombre}: ya hay una [vistas.{v.clave}] declarada a mano")
+        otra = next((x.vista for x in vistas if (x.vista.clave, x.vista.aparece) == (v.clave, v.aparece)), None)
+        if otra is not None:
+            raise ErrorDeConfig(f"modulos.{nombre}: ya hay un " + (f"«{v.clave}» del módulo {otra.modulo}" if otra.modulo
+                                                                  else f"[{tabla_de[v.aparece]}.{v.clave}] declarado a mano"))
+        # el atajo de su pestaña (la primera, si trae varias) es de la persona, no del módulo: va en su [modulos.x]
+        if v.aparece == "pestana" and atajo and leida.cosa is not None:
+            leida, atajo = replace(leida, cosa=replace(leida.cosa, atajo=atajo.strip())), ""
+        # lo que deja por día se lee donde corren los periódicos, que es donde lo escribe
+        elif v.aparece == "dia" and en:
+            leida = replace(leida, cosa=replace(leida.cosa, en=en))
+        suyas.append(leida)
+    # su fuente de fechas es un proveedor `fechas` de tipo `comando`, que corre en su carpeta
+    proveedor = {"como": "fechas", "tipo": "comando", "donde": str(m.carpeta), **m.fechas} if m.fechas else {}
+    if proveedor:
+        if isinstance(datos.get("proveedores"), dict) and nombre in datos["proveedores"]:
+            raise ErrorDeConfig(f"modulos.{nombre}: ya hay un [proveedores.{nombre}] declarado a mano")
         try:
-            desde_dict({tabla: {nombre: aporte}})
+            desde_dict({"proveedores": {nombre: proveedor}})
         except ErrorDeConfig as e:
-            raise ErrorDeConfig(f"modulos.{nombre}: la [{_SECCION_DEL_MODULO[tabla]}] de su modulo.toml no vale: {e}") from None
-        aportes[tabla] = aporte
-    return m, aportes
+            raise ErrorDeConfig(f"modulos.{nombre}: la [fechas] de su modulo.toml no vale: {e}") from None
+    return m, suyas, proveedor
 
 
 #: las listas del dashboard cuyas columnas se eligen (`[dashboard.columnas]`): la de proyectos y su tabla extendida, la
-#: de los negocios (proyectos › comercial) y la de las iniciativas (proyectos › interno)
-LISTAS_CON_COLUMNAS = ("proyectos", "proyectos_tabla", "comercial", "interno")
+#: de los negocios, la de las iniciativas (`comercial` e `interno`: se llaman así desde antes), y la de los productos y su
+#: tabla. Son de la forma, no del tipo (telar.listas): dos tipos con la misma forma comparten sus columnas
+LISTAS_CON_COLUMNAS = ("proyectos", "proyectos_tabla", "comercial", "interno", "productos", "productos_tabla")
 #: la clave de una columna: una de fábrica (`plazo`) o un campo declarado (`campo:gestor`)
 _CLAVE_COLUMNA = re.compile(r"[a-z][a-z0-9_]*(:[^\s,\[\]\"']+)?")
 
@@ -893,119 +1022,40 @@ def _columnas_dashboard(cuerpo) -> dict:
     return salida
 
 
-# ── las vistas (`[vistas.<clave>]`) ─────────────────────────────────────────────────
-
-#: las tablas que `[vistas]` reemplaza (docs/propuestas/vistas.md). Se siguen leyendo; `telar doctor` sugiere
-#: la forma nueva.
-TABLAS_DE_ANTES = ("bloques", "apps", "secciones", "resultados")
-
-#: dónde puede aparecer una vista (`aparece`) y a qué tabla de antes se traduce
-LUGARES_DE_VISTA = {"pestana": "bloques", "plan": "bloques", "apps": "apps", "hilos": "secciones",
-                    "dia": "resultados"}
-#: los lugares que se pueden pedir hoy: «plan» se sigue leyendo (se traduce a un bloque `en = "plan"`, que se deja
-#: fuera y `telar doctor` avisa), pero la pestaña ya no está
-LUGARES_VIGENTES = tuple(x for x in LUGARES_DE_VISTA if x != PESTANA_RETIRADA)
-
-#: las claves que acepta una vista en cada lugar, además de `aparece` y `nombre`
-_CLAVES_DE_VISTA = {
-    "pestana": {"comando", "color", "tecla", "dentro", "atajo"},
-    "plan": {"comando", "color", "tecla"},
-    "apps": {"comando", "archivo", "url", "memoria", "descripcion"},
-    "hilos": {"hilos", "comando"},
-    "dia": {"carpeta", "en", "comentar", "prefijo", "pasadas"},
-}
-
-#: las claves que dejan un solo lugar posible: con una de ellas, `aparece` se puede callar. `comando` no está
-#: porque sirve en cuatro lugares (docs/propuestas/vistas.md, decisión 2), ni `color` y `tecla`, que sirven en dos.
-_LUGAR_POR_FUENTE = {"archivo": "apps", "url": "apps", "memoria": "apps", "descripcion": "apps",
-                     "hilos": "hilos", "carpeta": "dia", "en": "dia", "comentar": "dia", "prefijo": "dia",
-                     "pasadas": "dia"}
+_CLAVE_GRUPO = re.compile(r"nada|mundo|campo:[^\s,\[\]\"']+")
 
 
-def _lugar_de_vista(clave: str, cuerpo: dict) -> str:
-    """Dónde aparece una vista: lo que dice `aparece`, o el único lugar que deja su fuente."""
-    if "aparece" in cuerpo:
-        aparece = cuerpo["aparece"]
-        if not isinstance(aparece, str) or aparece not in LUGARES_DE_VISTA:
-            raise ErrorDeConfig(f"vistas.{clave}.aparece: {', '.join(LUGARES_VIGENTES[:-1])} o {LUGARES_VIGENTES[-1]};"
-                                f" llegó {aparece!r}")
-        return aparece
-    # sin `aparece`, `en` la haría un resultado por día y el error culparía a la fuente (decisión 8)
-    fuente = next((f for f in ("comando", "archivo", "url") if f in cuerpo), None)
-    if "en" in cuerpo and fuente:
-        raise ErrorDeConfig(f"vistas.{clave}.en: no va con {fuente}: en es la máquina donde vive la fuente, y un"
-                            f" {fuente} todavía no puede vivir en otra")
-    lugares = sorted({_LUGAR_POR_FUENTE[k] for k in cuerpo if k in _LUGAR_POR_FUENTE})
-    if len(lugares) == 1:
-        return lugares[0]
-    if len(lugares) > 1:
-        raise ErrorDeConfig(f"vistas.{clave}: sus claves son de lugares distintos ({' y '.join(lugares)}): "
-                            "di cuál con aparece")
-    if "comando" in cuerpo:
-        raise ErrorDeConfig(f"vistas.{clave}.aparece: con comando, di dónde aparece: pestana, apps o hilos")
-    raise ErrorDeConfig(f"vistas.{clave}: falta qué muestra (comando, archivo, url, hilos o carpeta)")
+def _agrupar_dashboard(cuerpo) -> dict:
+    """`[dashboard.agrupar]`: cada lista (LISTAS_CON_COLUMNAS) → por qué campo se agrupa, `campo:<clave>`; `mundo`, por
+    el de su carpeta (`[mundos]`); `nada`, sin agrupar. Qué campos hay lo sabe la página: uno que ya nadie declara, y la lista va como siempre."""
+    salida: dict[str, str] = {}
+    for lista, v in _tabla(cuerpo, "dashboard.agrupar").items():
+        if lista not in LISTAS_CON_COLUMNAS:
+            raise ErrorDeConfig(f"dashboard.agrupar.{lista}: no existe (hay {', '.join(LISTAS_CON_COLUMNAS)})")
+        if not isinstance(v, str) or not _CLAVE_GRUPO.fullmatch(v.strip()):
+            raise ErrorDeConfig(f"dashboard.agrupar.{lista}: se esperaba un campo («campo:area»), «mundo» o «nada», llegó {v!r}")
+        salida[lista] = v.strip()
+    return salida
 
 
-def _traducir_vista(clave: str, cuerpo: object) -> tuple[str, dict]:
-    """Una `[vistas.x]` como la entrada de la tabla de antes que la reemplaza: (tabla, cuerpo). Solo se copian
-    las claves que vinieron, así los valores por defecto son los de esa tabla. La validación de cada valor es
-    la de la tabla de antes (en `desde_dict`); aquí, lo que es propio de la vista."""
-    cuerpo = _tabla(cuerpo, f"vistas.{clave}")
-    lugar = _lugar_de_vista(clave, cuerpo)
-    validas = _CLAVES_DE_VISTA[lugar] | {"aparece", "nombre"}
-    sobra = sorted(set(cuerpo) - validas)
-    if sobra:
-        todas = set().union(*_CLAVES_DE_VISTA.values()) | {"aparece", "nombre"}
-        if sobra[0] in todas:
-            raise ErrorDeConfig(f"vistas.{clave}.{sobra[0]}: no va con aparece = \"{lugar}\"")
-        raise ErrorDeConfig(f"vistas.{clave}.{sobra[0]}: no existe")
-    # lo que vale en `comando` lo dice la tabla de antes (`comando`, `pagina` o `home`), así una forma y la otra
-    # aceptan lo mismo; su error se renombra en `_con_vistas`
-    if "comando" not in cuerpo and lugar in ("pestana", "plan"):
-        raise ErrorDeConfig(f"vistas.{clave}: falta comando, el que imprime la página")
-    if lugar == "apps":
-        fuentes = [f for f in ("comando", "archivo", "url") if cuerpo.get(f)]
-        if len(fuentes) != 1:
-            raise ErrorDeConfig(f"vistas.{clave}: se esperaba una sola de comando, archivo o url"
-                                + (f", llegaron {' y '.join(fuentes)}" if fuentes else ""))
-    copia = {k: v for k, v in cuerpo.items() if k != "aparece"}
-    if lugar == "plan":
-        copia["en"] = "plan"
-    elif lugar == "apps" and "comando" in copia:
-        copia["pagina"] = copia.pop("comando")
-    elif lugar == "hilos" and "comando" in copia:
-        copia["home"] = copia.pop("comando")
-    return LUGARES_DE_VISTA[lugar], copia
+#: las listas cuyos filtros se eligen (`[dashboard.filtros]`): las de las columnas, sin la tabla extendida, que tiene la misma
+#: barra que su lista
+LISTAS_CON_FILTROS = ("proyectos", "comercial", "interno", "productos")
 
 
-def _con_vistas(datos: dict) -> tuple[dict, tuple[str, ...]]:
-    """Las `[vistas.x]`, traducidas a las tablas de antes (`[bloques]`, `[apps]`, `[secciones]`,
-    `[resultados]`) para que el resto de telar no cambie: (los datos con ellas sumadas, sus claves). En cada
-    tabla van después de lo declarado ahí a mano, en el orden del archivo. Un nombre que está en las dos
-    formas es un error. `datos["vistas"]` se deja: así un módulo que choca con una vista lo dice
-    (`_un_modulo`)."""
-    if "vistas" not in datos:
-        return datos, ()
-    tabla = _tabla(datos["vistas"], "vistas")
-    datos = {k: (dict(v) if isinstance(v, dict) else v) for k, v in datos.items()}
-    for clave, cuerpo in tabla.items():
-        for antes in TABLAS_DE_ANTES:
-            if isinstance(datos.get(antes), dict) and clave in datos[antes]:
-                raise ErrorDeConfig(f"vistas.{clave}: también está declarada como [{antes}.{clave}]: deja una sola"
-                                    f" (la forma nueva es [vistas.{clave}])")
-    for clave, cuerpo in tabla.items():
-        destino, traducida = _traducir_vista(clave, cuerpo)
-        try:
-            desde_dict({destino: {clave: traducida}})
-        except ErrorDeConfig as e:
-            dice = str(e)
-            for antes in ("pagina", "home"):  # las claves que la traducción renombró
-                dice = dice.replace(f"{destino}.{clave}.{antes}:", f"{destino}.{clave}.comando:", 1)
-            raise ErrorDeConfig(dice.replace(f"{destino}.{clave}", f"vistas.{clave}", 1)) from None
-        if not isinstance(datos.get(destino), dict):
-            datos[destino] = {}
-        datos[destino][clave] = traducida
-    return datos, tuple(tabla)
+def _filtros_dashboard(cuerpo) -> dict:
+    """`[dashboard.filtros]`: cada lista (LISTAS_CON_FILTROS) → las claves de los filtros de su barra, en su orden, sin
+    repetir: un campo (`campo:area`), `mundo`, o uno propio de la lista (`cerrados`). Cuáles hay lo sabe la página: uno que
+    no conoce, o que no parte la lista, no se ve."""
+    salida: dict[str, tuple[str, ...]] = {}
+    for lista, v in _tabla(cuerpo, "dashboard.filtros").items():
+        if lista not in LISTAS_CON_FILTROS:
+            raise ErrorDeConfig(f"dashboard.filtros.{lista}: no existe (hay {', '.join(LISTAS_CON_FILTROS)})")
+        if not isinstance(v, list) or not all(isinstance(x, str) and _CLAVE_COLUMNA.fullmatch(x.strip()) for x in v):
+            raise ErrorDeConfig(f"dashboard.filtros.{lista}: se esperaba una lista de filtros («mundo», «campo:area»),"
+                                f" llegó {v!r}")
+        salida[lista] = tuple(dict.fromkeys(x.strip() for x in v))
+    return salida
 
 
 def _con_disparadores(datos: dict) -> tuple[dict, tuple]:
@@ -1025,7 +1075,7 @@ def _con_disparadores(datos: dict) -> tuple[dict, tuple]:
     for d in teclas:
         if d.tecla in atajos:
             raise ErrorDeConfig(f"disparadores.{d.nombre}.tecla: «{d.tecla}» también está en [atajos.{d.tecla}]: deja"
-                                f" una sola (la forma nueva es [disparadores.{d.nombre}])")
+                                f" una sola (la de hoy es [atajos.{d.tecla}])")
         cuerpo = d.atajo()
         try:
             desde_dict({"atajos": {d.tecla: cuerpo}})
@@ -1037,64 +1087,6 @@ def _con_disparadores(datos: dict) -> tuple[dict, tuple]:
         atajos[d.tecla] = cuerpo
     datos["atajos"] = atajos
     return datos, lista
-
-
-def como_vista(tabla: str, cosa) -> dict:
-    """La `[vistas.x]` que reemplaza a un bloque, una app, una sección o un resultado ya leídos: lo que
-    `telar doctor` sugiere. Solo trae lo que no es el valor por defecto; leída de vuelta, da lo mismo."""
-    d: dict = {}
-    if tabla == "bloques":
-        d["aparece"] = "pestana"
-        d["comando"] = list(cosa.comando)
-        if cosa.color != "cian":
-            d["color"] = cosa.color
-        if cosa.tecla:
-            d["tecla"] = cosa.tecla
-        if cosa.atajo:
-            d["atajo"] = cosa.atajo
-        if cosa.dentro:
-            d["dentro"] = cosa.dentro
-    elif tabla == "apps":
-        d["aparece"] = "apps"
-        if cosa.pagina:
-            d["comando"] = list(cosa.pagina)
-        for campo in ("archivo", "url", "memoria", "descripcion"):
-            if getattr(cosa, campo):
-                d[campo] = getattr(cosa, campo)
-        for campo in ("archivo", "memoria"):  # al leerla se expandió `~`: se devuelve, así no queda atada a esta máquina
-            if campo in d:
-                d[campo] = _con_tilde(d[campo])
-    elif tabla == "secciones":
-        d["aparece"] = "hilos"
-        d["hilos"] = list(cosa.hilos)
-        if cosa.home:
-            d["comando"] = list(cosa.home)
-    elif tabla == "resultados":
-        d["aparece"] = "dia"
-        for campo in ("carpeta", "en", "prefijo", "pasadas"):
-            if getattr(cosa, campo):
-                d[campo] = getattr(cosa, campo)
-        if cosa.comentar:
-            d["comentar"] = list(cosa.comentar)
-    else:
-        raise ValueError(f"[{tabla}] no es una de las tablas que reemplaza [vistas]")
-    # un resultado no cae a su clave cuando no tiene nombre (queda ""), así que ahí el nombre se dice siempre
-    if cosa.nombre and (cosa.nombre != cosa.clave or tabla == "resultados"):
-        d = {"nombre": cosa.nombre, **d}
-    return d
-
-
-def _con_tilde(ruta: str) -> str:
-    """Una ruta bajo la carpeta del usuario, escrita con `~`."""
-    casa = str(Path.home())
-    if ruta == casa or ruta.startswith(casa.rstrip("/") + "/"):
-        return "~" + ruta[len(casa.rstrip("/")):]
-    return ruta
-
-
-def vista_en_toml(clave: str, vista: dict) -> str:
-    """Una `[vistas.x]` escrita en TOML, para copiarla a la configuración."""
-    return "\n".join([f"[vistas.{clave_toml(clave)}]", *(f"{k} = {_valor_toml(v)}" for k, v in vista.items())])
 
 
 def clave_toml(clave: str) -> str:
@@ -1110,12 +1102,19 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
     `cargar`; al escribir, no se tolera)."""
     base = Config()
     rotos = None if rotos is None else list(rotos)
-    de_antes = tuple((t, k) for t in TABLAS_DE_ANTES if isinstance(datos.get(t), dict) for k in datos[t])
-    datos, vistas = _con_vistas(datos)
-    datos, modulos = _con_modulos(datos, rotos)
+    from telar import vistas as mod_vistas
+
+    datos, leidas, de_antes, antes = mod_vistas.de_la_configuracion(datos)
+    datos, modulos = _con_modulos(datos, leidas, rotos, antes=antes == "leer")
     datos, disparadores = _con_disparadores(datos)
-    cambios: dict[str, object] = {"origen": origen, "modulos": modulos, "modulos_rotos": tuple(rotos or ()),
-                                  "vistas": vistas, "vistas_de_antes": de_antes, "disparadores": disparadores}
+    en_lugar = lambda aparece: tuple(x.cosa for x in leidas if x.vista.aparece == aparece and x.cosa is not None)
+    cambios: dict[str, object] = {
+        "origen": origen, "modulos": modulos, "modulos_rotos": tuple(rotos or ()), "disparadores": disparadores,
+        "vistas": tuple(x.vista for x in leidas if x.cosa is not None), "vistas_de_antes": de_antes, "vistas_antes": antes,
+        "bloques": en_lugar("pestana"), "apps": en_lugar("apps"), "secciones": en_lugar("hilos"),
+        "resultados": en_lugar("dia"), "franjas": en_lugar("decisiones"),
+        "retirados": tuple((x.vista.donde if not x.vista.modulo else f"modulos.{x.vista.modulo}", x.retirada)
+                           for x in leidas if x.retirada)}
 
     if "multiplexor" in datos:
         mux = datos["multiplexor"]
@@ -1171,7 +1170,8 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
 
     if "agente" in datos:
         tabla = _tabla(datos["agente"], "agente")
-        sobra = set(tabla) - {"nombre", "carpeta", "reunion", "minuta", "proyecto", "pendiente", "pendiente_nuevo", "contexto", "max_vivos", "sordina"}
+        sobra = set(tabla) - {"nombre", "carpeta", "reunion", "minuta", "proyecto", "pendiente", "pendiente_nuevo",
+                              "contexto", "contexto_modulos", "max_vivos", "sordina"}
         if sobra:
             raise ErrorDeConfig(f"agente.{sorted(sobra)[0]}: no existe")
         nombre = tabla.get("nombre", "")
@@ -1200,6 +1200,9 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
         contexto = tabla.get("contexto", True)
         if not isinstance(contexto, bool):
             raise ErrorDeConfig(f"agente.contexto: se esperaba true o false, llegó {contexto!r}")
+        contexto_modulos = tabla.get("contexto_modulos", [])
+        if not isinstance(contexto_modulos, list) or not all(isinstance(x, str) and x.strip() for x in contexto_modulos):
+            raise ErrorDeConfig(f"agente.contexto_modulos: se esperaba una lista de módulos, llegó {contexto_modulos!r}")
         sordina = tabla.get("sordina", True)
         if not isinstance(sordina, bool):
             raise ErrorDeConfig(f"agente.sordina: se esperaba true o false, llegó {sordina!r}")
@@ -1208,6 +1211,7 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
             raise ErrorDeConfig(f"agente.max_vivos: se esperaba un número desde 0, llegó {max_vivos!r}")
         cambios["agente"] = Agente(nombre=nombre.strip(), carpeta=carpeta.strip(), reunion=reunion.strip(),
                                    minuta=minuta.strip(), proyecto=proyecto.strip(), contexto=contexto,
+                                   contexto_modulos=tuple(x.strip() for x in contexto_modulos),
                                    max_vivos=max_vivos, sordina=sordina, **textos)
 
     if "hilos" in datos:
@@ -1253,48 +1257,6 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
             atajos.append(Atajo(tecla=tecla, **campos))
         cambios["atajos"] = tuple(atajos)
 
-    if "bloques" in datos:
-        tabla = _tabla(datos["bloques"], "bloques")
-        bloques, retirados = [], []
-        for clave, cuerpo in tabla.items():
-            cuerpo = _tabla(cuerpo, f"bloques.{clave}")
-            sobra = set(cuerpo) - {"nombre", "comando", "color", "en", "tecla", "dentro", "atajo"}
-            if sobra:
-                raise ErrorDeConfig(f"bloques.{clave}.{sorted(sobra)[0]}: no existe")
-            comando = cuerpo.get("comando", [])
-            if not isinstance(comando, list) or not comando or not all(isinstance(x, str) and x for x in comando):
-                raise ErrorDeConfig(f"bloques.{clave}.comando: se esperaba una lista de palabras, llegó {comando!r}")
-            color = cuerpo.get("color", "cian")
-            if color not in ("azul", "amarillo", "verde", "rojo", "magenta", "cian", "violeta"):
-                raise ErrorDeConfig(f"bloques.{clave}.color: azul, amarillo, verde, rojo, magenta, cian o violeta")
-            nombre = cuerpo.get("nombre", clave)
-            if not isinstance(nombre, str) or not nombre.strip():
-                raise ErrorDeConfig(f"bloques.{clave}.nombre: se esperaba un texto")
-            en = cuerpo.get("en", "")
-            if en not in ("", *PESTANAS_RETIRADAS):
-                raise ErrorDeConfig(f"bloques.{clave}.en: ya no existe (iba arriba de la pestaña del plan, que se sacó);"
-                                    f" llegó {en!r}")
-            tecla = cuerpo.get("tecla", "")
-            if not isinstance(tecla, str) or len(tecla) > 1:
-                raise ErrorDeConfig(f"bloques.{clave}.tecla: se esperaba una letra, llegó {tecla!r}")
-            # si vale (con modificador, libre) lo dice telar doctor; aquí, solo que sea un texto
-            atajo = cuerpo.get("atajo", "")
-            if not isinstance(atajo, str):
-                raise ErrorDeConfig(f"bloques.{clave}.atajo: se esperaba un texto como «⌥W», llegó {atajo!r}")
-            dentro = cuerpo.get("dentro", "")
-            if dentro not in ("", *PESTANAS_RETIRADAS, *DENTRO_DE):
-                raise ErrorDeConfig(f"bloques.{clave}.dentro: {', '.join(DENTRO_DE[:-1])} o {DENTRO_DE[-1]}; llegó {dentro!r}")
-            # lo que iba en una pestaña que se sacó (el plan, estrategia): fuera, sin romper nada (telar doctor lo dice)
-            if en in PESTANAS_RETIRADAS or dentro in PESTANAS_RETIRADAS:
-                que = f'en = "{en}"' if en else f'dentro = "{dentro}"'
-                retirados.append((f"vistas.{clave}", 'aparece = "plan"' if en == PESTANA_RETIRADA else que) if clave in vistas
-                                 else (f"bloques.{clave}", que))
-                continue
-            bloques.append(Bloque(clave=clave, nombre=nombre.strip(), comando=tuple(comando), color=color,
-                                  tecla=tecla, atajo=atajo.strip(), dentro=dentro))
-        cambios["bloques"] = tuple(bloques)
-        cambios["retirados"] = tuple(retirados)
-
     if "agenda" in datos:
         tabla = _tabla(datos["agenda"], "agenda")
         reglas = []
@@ -1320,61 +1282,6 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
                 raise ErrorDeConfig(f"agenda.{clave}: falta antes o despues")
             reglas.append(ReglaAgenda(clave=clave, si=si, **textos))
         cambios["agenda"] = tuple(reglas)
-
-    if "secciones" in datos:
-        tabla = _tabla(datos["secciones"], "secciones")
-        secciones = []
-        for clave, cuerpo in tabla.items():
-            cuerpo = _tabla(cuerpo, f"secciones.{clave}")
-            sobra = set(cuerpo) - {"nombre", "hilos", "home"}
-            if sobra:
-                raise ErrorDeConfig(f"secciones.{clave}.{sorted(sobra)[0]}: no existe")
-            nombre = cuerpo.get("nombre", clave)
-            if not isinstance(nombre, str) or not nombre.strip():
-                raise ErrorDeConfig(f"secciones.{clave}.nombre: se esperaba un texto, llegó {nombre!r}")
-            for campo in ("hilos", "home"):
-                valor = cuerpo.get(campo, [])
-                if not isinstance(valor, list) or not all(isinstance(x, str) and x.strip() for x in valor):
-                    raise ErrorDeConfig(f"secciones.{clave}.{campo}: se esperaba una lista de textos, llegó {valor!r}")
-            secciones.append(Seccion(clave=clave, nombre=nombre.strip(),
-                                     hilos=tuple(x.strip() for x in cuerpo.get("hilos", [])),
-                                     home=tuple(cuerpo.get("home", []))))
-        cambios["secciones"] = tuple(secciones)
-
-    if "apps" in datos:
-        tabla = _tabla(datos["apps"], "apps")
-        apps = []
-        for clave, cuerpo in tabla.items():
-            cuerpo = _tabla(cuerpo, f"apps.{clave}")
-            sobra = set(cuerpo) - {"nombre", "descripcion", "pagina", "archivo", "url", "memoria"}
-            if sobra:
-                raise ErrorDeConfig(f"apps.{clave}.{sorted(sobra)[0]}: no existe")
-            textos = {}
-            for campo in ("nombre", "descripcion", "archivo", "url", "memoria"):
-                v = cuerpo.get(campo, "")
-                if not isinstance(v, str):
-                    raise ErrorDeConfig(f"apps.{clave}.{campo}: se esperaba un texto, llegó {v!r}")
-                textos[campo] = v.strip()
-            pagina = cuerpo.get("pagina", [])
-            if not isinstance(pagina, list) or not all(isinstance(x, str) and x.strip() for x in pagina):
-                raise ErrorDeConfig(f"apps.{clave}.pagina: se esperaba una lista de textos (el comando), llegó {pagina!r}")
-            fuentes = [f for f in ("pagina", "archivo", "url") if (pagina if f == "pagina" else textos[f])]
-            if len(fuentes) != 1:
-                raise ErrorDeConfig(f"apps.{clave}: se esperaba una sola de pagina, archivo o url"
-                                    + (f", llegaron {' y '.join(fuentes)}" if fuentes else ""))
-            for campo, fin in (("archivo", ".html"), ("memoria", ".json")):
-                if textos[campo]:
-                    textos[campo] = str(Path(textos[campo]).expanduser())
-                    if not textos[campo].endswith(fin) or not Path(textos[campo]).is_absolute():
-                        raise ErrorDeConfig(f"apps.{clave}.{campo}: se esperaba la ruta absoluta de un {fin}")
-            if textos["memoria"] and not textos["archivo"]:
-                raise ErrorDeConfig(f"apps.{clave}.memoria: solo vale con archivo")
-            if textos["url"] and not textos["url"].startswith(("http://", "https://")):
-                raise ErrorDeConfig(f"apps.{clave}.url: se esperaba http:// o https://")
-            apps.append(App(clave=clave, nombre=textos["nombre"] or clave, descripcion=textos["descripcion"],
-                            pagina=tuple(pagina), archivo=textos["archivo"], url=textos["url"],
-                            memoria=textos["memoria"]))
-        cambios["apps"] = tuple(apps)
 
     if "repos" in datos:
         tabla = _tabla(datos["repos"], "repos")
@@ -1552,9 +1459,25 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
             raise ErrorDeConfig(f"instruccion.destino: «agente:<nombre>» o «hilo:<nombre>», llegó {destino!r}")
         cambios["instruccion_destino"] = destino.strip()
 
+    if "decisiones" in datos:
+        cuerpo = _tabla(datos["decisiones"], "decisiones")
+        sobra = set(cuerpo) - {"registrar", "registrar_ayuda"}
+        if sobra:
+            raise ErrorDeConfig(f"decisiones.{sorted(sobra)[0]}: no existe")
+        a, ayuda = cuerpo.get("registrar", ""), cuerpo.get("registrar_ayuda", "")
+        if not isinstance(a, str) or (a.strip() and not re.fullmatch(r"(agente|hilo):\S.*", a.strip())):
+            raise ErrorDeConfig(f"decisiones.registrar: «agente:<nombre>» o «hilo:<nombre>», llegó {a!r}")
+        if not isinstance(ayuda, str):
+            raise ErrorDeConfig(f"decisiones.registrar_ayuda: se esperaba un texto, llegó {ayuda!r}")
+        if ayuda.strip() and not a.strip():
+            raise ErrorDeConfig("decisiones.registrar_ayuda: sin registrar (a quién se le pide) no hay casilla que explicar")
+        cambios["decisiones_registrar"], cambios["decisiones_registrar_ayuda"] = a.strip(), " ".join(ayuda.split())
+
+    from telar import listas as mod_listas
+
     if "dashboard" in datos:
         cuerpo = _tabla(datos["dashboard"], "dashboard")
-        sobra = set(cuerpo) - {"orden", "ocultas", "columnas"}
+        sobra = set(cuerpo) - {"orden", "ocultas", "columnas", "agrupar", "filtros", "listas"}
         if sobra:
             raise ErrorDeConfig(f"dashboard.{sorted(sobra)[0]}: no existe")
         for campo in ("orden", "ocultas"):
@@ -1564,38 +1487,27 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
             cambios[f"dashboard_{campo}"] = tuple(x.strip() for x in v)
         if "columnas" in cuerpo:
             cambios["dashboard_columnas"] = _columnas_dashboard(cuerpo["columnas"])
+        if "listas" in cuerpo:
+            cambios["dashboard_listas"] = mod_listas.leer(cuerpo["listas"])
+        if "agrupar" in cuerpo:
+            cambios["dashboard_agrupar"] = _agrupar_dashboard(cuerpo["agrupar"])
+        if "filtros" in cuerpo:
+            cambios["dashboard_filtros"] = _filtros_dashboard(cuerpo["filtros"])
+    # las columnas de las listas, por qué se agrupan y sus filtros: las de la raíz (`<raiz>/.telar/dashboard.toml`) y, encima, las de este archivo
+    from telar import columnas_raiz
 
-    if "resultados" in datos:
-        tabla = _tabla(datos["resultados"], "resultados")
-        lista = []
-        for clave, cuerpo in tabla.items():
-            cuerpo = _tabla(cuerpo, f"resultados.{clave}")
-            sobra = set(cuerpo) - {"carpeta", "en", "nombre", "comentar", "prefijo", "pasadas"}
-            if sobra:
-                raise ErrorDeConfig(f"resultados.{clave}.{sorted(sobra)[0]}: no existe")
-            valores: dict = {}
-            comentar = cuerpo.get("comentar", [])
-            if not isinstance(comentar, list) or not all(isinstance(x, str) and x.strip() for x in comentar):
-                raise ErrorDeConfig(f"resultados.{clave}.comentar: se esperaba una lista de palabras, llegó {comentar!r}")
-            valores["comentar"] = tuple(comentar)
-            for campo in ("carpeta", "en", "nombre", "prefijo", "pasadas"):
-                v = cuerpo.get(campo, "")
-                if not isinstance(v, str):
-                    raise ErrorDeConfig(f"resultados.{clave}.{campo}: se esperaba un texto, llegó {v!r}")
-                valores[campo] = v.strip()
-            if valores["pasadas"]:
-                from telar.pasadas import ESQUEMAS
-
-                if valores["pasadas"] not in ESQUEMAS:
-                    raise ErrorDeConfig(f"resultados.{clave}.pasadas: {' o '.join(ESQUEMAS)}; llegó {valores['pasadas']!r}")
-            if valores["prefijo"] and not re.fullmatch(r"[\w.-]+", valores["prefijo"]):
-                raise ErrorDeConfig(f"resultados.{clave}.prefijo: letras, números, «-», «_» o «.», sin «/»; llegó {valores['prefijo']!r}")
-            if not valores["carpeta"] and not valores["en"]:
-                raise ErrorDeConfig(f"resultados.{clave}: falta carpeta o en")
-            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", clave):
-                raise ErrorDeConfig(f"resultados.{clave}: la clave va en minúsculas, sin espacios")
-            lista.append(Resultado(clave=clave, **valores))
-        cambios["resultados"] = tuple(lista)
+    archivo_columnas = columnas_raiz.archivo_de(datos, origen)
+    de_raiz_columnas, cambios["columnas_error"] = columnas_raiz.leer_raiz(archivo_columnas)
+    cambios["columnas_archivo"] = archivo_columnas
+    cambios["dashboard_columnas"], cambios["columnas_donde"] = columnas_raiz.juntar(
+        de_raiz_columnas, cambios.get("dashboard_columnas", {}))
+    cambios["dashboard_agrupar"], cambios["agrupar_donde"] = columnas_raiz.juntar(
+        columnas_raiz.leer_raiz(archivo_columnas, "agrupar")[0], cambios.get("dashboard_agrupar", {}))
+    cambios["dashboard_filtros"], cambios["filtros_donde"] = columnas_raiz.juntar(
+        columnas_raiz.leer_raiz(archivo_columnas, "filtros")[0], cambios.get("dashboard_filtros", {}))
+    # y los tipos de la pantalla de proyectos, del mismo archivo: los de la máquina, si declara, tapan a los de la raíz
+    cambios["dashboard_listas"], cambios["listas_donde"] = mod_listas.juntar(
+        columnas_raiz.listas_de_la_raiz(archivo_columnas), cambios.get("dashboard_listas", ()))
 
     if "avisos" in datos:
         tabla = _tabla(datos["avisos"], "avisos")
@@ -1681,44 +1593,70 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
     from telar.modos import TEMAS
 
     hay_temas = (*TEMAS, *(t for t in cambios.get("temas", base.temas) if t not in TEMAS))
-    if tolerar_temas:
-        faltan = tuple(t for t in dict.fromkeys(_temas_nombrados(datos))
-                       if t not in hay_temas and mod_temas.NOMBRE.fullmatch(t))
-        cambios["temas_faltan"] = faltan
-        hay_temas = (*hay_temas, *faltan)
-
-    # el horario de cada mundo y `fuera`: los de la raíz (`<raiz>/.telar/mundos.toml`) y, encima, los de este archivo
+    # los mundos: los de la raíz (`<raiz>/.telar/mundos.toml`) y, encima, los de este archivo
     from telar import mundos_raiz
 
     archivo_mundos = mundos_raiz.archivo_de(datos, origen)
     de_raiz_mundos, cambios["mundos_error"] = mundos_raiz.leer_raiz(archivo_mundos)
-    cambios["mundos_archivo"] = archivo_mundos
-    if "mundos" in datos:
+    cambios["mundos_archivo"], cambios["mundos_antes"] = archivo_mundos, de_raiz_mundos["antes"]
+    # un tema que no hay y lo nombra la raíz no es un error de este archivo: se deja pasar siempre
+    nombrados = [*(_temas_nombrados(datos) if tolerar_temas else ()), *_temas_nombrados({"mundos": de_raiz_mundos["mundos"]})]
+    if nombrados:
+        faltan = tuple(t for t in dict.fromkeys(nombrados) if t not in hay_temas and mod_temas.NOMBRE.fullmatch(t))
+        cambios["temas_faltan"] = faltan
+        hay_temas = (*hay_temas, *faltan)
+
+    if "mundos" in datos or de_raiz_mundos["mundos"]:
         tabla_mundos, cambios["mundos_donde"], cambios["mundos_sobran"] = mundos_raiz.juntar(
-            _tabla(datos["mundos"], "mundos"), de_raiz_mundos)
+            _tabla(datos.get("mundos", {}), "mundos"), de_raiz_mundos,
+            con_raiz=archivo_mundos is not None and archivo_mundos.exists())
         cambios["mundos"], cambios["mundos_fuera"] = _mundos(tabla_mundos, temas=hay_temas)
         cambios["mundos"], cambios["mundos_modos_raros"] = _sin_modos_raros(cambios["mundos"], cambios.get("modos", base.modos))
+    if de_raiz_mundos["antes"]:
+        _mundos_de_hoy(cambios, de_raiz_mundos["antes"])
     if "modos" in datos or "temas" in cambios:
         _temas_de_modos(cambios.get("modos", base.modos), hay_temas)
     if "iniciativas" in datos:
         cambios["iniciativas"] = _iniciativas(_tabla(datos["iniciativas"], "iniciativas"))
     if "al_dia" in datos:
         cambios["al_dia"] = _al_dia(_tabla(datos["al_dia"], "al_dia"))
+    if "tmux" in datos:
+        cambios["tmux_carpeta"] = _tmux(_tabla(datos["tmux"], "tmux"))
+    if "mensaje" in datos:
+        cambios.update(_mensaje(_tabla(datos["mensaje"], "mensaje")))
 
     desconocidas = set(datos) - {
         "multiplexor", "sesion", "raiz", "estado", "perfil", "intervalos", "proveedores",
-        "ficha", "agente", "hilos", "atajos", "secciones", "apps", "dashboard", "remotos", "bloques", "agenda",
-        "enlaces", "enlace", "periodicos", "agentes", "bus", "resultados", "notas", "equipo",  # `equipo`: lo lee telar.equipo
-        "tipos", "repos", "vistas",  # `vistas`: ya traducidas por _con_vistas
+        "ficha", "agente", "hilos", "atajos", "dashboard", "remotos", "agenda",
+        "enlaces", "enlace", "periodicos", "agentes", "bus", "notas", "equipo",  # `equipo`: lo lee telar.equipo
+        "tipos", "repos", "vistas",  # `vistas`: ya leídas (telar.vistas.de_la_configuracion)
         "disparadores",  # leídos por _con_disparadores
         "terminal", "modos", "glifos", "temas", "instruccion", "mundos", "iniciativas", "avisos",
-        "al_dia",
+        "al_dia", "tmux", "mensaje", "decisiones",
     }
     if desconocidas:
         sobra = ", ".join(sorted(desconocidas))
         raise ErrorDeConfig(f"claves que telar no conoce: {sobra}")
 
     return replace(base, **cambios)  # type: ignore[arg-type]
+
+
+def _mundos_de_hoy(cambios: dict, antes: dict) -> None:
+    """Lo que nombra un mundo con un nombre que ya no se usa, en los modos (`[modos.<m>] mundo`) y en los proveedores
+    (`[proveedores.<p>] mundo`), con el de hoy: la configuración de esta máquina puede no saber que se renombró en otra."""
+    from telar import mundos_raiz
+
+    hay = {m.nombre for m in cambios.get("mundos", ())}
+
+    def de_hoy(nombre):
+        return mundos_raiz.hoy(antes, nombre) if isinstance(nombre, str) and nombre in antes and nombre not in hay else nombre
+
+    if "modos" in cambios:
+        cambios["modos"] = {k: {**m, "valores": {**m["valores"], "mundo": de_hoy(m["valores"]["mundo"])}}
+                            if "mundo" in (m.get("valores") or {}) else m for k, m in cambios["modos"].items()}
+    if "proveedores" in cambios:
+        cambios["proveedores"] = {k: replace(p, opciones={**p.opciones, "mundo": de_hoy(p.opciones["mundo"])})
+                                  if "mundo" in p.opciones else p for k, p in cambios["proveedores"].items()}
 
 
 def _modos_de_mundos(mundos, propios: dict) -> None:
@@ -2084,10 +2022,7 @@ def escribir_calendario(valor: str, ruta: Path | None = None) -> Path:
     ]
     nuevo = "\n".join(salida + bloque) + "\n"
 
-    try:
-        desde_dict(tomllib.loads(nuevo), origen=destino)
-    except (tomllib.TOMLDecodeError, ErrorDeConfig) as e:
-        raise ErrorDeConfig(f"no escribí nada: el resultado no se podría leer ({e})") from e
+    revisar_antes_de_escribir(texto, nuevo, destino)
 
     destino.parent.mkdir(parents=True, exist_ok=True)
     temporal = destino.with_name(destino.name + ".nuevo")
@@ -2114,6 +2049,19 @@ def escribir_clave(tabla: str, clave: str, valor: object, ruta: Path | None = No
     escribir se comprueba que el resultado se siga leyendo: como configuración o, con `revisar(antes, nuevo, destino)`,
     como lo diga quien escribe (un archivo de la raíz que no es una configuración, telar.mundos_raiz).
     """
+    destino, texto, nuevo = _con_clave(tabla, clave, valor, ruta)
+    (revisar or revisar_antes_de_escribir)(texto, nuevo, destino)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    temporal = destino.with_name(destino.name + ".nuevo")
+    temporal.write_text(nuevo, encoding="utf-8")
+    if destino.exists():
+        os.chmod(temporal, destino.stat().st_mode & 0o777)
+    os.replace(temporal, destino)
+    return destino
+
+
+def _con_clave(tabla: str, clave: str, valor: object, ruta: Path | None = None) -> tuple[Path, str, str]:
+    """(el archivo, su texto de antes, el texto con `clave = valor` en `[tabla]`): lo que escribiría `escribir_clave`."""
     destino = Path(ruta).expanduser() if ruta is not None else ruta_config()
     texto = destino.read_text(encoding="utf-8") if destino.exists() else ""
     renglones = texto.splitlines()
@@ -2143,35 +2091,71 @@ def escribir_clave(tabla: str, clave: str, valor: object, ruta: Path | None = No
         elif nueva is not None:
             ultimo = max((n for n in range(i, fin) if renglones[n].strip()), default=i)
             renglones.insert(ultimo + 1, nueva)
-    nuevo = "\n".join(renglones) + "\n"
-
-    (revisar or revisar_antes_de_escribir)(texto, nuevo, destino)
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    temporal = destino.with_name(destino.name + ".nuevo")
-    temporal.write_text(nuevo, encoding="utf-8")
-    if destino.exists():
-        os.chmod(temporal, destino.stat().st_mode & 0o777)
-    os.replace(temporal, destino)
-    return destino
+    return destino, texto, "\n".join(renglones) + "\n"
 
 
 def revisar_antes_de_escribir(antes: str, nuevo: str, destino: Path) -> None:
-    """Que lo que se va a escribir en `destino` se siga leyendo. Un modo o un mundo que ya nombraba un tema que no hay (uno
-    propio que se borró en la raíz desde otra máquina) no impide escribir otra cosa; nombrar uno nuevo que no hay, sí.
-    ErrorDeConfig («no escribí nada: …») si no."""
+    """Que lo que se va a escribir en `destino` se siga leyendo, como lo lee `cargar`: con los módulos instalados al lado
+    (`modulos.toml`), así que un `[modulos.x]` con solo `atajo` ajusta al instalado y no le falta la carpeta. Lo que
+    `cargar` no lee (un módulo que no se lee, un `[modulos.x]` sin carpeta y con algo más que un ajuste) no se escribe.
+
+    Lo que `cargar` deja pasar no se agrega, pero si ya estaba no impide escribir otra cosa: un modo o un mundo que nombra
+    un tema que no hay (uno propio que se borró en la raíz desde otra máquina), o un `[modulos.x]` que ajusta a uno que no
+    está instalado (se desinstaló después). ErrorDeConfig («no escribí nada: …») si no."""
     try:
-        desde_dict(tomllib.loads(nuevo), origen=destino)
-        return
+        problemas = _lo_que_deja_pasar(nuevo, destino)
     except (tomllib.TOMLDecodeError, ErrorDeConfig) as e:
-        error = e
-    try:
-        ya_faltaban = set(desde_dict(tomllib.loads(antes), origen=destino, tolerar_temas=True).temas_faltan) if antes else set()
-        faltan = set(desde_dict(tomllib.loads(nuevo), origen=destino, tolerar_temas=True).temas_faltan)
-    except (tomllib.TOMLDecodeError, ErrorDeConfig):
-        faltan, ya_faltaban = {""}, set()
-    if faltan and faltan <= ya_faltaban:
+        raise ErrorDeConfig(f"no escribí nada: el resultado no se podría leer ({e})") from e
+    if not problemas:
         return
-    raise ErrorDeConfig(f"no escribí nada: el resultado no se podría leer ({error})") from error
+    try:
+        ya = _lo_que_deja_pasar(antes, destino) if antes else {}
+    except (tomllib.TOMLDecodeError, ErrorDeConfig):
+        ya = {}
+    nuevos = [m for k, m in problemas.items() if k not in ya]
+    if not nuevos:
+        return
+    try:  # el error que daría sin dejar pasar los temas nombra mejor el que falta
+        desde_dict(_con_instalados(tomllib.loads(nuevo), destino), origen=destino)
+        error = nuevos[0]
+    except ErrorDeConfig as e:
+        error = str(e)
+    raise ErrorDeConfig(f"no escribí nada: el resultado no se podría leer ({error})")
+
+
+def _lo_que_deja_pasar(texto: str, destino: Path) -> dict:
+    """Ese texto de configuración leído como lo lee `cargar` (ErrorDeConfig o TOMLDecodeError si no se lee): lo que deja
+    pasar y `telar doctor` dice, {qué: por qué}. Los temas que se nombran y no hay, y los ajustes (`[modulos.x]` con
+    solo `atajo` o `activo`) de un módulo que no está instalado."""
+    datos = tomllib.loads(texto)
+    leida = desde_dict(_con_instalados(datos, destino), origen=destino, tolerar_temas=True)
+    sueltos: list = []
+    _con_instalados(datos, destino, sueltos)  # ya se leyó entero: lo único que anota son los ajustes sin módulo
+    return {**{("tema", t): f"no hay un tema «{t}»" for t in leida.temas_faltan},
+            **{("ajuste", n): m for n, m in sueltos}}
+
+
+def ensayar_clave(tabla: str, clave: str, valor: object, ruta: Path | None = None) -> tuple[Path, str]:
+    """Lo que haría `escribir_clave` sin escribir: (el archivo, "" si se podría escribir o por qué no). Pasa el texto
+    nuevo por la misma revisión y mira que se pueda escribir donde va (para un `--seco` que pruebe lo que va a hacer)."""
+    destino, antes, nuevo = _con_clave(tabla, clave, valor, ruta)
+    try:
+        revisar_antes_de_escribir(antes, nuevo, destino)
+    except ErrorDeConfig as e:
+        return destino, str(e)
+    return destino, por_que_no_se_escribe(destino)
+
+
+def por_que_no_se_escribe(ruta: Path) -> str:
+    """Por qué no se podría escribir `ruta` como se escribe aquí (un temporal al lado y `os.replace`), o "" si se puede."""
+    carpeta = ruta.parent
+    while not carpeta.exists() and carpeta != carpeta.parent:
+        carpeta = carpeta.parent  # la carpeta que falta se crea: importa la primera que hay
+    if not carpeta.is_dir():
+        return f"{carpeta} no es una carpeta"
+    if not os.access(carpeta, os.W_OK | os.X_OK):
+        return f"no se puede escribir en {carpeta}"
+    return ""
 
 
 def _valor_toml(valor: object) -> str:

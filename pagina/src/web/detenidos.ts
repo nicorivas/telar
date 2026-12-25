@@ -1,37 +1,45 @@
-// Lo que quedó detenido esperando a la persona sin que nada lo diga, como avisos de la franja (web/avisos.ts):
-// - un mensaje entre hilos que el freno de cadenas retuvo, que no llega hasta que ella lo suelte y que quien lo mandó da
-//   por entregado (lo lee dashboard/esperas.ts);
+// Lo que quedó detenido sin que nada lo diga, como avisos de la franja (web/avisos.ts):
+// - una cadena de mensajes entre hilos que un freno cortó (telar.cadenas). No es una decisión de la persona: la retoma el
+//   hilo que la empezó. Se dice para que ella sepa y pueda reanudarla (la lee dashboard/tactica.ts);
 // - un hilo detenido en la pregunta de Claude Code de confiar en una carpeta, antes de arrancar: mientras nadie la
 //   conteste no hace nada, y sin ganchos no avisaba (telar.confiar lo marca; lo lee web/vigia.ts con los hilos).
-// Lo que espera a la persona tiene su lugar («te esperan»), pero ahí solo se ve si se va a mirar: un «listo» retenido
-// dejó horas a un hijo y a su padre esperándose, y un hijo esperó tres horas una pregunta que nadie veía. Por eso esto
-// sí va en la franja, y lleva ahí.
+// Sin aviso, un «listo» retenido dejó horas a un hijo y a su padre esperándose, y un hijo esperó tres horas una pregunta
+// que nadie veía. Por eso esto va en la franja.
 //
 // Sin DOM ni red: arma los avisos con lo que ya se leyó. Lo prueba `npm run prueba:avisos`.
 
-import type { JsonEspera, JsonHilo } from '../cli';
+import type { JsonHilo, JsonMensajeBus } from '../cli';
 import type { Aviso } from './avisos';
 import { I } from './iconos';
 
-/** Cuánto se dice en la franja un mensaje retenido (ms): pasado eso, queda solo en «te esperan». */
-export const RETENIDO_RECIENTE = 24 * 3600 * 1000;
+/** Cuánto se dice en la franja una cadena cortada (ms): pasado eso, queda solo en ⚙ › mensajes. */
+export const CORTADA_RECIENTE = 24 * 3600 * 1000;
 
-/** El aviso de los mensajes retenidos de las últimas horas (uno para todos: el más nuevo, y cuántos), o `null` si no
- *  hay. `ir` abre «te esperan». */
-export function avisoRetenidos(lista: readonly JsonEspera[], ir: () => void, ahora = Date.now()): Aviso | null {
-    const recientes = lista.filter(e => e.clase === 'retenido' && ahora - Date.parse(e.desde) < RETENIDO_RECIENTE)
-        .sort((a, b) => Date.parse(b.desde) - Date.parse(a.desde));
-    const ultimo = recientes[0];
-    if (!ultimo) return null;
-    const motivo = String(ultimo.campos?.motivo ?? '').trim();
-    const cual = recientes.length === 1 ? `el mensaje de ${ultimo.titulo}` : `${recientes.length} mensajes entre hilos; el último, de ${ultimo.titulo}`;
-    return {
-        clave: 'retenidos', nivel: 'aviso', icono: I.pausa, conConexion: true, cuando: 'hace', desde: Date.parse(ultimo.desde),
-        texto: recientes.length === 1 ? `retenido: ${ultimo.titulo}` : `${recientes.length} mensajes retenidos`,
-        detalle: `El freno de cadenas retuvo ${cual}${motivo ? ` (${motivo})` : ''}. No llegó, y quien lo mandó cree que sí.`,
-        hacer: 'Míralo en «te esperan»: suéltalo si está bien (o `telar mensaje --soltar <id>`); si no, descártalo, y a quien lo mandó le llega un aviso de que no se entregó (o `telar mensaje --descartar <id>`).',
-        ir: { texto: 'te esperan', hacer: ir },
-    };
+/** Los avisos de las cadenas cortadas en las últimas horas, uno por cadena (el que se insiste no suma otro), de los
+ *  mensajes retenidos (`/mensajes?retenidos=true`): entre quiénes, por qué y quién la retoma. La que siguió sola
+ *  (`retomada`) no se dice. `reanudar` suelta los suyos, del más viejo al más nuevo. No es una decisión: no pide nada. */
+export function avisosCortadas(lista: readonly JsonMensajeBus[], reanudar: (ids: string[]) => void, ahora = Date.now()): Aviso[] {
+    const cadenas = new Map<string, JsonMensajeBus[]>();
+    for (const m of lista) {
+        if (m.retomada || !(ahora - Date.parse(m.creado) < CORTADA_RECIENTE)) continue;
+        // uno retenido por un telar de antes no dice su cadena: es una por sí solo
+        const clave = `cadena:${m.cadena?.id ?? m.id}`;
+        cadenas.set(clave, [...cadenas.get(clave) ?? [], m]);
+    }
+    return [...cadenas].map(([clave, suyos]) => {
+        const m = suyos[suyos.length - 1];
+        const empezo = m.cadena?.empezo;
+        const motivo = String(m.motivo ?? '').trim().replace(/[.]$/, '');
+        return {
+            clave, nivel: 'aviso' as const, icono: I.pausa, conConexion: true, cuando: 'hace' as const, desde: Date.parse(m.creado),
+            texto: `cadena cortada: «${m.de}» → «${m.para}»`,
+            detalle: `${motivo ? `${motivo[0].toUpperCase()}${motivo.slice(1)}. ` : ''}`
+                + `${suyos.length === 1 ? 'Quedó un mensaje sin entregar' : `Quedaron ${suyos.length} mensajes sin entregar`}`
+                + `${empezo ? `; lo sabe «${empezo}», que la empezó y puede retomarla.` : '.'}`,
+            hacer: 'No hace falta que hagas nada. Si quieres que siga, reanúdala: sale lo que quedó, con la cuenta en cero.',
+            acciones: [{ id: 'reanudar', texto: 'reanudarla', ayuda: `entregar lo que quedó retenido a «${m.para}»`, hacer: () => reanudar(suyos.map(x => x.id)) }],
+        };
+    });
 }
 
 /** Los avisos de los hilos de aquí detenidos en la pregunta de confiar en una carpeta (`espera.clase` «confiar»), uno

@@ -21,7 +21,13 @@ resto de telar.
 mientras, la página no abre nada y pide solo cuántas esperan (`solo_cuantas`), sin su contenido. El de las reuniones
 lo pone la página sola, con su calendario. Lo que llegó en silencio sale al terminar: sigue esperando en el módulo.
 
-Cada cambio (un botón, el silencio) toca `<estado>/ventanas/`: la página lo sabe por `/eventos` («ventanas») y las
+**Las que piden decidir.** Una ventana puede traer `decision`: una pregunta con sus opciones cerradas, cada una un
+botón (una consulta suya), con la recomendada, lo que destraba y hasta cuándo vale (docs/modulos.md, «Sus
+ventanas»). Esa ventana es además una decisión de la bandeja (`ventana:<módulo>/<id>`, telar.objetos.Ventana):
+`decisiones` las da a `telar esperas` sin mirar el silencio ni el mundo (la bandeja no interrumpe), y contestarla
+(`telar contestar`) corre la consulta de la opción, como su botón.
+
+Cada cambio (un botón, el silencio) se numera (telar.cambios): la página lo sabe por `/eventos` («ventanas») y las
 otras pestañas de esta máquina vuelven a preguntar al tiro. Lo leído se guarda unos segundos (VIGENCIA): varias
 pestañas abiertas no corren la consulta del módulo cada una.
 """
@@ -36,6 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturoTarde
 from pathlib import Path
 
+from telar import cambios
 from telar.servicios import ErrorDeServicio
 
 #: cuánto vale lo leído de los módulos: varias pestañas preguntando a la vez leen lo mismo
@@ -61,16 +68,13 @@ def carpeta(ctx) -> Path:
     return Path(ctx.config.estado) / "ventanas"
 
 
-def _tocar(ctx) -> None:
-    """Que la página sepa que algo cambió (`/eventos` mira esta carpeta) y que lo guardado ya no vale."""
+def _tocar(ctx, que: str = "cambiar") -> None:
+    """Que la página sepa que algo cambió (se numera: telar.cambios) y que lo guardado ya no vale."""
+    global _decisiones
     with _candado:
         _cache.clear()
-    d = carpeta(ctx)
-    try:
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "cambio").write_text(str(time.time()), encoding="utf-8")
-    except OSError:
-        pass
+        _decisiones = (0.0, [])
+    cambios.anotar(ctx.config, "ventanas", "", que)
 
 
 def de_ventanas(ctx) -> list:
@@ -178,13 +182,39 @@ def _ventana(m, v) -> dict:
             if "verbo" not in b:
                 raise ValueError(f"acciones[{i}]: ni verbo, ni abrir, ni instruccion")
         acciones.append(b)
+    decision = _decision(m, v.get("decision")) if v.get("decision") is not None else None
     escape, nuevos = v.get("escape"), v.get("nuevos")
     return {"modulo": m.nombre, "id": v["id"].strip(), "version": _texto(v.get("version"), 200),
             "mundo": _texto(v.get("mundo"), 60), "titulo": _texto(v.get("titulo"), TOPES["titulo"]),
             "ayuda": _texto(v.get("ayuda"), TOPES["ayuda"]), "icono": v.get("icono") if v.get("icono") in ICONOS else "",
             "nuevos": nuevos if isinstance(nuevos, int) and not isinstance(nuevos, bool) and nuevos > 0 else 0,
             "desde": _texto(v.get("desde"), 40), "lineas": lineas, "borradores": borradores, "responder": responder, "acciones": acciones,
-            "escape": escape if isinstance(escape, int) and not isinstance(escape, bool) and 0 <= escape < len(acciones) else None}
+            "escape": escape if isinstance(escape, int) and not isinstance(escape, bool) and 0 <= escape < len(acciones) else None,
+            "decision": decision}
+
+
+def _decision(m, d) -> dict:
+    """Lo que pide decidir una ventana, revisado: la pregunta, sus opciones (cada una una consulta suya, como un botón),
+    la recomendada (una de ellas), lo que destraba, hasta cuándo vale, de qué trata, y si se contesta con texto (`libre`,
+    otra consulta, con el campo donde va lo escrito). Lo que no se entiende se dice (y la ventana no sale)."""
+    if not isinstance(d, dict):
+        raise ValueError("decision: va en un objeto")
+    opciones = []
+    for i, o in enumerate((d.get("opciones") or [])[: TOPES["acciones"]]):
+        if not isinstance(o, dict) or not isinstance(o.get("id"), str) or not o["id"].strip():
+            raise ValueError(f"decision.opciones[{i}]: sin id")
+        opciones.append({"id": o["id"].strip(), "texto": _texto(o.get("texto") or o["id"], TOPES["boton"] * 3),
+                         "nota": _texto(o.get("nota"), TOPES["ayuda"]), "llamada": _llamada(m, o, f"decision.opciones[{i}]")})
+    libre = None
+    if isinstance(d.get("libre"), dict):
+        libre = {**_llamada(m, d["libre"], "decision.libre"), "campo": _texto(d["libre"].get("campo") or "texto", 40)}
+    if not opciones and libre is None:
+        raise ValueError("decision: sin opciones ni libre, no hay cómo contestarla")
+    ids = {o["id"] for o in opciones}
+    recomendada = d.get("recomendada") if d.get("recomendada") in ids else ""
+    return {"pregunta": _texto(d.get("pregunta"), TOPES["titulo"]), "opciones": opciones, "recomendada": recomendada,
+            "destraba": _texto(d.get("destraba"), TOPES["ayuda"]), "vence": _texto(d.get("vence"), 40),
+            "sobre": _texto(d.get("sobre"), 300), "libre": libre}
 
 
 def _de_un_modulo(ctx, m, mundo: str, solo_cuantas: bool) -> dict:
@@ -251,9 +281,36 @@ def listar(ctx, mundo: str = "", solo_cuantas: bool = False) -> dict:
     return {**hecho, "silencio": silencio(ctx)}
 
 
-def accion(ctx, modulo: str, verbo: str, params: dict) -> dict:
+#: lo que piden decidir los módulos, leído hace menos de VIGENCIA: (cuándo, las ventanas)
+_decisiones: tuple[float, list] = (0.0, [])
+
+
+def decisiones(ctx, releer: bool = False) -> tuple[list[dict], list[str]]:
+    """Las ventanas que piden decidir (con `decision`), de todos los módulos, de todos los mundos y sin mirar el
+    silencio: lo que da a la bandeja (telar.objetos.Ventana), y lo que no se pudo leer (un módulo que falló: los demás
+    salen igual)."""
+    global _decisiones
+    with _candado:
+        hora, guardadas = _decisiones
+        if not releer and time.monotonic() - hora < VIGENCIA:
+            return list(guardadas), []
+    salida, fallas = [], []
+    for m in de_ventanas(ctx):
+        try:
+            r = _de_un_modulo(ctx, m, "", False)
+        except Exception as e:  # noqa: BLE001 - los demás módulos salen igual; la falla se dice al final
+            fallas.append(f"{m.nombre}: {e}")
+            continue
+        salida += [v for v in r["ventanas"] if v.get("decision")]
+    with _candado:
+        _decisiones = (time.monotonic(), salida)
+    return list(salida), fallas
+
+
+def accion(ctx, modulo: str, verbo: str, params: dict, *, por: str = "") -> dict:
     """Lo que corre un botón de una ventana (o su caja de responder): una consulta del módulo que la pidió, de las que
-    declaró en `[ventanas]`. Lo devuelve tal cual."""
+    declaró en `[ventanas]`. Lo devuelve tal cual. `por`: quién contesta, si es `contestar` (la página: `persona`;
+    `telar contestar ventana:…`, el que fija): el de `params` no cuenta (servicios.modulos `consultar`)."""
     from telar.servicios import modulos as servicio_modulos
 
     m = next((x for x in de_ventanas(ctx) if x.nombre == modulo), None)
@@ -264,6 +321,6 @@ def accion(ctx, modulo: str, verbo: str, params: dict) -> dict:
     if not isinstance(params, dict):
         raise ErrorDeServicio("los parámetros van en un objeto", 422)
     try:
-        return servicio_modulos.consultar(ctx, modulo, verbo, params)
+        return servicio_modulos.consultar(ctx, modulo, verbo, params, por=por)
     finally:
         _tocar(ctx)

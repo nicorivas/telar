@@ -1,6 +1,8 @@
 # Mensajes con modos y el Encargo
 
-Estado: **primer paso hecho** (22-oct-2026): `telar mensaje --modo aviso|pedido|encargo|consulta`, el aviso que
+Estado: **hecho** con `telar mensaje` como la única orden (16-dic-2026, [primitivas-revision.md](primitivas-revision.md),
+paso 4): `telar encargar` es un alias, el destino puede ser una intención, y un mensaje que no dice su modo avisa, o se
+niega con `[mensaje] sin_modo`. Antes, el **primer paso** (22-oct-2026): `telar mensaje --modo aviso|pedido|encargo|consulta`, el aviso que
 espera en la casilla sin despertar, y el Encargo como objeto (`encargo:e-1a2b3c4d`), guardado en la máquina de
 quien lo hace, con sus acciones `aceptar`, `rechazar` y `cerrar`. **Por decidir**: las preguntas de abajo, la
 tabla de intenciones y cómo se funde `telar encargar`. Es el paso 4 de [primitivas.md](primitivas.md). **Fundido** (23-oct-2026, telar 0.5): `telar encargar` también hace
@@ -86,7 +88,7 @@ quién lo hizo).
 (un encargo que espera es uno en `pedido`; `repartir` entrega el siguiente en `pedido` cuando el agente
 termina su turno), y lo que hoy anota `encargos.log` queda en la historia de cada uno. `telar encargar` queda
 como alias, y `--tipo encargo` como «ábrelo aunque no sea residente». Un periódico con `agente = "…"` manda un
-encargo, y su resultado (lo que hoy deja `telar resultado`) se cierra en él.
+encargo, y su resultado (lo que hoy deja `telar vista`) se cierra en él.
 
 ## Las decisiones abiertas
 
@@ -112,6 +114,7 @@ guardado hoy.
    un hilo): delegó y probablemente espera. Pasa por los frenos de siempre (saltos y tope por hora), así que
    una cadena de encargos se corta igual que una de mensajes. La alternativa es un aviso, que no despierta.
    Aceptar no avisa: se ve con una consulta.
+   Observación del 2-dic-2026: así llega duplicado y marcado como pedido; ver [aviso-de-cierre.md](aviso-de-cierre.md).
 7. **Quién puede hacer cada acción.** Por ahora cualquiera en la máquina del destinatario (o por el bus, con
    el pedido `encargo`): todavía no hay permisos (paso 8). La propuesta: aceptar, rechazar y cerrar, el que lo
    hace; cancelar, quien lo pidió (una acción que no hay todavía).

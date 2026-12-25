@@ -1,4 +1,4 @@
-// La página de una sección, un agente o una app (`telar seccion`, `telar app`): la abre su fila en la barra, y se
+// La página de una sección, un agente o una app (`telar vista`): la abre su fila en la barra, y se
 // dibuja como cualquier página de bloques (pagina.ts). Un ítem con conversación la abre entera, aquí mismo.
 
 import * as ui from '../../web/ui';
@@ -29,7 +29,7 @@ export class PantallaSecciones implements Pantalla {
         'seccion': v => v && this.abrir(v),
         'recargar-seccion': () => { this.pagina = undefined; if (this.clave) return this.abrir(this.clave); },
         'volver-seccion': () => {
-            if (!this.clave || !this.pagina) return this.t.accion('ahora');
+            if (!this.clave || !this.pagina) return this.t.accion('tactica');
             this.t.ir('seccion');
             this.pintarSeccion();
         },
@@ -54,7 +54,7 @@ export class PantallaSecciones implements Pantalla {
     /** La página, con lo que ya se leyó (un panel recién montado pierde lo que se le mandó antes de estar listo). */
     pintar(): void { if (this.t.pantalla === 'seccion') this.pintarSeccion(); }
 
-    /** La página de una sección: la pide a `telar seccion`, que corre su `home`. Abre el
+    /** La página de una sección: la pide a `telar vista`, que corre su `home`. Abre el
      *  panel si hace falta; el refresco del día no la pisa (ver `render`). */
     async abrir(clave: string): Promise<void> {
         this.t.abrir();
@@ -62,16 +62,21 @@ export class PantallaSecciones implements Pantalla {
         this.t.ir('seccion');
         if (this.clave !== clave) { this.clave = clave; this.pagina = undefined; }
         if (antes !== this.app) this.t.alCambiarFoco?.(true);
-        // «app:<clave>» es una app (`telar app`); lo demás, una sección o un agente (`telar seccion`)
+        // «app:<clave>» es una app; lo demás, una sección o un agente
         const app = clave.startsWith('app:') ? clave.slice(4) : '';
         const nombre = (app ? modelo.apps.find(a => a.clave === app)?.nombre : modelo.secciones.find(s => s.clave === clave)?.nombre) ?? clave;
         if (!this.pagina) this.t.pintar(['<div class="fila dim">leyendo…</div>'], { nombre, color: app ? 'cian' : 'violeta', sinReleer: true });
-        const r = app ? await cli.app(app) : await cli.seccion(clave);
+        const sigue = () => this.t.pantalla === 'seccion' && this.clave === clave;
+        await cli.insistir(() => app ? cli.app(app) : cli.seccion(clave), sigue, r => this.recibir(r, sigue, nombre, app ? 'cian' : 'violeta'));
+    }
+
+    /** Lo que llegó de una sección o una app. Si telar no respondió, queda lo que se veía (o «leyendo…»): lo dice la franja. */
+    private async recibir(r: cli.Respuesta<cli.JsonPagina>, sigue: () => boolean, nombre: string, color: string): Promise<void> {
         await this.t.paginas.precargar(r.datos?.bloques);
-        if (this.t.pantalla !== 'seccion' || this.clave !== clave) return;
+        if (!sigue() || r.sinRespuesta) return;
         if (!r.datos) {
             this.t.pintar([`<div class="fila falla">${esc(r.error ?? 'el home no contestó')}</div>`],
-                { nombre, color: app ? 'cian' : 'violeta', acciones: [this.recargar()], sinReleer: true });
+                { nombre, color, acciones: [this.recargar()], sinReleer: true });
             return;
         }
         this.pagina = r.datos;

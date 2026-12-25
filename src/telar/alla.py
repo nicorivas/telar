@@ -14,6 +14,7 @@ acción, en cambio, no se corre aquí: cambiaría la copia equivocada.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import threading
@@ -68,14 +69,15 @@ def consultar_aqui(config, nombre: str, dia: str) -> dict:
 # de espera cada vez. En el servicio lo piden a la vez la página, el teléfono y su propio refresco: con MEMORIA, lo
 # consultado sirve unos segundos a todos, y quien llega mientras otro consulta lo mismo espera esa consulta en vez de
 # hacer otra. Cualquier pedido a la API que cambia algo lo olvida (`olvidar`, telar.api): marcar una tarea hecha y
-# volver a pedir el día trae la lista nueva. Lo que cambie por otro lado (un agente que cierra una tarea con la CLI) se
-# ve a lo más MEMORIA segundos después. Una consulta con fallas no se guarda: la próxima vuelve a preguntar. Fuera del
+# volver a pedir el día trae la lista nueva. Una tarea que cambie por otro lado (un agente que la cierra con la CLI, otra
+# máquina) también, porque telar la numera (telar.cambios); lo que no se numera (un evento del calendario) se ve a lo más
+# MEMORIA segundos después. Una consulta con fallas no se guarda: la próxima vuelve a preguntar. Fuera del
 # servicio (la CLI) MEMORIA es 0 y se consulta siempre.
 
 #: cuántos segundos sirve lo consultado (0: nada se guarda). `telar serve` lo pone en MEMORIA_SERVE
 MEMORIA = 0.0
 MEMORIA_SERVE = 30.0
-_guardado: dict[tuple, tuple[float, list[Item], list[str]]] = {}
+_guardado: dict[tuple, tuple[float, list[Item], list[str], tuple]] = {}
 _candados: dict[tuple, threading.Lock] = {}
 _candado = threading.Lock()
 #: cuántas veces se olvidó: una consulta que empezó antes de un olvido no se guarda (puede traer lo de antes)
@@ -88,6 +90,14 @@ def olvidar() -> None:
     with _candado:
         _olvidos += 1
         _guardado.clear()
+
+
+def _hasta(config) -> tuple:
+    """Hasta qué número van las tareas (telar.cambios): si alguna cambió desde que se consultó, aquí, en otra máquina o
+    desde otro proceso, lo guardado ya no sirve."""
+    from telar import cambios
+
+    return tuple((c, m) for c, m in cambios.numeros(config).items() if c.split("@")[0] == "tareas")
 
 
 def _clave(proveedores: list, dia: date) -> tuple:
@@ -106,12 +116,13 @@ def consultar(config, proveedores: list, dia: date) -> tuple[list[Item], list[st
         with _candado:
             hay = _guardado.get(clave)
             desde = _olvidos
-        if hay is not None and time.monotonic() - hay[0] < MEMORIA:
+        hasta = _hasta(config)
+        if hay is not None and time.monotonic() - hay[0] < MEMORIA and hay[3] == hasta:
             return list(hay[1]), list(hay[2])
         items, fallas = _consultar(config, proveedores, dia)
         with _candado:
             if not fallas and desde == _olvidos:
-                _guardado[clave] = (time.monotonic(), list(items), list(fallas))
+                _guardado[clave] = (time.monotonic(), list(items), list(fallas), hasta)
         return items, fallas
 
 
@@ -139,20 +150,32 @@ def _consultar(config, proveedores: list, dia: date) -> tuple[list[Item], list[s
 
 
 def tarea_aqui(argv: list[str], orden: str = "tarea") -> dict:
-    """Corre `telar tarea …` (o `telar tipo …`, `telar periodicos …`) en esta máquina: lo que responde el
-    nodo a los pedidos `tarea`, `tipo` y `periodicos`."""
+    """Corre en esta máquina lo que pidió otra, en un proceso aparte: lo que responde el nodo a los pedidos `tarea`,
+    `tipo`, `periodicos`, `equipo` e `hilo`. Los dos primeros son nombres de pedidos, que entienden las máquinas con otra
+    versión de telar, y los corre telar.pedidos; los demás son órdenes (`telar periodicos …`). Nada avisa de un alias: el
+    que pide lee de stderr el error."""
     if orden not in ("tarea", "tipo", "periodicos", "equipo", "hilo"):
         return {"ok": False, "error": f"no se corre «{orden}» para otra máquina"}
+    from telar import cambios
+    from telar import entorno as mod_entorno
+    from telar.ordenes._comun import SIN_AVISO_DE_ALIAS
+
+    # lo que esa orden escriba se numera a nombre de quien la pidió (el nodo lo puso: telar.cambios.como), y ese es quien la
+    # hace: sin las marcas de la sesión desde la que se haya arrancado el nodo, que la harían de un agente
+    entorno = {**mod_entorno.sin_marcas(os.environ), SIN_AVISO_DE_ALIAS: "1", cambios.VARIABLE: cambios.quien()}
+    from telar.pedidos import PEDIDOS
+
+    programa = "telar.pedidos" if orden in PEDIDOS else "telar"
     try:
-        r = subprocess.run([sys.executable, "-m", "telar", orden, *argv], capture_output=True, text=True,
-                           timeout=ESPERA * 2, stdin=subprocess.DEVNULL)
+        r = subprocess.run([sys.executable, "-m", programa, orden, *argv], capture_output=True, text=True,
+                           timeout=ESPERA * 2, stdin=subprocess.DEVNULL, env=entorno)
     except (OSError, subprocess.TimeoutExpired) as e:
         return {"ok": False, "error": f"telar {orden} no corrió: {e}"}
     return {"ok": True, "codigo": r.returncode, "salida": r.stdout, "error_salida": r.stderr}
 
 
 def tarea_alla(config, en: str, argv: list[str]) -> int:
-    """Pide a la máquina `en` que corra `telar tarea …` y deja aquí su salida tal cual."""
+    """Le manda a la máquina `en` el pedido `tarea` (telar.pedidos) y deja aquí su salida tal cual."""
     from telar import bus as mod_bus
 
     r = mod_bus.pedir(config, en, "tarea", {"argv": argv}, espera=ESPERA * 2 + 10)

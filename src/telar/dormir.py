@@ -74,11 +74,13 @@ MARCA = "despertar --aqui"
 #: Monitor, o Claude Code trabajando (`caffeinate`, en macOS)
 SHELLS = frozenset({"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "-zsh", "-bash", "-sh"})
 OCUPADOS = SHELLS | {"caffeinate"}
-#: lo que el pie de pantalla de Claude Code cuenta cuando algo corre en segundo plano («1 shell», «2 tasks»): «← 2
-#: agents» no, que está siempre
+#: lo que el pie de pantalla de Claude Code cuenta cuando algo corre en segundo plano («1 shell», «2 tasks»). «← 2
+#: agents» no: son las sesiones en segundo plano que esperan a la persona (las de `claude agents`), de toda la máquina y
+#: no de este hilo (code.claude.com/docs/en/agent-view, «Waiting count»)
 FONDO = re.compile(r"\b(\d+)\s+(?:background\s+)?(shells?|tasks?|monitors?|workflows?|bash(?:es)?|jobs?|processes)\b", re.I)
-#: una línea de la caja de escribir: «─» de lado a lado
-REGLA = re.compile(r"^\s*─{20,}\s*$")
+#: una línea de la caja de escribir: «─» de lado a lado, o con una etiqueta cerca del final y «─» que la cierra, como
+#: pone Claude Code el esfuerzo («──── ● high · /effort ─»)
+REGLA = re.compile(r"^\s*─{20,}(?: [^\s─](?:[^─]{0,78}[^\s─])? ─+)?\s*$")
 #: el comienzo de la caja: el «❯» (o «>») y lo escrito
 CAJA = re.compile(r"^\s*[❯>›]\s?")
 #: una opción numerada («❯ 1. Yes»): es una pregunta, no la caja
@@ -262,6 +264,35 @@ def es_dormido(tabla: dict[int, Proceso], pid_panel: int | None) -> bool:
     """¿Ese panel corre el programa que espera de un hilo dormido?"""
     p = tabla.get(pid_panel or -1)
     return p is not None and MARCA in " ".join(p.args)
+
+
+#: en la línea del programa que espera (`programa`), de quién es: `… despertar --aqui --hilo <nombre> --texto`
+_SU_HILO = re.compile(r"despertar --aqui --hilo (.+?) --texto\b")
+#: y por qué se durmió, como lo dice su primera línea
+_SU_PORQUE = re.compile(r"duerme desde las \d{1,2}:\d{2}: (.+?) y su agente se cerró")
+#: lo que dice el de uno que se está yendo a otra máquina (`programa` con `motivo`, telar.mudanza.detener)
+_VIAJA = "viaje entera"
+
+
+def sueno_del_panel(p: Proceso | None) -> dict | None:
+    """Lo que dice de sí el programa que espera en un panel (`programa`): {hilo, desde, porque}; None si ese proceso no
+    es uno, si no se entiende de quién es, o si es el de uno que se está yendo a otra máquina (ese lo conduce la
+    mudanza: anotarlo como dormido sin su `cede` lo dejaría despertar aquí mientras viaja)."""
+    if p is None:
+        return None
+    linea = " ".join(p.args)
+    if MARCA not in linea or _VIAJA in linea:
+        return None
+    m = _SU_HILO.search(linea)
+    try:
+        nombre = shlex.split(m.group(1)) if m else []
+    except ValueError:
+        return None
+    if len(nombre) != 1 or not nombre[0].strip():
+        return None
+    porque = _SU_PORQUE.search(linea)
+    return {"hilo": nombre[0], "desde": datetime.fromtimestamp(p.inicio).isoformat(timespec="seconds"),
+            "porque": porque.group(1) if porque else ""}
 
 
 # ── la conversación ───────────────────────────────────────────────────────────
@@ -961,7 +992,7 @@ def despertar_pedido(ctx, hilo: str, maquina: str = "", *, texto: str = "", cola
     """Lo que pide la página (`POST /despertar`): el hilo `hilo` de esta máquina, o el de `maquina` si es otra.
     {hecho} ("" si no dormía); con `cola` (un botón: «despertar», «despertar al volver»), donde viva y como viva
     (telar.alcance.despertar: uno cerrado se retoma, y el de una máquina fuera de línea queda en cola, con `en_cola`).
-    Sin `cola` (el modal de uno dormido: su ⏎ o su botón, con lo escrito de primer mensaje), solo si duerme, y nada para
+    Sin `cola` (el modal de uno dormido: su ⏎ o su botón, sin texto), solo si duerme, y nada para
     una máquina fuera de línea (eso es el botón «despertar al volver», con `cola`). RuntimeError si no se pudo."""
     from telar import alcance
     from telar import bus as mod_bus
@@ -1031,6 +1062,17 @@ def escribir(config, tel, hilo, texto: str, *, enviar: bool = False, espera: flo
         tel.mux.escribir(hilo.id, texto, enviar=enviar)
 
 
+def pantalla_de(mux, hilo: str) -> dict | None:
+    """Lo que dice la pantalla de la ventana de `hilo` (`leer_pantalla`), o None si no está o no se pudo leer. Lo usa el
+    nodo antes de teclear algo que dura varios pasos (telar.rotacion): con lo escrito por la persona en la caja, espera."""
+    try:
+        _, panel = _panel_de(mux, hilo)
+        texto = _capturar(mux, str(panel.id)) if panel is not None else None
+    except Exception:  # noqa: BLE001 - sin poder leerla, no se sabe
+        return None
+    return leer_pantalla(texto) if texto else None
+
+
 def _capturar(mux, panel: str) -> str | None:
     if hasattr(mux, "capturar_pane_con_escapes"):
         return mux.capturar_pane_con_escapes(panel)
@@ -1040,11 +1082,16 @@ def _capturar(mux, panel: str) -> str | None:
 # ── el paso del nodo ──────────────────────────────────────────────────────────
 
 def mirar(config, tel, ahora: float | None = None, *, tabla=None, vistos=None) -> list[str]:
-    """El paso del nodo, cada 30 s: duerme a los hilos de aquí que llevan `dormir_tras` quietos y que ninguna regla
-    protege (`por_que_no`), y ordena lo anotado de los que duermen (`ordenar`). Devuelve lo que pasó, una línea por
-    hilo, para su registro. Con `dormir_tras` 0, solo lo segundo."""
+    """El paso del nodo, cada 30 s: ordena lo anotado de los que duermen (`ordenar`), cierra los efímeros que terminaron
+    (telar.efimeros) y duerme a los hilos de aquí que llevan `dormir_tras` quietos y que ninguna regla protege
+    (`por_que_no`). Devuelve lo que pasó, una línea por hilo, para su registro. Con `dormir_tras` 0, no duerme a
+    nadie."""
+    from telar import efimeros
+
     ahora = ahora if ahora is not None else time.time()
     cambios = ordenar(config, tel, tabla=tabla)
+    # antes de dormir: un efímero que terminó no se duerme, se cierra (telar.efimeros), con `dormir_tras` o sin él
+    cambios += efimeros.mirar(config, tel, ahora, tabla=tabla, vistos=vistos)
     tras = config.hilos.dormir_tras
     if tras <= 0 or getattr(tel, "mux", None) is None:
         return cambios
@@ -1061,19 +1108,21 @@ def mirar(config, tel, ahora: float | None = None, *, tabla=None, vistos=None) -
 
 
 def ordenar(config, tel, *, tabla=None) -> list[str]:
-    """Lo anotado de los que duermen, contra lo que hay: el que ya no tiene ventana (tmux se cayó, se cerró) o cuyo
-    panel ya no corre el programa que espera (lo despertó otro camino) se olvida; y el que perdió la atención que
-    tenía al dormirse (el gancho de cierre de su agente la borra) la recupera: la lista sigue diciendo «terminó, sin
-    ver» de uno que nadie ha mirado. Todo bajo el candado, con los paneles y los procesos leídos adentro: uno que se
-    duerme o se despierta mientras tanto no se olvida a medias ni recupera una atención vieja."""
+    """Lo anotado de los que duermen, contra lo que hay, en los dos sentidos. El que ya no tiene ventana (se cerró, tmux
+    se cayó) o cuyo panel ya no corre el programa que espera (lo despertó otro camino) se olvida; el panel que corre el
+    programa que espera de uno que no está anotado lo anota de nuevo (el panel es la prueba de que duerme); y el que
+    perdió la atención que tenía al dormirse (el gancho de cierre de su agente la borra) la recupera: la lista sigue
+    diciendo «terminó, sin ver» de uno que nadie ha mirado. Todo bajo el candado, con los paneles y los procesos leídos
+    adentro: uno que se duerme o se despierta mientras tanto no se olvida ni se anota a medias, ni recupera una atención
+    vieja. Sin ver al multiplexor (`Ciego`: está y no se lo ve), nada se toca: «no tiene ventana» no se sabe."""
     est = getattr(tel, "estado", None)
     mux = getattr(tel, "mux", None)
-    if est is None or mux is None or not est.dormidos():
+    if est is None or mux is None or getattr(tel, "ciego", ""):
         return []
     with candado(config):
         try:
             panes = [p for p in mux.panes() if not getattr(p, "flotante", False) and not getattr(p, "terminado", False)]
-        except Exception:  # noqa: BLE001 - sin poder mirar, nada se toca
+        except Exception:  # noqa: BLE001 - sin poder mirar (tampoco a un tmux que no se ve), nada se toca
             return []
         por_tab: dict[str, list] = {}
         for p in panes:
@@ -1084,7 +1133,7 @@ def ordenar(config, tel, *, tabla=None) -> list[str]:
 def _ordenar(est, tel, por_tab: dict, tabla: dict, dormidos: dict) -> list[str]:
     from telar.modelo import Atencion as A
 
-    cambios = []
+    cambios = _reanotar(est, tel, por_tab, tabla, dormidos)
     atenciones = est.atenciones()
     for nombre, registro in dormidos.items():
         h = tel.por_nombre(nombre)
@@ -1112,6 +1161,33 @@ def _ordenar(est, tel, por_tab: dict, tabla: dict, dormidos: dict) -> list[str]:
     return cambios
 
 
+def _reanotar(est, tel, por_tab: dict, tabla: dict, dormidos: dict) -> list[str]:
+    """Los paneles que corren el programa que espera de un hilo que no está anotado como dormido: se anota de nuevo,
+    con lo que dice su programa (desde cuándo, su arranque; por qué) y su panel. Es la regla de su ⏎
+    (`despertar_aqui`: «el panel que espera es la prueba de que duerme»), cada 30 s: lo anotado se perdía y no volvía
+    (el 4-dic-2026, con tmux ciego, se olvidó el sueño de siete hilos que seguían durmiendo). Solo de una ventana de
+    aquí cuyo hilo es el que dice el programa (o su nombre de antes)."""
+    if not tabla:
+        return []
+    cambios = []
+    sesiones = est.sesiones()
+    for h in tel.hilos:
+        if getattr(h, "remoto", "") or h.nombre in dormidos or not tel.vivo(h):
+            continue
+        for p in por_tab.get(str(h.id), []):
+            sueno = sueno_del_panel(tabla.get(getattr(p, "pid", None) or -1))
+            if sueno is None or (sueno["hilo"] != h.nombre and est.nombre_actual(sueno["hilo"]) != h.nombre):
+                continue
+            est.anotar_dormido(h.nombre, {"desde": sueno["desde"], "panel": str(p.id), "ventana": str(h.id),
+                                          "conversacion": (sesiones.get(h.nombre) or ("",))[0],
+                                          "porque": sueno["porque"], "reanotado": True})
+            dormidos[h.nombre] = est.dormidos().get(h.nombre, {})
+            cambios.append(f"«{h.nombre}» duerme (su ventana espera desde las {sueno['desde'][11:16]}) y no estaba "
+                           "anotado: lo anoté de nuevo")
+            break
+    return cambios
+
+
 def json_dormido(registro: dict | None) -> dict | None:
     """Lo que dice `telar hilos --json` de uno que duerme: {desde, conversacion, porque, cede}; None si no duerme.
     `porque`, lo mismo que dice su ventana («llevaba 30 min sin actividad», «lo pidieron»; "" si es de un registro de
@@ -1123,6 +1199,27 @@ def json_dormido(registro: dict | None) -> dict | None:
     except (TypeError, ValueError):
         tras = 0.0
     anotado = "tras" in registro or "pedido" in registro
+    porque = registro.get("porque")
+    if not isinstance(porque, str):  # el de otra máquina (`registro_ajeno`) ya lo trae en palabras
+        porque = _porque(tras, bool(registro.get("pedido"))) if anotado else ""
     return {"desde": str(registro.get("desde") or ""), "conversacion": str(registro.get("conversacion") or ""),
-            "porque": _porque(tras, bool(registro.get("pedido"))) if anotado else "",
-            "cede": str(registro.get("cede") or "")}
+            "porque": porque, "cede": str(registro.get("cede") or "")}
+
+
+#: de uno que duerme, lo que su máquina publica en el bus (`sueno`): lo de `json_dormido` sin su conversación
+SUENO = ("desde", "porque", "cede")
+
+
+def sueno_publicado(registro: dict | None) -> dict:
+    """Lo que el nodo publica en el bus de un hilo de aquí que duerme: {desde, porque, cede}, sin su conversación."""
+    d = json_dormido(registro) or {}
+    return {k: str(d.get(k) or "") for k in SUENO}
+
+
+def registro_ajeno(ajeno: dict) -> dict:
+    """El registro de sueño de un hilo de otra máquina que duerme allá, armado con lo que publicó su dueño (`dormido` y
+    `sueno`, telar.estado.ajenos): `json_dormido` lo dice con la misma forma que el de uno de aquí, sin su conversación.
+    Lo que llega por la red no se confía: solo textos, cortos; un telar de antes, sin `sueno`, deja todo en ""."""
+    sueno = ajeno.get("sueno") if isinstance(ajeno.get("sueno"), dict) else {}
+    registro = {k: sueno[k][:200] if isinstance(sueno.get(k), str) else "" for k in SUENO}
+    return {**registro, "maquina": str(ajeno.get("maquina") or "")}

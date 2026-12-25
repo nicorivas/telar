@@ -25,7 +25,7 @@ calendario dice cuándo hay reunión, no si quedó la minuta.
 | `quien` | quién la hace | `yo`, una persona (`Rafa`), un agente (`agente:Analista`) |
 | `prepara` | lo que la deja lista, si hay | `periodico:planear`, `skill:preparar-reunion` |
 | `prueba` | con qué se sabe que se hizo; sin esto, se marca a mano | `archivo planes/{fecha}*.md` |
-| `area` | de qué parte de la vida es (el mundo, como las tareas) | `trabajo` |
+| `mundo` | de qué parte de la vida es (como las tareas) | `trabajo` |
 | `desde` | desde cuándo rige: antes no se le pide prueba | 2026-11-01 |
 
 Más abajo, qué es, en prosa, y una `## Historia` que solo crece por el final: las marcas a mano y los cambios.
@@ -42,7 +42,7 @@ cada: 14 días
 quien: yo
 prepara: skill:preparar-reunion
 prueba: cita "1:1 Rafa" y nota personas/rafa.md
-area: trabajo
+mundo: trabajo
 desde: 2026-11-17
 ---
 Cada dos semanas. La nota de la ficha dice lo conversado y lo que quedó.
@@ -90,7 +90,7 @@ hay prueba. La vista se queda con la última. Lo de la máquina se lee donde viv
 | `archivo` | `archivo planes/{fecha}*.md` | existe un archivo que calza; `{fecha}` es AAAA-MM-DD, `{semana}` AAAA-Wnn, `{mes}` AAAA-MM |
 | `minuta` | `minuta reuniones/` | hay una minuta de la reunión de ese día en esa carpeta (por su fecha) |
 | `cita` | `cita "1:1 Rafa"` | el calendario tiene un evento pasado que calza, al que la persona fue; con `y nota <archivo>`, además el archivo tiene una línea de ese día |
-| `resultado` | `resultado planear-semana` | `telar resultado <clave>` tiene el de ese día |
+| `resultado` | `resultado planear-semana` | `telar vista <clave>` tiene el de ese día |
 | `tarea` | `tarea #resumen-comercial` | se cerró como hecha una tarea con esa etiqueta |
 | `linea` | `linea bitacora.md` | el archivo tiene una línea con esa fecha |
 | `comando` | `comando ["horas", "--sello"]` | el programa dice esa fecha (para lo que vive en otro sistema: un sello en una planilla) |
@@ -120,7 +120,7 @@ marca. Si la prueba elegida no sirve, se cambia la prueba.
 
 ## La vista y la orden
 
-- **`tareas › rutinas`**: una subpestaña de tareas, tras foco, lista y esperando, con la barra, el buscador y los
+- **`tareas › rutinas`**: una subpestaña de tareas, tras las pendientes y esperando, con la barra, el buscador y los
   filtros estándar (quién: tuyas, de otros, de agentes). Una sección por estado; al día, plegada. Cada fila: el estado
   en su círculo, quién la hace, el nombre y cada cuánto, cuándo vuelve a tocar y cuándo se hizo; debajo, tenue, su
   prueba y qué la prepara. Al pasar el mouse: ver la prueba, correr lo que la prepara y, si no tiene prueba, marcarla.

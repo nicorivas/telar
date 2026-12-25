@@ -83,6 +83,21 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
     &:focus { border-bottom-color: var(--acento); }
   }
   & .vm-bacc { display: flex; justify-content: flex-end; gap: 0; }
+  /* lo que pide decidir (la forma común de una decisión): la pregunta, lo que destraba y cuánto le queda, y una fila por
+     opción, de borde a borde como las de la tarjeta de decisión; la recomendada, con su estrella, tenue */
+  & .vm-lineas ~ .vm-decision { border-top: var(--borde); }
+  & .vm-decision { padding: var(--e-1) 0 0; }
+  & .vm-pregunta { padding: 0 var(--item-pad-x); color: var(--texto); font-weight: 600; }
+  & .vm-dpie { display: flex; flex-wrap: wrap; gap: 0 var(--h-2); padding: 0 var(--item-pad-x); color: var(--texto-tenue); }
+  & .vm-dpie .vm-atencion { color: var(--amarillo); }
+  & .vm-dpie .vm-peligro { color: var(--peligro); }
+  & .vm-opciones { margin-top: var(--e-1); border-top: var(--borde); }
+  & .vm-opcion { display: flex; gap: 1ch; padding: var(--e-1) var(--item-pad-x); border-bottom: var(--borde); color: var(--texto); cursor: pointer; }
+  & .vm-opcion:hover { background: var(--item-fondo-hover); }
+  & .vm-opcion[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+  & .vm-opcion > .i { color: var(--texto-tenue); }
+  & .vm-rec, & .vm-onota { color: var(--texto-tenue); }
+  & .vm-onota { display: block; }
   & .vm-falla { padding: var(--e-1) var(--item-pad-x) 0; color: var(--peligro); }
   & .vm-falla[hidden] { display: none; }
 }

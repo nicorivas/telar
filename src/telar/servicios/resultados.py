@@ -1,4 +1,4 @@
-"""Lo que una skill deja por día (`[resultados.<clave>]`), leído de la máquina donde vive, y los
+"""Lo que una skill deja por día (`[vistas.<clave>]`), leído de la máquina donde vive, y los
 comentarios sobre un día.
 
     from telar.servicios import resultados
@@ -11,9 +11,10 @@ no ha visto (cada cosa con su mundo) y marcar hasta cuál las vio, con un mundo 
 
     a = resultados.agregar(ctx, "pulso", [pasada])
     p = resultados.sin_ver(ctx, "pulso")
+    d = resultados.del_dia(ctx, "pulso", "2026-11-18")   # todas las de ese día, vistas o no
     v = resultados.marcar_visto(ctx, "pulso", "2026-11-18T13:00", mundo="trabajo")
 
-Lo usan `telar resultado` (telar.ordenes.resultado) y `/resultados/{clave}` (telar.api). Cómo se lee y
+Lo usan `telar vista` (telar.ordenes.vista) y `/resultados/{clave}` (telar.api). Cómo se lee y
 se comenta (en la máquina donde vive, por el bus) está en telar.resultados.
 """
 
@@ -23,7 +24,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-__all__ = ["Resultado", "Comentario", "Agregadas", "SinVer", "Visto", "leer", "comentar", "agregar", "sin_ver", "marcar_visto"]
+from telar.servicios.mensajes import Enviado
+
+__all__ = ["Pedido", "Dicho", "deshacer", "feedback", "Resultado", "Comentario", "Agregadas", "SinVer", "DelDia", "Visto", "leer", "comentar", "agregar", "sin_ver", "del_dia", "marcar_visto"]
 
 
 class Resultado(BaseModel):
@@ -89,6 +92,38 @@ class SinVer(BaseModel):
     con_cambios: int = 0
     por_mundo: dict[str, int] = {}
     pasadas: list[dict[str, Any]] = []
+    #: si ya se puede guardar lo que la persona dice de lo hecho (telar.hecho)
+    feedback: bool = False
+
+
+class Pedido(Enviado):
+    """A quién se le pidió deshacer algo (`quien`), y el mensaje como quedó (`telar mensaje`)."""
+
+    quien: str = ""
+
+
+class Dicho(BaseModel):
+    """Dónde quedó el feedback de algo hecho."""
+
+    model_config = ConfigDict(extra="allow")
+
+
+class DelDia(BaseModel):
+    """Las pasadas de un día, vistas o no, de la más nueva a la más vieja, cada una como en `SinVer` (`sin_ver_en` vacío:
+    ya vista en todos sus mundos); `dias`, todos los que hay, el más nuevo primero; y lo visto, como en `SinVer`."""
+
+    ok: bool
+    error: str = ""
+    desde: str = ""
+    clave: str = ""
+    nombre: str = ""
+    esquema: str = ""
+    dia: str = ""
+    dias: list[str] = []
+    visto: dict[str, str] = {}
+    vistos: dict[str, dict[str, str]] = {}
+    pasadas: list[dict[str, Any]] = []
+    feedback: bool = False
 
 
 class Visto(BaseModel):
@@ -119,15 +154,44 @@ def comentar(ctx, clave: str, dia: str, texto: str) -> Comentario:
 
 
 def agregar(ctx, clave: str, pasadas: list, *, saltar_repetidas: bool = False, nombres: list | None = None) -> Agregadas:
+    """Agregar pasadas a su registro. La que entrega quien la corrió (no una importada, `saltar_repetidas`) va además con lo
+    que telar sabe de ella: quién la corre y las decisiones que planteó (telar.pasadas_decisiones.completar)."""
     from telar import pasadas as mod
+    from telar import pasadas_decisiones
+    from telar import resultados
 
+    declarado = resultados.declarado(ctx.config, clave)
+    if not saltar_repetidas and declarado is not None:
+        pasadas = [pasadas_decisiones.completar(ctx.config, declarado.pasadas, p) for p in pasadas]
     return Agregadas(**mod.agregar(ctx.config, clave, pasadas, saltar_repetidas=saltar_repetidas, nombres=nombres))
 
 
 def sin_ver(ctx, clave: str) -> SinVer:
     from telar import pasadas as mod
+    from telar.hecho import HAY_FEEDBACK
 
-    return SinVer(**mod.sin_ver(ctx.config, clave, ctx=ctx))
+    return SinVer(**mod.sin_ver(ctx.config, clave, ctx=ctx), feedback=HAY_FEEDBACK)
+
+
+def del_dia(ctx, clave: str, dia: str = "") -> DelDia:
+    from telar import pasadas as mod
+    from telar.hecho import HAY_FEEDBACK
+
+    return DelDia(**mod.del_dia(ctx.config, clave, dia, ctx=ctx), feedback=HAY_FEEDBACK)
+
+
+def deshacer(ctx, clave: str, id_: str, cosa: str) -> Pedido:
+    """Pedirle a quien hizo algo que lo deshaga (telar.hecho.deshacer)."""
+    from telar import hecho
+
+    return Pedido(**hecho.deshacer(ctx, clave, id_, cosa))
+
+
+def feedback(ctx, clave: str, id_: str, cosa: str, *, juicio: str = "", texto: str = "") -> Dicho:
+    """Lo que la persona dice de algo hecho (telar.hecho.feedback)."""
+    from telar import hecho
+
+    return Dicho(**hecho.feedback(ctx, clave, id_, cosa, juicio=juicio, texto=texto))
 
 
 def marcar_visto(ctx, clave: str, id_: str = "", mundo: str = "") -> Visto:

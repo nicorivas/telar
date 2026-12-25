@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from telar import config as mod_config
+from telar.tipos.tarea import dice_espera
 
 PUERTO = 8766
 #: tareas cerradas que siguen a la vista (días), para que Ramiro vea que se hizo lo que preguntó
@@ -160,7 +161,7 @@ def tareas_visibles(eq: Equipo, hoy: datetime.date | None = None) -> list[dict]:
         salida.append({
             "id": archivo.stem, "titulo": c.get("titulo", ""), "estado": estado, "prioridad": prioridad,
             "vence": c.get("vence") or None, "proyecto": Path(c["proyecto"]).name if c.get("proyecto") else None,
-            "avance": c.get("avance") or None, "espera": c.get("espera") or None,
+            "avance": c.get("avance") or None, "espera": dice_espera(c.get("espera") or "", "una decisión") or None,
         })
     salida.sort(key=lambda t: (t["estado"] == "hecha", 9 if t["prioridad"] is None else t["prioridad"], t["id"]))
     return salida
@@ -236,7 +237,7 @@ def resolver(eq: Equipo, ident: str, decision: str, nota: str = "", existente: s
         except ValueError:
             prioridad = None
         t = {"id": existente, "titulo": c.get("titulo", ""), "estado": c.get("estado", ""), "prioridad": prioridad,
-             "vence": c.get("vence") or None, "avance": c.get("avance") or None, "espera": c.get("espera") or None,
+             "vence": c.get("vence") or None, "avance": c.get("avance") or None, "espera": dice_espera(c.get("espera") or "", "una decisión") or None,
              "cerrada": c.get("cerrada") or None}
         r["tarea"] = existente
         nota = (f"Ya existe: {resumen_de(t)}" + (f". {nota}" if nota else ""))
@@ -335,7 +336,7 @@ def duplicadas(eq: Equipo, titulo: str, hoy: datetime.date | None = None) -> lis
         except ValueError:
             prioridad = None
         salida.append({"id": archivo.stem, "titulo": c.get("titulo", ""), "estado": estado, "prioridad": prioridad,
-                       "vence": c.get("vence") or None, "avance": c.get("avance") or None, "espera": c.get("espera") or None,
+                       "vence": c.get("vence") or None, "avance": c.get("avance") or None, "espera": dice_espera(c.get("espera") or "", "una decisión") or None,
                        "cerrada": c.get("cerrada") or None, "compartida": eq.etiqueta in etiquetas})
     return salida
 
@@ -377,7 +378,7 @@ def recientes(eq: Equipo, hoy: datetime.date | None = None) -> list[dict]:
         except ValueError:
             prioridad = None
         salida.append({"id": archivo.stem, "titulo": c.get("titulo", ""), "estado": estado, "prioridad": prioridad,
-                       "vence": c.get("vence") or None, "avance": c.get("avance") or None, "espera": c.get("espera") or None,
+                       "vence": c.get("vence") or None, "avance": c.get("avance") or None, "espera": dice_espera(c.get("espera") or "", "una decisión") or None,
                        "cerrada": c.get("cerrada") or None, "compartida": eq.etiqueta in etiquetas,
                        "descripcion": descripcion[:240], "actividad": actividad})
     salida.sort(key=lambda t: t["actividad"], reverse=True)

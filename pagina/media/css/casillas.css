@@ -49,6 +49,15 @@
   text-align: center;
 }
 
+/* su tecla (en «tareas»: ⏎ h p a), a la derecha del ícono, tenue: se aprende mirando; con el mouse encima, en su color.
+   En el teléfono no hay teclado: no va */
+.casilla > .casilla-tecla {
+  margin-right: .5ch;
+  color: var(--texto-tenue);
+}
+.casilla:hover > .casilla-tecla { color: var(--casilla-c); }
+.angosto .casilla > .casilla-tecla { display: none; }
+
 /* el nombre: escondido (va en el globo), salvo mientras se arrastra */
 .casilla-nombre {
   display: none;

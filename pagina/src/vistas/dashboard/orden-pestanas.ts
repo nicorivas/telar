@@ -6,7 +6,7 @@
 const deModulo = (clave: string): boolean => /^(bloque|pestana):/.test(clave);
 
 /** `todas`, en el orden de siempre (el de fábrica), ordenadas según `orden`: las que nombra, en ese orden. Una de fábrica
- *  que no nombra (una que llegó con una versión nueva, como «te esperan») va tras la que la precede en el orden de
+ *  que no nombra (una que llegó con una versión nueva, como táctica) va tras la que la precede en el orden de
  *  siempre, o primera si no la precede ninguna: así entra donde se pensó y no al final, tras los módulos. Las de los
  *  módulos y los proveedores que no nombra van al final, en su orden: la de un módulo nuevo aparece sola. Sin `orden`,
  *  el de siempre. Las ocultas también se ordenan: quien las muestra decide si se ven. */
@@ -30,4 +30,16 @@ const ALIAS_FILA: Record<string, string> = { tareas: 'revisar' };
 export function delModo<T>(visibles: T[], clave: (x: T) => string, filas: string[] | null): T[] {
     if (!filas) return visibles;
     return [...new Set(filas.map(f => ALIAS_FILA[f] ?? f))].map(f => visibles.find(x => clave(x) === f)).filter((x): x is T => x !== undefined);
+}
+
+/** Dos pestañas con el mismo título no se distinguen en la barra: la que no es de fábrica (la de un módulo, la de un
+ *  proveedor; su clave lleva `:`) dice además la suya («decisiones · registro»). `telar doctor` lo avisa, para que se
+ *  la renombre. Cada una: [clave, acción, valor, nombre]. */
+export function sinRepetir<T extends readonly [string, string, string, string]>(todas: readonly T[]): T[] {
+    const deFabrica = new Set(todas.filter(x => !x[0].includes(':')).map(x => x[3].toLowerCase()));
+    return todas.map(x => {
+        if (!x[0].includes(':') || !deFabrica.has(x[3].toLowerCase())) return x;
+        const suya = x[0].slice(x[0].indexOf(':') + 1);
+        return [x[0], x[1], x[2], `${x[3]} · ${suya.toLowerCase() === x[3].toLowerCase() ? 'módulo' : suya}`] as unknown as T;
+    });
 }

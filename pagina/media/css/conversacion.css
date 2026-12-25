@@ -9,20 +9,29 @@
   .dormido a { color: var(--c); cursor: pointer; }
   .dormido a:hover { text-decoration: underline; }
 
+  /* La lectura: la letra de la terminal, con la que se compara, pero con el aire que la terminal da por líneas en blanco.
+     Una columna acotada (unas 80 letras de texto, más la ranura del círculo), renglones holgados, y entre bloques el
+     espacio de una línea, como en la terminal */
   :scope {
+    --conv-ancho: 86ch;
+    --conv-alto: 1.55;
+
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
 
   /* los turnos, con aire a los lados (también en el celular) y, en pantalla ancha, una columna de lectura */
+  /* (relativa: el botón de comentar lo seleccionado, web/comentarios.ts, se ubica en ella y se desplaza con ella) */
   .turnos {
+    position: relative;
     flex: 1;
     overflow-y: auto;
     padding: var(--e-2) max(var(--h-2), env(safe-area-inset-right)) var(--e-2) max(var(--h-2), env(safe-area-inset-left));
     overscroll-behavior: contain;
+    line-height: var(--conv-alto);
 
-    & > * { max-width: 100ch; margin-inline: auto; }
+    & > * { max-width: var(--conv-ancho); margin-inline: auto; }
   }
   /* en el teléfono, el aire de los lados es el margen de la pantalla: el círculo de quién habló, en la columna de todas
      las filas (como el de una tarjeta) */
@@ -67,7 +76,8 @@
     & .escribir button.enviar { inline-size: var(--tactil); justify-content: flex-end; padding-inline-end: var(--pantalla-margen); }
   }
 
-  /* todo con la misma letra: lo secundario se distingue por color, nunca por tamaño */
+  /* todo con la misma letra: lo secundario se distingue por color, nunca agrandando lo principal (los pasos y los avisos
+     del arnés, que no se vienen a leer, además van más chicos) */
   .nada { color: var(--dim); }
 
   /* un hilo de una máquina fuera de línea (web/alcance.ts): desde cuándo, lo que le espera en cola y «despertar al
@@ -78,10 +88,17 @@
   .fuera-de-linea .motivo.cola { color: var(--dim); }
   .fuera-de-linea .botonera { margin: var(--boton-pie-aire) calc(-1 * var(--h-2)) 0; }
 
+  /* un turno: lo que pidió la persona y lo que hizo el agente; entre turnos, una línea fina con una línea de aire a cada
+     lado */
   .turno {
-    padding: var(--e-2) 0;
+    padding: 1lh 0;
     border-bottom: var(--borde);
   }
+
+  /* entre los mensajes de un turno, una línea en blanco; los pasos seguidos, juntos */
+  .turno > * + * { margin-top: 1lh; }
+  .turno > .herramienta + .herramienta { margin-top: .25lh; }
+  .turnos > .msj.herramienta { margin-top: .5lh; }
 
   /* un mensaje: a la izquierda, en su ranura, un círculo leve que dice de quién es; a la derecha, lo que dijo. Todo el
      texto, del mismo color: quién lo dijo lo dice el círculo */
@@ -89,7 +106,6 @@
     display: grid;
     grid-template-columns: 2ch minmax(0, 1fr);
     column-gap: var(--h-1);
-    margin: var(--e-1) 0;
 
     /* la ranura es de la altura del mensaje: arriba el círculo, a la altura de la primera línea, y de él hacia abajo una
        línea fina del mismo color, más tenue, hasta donde termina lo que dijo */
@@ -112,40 +128,91 @@
     }
 
     &.usuario .marca { color: var(--titulo); }
-    &.agente .marca,
-    &.bus .marca { color: var(--agente); }
-    /* lo que dice la persona, con un amarillo muy leve en el texto: se distingue del agente sin gritar */
-    &.usuario .cuerpo { color: color-mix(in srgb, var(--titulo) 40%, var(--fg)); }
+    &.agente .marca { color: var(--agente); }
+    /* lo que llegó por el bus, de otra parte: en el tono remoto */
+    &.bus .marca { color: var(--remoto); }
+    /* lo que dice la persona, con un amarillo muy leve en el texto y un poco más apagado que la respuesta: se distingue
+       de ella sin competirle */
+    &.usuario .cuerpo { color: color-mix(in srgb, color-mix(in srgb, var(--titulo) 40%, var(--fg)) 78%, var(--bg)); }
+    /* la respuesta, un punto bajo el blanco: la negrita se distingue por tono además de peso, sin manchar */
+    &.agente .cuerpo { color: color-mix(in srgb, var(--texto) 88%, var(--bg)); }
+    /* lo que el agente dijo entre herramientas (no es su respuesta, que es lo que se viene a leer): tenue, y su círculo
+       también */
+    &.proceso .cuerpo { color: color-mix(in srgb, var(--texto) 45%, var(--texto-tenue)); }
+    &.proceso .marca { color: color-mix(in srgb, var(--agente) 50%, var(--texto-tenue)); }
 
     & .cuerpo {
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
 
-    /* el markdown del agente: ya viene en bloques, no hay que respetar los saltos del texto */
+    /* el markdown del agente: ya viene en bloques (los saltos simples, como <br>: web/fuente.ts, `saltos`) */
     & .cuerpo.md {
       white-space: normal;
 
-      & > :first-child { margin-top: 0; }
-      & > :last-child { margin-bottom: 0; }
-      & p,
-      & ul,
-      & ol,
-      & pre,
-      & blockquote,
-      & table { margin: .5em 0; }
+      /* entre bloques, una línea en blanco, como en la terminal; dentro de un ítem, media */
+      & :where(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6, hr) { margin-block: 0; }
+      & > * + *,
+      & blockquote > * + * { margin-top: 1lh; }
+      & li > * + * { margin-top: .5lh; }
+
+      /* un título (un encabezado, o una línea entera en negrita): con más aire arriba que abajo, para que sea de lo que
+         sigue. En el tono del agente, no más grande: de la misma letra que todo */
+      & :is(h1, h2, h3, h4, h5, h6) {
+        color: var(--agente);
+        font-size: 1em;
+        font-weight: bold;
+      }
+      & > :is(h1, h2, h3, h4, h5, h6, .titulo, .titulado):not(:first-child) { margin-top: 1.5lh; }
+      & > :is(h1, h2, h3, h4, h5, h6, .titulo) + *,
+      & > .pegado { margin-top: .25lh; }
+      & :is(.titulo, .titulado) > strong:first-child { color: var(--agente); }
+
+      /* la negrita: un peso, y el blanco entero sobre el texto un punto más apagado */
+      & strong { color: var(--texto); font-weight: bold; }
+      & blockquote strong { color: inherit; }
+
+      /* las listas, como en la terminal: la marca en la columna del texto, y la segunda línea colgada bajo la primera
+         palabra (la marca, con su espacio, mide lo que la sangría: la letra es de ancho fijo) */
       & ul,
       & ol { padding-left: 2ch; }
+      & ul { list-style-type: "• "; }
+      & ul ul { list-style-type: "◦ "; }
+      & ol { padding-left: 3ch; }
+      & ol:has(> li:nth-child(10)) { padding-left: 4ch; }
+      & li::marker { color: var(--texto-tenue); }
+      & li + li { margin-top: .25lh; }
+
+      & code { color: var(--cian); }
       & pre {
         overflow-x: auto;
         white-space: pre;
-        padding: .5em;
-        background: var(--fondo-2, rgb(128 128 128 / 12%));
+        padding: .5lh 1ch;
+        background: var(--bg-barra);
+        line-height: 1.4;
       }
-      & table { display: block; overflow-x: auto; border-collapse: collapse; }
+
+      /* una tabla: se desplaza de lado si no cabe, sin partir las palabras; el encabezado en el tono del agente, sin
+         negrita */
+      & table {
+        display: block;
+        overflow-x: auto;
+        max-inline-size: 100%;
+        inline-size: max-content;
+        border-collapse: collapse;
+      }
       & th,
-      & td { padding: .2em .6em; border: var(--borde); }
+      & td {
+        padding: .15lh 1ch;
+        border: var(--borde);
+        overflow-wrap: normal;
+        text-align: left;
+        vertical-align: top;
+      }
+      & th { color: var(--agente); font-weight: normal; }
+
       & blockquote { padding-left: 1ch; border-left: 2px solid var(--dim); color: var(--dim); }
+      & hr { border: 0; border-top: var(--borde); }
     }
 
     /* lo enviado que todavía no aparece en la conversación: tenue, hasta que llega */
@@ -158,8 +225,11 @@
     & .contexto > summary:hover { color: var(--texto); }
     & .contexto-texto { max-block-size: 16lh; overflow-y: auto; white-space: pre-wrap; }
 
-    /* lo que hace el agente ahora: una línea gris, cortada con «…» si no cabe; en la ranura, un punto */
+    /* lo que hace el agente ahora, y un aviso del arnés: una línea gris y más chica (no es lo que se viene a leer),
+       cortada con «…» si no cabe; en la ranura, un punto. Sin el relleno de los avisos de la página (base.css) */
     &.herramienta {
+      align-items: baseline;
+      padding: 0;
       color: var(--texto-tenue);
 
       & .marca { justify-content: center; }
@@ -169,6 +239,7 @@
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
+        font-size: var(--t-chica);
       }
     }
   }
@@ -333,7 +404,7 @@
     border-top: var(--borde);
     background: var(--bg-barra);
 
-    & > * { max-width: 100ch; margin-inline: auto; }
+    & > * { max-width: var(--conv-ancho); margin-inline: auto; }
   }
 
   button {

@@ -1,16 +1,19 @@
 """Las columnas de la lista de proyectos (`[dashboard.columnas]`): cómo se leen, qué se niega y lo que escribe
-`PUT /config/columnas` (el ícono «columnas» de la pantalla). Qué columnas hay lo sabe la página
+`PUT /config/columnas` (el ícono «columnas» de la pantalla), en la raíz para todas las máquinas (telar.columnas_raiz). Qué columnas hay lo sabe la página
 (vistas/dashboard/columnas-proyecto.ts, `npm run prueba:proyectos`)."""
 
 from __future__ import annotations
 
+import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
 from comun import Prueba  # noqa: E402  (pone src/ en el camino)
 
+from telar import columnas_raiz
 from telar import config as mod_config
 
 try:
@@ -90,6 +93,198 @@ class LaApi(Prueba):
         self.assertEqual(self.c.put("/config/columnas", json={"lista": "tareas", "columnas": ["plazo"]}).status_code, 422)
         self.assertEqual(self.c.put("/config/columnas", json={"lista": "proyectos", "columnas": ["a b"]}).status_code, 422)
         self.assertEqual(self.cfg.read_text(encoding="utf-8"), antes)
+
+
+def sh(carpeta: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(carpeta), *args], check=True, capture_output=True, text=True).stdout
+
+
+class ConDosMaquinas(Prueba):
+    """Dos clones de la misma raíz, cada uno con su configuración."""
+
+    def setUp(self):
+        super().setUp()
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.base = Path(d.name)
+        origen = self.base / "origen.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origen)], check=True)
+        self.a, self.b = self.base / "laptop", self.base / "servidor"
+        for c in (self.a, self.b):
+            subprocess.run(["git", "clone", "-q", str(origen), str(c)], check=True, capture_output=True)
+            sh(c, "config", "user.email", "x@x"), sh(c, "config", "user.name", "x")
+            sh(c, "checkout", "-q", "-b", "main")
+        (self.a / "diario.md").write_text("hoy\n")
+        sh(self.a, "add", "."), sh(self.a, "commit", "-qm", "inicio"), sh(self.a, "push", "-q", "-u", "origin", "main")
+        sh(self.b, "pull", "-q", "origin", "main"), sh(self.b, "branch", "-q", "-u", "origin/main")
+        self.cfg_a, self.cfg_b = self.base / "cfg-a.toml", self.base / "cfg-b.toml"
+        self.cfg_a.write_text(f'raiz = "{self.a}"\nestado = "{self.base / "estado-a"}"\n')
+        self.cfg_b.write_text(f'raiz = "{self.b}"\nestado = "{self.base / "estado-b"}"\n')
+        self.archivo = self.a / ".telar" / "dashboard.toml"
+
+    def de(self, ruta: Path) -> mod_config.Config:
+        return mod_config.cargar(ruta)
+
+
+class EnLaRaiz(ConDosMaquinas):
+    """La elección va en `<raiz>/.telar/dashboard.toml`: lo elegido en la página de una máquina se ve en la de la otra."""
+
+    def test_lo_elegido_en_una_se_ve_en_la_otra(self):
+        (self.a / "suelto.md").write_text("de otro\n")
+        ahora, donde = columnas_raiz.cambiar(self.de(self.cfg_a), "proyectos_tabla", ["estado", "area"])
+        self.assertEqual((ahora, donde), ({"proyectos_tabla": ("estado", "area")}, self.archivo))
+        self.assertNotIn("columnas", self.cfg_a.read_text(), "nada en la de la máquina")
+        self.assertEqual(self.de(self.cfg_b).dashboard_columnas, {}, "todavía no llega")
+        columnas_raiz.subir_luego(self.de(self.cfg_a), espera=0.1)
+        limite = time.time() + 20
+        while time.time() < limite and "columnas:" not in sh(self.a, "log", "-1", "--format=%s", "origin/main"):
+            time.sleep(0.1)
+        self.assertIn("columnas: la tabla de proyectos (", sh(self.a, "log", "-1", "--format=%s", "origin/main"))
+        self.assertEqual(sh(self.a, "show", "--name-only", "--format=", "HEAD").split(), [".telar/dashboard.toml"])
+        self.assertIn("?? suelto.md", sh(self.a, "status", "--porcelain"), "lo de otros queda como estaba")
+        sh(self.b, "pull", "-q")
+        self.assertEqual(self.de(self.cfg_b).dashboard_columnas, {"proyectos_tabla": ("estado", "area")})
+
+    def test_el_mensaje_dice_las_listas_que_cambiaron(self):
+        columnas_raiz.cambiar(self.de(self.cfg_a), "proyectos", ["plazo"])
+        columnas_raiz.cambiar(self.de(self.cfg_a), "interno", ["estado"])
+        self.assertTrue(columnas_raiz.mensaje_de(self.archivo).startswith("columnas: la lista de proyectos, las iniciativas ("))
+        sh(self.a, "add", "."), sh(self.a, "commit", "-qm", "x")
+        columnas_raiz.cambiar(self.de(self.cfg_a), "proyectos", None)
+        self.assertTrue(columnas_raiz.mensaje_de(self.archivo).startswith("columnas: la lista de proyectos ("))
+
+    def test_la_maquina_pisa_lista_por_lista_hasta_que_se_elige(self):
+        columnas_raiz.cambiar(self.de(self.cfg_a), "proyectos", ["plazo"])
+        columnas_raiz.cambiar(self.de(self.cfg_a), "comercial", ["monto"])
+        self.cfg_a.write_text(self.cfg_a.read_text() + '\n[dashboard.columnas]\nproyectos = ["area"]\n')
+        c = self.de(self.cfg_a)
+        self.assertEqual(c.dashboard_columnas, {"proyectos": ("area",), "comercial": ("monto",)})
+        self.assertEqual(c.columnas_donde, {"proyectos": "maquina", "comercial": "raiz"})
+        ahora, _ = columnas_raiz.cambiar(c, "proyectos", ["area", "plazo"])
+        self.assertEqual(ahora, {"proyectos": ("area", "plazo"), "comercial": ("monto",)})
+        self.assertNotIn("proyectos", self.cfg_a.read_text(), "sale de la máquina: si no, la taparía")
+        self.assertEqual(self.de(self.cfg_a).columnas_donde, {"proyectos": "raiz", "comercial": "raiz"})
+        self.assertEqual(columnas_raiz.cambiar(self.de(self.cfg_a), "proyectos", None)[0], {"comercial": ("monto",)}, "las de fábrica")
+
+    def test_un_archivo_roto_no_se_aplica_ni_se_escribe_encima(self):
+        self.archivo.parent.mkdir()
+        for roto in ('<<<<<<< HEAD\n[dashboard.columnas]\n', '[dashboard]\norden = ["ahora"]\n', '[dashboard.columnas]\ntareas = []\n'):
+            with self.subTest(roto=roto):
+                self.archivo.write_text(roto)
+                c = self.de(self.cfg_a)
+                self.assertEqual(c.dashboard_columnas, {})
+                self.assertIn("dashboard.toml", c.columnas_error)
+                with self.assertRaises(mod_config.ErrorDeConfig):
+                    columnas_raiz.cambiar(c, "proyectos", ["plazo"])
+                self.assertEqual(self.archivo.read_text(), roto)
+
+    def test_lo_que_no_vale_no_crea_el_archivo(self):
+        with self.assertRaises(mod_config.ErrorDeConfig):
+            columnas_raiz.cambiar(self.de(self.cfg_a), "proyectos", ["a b"])
+        self.assertFalse(self.archivo.exists())
+
+    def test_doctor_dice_lo_que_no_se_lee_y_lo_que_solo_esta_aqui(self):
+        from telar.ordenes import doctor
+
+        self.assertEqual(doctor._columnas(SimpleNamespace(config=self.de(self.cfg_a))), [], "sin elegir nada, nada")
+        self.cfg_a.write_text(self.cfg_a.read_text() + '\n[dashboard.columnas]\nproyectos = ["area"]\n')
+        (r,) = doctor._columnas(SimpleNamespace(config=self.de(self.cfg_a)))
+        self.assertIn("solo en esta máquina: la lista de proyectos", str(r))
+        self.archivo.parent.mkdir()
+        self.archivo.write_text("<<<<<<< HEAD\n")
+        self.assertIn("no se leen", str(doctor._columnas(SimpleNamespace(config=self.de(self.cfg_a)))))
+
+
+class PorQueSeAgrupa(ConDosMaquinas):
+    """`[dashboard.agrupar]`: por qué campo se agrupa cada lista, al lado de sus columnas."""
+
+    def test_se_lee_se_niega_y_se_guarda_con_las_columnas(self):
+        c = self.de(self.cfg_a)
+        columnas_raiz.cambiar(c, "proyectos", ["plazo"])
+        ahora, donde = columnas_raiz.cambiar(c, "proyectos", "campo:area", "agrupar")
+        self.assertEqual((ahora, donde), ({"proyectos": "campo:area"}, self.archivo))
+        c = self.de(self.cfg_a)
+        self.assertEqual((c.dashboard_columnas, c.dashboard_agrupar, c.agrupar_donde), ({"proyectos": ("plazo",)}, {"proyectos": "campo:area"}, {"proyectos": "raiz"}))
+        self.assertTrue(columnas_raiz.mensaje_de(self.archivo).startswith("columnas: la lista de proyectos; agrupar: la lista de proyectos ("))
+        self.assertEqual(columnas_raiz.cambiar(c, "proyectos", None, "agrupar")[0], {}, "como siempre")
+        self.assertEqual(self.de(self.cfg_a).dashboard_columnas, {"proyectos": ("plazo",)}, "las columnas quedan")
+        for lista, valor in (("tareas", "campo:area"), ("proyectos", "area"), ("proyectos", "campo:"), ("proyectos", ["campo:area"])):
+            with self.subTest(valor=valor), self.assertRaises(mod_config.ErrorDeConfig):
+                columnas_raiz.cambiar(c, lista, valor, "agrupar")
+
+    def test_la_de_la_maquina_pisa_hasta_que_se_elige(self):
+        self.cfg_a.write_text(self.cfg_a.read_text() + '\n[dashboard.agrupar]\ninterno = "nada"\n')
+        c = self.de(self.cfg_a)
+        self.assertEqual((c.dashboard_agrupar, c.agrupar_donde), ({"interno": "nada"}, {"interno": "maquina"}))
+        self.assertEqual(columnas_raiz.cambiar(c, "interno", "campo:programa", "agrupar")[0], {"interno": "campo:programa"})
+        self.assertNotIn("interno", self.cfg_a.read_text())
+
+    @unittest.skipIf(api is None, "sin fastapi")
+    def test_la_api(self):
+        api.app.dependency_overrides[api.contexto] = lambda: SimpleNamespace(config=self.de(self.cfg_a))
+        self.addCleanup(api.app.dependency_overrides.clear)
+        c = TestClient(api.app)
+        from unittest import mock
+
+        with mock.patch.object(columnas_raiz, "subir_luego") as subir:
+            r = c.put("/config/agrupar", json={"lista": "proyectos_tabla", "por": "campo:area"})
+            self.assertEqual((r.status_code, r.json()["agrupar"]), (200, {"proyectos_tabla": "campo:area"}), r.text)
+            self.assertEqual(c.put("/config/agrupar", json={"lista": "proyectos_tabla", "por": None}).json()["agrupar"], {})
+            self.assertEqual(subir.call_count, 2)
+            self.assertEqual(c.put("/config/agrupar", json={"lista": "proyectos", "por": "a b"}).status_code, 422)
+
+
+class LosFiltros(ConDosMaquinas):
+    """`[dashboard.filtros]`: qué filtros se ven en la barra de cada lista, al lado de sus columnas; y agrupar por mundo."""
+
+    def test_se_leen_se_niegan_y_se_guardan_con_las_columnas(self):
+        c = self.de(self.cfg_a)
+        self.assertEqual(c.dashboard_filtros, {}, "sin elegir, los que parten la lista (lo sabe la página)")
+        columnas_raiz.cambiar(c, "proyectos", ["plazo"])
+        ahora, donde = columnas_raiz.cambiar(c, "proyectos", ["mundo", "campo:area", "mundo", "cerrados"], "filtros")
+        self.assertEqual((ahora, donde), ({"proyectos": ("mundo", "campo:area", "cerrados")}, self.archivo))
+        columnas_raiz.cambiar(c, "interno", [], "filtros")
+        c = self.de(self.cfg_a)
+        self.assertEqual(c.dashboard_filtros, {"proyectos": ("mundo", "campo:area", "cerrados"), "interno": ()}, "ninguno: una lista vacía")
+        self.assertEqual((c.filtros_donde, c.columnas_error), ({"proyectos": "raiz", "interno": "raiz"}, ""))
+        self.assertTrue(columnas_raiz.mensaje_de(self.archivo).startswith(
+            "columnas: la lista de proyectos; filtros: la lista de proyectos, las iniciativas ("))
+        self.assertEqual(columnas_raiz.cambiar(c, "proyectos", None, "filtros")[0], {"interno": ()}, "como siempre")
+        self.assertEqual(self.de(self.cfg_a).dashboard_columnas, {"proyectos": ("plazo",)}, "las columnas quedan")
+        for lista, valor in (("proyectos_tabla", ["mundo"]), ("tareas", ["mundo"]), ("proyectos", ["a b"]), ("proyectos", "mundo")):
+            with self.subTest(lista=lista, valor=valor), self.assertRaises(mod_config.ErrorDeConfig):
+                columnas_raiz.cambiar(c, lista, valor, "filtros")
+
+    def test_los_de_la_maquina_pisan_hasta_que_se_eligen_y_doctor_lo_dice(self):
+        from telar.ordenes import doctor
+
+        self.cfg_a.write_text(self.cfg_a.read_text() + '\n[dashboard.filtros]\ncomercial = ["campo:area"]\n')
+        c = self.de(self.cfg_a)
+        self.assertEqual((c.dashboard_filtros, c.filtros_donde), ({"comercial": ("campo:area",)}, {"comercial": "maquina"}))
+        self.assertIn("solo en esta máquina: los negocios", str(doctor._columnas(SimpleNamespace(config=c))))
+        self.assertEqual(columnas_raiz.cambiar(c, "comercial", ["mundo"], "filtros")[0], {"comercial": ("mundo",)})
+        self.assertNotIn("comercial", self.cfg_a.read_text())
+
+    def test_agrupar_por_mundo(self):
+        self.assertEqual(columnas_raiz.cambiar(self.de(self.cfg_a), "proyectos", "mundo", "agrupar")[0], {"proyectos": "mundo"})
+
+    @unittest.skipIf(api is None, "sin fastapi")
+    def test_la_api(self):
+        from unittest import mock
+
+        from telar.servicios import config as servicio
+
+        api.app.dependency_overrides[api.contexto] = lambda: SimpleNamespace(config=self.de(self.cfg_a))
+        self.addCleanup(api.app.dependency_overrides.clear)
+        c = TestClient(api.app)
+        with mock.patch.object(columnas_raiz, "subir_luego") as subir:
+            r = c.put("/config/filtros", json={"lista": "proyectos", "filtros": ["mundo", "cerrados"]})
+            self.assertEqual((r.status_code, r.json()["filtros"]), (200, {"proyectos": ["mundo", "cerrados"]}), r.text)
+            self.assertEqual(servicio.Filtros(**r.json()).archivo, str(self.archivo))
+            self.assertEqual(c.put("/config/filtros", json={"lista": "proyectos", "filtros": None}).json()["filtros"], {})
+            self.assertEqual(subir.call_count, 2)
+            for malo in ({"lista": "proyectos_tabla", "filtros": []}, {"lista": "proyectos", "filtros": ["a b"]}):
+                self.assertEqual(c.put("/config/filtros", json=malo).status_code, 422)
 
 
 class LasFilasDeUnNegocio(Prueba):

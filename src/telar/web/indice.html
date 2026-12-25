@@ -12,8 +12,8 @@
 <header class="cabecera"><div class="cab-fila">
   <div id="donde" class="cab-izq"><a id="volver" class="cab-volver" title="volver a la lista de hilos"><span class="i">&#xeab5;</span><span class="txt"> hilos</span></a><span class="logo" title="telar"><svg class="logo-svg" viewBox="0 0 10 10" aria-hidden="true" shape-rendering="crispEdges"><rect class="logo-t" x="2" y="0" width="2" height="10"/><rect class="logo-t" x="0" y="2" width="6" height="2"/><rect class="logo-t" x="4" y="8" width="2" height="2"/><rect class="logo-c" x="7" y="4" width="3" height="6"/></svg></span><span class="cab-sep cab-sep-corre">:</span><span class="cab-corre" id="corre" title="la versión de telar que corre"></span><span class="cab-sep">:</span><b id="aqui" class="cab-aqui" title="la máquina que sirve esta página"><span id="icono" class="cab-icono" hidden>&#xea9c;</span><span id="aqui-nombre">telar</span></b><span id="sep-visto" class="cab-sep cab-sep-visto" hidden>:</span><span id="visto" class="cab-visto"></span></div>
   <div id="jornada" class="cab-jornada" hidden title="el día: un clic abre el calendario"></div>
-  <div class="cab-der"><a id="apps-sel" class="config i" hidden title="apps: los juegos y los visores (lo que se abre en el panel y no es trabajo)"></a><a href="/maquinas" id="ir-maquinas" class="config i" title="máquinas: elegir en cuál abrir la página"></a><a data-p="config" id="ir-config" class="config i" title="configuración: de dónde sale la agenda, qué pestañas se ven…"></a></div>
-</div><div id="banda" class="cab-banda"><nav id="modos-fila" class="modos-fila banda-modos" title="el modo: clic derecho, los propios y editarlos"></nav><a id="no-molestar" class="banda-silencio" hidden></a><span id="mundo-sel" class="banda-mundo" hidden></span></div></header>
+  <div class="cab-der"><a id="apps-sel" class="config i" hidden title="apps: los juegos y los visores (lo que se abre en el panel y no es trabajo)"></a><a href="/maquinas" id="ir-maquinas" class="config i" title="máquinas: elegir en cuál abrir la página"></a><a id="ir-luz" class="config i" title="claro" role="button"></a><a data-p="config" id="ir-config" class="config i" title="configuración: de dónde sale la agenda, qué pestañas se ven…"></a></div>
+</div><div id="banda" class="cab-banda"><nav id="modos-fila" class="modos-fila banda-modos" title="el modo: clic, la ventana de modos (⌥M); clic derecho, los otros y editarlos"></nav><a id="no-molestar" class="banda-silencio" hidden></a><span id="mundo-sel" class="banda-mundo" hidden></span></div></header>
 <aside id="barra"></aside>
 <div id="marcos"><nav id="acciones" hidden></nav><div id="vistas"></div><aside id="lado" hidden></aside></div>
 <script>
@@ -27,9 +27,9 @@ document.querySelector('header').addEventListener('click', (e) => {
   const p = e.target.dataset?.p;
   if (p && window.telar.mostrar) window.telar.mostrar(p);
 });
-// una pestaña sola, instalada como su propia app (/pestana/<nombre>/, api_web): sin la cabecera ni la lista de hilos,
-// y «atrás» no lleva a una lista que no está
-const solo = /^\/pestana\/[^/]+\/?$/.test(location.pathname);
+// una pestaña sola, instalada como su propia app (/pestana/<nombre>/, api_web), o un archivo solo (/ver?ruta=…, lo que
+// abre `telar abrir`): sin la cabecera ni la lista de hilos, y «atrás» no lleva a una lista que no está
+const solo = /^\/(pestana\/[^/]+\/?|ver)$/.test(location.pathname);
 if (solo) document.body.classList.add('solo');
 const aLista = () => { if (solo) return; document.body.classList.remove('en-detalle'); document.body.classList.add('en-lista'); };
 // el «atrás» de Android: en un celular, entrar a un hilo (o a lo que sea del detalle) es un paso del historial,

@@ -48,10 +48,10 @@ export const AVISOS: Record<string, AvisoFranja> = {
         acciones: [{ id: 'instalar', texto: 'instalar' }], ir: '⚙ versión',
     },
     retenido: {
-        clave: 'retenidos', nivel: 'aviso', icono: I.pausa, texto: 'retenido: «Vitrina» → «Catálogo»', cuando: 'hace 20 min',
-        detalle: 'El freno de cadenas retuvo el mensaje de «Vitrina» → «Catálogo» (cadena de 7 mensajes entre hilos sin que hablara la persona (tope 6)). No llegó, y quien lo mandó cree que sí.',
-        hacer: 'Míralo en «te esperan» y suéltalo si está bien (o `telar mensaje --soltar <id>`); si no, cuéntale al hilo que lo mandó.',
-        ir: 'te esperan',
+        clave: 'cadena:c-1', nivel: 'aviso', icono: I.pausa, texto: 'cadena cortada: «Vitrina» → «Catálogo»', cuando: 'hace 20 min',
+        detalle: '6 idas y vueltas entre «Catálogo» y «Vitrina» sin ningún avance: ni un commit, ni un archivo suyo, ni una tarea o una pregunta que cambie. Quedó un mensaje sin entregar; lo sabe «Catálogo», que la empezó y puede retomarla.',
+        hacer: 'No hace falta que hagas nada. Si quieres que siga, reanúdala: sale lo que quedó, con la cuenta en cero.',
+        acciones: [{ id: 'reanudar', texto: 'reanudarla' }],
     },
     confiar: {
         clave: 'confiar:Catálogo', nivel: 'aviso', icono: I.carpeta, texto: '«Catálogo» espera que confíes en una carpeta', cuando: 'hace 4 min',
@@ -67,6 +67,18 @@ export const AVISOS: Record<string, AvisoFranja> = {
     archivoMal: {
         clave: 'archivo:respaldo', nivel: 'problema', icono: I.campana, texto: 'el respaldo de anoche no corrió', cuando: 'hace 40 min',
         detalle: 'respaldo, en servidor · medido a las 11:05.', hacer: 'El informe dice qué pasa y qué hacer. Abrirlo lo da por visto.',
+        ir: 'el informe', acciones: [VISTO],
+    },
+    // los de tmux (telar.ceguera): el servidor de tmux sigue vivo y telar no lo ve. Uno por máquina: el de otra lleva su
+    // nombre en la clave (web/avisos-archivos.ts, `claveDe`)
+    tmux: {
+        clave: 'archivo:tmux', nivel: 'problema', icono: I.campana, texto: 'tmux · no veo laptop desde las 08:42', cuando: 'hace 3 min',
+        detalle: 'tmux · medido a las 08:45.', hacer: 'El informe dice qué pasa y qué hacer. Abrirlo lo da por visto.',
+        ir: 'el informe', acciones: [VISTO],
+    },
+    tmuxOtra: {
+        clave: 'archivo:tmux@servidor', nivel: 'problema', icono: I.campana, texto: 'tmux · no veo servidor desde las 08:50', cuando: 'hace 1 min',
+        detalle: 'tmux, en servidor · medido a las 08:50.', hacer: 'El informe dice qué pasa y qué hacer. Abrirlo lo da por visto.',
         ir: 'el informe', acciones: [VISTO],
     },
     campo: {
@@ -105,6 +117,8 @@ export const ESCENAS: readonly { clave: string; nombre: string; nota: string; av
         nota: 'El calendario no contestó: el resto del día sí. Antes se decía arriba de cada pantalla del dashboard («caído · calendario»); ahora, aquí. Un clic en el aviso lleva a ⚙ calendario.' },
     { clave: 'campo', nombre: 'un campo que no subió', avisos: [AVISOS.campo],
         nota: 'Un campo cambiado desde la página (el estado de una iniciativa) se commiteó al cerrarse su ventana de deshacer, y al subirlo chocó con lo de arriba (web/campos-subidas.ts). El commit queda en esta máquina; «ver» abre el archivo y ✓ lo da por visto.' },
+    { clave: 'tmux', nombre: 'no veo tmux', avisos: [AVISOS.tmux, AVISOS.tmuxOtra],
+        nota: 'tmux sigue corriendo y telar no puede hablarle: la limpieza de /tmp se llevó su socket. telar se lo pidió de vuelta (SIGUSR1) y no alcanzó; hasta verlo no crea ni borra nada (ni ventanas, ni lo de los que duermen), y lo dice aquí, una vez por máquina: la franja junta la de aquí y la de las otras. El id no cambia mientras sea la misma vez (✓ lo esconde); se va solo cuando lo vuelve a ver.' },
     { clave: 'repos', nombre: 'repositorios que no están al día', avisos: [AVISOS.repo, AVISOS.repoDiverge],
         nota: 'Un repositorio que va atrás del suyo de arriba (la página muestra una copia vieja), o con commits que no subieron (web/repos-al-dia.ts). Solo atrás, «traer» avanza la rama sin tocar lo sin commitear; si divergió, no se trae: el aviso ofrece el atajo que sincroniza.' },
     { clave: 'varios', nombre: 'varios avisos', avisos: [AVISOS.maquina, AVISOS.version, AVISOS.calendario, AVISOS.terminal, AVISOS.dos, AVISOS.pagina, AVISOS.retenido, AVISOS.confiar, AVISOS.archivo, AVISOS.archivoMal],

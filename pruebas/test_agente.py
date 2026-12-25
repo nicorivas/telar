@@ -479,6 +479,25 @@ class Instalador(ConEstado):
         a.desinstalar(ruta=self.ajustes)
         self.assertEqual(self.leer()["permissions"]["allow"], ["Bash(ls:*)"])
 
+    def test_el_permiso_de_un_alias_ya_no_se_instala_y_desinstalar_lo_quita_donde_estaba(self):
+        viejo = "Bash(telar encargar:*)"
+        a = self.agente()
+        self.ajustes.write_text("{}", encoding="utf-8")
+        a.instalar(ruta=self.ajustes)
+        self.assertNotIn(viejo, self.leer()["permissions"]["allow"])
+        # una configuración de antes: instalar no lo toca, desinstalar lo saca con los demás
+        datos = self.leer()
+        datos["permissions"]["allow"] += [viejo, "Bash(ls:*)"]
+        self.ajustes.write_text(json.dumps(datos), encoding="utf-8")
+        a.instalar(ruta=self.ajustes)
+        self.assertEqual(self.leer()["permissions"]["allow"].count(viejo), 1)
+        a.desinstalar(ruta=self.ajustes)
+        self.assertEqual(self.leer()["permissions"]["allow"], ["Bash(ls:*)"])
+        # y si era lo único de telar que quedaba, también
+        self.ajustes.write_text(json.dumps({"permissions": {"allow": [viejo]}}), encoding="utf-8")
+        self.assertTrue(a.desinstalar(ruta=self.ajustes).escrito)
+        self.assertNotIn("permissions", self.leer())
+
     def test_instalar_pone_el_mod_y_desinstalar_lo_quita(self):
         from telar.agente.claude_code import carpeta_mod, carpeta_sordina
 

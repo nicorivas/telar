@@ -1,9 +1,9 @@
 /* La sección de lista (componentes/seccion.ts): lo que lleva un grupo de la barra entre su cabecera y sus filas. Con @scope,
-   como hilos.css: la barra, su muestra del catálogo y la lista de proyectos del dashboard (proyectos.css), que arma sus
-   secciones con las mismas piezas; las demás listas del dashboard llevan la misma barra del buscador (buscador.css), de
+   como hilos.css: la barra, su muestra del catálogo, la lista de proyectos del dashboard (proyectos.css), ⚙ proyectos y
+   «tareas» por proyecto (vista.ts), que arman sus secciones con las mismas piezas; las demás listas del dashboard llevan la misma barra del buscador (buscador.css), de
    borde a borde de su pantalla (dia.css). scripts/navegador.mjs la junta en src/telar/web/marco.css. */
 
-@scope (#barra, .barra-de-muestra, .proy-lista) {
+@scope (#barra, .barra-de-muestra, .proy-lista, .config-lista, #tareas-t) {
   /* entre un grupo y el siguiente: el aire, bajo las filas del de arriba, y la línea de arriba de la cabecera que sigue,
      de borde a borde y en el borde de su fondo (como la de abajo, sobre el mismo fondo: del mismo color). Tras una
      sección plegada, nada: la línea de abajo de su cabecera ya la aparta */
@@ -27,7 +27,7 @@
 /* en el teléfono, la cabecera de un grupo mide lo que cualquier barra (--pantalla-barra-alto: el blanco táctil y una
    línea), también la que lleva la línea de arriba (va dentro del alto), y sin el aire de entre grupos: en el escritorio
    ese aire aparta un grupo del de arriba en filas de una línea; con filas de tres, sumaba un sexto de fila de más */
-.angosto :is(#barra, .barra-de-muestra, .proy-lista) {
+.angosto :is(#barra, .barra-de-muestra, .proy-lista, .config-lista, #tareas-t) {
   .sep { margin-top: 0; }
   .sep + .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); }
 }

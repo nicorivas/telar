@@ -17,6 +17,9 @@ Cada hilo dice en qué línea está hoy, qué se comentó y, si ya no es lo mism
 encontró cuando no fue exacto: «reanclado tras el reflujo de líneas» (fiable), «reanclado por parecido (N%)» (mira antes
 de actuar), «la cita ya no existe» (casi siempre, ya se atendió: verifícalo y resuelve) o «⚠ sin ancla» (no adivines:
 pregunta). Resolver es decir que está hecho: solo lo que se aplicó, y siempre con una respuesta que diga qué se hizo.
+
+En un .html, «sobre lo dibujado» quiere decir que la cita es el texto que se ve (sin etiquetas, con las entidades
+convertidas) y la línea, la del archivo donde empieza: búscala ahí por una palabra de la cita.
 """
 
 from __future__ import annotations
@@ -138,7 +141,8 @@ def _bloque(nombre: str, hilos) -> str:
     for h in hilos:
         donde = ("⚠ sin ancla" if h.linea is None else f"líneas {h.linea}–{h.linea_fin}" if h.linea_fin and h.linea_fin != h.linea
                  else f"línea {h.linea}")
-        out += f"  [{h.id}] {donde}{' · resuelto' if h.estado == 'resuelto' else ''}{_nota(h)}\n"
+        dibujado = " · sobre lo dibujado" if getattr(h, "sobre", "") == "dibujado" else ""
+        out += f"  [{h.id}] {donde}{dibujado}{' · resuelto' if h.estado == 'resuelto' else ''}{_nota(h)}\n"
         out += f"       comentó: «{_recorte(h.cita)}»\n"
         if h.actual is not None and _recorte(h.actual) != _recorte(h.cita):
             out += f"       hoy dice: «{_recorte(h.actual)}»\n"

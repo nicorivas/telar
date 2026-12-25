@@ -1,8 +1,9 @@
-"""El horario de los mundos en la raíz (`<raiz>/.telar/mundos.toml`, telar.mundos_raiz): vale en todas las máquinas. Se lee
-con la configuración (sin horario < la raíz < la configuración de la máquina, que pisa mundo por mundo); ⚙ mundos escribe el
-horario y `fuera` en la raíz y saca de la máquina lo que lo taparía, sin escribir un horario que no se entiende o que se pisa
-con el de otro mundo (422 con el porqué); lo escrito se commitea solo (ese archivo, nada más) y se sube; y `telar mundos
-migrar` pasa los horarios de una máquina a la raíz con respaldo, sin cambiar lo que rige. Y la cuenta de los choques
+"""Los mundos en la raíz (`<raiz>/.telar/mundos.toml`, telar.mundos_raiz): los define para todas las máquinas. Se leen con la
+configuración, que en cada máquina suma rutas y etiquetas y pisa lo demás campo por campo; ⚙ mundos escribe en la raíz y saca
+de la máquina lo que lo taparía (una ruta absoluta, al revés), sin escribir un horario que no se entiende o que se pisa con el
+de otro mundo (422 con el porqué); un mundo se crea, se renombra (sin que lo que dice el nombre de antes salga de él) y se
+borra; las carpetas se reparten; lo escrito se commitea solo (ese archivo, nada más) y se sube; y `telar mundos migrar` pasa
+los de una máquina a la raíz con respaldo, sin cambiar lo que rige. Y la cuenta de los choques
 (telar.horario.choques), la misma que dibuja la vista previa de la semana en la página."""
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from comun import HAY_FASTAPI, Prueba  # noqa: E402  (pone src/ en el camino)
 
@@ -90,7 +92,10 @@ class Leerlos(Base):
         c = self.config()
         self.assertEqual(c.mundos_archivo, self.archivo)
         self.assertEqual(forma(c.mundos[0]), [((1, 2, 3, 4, 5), 540, 1140)])
-        self.assertEqual(c.mundos_donde, {"horario": {"trabajo": "maquina"}, "fuera": "maquina"})
+        self.assertEqual(c.mundos_donde, {
+            "mundos": {"trabajo": "maquina", "personal": "maquina"}, "fuera": "maquina",
+            "campos": {"trabajo": {"rutas": "maquina", "horario": "maquina"}, "personal": {"rutas": "maquina", "color": "maquina"}},
+            "aqui": {"trabajo": {"rutas": ["empresa/"]}, "personal": {"rutas": ["casa/"]}}})
 
     def test_la_raiz_debajo_y_la_maquina_pisa_mundo_por_mundo(self):
         self.archivo.parent.mkdir()
@@ -101,7 +106,11 @@ class Leerlos(Base):
         self.assertEqual(forma(trabajo), [((1, 2, 3, 4, 5), 540, 1140)], "trabajo: el de la máquina")
         self.assertEqual(forma(personal), [((0, 6), 0, 1440)], "personal: el de la raíz")
         self.assertEqual(c.mundos_fuera, "personal", "fuera: el de la máquina")
-        self.assertEqual(c.mundos_donde, {"horario": {"trabajo": "maquina", "personal": "raiz"}, "fuera": "maquina"})
+        self.assertEqual((c.mundos_donde["campos"]["trabajo"]["horario"], c.mundos_donde["campos"]["personal"]["horario"],
+                          c.mundos_donde["fuera"]), ("maquina", "raiz", "maquina"))
+        d = mundos.para_la_configuracion(c, etiquetas={})
+        self.assertEqual([(m["vive"], m["pisa"], m["solo_aqui"]) for m in d["mundos"]],
+                         [("raiz", ["horario"], {"rutas": ["empresa/"]}), ("raiz", ["color"], {"rutas": ["casa/"]})])
         # sin lo de la máquina, rige la raíz
         cfg.escribir_clave("mundos.trabajo", "horario", None, self.ruta)
         cfg.escribir_clave("mundos", "fuera", None, self.ruta)
@@ -109,30 +118,64 @@ class Leerlos(Base):
         self.assertEqual(forma(c.mundos[0]), [((1, 2, 3, 4), 480, 1020)])
         self.assertEqual((c.mundos_fuera, c.mundos_donde["fuera"]), ("trabajo", "raiz"))
         d = mundos.para_la_configuracion(c, etiquetas={})
-        self.assertEqual([m["horario_vive"] for m in d["mundos"]], ["raiz", "raiz"])
+        self.assertEqual([m["pisa"] for m in d["mundos"]], [[], ["color"]])
         self.assertEqual((d["fuera_vive"], d["raiz"]), ("raiz", str(self.archivo)))
 
     def test_un_horario_vacio_en_la_maquina_tapa_el_de_la_raiz(self):
         self.archivo.parent.mkdir()
         self.archivo.write_text('[mundos.personal]\nhorario = "sáb-dom"\n')
         cfg.escribir_clave("mundos.personal", "horario", [], self.ruta)
-        self.assertEqual(self.config().mundos[1].horario, ())
+        self.assertEqual({m.nombre: m.horario for m in self.config().mundos}["personal"], ())
 
-    def test_lo_de_la_raiz_que_esta_maquina_no_declara_no_se_aplica(self):
+    def test_la_raiz_dice_que_mundos_hay_aunque_la_maquina_no_los_nombre(self):
         self.archivo.parent.mkdir()
-        self.archivo.write_text('[mundos]\nfuera = "estudio"\n\n[mundos.estudio]\nhorario = "sáb 9-13"\n')
-        cfg.escribir_clave("mundos", "fuera", None, self.ruta)
+        self.archivo.write_text('[mundos]\nfuera = "estudio"\n\n[mundos.estudio]\nrutas = ["libros/"]\nhorario = "sáb 9-13"\n')
+        self.ruta.write_text(f'raiz = "{self.raiz}"\n')
         c = self.config()
-        self.assertEqual([m.nombre for m in c.mundos], ["trabajo", "personal"], "no se inventa un mundo")
+        self.assertEqual(([m.nombre for m in c.mundos], c.mundos_fuera, c.mundos_sobran), (["estudio"], "estudio", ()))
+        self.assertEqual(mundos.de_ruta(c, "libros/uno.md"), "estudio")
+        # con los de la máquina: primero los de la raíz, y después los que solo hay aquí
+        self.ruta.write_text(MAQUINA.format(raiz=self.raiz, estado=self.raiz / "estado"))
+        c = self.config()
+        self.assertEqual([m.nombre for m in c.mundos], ["estudio", "trabajo", "personal"])
+        self.assertEqual(c.mundos_donde["mundos"], {"estudio": "raiz", "trabajo": "maquina", "personal": "maquina"})
+
+    def test_las_rutas_y_las_etiquetas_se_suman(self):
+        self.archivo.parent.mkdir()
+        self.archivo.write_text('[mundos.trabajo]\nrutas = ["empresa", "clientes/"]\netiquetas = ["faro"]\n\n[mundos.personal]\n')
+        self.ruta.write_text(self.ruta.read_text().replace('["empresa/"]', '["empresa/", "~/worktrees/x-"]\netiquetas = ["aqui"]'))
+        trabajo = self.config().mundos[0]
+        self.assertEqual(trabajo.rutas, ("empresa", "clientes/", "~/worktrees/x-"), "con barra o sin ella es la misma")
+        self.assertEqual(trabajo.etiquetas, ("faro", "aqui"))
+
+    def test_lo_que_cada_una_le_da_a_otro_es_aqui_del_que_dice_la_maquina(self):
+        self.archivo.parent.mkdir()
+        self.archivo.write_text('[mundos.trabajo]\nrutas = ["casa/", "clientes/"]\n\n[mundos.personal]\n')
+        c = self.config()
+        self.assertEqual((c.mundos[0].rutas, c.mundos[1].rutas), (("clientes/", "empresa/"), ("casa/",)), "y no tumba la carga")
+        self.assertIn("«casa/» es de «trabajo» en la raíz y de «personal» en esta máquina", c.mundos_sobran[0])
+
+    def test_un_tema_que_la_raiz_nombra_y_no_hay_no_tumba_la_carga(self):
+        self.archivo.parent.mkdir()
+        self.archivo.write_text('[mundos.personal]\ntema = "atardecer"\n')
+        c = self.config()
+        self.assertEqual((c.mundos_error, c.temas_faltan), ("", ("atardecer",)))
+
+    def test_un_fuera_de_la_maquina_que_ya_no_hay_no_tumba_la_carga(self):
+        self.archivo.parent.mkdir()
+        self.archivo.write_text('[mundos.trabajo]\n')
+        self.ruta.write_text(f'raiz = "{self.raiz}"\n[mundos]\nfuera = "huerta"\n')
+        c = self.config()
         self.assertEqual(c.mundos_fuera, "")
-        self.assertEqual(len(c.mundos_sobran), 2)
-        self.assertIn("estudio", c.mundos_sobran[0])
+        self.assertIn("huerta", c.mundos_sobran[0])
 
     def test_un_archivo_roto_no_tumba_nada_y_no_se_escribe_encima(self):
         self.archivo.parent.mkdir()
         for roto, dice in (('[mundos.trabajo]\n<<<<<<< HEAD\nhorario = "lun"\n', "no se lee"),
                            ('[mundos.trabajo]\nhorario = "lunes a viernes"\n', "mundos.trabajo.horario"),
-                           ('[mundos.trabajo]\nrutas = ["x/"]\n', "solo su horario"),
+                           ('[mundos.trabajo]\nrutas = ["~/x/"]\n', "absoluta"),
+                           ('[mundos.trabajo]\nareas = ["x"]\n', "mundos.trabajo.areas"),
+                           ('[antes]\nx = 3\n', "antes:"),
                            ('[hilos]\ntope = 3\n', "sobra «hilos»")):
             self.archivo.write_text(roto)
             c = self.config()
@@ -152,23 +195,51 @@ class Escribirlos(Base):
     def test_el_horario_va_a_la_raiz_y_sale_de_la_maquina(self):
         mundos_raiz.cambiar(self.config(), "trabajo", {"horario": ["lun-vie 9:00-13:00", "lun-vie 14:00-18:30"]})
         self.assertEqual(self.de(self.archivo)["trabajo"], {"horario": ["lun-vie 9:00-13:00", "lun-vie 14:00-18:30"]})
-        self.assertTrue(self.archivo.read_text().startswith("# Cuándo rige cada mundo"), "con su cabeza")
+        self.assertTrue(self.archivo.read_text().startswith("# Los mundos de telar"), "con su cabeza")
         aqui = self.de(self.ruta)
         self.assertNotIn("horario", aqui["trabajo"], "lo que lo taparía sale de la máquina")
         self.assertEqual(aqui["trabajo"]["rutas"], ["empresa/"], "lo demás queda")
         self.assertIn("# la configuración de esta máquina", self.ruta.read_text(), "los comentarios quedan")
         c = self.config()
         self.assertEqual(forma(c.mundos[0]), [((1, 2, 3, 4, 5), 540, 780), ((1, 2, 3, 4, 5), 840, 1110)])
-        self.assertEqual(c.mundos_donde["horario"], {"trabajo": "raiz"})
+        self.assertEqual(c.mundos_donde["campos"]["trabajo"], {"horario": "raiz", "rutas": "maquina"})
 
-    def test_lo_demas_va_a_la_maquina_y_vacio_sale_de_los_dos(self):
-        mundos_raiz.cambiar(self.config(), "personal", {"horario": "sáb-dom", "color": "azul"})
-        self.assertEqual(self.de(self.archivo)["personal"], {"horario": "sáb-dom"})
-        self.assertEqual(self.de(self.ruta)["personal"]["color"], "azul")
-        self.assertNotIn("color =", self.archivo.read_text())
-        mundos_raiz.cambiar(self.config(), "personal", {"horario": None})
-        self.assertNotIn("personal", self.de(self.archivo), "la tabla vacía se va")
-        self.assertEqual(self.config().mundos[1].horario, ())
+    def test_lo_demas_tambien_y_vacio_sale_de_los_dos(self):
+        mundos_raiz.cambiar(self.config(), "personal", {"horario": "sáb-dom", "color": "azul", "rutas": ["casa/", "jardin"]})
+        self.assertEqual(self.de(self.archivo)["personal"], {"horario": "sáb-dom", "color": "azul", "rutas": ["casa/", "jardin"]})
+        self.assertEqual(self.de(self.ruta)["personal"], {}, "vacía: guarda el orden mientras «trabajo» solo esté aquí")
+        self.assertEqual([m.nombre for m in self.config().mundos], ["trabajo", "personal"])
+        mundos_raiz.cambiar(self.config(), "trabajo", {"horario": "lun-vie 9-18", "rutas": ["empresa/"]})
+        self.assertEqual(self.de(self.ruta), {"fuera": "personal"}, "con todos en la raíz, las tablas vacías se van")
+        self.assertEqual([m.nombre for m in self.config().mundos], ["trabajo", "personal"])
+        mundos_raiz.cambiar(self.config(), "personal", {"horario": None, "color": ""})
+        self.assertEqual(self.de(self.archivo)["personal"], {"rutas": ["casa/", "jardin"]})
+
+    def test_una_ruta_absoluta_y_las_areas_van_a_la_maquina(self):
+        mundos_raiz.cambiar(self.config(), "trabajo",
+                            {"rutas": ["empresa/", "~/worktrees/x-", f"{self.raiz}/clientes/"], "areas": ["obra"]})
+        self.assertEqual(self.de(self.archivo)["trabajo"]["rutas"], ["empresa/", "clientes/"], "la de dentro de la raíz, relativa")
+        self.assertEqual(self.de(self.ruta)["trabajo"],
+                         {"rutas": ["~/worktrees/x-"], "areas": ["obra"], "horario": "lun-vie 9:00-19:00"})
+        self.assertEqual(self.config().mundos_error, "")
+
+    def test_la_cabeza_de_cuando_decia_solo_el_horario_se_cambia(self):
+        self.archivo.parent.mkdir()
+        self.archivo.write_text(mundos_raiz.CABEZA_DE_ANTES + '\n[mundos.trabajo]\nhorario = "lun"  # corto\n')
+        mundos_raiz.cambiar(self.config(), "trabajo", {"color": "azul"})
+        texto = self.archivo.read_text()
+        self.assertTrue(texto.startswith(mundos_raiz.CABEZA))
+        self.assertNotIn("Cuándo rige cada mundo", texto)
+        self.assertIn('horario = "lun"  # corto', texto, "lo que no se toca queda igual")
+
+    def test_si_la_maquina_no_se_puede_escribir_la_raiz_queda_como_estaba(self):
+        self.archivo.parent.mkdir()
+        self.archivo.write_text('[mundos.trabajo]\n')
+        antes = self.archivo.read_text()
+        with mock.patch.object(cfg, "revisar_antes_de_escribir", side_effect=cfg.ErrorDeConfig("no")):
+            with self.assertRaises(cfg.ErrorDeConfig):
+                mundos_raiz.cambiar(self.config(), "trabajo", {"rutas": ["empresa/", "~/x/"]})
+        self.assertEqual(self.archivo.read_text(), antes)
 
     def test_un_horario_que_se_pisa_no_se_escribe_y_dice_donde(self):
         antes = self.ruta.read_text()
@@ -221,7 +292,7 @@ class LaApi(Base):
 
         from telar import api
 
-        api.app.dependency_overrides[api.contexto] = lambda: SimpleNamespace(config=cfg.cargar(self.ruta))
+        api.app.dependency_overrides[api.contexto] = lambda: SimpleNamespace(config=cfg.cargar(self.ruta), perfil=None)
         self.addCleanup(api.app.dependency_overrides.clear)
         self.subidos = []
         viejo = mundos_raiz.subir_luego
@@ -233,7 +304,7 @@ class LaApi(Base):
         r = self.c.patch("/mundos/trabajo", json={"valores": {"horario": ["lun-vie 9:00-18:00"]}})
         self.assertEqual(r.status_code, 200, r.text)
         trabajo = r.json()["mundos"][0]
-        self.assertEqual((trabajo["horario"][0]["texto"], trabajo["horario_vive"]), ("lun-vie 9:00-18:00", "raiz"))
+        self.assertEqual((trabajo["horario"][0]["texto"], trabajo["vive"], trabajo["pisa"]), ("lun-vie 9:00-18:00", "raiz", []))
         self.assertEqual((r.json()["raiz"], r.json()["choques"]), (str(self.archivo), []))
         self.assertEqual(self.subidos, [self.archivo], "lo escrito en la raíz se sube")
 
@@ -246,10 +317,31 @@ class LaApi(Base):
         self.assertEqual(self.c.patch("/mundos/trabajo", json={"horario": "lun 9-12"}).status_code, 422, "otra forma")
         self.assertEqual(self.subidos, [self.archivo])
 
-    def test_lo_que_no_es_horario_no_va_a_la_raiz_ni_se_sube(self):
-        self.assertEqual(self.c.patch("/mundos/trabajo", json={"valores": {"color": "azul"}}).status_code, 200)
-        self.assertFalse(self.archivo.exists())
-        self.assertEqual(self.subidos, [])
+    def test_crear_renombrar_repartir_y_borrar(self):
+        for d in ("libros/viejos", "casa/taller", "empresa"):
+            (self.raiz / d).mkdir(parents=True)
+        self.assertEqual(self.c.put("/mundos/estudio").status_code, 200)
+        self.assertEqual(self.c.put("/mundos/estudio").status_code, 409)
+        self.assertEqual(self.c.put("/mundos/fuera").status_code, 422)
+        self.assertEqual(self.c.post("/mundos/carpetas", json={"ruta": "libros", "mundo": "estudio"}).status_code, 200)
+        self.assertEqual(self.c.post("/mundos/carpetas", json={"ruta": "libros", "mundo": "huerta"}).status_code, 404)
+        self.assertEqual(self.c.post("/mundos/carpetas", json={"ruta": "nada", "mundo": "estudio"}).status_code, 422)
+        self.assertEqual(self.c.post("/mundos/carpetas", json={"ruta": "../x", "mundo": "estudio"}).status_code, 422)
+        r = self.c.get("/mundos/carpetas", params={"en": ["", "libros"]}).json()["carpetas"]
+        self.assertEqual({x["ruta"]: (x["mundo"], x["por"]) for x in r[""]},
+                         {"casa": ("personal", "suya"), "empresa": ("trabajo", "suya"), "libros": ("estudio", "suya"),
+                          "config": ("", "")})
+        self.assertEqual([(x["ruta"], x["mundo"], x["por"], x["de"]) for x in r["libros"]],
+                         [("libros/viejos", "estudio", "heredada", "libros/")])
+        r = self.c.post("/mundos/estudio/nombre", json={"nombre": "taller"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([m["nombre"] for m in r.json()["mundos"]], ["trabajo", "personal", "taller"])
+        self.assertEqual(r.json()["pasaron"], {"agentes": [], "tareas": 0, "en": "", "fallas": {}})
+        self.assertEqual(self.c.post("/mundos/taller/nombre", json={"nombre": "trabajo"}).status_code, 409)
+        self.assertEqual(self.c.post("/mundos/estudio/nombre", json={"nombre": "otro"}).status_code, 404)
+        self.assertEqual(self.c.delete("/mundos/taller").status_code, 200)
+        self.assertEqual(self.c.delete("/mundos/taller").status_code, 404)
+        self.assertEqual(set(self.subidos), {self.archivo})
 
     def test_fuera_a_la_raiz(self):
         r = self.c.patch("/mundos", json={"fuera": "trabajo"})
@@ -261,14 +353,22 @@ class LaApi(Base):
 class Migrar(Base):
     def setUp(self):
         super().setUp()
-        self.ruta.write_text(self.ruta.read_text() + '\n[mundos.estudio]\nrutas = ["libros/"]\nhorario = "sáb 9-13"\n')
+        self.ruta.write_text(self.ruta.read_text().replace('["empresa/"]', '["empresa/", "~/worktrees/x-"]\nareas = ["obra"]')
+                             + '\n[mundos.estudio]\nrutas = ["libros/"]\nhorario = "sáb 9-13"\n')
         self.archivo.parent.mkdir()
-        self.archivo.write_text('[mundos.trabajo]\nhorario = "lunes-viernes 9-19"\n\n[mundos.estudio]\nhorario = "sáb 10-13"\n')
+        self.archivo.write_text('[mundos.trabajo]\nhorario = "lunes-viernes 9-19"\n\n[mundos.personal]\n\n'
+                                '[mundos.estudio]\nhorario = "sáb 10-13"\n')
 
     def test_ver_no_escribe(self):
         antes = (self.ruta.read_text(), self.archivo.read_text())
         plan = mundos_raiz.migrar(self.config(), ver=True)
-        self.assertEqual([(p["mundo"], p["clave"]) for p in plan["pasan"]], [("", "fuera")])
+        self.assertEqual([(p["mundo"], p["clave"]) for p in plan["pasan"]],
+                         [("trabajo", "rutas"), ("personal", "rutas"), ("personal", "color"), ("estudio", "rutas"),
+                          ("", "fuera")])
+        self.assertEqual([(p["mundo"], p["clave"], p["valor"]) for p in plan["de_aqui"]],
+                         [("trabajo", "rutas", ["~/worktrees/x-"]), ("trabajo", "areas", ["obra"])])
+        self.assertIn('+rutas = ["libros/"]', plan["diffs"]["raiz"])
+        self.assertIn('-rutas = ["libros/"]', plan["diffs"]["maquina"])
         self.assertEqual([(p["mundo"], p["clave"]) for p in plan["iguales"]], [("trabajo", "horario")],
                          "los mismos días y horas, aunque escritos de otra forma")
         self.assertEqual([(p["mundo"], p["aqui"], p["raiz"]) for p in plan["quedan"]], [("estudio", "sáb 9-13", "sáb 10-13")])
@@ -287,12 +387,33 @@ class Migrar(Base):
         self.assertEqual(([forma(m) for m in c.mundos], c.mundos_fuera), antes, "rige lo mismo")
         self.assertEqual(self.de(self.archivo)["fuera"], "personal")
         aqui = self.de(self.ruta)
-        self.assertNotIn("horario", aqui["trabajo"])
-        self.assertNotIn("fuera", aqui)
-        self.assertEqual(aqui["estudio"]["horario"], "sáb 9-13", "lo distinto se queda en la máquina")
-        self.assertEqual(c.mundos_donde, {"horario": {"trabajo": "raiz", "estudio": "maquina"}, "fuera": "raiz"})
+        self.assertEqual(aqui, {"trabajo": {"rutas": ["~/worktrees/x-"], "areas": ["obra"]}, "estudio": {"horario": "sáb 9-13"}},
+                         "lo distinto, las rutas absolutas y las áreas de antes se quedan en la máquina")
+        self.assertIn("# la configuración de esta máquina", self.ruta.read_text())
+        self.assertEqual(self.de(self.archivo)["personal"], {"rutas": ["casa/"], "color": "verde"})
         plan = mundos_raiz.migrar(self.config())
         self.assertEqual((plan["pasan"], plan["iguales"], plan["escrito"]), ([], [], False), "otra vez: nada")
+
+    def test_el_orden_no_cambia(self):
+        self.archivo.write_text('[mundos.personal]\ncolor = "azul"\n')
+        self.assertEqual([m.nombre for m in self.config().mundos], ["trabajo", "personal", "estudio"],
+                         "los de la máquina, donde ella los puso")
+        mundos_raiz.migrar(self.config())
+        self.assertEqual([m.nombre for m in self.config().mundos], ["trabajo", "personal", "estudio"])
+        self.assertEqual(list(self.de(self.archivo)), ["fuera", "trabajo", "personal", "estudio"])
+
+    def test_lo_que_la_raiz_dice_igual_no_es_solo_de_esta_maquina(self):
+        self.archivo.write_text('[mundos.trabajo]\nrutas = ["empresa/"]\n')
+        c = self.config()
+        aqui = next(m for m in mundos.para_la_configuracion(c)["mundos"] if m["nombre"] == "trabajo")["solo_aqui"]
+        self.assertNotIn("empresa/", aqui.get("rutas", []))
+        self.assertEqual(mundos_raiz.juntar({"trabajo": {"rutas": ["empresa", "~/obras/"]}}, mundos_raiz.leer_raiz(self.archivo)[0])[1]["aqui"],
+                         {"trabajo": {"rutas": ["~/obras/"]}})
+
+    def test_renombrar_uno_que_solo_dice_la_maquina_no_lo_mueve(self):
+        self.archivo.write_text('[mundos.personal]\ncolor = "azul"\n')
+        mundos_raiz.renombrar(self.config(), "trabajo", "oficina")
+        self.assertEqual([m.nombre for m in self.config().mundos], ["oficina", "personal", "estudio"])
 
     def test_si_no_rige_igual_lo_devuelve_todo(self):
         original, de_raiz = self.ruta.read_text(), self.archivo.read_text()
@@ -364,14 +485,16 @@ class Git(Base):
         self.cfg_a.write_text(self.cfg_a.read_text().replace('rutas = ["empresa/"]\n', 'rutas = ["empresa/"]\nhorario = "lun-vie 9-19"\n'))
         ctx = SimpleNamespace(config=cfg.cargar(self.cfg_a))
         with contextlib.redirect_stdout(io.StringIO()) as dicho:
-            self.assertEqual(orden.main(["migrar", "--ver"], ctx), 0)
+            self.assertEqual(orden.main(["migrar"], ctx), 0)
         self.assertIn("trabajo.horario", dicho.getvalue())
-        self.assertFalse((self.a / ".telar" / "mundos.toml").exists(), "--ver no escribe")
+        self.assertFalse((self.a / ".telar" / "mundos.toml").exists(), "sin --si no escribe")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(orden.main(["migrar", "--ver", "--si"], ctx), 2)
         with contextlib.redirect_stdout(io.StringIO()) as dicho:
-            self.assertEqual(orden.main(["migrar"], ctx), 0, dicho.getvalue())
+            self.assertEqual(orden.main(["migrar", "--si"], ctx), 0, dicho.getvalue())
         self.assertIn("subido", dicho.getvalue())
         self.assertIn('horario = "lun-vie 9-19"', sh(self.a, "show", "origin/main:.telar/mundos.toml"))
-        self.assertNotIn("horario", self.cfg_a.read_text())
+        self.assertNotIn("mundos", self.cfg_a.read_text())
         self.assertEqual(len(list(self.base.glob("cfg-a.toml.antes-de-mundos-en-raiz-*"))), 1)
         with contextlib.redirect_stdout(io.StringIO()) as dicho:
             self.assertEqual(orden.main([], SimpleNamespace(config=cfg.cargar(self.cfg_a))), 0)
@@ -383,18 +506,227 @@ class Git(Base):
         self.assertIn("cambió arriba", mundos_raiz.atrasado(self.b / ".telar" / "mundos.toml"))
 
 
+    def test_un_archivo_a_medio_resolver_vale_como_estaba_commiteado(self):
+        archivo = self.a / ".telar" / "mundos.toml"
+        mundos_raiz.crear(cfg.cargar(self.cfg_a), "estudio")
+        mundos_raiz.subir(archivo, empujar=False)
+        archivo.write_text("<<<<<<< HEAD\n" + archivo.read_text())
+        c = cfg.cargar(self.cfg_a)
+        self.assertIn("estudio", mundos.declarados(c))
+        self.assertIn("vale la última versión commiteada", c.mundos_error)
+        with self.assertRaises(cfg.ErrorDeConfig):
+            mundos_raiz.crear(c, "huerta")
+
+
 class Doctor(Base):
     def test_avisa_lo_solo_de_aqui_los_choques_y_lo_que_sobra(self):
         from telar.ordenes import doctor
 
         self.ruta.write_text(self.ruta.read_text() + '\n[mundos.estudio]\nhorario = "lun 18-20"\n')
         self.archivo.parent.mkdir()
-        self.archivo.write_text('[mundos.huerta]\nhorario = "dom"\n')
+        self.archivo.write_text('[mundos.trabajo]\nrutas = ["casa/"]\n')
         dichos = [r.get("detalle", "") or str(r) for r in doctor._horarios(SimpleNamespace(config=self.config()))]
         texto = "\n".join(map(str, dichos))
         self.assertIn("se pisan el lunes de 18:00 a 19:00", texto)
-        self.assertIn("huerta", texto)
-        self.assertIn("solo en esta máquina", texto)
+        self.assertIn("«casa/» es de «trabajo» en la raíz y de «personal» en esta máquina", texto)
+        self.assertIn("solo existen en esta máquina (personal, estudio)", texto)
+        self.assertIn("esta máquina dice lo suyo (horario de trabajo, fuera)", texto)
+
+
+class CrearRenombrarYBorrar(Base):
+    def setUp(self):
+        super().setUp()
+        self.archivo.parent.mkdir()
+        self.archivo.write_text('[mundos.trabajo]\nrutas = ["empresa/"]   # lo del día\n\n[mundos.personal]\nrutas = ["casa/"]\n')
+        self.tareas = self.raiz / "tareas"
+        self.tareas.mkdir()
+        (self.raiz / "agentes" / "cocina").mkdir(parents=True)
+        (self.raiz / "agentes" / "cocina" / "CLAUDE.md").write_text("# Cocina\n")
+        self.toml = self.raiz / "agentes" / "cocina" / "agente.toml"
+        self.toml.write_text('para = "cocinar"\nmundo = "trabajo"  # el suyo\n')
+        self.ruta.write_text(f"""raiz = "{self.raiz}"
+estado = "{self.raiz / "estado"}"
+[agentes]
+carpeta = "agentes"
+[tipos.tarea]
+carpeta = "{self.tareas}"
+[modos.faena]
+base = "todo"
+mundo = "trabajo"
+[mundos]
+fuera = "trabajo"
+[mundos.trabajo]
+areas = ["obra"]
+""")
+
+    def tarea(self, id: str, **campos) -> None:
+        filas = "".join(f"{k}: {v}\n" for k, v in campos.items())
+        (self.tareas / f"{id}.md").write_text(f"---\nestado: abierta\n{filas}creada: 2026-12-01\n---\n# Una\n")
+
+    def test_crear(self):
+        self.assertEqual(mundos_raiz.crear(self.config(), " estudio "), "estudio")
+        self.assertEqual([m.nombre for m in self.config().mundos], ["trabajo", "personal", "estudio"])
+        self.assertNotIn("estudio", self.ruta.read_text(), "es de la raíz")
+        with self.assertRaises(FileExistsError):
+            mundos_raiz.crear(self.config(), "estudio")
+        for malo in ("", "con espacio", "a.b", "fuera", "sin-clasificar"):
+            with self.subTest(malo=malo), self.assertRaises(cfg.ErrorDeConfig):
+                mundos_raiz.crear(self.config(), malo)
+
+    def test_renombrar_y_lo_que_dice_el_nombre_de_antes_sigue_en_el(self):
+        self.tarea("T1", mundo="trabajo"), self.tarea("T2", mundo="personal"), self.tarea("T3", area="obra")
+        mundos_raiz.renombrar(self.config(), "trabajo", "oficina")
+        texto = self.archivo.read_text()
+        self.assertIn('[mundos.oficina]\nrutas = ["empresa/"]   # lo del día', texto)
+        self.assertEqual(tomllib.loads(texto)["antes"], {"trabajo": "oficina"})
+        aqui = tomllib.loads(self.ruta.read_text())
+        self.assertEqual(aqui["mundos"], {"fuera": "oficina", "oficina": {"areas": ["obra"]}})
+        self.assertEqual(aqui["modos"]["faena"]["mundo"], "oficina")
+        c = self.config()
+        # antes de pasar nada, todo se lee en el mundo de hoy
+        self.assertEqual(mundos.de_tarea(c, "trabajo"), "oficina")
+        self.assertEqual(mundos.de_ruta(c, "agentes/cocina/nota.md"), "oficina")
+        self.assertEqual(mundos.pedidos(c, ["trabajo"]), {"oficina"})
+        self.assertEqual(mundos.params_de_tarea(c, {"mundo": "trabajo"}), {"mundo": "oficina"})
+        r = mundos.pasar_al_nombre_de_hoy(c)
+        self.assertEqual((r["agentes"], r["tareas"], r["en"], r["fallas"]), (["cocina"], 2, "", {}))
+        self.assertEqual(tomllib.loads(self.toml.read_text()), {"para": "cocinar", "mundo": "oficina"})
+        self.assertIn("mundo: oficina\n", (self.tareas / "T1.md").read_text())
+        self.assertIn("mundo: personal\n", (self.tareas / "T2.md").read_text())
+        r = mundos.pasar_al_nombre_de_hoy(self.config())
+        self.assertEqual((r["agentes"], r["tareas"]), ([], 0), "otra vez: nada")
+
+    def test_la_otra_maquina_que_todavia_dice_el_nombre_de_antes(self):
+        suya = self.ruta.read_text()
+        mundos_raiz.renombrar(self.config(), "trabajo", "oficina")
+        mundos_raiz.renombrar(self.config(), "oficina", "taller")
+        self.ruta.write_text(suya)
+        c = self.config()
+        self.assertEqual([m.nombre for m in c.mundos], ["taller", "personal"], "«trabajo» no vuelve")
+        self.assertEqual((c.mundos[0].areas, c.mundos_fuera), (("obra",), "taller"))
+        self.assertEqual(c.modos["faena"]["valores"]["mundo"], "taller")
+        self.assertEqual(mundos.vigente(c, "oficina"), "taller")
+        # y al cambiar algo ahí, su tabla toma el nombre de hoy
+        mundos_raiz.cambiar(c, "taller", {"rutas": ["empresa/", "~/x/"]})
+        self.assertEqual(self.de(self.ruta)["taller"], {"areas": ["obra"], "rutas": ["~/x/"]})
+
+    def test_tareas_en_otra_maquina(self):
+        self.ruta.write_text(self.ruta.read_text().replace(f'carpeta = "{self.tareas}"', 'en = "servidor"'))
+        mundos_raiz.renombrar(self.config(), "trabajo", "oficina")
+        r = mundos.pasar_al_nombre_de_hoy(self.config())
+        self.assertEqual((r["tareas"], r["en"], r["fallas"]), (0, "servidor", {}))
+
+    def test_no_se_renombra_a_uno_que_hay(self):
+        antes = self.archivo.read_text()
+        with self.assertRaises(FileExistsError):
+            mundos_raiz.renombrar(self.config(), "trabajo", "personal")
+        with self.assertRaises(KeyError):
+            mundos_raiz.renombrar(self.config(), "huerta", "x")
+        self.assertEqual(self.archivo.read_text(), antes)
+
+    def test_borrar_y_no_vuelve_porque_otra_maquina_lo_diga(self):
+        suya = self.ruta.read_text()
+        self.assertTrue(mundos_raiz.borrar(self.config(), "trabajo"))
+        self.assertFalse(mundos_raiz.borrar(self.config(), "trabajo"))
+        self.assertEqual(tomllib.loads(self.archivo.read_text()), {"mundos": {"personal": {"rutas": ["casa/"]}}, "antes": {"trabajo": ""}})
+        self.assertEqual(tomllib.loads(self.ruta.read_text())["mundos"], {})
+        self.ruta.write_text(suya)
+        c = self.config()
+        self.assertEqual((mundos.declarados(c), c.mundos_fuera), (("personal",), ""))
+        self.assertEqual(mundos.de_tarea(c, "trabajo", "casa/x"), "personal", "por la carpeta de su proyecto")
+        # crearlo de nuevo lo saca de los de antes
+        mundos_raiz.crear(c, "trabajo")
+        self.assertNotIn("antes", tomllib.loads(self.archivo.read_text()))
+        self.assertIn("trabajo", mundos.declarados(self.config()))
+
+    def test_un_nombre_que_vuelve_a_usarse_no_arrastra_a_los_que_apuntaban_a_el(self):
+        mundos_raiz.crear(self.config(), "estudio")
+        mundos_raiz.renombrar(self.config(), "estudio", "libros")
+        mundos_raiz.renombrar(self.config(), "libros", "lectura")
+        mundos_raiz.crear(self.config(), "libros")
+        self.assertEqual(tomllib.loads(self.archivo.read_text())["antes"], {"estudio": ""})
+
+    def test_un_circulo_en_antes_no_se_queda_dando_vueltas(self):
+        self.assertEqual(mundos_raiz.hoy({"a": "b", "b": "a"}, "a"), "")
+
+    def test_las_pasadas_de_antes_se_leen_con_el_nombre_de_hoy(self):
+        from telar import pasadas
+
+        mundos_raiz.renombrar(self.config(), "trabajo", "oficina")
+        c = self.config()
+        p = {"te_esperan": [{"mundo": "trabajo"}, {"mundo": "personal"}], "resumenes": {"trabajo": "x", "": "y"}}
+        self.assertEqual(pasadas._con_los_nombres_de_hoy(c, p),
+                         {"te_esperan": [{"mundo": "oficina"}, {"mundo": "personal"}], "resumenes": {"oficina": "x", "": "y"}})
+        m = {"id": "2026-12-01T10:00", "dia": "2026-12-01", "cuando": "x"}
+        r = cfg.Resultado(clave="pulso", carpeta=str(self.raiz / "pulso"), pasadas="pulso")
+        # `hasta`, por dónde va en el registro: de una pasada sin su llegada, su id
+        self.assertEqual(pasadas._marcas(c, r, {"mundos": {"trabajo": m}}), {"oficina": {**m, "hasta": m["id"]}})
+
+    def test_un_modo_que_un_mundo_de_la_raiz_tiene_no_se_borra(self):
+        from telar import modos
+
+        mundos_raiz.cambiar(self.config(), "personal", {"modos": ["faena"]})
+        with self.assertRaises(cfg.ErrorDeConfig):
+            modos.borrar(self.ruta, "faena")
+
+
+class Carpetas(Base):
+    def setUp(self):
+        super().setUp()
+        for d in ("empresa/norte/uno", "empresa/sur", "casa", "consultoria", ".oculta", "node_modules", "agentes/cocina", "clientes/acme-a"):
+            (self.raiz / d).mkdir(parents=True)
+        (self.raiz / "agentes" / "cocina" / "agente.toml").write_text('mundo = "personal"\n')
+        self.archivo.parent.mkdir()
+        self.archivo.write_text('[mundos.trabajo]\nrutas = ["empresa/", "clientes/acme-", "se-fue/"]\n\n'
+                                '[mundos.personal]\nrutas = ["casa/", "empresa/norte/"]\n')
+        self.ruta.write_text(f'raiz = "{self.raiz}"\n[agentes]\ncarpeta = "agentes"\n[mundos.trabajo]\nrutas = ["~/worktrees/x/"]\n')
+
+    def rutas(self) -> dict:
+        return {m.nombre: list(m.rutas) for m in self.config().mundos}
+
+    def test_de_que_mundo_es_cada_una_y_por_que(self):
+        from telar import mundos_carpetas
+        from telar.perfil import Arquetipo, Perfil
+
+        for d in ("empresa/sur", "empresa/norte/uno", "consultoria"):
+            (self.raiz / d / "README.md").write_text("# x\n")
+        perfil = Perfil(arquetipos=(Arquetipo(nombre="proyecto", ruta="**/README.md"),))
+        r = mundos_carpetas.ver(self.config(), perfil, ("", "empresa", "agentes", "clientes", "../x"))
+        arriba = {x["ruta"]: x for x in r["carpetas"][""]}
+        self.assertEqual(list(arriba), ["agentes", "casa", "clientes", "config", "consultoria", "empresa"], "sin ocultas ni ajenas")
+        self.assertEqual((arriba["empresa"]["mundo"], arriba["empresa"]["por"]), ("trabajo", "suya"))
+        self.assertEqual(arriba["empresa"]["dentro"], [{"ruta": "empresa/norte/", "mundo": "personal"}])
+        self.assertEqual(arriba["empresa"]["unidades"], {"trabajo": 1, "personal": 1})
+        self.assertEqual((arriba["consultoria"]["mundo"], arriba["consultoria"]["unidades"]), ("", {"": 1}))
+        self.assertEqual([(x["nombre"], x["mundo"], x["por"], x["tiene"]) for x in r["carpetas"]["empresa"]],
+                         [("norte", "personal", "suya", True), ("sur", "trabajo", "heredada", False)])
+        self.assertEqual([(x["mundo"], x["por"]) for x in r["carpetas"]["agentes"]], [("personal", "agente")])
+        self.assertEqual([(x["mundo"], x["por"], x["de"]) for x in r["carpetas"]["clientes"]],
+                         [("trabajo", "heredada", "clientes/acme-")])
+        self.assertEqual(r["carpetas"]["../x"], [])
+        self.assertEqual([(x["ruta"], x["mundo"], x["que"]) for x in r["sueltas"]],
+                         [("clientes/acme-", "trabajo", "prefijo"), ("se-fue/", "trabajo", "falta"), ("~/worktrees/x/", "trabajo", "fuera")])
+
+    def test_asignar_quitar_y_pasar_de_un_mundo_a_otro(self):
+        a = lambda ruta, mundo: mundos_raiz.asignar(self.config(), ruta, mundo)  # noqa: E731
+        self.assertTrue(a("consultoria", "trabajo"))
+        self.assertEqual(self.rutas()["trabajo"], ["empresa/", "clientes/acme-", "se-fue/", "consultoria/", "~/worktrees/x/"])
+        self.assertEqual(self.de(self.ruta)["trabajo"]["rutas"], ["~/worktrees/x/"], "la absoluta sigue en la máquina")
+        self.assertTrue(a("consultoria/", "personal"))
+        self.assertEqual(self.rutas()["personal"], ["casa/", "empresa/norte/", "consultoria/"])
+        self.assertNotIn("consultoria/", self.rutas()["trabajo"])
+        self.assertTrue(a("consultoria", ""))
+        self.assertEqual(mundos.de_ruta(self.config(), "consultoria"), "")
+        # la que ya es de ese mundo por la de arriba no se escribe de más
+        self.assertTrue(a("empresa/norte", "trabajo"))
+        self.assertEqual((self.rutas()["personal"], mundos.de_ruta(self.config(), "empresa/norte")), (["casa/"], "trabajo"))
+        self.assertNotIn("empresa/norte/", self.rutas()["trabajo"])
+        self.assertFalse(a("empresa/sur", "trabajo"))
+
+    def test_lo_de_un_agente_se_cambia_en_su_agente_toml(self):
+        with self.assertRaises(cfg.ErrorDeConfig) as e:
+            mundos_raiz.asignar(self.config(), "agentes/cocina", "trabajo")
+        self.assertIn("agente.toml", str(e.exception))
 
 
 if __name__ == "__main__":

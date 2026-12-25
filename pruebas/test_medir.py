@@ -71,6 +71,23 @@ class Opciones(comun.Prueba):
         self.assertIn("falta el nombre", self.falla("hilo:", "-s", "a"))
         self.assertIn("tipo:id", self.falla("obj:T84", "-s", "a"))
 
+    def test_de_fabrica_datos_de_juguete(self):
+        o = self.analizar("proyectos", "--captura")
+        self.assertFalse(o.datos_reales)
+        # arch: y ver:, lo de esta copia o del temporal; lo de la persona, solo con --datos-reales
+        afuera = "/srv/otra-persona/notas.md"
+        self.assertIn("--datos-reales", self.falla(f"arch:{afuera}", "--captura"))
+        self.assertIn("--datos-reales", self.falla(f"ver:{afuera}", "--captura"))
+        self.analizar(f"arch:{medir.RAIZ / 'README.md'}", "--captura")
+        self.analizar(f"ver:{Path(tempfile.gettempdir()) / 'juguete' / 'x.html'}", "--captura")
+        self.assertTrue(self.analizar(f"arch:{afuera}", "--captura", "--datos-reales").datos_reales)
+        # una página que ya corre entra con la llave de la persona
+        self.assertIn("--datos-reales", self.falla("proyectos", "-s", "a", "--url", "http://127.0.0.1:1"))
+        self.analizar("proyectos", "-s", "a", "--url", "http://127.0.0.1:1", "--datos-reales")
+        # la ayuda de la opción lo advierte
+        ayuda = medir.analizador().format_help()
+        self.assertRegex(" ".join(ayuda.split()), r"--datos-reales\s+OJO: la página con la configuración y los datos de verdad")
+
     def test_lista_no_pide_pantallas(self):
         o = self.analizar("--lista")
         self.assertTrue(o.lista)
@@ -89,15 +106,22 @@ class Nombres(comun.Prueba):
             medir.resolver(["modo:no vale"])
 
     def test_pestanas_config_hilos_y_archivos(self):
-        self.assertEqual(self.nombres("calendario", "te esperan", "pestana:bloque:correo", "bloque:correo"),
-                         ["pestana:calendario", "pestana:te esperan", "pestana:bloque:correo", "pestana:bloque:correo"])
+        self.assertEqual(self.nombres("calendario", "táctica", "pestana:bloque:correo", "bloque:correo"),
+                         ["pestana:calendario", "pestana:táctica", "pestana:bloque:correo", "pestana:bloque:correo"])
         self.assertEqual(self.nombres("config", "config:Modos", "dashboard"), ["config", "config:modos", "dashboard"])
         # sin vista, la conversación: la terminal le cambia el tamaño a la ventana de tmux del hilo
         self.assertEqual(self.nombres("hilo:Faro", "hilo:Faro/term", "hilo:Faro/Lectura"),
                          ["hilo:Faro/conv", "hilo:Faro/term", "hilo:Faro/lectura"])
         self.assertEqual(self.nombres("obj:tarea:T84"), ["obj:tarea:T84"])
+        self.assertEqual(self.nombres("componentes:contexto"), ["componentes:contexto"])
+        with self.assertRaises(ValueError):
+            medir.resolver(["componentes:"])
         [arch] = medir.resolver(["arch:README.md"])
         self.assertTrue(Path(arch.valor).is_absolute())
+        [ver] = medir.resolver(["ver:plan.html"])
+        self.assertEqual((ver.tipo, Path(ver.valor).is_absolute()), ("ver", True))
+        with self.assertRaises(ValueError):
+            medir.resolver(["ver:"])
 
     def test_pestanas_ponen_todo_primero(self):
         self.assertEqual(self.nombres("pestanas"), ["modo:todo", "pestanas"])
@@ -115,7 +139,7 @@ class Nombres(comun.Prueba):
 
     def test_cada_pantalla_sabe_llegar(self):
         for p in medir.resolver(["todas", "calendario", "config:modos", "hilo:Faro/term", "hilo:Faro/lectura", "obj:tarea:T1",
-                                 "dashboard"], "Faro"):
+                                 "dashboard", "componentes:contexto"], "Faro"):
             if p.tipo == "pestanas":
                 continue
             for telefono in (False, True):
@@ -143,8 +167,8 @@ class LoQueDeclaraLaPagina(comun.Prueba):
         bloque = fuente[fuente.index("private todasLasPestanas"):].split("return todas;", 1)[0]
         claves = tuple(re.findall(r"^\s*\['([^']+)', '[^']*', '[^']*', '[^']*'\]", bloque, re.M))
         self.assertEqual(claves, medir.PESTANAS_DE_FABRICA)
-        # «tareas» es la acción «foco» (medir la busca por su nombre, su clave o su acción)
-        self.assertIn("['revisar', 'foco', '', 'tareas']", bloque)
+        # «tareas» es la acción «revisar», la de su clave (medir la busca por su nombre, su clave o su acción)
+        self.assertIn("['revisar', 'revisar', '', 'tareas']", bloque)
 
     def test_las_vistas_de_un_hilo(self):
         fuente = leer(PAGINA / "web" / "vistas-hilo.ts")
@@ -156,14 +180,16 @@ class LoQueDeclaraLaPagina(comun.Prueba):
         self.assertIn('id="modos-fila"', indice)
         self.assertIn('id="vistas"', indice)
         self.assertIn('id="acciones"', indice)
-        self.assertIn('data-accion="modos-modo" data-id="${esc(m.clave)}"', leer(PAGINA / "componentes" / "modos-mundos.ts"))
+        self.assertIn('class="modos-modo si modos-puesto" data-accion="modos-ventana" data-id="${esc(m.clave)}"',
+                      leer(PAGINA / "componentes" / "modos-mundos.ts"))
+        self.assertIn("ponerModo: (clave: string) => modos.cambiar(clave)", app)
         self.assertIn("accion: 'dash', id: JSON.stringify([p.accion, p.valor])", leer(PAGINA / "vistas" / "hilos.ts"))
         self.assertIn("accion: 'vista', valor: v.clave", app)
         self.assertIn("window.telar = { ...(window.telar ?? {}), mostrar,", app)
         self.assertIn("if (que === 'config')", app)
         self.assertIn("s.dataset.p = clave;", app)
-        self.assertIn('class="config-op', leer(PAGINA / "vistas" / "dashboard" / "config" / "configuracion.ts"))
-        self.assertIn('<div class="config">', leer(PAGINA / "vistas" / "dashboard" / "config" / "configuracion.ts"))
+        self.assertIn("clases: ['config-op']", leer(PAGINA / "vistas" / "dashboard" / "config" / "configuracion.ts"))
+        self.assertIn('<div class="config${', leer(PAGINA / "vistas" / "dashboard" / "config" / "configuracion.ts"))
 
     def test_las_ventanas_que_esconde_sin_modal(self):
         self.assertIn("clase: 'ventana-modulo-dialogo'", leer(PAGINA / "web" / "ventanas.ts"))
@@ -176,6 +202,38 @@ class LoQueDeclaraLaPagina(comun.Prueba):
         self.assertIn("app.js y componentes.js ${r.errors.length ? `con ${r.errors.length} error(es)` : 'listo'}",
                       leer(RAIZ / "pagina" / "scripts" / "navegador.mjs"))
         self.assertIn('"--puerto"', leer(RAIZ / "scripts" / "dev.py"))
+        # la página de juguete: lo que dice dev.py y su llave, la misma de la página de juguete de las pruebas
+        self.assertIn('print(f"dev: datos de juguete, la raíz en {juguete()}"', leer(RAIZ / "scripts" / "dev.py"))
+        self.assertIn(f'LLAVE_JUGUETE = "{medir.LLAVE_JUGUETE}"', leer(RAIZ / "scripts" / "dev.py"))
+        self.assertIn(f'LLAVE = "{medir.LLAVE_JUGUETE}"', leer(RAIZ / "pagina" / "pruebas" / "pagina_de_juguete.py"))
+
+    def test_las_tareas_de_juguete(self):
+        # las de `dev.py --juguete`, que la pestaña «tareas» tiene que mostrar bien: las lee el tipo tarea, y hay de todo
+        spec = importlib.util.spec_from_file_location("dev", RAIZ / "scripts" / "dev.py")
+        dev = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dev)
+        from telar.tipos.tarea import ARCHIVO
+
+        with tempfile.TemporaryDirectory() as d:
+            dev.sembrar_tareas(Path(d))
+            ts = [ARCHIVO.leer(f.read_text(encoding="utf-8"), id=f.stem) for f in sorted(Path(d).glob("T*.md"))]
+        cerradas = [t for t in ts if t.cerrada_ya]
+        self.assertEqual([t.cierre_inferido for t in cerradas], [True], "un cierre por confirmar")
+        ts = [t for t in ts if not t.cerrada_ya]
+        self.assertEqual(len(ts), len(dev.TAREAS_DE_JUGUETE) + len(dev.CADENCIA_DE_JUGUETE))
+        self.assertGreaterEqual(len(ts), 30)
+        hoy = time.strftime("%Y-%m-%d")
+        self.assertTrue(all(t.titulo and t.estado == "activa" for t in ts))
+        self.assertTrue(any(t.vence and t.vence < hoy for t in ts), "vencidas")
+        self.assertTrue(any(t.vence == hoy for t in ts), "de hoy")
+        self.assertTrue(any(not t.vence for t in ts), "sin fecha")
+        self.assertTrue(any(t.dueno for t in ts), "de otras personas")
+        self.assertTrue(any(t.impedimento for t in ts), "de la persona")
+        self.assertTrue(any(t.quien_la_tiene == "agente" for t in ts), "de un agente")
+        self.assertTrue(any("estrella" in t.etiquetas for t in ts), "con estrella")
+        self.assertEqual({t.tamano for t in ts}, {"rapida", "larga", ""}, "los dos tamaños y sin tamaño")
+        self.assertEqual({t.clase for t in ts}, {"contingencia", "cadencia"})
+        self.assertTrue(any(t.desde > hoy for t in ts), "próximas: todavía no se muestran")
 
 
 # ── limpiar siempre, con un navegador y una página de mentira ────────────────
@@ -220,6 +278,9 @@ DEV_FALSO = textwrap.dedent('''\
     open(os.environ["FALSO_NIETO"], "w").write(str(nieto.pid))
     if os.environ.get("FALSO_ARRANQUES"):
         open(os.environ["FALSO_ARRANQUES"], "a").write(f"{{os.getpid()}}\\n")
+    if os.environ.get("FALSO_ARGV"):
+        import json
+        open(os.environ["FALSO_ARGV"], "a").write(json.dumps(sys.argv[1:]) + "\\n")
     print("20:00:00 app.js y componentes.js listo", flush=True)
     print(f"telar serve: la página en http://127.0.0.1:{{puerto}} (con la llave de ...)", flush=True)
     class H(http.server.BaseHTTPRequestHandler):
@@ -259,9 +320,12 @@ class ConFalsos(comun.Prueba):
         (self.tmp / "config" / "telar").mkdir(parents=True)
         (self.tmp / "config" / "telar" / "panel.llave").write_text(LLAVE + "\n")
         self.arranques = self.tmp / "arranques"
+        self.argv = self.tmp / "argv"
         self.antes = {k: os.environ.get(k) for k in ("FALSO_LOG", "FALSO_NIETO", "AGENT_BROWSER_SOCKET_DIR", "FALSO_FALLA",
-                                                      "FALSO_CUELGA", "FALSO_CLOSE_NO", "XDG_CONFIG_HOME", "FALSO_ARRANQUES")}
+                                                      "FALSO_CUELGA", "FALSO_CLOSE_NO", "XDG_CONFIG_HOME", "FALSO_ARRANQUES",
+                                                      "FALSO_ARGV")}
         os.environ.update(FALSO_LOG=str(self.log), FALSO_NIETO=str(self.nieto), FALSO_ARRANQUES=str(self.arranques),
+                          FALSO_ARGV=str(self.argv),
                           AGENT_BROWSER_SOCKET_DIR=str(self.tmp / "sesiones"), XDG_CONFIG_HOME=str(self.tmp / "config"))
         self.addCleanup(self.volver)
 
@@ -314,10 +378,24 @@ class Limpia(ConFalsos):
         sesion = {o["args"][o["args"].index("--session") + 1] for o in ordenes}
         self.assertEqual(sesion, {f"medir-{os.getpid()}"})
         self.nada_vivo()
+        # de fábrica, la página de juguete y su llave; la de la persona, en ninguna parte
+        self.assertEqual(json.loads(self.argv.read_text().splitlines()[-1])[-3:-2], ["--juguete"])
+        self.assertTrue(any(medir.LLAVE_JUGUETE in o["stdin"] for o in ordenes))
+        self.assertFalse(any(LLAVE in o["stdin"] + " ".join(o["args"]) for o in ordenes))
+        self.assertIn("datos de juguete", salida)
+
+    def test_con_datos_reales_la_llave_de_la_persona(self):
+        os.environ["FALSO_FALLA"] = "wait"
+        r, salida, _ = self.correr("proyectos", "-s", ".x", "--paso", "2", "--datos-reales")
+        self.assertEqual(r, 3)
+        self.assertNotIn("--juguete", json.loads(self.argv.read_text().splitlines()[-1]))
+        ordenes = self.ordenes()
+        self.nada_vivo()
         # la llave entró por la entrada estándar: ni en una orden ni en la salida
         self.assertTrue(any(LLAVE in o["stdin"] for o in ordenes))
         self.assertFalse(any(LLAVE in " ".join(o["args"]) for o in ordenes))
         self.assertNotIn(LLAVE, salida)
+        self.assertIn("DATOS REALES", salida)
 
     def test_se_cuelga_y_el_tope_lo_corta(self):
         # un navegador que no contesta: el tope del paso lo corta, y `close` tampoco cierra: se mata el daemon
@@ -466,7 +544,12 @@ class SesionViva(ConFalsos):
         r, salida = self.con_sesion()
         self.assertEqual(r, 3)
         self.assertIn("sirve otra copia", salida)
+        # una de juguete no sirve a quien pide datos reales, ni al revés
+        self.assertTrue(d["juguete"])
         f.write_text(json.dumps(d))
+        r, salida = self.con_sesion("--datos-reales")
+        self.assertEqual(r, 3)
+        self.assertIn("sirve datos de juguete", salida)
         self.correr("--cerrar", "prueba")
         self.nada_vivo()
 

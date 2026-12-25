@@ -1,7 +1,7 @@
 """`telar compartir` — llevar algo de afuera (un enlace, un texto) a donde corresponde.
 
     telar compartir --destinos --json                    a dónde se puede llevar
-    telar compartir --a hilo:Faro --url URL --texto T    a un hilo o a un agente, como mensaje
+    telar compartir --a hilo:Faro --url URL --texto T    a un hilo: alias de telar mensaje Faro "…" --modo pedido
     telar compartir --a lecturas --url URL               a un proveedor que recibe cosas
     telar compartir … --json                             lo que pasó, como contrato
 
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import subprocess
 
 from telar.ordenes import _comun
@@ -88,6 +89,8 @@ def main(argv: list[str], ctx) -> int:
             print(f"{d['destino']:<16} {d['nombre']}")
         print(_comun.tenue("y cualquier hilo o agente: --a hilo:<nombre>"))
         return 0
+    if o.a.startswith("hilo:"):
+        _comun.alias(f"telar compartir --a {o.a}", f"telar mensaje {shlex.quote(o.a)} \"…\" --modo pedido")
     r = servicio.llevar(ctx, o.a, url=o.url, texto=o.texto, titulo=o.titulo).model_dump(mode="json")
     if o.json:
         _comun.escribir_json(r)
@@ -112,7 +115,7 @@ def _llevar(ctx, destino: str, url: str, texto: str, titulo: str) -> dict:
 
         cuerpo = "\n".join(x for x in (texto, f"{titulo}\n{url}".strip() if url else titulo) if x)
         try:
-            mensaje.enviar(ctx, destino[5:], f"[compartido desde el celular]\n{cuerpo}")
+            mensaje.enviar(ctx, destino[5:], f"[compartido desde el celular]\n{cuerpo}", modo="pedido")
         except Exception as e:  # noqa: BLE001 - sin bus, o el bus no respondió: se dice
             return {"ok": False, "error": f"no llegó a «{destino[5:]}»: {e}"[:200]}
         return {"ok": True, "dicho": f"le llegó a «{destino[5:]}»"}

@@ -28,6 +28,7 @@ import shutil
 import subprocess
 
 from telar import movil
+from telar.mux import tmux
 from telar.ordenes import _comun
 
 AYUDA = "Engancharse a la ventana de un hilo en esta terminal, sin tocar lo que ven los demás."
@@ -48,6 +49,9 @@ def main(argv: list[str], ctx) -> int:
     if not shutil.which("tmux"):
         return _comun.queja("mirar necesita tmux")
     tel = _comun.tejer(ctx, con_ficha=False)
+    if getattr(tel, "ciego", ""):
+        # su ventana puede estar viva: lo que no se ve es tmux, y armar la vista levantaría un segundo servidor
+        return _comun.queja(tel.ciego)
     hilo = tel.por_nombre(o.hilo)
     if hilo is None:
         return _comun.queja(f"no hay un hilo «{o.hilo}»")
@@ -57,14 +61,15 @@ def main(argv: list[str], ctx) -> int:
     vista = o.vista or f"ver-{ventana.lstrip('@')}-{os.getpid()}"
     # sin la barra de estado de tmux (la lista de todas las ventanas): la vista es de un solo hilo
     ordenes = [*movil.ordenes_ver(ctx.config.sesion, vista, ventana), ["set-option", "-t", f"={vista}:", "status", "off"]]
+    # con el socket de este proceso (telar.mux.tmux, «el socket»): el propio, si la configuración lo dice
     for orden in ordenes:
-        r = subprocess.run(["tmux", *orden], capture_output=True, text=True)
+        r = subprocess.run(tmux.orden_tmux(*orden), capture_output=True, text=True)
         if r.returncode != 0:
-            subprocess.run(["tmux", "kill-session", "-t", f"={vista}"], capture_output=True)
+            subprocess.run(tmux.orden_tmux("kill-session", "-t", f"={vista}"), capture_output=True)
             return _comun.queja(f"no pude armar la vista de «{hilo.nombre}»: {r.stderr.strip()}")
     # la vista le da su tamaño a la ventana (manda la pantalla que se usó último), salvo con --sin-tamano. Con
     # --enlaces, tmux le pasa los hipervínculos (el texto de un enlace de markdown de Claude Code, con su dirección).
     # El attach reemplaza a este proceso: la terminal queda conectada a tmux, sin Python en medio
     rasgos = movil.rasgos_con_enlaces(movil.version_tmux()) if o.enlaces else []
-    os.execvp("tmux", ["tmux", *rasgos, *movil.enganchar(vista, sin_tamano=o.sin_tamano)])
+    os.execvp(tmux.PROGRAMA, tmux.orden_tmux(*rasgos, *movil.enganchar(vista, sin_tamano=o.sin_tamano)))
     return 0  # no se llega

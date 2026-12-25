@@ -10,7 +10,7 @@ from comun import Prueba  # noqa: E402  (pone src/ en el camino)
 from telar import agentes as m
 from telar import config as mod_config
 from telar.agente import lanzar
-from telar.ordenes.seccion import validar
+from telar.paginas import validar
 
 
 class ConCasa(Prueba):

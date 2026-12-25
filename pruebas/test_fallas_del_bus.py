@@ -558,12 +558,14 @@ class LasSuscripcionesDelNodo(Prueba):
         _, suscritas = self.suscritas()
         verbos = {t.rsplit(".", 1)[-1] for t in suscritas if t.startswith("rpc.ana.laptop.")}
         self.assertEqual(verbos, {"ping", "leer", "responder", "resultado", "resultado-comentar", "resultado-agregar",
-                                  "resultado-visto", "resultado-sin-ver", "proveedor", "tarea", "tipo",
-                                  "periodicos", "hilo", "equipo", "aviso", "archivo", "archivo-leer", "modulo",
+                                  "resultado-visto", "resultado-sin-ver", "resultado-pasadas", "proveedor", "tarea", "tipo",
+                                  "periodicos", "hilo", "equipo", "aviso", "abrir", "archivo", "archivo-leer", "archivo-escribir", "modulo",
                                   "notas", "nota", "serie", "serie-recordar", "encargo", "agentes", "hilo-llegar", "hilo-traer",
-                                  "hilo-revisar", "hilo-hijo", "hilo-despertar", "codigos", "contexto", "avisos-archivo",
+                                  "hilo-revisar", "hilo-hijo", "hilo-despertar", "codigos", "contexto", "contexto-pieza",
+                                  "avisos-archivo", "cambios",
                                   "avisos-visto", "comentarios", "mudanza-progreso", "replica-estado", "replica-escribir",
-                                  "replica-cerrar", "borradores", "repos-al-dia", "repos-traer"})
+                                  "replica-cerrar", "hilo-notas", "borradores", "repos-al-dia", "repos-traer",
+                                  "para-despues", "hilo-comentarios"})
         self.assertIn("cambio.ana.*", suscritas)
         from telar import cuentas
 
@@ -593,8 +595,11 @@ class LasSuscripcionesDelNodo(Prueba):
 
         for verbo in mod_nodo.SOLO_LEEN:
             self.assertIsNone(fila(f"rpc.ana.laptop.{verbo}"), verbo)
+        # `modulo` hace su propia fila, por módulo y verbo (`Nodo._modulo`, LasConsultasDeModulos)
+        for verbo in mod_nodo.FILA_PROPIA:
+            self.assertIsNone(fila(f"rpc.ana.laptop.{verbo}"), verbo)
         for verbo in ("hilo", "tarea", "tipo", "periodicos", "equipo", "nota", "serie-recordar", "resultado-comentar",
-                      "resultado-agregar", "resultado-visto", "archivo", "modulo", "aviso",
+                      "resultado-agregar", "resultado-visto", "archivo", "aviso",
                       # cada pedazo de una conversación va al final del anterior: en orden
                       "replica-escribir", "replica-cerrar"):
             self.assertIsInstance(fila(f"rpc.ana.laptop.{verbo}"), asyncio.Lock, verbo)
@@ -1125,29 +1130,280 @@ class LaAtencionDeUnHiloAjeno(Prueba):
 
 class ElVigiaDelEspejo(Prueba):
     def test_una_foto_lenta_no_frena_al_vigia_y_queda_la_ultima_de_cada_maquina(self):
+        from telar import espejo
+
         guardadas = []
 
-        def guardar(config, de, valor):
+        def guardar(config, de, valor, formato):
             if not guardadas:
                 self.assertTrue(vigia.entregados.wait(5), "el vigía esperó a la foto")
-            guardadas.append((de, json.loads(valor)["n"]))
+            guardadas.append((de, formato, json.loads(espejo.abrir(valor))["n"]))
 
-        def foto(de, i):
+        def guardar_archivados(config, de, valor):
+            guardadas.append((de, "archivados", json.loads(espejo.abrir(valor))["n"]))
+
+        def foto(de, i):  # la de un telar de antes: entera, sin comprimir, en `<persona>.<maquina>`
             return SimpleNamespace(key=f"ana.{de}", value=json.dumps({"n": i}).encode())
 
+        def liviana(de, i, parte="foto"):
+            return SimpleNamespace(key=f"{parte}.ana.{de}", value=espejo.empacar({"n": i}))
+
         vigia = Vigia([foto("servidor", 1), foto("servidor", 2), foto("servidor", 3), foto("laptop", 9),
-                       foto("oficina", 4)])
+                       foto("oficina", 4), liviana("oficina", 5), liviana("oficina", 6, "archivados"),
+                       liviana("laptop", 7), SimpleNamespace(key="foto.otra.x", value=b"de otra persona")])
         n = nodo()
 
-        async def watch(_):
+        async def watch(claves):
+            self.assertEqual(claves, ">", "todas: la de antes, la liviana y los archivados")
             return vigia
 
         n.espejo = SimpleNamespace(watch=watch)
-        with mock.patch("telar.espejo.guardar", guardar):
+        with mock.patch("telar.espejo.guardar", guardar), mock.patch("telar.espejo.guardar_archivados", guardar_archivados):
             asyncio.run(n._vigilar_espejo())
-        # la primera, después la última del servidor (la del medio se la saltó), y la de oficina; la propia no
-        self.assertEqual(guardadas, [("servidor", 1), ("servidor", 3), ("oficina", 4)])
+        # la primera, después la última del servidor (la del medio se la saltó), y las de oficina, cada una por su
+        # clave; las propias no, ni las de otra persona
+        self.assertEqual(guardadas, [("servidor", 1, 1), ("servidor", 1, 3), ("oficina", 1, 4), ("oficina", 2, 5),
+                                     ("oficina", "archivados", 6)])
 
+
+
+class LaFotoQueSePublica(Prueba):
+    """La foto del espejo sale liviana (comprimida, sin los archivados), los archivados solo cuando cambian, y la
+    entera de antes solo mientras alguna máquina en línea sea de antes; cuando ya no, se borra una vez."""
+
+    class Almacen:
+        def __init__(self):
+            self.hecho = []
+
+        async def put(self, clave, valor):
+            self.hecho.append(("put", clave, valor))
+
+        async def delete(self, clave):
+            self.hecho.append(("delete", clave, None))
+
+    def publicar(self, n, foto, de_antes=False):
+        n.espejo = self.Almacen()
+        with mock.patch("telar.espejo.hace_falta_la_vieja", return_value=de_antes):
+            asyncio.run(n.publicar_foto(foto))
+        return n.espejo.hecho
+
+    def test_liviana_los_archivados_cuando_cambian_y_la_vieja_solo_si_hace_falta(self):
+        from telar import espejo
+
+        n = nodo()
+        foto = {"version": 1, "maquina": "laptop", "publicado": "t1", "hilos": [{"nombre": "A"}],
+                "archivados": [{"nombre": f"Viejo {i}", "relativa": f"p/{i}"} for i in range(200)]}
+        hecho = self.publicar(n, foto)
+        self.assertEqual([(q, k) for q, k, _ in hecho],
+                         [("put", "archivados.ana.laptop"), ("put", "foto.ana.laptop"), ("delete", "ana.laptop")])
+        self.assertEqual(json.loads(espejo.abrir(hecho[0][2]))["archivados"], foto["archivados"])
+        liviana = json.loads(espejo.abrir(hecho[1][2]))
+        self.assertNotIn("archivados", liviana)
+        self.assertEqual(liviana["hilos"], [{"nombre": "A"}])
+        self.assertLess(len(hecho[1][2]), 200)
+        # la siguiente, con los mismos archivados: solo la liviana, y la vieja ya se borró
+        self.assertEqual([k for _, k, _ in self.publicar(n, {**foto, "publicado": "t2"})], ["foto.ana.laptop"])
+        # con un archivado más, otra vez
+        otra = {**foto, "archivados": foto["archivados"] + [{"nombre": "Nuevo"}]}
+        self.assertEqual([k for _, k, _ in self.publicar(n, otra)], ["archivados.ana.laptop", "foto.ana.laptop"])
+        # con una máquina de antes en línea, también la entera, como siempre: JSON sin comprimir, con sus archivados
+        hecho = self.publicar(n, otra, de_antes=True)
+        self.assertEqual([k for _, k, _ in hecho], ["foto.ana.laptop", "ana.laptop"])
+        self.assertEqual(json.loads(hecho[1][2]), otra)
+        # y cuando se va, la entera se borra, una vez
+        self.assertEqual([(q, k) for q, k, _ in self.publicar(n, otra)], [("put", "foto.ana.laptop"), ("delete", "ana.laptop")])
+        self.assertEqual([(q, k) for q, k, _ in self.publicar(n, otra)], [("put", "foto.ana.laptop")])
+
+
+class Encabezados(Pedido):
+    def __init__(self, n=0, vence=None, **k):
+        super().__init__(n, **k)
+        self.headers = {} if vence is None else {mod_bus.VENCE: f"{vence:.3f}"}
+
+
+class UnPedidoVencidoNoSeAtiende(Prueba):
+    """Un pedido que llega, o que espera su turno, pasado el plazo que trae (`Telar-Vence`) no se atiende: quien lo
+    pidió ya dijo que no se pudo. El 14-dic-2026 la pestaña de WhatsApp se rendía a los 30 s, el pedido seguía en la
+    cola de la red y llegaba después: un `salida accion=enviar` salía aunque la pestaña dijo «no pude enviar»."""
+
+    def test_el_que_llega_vencido_no_se_hace_y_se_dice(self):
+        import time
+
+        n, hechos = nodo(), []
+
+        async def cb(m):
+            hechos.append(m.n)
+
+        async def correr():
+            atender = n._aparte(cb, asyncio.Lock())
+            vencido = Encabezados(0, vence=time.time() - 40, subject="rpc.ana.laptop.modulo")
+            await atender(vencido)
+            await atender(Encabezados(1, vence=time.time() + 30))
+            await atender(Encabezados(2))  # de un telar de antes: sin plazo, se atiende como siempre
+            await asyncio.gather(*list(n.atendiendo))
+            return vencido
+
+        vencido = asyncio.run(correr())
+        self.assertEqual(hechos, [1, 2])
+        self.assertEqual(len(vencido.respuestas), 1)
+        self.assertTrue(vencido.respuestas[0]["vencido"])
+        self.assertFalse(vencido.respuestas[0]["ok"])
+        self.assertIn("después de su plazo", vencido.respuestas[0]["error"])
+        self.assertEqual(len(n.anotado), 1)
+        self.assertIn("rpc.ana.laptop.modulo llegó 40 s después de su plazo", n.anotado[0])
+
+    def test_el_que_vence_esperando_su_turno_tampoco(self):
+        import time
+
+        n, hechos = nodo(), []
+
+        async def cb(m):
+            if m.n == 0:
+                await asyncio.sleep(0.3)
+            hechos.append(m.n)
+
+        async def correr():
+            atender = n._aparte(cb, asyncio.Lock())
+            await atender(Encabezados(0, vence=time.time() + 30))
+            await atender(Encabezados(1, vence=time.time() + 0.1))  # llega a tiempo, y vence en la fila
+            await asyncio.gather(*list(n.atendiendo))
+
+        asyncio.run(correr())
+        self.assertEqual(hechos, [0])
+
+    def test_pedir_dice_su_plazo_y_no_espera_mas(self):
+        import threading
+        import time
+
+        vistos = []
+
+        class Colgada:
+            is_connected = True
+
+            async def request(self, tema, cuerpo, timeout, headers=None):
+                vistos.append((timeout, headers))
+                await asyncio.sleep(60)
+
+        bucle = asyncio.new_event_loop()
+        hilo = threading.Thread(target=bucle.run_forever, daemon=True)
+        hilo.start()
+        try:
+            mod_bus.registrar_conexion(Colgada(), bucle)
+            antes = time.time()
+            r = mod_bus.pedir(config_con_bus(), "servidor", "modulo", {}, espera=0.5)
+            duro = time.time() - antes
+        finally:
+            mod_bus.registrar_conexion(None, None)
+            bucle.call_soon_threadsafe(bucle.stop)
+            hilo.join(2)
+            bucle.close()
+        self.assertFalse(r["ok"])
+        self.assertLess(duro, 1.5, "el plazo es todo: no espera de más")
+        timeout, headers = vistos[0]
+        self.assertLessEqual(timeout, 0.5)
+        self.assertAlmostEqual(float(headers[mod_bus.VENCE]), antes + 0.5, delta=0.2)
+
+    def test_la_de_pedidos_no_es_la_del_nodo(self):
+        """La API pide por la conexión de pedidos; la réplica y el traspaso (mucho, o JetStream), por la del nodo. Sin
+        la de pedidos, un pedido abre la suya: no se cuela por la del nodo."""
+        import threading
+
+        bucle = asyncio.new_event_loop()
+        hilo = threading.Thread(target=bucle.run_forever, daemon=True)
+        hilo.start()
+        del_nodo, de_pedidos = SimpleNamespace(is_connected=True), SimpleNamespace(is_connected=True)
+        try:
+            mod_bus.registrar_conexion(del_nodo, bucle, para="nodo")
+            self.assertIsNone(mod_bus._conexion_viva())
+            self.assertIs(mod_bus._conexion_viva("nodo")[0], del_nodo)
+            mod_bus.registrar_conexion(de_pedidos, bucle)
+            self.assertIs(mod_bus._conexion_viva()[0], de_pedidos)
+        finally:
+            mod_bus.registrar_conexion(None, None, para="nodo")
+            mod_bus.registrar_conexion(None, None)
+            bucle.call_soon_threadsafe(bucle.stop)
+            hilo.join(2)
+            bucle.close()
+        self.assertIsNone(mod_bus._conexion_viva("nodo"))
+
+
+class LasConsultasDeModulos(Prueba):
+    """`modulo` en el nodo: las de distinto módulo o verbo, a la vez; las del mismo verbo de un módulo, de a una y en
+    orden (dos envíos salen en el orden en que se pidieron). Lo que corre tiene el plazo del pedido, menos el margen
+    para que la respuesta vuelva."""
+
+    def test_a_la_vez_salvo_el_mismo_verbo_y_con_el_plazo_del_pedido(self):
+        import time
+
+        n, a_la_vez, maximo, orden, plazos = nodo(), [0], [0], [], []
+        n.ctx = None
+
+        def para_otra(ctx, p, plazo=None):
+            a_la_vez[0] += 1
+            maximo[0] = max(maximo[0], a_la_vez[0])
+            time.sleep(0.05)
+            orden.append(p["n"])
+            plazos.append(plazo)
+            a_la_vez[0] -= 1
+            return {"ok": True}
+
+        def pedido(i, verbo, vence=None):
+            p = Encabezados(i, vence=vence, subject="rpc.ana.laptop.modulo")
+            p.data = json.dumps({"modulo": "whatsapp", "verbo": verbo, "n": i}).encode()
+            return p
+
+        async def correr():
+            atender = n._aparte(n._modulo)
+            for i, verbo in enumerate(("salida", "salida", "estado", "chats")):
+                await atender(pedido(i, verbo, time.time() + 20 if i == 2 else None))
+            await asyncio.gather(*list(n.atendiendo))
+
+        with mock.patch("telar.servicios.modulos.para_otra", para_otra):
+            asyncio.run(correr())
+        self.assertEqual(maximo[0], 3, "salida, estado y chats a la vez; la segunda salida, después de la primera")
+        self.assertLess(orden.index(0), orden.index(1))
+        self.assertEqual(plazos.count(None), 3, "sin plazo (un telar de antes): el de siempre")
+        self.assertAlmostEqual([p for p in plazos if p is not None][0], 20 - mod_bus.MARGEN_RESPUESTA, delta=0.5)
+
+
+class LosTopes(Prueba):
+    """Lo de adentro vence antes que lo de afuera (docs/contratos.md, «Los topes»): lo que corre allá, antes que la
+    espera del bus; la espera del bus, antes que la consulta de aquí (la de un módulo que le pregunta a la suya de
+    otra máquina); y la consulta, antes que la página."""
+
+    def test_en_orden(self):
+        import re
+
+        from telar import modulos
+
+        pagina = (Path(__file__).resolve().parents[1] / "pagina" / "src" / "cli.ts").read_text(encoding="utf-8")
+        lienzo = int(re.search(r"'/lienzo/pedir', (\d+)", pagina).group(1)) / 1000
+        consulta = int(re.search(r"/modulos/\$\{encodeURIComponent\(modulo\)\}/\$\{encodeURIComponent\(verbo\)\}`, (\d+)",
+                                 pagina).group(1)) / 1000
+        alla = modulos.ESPERA_CONSULTA_OTRA - mod_bus.MARGEN_RESPUESTA
+        self.assertLess(alla, modulos.ESPERA_CONSULTA_OTRA)
+        self.assertLess(modulos.ESPERA_CONSULTA_OTRA, modulos.ESPERA_CONSULTA)
+        self.assertLess(modulos.ESPERA_CONSULTA, min(lienzo, consulta))
+
+    def test_la_consulta_a_otra_maquina_espera_menos_que_una_de_aqui(self):
+        from telar import bus
+        from telar import modulos
+        from telar.servicios import modulos as servicio
+
+        ctx = SimpleNamespace(config=config_con_bus())
+        with mock.patch.object(bus, "pedir", return_value={"ok": True, "respuesta": {}}) as pedir:
+            servicio.consultar(ctx, "whatsapp", "estado", {}, "servidor")
+        self.assertEqual(pedir.call_args.kwargs["espera"], modulos.ESPERA_CONSULTA_OTRA)
+        # la de aquí, con el plazo de quien la pidió por el bus; sin plazo que alcance, ni se corre
+        with mock.patch.object(modulos, "consultar", return_value={"ok": 1}) as local, \
+                mock.patch.object(modulos, "buscar", return_value=object()):
+            servicio.consultar(ctx, "whatsapp", "estado", {}, plazo=12.5)
+            self.assertEqual(local.call_args.kwargs["espera"], 12.5)
+            servicio.consultar(ctx, "whatsapp", "estado", {}, plazo=99)
+            self.assertEqual(local.call_args.kwargs["espera"], modulos.ESPERA_CONSULTA)
+            r = servicio.para_otra(ctx, {"modulo": "whatsapp", "verbo": "estado"}, plazo=0.2)
+        self.assertEqual((r["ok"], r["codigo"]), (False, 504))
+        self.assertEqual(local.call_count, 2)
 
 
 class LosAvisosLosAceptaNats(Prueba):

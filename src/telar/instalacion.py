@@ -43,16 +43,31 @@ def ruta_path(buscar=shutil.which) -> str:
     return ":".join(dict.fromkeys(carpetas))
 
 
+#: si un https delante de la página (`tailscale serve`) tiene que entrarle por 127.0.0.1. En macOS, la extensión de Tailscale
+#: no alcanza la IP de Tailscale de su propia máquina: el proxy conectaba y no contestaba nunca (21-dic-2026, 1.102.4); a
+#: localhost sí llega. En Linux llega a la IP, y no se abre nada más: en un servidor hay cuentas de otras personas
+HTTPS_POR_LOCALHOST = sys.platform == "darwin"
+
+
+def detras_del_https(puerto: int) -> str:
+    """A qué dirección de esta máquina le pasa los pedidos el https de delante (`tailscale serve … <esto>`)."""
+    from telar.ordenes.instalar import direccion_pagina
+
+    return f"http://127.0.0.1:{puerto}" if HTTPS_POR_LOCALHOST else direccion_pagina(puerto)[0]
+
+
 def argumentos(*, web: bool = True, nodo: bool = False, equipo: bool = False, web_puerto: int = 0,
                web_socket: str = "", web_url: str = "") -> list[str]:
-    """Los de `telar serve`. Con `web_url` (la de la puerta de un servidor con alojados, telar.puerta) la página va
-    solo por `web_socket`, detrás de la puerta: sin puerto propio en la red."""
+    """Los de `telar serve`. `web_url` es la dirección por la que se entra a la página, si no es la de su puerto. Con
+    `web_socket`, la de la puerta de un servidor con alojados (telar.puerta): la página va solo por ese socket, sin
+    puerto propio en la red. Sola, la de un https delante (`tailscale serve`), que le pasa los pedidos a su puerto
+    (`detras_del_https`)."""
     a = ["serve"]
     if equipo:
         a.append("--equipo")
     if nodo:
         a.append("--nodo")
-    if web and not web_url:
+    if web and not (web_socket and web_url):
         a.append("--web")
         if web_puerto:
             a += ["--web-puerto", str(web_puerto)]
@@ -95,6 +110,13 @@ WantedBy=default.target
 """
 
 
+#: cómo trata macOS al servicio. Sin decirlo, launchd le frena el disco (`man launchd.plist`, ProcessType: «throttling its
+#: CPU usage and I/O bandwidth»): con las carpetas fuera del caché, 33 ms cada una contra 0,4 de un proceso de la terminal, y
+#: `/proyectos`, que recorre todas las de las unidades, tardaba más de 40 s (19-dic-2026; caliente, 1,2). El servicio
+#: contesta lo que la persona mira: va como una aplicación. Desde el proceso no se levanta (setiopolicy_np no lo cambia)
+TIPO_LAUNCHD = "Interactive"
+
+
 def plist_launchd(telar: str, args: list[str], path: str, log: str) -> str:
     programa = "".join(f"<string>{escape(a)}</string>" for a in [telar, *args])
     return f"""\
@@ -114,6 +136,7 @@ def plist_launchd(telar: str, args: list[str], path: str, log: str) -> str:
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>{TIPO_LAUNCHD}</string>
   <key>StandardOutPath</key><string>{escape(log)}</string>
   <key>StandardErrorPath</key><string>{escape(log)}</string>
 </dict>
@@ -144,10 +167,18 @@ def pagina_actual(texto: str) -> dict[str, str]:
     return salida
 
 
+def pagina_del_servicio() -> dict[str, str]:
+    """Lo de `pagina_actual` del servicio de esta máquina; vacío si no hay."""
+    try:
+        return pagina_actual(ruta_servicio().read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return {}
+
+
 def servicio(*, nodo: bool, equipo: bool, telar: str = "", path: str = "", web_puerto: int = 0,
              web_socket: str = "", web_url: str = "") -> tuple[Path, str]:
     """(dónde, qué) del servicio de esta máquina. `web_puerto`: el de la página, si no es el de siempre.
-    `web_socket` y `web_url`: la página detrás de la puerta de un servidor con alojados (`argumentos`)."""
+    `web_socket` y `web_url`: la página detrás de una puerta, o con un https delante (`argumentos`)."""
     telar = telar or ejecutable()
     path = path or ruta_path()
     args = argumentos(nodo=nodo, equipo=equipo, web_puerto=web_puerto, web_socket=web_socket, web_url=web_url)

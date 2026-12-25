@@ -1,4 +1,5 @@
-"""`telar encargar` — pedirle algo a un agente residente, en su hilo de siempre.
+"""`telar encargar` — pedirle algo a un agente residente, en su hilo de siempre. **Alias** de `telar mensaje <agente> "…"
+--modo encargo` (docs/contratos.md): hace lo mismo de siempre y avisa por stderr. `--liberar` es `telar agentes liberar`.
 
     telar encargar secretaria "/avanzar T84" un encargo (`encargo:e-…`) en su casilla: se entera si está libre,
                                              se lo entrega su gancho si trabaja, o se abre su sesión
@@ -11,13 +12,13 @@ Ver `telar.encargos`.
 
 from __future__ import annotations
 
+import shlex
 import sys
 
-from telar import agentes as mod_agentes
-from telar import encargos
 from telar.ordenes import _comun
+from telar.ordenes import agentes
 
-AYUDA = "Pedirle algo a un agente residente, en su hilo de siempre."
+AYUDA = "Alias de telar mensaje <agente> \"…\" --modo encargo (pedirle algo a un agente residente)."
 
 
 def main(argv: list[str], ctx) -> int:
@@ -31,6 +32,8 @@ def main(argv: list[str], ctx) -> int:
     o, codigo = _comun.parsear(p, argv)
     if o is None:
         return codigo
+    _comun.alias("telar encargar" + (" --liberar" if o.liberar else ""), "telar agentes liberar" if o.liberar else
+                 f"telar mensaje {shlex.quote(o.agente or '<agente>')} \"…\" --modo encargo")
     if o.agente:
         # `Gerencia@telar`: el agente, viva donde viva (como en telar mensaje)
         from telar.servicios.encargos import sin_maquina
@@ -53,7 +56,7 @@ def main(argv: list[str], ctx) -> int:
                     if o.json:
                         return _comun.escribir_json(r.model_dump(mode="json"))
                     print(f"{r.hilo}: RETENIDO, no se entregó ({r.motivo}). Cuéntale a tu persona; ella lo suelta "
-                          f"con: telar mensaje --soltar {r.id}", file=sys.stderr)
+                          f"con: telar contestar mensaje:{r.id} soltar", file=sys.stderr)
                     return 3
                 if o.json:
                     return _comun.escribir_json(r.model_dump(mode="json"))
@@ -65,34 +68,7 @@ def main(argv: list[str], ctx) -> int:
                     o.texto = [texto_bus]
             except ErrorDeServicio as e:
                 return _comun.queja(str(e))
-    if o.en is not None:
-        en = o.en
-    else:
-        # el agente puede vivir en otra parte que los demás (`[agentes.<carpeta>] en`)
-        propio = next((a for a in mod_agentes.descubrir(ctx.config) if o.agente and o.agente in (a.clave, a.nombre)), None)
-        en = (propio.en if propio and propio.en else "") or ctx.config.agentes_en
-    if en and en != "aqui":
-        from telar.ordenes.periodicos import en_otra
-
-        return en_otra(ctx, en, "encargar", argv)
     if o.liberar:
-        cerrados = encargos.liberar(ctx.config, 0)
-        if o.json:
-            return _comun.escribir_json({"cerrados": cerrados})
-        print(f"cerré {', '.join(cerrados)}" if cerrados else "nada que cerrar: caben bajo el tope (o no hay tope)")
-        return 0
-    todos = mod_agentes.descubrir(ctx.config)
-    agente = next((a for a in todos if o.agente in (a.clave, a.nombre)), None)
-    if agente is None:
-        hay = ", ".join(a.clave for a in todos) or "ninguno: [agentes] carpeta en la configuración"
-        return _comun.queja(f"no hay un agente «{o.agente}» (hay: {hay})")
+        return agentes.liberar(ctx, en=o.en, json=o.json)
     texto = sys.stdin.read() if o.texto == ["-"] else " ".join(o.texto)
-    try:
-        r = encargos.encargar(ctx, agente, texto)
-    except encargos.ErrorDeEncargo as e:
-        return _comun.queja(str(e))
-    if o.json:
-        return _comun.escribir_json(r)
-    print(f"{agente.nombre}: {r['estado']} · {r.get('direccion', '')}"
-          + (f" · cerré {', '.join(r['cerrados'])}" if r.get("cerrados") else ""))
-    return 0
+    return agentes.sin_el_bus(ctx, o.agente, texto, en=o.en, json=o.json)

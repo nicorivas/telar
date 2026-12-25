@@ -15,6 +15,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 from pathlib import Path
 
 from telar import estado as mod_estado
@@ -48,27 +49,38 @@ def main(argv: list[str], ctx) -> int:
     revisiones += _configuracion(ctx)
     revisiones += _raiz(ctx)
     revisiones += _multiplexor(ctx)
+    revisiones += _socket_tmux(ctx)
     revisiones += _perfil(ctx)
+    revisiones += _vocabularios(ctx)
     revisiones += _carpeta_telar(ctx)
     revisiones += _repos(ctx)
+    revisiones += _traer_solos(ctx)
     revisiones += _modulos(ctx)
     revisiones += _temas(ctx)
     revisiones += _horarios(ctx)
+    revisiones += _columnas(ctx)
+    revisiones += _listas(ctx)
+    revisiones += _commits(ctx)
     revisiones += _vistas(ctx)
     revisiones += _retirados(ctx)
     revisiones += _agentes(ctx)
+    revisiones += _argumentos_vivos(ctx)
     revisiones += _agentes_de_otras(ctx)
-    revisiones += _disparadores(ctx)
+    revisiones += _periodicos(ctx)
     revisiones += _atajos_de_pestanas(ctx)
     revisiones += _deseado(ctx)
     revisiones += _estado(ctx)
     revisiones += _vinculos(ctx, abiertos)
     revisiones += _gemelos(ctx)
     revisiones += _version_mux(ctx)
+    revisiones += _disco_frenado()
+    revisiones += _https_delante()
     revisiones += _ganchos_vivos(ctx)
     revisiones += _ficha(ctx)
     revisiones += _proveedores(ctx)
     revisiones += _tareas_del_tipo(ctx)
+    revisiones += _tareas_de_carpeta(ctx)
+    revisiones += _mundos_de_las_tareas(ctx)
     revisiones += _ganchos(ctx, abiertos)
     revisiones += _remotos(ctx)
     revisiones += _servidor(ctx)
@@ -99,7 +111,7 @@ def _remotos(ctx) -> list[dict]:
 
     salida = []
     for r in ctx.config.remotos:
-        for bien, dice in mod_remoto.revisar(r):
+        for bien, dice in mod_remoto.revisar(r, mod_remoto.principal(ctx.config, r)):
             salida.append(_r(f"remoto {r.nombre}", OK if bien else FALLA, dice))
     return salida
 
@@ -309,47 +321,137 @@ def _temas(ctx) -> list[dict]:
 
 
 def _horarios(ctx) -> list[dict]:
-    """El horario de los mundos (`[mundos]`, y su parte en la raíz: `<raiz>/.telar/mundos.toml`, telar.mundos_raiz): que se
-    lea y esté commiteado, lo de la raíz que esta máquina no aplica, lo que solo está en esta máquina, y dos horarios que
-    se pisan (a esa hora no rige ninguno de los dos)."""
+    """Los mundos (`<raiz>/.telar/mundos.toml` y lo que agrega `[mundos]` de esta máquina, telar.mundos_raiz): que el archivo se
+    lea y esté commiteado, lo que no calza entre la raíz y esta máquina, los mundos que solo hay en esta, lo que esta pisa, y
+    dos horarios que se pisan (a esa hora no rige ninguno de los dos)."""
     import subprocess
 
     from telar import git, mundos_raiz, temas
     from telar import horario as mod_horario
 
     cfg = ctx.config
-    if not getattr(cfg, "mundos", ()):
+    if not getattr(cfg, "mundos", ()) and not getattr(cfg, "mundos_error", ""):
         return []
     archivo_raiz = getattr(cfg, "mundos_archivo", None)
     n = temas.nombre_raiz(archivo_raiz)
     salida = []
     if getattr(cfg, "mundos_error", ""):
-        salida.append(_r("horarios", FALLA, f"los de {n} no se leen, y no se aplican: {cfg.mundos_error}",
+        salida.append(_r("mundos", FALLA, f"los de {n} no se leen: {cfg.mundos_error}",
                          "arréglalo a mano (si es un choque de git, deja una versión) o vuelve a la de git: "
                          f"git checkout -- {archivo_raiz}"))
     for c in mundos_raiz.choques_de(cfg):
         salida.append(_r("horarios", AVISO, f"{mod_horario.decir_choque(c)}: a esa hora no rige ninguno de los dos, sino "
                          f"el de fuera ({cfg.mundos_fuera or 'ambos'})", "acorta uno en ⚙ mundos › horario"))
     for s in getattr(cfg, "mundos_sobran", ()):
-        salida.append(_r("horarios", AVISO, f"en {n} y no en esta máquina, no se aplica: {s}",
-                         f"declara ese mundo aquí, o quítalo de {n} en ⚙ mundos de la máquina que lo declara"))
+        salida.append(_r("mundos", AVISO, s, "déjalo igual en los dos: "
+                         f"{archivo_raiz} y [mundos] de la configuración de esta máquina"))
     if archivo_raiz is not None and archivo_raiz.exists():
         repo = git.repositorio(archivo_raiz)
         if repo is not None:
             r = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--", str(archivo_raiz)],
                                capture_output=True, text=True)
             if r.stdout.strip():
-                salida.append(_r("horarios", AVISO, f"{archivo_raiz} tiene cambios sin commitear: las otras máquinas no los ven",
+                salida.append(_r("mundos", AVISO, f"{archivo_raiz} tiene cambios sin commitear: las otras máquinas no los ven",
                                  "telar mundos subir"))
     donde = getattr(cfg, "mundos_donde", {}) or {}
-    solo_aqui = [f"el horario de {m}" for m, d in (donde.get("horario") or {}).items() if d == "maquina"]
-    solo_aqui += ["fuera"] if donde.get("fuera") == "maquina" else []
-    if archivo_raiz is not None and solo_aqui:
-        salida.append(_r("horarios", AVISO, f"solo en esta máquina: {', '.join(solo_aqui)} (las otras pueden regir distinto)",
-                         "telar mundos migrar --ver (y sin --ver, para que valgan en todas)"))
+    solo_aqui = [m for m, d in (donde.get("mundos") or {}).items() if d == "maquina"]
+    campos = donde.get("campos") or {}
+    pisa = [f"{k} de {m}" for m, c in campos.items() if m not in solo_aqui for k, d in c.items()
+            if d == "maquina" and k in mundos_raiz.CAMPOS and k not in mundos_raiz.SE_SUMAN]
+    pisa += ["fuera"] if donde.get("fuera") == "maquina" else []
+    if archivo_raiz is not None and (solo_aqui or pisa):
+        que = [f"hay mundos que solo existen en esta máquina ({', '.join(solo_aqui)})"] if solo_aqui else []
+        que += [f"esta máquina dice lo suyo ({', '.join(pisa)})"] if pisa else []
+        salida.append(_r("mundos", AVISO, f"{' y '.join(que)}: en las otras no es así",
+                         "telar mundos migrar (lo muestra; con --si, los deja en la raíz para todas)"))
     if not salida:
-        salida.append(_r("horarios", OK, f"en {n}: {archivo_raiz}" if archivo_raiz is not None
+        salida.append(_r("mundos", OK, f"en {n}: {archivo_raiz}" if archivo_raiz is not None
                                      else "en esta máquina (la configuración no dice raiz)"))
+    return salida
+
+
+def _columnas(ctx) -> list[dict]:
+    """Las columnas elegidas de las listas de proyectos, por qué se agrupan y sus filtros (`<raiz>/.telar/dashboard.toml`, telar.columnas_raiz): que se lean,
+    que estén commiteadas (si no, las otras máquinas no las ven) y las que solo valen en esta. Sin ninguna, nada."""
+    import subprocess
+
+    from telar import columnas_raiz, git, temas
+
+    cfg = ctx.config
+    archivo_raiz = getattr(cfg, "columnas_archivo", None)
+    if archivo_raiz is None:
+        return []
+    n = temas.nombre_raiz(archivo_raiz)
+    salida = []
+    if getattr(cfg, "columnas_error", ""):
+        salida.append(_r("columnas", FALLA, f"las de {n} no se leen, y no se aplican: {cfg.columnas_error}",
+                         "arréglalo a mano (si es un choque de git, deja una versión) o vuelve a la de git: "
+                         f"git checkout -- {archivo_raiz}"))
+    repo = git.repositorio(archivo_raiz) if archivo_raiz.exists() else None
+    if repo is not None:
+        r = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--", str(archivo_raiz)], capture_output=True, text=True)
+        if r.stdout.strip():
+            salida.append(_r("columnas", AVISO, f"{archivo_raiz} tiene cambios sin commitear: las otras máquinas no los ven",
+                             f"telar commit -m 'columnas' -- {archivo_raiz}"))
+    solo_aqui = list(dict.fromkeys(columnas_raiz.NOMBRES.get(k, k) for donde in ("columnas_donde", "agrupar_donde", "filtros_donde")
+                                   for k, d in (getattr(cfg, donde, {}) or {}).items() if d == "maquina"))
+    if solo_aqui:
+        salida.append(_r("columnas", AVISO, f"solo en esta máquina: {', '.join(solo_aqui)} (las otras muestran, agrupan o filtran otra cosa)",
+                         "cámbialas una vez en la página (⚙ proyectos): pasan a valer en todas"))
+    if not salida and archivo_raiz.exists():
+        salida.append(_r("columnas", OK, f"en {n}: {archivo_raiz}"))
+    return salida
+
+
+def _listas(ctx) -> list[dict]:
+    """Los tipos de la pantalla de proyectos (telar.listas): los modos que todavía los dicen, que es la forma de antes, y
+    las carpetas que nombran y ya no declara ningún perfil. Que su archivo se lea y esté commiteado lo dice `_columnas`."""
+    from telar import listas
+
+    salida = []
+    de_antes = listas.en_modos(ctx.config)
+    hay = ctx.config.dashboard_listas
+    if de_antes:
+        cuales = "; ".join(f"[modos.{m}] {', '.join(claves)}" for m, claves in de_antes.items())
+        salida.append(_r("tipos", AVISO, "qué es proyecto, negocio o iniciativa lo dicen los modos, la forma de antes: "
+                         f"{cuales}" + ("; ya hay tipos declarados, así que no se leen" if hay else ""),
+                         "telar proyectos --migrar lo muestra, y con --si lo pasa a los tipos (⚙ proyectos)"))
+    rutas = {a.ruta for a in ctx.perfil.arquetipos}
+    perdidas = [f"{r} («{x.nombre}»)" for x in hay for r in x.carpetas if r not in rutas]
+    if perdidas:
+        salida.append(_r("tipos", AVISO, f"carpetas de un tipo que ningún perfil declara: {', '.join(perdidas)}",
+                         "sácalas en ⚙ proyectos, o revisa la ruta del arquetipo en el perfil de su repositorio"))
+    if hay and not salida:
+        salida.append(_r("tipos", OK, "los de la pantalla de proyectos: " + ", ".join(x.nombre for x in hay)
+                         + (" (solo en esta máquina)" if ctx.config.listas_donde == "maquina" and ctx.config.columnas_archivo else "")))
+    return salida
+
+
+def _commits(ctx, tope: int = 5) -> list[dict]:
+    """Los commits que telar hace solo (tareas, campos, temas, horarios, comentarios) y que fallaron sin que nadie lo
+    viera: los que siguen sin commitear o sin subir (telar.git.sin_resolver), los más nuevos primero."""
+    from telar import git
+
+    fallos = git.sin_resolver(Path(ctx.config.estado))
+    salida = []
+    for d in fallos[:tope]:
+        repo = Path(d["repo"])
+        que, _, resto = (d.get("detalle") or d["estado"]).partition("\n")
+        cuales = ", ".join(d["rutas"][:3]) + (f" y {len(d['rutas']) - 3} más" if len(d["rutas"]) > 3 else "")
+        cuando = d["fecha"][5:16].replace("T", " ")
+        if d["que"] == "sin-commit":
+            dice = f"{cuales} no se commiteó ({cuando}): {que}"
+            arreglo = ("corrige lo que dice y commitéalo: " + shlex.join(
+                ["telar", "commit", "-m", d["mensaje"], "--", *(str(repo / r) for r in d["rutas"])]))
+        elif d["que"] == "apartado":
+            dice, arreglo = f"al subir {cuales} ({cuando}) quedó afuera lo de otros", que
+        else:
+            dice = f"{cuales} se commiteó y no subió ({cuando}): {que}"
+            arreglo = f"corrige lo que dice y súbelo: cd {shlex.quote(str(repo))} && telar commit --subir"
+        salida.append(_r("commits", AVISO, dice, arreglo + (f"\n{resto}" if resto else "")))
+    if len(fallos) > tope:
+        salida.append(_r("commits", AVISO, f"y {len(fallos) - tope} más sin commitear o sin subir",
+                         f"están en {Path(ctx.config.estado) / 'commits.log'}, con \"automatico\": true"))
     return salida
 
 
@@ -388,7 +490,59 @@ def _multiplexor(ctx) -> list[dict]:
     return salida + [_r("sesión", OK, f"«{ctx.config.sesion}» viva, {cuantos} hilos")]
 
 
+def _socket_tmux(ctx, *, shells=None) -> list[dict]:
+    """El socket de tmux (telar.mux.tmux, «el socket»): el propio de `[tmux] carpeta` o el de siempre, en /tmp. Con el
+    propio, que la shell de la persona diga lo mismo (si no, un `tmux` a secas, mosh y los guiones que la otra máquina
+    corre aquí por `bash -lc` van a otro servidor) y que no quede un servidor vivo en el de siempre (serían los hilos
+    partidos en dos). `shells`: lo de `socket_propio.tmpdir_de_shells`, para las pruebas."""
+    if ctx.config.multiplexor != "tmux":
+        return []
+    from telar import socket_propio
+    from telar.mux import tmux as mod_tmux
+
+    carpeta = ctx.config.tmux_carpeta
+    hogar = Path.home()
+    marcadas = [a for a in socket_propio.archivos_rc(hogar) if socket_propio.en_rc(a)]
+    if not carpeta:
+        salida = [_r("socket tmux", OK, f"el de siempre, {mod_tmux.socket_por_defecto()}",
+                     "fuera de /tmp: `telar tmux mudar-socket` (reinicia tmux)")]
+        if marcadas:
+            salida.append(_r("socket tmux", AVISO, f"la configuración no tiene [tmux] carpeta, y {marcadas[0]} pone "
+                             "TMUX_TMPDIR (la línea de telar tmux mudar-socket): un `tmux` a secas va a otro servidor",
+                             "o la clave en la configuración, o quitar la línea marcada"))
+        return salida
+    socket = mod_tmux.socket_de(carpeta)
+    salida = [_r("socket tmux", OK, f"propio, {socket}")]
+    shells = socket_propio.tmpdir_de_shells(hogar) if shells is None else shells
+    for cual, valor in shells:
+        if valor is None:
+            salida.append(_r("socket tmux", AVISO, f"no pude preguntarle a {cual} su TMUX_TMPDIR"))
+        elif not socket_propio.misma_carpeta(valor, carpeta):
+            salida.append(_r("socket tmux", AVISO,
+                             f"{cual} tiene TMUX_TMPDIR={valor or '(nada)'} y telar usa {carpeta}: un `tmux` a secas "
+                             "ahí (y mosh, y lo que la otra máquina corre aquí por ssh) va a otro servidor",
+                             f"en {socket_propio.archivos_rc(hogar)[0]}: "
+                             f"{socket_propio.linea_rc(carpeta, hogar)}"))
+    viejo = mod_tmux.socket_de_siempre()
+    if not mod_tmux.misma_ruta(viejo, socket):
+        pids = mod_tmux.servidores(viejo)
+        if pids:
+            salida.append(_r("socket tmux", FALLA,
+                             f"hay un servidor de tmux vivo en el socket de siempre ({viejo}, pid "
+                             f"{', '.join(map(str, pids))}) además del de telar: hilos partidos en dos",
+                             f"mira qué tiene: tmux -S {viejo} ls. Si no es tuyo, ciérralo por su ruta: "
+                             f"tmux -S {viejo} kill-server (nunca kill-server a secas)"))
+    return salida
+
+
 def _perfil(ctx) -> list[dict]:
+    # lo que un perfil (el de la raíz o el de un repositorio) dice y este telar no entiende: se dejó fuera, y lo demás se lee
+    avisos = [_r("perfil", AVISO, x, "si es de un telar más nuevo, actualiza telar en esta máquina; si está mal escrita, "
+                 "corrígela en el perfil (docs/perfil.md)") for x in ctx.perfil.avisos]
+    return _perfil_leido(ctx) + avisos
+
+
+def _perfil_leido(ctx) -> list[dict]:
     perfil = ctx.perfil
     raiz = ctx.config.raiz
     if perfil.minimo:
@@ -439,6 +593,35 @@ def _perfil(ctx) -> list[dict]:
         )
     else:
         salida.append(_r("documentos", OK, "todos traen sus secciones requeridas"))
+    return salida
+
+
+def _vocabularios(ctx) -> list[dict]:
+    """Las listas de valores que un perfil toma de un archivo de su repositorio (telar.vocabularios): que se lean, y que los
+    sinónimos y los `excepto` del perfil nombren un valor que sigue en ellas."""
+    from telar import campos
+
+    salida = []
+    fuentes = ctx.perfil.fuentes()
+    for f, usos in fuentes.items():
+        if f.error:
+            salida.append(_r("vocabularios", FALLA, f"{', '.join(usos)}: sin valores, y no se cambia{'' if len(usos) == 1 else 'n'}; {f.error}",
+                             f"arréglalo en {f.archivo} (la lista «{f.lista}»), o la ruta y la lista en el perfil"))
+    for a in ctx.perfil.arquetipos:
+        for c in a.campos:
+            if c.fuente is None or c.fuente.error:
+                continue
+            hay = {campos._norma(o.valor) for o in c.valores}
+            if c.fuente.sobran:
+                salida.append(_r("vocabularios", AVISO, f"{a.nombre}.{c.clave}: `excepto` nombra lo que no está en {c.fuente.de} › "
+                                 f"{c.fuente.lista}: {', '.join(c.fuente.sobran)}",
+                                 "si cambió de nombre en el archivo, ponle el nuevo en el perfil; si se fue, quítalo"))
+            sueltos = [f"{de} → {v}" for de, v in c.sinonimos if campos._norma(v) not in hay]
+            if sueltos:
+                salida.append(_r("vocabularios", AVISO, f"{a.nombre}.{c.clave}: sinónimos de un valor que ya no está en {c.fuente.de} › "
+                                 f"{c.fuente.lista}: {', '.join(sueltos)}", f"telar campos cambiar '{a.nombre}' {c.clave} 'sinonimos={{…}}'"))
+    if fuentes and not salida:
+        salida.append(_r("vocabularios", OK, ", ".join(dict.fromkeys(f"{f.de} › {f.lista}" for f in fuentes))))
     return salida
 
 
@@ -497,6 +680,45 @@ def _repos(ctx) -> list[dict]:
     salida += _pisadas(ctx, repos, raiz)
     if not salida:
         salida.append(_r("repos", OK, f"{_comun.plural(len(repos), 'repo')} dentro de la raíz, sin carpetas que se pisen"))
+    return salida
+
+
+def _traer_solos(ctx) -> list[dict]:
+    """Los repositorios que se traen solos (`[al_dia] traer`, telar.repos_al_dia): qué trajo cada uno y cuándo, o por qué
+    no puede. Sin ninguno declarado, nada."""
+    from telar import repos_al_dia as rad
+
+    pedidos = ctx.config.al_dia.traer
+    if not pedidos:
+        return []
+    if rad.cada(ctx.config) <= 0:
+        return [_r("traer solo", AVISO, f"[al_dia] traer dice {', '.join(pedidos)}, y [al_dia] cada está apagado: no se trae nada",
+                   "quita `cada`, o pon cada cuánto: cada = \"5m\"")]
+    solos, perdidos = rad.se_traen_solos(ctx.config)
+    salida = []
+    if perdidos:
+        salida.append(_r("traer solo", AVISO, f"[al_dia] traer nombra lo que no está en [repos]: {', '.join(perdidos)}",
+                         "corrige el nombre, o usa \"raiz\" o \"todos\""))
+    for d in rad.estado(ctx.config):
+        if Path(d["ruta"]).resolve() not in solos:
+            continue
+        ultimo = d["traido_solo"]
+        trajo = (f"lo último, {_comun.plural(ultimo['llegaron'], 'commit')} el {ultimo['cuando'][5:16].replace('T', ' ')}"
+                 if ultimo else "todavía no ha traído nada")
+        if d["estado"] == "sin-arriba":
+            salida.append(_r("traer solo", AVISO, f"{d['nombre']}: su rama no tiene una de arriba, no hay de dónde traer",
+                             f"git -C {shlex.quote(d['ruta'])} branch -u origin/{d['rama']}"))
+        elif d["falla"]:
+            salida.append(_r("traer solo", AVISO, f"{d['nombre']}: no se pudo mirar arriba ({d['falla']}); {trajo}",
+                             f"git -C {shlex.quote(d['ruta'])} fetch, para ver qué pasa"))
+        elif d["estado"] == "divergido":
+            salida.append(_r("traer solo", AVISO, f"{d['nombre']}: {d['atras']} atrás y {d['sin_subir']} sin subir, y eso no se "
+                             f"junta solo; {trajo}", "sincronízalo"))
+        elif d["intento_solo"]:
+            salida.append(_r("traer solo", AVISO, f"{d['nombre']}: {d['intento_solo']['detalle']}; {trajo}",
+                             f"lo que pasó, en {Path(ctx.config.estado) / rad.REGISTRO}"))
+        else:
+            salida.append(_r("traer solo", OK, f"{d['nombre']}: {trajo}"))
     return salida
 
 
@@ -574,21 +796,36 @@ def _modulos(ctx) -> list[dict]:
                          "arregla su carpeta o su modulo.toml, o sácalo de [modulos] (o de modulos.toml, si lo instaló"
                          " telar modulos): hasta entonces las demás órdenes no arrancan"))
     salida.extend(_tapados(ctx, leidos))
+    pedidos = getattr(getattr(ctx.config, "agente", None), "contexto_modulos", ())
+    if faltan := _sin_modulo(ctx.config, pedidos):
+        salida.append(_r("módulos", AVISO, f"[agente] contexto_modulos nombra lo que no es un módulo encendido: {faltan}",
+                         "instálalo o enciéndelo (telar modulos), o sácalo de la lista: mientras, se ignora"))
     if leidos and not rotos and len(salida) == 0:
         salida.append(_r("módulos", OK, ", ".join(m.nombre for m in leidos)))
     return salida
 
 
+def _sin_modulo(config, nombres) -> str:
+    """Los de esa lista que no son de un módulo encendido, para decirlos; "" si están todos. Uno que no se pudo leer no
+    cuenta: ya es una falla aparte."""
+    hay = {m.nombre for m in getattr(config, "modulos", ()) or ()} | {n for n, _ in getattr(config, "modulos_rotos", ()) or ()}
+    return ", ".join(f"«{n}»" for n in dict.fromkeys(nombres) if n not in hay)
+
+
 def _vistas(ctx) -> list[dict]:
     """Lo declarado a mano en las tablas que `[vistas]` reemplaza (`[bloques]`, `[apps]`, `[secciones]`,
-    `[resultados]`): telar lo sigue leyendo, y aquí se sugiere la `[vistas.x]` que da lo mismo, escrita en TOML
-    para copiarla tal cual (docs/propuestas/vistas.md). Un aviso por cada una; sin ninguna y con vistas, un ok.
-    Sin nada, nada. Una clave declarada en dos tablas de antes (`[bloques.x]` y `[apps.x]`) no cabe en una
-    vista, que es una sola cosa: se dice que se queda como está, sin aviso, porque no tiene arreglo."""
-    from telar.config import clave_toml, como_vista, vista_en_toml
+    `[resultados]`), y los módulos que todavía declaran `[pestana]`, `[app]` o `[resultado]`: telar lo sigue leyendo
+    (salvo con `[vistas] antes = "no"`, y entonces lo dice), y `telar vista --migrar` lo reescribe. Un aviso por cada tabla,
+    con la `[vistas.x]` que da lo mismo en TOML, y uno por módulo; sin ninguno y con vistas, un ok. Sin nada, nada. Una
+    clave declarada en dos tablas de antes (`[bloques.x]` y `[apps.x]`) no cabe en una vista, que es una sola cosa: se
+    pide cambiarle el nombre a una."""
+    from telar.config import clave_toml
+    from telar.vistas import como_vista, vista_en_toml
 
     cfg = ctx.config
     de_antes = tuple(getattr(cfg, "vistas_de_antes", ()) or ())
+    se_lee = getattr(cfg, "vistas_antes", "leer") == "leer"
+    sigue = "telar la sigue leyendo" if se_lee else 'con [vistas] antes = "no", telar ya no la lee'
     tablas_de: dict[str, list[str]] = {}
     for tabla, clave in de_antes:
         tablas_de.setdefault(clave, []).append(tabla)
@@ -598,24 +835,31 @@ def _vistas(ctx) -> list[dict]:
             if tablas_de[clave][0] == tabla:
                 compartidas.append(" y ".join(f"[{t}.{clave_toml(clave)}]" for t in tablas_de[clave]))
             continue
-        cosa = next((c for c in getattr(cfg, tabla) if c.clave == clave), None)
-        if cosa is None:
-            continue
-        salida.append(_r("vistas", AVISO, f"[{tabla}.{clave_toml(clave)}] es de la forma de antes: telar la sigue leyendo",
-                         "cámbiala por:\n" + vista_en_toml(clave, como_vista(tabla, cosa))))
+        cosa = next((c for c in getattr(cfg, tabla) if c.clave == clave), None) if se_lee else None
+        if cosa is None and se_lee:
+            continue  # la de una pestaña que ya no está: la dice _retirados
+        dice = f"[{tabla}.{clave_toml(clave)}] es de la forma de antes: {sigue}"
+        salida.append(_r("vistas", AVISO, dice, "telar vista --migrar la reescribe" + (
+            ", o cámbiala por:\n" + vista_en_toml(clave, como_vista(tabla, cosa)) if cosa is not None else "")))
     for cuales in compartidas:
-        salida.append(_r("vistas", OK, f"{cuales} comparten clave: quedan en la forma de antes"))
+        salida.append(_r("vistas", AVISO, f"{cuales} comparten clave, y en [vistas] cada una lleva la suya: {sigue}",
+                         "cámbiale el nombre a una, y después telar vista --migrar"))
+    for m in getattr(cfg, "modulos", ()) or ():
+        if m.de_antes:
+            salida.append(_r("vistas", AVISO, f"el módulo «{m.nombre}» {m.aviso_de_antes}: {sigue}", f"telar vista --migrar {m.nombre} muestra cómo queda su modulo.toml"
+                             " (docs/modulos.md)"))
     if not salida and getattr(cfg, "vistas", ()):
-        salida.append(_r("vistas", OK, f"{_comun.plural(len(cfg.vistas), 'vista')} en [vistas], ninguna de antes"))
+        salida.append(_r("vistas", OK, f"{_comun.plural(len(cfg.vistas), 'vista')}, ninguna en la forma de antes"))
     return salida
 
 
 def _retirados(ctx) -> list[dict]:
     """Lo que la configuración todavía dice de las pestañas que se sacaron del dashboard (`PESTANAS_RETIRADAS`: la del
-    plan, 18-nov-2026; la pantalla estrategia, 19-nov-2026): un bloque para ir en una (`en`, `dentro`, `aparece =
-    "plan"`), que se deja fuera, y `[dashboard] orden` u `ocultas` o las `filas` de un modo que la nombran, que no
-    cuentan. Nada se rompe: se avisa para que se borre. El plan como dato (`[resultados.plan]`) sigue, lo usan táctica y
-    el calendario. Y lo que nombra un modo que no hay (`_modos_que_no_hay`)."""
+    plan, 18-nov-2026; la pantalla estrategia, 19-nov-2026; «te esperan» y «ahora», 3-dic-2026): un bloque para ir en una (`en`,
+    `dentro`, `aparece = "plan"`), que se deja fuera, y `[dashboard] orden` u `ocultas` o las `filas` de un modo que la nombran, que no
+    cuentan. Nada se rompe: se avisa para que se borre. El plan como dato (`[vistas.plan]`) sigue, lo usan táctica y
+    el calendario. Y lo que nombra un modo que no hay (`_modos_que_no_hay`), y las pestañas que se llaman igual
+    (`_pestanas_repetidas`)."""
     import re
 
     from telar.config import PESTANAS_RETIRADAS
@@ -638,6 +882,7 @@ def _retirados(ctx) -> list[dict]:
                 salida.append(_r("vistas", AVISO, f"[modos.{modo}] filas nombra «{clave}», {PESTANAS_RETIRADAS[clave]}, que"
                                  " ya no está: no cuenta", f"sácala de filas (o quita la línea: lo de fábrica ya no la tiene)"))
     salida += _modos_que_no_hay(cfg)
+    salida += _pestanas_repetidas(ctx)
     return salida
 
 
@@ -660,12 +905,17 @@ def _tapados(ctx, leidos) -> list[dict]:
     """Lo de un módulo que telar tapa sin decirlo: un módulo que se llama como una orden de telar (`telar
     <nombre>` es la orden, no él) y un `[objetos.<tipo>]` de un tipo que ya trae telar (gana el de fábrica).
     Pasa cuando telar suma una orden o un tipo que un módulo ya tenía."""
-    from telar import objetos
+    from telar import decisiones, objetos
     from telar.cli import ORDENES
 
     de_fabrica = {t.nombre for t in objetos.DE_FABRICA}
     salida = []
     for m in leidos:
+        if decisiones.es_el_de_antes(m):
+            salida.append(_r("módulos", AVISO, f"«{m.nombre}» ya no hace falta: telar trae las decisiones (telar decisiones), "
+                             "con los mismos archivos y las mismas direcciones (pregunta:<repo>/<id>)",
+                             f"quítalo: telar modulos quitar {m.nombre} (o bórralo de [modulos])"))
+            continue
         if m.nombre in ORDENES:
             salida.append(_r("módulos", AVISO, f"«{m.nombre}» se llama como una orden de telar: `telar {m.nombre}` es la"
                              " de telar, y sus órdenes no se alcanzan",
@@ -677,10 +927,27 @@ def _tapados(ctx, leidos) -> list[dict]:
     return salida
 
 
+def _pestanas_repetidas(ctx) -> list[dict]:
+    """Dos pestañas con el mismo título: se ven igual y nombran cosas distintas."""
+    from telar import modos as mod_modos
+
+    de = {v.clave: v.modulo for v in getattr(ctx.config, "vistas", ()) if v.aparece == "pestana"}
+    salida = []
+    for clave, nombre, otra in mod_modos.pestanas_repetidas(ctx.config):
+        modulo = de.get(clave.removeprefix("bloque:"), "")
+        quien = f"del módulo «{modulo}»" if modulo else f"«{clave}»"
+        salida.append(_r("vistas", AVISO, f"la pestaña {quien} se llama «{nombre}», como " + ("la de fábrica" if otra == "de fábrica"
+                         else f"«{otra}»") + ": la página le agrega de dónde viene para distinguirlas",
+                         ("cámbiale el `nombre` en su modulo.toml ([vistas.pestana])" if modulo else
+                          "cámbiale el `nombre` en su [vistas.…]")))
+    return salida
+
+
 def _agentes(ctx) -> list[dict]:
     """Los agentes residentes y su agente.toml (telar.agentes): lo que no se pudo leer, y un nombre declarado
     que dejó su conversación anotada con el nombre de antes. Sin `[agentes] carpeta`, nada."""
     from telar import agentes as mod_agentes
+    from telar import bus as mod_bus
 
     try:
         todos = mod_agentes.descubrir(ctx.config)
@@ -705,6 +972,12 @@ def _agentes(ctx) -> list[dict]:
         for problema in a.problemas:
             salida.append(_r("agentes", AVISO, f"{a.clave}/{mod_agentes.DEFINICION}: {problema}",
                              f"arréglalo en {a.definicion or a.carpeta / mod_agentes.DEFINICION}: mientras, vale lo de siempre"))
+        # el de otra máquina arranca allá, con los módulos de allá
+        vive_en = a.en or ctx.config.agentes_en
+        if vive_en in ("", "aqui", mod_bus.maquina(ctx.config)) and (faltan := _sin_modulo(ctx.config, a.contexto)):
+            salida.append(_r("agentes", AVISO, f"{a.clave}/{mod_agentes.DEFINICION}: contexto nombra lo que no es un módulo "
+                             f"encendido: {faltan}",
+                             f"instálalo o enciéndelo (telar modulos), o sácalo de {a.definicion}: mientras, se ignora"))
         renombrado = a.nombre != a.nombre_de_antes
         if renombrado and sesiones.get(a.nombre_de_antes) and not sesiones.get(a.nombre):
             salida.append(_r("agentes", AVISO,
@@ -742,6 +1015,63 @@ def _agentes(ctx) -> list[dict]:
         con = sum(1 for a in todos if a.definicion)
         salida.append(_r("agentes", OK, ", ".join(a.nombre for a in todos)
                          + (f" ({con} con agente.toml)" if con else "")))
+    return salida
+
+
+def _argumentos_vivos(ctx, *, tabla=None) -> list[dict]:
+    """Los agentes residentes que corren aquí, ¿llevan los argumentos de su configuración? El proceso vivo se queda con
+    los que tenía al abrirse: uno abierto antes de cambiarlos (o por un telar que no se los ponía) corre sin ellos, y sin
+    sus prohibiciones. Se compara la línea de comando de su proceso con lo que `lanzar.con_lo_suyo` le pondría hoy; al
+    que no se le ve el proceso no se lo juzga. Sin residentes con argumentos corriendo aquí, nada."""
+    from telar import agente as mod_agente
+    from telar import agentes as mod_agentes
+    from telar import dormir, rotacion
+
+    if not ctx.config.agente.nombre:
+        return []
+    try:
+        motor = mod_agente.obtener(ctx.config.agente.nombre, ctx.config)
+        tel = _comun.tejer(ctx, con_ficha=False)
+        if tel.mux is None or not tel.viva:
+            return []
+        vivos = [h for h in tel.hilos if tel.vivo(h) and not h.remoto]
+        panes = [p for p in tel.mux.panes() if not getattr(p, "flotante", False) and not getattr(p, "terminado", False)]
+        vinculos, sesiones, paneles = tel.estado.vinculos(), tel.estado.sesiones(), tel.estado.paneles()
+        de_quien = {h: a for a in reversed(mod_agentes.descubrir(ctx.config, vinculos)) for h in (*a.hilos, a.clave)}
+    except Exception:  # noqa: BLE001 - lo que falta (el multiplexor, los agentes) lo dice su propia revisión
+        return []
+    programa = getattr(motor, "binario", "") or ctx.config.agente.nombre
+    salida, bien = [], []
+    for h in vivos:
+        # el mismo criterio que al abrirlo: por su carpeta si tiene, y si no, por su nombre
+        carpeta = dormir._carpeta_hilo(ctx.config, tel.estado, h.nombre)
+        a = de_quien.get(h.nombre) if carpeta is None else mod_agentes.de_carpeta(ctx.config, carpeta)
+        esperados = mod_agentes.argumentos_de(a, motor) if a is not None else []
+        if not esperados:
+            continue
+        tabla = dormir.procesos() if tabla is None else tabla
+        for p in (p for p in panes if str(p.tab) == str(h.id)):
+            proceso = dormir.agente_del_panel(tabla, getattr(p, "pid", None), programa)
+            if proceso is None:
+                continue
+            faltan = mod_agentes.banderas_que_faltan(proceso.args, esperados)
+            if not faltan:
+                bien.append(h.nombre)
+                continue
+            quien = shlex.quote(h.nombre)
+            # al que está para siempre `dormir` no lo cierra: se archiva cerrándolo, y retomar lo trae de vuelta
+            orden = (f"telar hilo archivar --cerrar --sin-avisar --hilo {quien} && telar hilo retomar {quien}"
+                     if a.presencia == "siempre" else f"telar hilo dormir {quien} && telar hilo despertar {quien}")
+            sid = paneles.get(str(p.id)) or (sesiones.get(h.nombre) or ("",))[0]
+            pesa = rotacion.pesada(ctx.config, motor.archivo_de(sid)) if sid else 0
+            salida.append(_r("agentes", AVISO,
+                             f"«{h.nombre}» corre (pid {proceso.pid}) sin lo que dice su configuración: {', '.join(faltan)}. "
+                             "Lo que eso le permite o le prohíbe no rige en su sesión",
+                             f"con su turno terminado: {orden}"
+                             + (f"  (su conversación pasa de [agentes] rotar_mb, {pesa // (1024 * 1024)} MB: empezará otra,"
+                                " que lee su último relevo)" if pesa else "  (retoma la misma conversación)")))
+    if bien and not salida:
+        salida.append(_r("agentes", OK, f"corren con los argumentos de su configuración: {', '.join(dict.fromkeys(bien))}"))
     return salida
 
 
@@ -793,53 +1123,50 @@ def _agentes_de_otras(ctx) -> list[dict]:
                "foto de su máquina, sin su casa", arreglo)]
 
 
-def _disparadores(ctx) -> list[dict]:
-    """Los `[disparadores]` (telar.disparadores, docs/propuestas/disparadores.md): por cada `[atajos.x]` declarado a
-    mano, el disparador que da lo mismo, en TOML para copiar; los de reloj que no están en el crontab (lo declarado
-    que no corre); los de cambio sin bus, que nadie oye; los que se llaman como un periódico, que no corren. En otra máquina que la de los periódicos, que allá corren.
-    Sin disparadores ni atajos, nada."""
+def _periodicos(ctx) -> list[dict]:
+    """Los periódicos que no corren como se declararon (telar.periodicos): los que corren al cambiar, sin bus (nadie oye el
+    cambio) o en otra máquina que la de los periódicos. Y los `[disparadores]`, la forma de antes: por cada uno, el que lo
+    reemplaza, en TOML para copiar; los de reloj que no están en el crontab; los que se llaman como un periódico, que no
+    corren. Sin nada de eso, nada."""
+    from telar import bus as mod_bus
     from telar import disparadores as mod_disparadores
-    from telar.config import _valor_toml, clave_toml
+    from telar import periodicos
 
     cfg = ctx.config
     todos = tuple(getattr(cfg, "disparadores", ()))
-    de_tecla = {d.tecla for d in todos if d.tipo == "tecla" and d.activo}
     salida = []
-    ocupados = {d.nombre for d in todos}
-    for atajo in getattr(cfg, "atajos", ()):
-        if atajo.tecla in de_tecla:
-            continue
-        nombre = mod_disparadores.nombre_para(atajo, ocupados)
-        ocupados.add(nombre)
-        cuerpo = mod_disparadores.como_disparador(atajo)
-        toml = "\n".join([f"[disparadores.{clave_toml(nombre)}]", *(f"{k} = {_valor_toml(v)}" for k, v in cuerpo.items())])
-        salida.append(_r("disparadores", AVISO, f"[atajos.{clave_toml(atajo.tecla)}] es de la forma de antes: telar lo sigue leyendo",
-                         "cámbialo por:\n" + toml))
+    for d in todos:
+        donde = "a la configuración, como" if d.tipo == "tecla" else f"a {periodicos.ruta(cfg.origen)}, como"
+        salida.append(_r("disparadores", AVISO, f"[disparadores.{d.nombre}] es de la forma de antes: telar lo sigue leyendo",
+                         f"pásalo {donde}:\n{mod_disparadores.de_hoy(d)}"))
+    try:
+        al_cambiar = [p.nombre for p in periodicos.con_modulos(periodicos.leer(periodicos.ruta(cfg.origen)), cfg).procesos
+                      if p.al and p.activo]
+    except periodicos.ErrorDePeriodicos as e:
+        al_cambiar = []
+        salida.append(_r("periódicos", FALLA, str(e), "corrígelo: mientras no se entienda, ninguno corre"))
     solos = [d for d in todos if d.tipo != "tecla" and d.activo]
-    if solos and not mod_disparadores.corren_aqui(cfg):
-        salida.append(_r("disparadores", OK, f"los de reloj y de cambio corren en {cfg.periodicos_en} ([periodicos] en),"
-                         " con la configuración de allá: los de aquí no corren"))
+    if not periodicos.corren_aqui(cfg):
+        if solos or al_cambiar:
+            salida.append(_r("periódicos", OK, f"corren en {cfg.periodicos_en} ([periodicos] en), con lo que está declarado"
+                             f" allá: los de aquí no corren ({', '.join([*al_cambiar, *(d.nombre for d in solos)])})"))
         return salida
-    from telar import bus as mod_bus
-    from telar import periodicos
-
     # el que se llama como un periódico no corre (telar.periodicos.choques): es lo declarado que no hace nada
     chocan = periodicos.choques_aqui(cfg)
     for nombre, donde in chocan:
         salida.append(_r("disparadores", FALLA, f"[disparadores.{nombre}] se llama como un proceso de {donde}: no corre"
-                         " (los demás sí)", "cámbiale el nombre a uno de los dos"))
+                         " (los demás sí)", "bórralo de la configuración, o cámbiale el nombre"))
     solos = [d for d in solos if d.nombre not in dict(chocan)]
-    de_cambio = [d for d in solos if d.tipo == "cambio"]
-    if de_cambio and not mod_bus.hay_bus(cfg):
-        salida.append(_r("disparadores", AVISO, f"{', '.join(d.nombre for d in de_cambio)}: esperan un cambio, y sin bus no"
+    al_cambiar += [d.nombre for d in solos if d.tipo == "cambio"]
+    if al_cambiar and not mod_bus.hay_bus(cfg):
+        salida.append(_r("periódicos", AVISO, f"{', '.join(al_cambiar)}: esperan un cambio, y sin bus no"
                          " hay nodo que lo oiga", "[bus] url en la configuración, y telar serve --nodo (o telar nodo)"))
+    elif al_cambiar:
+        salida.append(_r("periódicos", OK, f"al cambiar algo corren: {', '.join(al_cambiar)}"))
     faltan = _fuera_del_crontab([d for d in solos if d.tipo == "reloj"])
     if faltan:
-        salida.append(_r("disparadores", AVISO, f"{', '.join(faltan)}: declarados con cuando, pero no están en el crontab",
+        salida.append(_r("periódicos", AVISO, f"{', '.join(faltan)}: declarados con cuando, pero no están en el crontab",
                          "telar periodicos aplicar"))
-    if todos and not salida:
-        cuantos = {t: sum(1 for d in todos if d.tipo == t) for t in ("reloj", "tecla", "cambio")}
-        salida.append(_r("disparadores", OK, ", ".join(f"{n} de {t}" for t, n in cuantos.items() if n)))
     return salida
 
 
@@ -1024,6 +1351,73 @@ def _partes(v: str) -> tuple[int, ...]:
     return tuple(int(p) for p in _re.findall(r"\d+", v)[:3])
 
 
+def _disco_frenado() -> list[dict]:
+    """El servicio de macOS que escribió un `telar instalar` de antes, sin ProcessType: launchd le frena el disco y lo que
+    recorre carpetas (`/proyectos`) tarda decenas de segundos (telar.instalacion.TIPO_LAUNCHD). Desplegar reinicia el
+    servicio, pero no vuelve a leer su plist: hay que instalarlo de nuevo."""
+    import plistlib
+
+    from telar import instalacion
+
+    ruta = instalacion.ruta_servicio()
+    if ruta.suffix != ".plist" or not ruta.is_file():
+        return []
+    try:
+        tipo = plistlib.loads(ruta.read_bytes()).get("ProcessType")
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return []
+    if tipo == instalacion.TIPO_LAUNCHD:
+        return []
+    return [_r("servicio", AVISO, "macOS le frena el disco a telar serve (su plist es de antes): la lista de proyectos puede"
+               " tardar decenas de segundos", "telar instalar --si (lo escribe de nuevo y reinicia el servicio)")]
+
+
+def _https_delante() -> list[dict]:
+    """Si se entra a la página por un https de `tailscale serve` (`--web-url` sin `--web-socket`), que Tailscale de verdad la
+    pase a su puerto: si no, `telar abrir` y las otras máquinas van a una dirección donde no contesta nadie. Una dirección
+    que no es de Tailscale no se revisa, y la de la puerta la revisa `_servidor`. En macOS tiene que pasarla a 127.0.0.1
+    (`instalacion.HTTPS_POR_LOCALHOST`): a la IP de Tailscale propia conecta y no contesta nunca."""
+    from urllib.parse import urlsplit
+
+    from telar import instalacion
+    from telar.ordenes.instalar import PUERTO_PAGINA, direccion_pagina, salud_corriendo
+
+    como = instalacion.pagina_del_servicio()
+    url = como.get("web_url", "")
+    try:
+        u = urlsplit(url)
+        host, entrada = u.hostname or "", u.port or 443
+    except ValueError:
+        host = ""
+    if not url or como.get("web_socket") or not host.endswith(".ts.net"):
+        return []
+    puerto = int(como["web_puerto"]) if como.get("web_puerto", "").isdigit() else PUERTO_PAGINA
+    base = instalacion.detras_del_https(puerto)
+    arreglo = (f"tailscale serve --bg --https={entrada} {base} (la pone en {url}), o telar instalar --web-url no "
+               "(vuelve a entrar por su puerto)")
+    try:
+        r = subprocess.run(["tailscale", "serve", "status", "--json"], capture_output=True, text=True, timeout=10)
+        dice = json.loads(r.stdout or "{}") if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        dice = None
+    if not isinstance(dice, dict):
+        return [_r("página", AVISO, f"se entra por {url}, y no pude preguntarle a Tailscale si la sirve", "tailscale serve status")]
+    sitio = (dice.get("Web") or {}).get(f"{host}:{entrada}") or {}
+    destino = str(((sitio.get("Handlers") or {}).get("/") or {}).get("Proxy") or "")
+    destino = destino.rstrip("/").replace("://localhost:", "://127.0.0.1:")
+    if destino == base:
+        if instalacion.HTTPS_POR_LOCALHOST and (salud := salud_corriendo()) and not salud.get("web_local"):
+            return [_r("página", AVISO, f"se entra por {url}, que Tailscale pasa a {base}, y telar serve no escucha ahí (es de"
+                       " antes, u otro programa ocupa ese puerto)", "telar instalar --si; si sigue, qué lo ocupa: "
+                       f"lsof -nP -iTCP:{puerto} -sTCP:LISTEN")]
+        return [_r("página", OK, f"{url} → {base}")]
+    if instalacion.HTTPS_POR_LOCALHOST and destino == direccion_pagina(puerto)[0]:
+        return [_r("página", AVISO, f"se entra por {url}, pero Tailscale la pasa a {destino}, la IP de esta misma máquina: en"
+                   " macOS no llega a ella, y la página no contesta nunca", arreglo)]
+    dice_que = f"Tailscale la pasa a {destino}, y la página está en {base}" if destino else "Tailscale no la sirve"
+    return [_r("página", AVISO, f"se entra por {url}, pero {dice_que}", arreglo)]
+
+
 def _version_mux(ctx) -> list[dict]:
     """La versión instalada contra la que el backend declara necesitar.
 
@@ -1118,8 +1512,8 @@ def _proveedores(ctx) -> list[dict]:
 
 
 def _tareas_del_tipo(ctx) -> list[dict]:
-    """Que un proveedor con `tipo = "tipo"` lea la carpeta de `[tipos.tarea]`: sus filas de `telar pendientes`
-    llevan `tarea:<id>`, y `telar objeto` abre esa dirección en la carpeta del tipo. Si son otras, la dirección
+    """Que un proveedor con `tipo = "tipo"` lea la carpeta de `[tipos.tarea]`: sus filas llevan
+    `tarea:<id>`, y `telar objeto` abre esa dirección en la carpeta del tipo. Si son otras, la dirección
     abre otra tarea con el mismo id, o ninguna. Es un aviso: los pendientes se ven igual."""
     t = next((x for x in getattr(ctx.config, "tipos", ()) if x.clave == "tarea"), None)
     salida = []
@@ -1138,6 +1532,105 @@ def _tareas_del_tipo(ctx) -> list[dict]:
             salida.append(_r("tareas", AVISO, f"{p.nombre} lee {suya} y [tipos.tarea] es {del_tipo}: "
                              "telar objeto tarea:<id> abriría otra tarea, o ninguna",
                              f"pon en [proveedores.{p.nombre}] carpeta la misma de [tipos.tarea]"))
+    return salida
+
+
+def _tareas_de_carpeta(ctx) -> list[dict]:
+    """Lo que un repositorio declara de sus tareas (`.telar/tareas.yaml`, telar.tareas_de_carpeta) y no se puede usar, y las
+    que no se leyeron. Lo que dice cada tarea lo revisa `telar tareas validar`."""
+    from telar import tareas_de_carpeta as mod
+
+    if not mod.declaraciones(ctx.config)[0] and not mod.declaraciones(ctx.config)[1]:
+        return []
+    salida = [_r("tareas", AVISO, f"{donde}: {motivo}", "corrígelo en su repositorio; qué va en cada campo: telar tareas validar")
+              for donde, motivo in mod.leer(ctx.config, todas=True)[1].items()]
+    for lugar in mod.lugares(ctx.config)[0]:
+        try:
+            if not mod.prefijo(lugar):
+                salida.append(_r("tareas", AVISO, f"{lugar.repo}: {lugar.relativa or 'la raíz'} tiene tareas y no dice su "
+                                 "prefijo: las nuevas van a la carpeta única",
+                                 f"declara {mod.CLAVE_PREFIJO} en el frontmatter de su README.md, o en el de una carpeta de más arriba"))
+        except mod.ErrorDeDeclaracion as e:
+            salida.append(_r("tareas", AVISO, str(e), "de 2 a 5 letras minúsculas"))
+    salida += _indice_sin_driver(mod.lugares(ctx.config)[0])
+    return salida
+
+
+def _indice_sin_driver(lugares) -> list[dict]:
+    """Los repositorios con tareas cuyos README con índice no marca `merge=telar-indice` en `.gitattributes`: ahí, dos copias
+    que agregan una tarea a la vez chocan en git (telar.fusion_indice). Solo se avisa: el `.gitattributes` es del
+    repositorio, y lo escribe quien lo cuida."""
+    import subprocess
+
+    from telar import fusion_indice
+    from telar import tareas_de_carpeta as mod
+
+    por_repo: dict = {}
+    for lugar in lugares:
+        try:
+            if lugar.leeme.is_file() and mod.seccion(lugar.leeme.read_text(encoding="utf-8").splitlines()) is not None:
+                por_repo.setdefault(lugar.raiz, []).append(lugar.leeme.relative_to(lugar.raiz).as_posix())
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue
+    salida = []
+    for raiz, leemes in por_repo.items():
+        try:
+            r = subprocess.run(["git", "-C", str(raiz), "check-attr", "merge", "--", *leemes], capture_output=True, text=True,
+                               timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        sin = [x.split(": merge: ")[0] for x in r.stdout.splitlines() if not x.endswith(f": merge: {fusion_indice.DRIVER}")]
+        if r.returncode == 0 and sin:
+            salida.append(_r("tareas", AVISO, f"{raiz.name}: {len(sin)} README con índice de tareas sin `merge={fusion_indice.DRIVER}` "
+                             f"({', '.join(sin[:3])}{'…' if len(sin) > 3 else ''}): dos copias que agregan una tarea a la vez chocan",
+                             f"agrega `README.md merge={fusion_indice.DRIVER}` al .gitattributes del repositorio"))
+    return salida
+
+
+def _mundos_de_las_tareas(ctx) -> list[dict]:
+    """Lo que queda de cuando una tarea decía su `area` y no su `mundo`: las que todavía la dicen (hay que migrarlas) y,
+    si ninguna la dice, las `areas` de la configuración que ya no hacen falta. También las que dicen un mundo que aquí no
+    se declara. Las tareas de otra máquina se le piden solo si aquí quedan `areas`."""
+    from telar import mundos
+    from telar.servicios import ErrorDeServicio
+    from telar.servicios import tipos as servicio
+
+    cfg = ctx.config
+    hay = mundos.declarados(cfg)
+    t = next((x for x in getattr(cfg, "tipos", ()) if x.clave == "tarea"), None)
+    if not hay:
+        return []
+    salida = []
+    for p in cfg.proveedores_activos():
+        area = p.opciones.get("area")
+        if isinstance(area, str) and area and not p.opciones.get("mundo"):
+            salida.append(_r("mundos", AVISO, f"[proveedores.{p.nombre}] area = \"{area}\" es lo de antes de `mundo`",
+                             f"cámbiala por mundo = \"{mundos.de_antes(cfg, area) or hay[0]}\""))
+    con_areas = [m.nombre for m in cfg.mundos if m.areas]
+    if t is None or not (t.carpeta or con_areas):
+        return salida
+    try:
+        if t.carpeta and not t.en:
+            tareas = [x for x, _ in servicio.indice(ctx, "tarea").consultar()]
+        else:
+            tareas = servicio.lista(ctx, "tarea", todas=True).tareas if con_areas else []
+    except (ErrorDeServicio, OSError) as e:
+        return [*salida, _r("mundos", AVISO, f"no pude leer las tareas para saber si alguna dice todavía `area`: {e}")]
+    de_antes = [x.id for x in tareas if x.area]
+    if de_antes:
+        en = f" (en {t.en})" if t.en else ""
+        salida.append(_r("mundos", AVISO, f"{len(de_antes)} tareas dicen `area:` y no `mundo:`; se leen igual, por las "
+                         "`areas` de [mundos]", f"telar mundos migrar-tareas --ver{en}, y sin --ver"))
+    elif con_areas:
+        salida.append(_r("mundos", AVISO, f"ninguna tarea dice ya `area:`: las `areas` de {', '.join(con_areas)} no hacen falta",
+                         "quítalas de la configuración: " + ", ".join(f"[mundos.{m}] areas" for m in con_areas)))
+    viejas = sorted({x.mundo for x in tareas if x.mundo and x.mundo not in hay and mundos.vigente(cfg, x.mundo)})
+    if not t.en and viejas:
+        salida.append(_r("mundos", AVISO, f"hay tareas con el nombre de antes de un mundo: {', '.join(viejas)} (se leen igual)",
+                         "telar mundos migrar-tareas"))
+    if not t.en and (raros := sorted({x.mundo for x in tareas if x.mundo and not mundos.vigente(cfg, x.mundo)})):
+        salida.append(_r("mundos", AVISO, f"hay tareas de un mundo que aquí no se declara: {', '.join(raros)} "
+                         "(valen por la carpeta de su proyecto)", "declara [mundos.<nombre>], o cámbiales el mundo"))
     return salida
 
 

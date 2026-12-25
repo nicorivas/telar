@@ -58,13 +58,13 @@ def _idea(ctx, d: dict) -> dict:
     try:
         if d.get("accion") == "tarea":
             return productos.nueva_tarea(ctx, str(d.get("direccion") or ""), str(d.get("titulo") or ""),
-                                         vence=str(d.get("vence") or ""))
+                                         vence=str(d.get("vence") or ""), mas=campos)
         if d.get("direccion"):
             return productos.cambiar(ctx, str(d["direccion"]), campos, version=str(d.get("version") or "") or None,
                                      nota=str(d.get("nota") or ""))
         return productos.crear(ctx, str(d.get("producto") or ""), str(d.get("titulo") or ""), campos, str(d.get("texto") or ""))
     except productos.ErrorDeProductos as e:
-        raise ErrorDeServicio(str(e), e.codigo) from e
+        raise ErrorDeServicio(str(e), e.codigo, e.datos) from e
 
 
 def _campo(ctx, d: dict) -> dict:
@@ -91,14 +91,15 @@ DE_LA_PAGINA = ("menu", "abrir")
 
 
 def modulo_de(ctx, origen: str):
-    """El módulo que dibujó ese lienzo: el que trae ese bloque (su pestaña), esa app o esa pantalla de configuración
-    («config:<módulo>»). None si no es de un módulo."""
+    """El módulo que dibujó ese lienzo: el que trae esa pestaña («bloque:<clave>»), esa app («app:<clave>») o esa pantalla
+    de configuración («config:<módulo>»). None si no es de un módulo."""
+    from telar import modulos as mod_modulos
+
     tipo, _, clave = origen.partition(":")
-    for m in getattr(ctx.config, "modulos", ()):
-        if m.nombre == clave and ((tipo == "bloque" and m.pestana) or (tipo == "app" and m.app)
-                                  or (tipo == "config" and m.configurar)):
-            return m
-    return None
+    if tipo == "config":
+        return next((m for m in getattr(ctx.config, "modulos", ()) if m.nombre == clave and m.configurar), None)
+    aparece = {"bloque": "pestana", "app": "apps"}.get(tipo)
+    return mod_modulos.vista_de(ctx.config, clave, aparece) if aparece else None
 
 
 def _consulta(ctx, m, datos: dict) -> dict:
@@ -113,7 +114,8 @@ def _consulta(ctx, m, datos: dict) -> dict:
         raise ErrorDeServicio(f"el módulo «{m.nombre}» no tiene la consulta «{verbo}»", 404)
     if not isinstance(params, dict):
         raise ErrorDeServicio("los parámetros de una consulta van en un objeto", 422)
-    return servicio_modulos.consultar(ctx, m.nombre, verbo, params)
+    # el lienzo es la página de la persona: si contesta, contesta ella (el `por` de sus params no cuenta)
+    return servicio_modulos.consultar(ctx, m.nombre, verbo, params, por="persona")
 
 
 def pedir(ctx, origen: str, orden: str, datos: dict) -> dict:
@@ -137,9 +139,14 @@ def pedir(ctx, origen: str, orden: str, datos: dict) -> dict:
         raise ErrorDeServicio(f"el módulo «{m.nombre}» no declara «{orden}» en su [permisos] ordenes", 403)
     decision = concesiones.decision(ctx.config, m.nombre, orden)
     if decision != "concedido":
+        if not decision:
+            # nadie la contestó: espera a la persona como decisión (concesion:<módulo>/<orden>), aunque se cierre la página
+            concesiones.pedir(ctx.config, m.nombre, orden, origen, ORDENES[orden][1])
         raise ErrorDeServicio(
             f"el módulo «{m.nombre}» pide {ORDENES[orden][1]}" + ("; se le negó" if decision == "negado" else ""), 403,
-            {"permiso": {"modulo": m.nombre, "orden": orden, "descripcion": ORDENES[orden][1], "decision": decision}})
+            {"permiso": {"modulo": m.nombre, "orden": orden, "descripcion": ORDENES[orden][1], "decision": decision,
+                         # la decisión en su forma común (telar esperas), que se contesta con `contestar`
+                         "direccion": f"concesion:{m.nombre}/{orden}"}})
     return {"orden": orden, "datos": ORDENES[orden][0](ctx, datos)}
 
 
@@ -151,6 +158,8 @@ def conceder(ctx, modulo: str, orden: str, decision: str) -> dict:
         raise ErrorDeServicio(f"«{orden}» no es algo que un lienzo pueda pedir", 400)
     if not any(m.nombre == modulo for m in getattr(ctx.config, "modulos", ())):
         raise ErrorDeServicio(f"no hay un módulo «{modulo}»", 404)
+    # contestada, de cualquier forma: ya no espera a la persona
+    concesiones.olvidar_pedida(ctx.config, modulo, orden)
     if decision == "olvidar":  # «solo esta vez»: se corrió, y la próxima se vuelve a preguntar
         concesiones.quitar(ctx.config, modulo, orden)
         return concesiones.leer(ctx.config)

@@ -33,6 +33,7 @@ Su definición, si la tiene, es un `agente.toml` al lado de su CLAUDE.md (docs/p
     mundo = "personal"       el de `[mundos]` del que es: solo se ve con ese mundo puesto (o ambos). Le gana a
                              la ruta de su carpeta y a las etiquetas de su hilo, en cada máquina que declare ese
                              mundo (`mundos.de_agente`); en una que no lo declara, sin clasificar
+    contexto = ["registro"]  los módulos cuyo `[contexto]` recibe entero al arrancar; de los demás, una línea
     fuera_de_su_mundo = "esconder"   qué pasa con él (su hilo, sus hijos, lo que espera de él, lo de su carpeta) con
                              otro mundo puesto: «al-final» (el de fábrica: la barra no lo muestra; ⌘K, la vista de
                              agentes y la instrucción, solo en el modo todo, al final), «esconder» (no sale en
@@ -69,7 +70,7 @@ _ENTRADA = re.compile(r"^(?:#{2,3}\s+|-\s+)?(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{
 DEFINICION = "agente.toml"
 #: los campos que telar usa hoy, y los que acepta y muestra sin usarlos todavía (primitivas.md, «Qué es un agente»)
 USADOS = ("nombre", "para", "modelo", "residente", "hilos", "lugar", "publico", "politica", "icono", "mundo",
-          "fuera_de_su_mundo")
+          "fuera_de_su_mundo", "contexto")
 SIN_USO = ("instrucciones", "memoria", "capacidades")
 #: cómo está un residente (docs/propuestas/disparadores.md, decisión 7): siempre vivo, abierto cuando le llega
 #: algo (el de siempre), o esperando a que lo abra la persona
@@ -120,6 +121,8 @@ class Agente:
     mundo: str = ""
     #: qué pasa con él con otro mundo puesto (FUERAS): al-final (el de fábrica), esconder o ver
     fuera_de_su_mundo: str = FUERAS[0]
+    #: los módulos cuyo `[contexto]` recibe entero al arrancar (de los demás, una línea: telar.ordenes.agente)
+    contexto: tuple[str, ...] = ()
     #: su `[politica]`: {permite, pregunta, niega} → reglas de permiso del motor
     politica: dict = field(default_factory=dict, compare=False, hash=False)
     definicion: Path | None = None
@@ -211,6 +214,12 @@ def leer_definicion(carpeta: Path) -> tuple[dict, tuple[str, ...]]:
                 valido[clave] = tuple(x.strip() for x in valor)
             else:
                 problemas.append(f"hilos: se esperaba una lista de nombres, llegó {valor!r}: se ignora")
+        elif clave == "contexto":
+            # si esos módulos están instalados lo dice `telar doctor`, que tiene la configuración
+            if isinstance(valor, list) and all(isinstance(x, str) and x.strip() and not _con_control(x) for x in valor):
+                valido[clave] = tuple(x.strip() for x in valor)
+            else:
+                problemas.append(f"contexto: se esperaba una lista de módulos, llegó {valor!r}: se ignora")
         elif clave == "lugar":
             if isinstance(valor, str) and valor.strip() and not re.search(r"\s", valor.strip()) and not _con_control(valor):
                 valido[clave] = valor.strip()
@@ -320,7 +329,7 @@ def descubrir(config, vinculos: dict[str, str] | None = None) -> list[Agente]:
                              en=(extra.en if extra and extra.en else "") or definido.get("lugar", ""),
                              para=definido.get("para", ""), modelo=definido.get("modelo", ""),
                              presencia=definido.get("presencia", "a-pedido"), publico=definido.get("publico", False),
-                             politica=definido.get("politica", {}),
+                             politica=definido.get("politica", {}), contexto=definido.get("contexto", ()),
                              icono=definido.get("icono", "") or (nombre[:1].upper() if nombre else "◆"),
                              mundo=definido.get("mundo", ""),
                              fuera_de_su_mundo=definido.get("fuera_de_su_mundo", FUERAS[0]),
@@ -368,12 +377,12 @@ def del_hilo(config, hilo: str) -> Agente | None:
     return None
 
 
-def argumentos_de(a: Agente, motor=None, *, con_config: bool = True) -> list[str]:
-    """Lo que va después del prompt al abrir su sesión: el modelo que declara (si el motor sabe elegirlo)
-    y los `argumentos` de esta máquina. Donde se pisan gana la máquina: si `argumentos` ya trae la
-    bandera del modelo (`--model opus` o `--model=opus`), la del agente.toml no se agrega. Sin `con_config`,
-    solo el modelo. Un motor sin `con_modelo` (uno de afuera, que cumple solo el Protocol) no elige modelo."""
-    propios = list(a.argumentos) if con_config else []
+def argumentos_de(a: Agente, motor=None) -> list[str]:
+    """Lo que va después del prompt al abrir o retomar su sesión: el modelo que declara (si el motor sabe elegirlo), su
+    `[politica]` y los `argumentos` de esta máquina. Donde se pisan gana la máquina: si `argumentos` ya trae la
+    bandera del modelo (`--model opus` o `--model=opus`), la del agente.toml no se agrega. Un motor sin `con_modelo`
+    (uno de afuera, que cumple solo el Protocol) no elige modelo. Quien arma una línea de comando no llama a esta, sino
+    a `telar.agente.lanzar.con_lo_suyo`, que la usa para todos."""
     con_modelo = getattr(motor, "con_modelo", None) if motor is not None else None
     modelo = list(con_modelo(a.modelo)) if (con_modelo is not None and a.modelo) else []
     if modelo and any(x == modelo[0] or x.startswith(modelo[0] + "=") for x in a.argumentos):
@@ -381,7 +390,28 @@ def argumentos_de(a: Agente, motor=None, *, con_config: bool = True) -> list[str
     # su `[politica]`, en los permisos del motor, para esta sesión
     con_politica = getattr(motor, "con_politica", None) if motor is not None else None
     politica = list(con_politica(a.politica)) if (con_politica is not None and any(a.politica.values())) else []
-    return [*modelo, *politica, *propios]
+    return [*modelo, *politica, *a.argumentos]
+
+
+def banderas_que_faltan(args, esperados) -> list[str]:
+    """Cuáles de los argumentos `esperados` no están en la línea de comando `args` de un proceso, por su bandera (lo que
+    no lleva una adelante, tal cual). `args` es lo que da `ps`, que pierde las comillas: las dos se comparan partidas en
+    palabras. Cada bandera, con todos sus valores y nada más: con otro valor, o con uno de más, falta."""
+    grupos: list[list[str]] = []
+    for x in esperados:
+        if x.startswith("-") or not grupos:
+            grupos.append([])
+        grupos[-1].append(x)
+    linea = list(args)
+    faltan = []
+    for grupo in grupos:
+        palabras = " ".join(grupo).split()
+        n = len(palabras)
+        esta = any(linea[i:i + n] == palabras and (i + n == len(linea) or linea[i + n].startswith("-"))
+                   for i in range(len(linea) - n + 1))
+        if palabras and not esta:
+            faltan.append(palabras[0].partition("=")[0])
+    return list(dict.fromkeys(faltan))
 
 
 def como_json(a: Agente) -> dict:
@@ -397,6 +427,7 @@ def como_json(a: Agente) -> dict:
             "para": a.para, "modelo": a.modelo, "residente": a.residente, "presencia": a.presencia,
             "publico": a.publico, "icono": a.icono, "mundo": a.mundo, "fuera_de_su_mundo": a.fuera_de_su_mundo,
             "politica": {k: list(v) for k, v in a.politica.items()}, "hilos": list(a.hilos),
+            "contexto": list(a.contexto),
             "en": a.en, "sin_uso": sin_uso, "problemas": list(a.problemas)}
 
 
@@ -420,6 +451,16 @@ def poner_fuera(carpeta: Path, valor: str) -> Path:
             donde -= 1   # antes de la línea en blanco que separa la tabla
         lineas.insert(donde, f'fuera_de_su_mundo = "{valor}"')
     ruta.write_text("\n".join(lineas) + "\n", encoding="utf-8")
+    return ruta
+
+
+def poner_mundo(carpeta: Path, mundo: str) -> Path:
+    """Escribe `mundo` en el agente.toml de esa carpeta y devuelve su ruta: solo esa línea, en su lugar (lo demás queda
+    igual). Es para uno que ya lo dice: al renombrar un mundo (telar.mundos.pasar_al_nombre_de_hoy)."""
+    from telar import tablas_toml
+
+    ruta = carpeta / DEFINICION
+    ruta.write_text(tablas_toml.poner(ruta.read_text(encoding="utf-8-sig"), (), "mundo", mundo), encoding="utf-8")
     return ruta
 
 
@@ -503,7 +544,7 @@ def memoria(carpeta: Path) -> list[dict]:
 
 def pagina(a: Agente) -> dict:
     """El home de un agente, con la forma del contrato de una página (docs/contratos.md)."""
-    from telar.ordenes.seccion import correr
+    from telar.paginas import correr
 
     bloques: list[dict] = []
     subtitulo = ""
@@ -543,7 +584,7 @@ CLAUDE_NUEVO = """# {nombre}
 
 Eres {nombre}, un agente residente de telar: vives en esta carpeta y tu conversación dura (cuando pesa demasiado,
 telar te pide un relevo y empiezas otra que lo lee). Te llegan encargos de tu persona y de otros hilos
-(`telar encargar {clave} "…"`): hazlos y ciérralos con su resultado (`telar objeto encargo:<id> cerrar`).
+(`telar mensaje {clave} "…" --modo encargo`): hazlos y ciérralos con su resultado (`telar objeto encargo:<id> cerrar`).
 
 ## Cómo trabajas
 
@@ -651,6 +692,10 @@ def crear(config, ruta_config: Path, nombre: str, *, para: str = "", icono: str 
     if clave in eliminados_marcados(config):
         # uno nuevo con la carpeta de uno eliminado: la marca «eliminado» (de aquí o de otra máquina) ya no vale
         marcar(config, clave, "vivo", nombre=nombre)
+    from telar import cambios
+    from telar.direcciones import direccion_de
+
+    cambios.anotar(config, "agentes", direccion_de("agente", clave), "crear")
     return {"clave": clave, "nombre": nombre, "carpeta": str(d), "configurado": configurado}
 
 
@@ -773,6 +818,10 @@ def marcar(config, clave: str, estado: str, *, maquina: str = "", nombre: str = 
     tmp = ruta.with_name(f".{ruta.name}.{os.getpid()}")
     tmp.write_text(json.dumps(marcas, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(ruta)
+    from telar import cambios
+    from telar.direcciones import direccion_de
+
+    cambios.anotar(config, "agentes", direccion_de("agente", clave), estado)
 
 
 def _instante(cuando: str):

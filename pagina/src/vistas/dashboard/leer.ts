@@ -1,5 +1,5 @@
 // La ficha de un ítem de una pestaña de lectura: un proveedor con `pestana` y `vista = "lectura"` (un feed de cosas
-// para leer). Es la misma ficha que la de una tarea (`telar tarea`, el contrato de una página: título, subtítulo,
+// para leer). Es la misma ficha que la de una tarea (`cli.tarea`, el contrato de una página: título, subtítulo,
 // bloques y acciones, y los campos que solo usa esta vista: `temas`, `fuente`, `fecha`, `estado`, `relevante`,
 // `comentarios`, `guardada` y `original`), dibujada para leerla con calma y no para despacharla. De arriba abajo, en
 // el orden en que se lee (docs/contratos.md, «La ficha de una lectura»):
@@ -38,10 +38,12 @@ import type { Boton } from '../../componentes/boton';
 import type { AccionDePantalla } from '../../componentes/pantalla';
 import { circulo } from '../../componentes/circulo';
 import { pieza } from '../../componentes/item';
-import { cabecera, Plegado, type Memoria } from '../../componentes/seccion';
+import { cabecera, Plegado } from '../../componentes/seccion';
+import { enNavegador } from '../../web/memoria';
 import { esc } from '../../estilo';
 import { C, I } from '../../web/iconos';
 import * as guardado from '../../web/guardado';
+import { conTeclas } from '../../web/mensaje-campo';
 import * as ui from '../../web/ui';
 import { mdSimple } from './pagina';
 import { NOMBRE_PRI, marcasLectura } from './fila-tarea';
@@ -86,12 +88,7 @@ const esEscribir = (a: cli.JsonAccionPagina) => !!(a.al_hilo && a.mensaje && a.p
 
 // ── lo que se recuerda ───────────────────────────────────────────────────────────
 
-/** Cómo dejó la persona cada sección (plegada o abierta): en el navegador, para todas las fichas. */
-const memoria: Memoria = {
-    get<T>(clave: string): T | undefined { try { return JSON.parse(localStorage.getItem(clave) ?? 'null') ?? undefined; } catch { return undefined; } },
-    update(clave: string, valor: unknown) { try { localStorage.setItem(clave, JSON.stringify(valor)); } catch { /* sin almacén: dura lo que la página */ } return Promise.resolve(); },
-};
-const plegado = new Plegado(() => memoria, 'telar.leer.plegado');
+const plegado = new Plegado(() => enNavegador, 'telar.leer.plegado');
 
 /** De cada ficha, mientras dure la página: la tarjeta de vínculo abierta (por su ruta: la ficha se repinta después de
  *  cada acto), si el texto del curador se ve entero, y las notas del grafo que se buscaron para vincular y todavía no. */
@@ -365,8 +362,9 @@ export function actosEnBarra(c: Contexto): AccionDePantalla[] {
 /** Lo que dice el campo de comentario: después de marcar la relevancia sin decir por qué, la invitación a decirlo. */
 export function placeholderComentario(p: cli.JsonPagina): string {
     const ultimo = p.comentarios?.at(-1)?.fecha ?? '';
-    if (p.relevante && p.relevante.fecha > ultimo) return `¿por qué ${p.relevante.valor === 'si' ? 'sí' : 'no'}? si quieres · ⏎ lo guarda como comentario`;
-    return 'escribe un comentario · ⏎ lo guarda, ⇧⏎ línea nueva';
+    // con el teclado de la pantalla, sin las teclas: ahí ⏎ es una línea nueva (web/mensaje-campo.ts)
+    if (p.relevante && p.relevante.fecha > ultimo) return conTeclas(`¿por qué ${p.relevante.valor === 'si' ? 'sí' : 'no'}? si quieres`, '⏎ lo guarda como comentario');
+    return conTeclas('escribe un comentario', '⏎ lo guarda, ⇧⏎ línea nueva');
 }
 
 // ── las notas que nombra el texto ────────────────────────────────────────────────

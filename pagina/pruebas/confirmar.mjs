@@ -75,17 +75,17 @@ class Nodo {
     closest(sel) { for (let n = this; n && n.tagName; n = n.parentElement) if (n.tagName !== '#TEXT' && n.matches(sel)) return n; return null; }
     contains(n) { for (; n; n = n.parentElement) if (n === this) return true; return false; }
 }
-/** Un selector simple: tag, .clase, [atributo] o [atributo="valor"], juntos (sin combinadores). */
+/** Un selector simple: tag, .clase, [atributo], [atributo="valor"] o [atributo^="valor"], juntos (sin combinadores). */
 function calza(n, sel) {
     const m = sel.match(/^([a-zA-Z]*)((?:\.[\w-]+)*)((?:\[[^\]]+\])*)$/);
     if (!m) return false;
     if (m[1] && n.tagName !== m[1].toUpperCase()) return false;
     const clases = n.className.split(/\s+/);
     if (m[2] && !m[2].split('.').filter(Boolean).every(c => clases.includes(c))) return false;
-    for (const a of m[3].matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)) {
+    for (const a of m[3].matchAll(/\[([\w-]+)(?:(\^?)="([^"]*)")?\]/g)) {
         if (a[1] === 'tabindex') { if (n.tabIndex < 0) return false; continue; }
         if (!(a[1] in n.atributos)) return false;
-        if (a[2] !== undefined && n.atributos[a[1]] !== a[2]) return false;
+        if (a[3] !== undefined && !(a[2] ? n.atributos[a[1]].startsWith(a[3]) : n.atributos[a[1]] === a[3])) return false;
     }
     return true;
 }
@@ -224,6 +224,45 @@ const B = require(salida);
     assert.equal(await contesta(r), undefined, '⎋ cancela');
 }
 
+// 6b. con un campo que se puede dejar vacío (la razón al cerrar una tarea): no se lleva el foco, y confirmar sin escribir es lo
+//     de siempre; lo escrito llega al apretar el botón, con un clic, con su acorde o con ⏎ dos veces; al cancelar, no
+{
+    let dicho;
+    const pedir = o => { dicho = undefined; return B.preguntar('¿✓ hecha? Llamar al municipio', ['✓ hecha'], { foco: 'cancelar', opcional: { placeholder: 'cómo se sabe (opcional)', escrito: t => { dicho = t; } }, ...o }); };
+    const elCampo = () => abierta().querySelector('input.opcional');
+    let r = pedir();
+    assert.equal(elCampo().atributos.placeholder, 'cómo se sabe (opcional)');
+    assert.equal(enFoco(), botones().at(-1), 'el foco, en cancelar como siempre: no en el campo');
+    tecla('Enter', { metaKey: true });
+    assert.deepEqual([await contesta(r), dicho], ['✓ hecha', ''], 'sin escribir nada, confirma igual');
+    r = pedir();
+    elCampo().value = '  lo dijo Ana el lunes ';
+    elCampo().focus();
+    tecla('Enter');
+    assert.ok(await sigueAbierta(r), '⏎ en el campo no confirma');
+    assert.equal(enFoco(), botones()[0], 'pasa al botón');
+    tecla('Enter');
+    assert.deepEqual([await contesta(r), dicho], ['✓ hecha', 'lo dijo Ana el lunes'], 'y otro ⏎ lo aprieta, con lo escrito');
+    r = pedir();
+    elCampo().value = 'el acta';
+    elCampo().focus();
+    tecla('Enter', { metaKey: true });
+    assert.deepEqual([await contesta(r), dicho], ['✓ hecha', 'el acta'], '⌘⏎, también desde el campo');
+    r = pedir({ destruye: true });
+    elCampo().value = 'ya no';
+    elCampo().focus();
+    tecla('Backspace', { metaKey: true });
+    assert.ok(await sigueAbierta(r), '⌘⌫ en el campo borra lo escrito: es del campo');
+    botones().at(-1).click();
+    assert.deepEqual([await contesta(r), dicho], [undefined, undefined], 'cancelar no da lo escrito');
+    assert.ok(!escapados.includes('Enter'), 'el ⏎ del campo no sigue a la página');
+    escapados.length = 0;
+    r = B.preguntar('¿Instalar telar 9.9?', ['Instalar']);
+    assert.equal(elCampo(), null, 'sin pedirlo, no hay campo');
+    tecla('Enter');
+    await contesta(r);
+}
+
 // 7. escribir: «⌘⏎ enviar · ⎋ cancelar»; ⌘⏎ desde el área envía lo escrito; ⏎ es una línea más
 {
     const r = B.escribir({ titulo: 'a Secretaría' });
@@ -310,7 +349,7 @@ for (const p of archivos) {
         }
         // un botón que no se sabe (el nombre de una acción que viene de afuera): el foco en cancelar, y peligro según su verbo
         if (botonesDe.some(a => /\.nombre$/.test(a))) assert.match(opciones, /foco: 'cancelar', destruye: DESTRUYE\.test\(/, `${rel}: una acción de afuera:\n${ll.texto}`);
-        // y los que la variable dice (borrar o volver un modo, borrar un mundo, descartar un retenido)
+        // y los que la variable dice (borrar o volver un modo, borrar un mundo)
         if (botonesDe.some(a => /^(boton|p\.boton)$/.test(a))) assert.match(opciones, /destruye: true/, `${rel}: ${ll.texto}`);
     }
 }
@@ -327,9 +366,12 @@ const leer = p => sinComentarios(readFileSync(path.join(src, p), 'utf8'));
     assert.ok(v.indexOf('teclasDeBotones(d)') > 0 && v.indexOf('teclasDeBotones(d)') < v.indexOf('o.montar?.(d, cerrar)'), 'abrirVentana: las teclas de los botones, antes que montar');
     // pieVentana es la banda
     assert.match(leer('componentes/ventana.ts'), /pieVentana = \(acciones: Boton\[\]\): string => pieBotones\(acciones\)/);
-    // contestar: su botón, en el de peligro con ⌘⌫ si quita, y ⏎ no lo hace (la prueba de su HTML, en prueba:contestar)
-    assert.match(leer('componentes/contestar.ts'), /tono: destruye \? 'peligro' : 'accion', tecla: destruye \? '⌘⌫' : '⏎'/);
-    assert.match(leer('web/contestar.ts'), /ev\.preventDefault\(\);\s*if \(quita\(c, s\)\) return;\s*void mandar\(\);/, 'contestar: ⏎ no hace lo que quita');
+    // de un clic (una fila de una tarjeta de Táctica): lo que sale al mundo o corre algo pide mirar (el foco en cancelar,
+    // sin rojo; lo que se pregunta, en componentes/contestar.ts, `deUnClic`: prueba:contestar)
+    // «ahora no» (lo que dejó hecho un agente, de aprobar) no destruye: ni pregunta ni está en el catastro de lo que destruye
+    assert.doesNotMatch(leer('componentes/contestar.ts'), /Descartar lo que dejó hecho/, '«ahora no» no pregunta');
+    assert.ok(!B.CONFIRMACIONES.some(c => c.clase === 'destruye' && /dejó hecho un agente, de un clic/.test(c.que)), '«ahora no» no está entre lo que destruye');
+    assert.match(leer('web/contestar.ts'), /ui\.aviso\(p\.pregunta, hace, \{ foco: 'cancelar', detalle: p\.detalle \}\)\) === hace;/, 'contestar de un clic: se mira');
     // la instrucción: «⌘⏎ mandar · ⎋ cancelar», y sus teclas
     const ins = leer('web/instruccion.ts');
     assert.match(ins, /boton\(\{ texto: 'mandar', tecla: '⌘⏎'/);
@@ -339,8 +381,9 @@ const leer = p => sinComentarios(readFileSync(path.join(src, p), 'utf8'));
     const mu = leer('web/mudanza.ts');
     assert.match(mu, /texto: 'llevar igual', color: C\.hecho, tecla: '⏎'/);
     assert.match(mu, /cancelar\('no llevarlo', null\)/);
-    assert.match(mu, /teclasDeBotones\(c\)/);
-    assert.match(mu, /addEventListener\('cancel', e => \{ e\.preventDefault\(\); botones\.querySelector<HTMLElement>\('\[data-tecla="⎋"\]'\)\?\.click\(\); \}\)/);
+    // sus teclas las pone abrirVentana; ⎋ (y un clic fuera, que no cierra) aprieta su botón de ⎋ por `puedeCerrar`
+    assert.match(mu, /abrirVentana\(/);
+    assert.match(mu, /puedeCerrar: \(\) => \{ botones\.querySelector<HTMLElement>\('\[data-tecla="⎋"\]'\)\?\.click\(\); return false; \}/);
     assert.doesNotMatch(mu, /C\.quitar/, 'la mudanza: nada en rojo (no llevarlo es cancelar)');
     // soltar en la terminal: «⏎ guardar · ⎋ no», y sus teclas
     const te = leer('web/terminal.ts');

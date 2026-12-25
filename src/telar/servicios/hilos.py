@@ -45,7 +45,10 @@ class Hilo(BaseModel):
     archivado: bool = False
     vinculado: bool = False
     ruta: str = ""
+    #: su carpeta relativa a la raíz de la máquina de su agente: «.» la raíz, con `../` fuera de ella, "" si no se sabe
     relativa: str = ""
+    #: su carpeta para mostrarla: la relativa, la raíz o la ruta con «~» (`~/worktrees/x`); nunca «.» ni «..»
+    lugar: str = ""
     arquetipo: str = ""
     #: el repositorio de `[repos]` al que pertenece su carpeta (telar.perfil.repo_de); "" si ninguno
     repo: str = ""
@@ -71,6 +74,9 @@ class Hilo(BaseModel):
     alcanzable: bool | None = None
     #: desde cuándo está fuera de línea su máquina (ISO), si `alcanzable` es `False`
     fuera_de_linea_desde: str = ""
+    #: si telar está operando su terminal por su cuenta (telar.rotacion.operacion): {operacion, origen, paso, espera,
+    #: desde, paso_desde}; None si no
+    operando: dict | None = None
     ficha: Ficha | None = None
 
 
@@ -93,6 +99,8 @@ class OtroHilo(BaseModel):
     alcanzable: bool = True
     #: desde cuándo está fuera de línea su máquina (ISO), si `alcanzable` es `False`
     fuera_de_linea_desde: str = ""
+    #: si telar está operando su terminal allá (telar.rotacion.operacion), como lo publicó su máquina; None si no
+    operando: dict | None = None
 
 
 class Maquina(BaseModel):
@@ -117,6 +125,9 @@ class Hilos(BaseModel):
     raiz: str
     multiplexor: str
     aviso: str = ""
+    #: el multiplexor está y no se lo ve (su porqué, telar.mux.base.Ciego): `viva` es falso porque no se sabe, y los
+    #: hilos sin ventana son los que telar no puede ver, no los que se cerraron. "" si se lo ve
+    ciego: str = ""
     orden: str
     clientes: list[int] = Field(default_factory=list)
     hilos: list[Hilo]
@@ -154,6 +165,7 @@ def hilos(ctx, *, vivos: bool = False, red: bool = False, con_ficha: bool = True
         "raiz": str(tel.raiz),
         "multiplexor": ctx.config.multiplexor,
         "aviso": tel.aviso,
+        "ciego": tel.ciego,
         "orden": orden,
         "clientes": _clientes(tel),
         "hilos": [_con_maquina(_con_repo(_comun.json_hilo(h, tel, con_ficha=con_ficha), h, ctx.config, repos), aqui)
@@ -192,6 +204,8 @@ def _con_alcance(hilos: list[dict], ctx) -> None:
         a = fuera.get(str(h.get("remoto") or ""))
         if a is not None:
             h["alcanzable"], h["fuera_de_linea_desde"] = False, a.desde_iso()
+            # lo que telar hacía allá en su terminal ya no se sabe: no se muestra como si siguiera
+            h["operando"] = None
 
 
 def _con_repo(cuerpo: dict, hilo, config, carpetas=None) -> dict:
@@ -254,7 +268,8 @@ def _red(ctx) -> tuple[list[dict], list[dict], str]:
          "dormido": d.get("dormido") is True,
          "residente": d.get("residente", ""), "actualizado": d.get("actualizado", ""),
          "alcanzable": d.get("maquina") not in fuera,
-         "fuera_de_linea_desde": fuera[d["maquina"]].desde_iso() if d.get("maquina") in fuera else ""}
+         "fuera_de_linea_desde": fuera[d["maquina"]].desde_iso() if d.get("maquina") in fuera else "",
+         "operando": d.get("operando") if isinstance(d.get("operando"), dict) and d.get("maquina") not in fuera else None}
         for n, d in sorted(registro.items(), key=lambda x: (x[1].get("maquina", ""), x[0].lower()))
         if d.get("maquina") and d.get("maquina") != yo
     ]

@@ -7,7 +7,9 @@
 // `prosa` dibuja un markdown como el visor de documentos (web/fuente.ts), para que el lienzo lo lea en la prosa de telar
 // (`C.prosa` de los componentes), sin cargar markdown-it en cada lienzo; `editar` abre el editor de un campo (una lista,
 // una persona o una fecha: web/campos.ts, `elegirValor`) junto al punto y dice qué se eligió, sin guardar nada (guardar es
-// `campo`, que va al servidor). Lo demás (`fecha`, `idea`, `campo`, `consulta`) va al servidor
+// `campo`, que va al servidor); `elegido` dice qué entidad tiene elegida el lienzo (o que ya no tiene ninguna), y la
+// página pone bajo su pestaña el pie de lo elegido, con la barra de mensaje sobre ella; `enlace` abre una dirección web
+// en otra pestaña del navegador (el lienzo no tiene red ni la sigue). Lo demás (`fecha`, `idea`, `campo`, `consulta`) va al servidor
 // (telar.servicios.lienzos), que pide permiso para lo que cambia tus documentos. Está aparte, sin la página,
 // para probarlo solo (pruebas/lienzo.mjs).
 
@@ -35,6 +37,37 @@ export interface Hacer {
     opciones?(pedido: PedidoDeOpciones, donde?: Punto): Promise<number | undefined> | number | undefined;
     /** el editor de un campo junto al punto (web/campos.ts): lo elegido, o undefined si se cerró sin elegir */
     editar?(pedido: PedidoDeEditar, donde?: Punto): Promise<string | undefined> | string | undefined;
+    /** lo que el lienzo tiene elegido (null: nada), para el pie de su pestaña: por qué no se pudo, o undefined si se pudo */
+    elegido?(elegido: Elegido | null): string | undefined;
+    /** abrir una dirección web (http o https) en otra pestaña del navegador */
+    enlace?(url: string): Promise<unknown> | unknown;
+}
+
+/** Lo que un lienzo dice que tiene elegido (`elegido`): una entidad, por su dirección, y cómo se llama. */
+export interface Elegido { direccion: string; titulo: string }
+
+/** Lo que trae `elegido`, leído: `{direccion, titulo?}`, o null (o `{}`, o una dirección vacía) si ya no hay nada elegido;
+ *  o por qué no sirve. */
+export function pedidoDeElegido(datos: unknown): Elegido | null | string {
+    if (datos === null || datos === undefined) return null;
+    if (typeof datos !== 'object') return 'lo elegido es {direccion, titulo?}, o null si no hay nada elegido';
+    const d = datos as { direccion?: unknown; titulo?: unknown };
+    if (d.direccion === undefined || d.direccion === null || d.direccion === '') return null;
+    if (typeof d.direccion !== 'string') return 'la dirección es un texto: tipo:id, como proyecto:productos/radar';
+    const direccion = d.direccion.trim();
+    if (!DIRECCION.test(direccion)) return `«${direccion}» no es una dirección: se escribe tipo:id, como tarea:T84`;
+    if (d.titulo !== undefined && typeof d.titulo !== 'string') return 'el título es un texto';
+    return { direccion, titulo: (d.titulo ?? '').trim().slice(0, TOPE_TEXTO) };
+}
+
+/** Lo que trae `enlace` (`{url}`), leído: una dirección web, http o https; o por qué no sirve. */
+export function enlaceDe(datos: unknown): { url: string } | string {
+    const u = (datos as { url?: unknown } | null | undefined)?.url;
+    if (typeof u !== 'string' || !u.trim()) return 'falta la dirección web: {url}';
+    let x: URL;
+    try { x = new URL(u.trim()); } catch { return `«${u.trim().slice(0, 120)}» no es una dirección web`; }
+    if (x.protocol !== 'https:' && x.protocol !== 'http:') return `un enlace abre una dirección web (http o https), no ${x.protocol}`;
+    return { url: x.href };
 }
 
 /** Lo que pide un lienzo con `editar`, ya leído: el campo como lo entrega telar (`editables` de un objeto: su tipo, su
@@ -107,7 +140,7 @@ export function pedidoDeOpciones(datos: unknown): PedidoDeOpciones | string {
 export interface Respuesta { ok: boolean; datos?: unknown; error?: string }
 
 /** Lo que el lienzo pide y la página atiende sola: no pide permiso ni llega al servidor. */
-export const LOCALES = ['menu', 'abrir', 'instruccion', 'opciones', 'prosa', 'editar'] as const;
+export const LOCALES = ['menu', 'abrir', 'instruccion', 'opciones', 'prosa', 'editar', 'elegido', 'enlace'] as const;
 
 /** Lo más largo que se dibuja con `prosa`: un documento, no un volcado. */
 export const TOPE_PROSA = 2_000_000;
@@ -173,6 +206,20 @@ export function atender(orden: string, datos: unknown, donde: Punto | undefined,
         const r = prosaDe(datos);
         responder(typeof r === 'string' ? { ok: false, error: r } : { ok: true, datos: r });
         return Promise.resolve();
+    }
+    if (orden === 'elegido') {
+        // se contesta al tiro: el pie lo pone (o lo quita) la página, y no hay nada que esperar
+        const e = pedidoDeElegido(datos);
+        const falla = typeof e === 'string' ? e : hacer.elegido ? hacer.elegido(e) : 'esta página no pone el pie de lo elegido';
+        responder(falla ? { ok: false, error: falla } : { ok: true });
+        return Promise.resolve();
+    }
+    if (orden === 'enlace') {
+        const e = enlaceDe(datos);
+        if (typeof e === 'string') { responder({ ok: false, error: e }); return Promise.resolve(); }
+        if (!hacer.enlace) { responder({ ok: false, error: 'esta página no abre enlaces' }); return Promise.resolve(); }
+        responder({ ok: true });
+        return Promise.resolve(hacer.enlace(e.url)).then(() => undefined);
     }
     if (orden === 'opciones') {
         // se contesta al elegir (o al cerrarse sin elegir: null), con el índice de la elegida en lo que mandó el lienzo

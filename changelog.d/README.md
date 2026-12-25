@@ -17,4 +17,5 @@ Deprecated, Removed, Fixed, Security):
 
 Antes de tocar `main`, `telar hilo fusionar` revisa cada fragmento y se niega si alguno está mal formado (una sección
 que no existe, una línea de más de 120, una entrada sin su primera oración en negrita, texto antes de la primera
-sección), con el archivo y la línea de cada problema. Este README no es un fragmento.
+sección), con el archivo y la línea de cada problema. Lo mismo revisa
+`pruebas/test_changelog.py`, antes del «listo». Este README no es un fragmento.

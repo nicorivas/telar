@@ -79,13 +79,14 @@ CATALOGO: tuple[Ajuste, ...] = (
            "No se hereda: cada modo dice los suyos"),
     Ajuste("proyectos", "proyectos", "qué son proyectos", (),
            "los tipos de unidad (arquetipos del perfil: proyecto, proyecto propio…) que lista la pantalla de proyectos; "
-           "vacío: todas las unidades"),
+           "vacío: todas las unidades. Forma de antes: no se lee si hay tipos (⚙ proyectos)"),
     Ajuste("negocios", "proyectos", "qué son negocios", (),
            "los tipos de unidad que son negocios por cerrar: la pantalla de proyectos dice cuántos hay en propuesta y en "
-           "negociación; vacío: no los cuenta"),
+           "negociación; vacío: no los cuenta. Forma de antes: no se lee si hay tipos (⚙ proyectos)"),
     Ajuste("iniciativas", "proyectos", "qué son iniciativas", (),
            "los tipos de unidad que son iniciativas internas (el trabajo propio, sin cliente): la pantalla de proyectos "
-           "las pone en su sección, aparte de los proyectos; vacío: no hay sección"),
+           "las pone en su sección, aparte de los proyectos; vacío: no hay sección. Forma de antes: no se lee si hay "
+           "tipos (⚙ proyectos)"),
     Ajuste("agrupar_iniciativas", "proyectos", "iniciativas por", (),
            "el campo del frontmatter con que se agrupan las iniciativas, {frontmatter:<clave>} (el programa al que "
            "pertenecen); varios, separados por coma, en orden: el primero que alguna tenga; vacío: sin agrupar"),
@@ -97,7 +98,7 @@ CATALOGO: tuple[Ajuste, ...] = (
     Ajuste("estilo", "glifos", "estilo de los glifos", (), "cuál de [glifos.<estilo>]: sus tintas, su vida, sus gestos (⚙ glifos)"),
     Ajuste("iconos", "glifos", "íconos de los hilos", ("simbolos", "glifos"), "en la barra: los símbolos de siempre, o el glifo de cada hilo con su estado"),
     Ajuste("campo", "glifos", "campo de glifos", (),
-           "dónde, por pantalla: «ahora=banda, calendario=fondo 0.15, *=nada» (banda arriba, fondo detrás o nada; la intensidad, de 0.05 a 1)"),
+           "dónde, por pantalla: «tactica=banda, calendario=fondo 0.15, *=nada» (banda arriba, fondo detrás o nada; la intensidad, de 0.05 a 1)"),
     Ajuste("filas", "disposición", "filas de DASHBOARD", (),
            "las pestañas que se ven en DASHBOARD, por su clave (tactica, calendario, proyectos, bloque:correo…), separadas "
            "por coma; * todas"),
@@ -116,7 +117,7 @@ BASE: dict = {
     "barra": "abierta", "lado": "abierto", "cabecera": "visible", "acciones": "visible", "escribir": "oculta",
     "pantalla_completa": "no", "etiquetas": "", "sin_etiqueta": "se-ven", "agentes": "", "proyectos": "", "negocios": "",
     "iniciativas": "", "agrupar_iniciativas": "", "area": "", "glifos": "no", "estilo": "base", "iconos": "simbolos",
-    "campo": "", "filas": "tactica, calendario", "mundo": "", "avisos": "todos", "aviso_version": "visible",
+    "campo": "", "filas": "tactica, decisiones, calendario", "mundo": "", "avisos": "todos", "aviso_version": "visible",
     "tema": "telar", "densidad": "auto", "icono": ""}
 
 #: los modos de fábrica, en su orden (sin configuración, el de la lista y las teclas: ⌥⇧1 todo, ⌥⇧2 foco); cada uno dice
@@ -436,8 +437,12 @@ def todos(config) -> list[dict]:
 
 #: las pestañas fijas del dashboard, en su orden de siempre (pagina/src/vistas/dashboard/panel.ts, todasLasPestanas):
 #: entre «revisar» y «proyectos» van las de los bloques y las de los proveedores. «todo» y «tactica» son pantallas (la
-#: búsqueda de todo y la lista de lo de ahora), no los modos
-PESTANAS_FIJAS = ("todo", "tactica", "ahora", "esperas", "revisar", "proyectos", "calendario")
+#: búsqueda de todo y la lista de lo de ahora), no los modos. «decisiones» son las que esperan a la persona
+#: (telar.decisiones); lo que lleva un registro de las ya tomadas es la pestaña de un módulo, y son «decisiones del registro»
+PESTANAS_FIJAS = ("todo", "tactica", "decisiones", "revisar", "proyectos", "calendario")
+#: cómo se ve cada una en la fila de pestañas, para saber si la de un módulo se llama igual (`pestanas_repetidas`)
+NOMBRES_FIJAS = {"todo": "todo", "tactica": "táctica", "decisiones": "decisiones", "revisar": "tareas", "proyectos": "proyectos",
+                 "calendario": "calendario"}
 #: otros nombres con que `filas` nombra una pestaña (pagina/src/vistas/dashboard/orden-pestanas.ts, ALIAS_FILA)
 ALIAS_PESTANA = {"tareas": "revisar"}
 
@@ -455,11 +460,31 @@ def pestanas_que_hay(config) -> list[str]:
     return list(dict.fromkeys([*PESTANAS_FIJAS[:i], *bloques, *proveedores, *PESTANAS_FIJAS[i:]]))
 
 
+def pestanas_repetidas(config) -> list[tuple[str, str, str]]:
+    """Las pestañas de un módulo, de la configuración o de un proveedor que se llaman como otra: (la clave, el nombre, la
+    otra: «de fábrica» o su clave). La página las distingue (la de fábrica se queda con el nombre; la otra lleva además de
+    dónde viene) y `telar doctor` lo avisa."""
+    from telar.decisiones.archivo import normal
+
+    vistas = {normal(n): "de fábrica" for n in NOMBRES_FIJAS.values()}
+    suyas = [(f"bloque:{b.clave}", b.nombre) for b in getattr(config, "bloques", ()) if not getattr(b, "dentro", "")]
+    try:
+        suyas += [(f"pestana:{p.opciones['pestana']}", str(p.opciones["pestana"])) for p in config.proveedores_activos()
+                  if p.opciones.get("pestana")]
+    except AttributeError:
+        pass
+    salida = []
+    for clave, nombre in dict(suyas).items():
+        if (otra := vistas.setdefault(normal(nombre), clave)) != clave:
+            salida.append((clave, nombre, otra))
+    return salida
+
+
 def revisar_filas(config, clave: str, valor) -> str:
     """`filas` para escribir en el modo `clave` desde la página (⚙ modos): normalizado, con al menos una pestaña, y cada
     una de las que hay hoy (`pestanas_que_hay`) o de las que el modo ya nombraba (la de un módulo que se desinstaló se
-    conserva hasta que vuelva). Una pestaña que se sacó del dashboard (`PESTANAS_RETIRADAS`: estrategia, el plan) no se
-    conserva: se quita. ErrorDeConfig si no; KeyError si no hay un modo `clave`."""
+    conserva hasta que vuelva). Una pestaña que se sacó del dashboard (`PESTANAS_RETIRADAS`: estrategia, el plan, «te
+    esperan», «ahora») no se conserva: se quita. ErrorDeConfig si no; KeyError si no hay un modo `clave`."""
     from telar.config import ErrorDeConfig, PESTANAS_RETIRADAS
 
     v = _filas(clave, valor)
@@ -554,14 +579,12 @@ def borrar(ruta: Path | None, clave: str) -> bool:
     """Quita `[modos.<clave>]`: uno propio desaparece, uno de fábrica vuelve a ser el de fábrica. True si estaba. Uno
     propio que un mundo tiene (`[mundos.<n>] modos`) no se borra: ErrorDeConfig con cuál (al leer, el mundo lo dejaría
     de contar sin decirlo)."""
-    import tomllib
-
     from telar import config as mod_config
+    from telar import mundos_raiz
 
     destino = Path(ruta).expanduser() if ruta is not None else mod_config.ruta_config()
     if clave not in DE_FABRICA and destino.exists():
-        mundos = tomllib.loads(destino.read_text(encoding="utf-8")).get("mundos", {})
-        for nombre, m in (mundos.items() if isinstance(mundos, dict) else ()):
+        for nombre, m in mundos_raiz.leidos(destino).items():
             if isinstance(m, dict) and isinstance(m.get("modos"), list) and clave in m["modos"] and clave in _crudos(destino):
                 raise mod_config.ErrorDeConfig(f"no escribí nada: mundos.{nombre}.modos tiene «{clave}»: sácalo de ahí antes "
                                                "(⚙ mundos › modos)")

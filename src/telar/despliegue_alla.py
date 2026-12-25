@@ -138,9 +138,22 @@ def _plazo(p, si_no):
     return float(si_no if plazo is None else plazo)
 
 
+def _socket_tmux():
+    """El socket con que telar habla con tmux en esta máquina (`telar tmux socket`): el propio, si su configuración lo
+    dice (`[tmux] carpeta`). "" si no se pudo preguntar (un telar de antes): entonces, el de un `tmux` a secas."""
+    telar = _telar()
+    if not telar:
+        return ""
+    codigo, salida, _ = _correr([telar, "tmux", "socket"], timeout=30)
+    ruta = salida.strip().splitlines()[-1] if codigo == 0 and salida.strip() else ""
+    return ruta if ruta.startswith("/") else ""
+
+
 def _ventanas():
     """Cuántas ventanas de tmux hay (los hilos): reiniciar un servicio no puede llevarse ninguna."""
-    codigo, salida, _ = _correr(["tmux", "list-windows", "-a", "-F", "#{window_id}"], timeout=10)
+    socket = _socket_tmux()
+    codigo, salida, _ = _correr(["tmux", *(["-S", socket] if socket else []), "list-windows", "-a", "-F",
+                                 "#{window_id}"], timeout=10)
     return len(set(salida.split())) if codigo == 0 else 0
 
 

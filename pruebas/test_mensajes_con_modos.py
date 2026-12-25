@@ -18,7 +18,7 @@ from unittest import mock
 from comun import HAY_FASTAPI, Prueba  # noqa: E402  (pone src/ en el camino)
 
 from telar import bus as mod_bus
-from telar import casilla
+from telar import cadenas, casilla
 from telar import config as mod_config
 from telar import encargo
 from telar import objetos
@@ -250,7 +250,7 @@ class ElEncargo(ConEstado):
         self.assertEqual((para, kw.get("de")), ("Molino", "Faro"))
         self.assertIn("encargo:e-1a2b3c4d", texto)
         self.assertIn("faltan dos casillas", texto)
-        self.assertNotIn("modo", kw)  # vuelve como un pedido: despierta
+        self.assertEqual(kw["modo"], "pedido")  # despierta a quien lo pidió
         with self.assertRaises(encargo.ErrorDeEncargo) as cm:
             encargo.hacer(self.ctx, "e-1a2b3c4d", "rechazar")
         self.assertEqual(cm.exception.codigo, 409)
@@ -420,7 +420,8 @@ class LaOrden(ConBusFalso):
         eid = r["encargo"]
         self.assertTrue(encargo.FORMA_ID.fullmatch(eid))
         self.assertEqual(r["direccion"], f"encargo:{eid}")
-        self.assertEqual(self.llamadas[0]["extra"], {"encargo": eid, "plazo": "2026-10-24", "responder_a": "Molino"})
+        extra = {k: v for k, v in self.llamadas[0]["extra"].items() if k not in ("cadena", "corte")}
+        self.assertEqual(extra, {"encargo": eid, "plazo": "2026-10-24", "responder_a": "Molino"})
         self.assertEqual(encargo.enviado(self.config, eid)["para"], "Faro")
         # a Faro le llega con la dirección
         razon = json.loads(casilla.para_gancho(self.config, "Faro", "Stop"))["reason"]
@@ -563,12 +564,12 @@ class LoQueEncontroLaRevision(ConBusFalso):
 
     def test_retenido_no_se_ve_en_camino_y_al_soltarlo_si(self):
         with mock.patch.dict(os.environ, {"TELAR_HILO": "Molino"}), \
-                mock.patch.object(casilla, "cadena", return_value=casilla.TOPE_SALTOS):
+                mock.patch.object(cadenas, "corte", return_value=("bucle", "6 idas y vueltas sin avance")):
             r = mensaje.enviar(self.ctx, "Faro", "revisa", modo="encargo")
         self.assertEqual(r["estado"], "retenido")
         with mock.patch.object(mod_bus, "pedir", return_value={"ok": False, "codigo": 404, "error": "no está"}):
             o = objetos.ver(self.ctx, r["direccion"])
-        self.assertIn("tope", o.campos["retenido"])
+        self.assertIn("sin avance", o.campos["retenido"])
         self.assertNotIn("en_camino", o.campos)
         retenido = {**self.enviados[-1], "estado": "retenido"}
         with mock.patch.object(mod_bus, "registro", return_value=[retenido]):
@@ -670,7 +671,7 @@ class LoQueEncontroLaRevision(ConBusFalso):
     def test_el_mensaje_del_hilo_declara_el_plazo(self):
         o = objetos.Hilo()._objeto({"nombre": "Faro"}, "")
         self.assertEqual(next(a for a in o.acciones if a.nombre == "mensaje").params,
-                         {"texto": "", "modo": "'pedido'", "plazo": "''"})
+                         {"texto": "", "modo": "''", "plazo": "''"})
 
     def test_un_valueerror_ajeno_no_es_un_422(self):
         from telar.servicios import mensajes as servicio

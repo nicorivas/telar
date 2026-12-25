@@ -1,4 +1,4 @@
-// Prueba de las dos piezas nuevas de la ficha de una tarea en foco y de la ficha misma, con un DOM (happy-dom), un modelo
+// Prueba de las pestañas, la barra de mensaje y la lista de tareas que las usa, con un DOM (happy-dom), un modelo
 // de mentira y un fetch que anota lo que se le pide (nada sale):
 //
 // · las pestañas (componentes/pestanas.ts, web/pestanas.ts): ← → Inicio y Fin pasan de una a otra y la abren, con el
@@ -14,8 +14,10 @@
 //   atajos; ⌘K sí) y que repintar la deje con lo escrito y el foco donde estaban.
 // · el mundo en el selector: solo los hilos y los agentes del mundo puesto, también en el modo todo (donde ⌘K muestra lo
 //   demás al final); nunca uno que pide esconderse; en el orden y con los íconos de ⌘K.
-// · la ficha en foco (vistas/dashboard/foco.ts): de arriba abajo, las pestañas, las tarjetas, las acciones de la elegida
-//   y la barra de mensaje con ella como contexto; elegir otra tarjeta cambia la barra; cambiar de pestaña, la abierta.
+// · la lista de tareas (vistas/dashboard/lista-tareas.ts): de borde a borde y de arriba abajo, el buscador, los filtros
+//   (abre en todas; el tamaño, uno de ellos), todas las filas en el orden de fábrica (vencidas, hoy, urgencia), las
+//   acciones de la elegida y la barra de mensaje con ella como contexto; elegir otra fila la marca y cambia el pie sin
+//   repintar la lista.
 //
 // Corre en Node: npm run prueba:mensaje
 import { build } from 'esbuild';
@@ -36,7 +38,9 @@ const w = new Window({ url: 'http://localhost/' });
 for (const k of ['window', 'document', 'CSS', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLDialogElement', 'Node', 'Event',
     'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'getComputedStyle', 'requestAnimationFrame', 'innerWidth', 'innerHeight', 'sessionStorage', 'localStorage'])
     globalThis[k] = k === 'window' ? w : w[k] ?? globalThis[k];
-globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {} });
+// el teclado de la pantalla (el teléfono): el puntero de dedo, a pedido de la prueba
+let enTactil = false;
+globalThis.matchMedia = m => ({ matches: m === '(pointer: coarse)' && enTactil, addEventListener() {}, removeEventListener() {}, addListener() {} });
 
 // ── la API de mentira: adónde iría su hilo y lo que se manda ──
 const pedidos = [];
@@ -56,11 +60,11 @@ await build({
     stdin: { contents: `export * as P from './componentes/pestanas'; export * as PW from './web/pestanas';
         export * as M from './componentes/mensaje'; export * as MW from './web/mensaje';
         export { modelo } from './modelo'; export * as mundo from './web/mundo'; export * as buscadorHilos from './web/buscador-hilos';
-        export { I } from './web/iconos'; export { PantallaFoco } from './vistas/dashboard/foco'; export { yo } from './vistas/dashboard/dia';`,
+        export { I } from './web/iconos'; export { PantallaListaTareas } from './vistas/dashboard/lista-tareas'; export { yo } from './vistas/dashboard/dia';`,
     resolveDir: src, loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning', loader: { '.css': 'text' },
 });
-const { P, PW, M, MW, modelo, mundo, buscadorHilos, I, PantallaFoco, yo } = require(outfile);
+const { P, PW, M, MW, modelo, mundo, buscadorHilos, I, PantallaListaTareas, yo } = require(outfile);
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 const q = s => document.querySelector(s);
 const tecla = (el, key, o = {}) => el.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o }));
@@ -470,43 +474,85 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
         'con otro destino, la barra de siempre');
 }
 
-// ── 8. la ficha en foco: arriba las pestañas, al medio las tarjetas, abajo las acciones y la barra de mensaje ──
+// ── 8. la lista de tareas: arriba el buscador y los filtros, las filas, y abajo las acciones de la elegida y la barra ──
 {
     MW.olvidar();
     yo.persona = 'ana';
     const fila = (id, o = {}) => ({ ...FILA, texto: `la tarea ${id}`, id, ref: id, direccion: `tarea:${id}`, ...o });
     const DIA = { ahora: '2026-11-24T10:00:00', fecha: '2026-11-24', nombreDia: 'martes', semana: 48, agenda: [], declarados: ['tareas'], fallas: [],
-        pendientes: [fila('T1', { cuando: '2026-11-23' }), fila('T2'), fila('T3', { tamano: 'larga' })] };
-    let pintado = '';
+        pendientes: [fila('T1'), fila('T2', { cuando: '2026-11-23' }), fila('T3', { tamano: 'larga', cuando: '2026-11-24' }),
+            fila('T4', { cuando: '2026-08-01' }), fila('T5', { dueno: 'leo' })] };
+    let pintado = '', parciales = [];
     const tablero = {
-        pantalla: 'foco', teclas: new Map(), ir(p) { this.pantalla = p; }, pintar(h) { pintado = h.join(''); },
-        dia: () => DIA, actualizar: async () => {}, tareas: { decididas: new Set(), olvidarFicha() {} },
-        proyectos: { deFila: () => undefined },
+        pantalla: 'revisar', teclas: new Map(), ir(p) { this.pantalla = p; }, pintar(h) { pintado = h.join(''); }, montar() {},
+        parcial(id, h) { parciales.push(id); const el = document.getElementById(id); if (el) el.innerHTML = h; },
+        dia: () => DIA, diaLeido: async () => {}, actualizar: async () => {}, tareas: { decididas: new Set(), olvidarFicha() {} },
+        proyectos: { deFila: () => undefined, asegurar: async () => false },
     };
-    const f = new PantallaFoco(tablero);
+    const f = new PantallaListaTareas(tablero);
     f.pintar();
     const i = s => pintado.indexOf(s);
-    assert.ok(i('class="pestanas foco-modos"') >= 0 && i('class="pestanas foco-modos"') < i('foco-cuerpo') && i('foco-cuerpo') < i('pie-acciones')
-        && i('pie-acciones') < i('class="mensaje'), 'de arriba abajo: pestañas, tarjetas, acciones, mensaje');
+    assert.ok(i('id="revisar" class="lista-tareas a-sangre"') >= 0, 'de borde a borde');
+    assert.ok(i('id="buscar-t"') >= 0 && i('id="buscar-t"') < i('class="filtros') && i('class="filtros') < i('id="tareas-t"')
+        && i('id="tareas-t"') < i('pie-acciones') && i('pie-acciones') < i('class="mensaje'), 'de arriba abajo: buscador, filtros, filas, acciones, mensaje');
     document.body.innerHTML = pintado;
-    assert.deepEqual([...document.querySelectorAll('.foco-modos .pestana')].map(p => `${p.dataset.valor}:${p.getAttribute('aria-selected')}:${p.querySelector('.pestana-cuenta').textContent}`),
-        ['gestion:true:2', 'concentracion:false:1'], 'gestión abierta, con cuántas hay en cada una');
-    assert.equal(q('.mensaje').dataset.mensaje, 'tarea:T1', 'la barra es de la elegida (la primera: venció)');
-    assert.match(campo().placeholder, /sobre T1/);
-    // elegir otra tarjeta: la barra es de ella
-    const otra = [...document.querySelectorAll('[data-accion="foco-elegir"]')].find(t => t.dataset.valor.includes('"T2"'));
-    f.acciones['foco-elegir'](otra.dataset.valor);
-    document.body.innerHTML = pintado;
-    assert.equal(q('.mensaje').dataset.mensaje, 'tarea:T2');
-    // la otra pestaña: concentración abierta, sus tarjetas y su barra
-    f.acciones['foco-modo']('concentracion');
-    document.body.innerHTML = pintado;
-    assert.equal(q('.foco-modos .pestana.si').dataset.valor, 'concentracion');
-    assert.equal(q('.mensaje').dataset.mensaje, 'tarea:T3');
-    // sin tarjetas, ni acciones ni barra
+    const refs = () => [...document.querySelectorAll('#tareas-t .tarea')].map(t => JSON.parse(t.dataset.valor)[1]);
+    // todas, sin tope: primero la vencida, después la de hoy, y lo demás por urgencia (la deuda, con lo demás)
+    assert.equal(refs().length, 5, 'todas las pendientes, sin tope');
+    assert.deepEqual(refs().slice(0, 2), ['T2', 'T3'], 'arriba la vencida, después la de hoy');
+    assert.ok(q('#tareas-t .tarea').classList.contains('activa'), 'elegida, la primera');
+    assert.equal(q('.mensaje').dataset.mensaje, 'tarea:T2', 'la barra es de la elegida');
+    assert.match(campo().placeholder, /sobre T2/);
+    assert.match(q('.tarea[data-tamano="larga"]').textContent, /larga/, 'el tamaño, en sus datos');
+    assert.ok(q('.filtros-op[data-id="modo:todas"]').classList.contains('si'), 'abre en todas');
+    assert.ok(q('.filtros-grupo[data-grupo="tamano"]'), 'el tamaño (lo que eran gestión y concentración), un filtro');
+    // elegir otra: la marca y el pie, sin repintar la lista
+    parciales = [];
+    const antes = pintado;
+    const otra = [...document.querySelectorAll('[data-accion="tareas-elegir"]')].find(t => t.dataset.valor.includes('"T5"'));
+    f.acciones['tareas-elegir'](otra.dataset.valor);
+    assert.equal(pintado, antes, 'elegir no repinta');
+    assert.deepEqual(parciales, ['tareas-pie', 'tarea-lado'], 'su pie y su detalle');
+    assert.ok(otra.classList.contains('activa') && document.querySelectorAll('#tareas-t .tarea.activa').length === 1, 'la elegida, marcada');
+    assert.equal(q('.mensaje').dataset.mensaje, 'tarea:T5');
+    assert.match(otra.textContent, /leo/, 'la delegada, con su marca');
+    // el pie de una larga: bloquear tiempo
+    f.acciones['tareas-elegir']([...document.querySelectorAll('[data-accion="tareas-elegir"]')].find(t => t.dataset.valor.includes('"T3"')).dataset.valor);
+    assert.match(q('#tareas-pie').textContent, /bloquear tiempo/);
+    // sin pendientes, ni acciones ni barra
     DIA.pendientes = [];
     f.pintar();
     assert.ok(!pintado.includes('pie-acciones') && !pintado.includes('class="mensaje'), 'nada que decidir: sin acciones ni barra');
+}
+
+// ── 9. en el teléfono (el teclado de la pantalla): ⏎ es una línea nueva, se envía con el ícono, y la ayuda no dice ⏎ ──
+{
+    MW.olvidar(); pedidos.length = 0; sessionStorage.clear();
+    actuar = cuerpo => ({ destino: cuerpo.a || 'Faro', como: 'enviado', prompt: '…' });
+    adonde = { ...adonde, destino: 'Faro' };
+    enTactil = true;
+    try {
+        montar({ direccion: 'tarea:T84', fila: FILA, sobre: 'T84' });
+        await dormir(20);
+        assert.equal(campo().placeholder, 'escríbele a Faro sobre T84', 'sin «⏎ envía»: en el teléfono, ⏎ no envía');
+        campo().focus(); escribir('una línea');
+        aLaPagina.length = 0;
+        const ev = new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+        campo().dispatchEvent(ev);
+        await dormir(10);
+        assert.ok(!ev.defaultPrevented, '⏎ queda en el campo: una línea nueva');
+        assert.ok(!pedidos.some(p => p.ruta === '/api/actuar'), '⏎ no envía');
+        assert.deepEqual(aLaPagina, [], 'ni sigue a los atajos');
+        assert.equal(campo().value, 'una línea');
+        q('.mensaje-enviar').click();
+        await dormir(20);
+        assert.equal(pedidos.find(p => p.ruta === '/api/actuar')?.cuerpo.nota, 'una línea', 'el ícono envía');
+        // ⌘⏎ (un teclado conectado) envía igual
+        pedidos.length = 0;
+        escribir('otra'); tecla(campo(), 'Enter', { metaKey: true });
+        await dormir(20);
+        assert.equal(pedidos.find(p => p.ruta === '/api/actuar')?.cuerpo.nota, 'otra', '⌘⏎ envía también en el teléfono');
+    } finally { enTactil = false; }
 }
 
 console.log('mensaje: ok');

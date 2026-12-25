@@ -1,5 +1,5 @@
 // La barra de mensaje: una fila para escribirle a un hilo o a un agente sobre lo que se está mirando, sin abrir una
-// ventana. Es la misma instrucción de siempre (web/instruccion.ts: `telar actuar`, el contexto de la cosa más lo escrito) en
+// ventana. Es la misma instrucción de siempre (web/instruccion.ts: `POST /actuar`, el contexto de la cosa más lo escrito) en
 // otra forma: una fila al pie de la pantalla, del alto de las barras, con su línea arriba de borde a borde.
 //
 //   ┌ mensaje ───────────────────────────────────────────────────────────────────────┐
@@ -11,7 +11,8 @@
 //   agente en violeta: los de ⌘K), y la flecha que dice que se elige otro. Un clic abre la lista (web/mensaje.ts).
 // · el campo: una línea que crece hasta ocho al escribir, sin caja, con su línea abajo que toma el acento mientras se
 //   escribe (como el buscador). ⏎ envía y ⇧⏎ es una línea nueva, como la caja de la terminal y la de la conversación (la
-//   regla de la casa para lo que se escribe en una fila; en una ventana de varias líneas, ⌘⏎).
+//   regla de la casa para lo que se escribe en una fila; en una ventana de varias líneas, ⌘⏎). Con el teclado de la
+//   pantalla (el teléfono), ⏎ es una línea nueva y se envía con el ícono (web/mensaje-campo.ts).
 // · enviar, a la derecha: un ícono en su celda, tenue; con algo escrito, en el acento.
 // · la conversación (`conv`, si la cosa tiene una: web/conversar.ts), entre el campo y enviar: su ícono con cuántos
 //   mensajes, que la muestra u oculta. Solo en el teléfono, donde la conversación es una hoja sobre lo que se lee; en el
@@ -54,7 +55,9 @@ export interface DijoMensaje {
 export interface PropsMensaje {
     /** de qué es (la dirección de la cosa, o su ref): con ella se encuentra la barra al repintar y se guarda lo escrito */
     llave: string;
-    destino: DestinoMensaje;
+    /** a quién va; sin él, la barra es solo el campo y enviar (la de un lienzo, que ya sabe adónde manda lo escrito:
+     *  lienzo/componentes.ts, `mensaje`) */
+    destino?: DestinoMensaje;
     /** lo escrito y no mandado */
     texto?: string;
     placeholder: string;
@@ -98,14 +101,14 @@ export function dijoMensaje(d: DijoMensaje): string {
 /** La barra, en HTML. */
 export function barraMensaje(p: PropsMensaje): string {
     const d = p.destino;
-    const globo = `a quién: ${d.nombre}${d.detalle ? ` (${d.detalle})` : ''}. Un clic, para elegir otro: su hilo, uno nuevo, otro hilo o un agente`;
+    const globo = d ? `a quién: ${d.nombre}${d.detalle ? ` (${d.detalle})` : ''}. Un clic, para elegir otro: su hilo, uno nuevo, otro hilo o un agente` : '';
     const listo = !!p.texto?.trim();
     return `<div class="mensaje${p.buscando ? ' buscando' : ''}" data-mensaje="${esc(p.llave)}">`
         + (p.dijo ? dijoMensaje(p.dijo) : '')
         + '<div class="mensaje-fila">'
-        + `<a class="mensaje-destino" data-mensaje-destino role="button" tabindex="0" aria-haspopup="listbox" title="${esc(globo)}" style="--mensaje-c: var(--${esc(d.color)})">`
-        + `<span class="i mensaje-destino-icono">${d.icono}</span><span class="mensaje-destino-nombre">${esc(d.nombre)}</span>`
-        + `<span class="i mensaje-destino-mas">${I.abierto}</span></a>`
+        + (d ? `<a class="mensaje-destino" data-mensaje-destino role="button" tabindex="0" aria-haspopup="listbox" title="${esc(globo)}" style="--mensaje-c: var(--${esc(d.color)})">`
+            + `<span class="i mensaje-destino-icono">${d.icono}</span><span class="mensaje-destino-nombre">${esc(d.nombre)}</span>`
+            + `<span class="i mensaje-destino-mas">${I.abierto}</span></a>` : '')
         + `<textarea class="mensaje-campo" rows="1" aria-label="${esc(p.placeholder)}" placeholder="${esc(p.placeholder)}">${esc(p.texto ?? '')}</textarea>`
         + (p.conv ? convMensaje(p.conv) : '')
         + `<a class="mensaje-enviar${listo ? ' listo' : ''}" data-mensaje-enviar role="button" tabindex="0" aria-label="enviar" title="enviar (⏎)"><span class="i">${I.enviar}</span></a>`

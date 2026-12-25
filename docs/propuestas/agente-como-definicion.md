@@ -1,7 +1,8 @@
 # El agente como definición: `agente.toml`
 
 Estado: **hecho en lo principal** (23-oct-2026, telar 0.5). El `agente.toml` dice `nombre`, `para`, `modelo`,
-`residente` (siempre, a-pedido o no; `true` y `false` siguen valiendo), `hilos`, `lugar`, `publico`, `icono` y una
+`residente` (siempre, a-pedido o no; `true` y `false` siguen valiendo), `hilos`, `lugar`, `publico`, `icono`, `contexto`
+(desde el 21-dic-2026: los módulos que se le explican enteros al arrancar; de los demás le llega una línea) y una
 `[politica]` (permite, pregunta, niega) que telar le pasa a su sesión como permisos del motor (`--settings`). La
 máquina pisa lo suyo: su `en` gana sobre `lugar`, y sus `hilos` y `argumentos` se suman. El hilo anota de qué agente
 es (`de_agente.json`). Quedan sin uso `instrucciones`, `memoria` y `capacidades`.
@@ -108,8 +109,8 @@ Cada una con lo que elegí por ahora y por qué; todas se pueden cambiar sin rom
   lugar, para que un hilo de proyecto pueda correr otro agente que el por defecto.
 - **Usar los campos que hoy solo se muestran**: `politica` en vez de `argumentos`, `capacidades` para armar
   las skills y MCP de su sesión, `memoria` para su home y para las compartidas que lee, `lugar` para dónde se abre.
-- **`argumentos` al tejer**: hoy van solo al abrir su sesión por un encargo; el `modelo` va también al abrir su
-  hilo con `telar tejer`/`abrir`. Igualar los dos cuando `politica` los reemplace.
+- **`argumentos` al tejer**: hecho. Van, como el `modelo` y la `politica`, cada vez que se abre o se retoma su agente
+  (`telar.agente.lanzar.con_lo_suyo`).
 - **La página**: mostrar `para` y lo declarado en el home del agente ya está (sale de `agentes.pagina`); una
   vista de todos los agentes en la página, no.
 - **`GET /agentes`**: por ahora la API los da por `/objetos/agente:<carpeta>`.

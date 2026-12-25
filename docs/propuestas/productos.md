@@ -2,7 +2,9 @@
 
 Estado: **pasos 1 a 3 hechos** (29-oct-2026, sin publicar): `telar productos`, el formato de una idea, `.telar/productos.yaml`
 (docs/perfil.md) y el módulo `telar-productos` (lista, backlog, tablero; crear y mover). Decidido: las ideas viven en la
-carpeta de su producto; los estados de abajo; una pestaña propia; valor y esfuerzo en tres niveles. Paso 4 también (llevar una tarea al backlog, y tareas desde una idea). Queda el tipo general.
+carpeta de su producto; los estados de abajo; una pestaña propia; valor y esfuerzo en tres niveles. Paso 4 también (llevar una tarea al backlog, y tareas desde una idea). Decidido el 24-dic-2026 y hecho en telar: los
+productos de software con ficha propia, además de los servicios (abajo, «Productos con ficha propia»). Queda el tipo
+general, más chico.
 
 ## Por qué
 
@@ -93,6 +95,33 @@ Otro equipo lo apunta a sus productos de software, a sus cursos o a sus líneas 
 - **De tarea a idea**: en el menú de una tarea, «llevar al backlog de un producto» crea la idea con su texto y su
   historia y descarta la tarea. Con eso se hace la limpieza de la lista, tarea por tarea, cuando se decida.
 - La lista de tareas no cambia: queda más corta porque las ideas se van a donde corresponden.
+
+## Productos con ficha propia (decidido el 24-dic-2026)
+
+En un equipo, lo que se vende no son solo servicios: también hay productos de software, que se construyen una vez y
+sirven a varios clientes (un observatorio de entorno, una plataforma donde una organización declara sus casos de uso).
+Sus partes están repartidas: el servicio que lo vende, uno o más repositorios de código (que el repositorio del equipo
+monta como clones aparte, no siempre en cada máquina), los negocios del pipeline que lo ofrecen, los proyectos de
+cliente que lo implementan y las iniciativas internas que lo usan. Lo decidido:
+
+1. **Cada producto tiene una ficha propia,** su casa: una carpeta con su `README.md` (qué es, su estado, quién lo lleva,
+   sus repositorios) y su `backlog/`, de un arquetipo propio del perfil con `listar: false`: no sale en las listas de
+   proyectos, como un programa ([perfil.md](../perfil.md), «Lo que no es un proyecto»).
+2. **Las partes apuntan al producto, no al revés:** el servicio, el negocio, el proyecto o la iniciativa lleva
+   `producto: <carpeta>` en su frontmatter, un campo `referencia`, y telar arma la vista inversa (`apuntan`), que sirve
+   igual para cualquier referencia (los proyectos de un programa). No hay una lista de lugares que se desactualice.
+3. **El código es la excepción:** la ficha nombra sus repositorios (`repositorios:` en su frontmatter: sus remotos, `dueño/repo`,
+   y el `montaje` del perfil dice dónde se monta cada clon). Si está montado se abre en su carpeta; si no, en su sitio remoto.
+
+`.telar/productos.yaml` declara entonces varios tipos (servicios y productos), cada uno con su arquetipo, su nombre y lo
+que muestra; las ideas, el backlog y el tablero valen para todos. Lo que muestra el módulo y el filtro por producto de
+la lista de tareas vienen después, sobre esto.
+
+**Qué cierra del tipo general.** Una de sus razones era que los productos fueran algo más que una unidad del perfil vista
+desde un archivo aparte: con varios tipos, la ficha con arquetipo propio y la vista inversa, un producto ya es una unidad
+con dirección (`proyecto:<ruta>`), sus campos, sus ideas, sus repositorios y lo que lo usa, sin un tipo nuevo de objeto.
+Lo que sigue abierto del tipo general es solo la idea como tipo declarable (`[tipos.<nombre>]`, para cualquier otro
+registro con frontmatter), que ya funciona como objeto (`idea:<producto>/<id>`) aunque no se declare así.
 
 ## Los pasos
 

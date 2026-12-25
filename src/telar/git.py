@@ -9,6 +9,12 @@ con cosas a medio hacer. Lo que aquí se hace parte de eso:
   un `add` sobre ellas las borra del repositorio si no existen en el disco (pasa en un sistema de
   archivos que no acepta sus nombres). Las rutas relativas lo son a donde se está, como en git; una que no está en
   el disco, ni en el índice, ni en HEAD es un `fallo` que lo dice, no «nada que commitear».
+- **Los hooks del repositorio corren.** `pre-commit` y `commit-msg` al commitear, `pre-push` al subir (los de
+  `core.hooksPath` o `.git/hooks`). Con `commit -- rutas`, git le arma al hook un índice aparte (HEAD más esas rutas):
+  lo que otros tengan en el índice o sucio en el árbol no está ahí. Si uno rechaza, no hay commit (o no hay push): el
+  resultado es un `fallo`, `hook` dice cuál fue y `detalle` trae lo que dijo; y el índice vuelve a como estaba, para
+  que lo rechazado no quede puesto en él y frene el commit de otro o se cuele ahí. `sin_hook` es el `--no-verify` de
+  git.
 - **Integrar sin pisar lo ajeno.** Si lo que llega del remoto toca un archivo sin commitear de aquí
   (de otro), no se integra y se dice. Si no lo toca, se rebasa: lo sin commitear se aparta antes a un
   stash con una marca propia y se devuelve después, y no puede chocar, porque nada de lo apartado
@@ -40,7 +46,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-__all__ = ["Resultado", "commitear", "subir", "al_dia", "repositorio", "anotar"]
+__all__ = ["Resultado", "commitear", "subir", "al_dia", "repositorio", "anotar", "sin_resolver"]
 
 #: lo que dice git cuando el push perdió una carrera (otro subió antes): se reintenta
 CARRERA = ("fetch first", "non-fast-forward", "but expected", "stale info", "cannot lock ref",
@@ -48,6 +54,16 @@ CARRERA = ("fetch first", "non-fast-forward", "but expected", "stale info", "can
 ESPERAS = (1.0, 3.0, 8.0)
 #: entre los intentos de devolver lo apartado: lo que tarda otro en soltar el `index.lock`
 ESPERAS_DEVOLVER = (0.2, 0.5, 1.0, 2.0)
+#: cuánto se espera a un commit o a un push, que corren los hooks del repositorio (uno puede correr pruebas)
+PLAZO_HOOK = 600.0
+#: los que pueden rechazar un commit
+HOOKS_DE_COMMIT = ("pre-commit", "prepare-commit-msg", "commit-msg")
+#: lo que git agrega a lo que dijo un pre-push que rechaza
+COLA_DE_PUSH = "error: failed to push some refs to"
+#: cuántos commits ajenos nombra un resultado (`subidos` los cuenta todos)
+TOPE_ARRASTRADOS = 50
+#: cuánto del final de commits.log se mira para saber qué quedó sin resolver
+COLA_DEL_REGISTRO = 1_000_000
 
 
 @dataclass(slots=True)
@@ -65,6 +81,9 @@ class Resultado:
     detalle: str = ""
     stash: str = ""           # con `apartado`: el stash donde quedó lo sin commitear de otros
     apartados: list[str] = field(default_factory=list)  # y sus archivos
+    hook: str = ""            # con `fallo`: el hook del repositorio que lo rechazó (pre-commit, pre-push…)
+    #: los commits que subieron y no hizo esta pasada (la rama sube entera): {commit, titulo}, del más viejo al más nuevo
+    arrastrados: list[dict] = field(default_factory=list)
 
     def json(self) -> dict:
         return asdict(self)
@@ -88,6 +107,44 @@ def _git(repo: Path, *args: str, timeout: float = 60) -> subprocess.CompletedPro
         return subprocess.CompletedProcess(e.cmd, 124, "", f"git no respondió en {timeout:.0f} s")
 
 
+def _git_con_hooks(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    """`_git` para lo que corre hooks: con su plazo, sin caerse si el hook escribe algo que no es UTF-8, y al vencerse
+    le pide a git que termine (SIGTERM) en vez de matarlo: matado, deja el `index.lock` y nadie más puede commitear."""
+    orden = ["git", "-C", str(repo), *args]
+    with subprocess.Popen(orden, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                          errors="replace", env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}) as p:
+        try:
+            salida, errores = p.communicate(timeout=PLAZO_HOOK)
+        except subprocess.TimeoutExpired:
+            p.terminate()
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+            return subprocess.CompletedProcess(orden, 124, "", f"git (o un hook del repositorio) no terminó en "
+                                                               f"{PLAZO_HOOK:.0f} s")
+        return subprocess.CompletedProcess(orden, p.returncode, salida, errores)
+
+
+def _hooks(repo: Path, nombres: tuple[str, ...]) -> list[str]:
+    """Cuáles de esos hooks tiene el repositorio y git correría (en `core.hooksPath` o en `.git/hooks`)."""
+    r = _git(repo, "rev-parse", "--git-path", "hooks")
+    if r.returncode != 0 or not r.stdout.strip():
+        return []
+    carpeta = repo / r.stdout.strip()  # si ya es absoluta, queda ella
+    return [n for n in nombres if (carpeta / n).is_file() and os.access(carpeta / n, os.X_OK)]
+
+
+def _rechazo(hooks: list[str], que: str, r: subprocess.CompletedProcess, tope: int = 3000) -> str:
+    """Qué hook rechazó y todo lo que dijo, con sus líneas (qué archivo y por qué); si es muy largo, el principio y
+    el final. Con más de un hook posible los nombra todos: git no dice cuál fue."""
+    dicho = "\n".join(x.strip("\n") for x in (r.stdout, r.stderr) if x.strip())
+    dicho = "\n".join(l.rstrip() for l in dicho.splitlines() if not l.startswith(COLA_DE_PUSH)).strip()
+    if len(dicho) > tope:
+        dicho = f"{dicho[:tope // 2]}\n[… {len(dicho) - tope} caracteres …]\n{dicho[-(tope // 2):]}"
+    return f"el {' o el '.join(hooks)} del repositorio rechazó {que}" + (f":\n{dicho}" if dicho else ", sin decir por qué")
+
+
 def _error(r: subprocess.CompletedProcess, largo: int = 200) -> str:
     """Lo que dijo git al fallar, desde el principio (ahí dice qué pasó: el `index.lock` tomado, el conflicto), en
     una línea."""
@@ -106,6 +163,11 @@ def repositorio(ruta: Path) -> Path | None:
         return None
     r = _git(carpeta, "rev-parse", "--show-toplevel")
     return Path(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+
+
+def ignorado(repo: Path, ruta: Path) -> bool:
+    """Si git ignora ese archivo (su `.gitignore`) y no lo sigue: un commit de él no guardaría nada."""
+    return _git(repo, "check-ignore", "-q", "--", str(ruta)).returncode == 0
 
 
 def _comun(repo: Path) -> Path:
@@ -184,16 +246,41 @@ def _de_a_uno(repo: Path):
         yield
 
 
-def commitear(rutas: list[Path], mensaje: str, *, repo: Path | None = None) -> Resultado:
-    """Commitea solo `rutas` (las nuevas incluidas, las borradas como borradas)."""
+def _entradas(repo: Path, rutas: list[str]) -> bytes:
+    """Lo que el índice dice de esas rutas, como lo lee `update-index --index-info`."""
+    # en bytes: un nombre de archivo puede no ser UTF-8
+    return subprocess.run(["git", "-C", str(repo), "ls-files", "-s", "-z", "--", *rutas], capture_output=True).stdout
+
+
+def _devolver_indice(repo: Path, rutas: list[str], antes: bytes) -> bool:
+    """Deja el índice de esas rutas como en `antes` (`_entradas`), sin tocar las demás ni el árbol. Reintenta si otro
+    tiene el `index.lock`. False si no se pudo."""
+    for espera in (*ESPERAS_DEVOLVER, None):
+        sacar = b""
+        for entrada in _entradas(repo, rutas).split(b"\0"):
+            if entrada:
+                datos, _, ruta = entrada.partition(b"\t")
+                sacar += b"0 " + b"0" * len(datos.split()[1]) + b"\t" + ruta + b"\0"
+        r = subprocess.run(["git", "-C", str(repo), "update-index", "-z", "--index-info"], input=sacar + antes,
+                           capture_output=True)
+        if r.returncode == 0:
+            return True
+        if espera is not None:
+            _esperar(espera)
+    return False
+
+
+def commitear(rutas: list[Path], mensaje: str, *, repo: Path | None = None, sin_hook: bool = False) -> Resultado:
+    """Commitea solo `rutas` (las nuevas incluidas, las borradas como borradas). Corren los hooks del repositorio, salvo
+    con `sin_hook`: si uno rechaza, es un `fallo` (`hook`, cuál) y no hay commit."""
     repo = repo or repositorio(rutas[0])
     if repo is not None:
         with _de_a_uno(repo):
-            return _commitear(rutas, mensaje, repo)
-    return _commitear(rutas, mensaje, repo)
+            return _commitear(rutas, mensaje, repo, sin_hook)
+    return _commitear(rutas, mensaje, repo, sin_hook)
 
 
-def _commitear(rutas: list[Path], mensaje: str, repo: Path | None) -> Resultado:
+def _commitear(rutas: list[Path], mensaje: str, repo: Path | None, sin_hook: bool = False) -> Resultado:
     res = Resultado(repo=str(repo or ""))
     if repo is None:
         res.estado, res.detalle = "fallo", f"{rutas[0]} no está en un repositorio git"
@@ -223,6 +310,7 @@ def _commitear(rutas: list[Path], mensaje: str, repo: Path | None) -> Resultado:
         if perdidas:
             res.estado, res.detalle = "fallo", _no_existen(repo, perdidas)
             return res
+    indice, punta = _entradas(repo, [*rel, *excluir]), _git(repo, "rev-parse", "HEAD").stdout
     r = _git(repo, "add", "-A", "--", *para_add, *excluir) if para_add else subprocess.CompletedProcess([], 0, "", "")
     if r.returncode != 0:
         res.estado, res.detalle = "fallo", (r.stderr or r.stdout).strip()[-300:]
@@ -232,9 +320,17 @@ def _commitear(rutas: list[Path], mensaje: str, repo: Path | None) -> Resultado:
     if _git(repo, "diff", "--cached", "--quiet", "--no-renames", "--", *rel).returncode == 0:
         res.estado, res.detalle = "nada", "no hay cambios en esas rutas"
         return res
-    r = _git(repo, "commit", "-q", "--no-verify", "-m", mensaje, "--", *rel, *excluir)
+    r = _git_con_hooks(repo, "commit", "-q", *(["--no-verify"] if sin_hook else []), "-m", mensaje, "--", *rel, *excluir)
     if r.returncode != 0:
-        res.estado, res.detalle = "fallo", (r.stderr or r.stdout).strip()[-300:]
+        res.estado = "fallo"
+        # un hook que rechaza hace salir a git con 1; lo que falla de git mismo (el `index.lock`, la identidad), con 128
+        hooks = _hooks(repo, HOOKS_DE_COMMIT) if r.returncode == 1 and not sin_hook else []
+        if hooks:
+            res.hook, res.detalle = " | ".join(hooks), _rechazo(hooks, "el commit, no commiteé nada", r)
+        else:
+            res.detalle = _error(r, 300)
+        if _git(repo, "rev-parse", "HEAD").stdout == punta and not _devolver_indice(repo, [*rel, *excluir], indice):
+            res.detalle += "\nesas rutas quedaron en el índice: sácalas con `git restore --staged -- <rutas>`"
         return res
     res.commit = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
     res.rama = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
@@ -319,9 +415,11 @@ def _abortar(repo: Path, esperas: tuple[float, ...] | None = None) -> str:
 def _como_devolver(repo: Path, ap: Apartado) -> str:
     """Qué quedó afuera, dónde y cómo devolverlo, para quien lea el resultado."""
     ref = next((g for g, h, _ in _stashes(repo) if h == ap.oid), "") or ap.oid
-    h = ap.oid[:10]
+    # entero: `git stash apply` lee uno abreviado de puros dígitos como `stash@{1300000000}`, una posición o una fecha según la
+    # versión de git: falla, o aplica el stash de otro
+    h = ap.oid
     nombres = ", ".join(ap.archivos[:8]) + (f" y {len(ap.archivos) - 8} más" if len(ap.archivos) > 8 else "")
-    texto = (f"lo sin commitear de otros ({nombres}) quedó fuera del árbol, en {ref} ({h}), y no pude devolverlo"
+    texto = (f"lo sin commitear de otros ({nombres}) quedó fuera del árbol, en {ref} ({h[:10]}), y no pude devolverlo"
              f" ({ap.error}). ")
     if ap.pisados:
         resto = [a for a in ap.archivos if a not in ap.pisados]
@@ -332,6 +430,15 @@ def _como_devolver(repo: Path, ap: Apartado) -> str:
     else:
         texto += f"Devuélvelo con `git stash apply {h}` y, de vuelta, `git stash drop {ref}`"
     return texto + "; después, `telar commit --subir`."
+
+
+def _driver_del_indice() -> tuple[str, ...]:
+    """El driver `telar-indice` (`merge=telar-indice` en `.gitattributes`), definido solo para esta orden: no se escribe en la
+    configuración de nadie. Un repositorio que no lo marca no lo usa."""
+    from telar import fusion_indice
+
+    d = fusion_indice.DRIVER
+    return ("-c", f"merge.{d}.name=el índice de tareas de un README (telar)", "-c", f"merge.{d}.driver={fusion_indice.orden()}")
 
 
 def _integrar(repo: Path, arriba: str) -> tuple[bool, str, Apartado | None]:
@@ -351,7 +458,8 @@ def _integrar(repo: Path, arriba: str) -> tuple[bool, str, Apartado | None]:
     apartado, motivo = _apartar(repo)
     if motivo:
         return False, motivo, None
-    rb = _git(repo, "rebase", "-q", "--no-autostash", arriba, timeout=120)
+    # el índice de tareas de un README que chocaría se fusiona solo, si el repositorio lo marca (telar.fusion_indice)
+    rb = _git(repo, *_driver_del_indice(), "rebase", "-q", "--no-autostash", arriba, timeout=120)
     if rb.returncode != 0:
         motivo = "el rebase no pasó; lo dejé como estaba: " + _error(rb)
         error = _abortar(repo)
@@ -365,8 +473,17 @@ def _integrar(repo: Path, arriba: str) -> tuple[bool, str, Apartado | None]:
     return not motivo, motivo, None
 
 
-def subir(res: Resultado, *, esperas: tuple[float, ...] = ESPERAS) -> Resultado:
-    """Sube la rama actual a la suya de arriba, integrando y reintentando las carreras."""
+def _arrastrados(repo: Path, arriba: str, mio: str) -> list[dict]:
+    """Los commits que esta subida lleva además de `mio` (el de esta pasada, o ""), del más viejo al más nuevo."""
+    r = _git(repo, "log", "--reverse", "--format=%H%x09%h%x09%s", f"{arriba}..HEAD")
+    filas = [l.split("\t", 2) for l in r.stdout.splitlines() if l.count("\t") >= 2]
+    return [{"commit": corto, "titulo": titulo[:160]} for largo, corto, titulo in filas
+            if not (mio and largo.startswith(mio))][:TOPE_ARRASTRADOS]
+
+
+def subir(res: Resultado, *, esperas: tuple[float, ...] = ESPERAS, sin_hook: bool = False) -> Resultado:
+    """Sube la rama actual a la suya de arriba, integrando y reintentando las carreras. Corre el `pre-push` del
+    repositorio, salvo con `sin_hook`: si rechaza, es un `fallo` y lo commiteado queda local."""
     repo = Path(res.repo)
     arriba = _git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
     res.rama = res.rama or _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
@@ -380,27 +497,38 @@ def subir(res: Resultado, *, esperas: tuple[float, ...] = ESPERAS) -> Resultado:
     with _de_a_uno(repo):
         for i in range(len(esperas) + 1):
             res.intentos = i + 1
+            # cuántos commits hizo otro encima del mío desde que se commiteó: después de rebasar, el mío es HEAD~n
+            encima = _git(repo, "rev-list", "--count", f"{res.commit}..HEAD").stdout.strip() if res.commit else ""
             ok, motivo, apartado = _integrar(repo, arriba)
             if apartado is not None:  # lo de otros quedó afuera: no se sube, y se dice dónde quedó
                 if res.commit and not motivo:  # se rebasó: el hash es otro
-                    res.commit = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+                    res.commit = _git(repo, "rev-parse", "--short", f"HEAD~{encima or 0}").stdout.strip()
                 res.estado, res.stash, res.apartados = "apartado", apartado.oid, apartado.archivos
                 res.detalle = (motivo + "; " if motivo else "") + _como_devolver(repo, apartado)
                 return res
             if not ok:
                 res.estado, res.detalle = "choque", motivo
                 return res
+            if res.commit:  # el rebase le cambia el hash: el que vale es el de ahora
+                res.commit = _git(repo, "rev-parse", "--short", f"HEAD~{encima or 0}").stdout.strip()
             pendientes = _git(repo, "rev-list", "--count", f"{arriba}..HEAD").stdout.strip()
             if pendientes in ("", "0"):
                 res.subido, res.estado, res.subidos = True, "subido", 0
                 return res
-            p = _git(repo, "push", "-q", remoto, f"HEAD:{rama_arriba}", timeout=60)
+            arrastrados = _arrastrados(repo, arriba, res.commit)
+            p = _git_con_hooks(repo, "push", "-q", *(["--no-verify"] if sin_hook else []), remoto, f"HEAD:{rama_arriba}")
             if p.returncode == 0:
                 res.subido, res.estado, res.detalle, res.subidos = True, "subido", "", int(pendientes)
-                if res.commit:  # el rebase le cambia el hash: el que vale es el que quedó arriba
-                    res.commit = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+                res.arrastrados = arrastrados
                 return res
             error = (p.stderr or p.stdout).strip()
+            # si rechazó el de allá, git dice la rama en una línea («! [rejected] …»); si fue el pre-push, no llegó a
+            # preguntarle, y lo que diga el hook (puede decir «rejected») no es una carrera
+            if (p.returncode == 1 and not sin_hook and COLA_DE_PUSH in error and _hooks(repo, ("pre-push",))
+                    and not any(l.lstrip().startswith("! [") for l in error.splitlines())):
+                res.estado, res.hook = "fallo", "pre-push"
+                res.detalle = _rechazo(["pre-push"], "la subida" + (f", {res.commit} queda local" if res.commit else ""), p)
+                return res
             if not any(c in error for c in CARRERA):
                 res.estado, res.detalle = "fallo", f"push: {error[-300:]}"
                 return res
@@ -439,13 +567,60 @@ def al_dia(repo: Path) -> Resultado:
     return res
 
 
-def anotar(estado: Path, res: Resultado, mensaje: str) -> None:
-    """Una línea en `<estado>/commits.log`; si no se puede escribir, no es motivo para fallar."""
+def anotar(estado: Path, res: Resultado, mensaje: str, *, automatico: bool = False) -> None:
+    """Una línea en `<estado>/commits.log`; si no se puede escribir, no es motivo para fallar. `automatico`: lo hizo un
+    programa y nadie vio cómo terminó; si falló, lo dice `telar doctor` (`sin_resolver`)."""
     try:
         estado.mkdir(parents=True, exist_ok=True)
         linea = {"fecha": datetime.now().isoformat(timespec="seconds"), "mensaje": mensaje.splitlines()[0][:120],
-                 **res.json()}
+                 **res.json(), **({"automatico": True} if automatico else {})}
         with open(estado / "commits.log", "a", encoding="utf-8") as f:
             f.write(json.dumps(linea, ensure_ascii=False) + "\n")
     except OSError:
         pass
+
+
+def sin_resolver(estado: Path) -> list[dict]:
+    """Los commits automáticos que fallaron y siguen así, del más nuevo al más viejo: su línea de `commits.log`, más
+    `que`: `sin-commit` (lo rechazó un hook, o git: el archivo sigue con cambios), `sin-subir` (el commit sigue local)
+    o `apartado` (lo de otros sigue en el stash). Lo que ya se arregló, con telar o a mano, no sale: se le pregunta al
+    repositorio. Uno por archivo: el último."""
+    try:
+        with open(Path(estado) / "commits.log", "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - COLA_DEL_REGISTRO))
+            lineas = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    fallos: dict[tuple, dict] = {}
+    for linea in lineas:
+        try:
+            d = json.loads(linea)
+            clave = (d["repo"], *d["rutas"])
+            bien = d["estado"] not in ("fallo", "choque", "apartado")
+        except (ValueError, KeyError, TypeError):  # la primera puede venir cortada
+            continue
+        if bien or d.get("automatico"):
+            fallos.pop(clave, None)  # y vuelve al final, si falló otra vez
+        if not bien and d.get("automatico"):
+            fallos[clave] = d
+    salida = []
+    for d in reversed(fallos.values()):
+        que = _sigue(d)
+        if que:
+            salida.append({**d, "que": que})
+    return salida
+
+
+def _sigue(d: dict) -> str:
+    """Si ese fallo de commits.log sigue sin arreglarse: qué es (ver `sin_resolver`), o ""."""
+    repo = Path(d["repo"])
+    if not d["repo"] or not repo.is_dir():
+        return ""
+    if d["estado"] == "apartado":
+        return "apartado" if any(h == d.get("stash") for _, h, _ in _stashes(repo)) else ""
+    if not d.get("commit") and not d.get("intentos"):
+        r = _git(repo, "--literal-pathspecs", "status", "--porcelain", "--", *d["rutas"])
+        return "sin-commit" if r.returncode == 0 and r.stdout.strip() else ""
+    # el commit, por su título y no por su hash, que un rebase cambia; sin commit propio, lo que no subió es la rama
+    locales = [t[:120] for t in _git(repo, "log", "--format=%s", "@{u}..HEAD").stdout.splitlines()]
+    return "sin-subir" if (d["mensaje"] in locales if d.get("commit") else locales) else ""

@@ -205,6 +205,10 @@
   --mundos-luz: 12%;
   --mundos-luz-dura: 220ms;
   --mundos-alto: min(70dvh, 46lh);
+  /* la ventana de modos (componentes/modos-ventana.ts, mundos.css): una columna de filas, del ancho de una línea de qué
+     hace cada modo; el color de lo de encima y del puesto, el violeta de un modo (el de la banda) */
+  --modos-ventana-ancho: 72ch;
+  --modos-c: var(--pantalla-vista-si);
 
   /* las animaciones (componentes/animacion.ts, animaciones.css): el interlineado de un panel (como el arte de los mundos:
      los bloques █ ▀ ▄ se tocan; una fila toma el de la suya) y las cuatro luces de una tinta, cuánto de ella se ve */
@@ -218,8 +222,13 @@
 
   /* contestar lo que te espera (componentes/contestar.ts, contestar.css): un poco más ancha que una ventana de un campo */
   --contestar-ancho: 72ch;
-  /* con su ficha (de qué se trata, la historia, lo que está en juego, lo relacionado): dos columnas, en el laptop */
-  --contestar-ancho-ficha: 144ch;
+  /* con la ficha de su tarea al lado (de qué se trata, la historia, lo que está en juego, lo relacionado): dos columnas, y la
+     de lo que se pide queda tan ancha como se lee bien */
+  --contestar-ancho-ficha: 160ch;
+  /* una decisión sin tarea: una sola columna */
+  --contestar-ancho-decision: 112ch;
+  /* lo que se entrega de una decisión (el cuerpo de un correo): de ahí para arriba corre por dentro, y las opciones siguen cerca */
+  --contestar-entrega-alto: 18lh;
 
   /* el visor de un documento (web/carpeta.ts, documento.css): ancho para leer un .md (90ch) con su aire; y sus comentarios
      (web/comentarios.ts): lo abierto, en el amarillo de lo que espera algo; lo resuelto, tenue; lo que se está por comentar,
@@ -245,6 +254,7 @@
   --pantalla-boton-hover: var(--texto);
   --pantalla-vista-si: var(--violeta);
   --pantalla-literal: var(--texto-tenue);
+  --pantalla-curso: var(--texto);
 
   /* las pestañas (componentes/pestanas.ts, pestanas.css): las demás, tenues (como los botones de una barra); la abierta,
      con la superficie de la selección del ítem activo y su marca (la del tema), y el texto en su color; la cuenta, tenue */
@@ -334,11 +344,16 @@
   /* el lugar de la marca de una celda que se cambia (gira, ✓, ⚠), al final de su texto: un cuadrado del alto de la fila;
      en el teléfono, de una línea (la fila mide tres: densidades.css) */
   --celda-marca: calc(var(--item-alto) * 1em);
+  /* hasta dónde crece lo que se escribe en una celda (un texto, un número), encima de lo de al lado */
+  --celda-escribir: 56ch;
   /* entre los íconos del inicio y el título; y cuánto se corre el título por cada nivel de un hijo */
   --item-texto-sangria: .5ch;
   --item-hondo: 2ch;
   /* entre las piezas del final (el aviso, la meta, las acciones) */
   --item-hueco: 1ch;
+  /* el nombre de una fila en una tabla que corre de lado (tabla.css): lo que mide si no sobra lugar, y a lo más la mitad
+     de lo que se ve */
+  --tabla-nombre: min(30ch, 50cqi);
   /* a cada lado de una acción: lo que agranda dónde se aprieta */
   --item-accion-pad: 0ch;
   /* el aire de una pantalla: dentro de cada fila, el mismo de las filas de la barra de hilos (las líneas van de borde a
@@ -385,4 +400,6 @@
   --tarjeta-lineas: 3;
   --tarjeta-datos-hueco: 2ch;
   --tarjeta-pie-arriba: .25lh;
+  /* el campo de la fila de otra respuesta: hasta cuántas líneas crece antes de correr por dentro */
+  --tarjeta-campo-lineas: 6;
 }

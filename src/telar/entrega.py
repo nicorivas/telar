@@ -1,8 +1,15 @@
-"""Lo que una máquina le entrega a otra por el bus: un aviso en pantalla y un archivo en su carpeta de
-entrada. Reemplaza a los verbos `notificar` y `archivo` de la puerta (telar.enlace), que iban por ssh.
+"""Lo que una máquina le entrega a otra por el bus: un aviso en pantalla, un archivo en su carpeta de
+entrada y un documento abierto en su navegador. Reemplaza a los verbos `notificar` y `archivo` de la puerta
+(telar.enlace), que iban por ssh.
 
     telar aviso "terminó" --titulo telar          a las otras máquinas en línea (o a una: --a laptop)
     telar archivo foto.png --a laptop             a la carpeta de entrada de esa máquina
+    telar abrir informe.html                      en el navegador de la persona: aquí si hay escritorio, si no en
+                                                  las otras máquinas en línea que lo tengan (o en una: --en laptop)
+
+Abrir no manda una dirección cualquiera: manda la ruta del archivo, y la máquina que lo abre arma la dirección de su
+propia página (`/ver?ruta=…`, el visor de ese archivo a todo el ancho, con sus comentarios). Lo que otra máquina pide
+nunca abre otra cosa que esa página.
 
 Lo que llega es dato de otra máquina: el nombre del archivo se limpia y nunca escapa de la carpeta de
 entrada, un archivo nunca pisa a otro, los tamaños tienen tope, y el texto de un aviso va al programa
@@ -89,6 +96,111 @@ def mostrar_aviso(titulo: str, texto: str) -> dict:
     return {"titulo": titulo, "caracteres": len(texto)}
 
 
+# ── abrir un documento en el navegador de la persona ──
+
+def escritorio() -> bool:
+    """Si esta máquina tiene dónde mostrar un navegador: macOS, o un Linux con pantalla (no un servidor por ssh)."""
+    if sys.platform == "darwin":
+        return bool(shutil.which("open"))
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and bool(shutil.which("xdg-open"))
+
+
+def pagina_de_aqui() -> str:
+    """La dirección por la que se entra a la página de esta máquina: la que dice el `telar serve` que corre (su `/salud`,
+    por el socket; `web_url` antes que la de su puerto), o la de costumbre (la de su servicio, o la IP de Tailscale en el
+    puerto de siempre)."""
+    import http.client
+    import json
+    import socket
+
+    from telar import api
+
+    class _PorSocket(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(3)
+            self.sock.connect(str(api.socket_por_defecto()))
+
+    try:
+        c = _PorSocket("telar", timeout=3)
+        c.request("GET", "/salud")
+        r = c.getresponse()
+        salud = json.loads(r.read() or b"{}") if r.status == 200 else {}
+        web = str(salud.get("web_url") or salud.get("web") or "")
+    except (OSError, ValueError, http.client.HTTPException):
+        web = ""
+    if web:
+        return web.rstrip("/")
+    from telar import instalacion
+    from telar.ordenes.instalar import direccion_pagina
+
+    return direccion_pagina(url=instalacion.pagina_del_servicio().get("web_url", ""))[0]
+
+
+def direccion_ver(base: str, ruta: str) -> str:
+    """La dirección del visor de `ruta` (a todo el ancho) en la página `base`."""
+    from urllib.parse import quote
+
+    return f"{base.rstrip('/')}/ver?ruta={quote(ruta, safe='/:~')}"
+
+
+def abrir_aqui(config, ruta: str, maquina: str = "") -> dict:
+    """Abre en el navegador de esta máquina el visor de `ruta`, un archivo de `maquina` (esta, si no se dice): la
+    página de aquí lo lee por el bus si es de otra. {url}."""
+    from telar import bus as mod_bus
+
+    if not escritorio():
+        raise ErrorDeEntrega("esta máquina no tiene escritorio donde abrir un navegador")
+    try:
+        yo = mod_bus.maquina(config)
+    except Exception:  # noqa: BLE001 - sin [bus]: la de aquí
+        yo = ""
+    url = direccion_ver(pagina_de_aqui(), ruta if not maquina or maquina == yo else f"{maquina}:{ruta}")
+    orden = ["open", url] if sys.platform == "darwin" else ["xdg-open", url]
+    r = subprocess.run(orden, capture_output=True, text=True, timeout=15)
+    if r.returncode != 0:
+        raise ErrorDeEntrega(f"el navegador no abrió: {(r.stderr or '').strip()[-200:]}")
+    return {"url": url}
+
+
+def abrir(config, ruta: str, maquina: str = "", *, en: str = "") -> dict:
+    """Abre el visor de `ruta` (un archivo de `maquina`; esta, si no se dice) en el navegador de la persona: en la
+    máquina `en`; si no se dice, aquí si hay escritorio, y si no en las otras máquinas en línea (las que no tienen
+    escritorio lo dicen y no abren nada). {máquina: {"url": …} o {"error": …}}."""
+    from telar import bus as mod_bus
+
+    hay_bus = mod_bus.hay_bus(config)
+    yo = mod_bus.maquina(config) if hay_bus else ""
+    if en and en != yo or not en and not escritorio():
+        if not hay_bus:
+            raise ErrorDeEntrega("esta máquina no tiene escritorio, y sin bus no hay otra donde abrirlo: [bus] url en la "
+                                 "configuración")
+        destinos = [en] if en else _otras_en_linea(config)
+        if not destinos:
+            raise ErrorDeEntrega("esta máquina no tiene escritorio y no hay otra en línea donde abrirlo")
+        salida = {}
+        for m in destinos:
+            r = mod_bus.pedir(config, m, "abrir", {"ruta": ruta, "maquina": maquina or yo}, espera=20)
+            salida[m] = {"url": r.get("url", "")} if r.get("ok") else {"error": r.get("error", "no respondió")}
+        return salida
+    try:
+        return {yo or "aquí": abrir_aqui(config, ruta, maquina)}
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise ErrorDeEntrega(str(e)) from e
+
+
+def recibir_abrir(config, p: dict) -> dict:
+    """Lo que hace el nodo cuando otra máquina le pide abrir un documento: el visor de esa ruta en su propia página,
+    nunca otra dirección."""
+    ruta, maquina = str(p.get("ruta") or ""), str(p.get("maquina") or "")
+    if not ruta or "\x00" in ruta or len(ruta) > 4096:
+        return {"ok": False, "error": "¿qué archivo?"}
+    try:
+        return {"ok": True, **abrir_aqui(config, ruta, maquina)}
+    except (ErrorDeEntrega, OSError, subprocess.TimeoutExpired) as e:
+        return {"ok": False, "error": str(e)}
+
+
 # ── del lado de quien manda ──
 
 def _otras_en_linea(config) -> list[str]:
@@ -115,7 +227,9 @@ def aviso(config, texto: str, *, titulo: str = "telar", a: str = "") -> dict:
 
 
 def archivo(config, ruta: Path, *, a: str, nombre: str = "") -> dict:
-    """El archivo en la carpeta de entrada de la máquina `a`: {ruta, bytes} allá."""
+    """El archivo en la carpeta de entrada de la máquina `a`: {ruta, bytes} allá, y `direccion`, la ruta con la máquina
+    delante (`laptop:~/telar-entrada/x.html`, con `~` si la de allá lo dice): la que hay que escribir para nombrarlo, porque
+    la ruta sola, escrita aquí, se busca aquí."""
     from telar import bus as mod_bus
 
     datos = Path(ruta).expanduser().read_bytes()
@@ -131,7 +245,8 @@ def archivo(config, ruta: Path, *, a: str, nombre: str = "") -> dict:
         r = mod_bus.pedir(config, a, "archivo", {**carga, "parte": n, "datos": base64.b64encode(t).decode("ascii")}, espera=30)
         if not r.get("ok"):
             raise ErrorDeEntrega(f"{a}: {r.get('error', 'no respondió')}")
-    return {"ruta": r.get("ruta", ""), "bytes": len(datos)}
+    alla = r.get("ruta", "")
+    return {"ruta": alla, "bytes": len(datos), "direccion": f"{a}:{r.get('corta') or alla}" if alla else ""}
 
 
 # ── del lado de quien recibe (lo que responde el nodo) ──
@@ -181,4 +296,6 @@ def recibir_archivo(config, p: dict) -> dict:
         destino = guardar_archivo(config, str(p.get("nombre", "archivo")), datos, tope=MAX_TOTAL)
     except (ErrorDeEntrega, ValueError, OSError) as e:
         return {"ok": False, "error": str(e)}
-    return {"ok": True, "ruta": str(destino), "bytes": len(datos)}
+    casa = Path.home().resolve()
+    corta = "~/" + str(destino.resolve().relative_to(casa)) if casa in destino.resolve().parents else str(destino)
+    return {"ok": True, "ruta": str(destino), "corta": corta, "bytes": len(datos)}

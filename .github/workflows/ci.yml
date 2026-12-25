@@ -83,6 +83,8 @@ jobs:
         working-directory: pagina
       - run: npm run prueba:arrastre
         working-directory: pagina
+      - run: npm run prueba:sistema
+        working-directory: pagina
       - run: npm run prueba:componentes
         working-directory: pagina
       - run: npm run prueba:readme
@@ -90,8 +92,6 @@ jobs:
       - run: npm run prueba:proyectos
         working-directory: pagina
       - run: npm run prueba:nota
-        working-directory: pagina
-      - run: npm run prueba:esperas
         working-directory: pagina
       - run: npm run prueba:esperando
         working-directory: pagina
@@ -103,7 +103,36 @@ jobs:
         working-directory: pagina
       - run: npm run prueba:contestar
         working-directory: pagina
+      - run: npm run prueba:casilla
+        working-directory: pagina
+      - run: npm run prueba:decision
+        working-directory: pagina
+      - run: npm run prueba:decisiones
+        working-directory: pagina
       - run: npm run prueba:dia
+        working-directory: pagina
+      - run: npm run prueba:cambios
+        working-directory: pagina
+      - run: npm run prueba:esperas-cambios
+        working-directory: pagina
+      - run: npm run prueba:proyectos-lista
+        working-directory: pagina
+      - run: npm run prueba:agentes
+        working-directory: pagina
+      - run: npm run prueba:responsable
+      - run: npm run prueba:tarea-nueva
+        working-directory: pagina
+      - run: npm run prueba:optimista
+        working-directory: pagina
+      - run: npm run prueba:lado-tarea
+        working-directory: pagina
+      - run: npm run prueba:secciones-tareas
+      - run: npm run prueba:proximas
+      - run: npm run prueba:cobertura
+      - run: npm run prueba:por-clase
+      - run: npm run prueba:revision
+      - run: npm run prueba:filtro-area-estado
+      - run: npm run prueba:sube
         working-directory: pagina
       - run: npm run prueba:pestanas
         working-directory: pagina
@@ -117,6 +146,8 @@ jobs:
         working-directory: pagina
       - run: npm run prueba:lienzo-componentes
         working-directory: pagina
+      - run: npm run prueba:lienzo-quieto
+        working-directory: pagina
       - run: npm run prueba:avisos
         working-directory: pagina
       - run: npm run prueba:modos
@@ -127,6 +158,10 @@ jobs:
         working-directory: pagina
       - run: npm run prueba:modos-mundo
         working-directory: pagina
+      - run: npm run prueba:listas
+        working-directory: pagina
+      - run: npm run prueba:proyectos-pestanas
+        working-directory: pagina
       - run: npm run prueba:barra
         working-directory: pagina
       - run: npm run prueba:pantalla
@@ -136,6 +171,8 @@ jobs:
       - run: npm run prueba:juntar
         working-directory: pagina
       - run: npm run prueba:dormidos
+        working-directory: pagina
+      - run: npm run prueba:carga
         working-directory: pagina
       - run: npm run prueba:alcance
         working-directory: pagina
@@ -161,7 +198,11 @@ jobs:
         working-directory: pagina
       - run: npm run prueba:ventanas
         working-directory: pagina
-      - run: npm run prueba:borradores
+      - run: npm run prueba:notas-hilo
+        working-directory: pagina
+      - run: npm run prueba:respuestas
+        working-directory: pagina
+      - run: npm run prueba:respuestas-conversacion
         working-directory: pagina
 
   mod:

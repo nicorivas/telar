@@ -173,7 +173,6 @@ class ElModelo(ConAgentes):
         extra = mod_config.AgenteExtra(clave="faro", argumentos=("--model", "haiku"))
         cfg = mod_config.Config(raiz=self.raiz, agentes_carpeta="agentes", agentes_extra=(extra,))
         self.assertEqual(m.argumentos_de(self.agente("faro", cfg), ClaudeCode(cfg)), ["--model", "haiku"])
-        self.assertEqual(m.argumentos_de(self.agente("faro", cfg), ClaudeCode(cfg), con_config=False), [])
 
     def test_la_bandera_con_igual_tambien_cuenta_como_la_de_la_maquina(self):
         self.definir("faro", 'modelo = "opus"\n')
@@ -393,7 +392,7 @@ class ElObjeto(ConAgentes):
 
 class LoQueVenLosDemas(ConAgentes):
     def test_el_home_dice_para_que_es_arriba_y_enlaza_su_definicion(self):
-        from telar.ordenes.seccion import validar
+        from telar.paginas import validar
 
         sin = m.pagina(self.agente("faro"))
         self.assertNotIn("para", [b.get("titulo") for b in sin["bloques"]])

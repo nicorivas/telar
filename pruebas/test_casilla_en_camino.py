@@ -325,6 +325,10 @@ class LoQueImportan(Prueba):
                            encoding="utf-8")
             conversacion = Path(tmp) / "c.jsonl"
             conversacion.write_text("{}\n")
+            # con un documento de criterios, que va en el contexto de cada agente (telar.decisiones.criterios)
+            (Path(tmp) / ".telar").mkdir()
+            (Path(tmp) / ".telar" / "preguntas.yaml").write_text("criterios: criterios.md\n", encoding="utf-8")
+            (Path(tmp) / "criterios.md").write_text("# Criterios\n\n## Registro\n\n- 2026-12-01 · algo\n", encoding="utf-8")
             from telar import casilla
 
             c = SimpleNamespace(estado=Path(tmp) / "estado")

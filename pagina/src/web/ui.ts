@@ -47,6 +47,8 @@ export interface OpcionesAviso {
     detalle?: string; foco?: 'cancelar'; destruye?: boolean;
     /** corre dentro del evento del botón apretado: lo que solo se puede en un gesto (interfaz.ts, `preguntar`) */
     enElClic?: (boton: string) => void;
+    /** un campo que se puede dejar vacío, debajo del texto (interfaz.ts, `preguntar`) */
+    opcional?: interfaz.CampoOpcional;
 }
 
 function avisoCon(nivel: interfaz.Nivel) {
@@ -56,7 +58,7 @@ function avisoCon(nivel: interfaz.Nivel) {
         const opciones = botones.find((b): b is OpcionesAviso => typeof b === 'object');
         const detalle = opciones?.detalle;
         if (!nombres.length) { interfaz.avisar(detalle ? `${texto}\n${detalle}` : texto, nivel); return undefined; }
-        return interfaz.preguntar(detalle ? `${texto}\n\n${detalle}` : texto, nombres, { foco: opciones?.foco, destruye: opciones?.destruye, enElClic: opciones?.enElClic });
+        return interfaz.preguntar(detalle ? `${texto}\n\n${detalle}` : texto, nombres, { foco: opciones?.foco, destruye: opciones?.destruye, enElClic: opciones?.enElClic, opcional: opciones?.opcional });
     };
 }
 export const aviso = avisoCon('aviso');
@@ -90,10 +92,11 @@ export const escribir = (o: interfaz.PedidoEscrito): Promise<{ texto: string; de
 
 /** El menú de una entidad junto a donde se hizo clic (web/interfaz.ts, `menu`), o junto a un elemento (debajo; si no
  *  cabe, encima de él); sin `donde` (una tecla, un comando),
- *  el menú con buscador en el centro, como siempre. El ítem elegido, o undefined. */
+ *  el menú con buscador en el centro, como siempre. El ítem elegido, o undefined. `alternar`: se eligen varias sin que se
+ *  cierre (junto a algo; en el centro se elige una). */
 export async function menu<T extends Opcion>(opciones: T[], donde?: { x: number; y: number } | Element, titulo = '',
-    o: { placeholder?: string } = {}): Promise<T | undefined> {
-    if (!donde) return elegir(opciones, { titulo, ...o });
+    o: { placeholder?: string; alternar?: (i: number) => Opcion[] } = {}): Promise<T | undefined> {
+    if (!donde) return elegir(opciones, { titulo, placeholder: o.placeholder });
     const i = await interfaz.menu(opciones, donde, { titulo, ...o });
     return i === undefined ? undefined : opciones[i];
 }

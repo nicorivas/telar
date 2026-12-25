@@ -21,7 +21,7 @@ export const DOCUMENTOS = 'objeto:doc';
 const DE: Record<string, [string, string]> = {
     esperas: [I.campana, 'magenta'], tareas: [I.hecha, 'cian'], revisar: [I.hecha, 'cian'], casillas: [I.listado, 'verde'],
     hilos: [I.terminal, 'azul'], proyectos: [I.carpeta, 'verde'], iniciativas: [I.chispa, 'verde'], calendario: [I.fecha, 'azul'],
-    tactica: [I.correr, 'amarillo'], ahora: [I.reloj, 'amarillo'],
+    tactica: [I.correr, 'amarillo'], decisiones: [I.persona, 'amarillo'], ahora: [I.reloj, 'amarillo'],
     [DOCUMENTOS]: [I.documento, 'amarillo'],
 };
 export const deFuente = (clave: string): [string, string] => DE[clave]

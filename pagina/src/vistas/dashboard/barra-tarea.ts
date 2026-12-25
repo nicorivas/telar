@@ -1,8 +1,8 @@
 // La barra de una tarea: lo que se le hace con un ícono, la misma en la ficha de la tarea (tareas.ts, `pintarFicha`) y en el
 // encabezado de la ventana de Contestar cuando contesta una tarea (componentes/contestar.ts, web/contestar.ts):
 //
-//   · las acciones de su proveedor cuyo `rol` se conoce (ROL_ICONO): esperar a, prioridad, quién la hace, la fecha, el
-//     tamaño, hecha y descartar, cada una con su ícono, el color de lo que hace (web/iconos.ts, C) y su globo;
+//   · las acciones de su proveedor cuyo `rol` se conoce (ROL_ICONO): esperar a, prioridad, quién la hace, cuándo vence, posponerla, el
+//     tamaño, el mundo, hecha y descartar, cada una con su ícono, el color de lo que hace (web/iconos.ts, C) y su globo;
 //   · la estrella y compartir, junto al título: su ícono es el estado de ahora (★ con estrella, ◉ compartida);
 //   · la instrucción (la arma quien la pone: en Contestar, «conversarlo» ya lo hace).
 //
@@ -20,8 +20,10 @@ export const ROL_ICONO: Record<string, { icono: string; tono: string; ayuda: str
     espera: { icono: I.pausa, tono: C.cambiar, ayuda: 'esperar a otra persona: queda detenida hasta que responda' },
     prioridad: { icono: I.urgencia, tono: C.cambiar, ayuda: 'cambiar la prioridad' },
     dueno: { icono: I.persona, tono: C.cambiar, ayuda: 'cambiar quién la hace' },
-    fecha: { icono: I.fecha, tono: C.cambiar, ayuda: 'cambiar la fecha' },
+    fecha: { icono: I.fecha, tono: C.cambiar, ayuda: 'cambiar cuándo vence' },
+    desde: { icono: I.aplazar, tono: C.cambiar, ayuda: 'posponerla: que no se muestre hasta otro día' },
     tamano: { icono: I.tamano, tono: C.cambiar, ayuda: 'su tamaño: rápida, media hora o menos; larga, horas o días' },
+    mundo: { icono: I.planeta, tono: C.cambiar, ayuda: 'cambiar su mundo (trabajo, personal…)' },
     hecha: { icono: I.hecha, tono: C.hecho, ayuda: 'marcarla hecha' },
     descartar: { icono: I.descartar, tono: C.quitar, ayuda: 'descartarla: no se va a hacer' },
 };

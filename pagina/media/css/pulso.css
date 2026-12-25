@@ -1,9 +1,9 @@
-/* La línea del pulso y su ventana (componentes/pulso.ts; en la página, web/pulso.ts). La línea va justo debajo de la franja
+/* «Lo hecho»: la línea y su ventana (componentes/pulso.ts; en la página, web/pulso.ts). La línea va justo debajo de la franja
    de avisos, quieta como ella, del alto estándar de las filas con línea (--pantalla-barra-alto: el de la franja, las
    cabeceras de la barra y la barra de cada pantalla; también en el teléfono), con su línea abajo de borde a borde y el
-   texto al medio, como en ellas: el ícono del pulso en el color de los agentes (tenue, si la pasada fue en seco), lo que
-   cambió en el del texto, lo que falló en el de cuidado y «+N» tenue a la derecha. Sin pasadas con cambios sin ver, no
-   está. */
+   texto al medio, como en ellas: el ícono del pulso en el color de los agentes (tenue, si todo fue en seco), cuántas cosas
+   en el del texto, lo que falló en el de cuidado y de quiénes son, tenue, al final (lo primero que se corta). Con todo
+   visto, la misma fila, tenue entera («lo hecho 13:00 · visto»): un clic abre las anteriores. Sin nada, no está. */
 
 .pulso-lugar { flex: none; }
 .pulso-lugar:empty { display: none; }
@@ -34,7 +34,10 @@
 .pulso-texto { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pulso-marca { color: var(--texto-tenue); }
 .pulso-falla { color: var(--atencion); }
-.pulso-mas { flex: none; margin-left: auto; color: var(--texto-tenue); }
+.pulso-quienes { color: var(--texto-tenue); }
+/* con todo visto: la fila queda, tenue, ícono incluido */
+.pulso-linea.visto,
+.pulso-linea.visto .pulso-icono { color: var(--texto-tenue); }
 
 /* la ventana: las pasadas una debajo de otra, la más nueva arriba, cada una con su línea arriba de borde a borde. El ancho, por
    la pantalla y no por «100%»: el <dialog> se mide por lo de adentro (fit-content), y con un porcentaje quedaba del ancho
@@ -50,10 +53,13 @@
 
 /* cuándo y sus marcas, en una línea, con el ícono en su ranura; lo de abajo, en la columna del texto */
 .pulso-cab { display: flex; gap: var(--item-texto-sangria); align-items: baseline; }
-.pulso-cuando { color: var(--titulo); }
+/* quién lo hizo, y cuándo, tenue */
+.pulso-quien { color: var(--titulo); }
+.pulso-cuando { color: var(--texto-tenue); }
 .pulso-cab .pulso-marca + .pulso-marca::before { content: "· "; }
 .pulso-cab .pulso-cuando + .pulso-marca::before { content: "· "; }
 .pulso-resumen,
+.pulso-sueltos,
 .pulso-grupo { margin-left: calc(var(--item-ranura) + var(--item-texto-sangria)); }
 .pulso-resumen { margin-bottom: var(--e-1); white-space: pre-wrap; }
 /* con ambos mundos puestos, el resumen de un mundo empieza con su nombre en su color (--mundo-c, que pone quien lo dibuja) */
@@ -67,18 +73,61 @@
 .pulso-tenue,
 .pulso-id { color: var(--texto-tenue); }
 
-/* un cambio y, debajo, lo que lo causó: tenue, con el ícono de su fuente; entre un cambio y el siguiente, aire */
+/* un cambio y, debajo, lo que lo causó: tenue, con el ícono de su fuente; entre un cambio y el siguiente, aire. En una pasada
+   entera, qué clase de cambio es va en su ranura, con su ícono, y lo demás en la columna del texto */
 .pulso-cambio + .pulso-cambio { margin-top: var(--e-1); }
+.pulso-cambio.con-clase { display: grid; grid-template-columns: var(--item-ranura) minmax(0, 1fr); gap: 0 var(--item-texto-sangria); }
+.pulso-clase { text-align: center; }
+.pulso-clase .i { line-height: 1; }
+
+/* entre un grupo (decidir, tareas, hecho, fuentes) y el siguiente, aire: se separan por su forma, sin líneas */
+.pulso-grupo + .pulso-grupo { margin-top: var(--e-2); }
+
+/* las decisiones: las líneas de su pestaña (tactica.css), con su círculo en la misma ranura que los íconos de abajo */
+.pulso-grupo.decidir .item { margin-inline: calc(-1 * var(--item-pad-x)); }
+
+/* las fuentes, en una línea de números */
+.pulso-grupo.fuentes .pulso-grupo-filas { display: flex; flex-wrap: wrap; gap: 0 var(--h-2, 2ch); color: var(--texto-tenue); }
+.pulso-fuente { white-space: nowrap; }
+.pulso-fuente.pulso-falla { color: var(--atencion); }
 .pulso-causa { color: var(--texto-tenue); overflow-wrap: anywhere; }
 
-/* lo que falló de una fuente, en la columna del texto: su nombre en el color de cuidado y por qué, tenue */
-.pulso-fallo {
-  margin: 0 0 var(--e-1) calc(var(--item-ranura) + var(--item-texto-sangria));
+/* lo que se puede hacer con una cosa, debajo de su causa: los botones alineados con ella (sin el margen de su celda a la
+   izquierda) y, en el lugar del que se apretó, lo que pasó */
+.pulso-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--h-1);
+  align-items: baseline;
+  margin-left: calc(-1 * var(--boton-celda-x));
   overflow-wrap: anywhere;
+
+  & > span:not(.pulso-dice) { min-width: 0; padding: var(--boton-celda-y) var(--boton-celda-x); }
+}
+
+/* lo que la persona tiene que decir de una cosa: tres íconos al borde derecho, en un lugar que es suyo (no tapan nada), que
+   aparecen al pasar encima de la cosa o con el teclado; donde no hay mouse, siempre a la vista */
+.pulso-cambio { position: relative; }
+.pulso-cambio:has(.pulso-dice) { padding-right: 10ch; }
+.pulso-dice {
+  display: flex;
+  position: absolute;
+  top: 0;
+  right: 0;
+
+  & > .boton { padding: 0 .5ch; }
+  & > .boton:not(:hover, :focus) { color: var(--texto-tenue); }
+  & .boton-corto { display: none; }
+}
+
+@media (hover: hover) {
+  :where(.pulso-cambio:not(:hover, :focus-within)) .pulso-dice { opacity: 0; }
 }
 
 /* la pasada que no cambió nada: su cabecera sola, con «sin cambios» y lo que llegó de cada fuente */
-.pulso-pasada.sin-cambios .pulso-cuando { color: var(--texto-tenue); }
+.pulso-pasada.sin-cambios .pulso-quien { color: var(--texto-tenue); }
+.pulso-pasada.sin-cambios .pulso-cab > * { flex: none; }
+.pulso-pasada.sin-cambios .pulso-cab > .pulso-tenue { flex: 0 1 auto; min-width: 0; }
 .pulso-sin { color: var(--texto-tenue); }
 .pulso-cab .pulso-sin::before,
 .pulso-cab .pulso-sin + .pulso-tenue::before,
@@ -94,3 +143,48 @@
 
 /* en el teléfono, el nombre del grupo arriba de sus filas: no hay ancho para dos columnas */
 .angosto .pulso-grupo { grid-template-columns: 1fr; }
+/* la que no cambió nada, sus números debajo */
+.angosto .pulso-pasada.sin-cambios .pulso-cab { flex-wrap: wrap; }
+.angosto .pulso-pasada.sin-cambios .pulso-cab > .pulso-tenue {
+  flex-basis: 100%;
+  margin-left: calc(var(--item-ranura) + var(--item-texto-sangria));
+
+  &::before { content: none; }
+}
+/* y lo que tiene que decir de una cosa, con su palabra y debajo: al tocar no hay cómo saber qué es un ícono */
+.angosto .pulso-cambio:has(.pulso-dice) { padding-right: 0; }
+.angosto .pulso-dice {
+  position: static;
+  flex-wrap: wrap;
+  opacity: 1;
+
+  & > .boton { padding: var(--boton-celda-y) var(--boton-celda-x); }
+  & .boton-simbolo > .i { display: none; }
+  & .boton-corto { display: inline; }
+}
+
+/* las anteriores: los días a la derecha del título (‹ el de antes, el selector, › el de después), y las pasadas ya vistas
+   más tenues que las que no (todo lo de adentro, enlaces incluidos, hasta pasar encima); mientras se lee otro día, lo de
+   antes tenue */
+.pulso-dias { display: inline-flex; gap: .5ch; align-items: baseline; }
+.pulso-dia-ir {
+  padding: 0 .5ch;
+  border: 0;
+  background: none;
+  color: var(--acento);
+  font: inherit;
+  cursor: pointer;
+
+  &:disabled { color: var(--texto-tenue); cursor: default; }
+  &:not(:disabled):hover { background: var(--item-fondo-hover); }
+}
+.pulso-dia {
+  border: var(--borde);
+  background: var(--bg);
+  color: var(--texto);
+  font: inherit;
+}
+.pulso-pasada.vista { opacity: .55; }
+.pulso-pasada.vista:hover { opacity: 1; }
+.ventana.pulso.leyendo .ventana-cuerpo { opacity: .4; }
+.ventana.pulso:focus { outline: none; }

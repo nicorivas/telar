@@ -52,6 +52,8 @@ export interface PropsCabecera {
     titulo: string;
     /** cuántas cosas tiene, tenue, tras el título; sin ella o en cero, nada */
     cuenta?: number;
+    /** lo que se dice tras la cuenta (en «tareas» por proyecto, cuántas vencidas) */
+    sufijo?: Pieza[];
     /** qué es la sección; la cabecera le agrega «: abrir o cerrar» */
     ayuda: string;
     abierta: boolean;
@@ -91,7 +93,7 @@ const flecha = (abierta: boolean): Pieza => ({ icono: abierta ? I.abierto : I.pl
 const cuantas = (n: number | undefined): Pieza[] => n ? [{ texto: String(n), tono: 'tenue' }] : [];
 /** Lo que comparten la cabecera de una sección y la de un submenú: un clic en toda la fila la abre o la pliega. */
 const deCabecera = (p: Omit<PropsCabecera, 'acciones' | 'nuevo'>): Item => ({ ancla: p.ancla, accion: p.accion ?? 'seccion', id: p.clave,
-    ayuda: `${p.ayuda}: abrir o cerrar`, titulo: p.titulo, sufijo: cuantas(p.cuenta), ...p.datos ? { datos: p.datos } : {},
+    ayuda: `${p.ayuda}: abrir o cerrar`, titulo: p.titulo, sufijo: [...cuantas(p.cuenta), ...p.sufijo ?? []], ...p.datos ? { datos: p.datos } : {},
     ...p.clases ? { clases: p.clases } : {} });
 
 /** La cabecera de una sección: un ítem con la flecha de plegar en su primera ranura. */
@@ -129,8 +131,12 @@ export interface Memoria {
     update(clave: string, valor: unknown): PromiseLike<void>;
 }
 
+/** La que vale por todas las que no se nombran, después de `soloEsta`. */
+const LAS_DEMAS = '*';
+
 /** Cómo dejó la persona cada cabecera de una lista. Se guardan solo las que están al revés de como empiezan: la que
- *  vuelve a como empieza se olvida (si cambia cómo empieza, la sigue). */
+ *  vuelve a como empieza se olvida (si cambia cómo empieza, la sigue). Con `soloEsta`, las demás empiezan plegadas,
+ *  también una que llegue después, hasta `olvidar`. */
 export class Plegado {
     private cambiadas?: Record<string, boolean>;
     /** cómo empieza cada cabecera que ya se preguntó: para dar vuelta una que la persona no ha tocado */
@@ -149,15 +155,26 @@ export class Plegado {
 
     abierta(clave: string, porDefecto: boolean): boolean {
         this.porDefecto.set(clave, porDefecto);
-        const r = this.recordadas()[clave];
-        return typeof r === 'boolean' ? r : porDefecto;
+        const r = this.recordadas();
+        return r[clave] ?? r[LAS_DEMAS] ?? porDefecto;
     }
 
     /** Abrirla o plegarla, y recordarlo. */
     alternar(clave: string): void {
         const porDefecto = this.porDefecto.get(clave) ?? true;
         const r = this.recordadas(), abierta = !this.abierta(clave, porDefecto);
-        if (abierta === porDefecto) delete r[clave]; else r[clave] = abierta;
+        if (abierta === (r[LAS_DEMAS] ?? porDefecto)) delete r[clave]; else r[clave] = abierta;
+        this.guardar(r);
+    }
+
+    /** Abrir esta y plegar todas las demás, y recordarlo. */
+    soloEsta(clave: string): void { this.guardar({ [LAS_DEMAS]: false, [clave]: true }); }
+
+    /** Todas como empiezan. */
+    olvidar(): void { this.guardar({}); }
+
+    private guardar(r: Record<string, boolean>): void {
+        this.cambiadas = r;
         void this.donde()?.update(this.llave, r);
     }
 }

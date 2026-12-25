@@ -18,7 +18,7 @@
 // clic en la fila o en una acción lleva `data-accion` y `data-id`, que atiende quien la pone en la página.
 // Cómo se ve: media/css/item.css, sobre los tokens --item-… (tokens.css): sus colores los cambia cada tema
 // (temas.css) y sus medidas cada densidad (densidades.css). El catálogo (/componentes) lo muestra en todos sus estados,
-// temas y densidades, y su anatomía en una lámina (anatomia.ts).
+// temas y densidades, y su lámina (laminas/item.ts).
 
 import { esc } from '../estilo';
 import { circulo, type Circulo } from './circulo';
@@ -60,8 +60,7 @@ export interface Accion {
 /** Qué es la fila: cambia el color del texto (y la cabecera, también el peso). Un **submenú** es una sección dentro de
  *  otra (ARCHIVO dentro de HILOS): su cabecera es una fila más de la lista, con la flecha de plegar en la última ranura
  *  (justo antes de los nombres) y su nombre en la columna de los nombres, en la tinta de las cabeceras, en minúscula y
- *  sin negrita. Sus filas van en la misma grilla que las de la sección. Un solo nivel (docs/propuestas/componentes.md,
- *  «Los submenús»). */
+ *  sin negrita. Sus filas van en la misma grilla que las de la sección. Un solo nivel. */
 export type Variante = 'normal' | 'enlace' | 'agente' | 'cabecera' | 'submenu';
 
 export interface Item {
@@ -93,6 +92,10 @@ export interface Item {
 
     /** lo que hace un clic en la fila (las acciones llevan el suyo) */
     accion?: string;
+    /** lo que hace un clic en el nombre, cuando la fila no se aprieta: la de una lista con celdas que se cambian, donde un
+     *  clic al lado de una no puede abrir otra cosa. El nombre es un enlace: el título y los prefijos que son texto (el
+     *  cliente). En vez de `accion`, no además */
+    enlace?: { accion: string; datos?: Record<string, string> };
     id?: string;
     /** más `data-*` de quien la usa (`hilo`, `grupo`, `busca`) */
     datos?: Record<string, string>;
@@ -130,7 +133,7 @@ export function accion(a: Accion, clase = ''): string {
 /** El ítem, en HTML. */
 export function item(p: Item): string {
     const clases = ['item', p.variante && p.variante !== 'normal' ? p.variante : '', p.activa ? 'activa' : '',
-        p.apagada ? 'apagada' : '', p.saliendo ? 'saliendo' : '', p.hondo ? `hondo${Math.min(3, p.hondo)}` : '',
+        p.enlace ? 'con-enlace' : '', p.apagada ? 'apagada' : '', p.saliendo ? 'saliendo' : '', p.hondo ? `hondo${Math.min(3, p.hondo)}` : '',
         ...(p.clases ?? [])].filter(Boolean).join(' ');
     const datos = Object.entries(p.datos ?? {}).map(([k, v]) => atributo(`data-${k}`, v)).join('');
     const abre = `<div class="${clases}"${atributo('id', p.ancla)}${atributo('data-accion', p.accion)}${atributo('data-id', p.id)}${datos}`
@@ -140,9 +143,13 @@ export function item(p: Item): string {
         ? `<span class="item-inicio">${p.inicio.map(r => r ? pieza(r, 'item-ranura') : '<span class="item-ranura"></span>').join('')}</span>` : '';
 
     const titulo = p.tituloHtml ?? esc(p.titulo ?? '');
+    const prefijos = (xs: Pieza[]) => xs.map(x => `${pieza(x, 'item-prefijo')} `).join('');
+    const nombre = `<span class="item-titulo">${titulo}</span>`;
+    const suyo = (x: Pieza) => !!p.enlace && !!x.texto;
     const texto = '<span class="item-texto">'
-        + (p.prefijo ?? []).map(x => `${pieza(x, 'item-prefijo')} `).join('')
-        + `<span class="item-titulo">${titulo}</span>`
+        + prefijos((p.prefijo ?? []).filter(x => !suyo(x)))
+        + (p.enlace ? `<span class="item-enlace" data-accion="${esc(p.enlace.accion)}"${Object.entries(p.enlace.datos ?? {}).map(([k, v]) => atributo(`data-${k}`, v)).join('')}>`
+            + `${prefijos((p.prefijo ?? []).filter(suyo))}${nombre}</span>` : nombre)
         + (p.sufijo ?? []).map(x => ` ${pieza(x, 'item-sufijo')}`).join('')
         + '</span>';
 

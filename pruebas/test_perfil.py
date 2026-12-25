@@ -129,8 +129,64 @@ class Quejas(Prueba):
         datos["acciones"] = [{"nombre": "x", "comando": ["ls"], "donde": "afuera"}]
         self.assertIn("donde", self.malo(datos))
 
-    def test_una_clave_que_telar_no_conoce_se_rechaza(self):
-        self.assertIn("inventada", self.malo(self.base(inventada=1)))
+    def test_una_clave_de_una_accion_que_telar_no_conoce_se_rechaza(self):
+        # una acción corre un comando: lo que dice de más (un `confirmar` mal escrito) no se deja pasar callado
+        datos = self.base()
+        datos["acciones"] = [{"nombre": "x", "comando": ["ls"], "confirmr": True}]
+        self.assertIn("confirmr", self.malo(datos))
+
+
+class ClavesNuevas(Prueba):
+    """Una clave que este telar no conoce (la de un telar más nuevo, o una mal escrita) en un arquetipo, en una sección o
+    arriba del perfil es un aviso, no un error: el perfil carga igual, sin ella, y lo demás se lee."""
+
+    def test_en_un_arquetipo_es_un_aviso_y_lo_demas_se_lee(self):
+        perf = p.desde_dict({"version": 1, "arquetipos": {
+            "producto": {"ruta": "productos/*/", "etiqueta": "producto", "vitrina": True, "orden": 3},
+            "proyecto": {"ruta": "proyectos/*/"}}})
+        self.assertEqual([a.nombre for a in perf.arquetipos], ["producto", "proyecto"])
+        self.assertEqual(perf.arquetipo("producto").etiqueta, "producto")
+        self.assertEqual(len(perf.avisos), 1)
+        self.assertIn("arquetipos.producto", perf.avisos[0])
+        self.assertIn("orden, vitrina", perf.avisos[0])
+
+    def test_en_una_seccion_es_un_aviso(self):
+        perf = p.desde_dict({"version": 1, "arquetipos": {"proyecto": {"ruta": "*/", "secciones": {
+            "estado": {"tipo": "parrafo", "encabezado": "^## Estado", "color": "azul"}}}}})
+        s = perf.arquetipo("proyecto").seccion("estado")
+        self.assertEqual((s.tipo, s.encabezado), ("parrafo", "^## Estado"))
+        self.assertEqual(len(perf.avisos), 1)
+        self.assertIn("arquetipos.proyecto.secciones.estado", perf.avisos[0])
+        self.assertIn("color", perf.avisos[0])
+
+    def test_arriba_del_perfil_es_un_aviso(self):
+        perf = p.desde_dict({"version": 1, "nombre": "equipo", "tablero": {"x": 1}, "arquetipos": {"proyecto": {"ruta": "*/"}}})
+        self.assertEqual(perf.nombre, "equipo")
+        self.assertEqual(len(perf.avisos), 1)
+        self.assertIn("tablero", perf.avisos[0])
+
+    def test_un_valor_que_no_sirve_sigue_siendo_un_error(self):
+        # lo que se conoce y viene mal no se deja fuera: eso sí cambiaría lo que se lee
+        with self.assertRaises(p.ErrorDePerfil):
+            p.desde_dict({"version": 1, "arquetipos": {"proyecto": {"ruta": "*/", "programa": "no", "nueva": 1}}})
+
+    def test_un_perfil_sin_nada_de_mas_no_avisa(self):
+        self.assertEqual(p.desde_dict({"version": 1, "arquetipos": {"proyecto": {"ruta": "*/"}}}).avisos, ())
+
+    def test_los_avisos_de_un_repositorio_dicen_de_cual_son(self):
+        from types import SimpleNamespace
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        raiz = Path(tmp.name)
+        (raiz / "equipo" / ".telar").mkdir(parents=True)
+        (raiz / "equipo" / ".telar" / "perfil.yaml").write_text(
+            "version: 1\narquetipos:\n  deal:\n    ruta: deals/*/\n    vitrina: true\n", encoding="utf-8")
+        config = SimpleNamespace(raiz=raiz, perfil=None, repos=[SimpleNamespace(nombre="equipo", ruta="equipo", perfil="")])
+        perf = p.cargar_todos(config)
+        self.assertEqual([a.nombre for a in perf.arquetipos], ["deal", "proyecto", "proyecto anidado", "repositorio"])
+        self.assertEqual(len(perf.avisos), 1)
+        self.assertTrue(perf.avisos[0].startswith("equipo: arquetipos.deal"), perf.avisos[0])
 
 
 class LaCarpetaTelar(Prueba):

@@ -13,8 +13,11 @@
                                     con --dev, la página se recarga sola al cambiar sus archivos (scripts/dev.py)
     telar serve --web-socket RUTA   además, la página en ese socket Unix, para la puerta de un servidor con alojados
                                     (telar.puerta): sin llave, porque la cuida la carpeta del socket
-                                    (/run/telar/<usuario>/, de la persona y del grupo telar-puerta). Con
-                                    --web-url, la dirección que el nodo publica como la de su página
+                                    (/run/telar/<usuario>/, de la persona y del grupo telar-puerta)
+    telar serve --web-url URL       por dónde se entra a la página, si no es por su puerto: la de esa puerta, o la
+                                    de un https delante (`tailscale serve`). Es la que publica el nodo y la que
+                                    abre `telar abrir`. En macOS, con --web, la página escucha además en 127.0.0.1,
+                                    en el mismo puerto y con la misma llave: Tailscale no alcanza ahí la IP propia
     telar serve --nodo              además, el nodo del bus (lo que hace `telar nodo`), en el mismo proceso:
                                     una máquina, un proceso; y los pedidos al bus de la API van por su
                                     conexión, que queda abierta
@@ -51,7 +54,8 @@ def main(argv: list[str], ctx) -> int:
     p.add_argument("--web-socket", dest="web_socket", default="",
                    help="además, la página en este socket Unix, para la puerta del servidor (sin llave)")
     p.add_argument("--web-url", dest="web_url", default="",
-                   help="la dirección de la página que publica el nodo (la de la puerta del servidor)")
+                   help="la dirección por la que se entra a la página, si no es la de su puerto: la de la puerta del "
+                        "servidor, o la de un https delante (tailscale serve)")
     p.add_argument("--dev", action="store_true",
                    help="con --web: la página se recarga sola cuando cambian sus archivos (scripts/dev.py)")
     o, codigo = _comun.parsear(p, argv)
@@ -98,16 +102,30 @@ def main(argv: list[str], ctx) -> int:
     otros = [equipo] if equipo else []
     url_web = ""
     if o.web:
-        from telar import api_web
+        from telar import api_web, instalacion
         from telar.ordenes.equipo import ip_de_tailscale
 
         host = ip_de_tailscale() or "127.0.0.1"
-        otros.append(uvicorn.Config(api_web.crear(api.app, dev=o.dev, config=ctx.config), host=host, port=o.web_puerto,
-                                    log_level="warning"))
+        pagina = api_web.crear(api.app, dev=o.dev, config=ctx.config)
+        # sin creerle a `X-Forwarded-For` (uvicorn, de fábrica, le cree a 127.0.0.1): cualquier proceso de esta máquina lo
+        # puede escribir, y `/unirse` dice quién pide por su dirección
+        otros.append(uvicorn.Config(pagina, host=host, port=o.web_puerto, log_level="warning", proxy_headers=False))
         url_web = f"http://{host}:{o.web_puerto}" if host != "127.0.0.1" else ""
         # dónde contesta la página de verdad, aunque sea 127.0.0.1 (que el nodo no publica): lo dice `/salud`
         api.app.state.web = f"http://{host}:{o.web_puerto}"
         print(f"telar serve: la página en http://{host}:{o.web_puerto} (con la llave de {api_web.ruta_llave()})", flush=True)
+        if o.web_url and ws_sock is None and instalacion.HTTPS_POR_LOCALHOST:
+            if host == "127.0.0.1":  # sin Tailscale al arrancar, ya está ahí
+                api.app.state.web_local = api.app.state.web
+            elif _ocupado(o.web_puerto):
+                print(f"telar serve: 127.0.0.1:{o.web_puerto} está ocupado por otro programa: la página no contesta por "
+                      f"{o.web_url}, que le entra por ahí", file=sys.stderr, flush=True)
+            else:
+                # la misma app, no otra: un boleto para entrar sirve una sola vez, por donde se use
+                otros.append(uvicorn.Config(pagina, host="127.0.0.1", port=o.web_puerto, log_level="warning",
+                                            proxy_headers=False))
+                api.app.state.web_local = f"http://127.0.0.1:{o.web_puerto}"
+                print(f"telar serve: y en http://127.0.0.1:{o.web_puerto}, para el https de {o.web_url}", flush=True)
     if ws_sock is not None:
         from telar import api_web
 
@@ -124,6 +142,8 @@ def main(argv: list[str], ctx) -> int:
             print(f"telar serve: la página para la puerta en {ws_sock}", flush=True)
     if o.web_url:
         url_web = o.web_url.rstrip("/")
+        # por dónde se entra (`telar abrir`); `web` sigue siendo el puerto de verdad, donde `telar desplegar` comprueba
+        api.app.state.web_url = url_web
     equipo = otros
     # el registro de este servicio, con tope al arrancar (bajo launchd es un archivo que nadie rota; el nodo,
     # si va, lo sigue recortando cada tanto)
@@ -158,6 +178,20 @@ def main(argv: list[str], ctx) -> int:
     print(f"telar serve: {sock}", flush=True)
     # 1 si un pedazo se cayó (y lo dijo en el registro): el servicio lo levanta de nuevo
     return _correr(uvicorn, uvicorn.Config(api.app, uds=str(sock), log_level="warning"), equipo, nodo) or 0
+
+
+def _ocupado(puerto: int) -> bool:
+    """Si otro programa ya escucha en ese puerto de 127.0.0.1. Se mira antes: uvicorn, si no puede escuchar, bota el proceso
+    entero, y sin esa entrada la página sigue en la de Tailscale."""
+    import socket
+
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", puerto))
+        except OSError:
+            return True
+    return False
 
 
 def _largo_maximo() -> int:

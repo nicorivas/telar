@@ -2,6 +2,8 @@
 // a pedido, no), si está vivo y qué hace, el peso de su conversación contra el tope de rotación, si está rotando, y sus
 // encargos (los abiertos, con cancelar; los últimos cerrados, con su resultado). Desde aquí se le encarga algo, se
 // rota su conversación con relevo o se va a su hilo. Los de otra máquina se le piden a esa (GET /agentes).
+// Mientras se ve, se pone al día sola (`seguidas`): relee cuando cambia un agente o un encargo, aquí o en otra máquina; si
+// cada uno está vivo y qué hace sale de los hilos que la página ya tiene (`conHilos`).
 
 import { I } from '../../web/iconos';
 import * as S from '../../componentes/senales';
@@ -10,7 +12,10 @@ import * as ui from '../../web/ui';
 import * as cli from '../../cli';
 import { modelo } from '../../modelo';
 import * as mundo from '../../web/mundo';
+import { fotos } from '../../web/dormidos';
+import { type Numeros, type Seguida, atras, deTodo, revisarTodas } from '../../web/cambios';
 import { esc, fechaCorta } from '../../estilo';
+import { ayudaOperando, operandoDeFicha, textoOperando } from '../../componentes/operando';
 import type { Accion, Pantalla, Tablero } from './pantalla';
 
 const PRESENCIA: Record<string, string> = {
@@ -21,30 +26,45 @@ const ATENCION: Record<string, string> = { trabajando: `${S.enLinea(S.atencion('
     termino: `${S.enLinea(S.atencion('termino'))} terminó`, ninguna: 'quieto' };
 const mb = (b: number) => `${(b / (1024 * 1024)).toFixed(b < 10 * 1024 * 1024 ? 1 : 0).replace('.', ',')} MB`;
 
+/** lo que sigue esta pantalla, en todas las máquinas */
+const COLECCIONES = ['agentes', 'encargos'] as const;
+/** hasta cuándo vale lo leído sin que cambie un número, al volver a la pantalla: el peso de una conversación, un
+ *  agente.toml editado a mano o una máquina que no contestó no los numera nadie */
+const VALE = 5 * 60_000;
+
 export class PantallaAgentes implements Pantalla {
     readonly pantallas = ['agentes'] as const;
     readonly conReloj = [] as const;
     private lista?: cli.JsonEstadoAgente[];
     private problemas: string[] = [];
     private error = '';
+    /** los números con que se leyó la lista (web/cambios.ts), y cuándo */
+    private leido?: Numeros;
+    private leidaA = 0;
+    /** lo que va ahora mismo (algo que se hizo desde aquí, o una lectura): mientras tanto no se relee por un número, que
+     *  puede ser el de eso mismo */
+    private ocupada = 0;
+    /** cada lectura, la suya: una que llega después de otra más nueva no la pisa */
+    private vez = 0;
+    private recibida = 0;
     private eliminados: { clave: string; nombre: string; carpeta: string; maquina?: string }[] = [];
 
     readonly acciones: Record<string, Accion> = {
         'agentes-leer': () => this.leer(),
-        'agente-encargar': v => v && this.encargar(v),
-        'agente-rotar': v => v && this.rotar(v),
+        'agente-encargar': v => v && this.hacer(() => this.encargar(v)),
+        'agente-rotar': v => v && this.hacer(() => this.rotar(v)),
         'agente-ir': v => v && this.ir(v),
-        'encargo-cancelar': v => v && this.cancelar(v),
+        'encargo-cancelar': v => v && this.hacer(() => this.cancelar(v)),
         'encargo-ver': v => v && ui.abrirDireccion(v),
-        'agente-archivar-abiertos': v => v && this.archivarAbiertos(v),
-        'agente-eliminar': async v => {
+        'agente-archivar-abiertos': v => v && this.hacer(() => this.archivarAbiertos(v)),
+        'agente-eliminar': v => this.hacer(async () => {
             const x = v ? this.de(v) : undefined;
             if (!x) return;
             // uno que está solo aquí, sin máquina: el servidor lo elimina donde esté su carpeta
             await ui.orden('telar.agenteEliminar', { clave: x.agente.clave, nombre: x.agente.nombre, maquina: x.solo_aqui ? '' : x.maquina ?? '' });
             await this.leer();
-        },
-        'agente-restaurar': async v => {
+        }),
+        'agente-restaurar': v => this.hacer(async () => {
             if (!v) return;
             // en la máquina que lo eliminó, si el movimiento todavía no llega a esta (su marca lo dice)
             const e = this.eliminados.find(x => x.clave === v);
@@ -54,7 +74,7 @@ export class PantallaAgentes implements Pantalla {
             // y de vuelta en AGENTES: la configuración se relee ahora, no en la próxima ficha
             modelo.invalidar();
             await Promise.all([this.leer(), modelo.sondear(true)]);
-        },
+        }),
     };
 
     constructor(private readonly t: Tablero) {}
@@ -62,18 +82,71 @@ export class PantallaAgentes implements Pantalla {
     async abrir(): Promise<void> {
         this.t.abrir();
         this.t.ir('agentes');
+        this.conHilos();
         this.pintar();
-        await this.leer();
+        if (!this.alDia()) await this.leer();
+    }
+
+    /** Lo que sigue esta pantalla, mientras se ve (`seVe`) y no está haciendo nada. Relee entera: un encargo cambia pocas
+     *  veces por hora, y no se sabe de quién es sin preguntarle a su máquina. */
+    seguidas(seVe: () => boolean): Seguida[] {
+        const leido = () => (seVe() && this.t.pantalla === 'agentes' && !this.ocupada ? this.leido : undefined);
+        return COLECCIONES.map(coleccion => ({ coleccion, leido, leer: () => this.leer() }));
+    }
+
+    private alDia(): boolean {
+        const l = this.leido;
+        return !!l && !this.error && !this.problemas.length && Date.now() - this.leidaA < VALE && !COLECCIONES.some(c => atras(l, c).length);
+    }
+
+    /** Hacer algo desde aquí, con la lectura con que termina: esa ya lo trae, y no hace falta otra por su número. Si
+     *  mientras tanto cambió algo más, se lee después. */
+    private async hacer(f: () => Promise<unknown>): Promise<void> {
+        this.ocupada++;
+        try { await f(); } finally { this.ocupada--; revisarTodas(); }
     }
 
     private async leer(): Promise<void> {
-        const r = await cli.agentes();
-        this.lista = r.datos?.agentes ?? this.lista;
-        this.eliminados = (await cli.agentesEliminados()).datos?.eliminados ?? [];
+        const leidoAntes = this.leido;
+        let vez = 0, numeros: Numeros = {};
+        this.ocupada++;
+        try {
+            await cli.insistir(() => { vez = ++this.vez; numeros = deTodo(); return cli.agentes(); }, () => this.t.pantalla === 'agentes',
+                r => this.recibir(r, vez, r.numeros ?? numeros));
+        } finally { this.ocupada--; }
+        // lo que cambió mientras se leía; si telar no contestó no se insiste por aquí (`insistir` lo hace, más lento)
+        if (this.leido !== leidoAntes) revisarTodas();
+    }
+
+    private async recibir(r: Awaited<ReturnType<typeof cli.agentes>>, vez: number, numeros: Numeros): Promise<void> {
+        const eliminados = (await cli.agentesEliminados()).datos?.eliminados;
+        if (vez < this.recibida) return;
+        this.recibida = vez;
+        this.eliminados = eliminados ?? this.eliminados;
+        if (r.datos) { this.lista = r.datos.agentes; this.leido = numeros; this.leidaA = Date.now(); }
         this.problemas = r.datos?.problemas ?? [];
-        this.error = r.datos ? '' : (r.error ?? 'no pude leer los agentes');
+        this.error = cli.motivo(r, 'no pude leer los agentes');
         if (this.t.pantalla === 'agentes') this.pintar();
     }
+
+    /** Si cada agente está vivo, qué hace y si telar lo está rotando, del hilo suyo que la página ya tiene: los de aquí
+     *  (modelo.ts) o la foto de su máquina (web/dormidos.ts). Si algo cambió. */
+    private conHilos(): boolean {
+        let cambio = false;
+        for (const x of this.lista ?? []) {
+            if (x.solo_aqui || x.sin_noticias || (x.aqui && !modelo.leido)) continue;
+            const h = x.aqui ? modelo.porNombre(x.agente.nombre)
+                : fotos.otras.find(m => m.nombre === x.maquina && m.en_linea !== false)?.hilos.find(y => y.nombre === x.agente.nombre);
+            if (!h) continue;
+            const nuevo = { vivo: !!h.vivo, atencion: h.atencion ?? 'ninguna', operando: h.operando ?? null, rotacion: '' };
+            if (nuevo.vivo === x.vivo && nuevo.atencion === x.atencion && JSON.stringify(nuevo.operando) === JSON.stringify(x.operando ?? null)) continue;
+            Object.assign(x, nuevo); cambio = true;
+        }
+        return cambio;
+    }
+
+    /** Cambiaron los hilos de aquí o llegó la foto de otra máquina: si algún agente está en otra cosa, se ve. */
+    alCambiarHilos(): void { if (this.conHilos() && this.t.pantalla === 'agentes') this.pintar(); }
 
     private de(clave: string) { return this.lista?.find(x => x.agente.clave === clave); }
 
@@ -178,7 +251,7 @@ export class PantallaAgentes implements Pantalla {
                 + (solo ? `<div class="fila" style="color: var(--atencion); white-space: normal">${esc(x.solo_aqui ?? '')}</div>` : '')
                 + (a.para ? `<div class="fila dim">${esc(a.para)}</div>` : '')
                 + (c && c.peso ? `<div class="fila dim">conversación ${esc(mb(c.peso))}${c.tope ? ` de ${esc(mb(c.tope))} (${pct} %)` : ''}`
-                    + `${x.rotacion ? ` · <span style="color: var(--amarillo)">${I.releer} rotando (${esc(x.rotacion)})</span>` : ''}`
+                    + `${operandoDeFicha(x) ? ` · <span style="color: var(--amarillo)" title="${esc(ayudaOperando(operandoDeFicha(x)!))}">${I.releer} ${esc(textoOperando(operandoDeFicha(x)!))}</span>` : ''}`
                     + `${x.relevo ? ` · último relevo ${esc(fechaCorta(x.relevo.cuando))}` : ''}</div>` : '')
                 + '<div class="fila">'
                 + (solo ? '' : `<a data-accion="agente-encargar" data-valor="${esc(a.clave)}">encargar</a>`

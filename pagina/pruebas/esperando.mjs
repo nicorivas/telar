@@ -127,9 +127,9 @@ const LISTA = [
     assert.equal(resumen(cs), '7 que tiene otro (4 esperan, 3 delegadas) · 4 personas');
 }
 
-// 7. es una subpestaña de tareas: tras foco y lista, con su ícono y su globo, y la barra de tareas
+// 7. es una subpestaña de tareas: tras la lista de las pendientes, con su ícono y su globo, y la barra de tareas
 {
-    assert.deepEqual(E.SUBPESTANAS.tareas.map(x => x[1]), ['foco', 'lista', 'esperando']);
+    assert.deepEqual(E.SUBPESTANAS.tareas.map(x => x[1]), ['pendientes', 'esperando']);
     assert.equal(E.SECCION_DE_PANTALLA.esperando, 'tareas');
     assert.ok(E.ICONO_VISTA.esperando[0]);
     assert.deepEqual(E.BARRA_DE.esperando, ['tareas', 'cian']);

@@ -63,14 +63,16 @@ export function escenas(): [string, string, string][] {
 /** El catastro: cada fila de pestañas de la página, si ya es el componente y, si no, por qué. */
 export interface Lugar { lugar: string; archivo: string; estado: 'migrada' | 'falta' | 'no'; por: string }
 export const LUGARES: Lugar[] = [
-    { lugar: 'foco: gestión y concentración', archivo: 'vistas/dashboard/foco.ts', estado: 'migrada', por: 'era un chip azul lleno sin línea; ahora la fila del alto de las barras' },
+    { lugar: 'foco: gestión y concentración', archivo: 'vistas/dashboard/lista-tareas.ts', estado: 'no', por: 'ya no son pestañas: con foco y lista juntas en «tareas» (14-dic-2026), son el filtro «tamaño»' },
     { lugar: 'las pestañas de un componente del catálogo', archivo: 'componentes/catalogo.ts', estado: 'migrada', por: 'subrayado de acento; ahora la de la página, con enlaces (#item/anatomia)' },
     { lugar: 'las hojas de un hilo (ficha, notas, códigos, contexto)', archivo: 'web/lado.ts', estado: 'migrada', por: 'en violeta, sin teclado; la flecha de plegar va en su extremo. Las notas eran un bloque fijo al pie («próximos prompts»): ahora una hoja más' },
+    { lugar: 'las clases de la hoja «contexto» (todo, CLAUDE.md, memoria, hooks…)', archivo: 'web/carga.ts', estado: 'migrada', por: 'una segunda fila dentro de la hoja, de borde a borde, con el peso de cada clase; las que no caben van al «⋯»' },
     { lugar: 'el detalle de un proyecto (resumen, pendientes, documento)', archivo: 'vistas/dashboard/proyectos.ts', estado: 'migrada', por: 'la abierta la marca la página sin repintar (vista.ts, `marcar`)' },
     { lugar: 'la barra del visor (comentarios, conexiones, datos)', archivo: 'web/documento-lado.ts', estado: 'migrada', por: 'abierta, la fila de la casa (en violeta antes; los nombres que no cabían, por un @container); plegada sigue siendo su franja vertical (en el teléfono, una fila abajo), que no es una fila de pestañas' },
-    { lugar: '⚙ modos en el teléfono (cada modo)', archivo: 'vistas/dashboard/config/modos.ts', estado: 'falta', por: 'solo existe en el teléfono (un @container); con la sección de ⚙ modos' },
-    { lugar: '⚙ el mundo que se mira (selectorMundos)', archivo: 'vistas/dashboard/config/mundos.ts', estado: 'falta', por: 'cada opción con el color de su mundo y una raya en vez de ícono: pide `color` en la abierta, no solo en el ícono' },
-    { lugar: 'las vistas de una pantalla (foco y lista, día y semana, terminal y lectura)', archivo: 'componentes/pantalla.ts', estado: 'no', por: 'son íconos dentro de la barra de la pantalla, con su nombre, su resumen y sus acciones: ya son su componente (la gramática: «la que se ve, en violeta»)' },
+    { lugar: '⚙ proyectos (tipos, columnas, filtros, campos, agente)', archivo: 'vistas/dashboard/config/proyectos.ts', estado: 'migrada', por: 'lo de una sola pantalla, junto; el «+» de un tipo nuevo, en su extremo' },
+    { lugar: '⚙ modos en el teléfono (cada modo)', archivo: 'vistas/dashboard/config/modos.ts', estado: 'migrada', por: 'eran palabras sueltas que bajaban de línea (solo en el teléfono); ahora la fila de la casa, y las que no caben van al «⋯»' },
+    { lugar: '⚙ el mundo que se mira (selectorMundos)', archivo: 'vistas/dashboard/config/mundos.ts', estado: 'migrada', por: 'eran palabras sueltas; ahora la fila de la casa: su raya en el lugar del ícono y la abierta en el color de su mundo («ambos», en el del texto)' },
+    { lugar: 'las vistas de una pantalla (pendientes y esperando, día y semana, terminal y lectura)', archivo: 'componentes/pantalla.ts', estado: 'no', por: 'son íconos dentro de la barra de la pantalla, con su nombre, su resumen y sus acciones: ya son su componente (la gramática: «la que se ve, en violeta»)' },
     { lugar: 'la banda de modos (táctica, estrategia, foco, todo)', archivo: 'componentes/modos-mundos.ts', estado: 'no', por: 'cambia el modo de toda la página, no lo de abajo; con sus teclas (⌥⇧1–4) y su menú' },
     { lugar: 'el menú de ⚙', archivo: 'vistas/dashboard/config/configuracion.ts', estado: 'no', por: 'una columna vertical, como la barra de hilos (solo en el teléfono es una fila)' },
     { lugar: 'día, semana y lista de los periódicos', archivo: 'vistas/dashboard/config/periodicos.ts', estado: 'no', por: 'son vistas de lo mismo, como día y semana del calendario: van a la barra de la pantalla' },
@@ -91,17 +93,7 @@ export function seccionDonde(): string {
 /** «estados»: cada escena, en cada columna. */
 export function seccionEstados<C>(columnas: C[], celda: Celda<C>, titulos: string, grilla: string): string {
     const h = ['<section>',
-        '<p class="dim">Una barra horizontal para elegir qué se ve debajo, entre pocas cosas hermanas (<code>componentes/pestanas.ts</code>, '
-        + '<code>media/css/pestanas.css</code>, tokens <code>--pestana-…</code>; lo que hace, <code>web/pestanas.ts</code>). Es una <b>fila del alto de las '
-        + 'barras</b> (<code>--pantalla-barra-alto</code>), con su <b>línea abajo de borde a borde</b>. La abierta lleva la <b>superficie de la selección</b> '
-        + '(la del ítem activo, con la marca del tema: la gramática, «la fila donde estás, la pestaña abierta»); las demás, tenues, y al pasar el mouse '
-        + 'el fondo del hover: se distinguen por color y superficie, nunca por el tamaño de la letra. Cada una, un ícono opcional, su nombre y su cuenta. '
-        + '<b>El teclado</b>: con el foco en una (⇥ llega a la abierta), ← → pasan a la de al lado y la abren, Inicio y Fin a la primera y la última; '
-        + 'el «⋯» es una más del recorrido, y ⏎, espacio o ↓ abren su menú (el de la casa: ↑ ↓, ⏎, ⎋). '
-        + '<b>Si no caben</b>: las que caben, enteras (ícono, nombre y cuenta); las demás, al menú del «⋯», después de la última que se ve. La abierta '
-        + 'siempre se ve: si no cabía, toma el lugar de la última que cabía. Algo nuevo en una escondida, su punto en el «⋯»; una cuenta que pide, el «⋯» '
-        + 'en el de cuidado. Nunca corre de lado. Se mide con un ResizeObserver: al cambiar el ancho (la ventana, el borde de una columna) se reacomoda en '
-        + 'vivo, sin saltos.</p>',
+        '<p class="dim">Arrastra el borde de una celda para ver cómo las que no caben pasan al «⋯».</p>',
         `<div class="cat-grilla" style="${grilla}">${titulos}`];
     for (const [nombre, nota, html] of escenas()) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);

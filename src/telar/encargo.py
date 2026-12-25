@@ -15,7 +15,7 @@ llegue). Su estado va
 resultado) y `cancelar` (lo pide quien lo mandó: si no le había llegado, sale de su casilla; si ya corría, se le
 dice que pare) son sus acciones; rechazar o cerrar le avisa a quien lo pidió, si fue un hilo. Queda `corriendo`
 cuando su casilla se lo entrega al hilo (el gancho), y si el hilo termina el turno sin cerrarlo, el gancho `Stop`
-le recuerda cerrarlo, una vez (`sin_cerrar`). `telar encargar` también hace un encargo así (telar.encargos).
+le recuerda cerrarlo, una vez (`sin_cerrar`). Un encargo sin bus (telar.encargos) también es uno de estos.
 """
 
 from __future__ import annotations
@@ -30,6 +30,9 @@ import uuid
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
+
+from telar import cambios
+from telar.direcciones import direccion_de
 
 ESTADOS = ("pedido", "aceptado", "corriendo", "hecho", "falló", "cancelado")
 CERRADOS = ("hecho", "falló", "cancelado")
@@ -109,6 +112,8 @@ def _escribir(ruta: Path, datos: dict) -> None:
     tmp = ruta.with_name(f".{ruta.name}.tmp")
     tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, ruta)
+    # <estado>/encargos/<objetos|enviados>/<id>.json
+    cambios.anotar(ruta.parents[2], "encargos", direccion_de("encargo", ruta.stem), str(datos.get("estado") or "cambiar"))
 
 
 def _leer(ruta: Path) -> dict | None:
@@ -385,7 +390,7 @@ def _avisar(ctx, e: dict) -> str:
     from telar.ordenes import mensaje
 
     try:
-        r = mensaje.enviar(ctx, e["responder_a"], texto_del_aviso(e), de=e.get("para") or "")
+        r = mensaje.enviar(ctx, e["responder_a"], texto_del_aviso(e), de=e.get("para") or "", modo="pedido")
     except Exception as ex:  # noqa: BLE001 - la acción ya quedó: que el aviso falle se anota, no la deshace
         return f"no se le pudo avisar a «{e['responder_a']}»: {ex}"
     if r.get("estado") == "retenido":

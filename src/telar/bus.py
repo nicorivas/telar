@@ -153,8 +153,8 @@ def tema_rpc(config, quien_maquina: str, verbo: str, quien: str = "") -> str:
 
 def mensaje(texto: str, *, de: str, para: str, tipo: str = "mensaje", mid: str = "", persona: str = "",
             saltos: int = 0, modo: str = "pedido", extra: dict | None = None) -> dict:
-    """`persona`: de quién es el hilo que lo manda. `saltos`: cuántos mensajes entre hilos lleva la
-    cadena sin que la persona hablara (0: lo empezó ella, o un periódico). `modo` (telar.casilla): va en el
+    """`persona`: de quién es el hilo que lo manda. `saltos`: cuántos mensajes lleva su cadena
+    (0: lo empezó la persona, o un periódico; telar.cadenas). `modo` (telar.casilla): va en el
     mensaje solo si no es `pedido`, así un pedido queda como siempre; `extra`, lo que lleva un modo (el id del
     encargo, su plazo, a quién responder)."""
     from telar import casilla
@@ -260,17 +260,18 @@ class Avisador:
 ESPERAS_PRIMERA = (2, 5, 10, 30, 60)
 
 
-async def conectar(config, *, para_siempre: bool = False, dormir=None):
+async def conectar(config, *, para_siempre: bool = False, dormir=None, para: str = ""):
     """Una conexión al bus, con la cuenta de esta persona (telar.cuentas: su nombre y su secreto).
     `para_siempre`: no se rinde nunca (el demonio). Tampoco en la primera conexión: nats-py reconecta una
     conexión que ya tuvo, pero si la primera falla, se rinde; aquí se reintenta con esperas que crecen
     (`ESPERAS_PRIMERA`). Así un nodo que arranca con el bus caído, o con una cuenta que todavía no se aprueba
-    (`telar instalar --unirse`), entra solo cuando puede. Sin `para_siempre`, falla rápido."""
+    (`telar instalar --unirse`), entra solo cuando puede. Sin `para_siempre`, falla rápido. `para`: para qué es, si
+    no es la del nodo («pedidos»): va en su nombre en el servidor y en las líneas del registro."""
     try:
         import nats
     except ImportError as e:
         raise ErrorDeBus("falta el cliente del bus: instala telar con el extra «bus» (nats-py)") from e
-    opciones = {"name": f"telar-{maquina(config)}", "connect_timeout": 5}
+    opciones = {"name": f"telar-{maquina(config)}" + (f"-{para}" if para else ""), "connect_timeout": 5}
     token = _token(config)
     if token:
         opciones.update(user=persona(config), password=token)
@@ -281,7 +282,7 @@ async def conectar(config, *, para_siempre: bool = False, dormir=None):
         except Exception as e:  # noqa: BLE001 - cualquier falla de conexión es «el bus no responde»
             raise ErrorDeBus(f"el bus ({config.bus.url}) no responde: {e}") from e
     # las fallas, en una línea cada una y sin repetirse (Avisador), no con su traza entera
-    avisos = Avisador()
+    avisos = Avisador(prefijo=f"bus ({para})" if para else "bus")
     opciones.update(max_reconnect_attempts=-1, reconnect_time_wait=2, allow_reconnect=True,
                     error_cb=avisos.__call__, disconnected_cb=avisos.cortado,
                     reconnected_cb=avisos.de_vuelta)  # nats-py exige funciones async: un objeto llamable no le sirve
@@ -304,7 +305,7 @@ async def conectar(config, *, para_siempre: bool = False, dormir=None):
             continue
         avisos.nc = nc  # para que un cierre ordenado no se anote como corte
         if intento:
-            avisos.escribir(f"bus: conectado, al intento {intento + 1}")
+            avisos.escribir(f"{avisos.prefijo}: conectado, al intento {intento + 1}")
         return nc
 
 
@@ -695,15 +696,17 @@ def tema_cambio(config, tema: str = "*", quien: str = "") -> str:
     return f"cambio.{quien or persona(config)}.{tema}"
 
 
-def anunciar(config, tema: str) -> dict:
-    """Avisa a todas las máquinas que `tema` cambió (sin respuesta: el que no está, no se entera)."""
+def anunciar(config, tema: str, numerado: dict | None = None) -> dict:
+    """Avisa a todas las máquinas que `tema` cambió, con sus números (`telar.cambios.mensaje`). Sin respuesta: la que no
+    está se pone al día al volver, pidiendo lo que le falta."""
     if not hay_bus(config):
         return {"ok": False, "error": "no hay bus: [bus] url en la configuración"}
 
     async def _anunciar():
         nc = await conectar(config)
         try:
-            await nc.publish(tema_cambio(config, tema), json.dumps({"de": maquina(config)}).encode())
+            await nc.publish(tema_cambio(config, tema), json.dumps(
+                numerado or {"de": maquina(config)}, ensure_ascii=False).encode())
             await nc.flush(timeout=5)
         finally:
             await nc.close()
@@ -715,28 +718,36 @@ def anunciar(config, tema: str) -> dict:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
 
 
-# ── la conexión del nodo, para los pedidos de este proceso ──
+# ── las conexiones del nodo, para los pedidos de este proceso ──
 #
-# En `telar serve --nodo`, el nodo y la API viven en el mismo proceso: el nodo tiene una conexión al bus
-# abierta todo el tiempo, y los pedidos de la API (que corren en sus hilos de trabajo) la usan en vez de
-# abrir y cerrar una por pedido. Fuera de ese proceso (una orden suelta), cada pedido abre la suya.
+# En `telar serve --nodo`, el nodo y la API viven en el mismo proceso, y el nodo tiene dos conexiones al bus abiertas
+# todo el tiempo: la suya (`nodo`: el estado, el espejo, las casillas, JetStream) y una para los pedidos (`pedidos`):
+# lo que la página o la CLI le piden a otra máquina (`pedir`) va por esa, en vez de abrir y cerrar una por pedido. No
+# van por la del nodo porque un pedido chico esperaba detrás de lo que esa sube: TCP entrega en orden, y el laptop
+# por un túnel lento tardaba 10 a 20 s en subir cada foto del espejo (14-dic-2026: p99 de 40 s, contra 2,3 s por una
+# conexión quieta). Lo que trae y lleva mucho (la réplica de una conversación) o habla con JetStream sigue por la del
+# nodo (`para="nodo"`). Fuera de ese proceso (una orden suelta), o mientras la de pedidos no conecta, cada pedido
+# abre la suya.
 
-_viva: tuple | None = None  # (conexión, su bucle)
+_vivas: dict[str, tuple] = {}  # para qué → (conexión, su bucle)
 
 
-def registrar_conexion(nc, bucle) -> None:
-    """La conexión abierta del nodo de este proceso (o None al cerrarla)."""
-    global _viva
-    _viva = (nc, bucle) if nc is not None else None
+def registrar_conexion(nc, bucle, para: str = "pedidos") -> None:
+    """Una conexión abierta del nodo de este proceso, para `para` («pedidos» o «nodo»); con None, la quita."""
+    if nc is None:
+        _vivas.pop(para, None)
+    else:
+        _vivas[para] = (nc, bucle)
 
 
-def _conexion_viva():
-    """(conexión, bucle) si hay una abierta y se puede usar desde este hilo; si no, None."""
+def _conexion_viva(para: str = "pedidos"):
+    """(conexión, bucle) si hay una abierta para `para` y se puede usar desde este hilo; si no, None."""
     import threading
 
-    if _viva is None:
+    viva = _vivas.get(para)
+    if viva is None:
         return None
-    nc, bucle = _viva
+    nc, bucle = viva
     if not getattr(nc, "is_connected", False) or bucle.is_closed() or not bucle.is_running():
         return None
     # desde el hilo del propio bucle no se puede esperar una corrutina suya: ahí, una conexión aparte
@@ -751,12 +762,37 @@ REINTENTO_SIN_SERVICIO = 2.0
 #: Lo que se deja libre, del tamaño que acepta el servidor de nats, para los encabezados de una respuesta.
 HOLGURA_ENCABEZADOS = 4096
 
+#: El encabezado con que un pedido dice hasta cuándo lo espera quien lo pidió: segundos desde 1970, con el reloj de
+#: quien pide. El nodo que lo recibe no lo atiende si ya pasó (`vencido`): quien pidió ya se fue y dijo que no se
+#: pudo, y hacerlo igual (un envío) haría lo que se dio por fallido. Un pedido sin él (de un telar de antes) se atiende
+#: siempre, como antes.
+VENCE = "Telar-Vence"
+
+#: Lo que el nodo que atiende deja del plazo para que la respuesta alcance a volver (segundos): lo que corre para un
+#: pedido (la consulta de un módulo) tiene hasta lo que le queda menos esto.
+MARGEN_RESPUESTA = 2.0
+
+
+def restante(m, ahora: float | None = None) -> float | None:
+    """Cuánto le queda al pedido `m` según su `Telar-Vence` (negativo: ya venció); None si no lo trae."""
+    try:
+        vence = float((getattr(m, "headers", None) or {}).get(VENCE))
+    except (TypeError, ValueError):
+        return None
+    return vence - (time.time() if ahora is None else ahora)
+
+
+def vencido(m, ahora: float | None = None) -> float:
+    """Hace cuántos segundos venció el pedido `m` (0 si no venció o no dice hasta cuándo)."""
+    r = restante(m, ahora)
+    return -r if r is not None and r <= 0 else 0.0
+
 
 def empacar(respuesta, maximo: int) -> bytes:
     """Una respuesta a un pedido, como viaja por el bus. La que pasa de `maximo` (lo que acepta el servidor de nats,
     `max_payload`: 1 MB si no se cambió) va comprimida con gzip, que `desempacar` reconoce; la que ni así cabe, como
-    un error que lo dice. Sin esto no salía, y el que la pidió esperaba hasta su plazo (`telar tipo tarea lista
-    --todas` de una máquina con cientos de tareas)."""
+    un error que lo dice. Sin esto no salía, y el que la pidió esperaba hasta su plazo (todas las
+    tareas de una máquina con cientos: el pedido `tipo`)."""
     import gzip
 
     datos = json.dumps(respuesta, ensure_ascii=False).encode()
@@ -789,15 +825,65 @@ def maximo_de(m) -> int:
     return maximo if isinstance(maximo, int) and maximo > 0 else 1_048_576
 
 
-def pedir(config, a_maquina: str, verbo: str, datos: dict, *, espera: float = 30) -> dict:
+#: El encabezado con que un pedido dice quién lo hace (`telar.cambios.quien`, escapado como en una URL): lo que se escriba
+#: allá para él se numera a su nombre. Con él, la respuesta trae lo que esa máquina numeró al atenderlo (`ESCRITO`).
+QUIEN = "Telar-Quien"
+#: La clave de una respuesta con lo que se numeró al atender el pedido (`telar.cambios.escritos`); `pedir` la saca.
+ESCRITO = "cambios_de_telar"
+
+
+def quien_pide(m) -> str:
+    """Quién hace el pedido `m`, según su `Telar-Quien`; "" si no lo trae (un telar de antes)."""
+    from urllib.parse import unquote
+
+    valor = (getattr(m, "headers", None) or {}).get(QUIEN)
+    return unquote(valor)[:200] if isinstance(valor, str) else ""
+
+
+def _con_lo_escrito(config, maquina_: str, r, escribe: tuple[str, str] | None):
+    """La respuesta de otra máquina, sin lo que numeró al atenderla, que queda anotado en su copia de aquí."""
+    from telar import cambios
+
+    if not isinstance(r, dict):
+        return r
+    escrito = r.pop(ESCRITO, None)
+    try:
+        if escrito is not None:
+            cambios.recibir_respuesta(config, maquina_, escrito)
+        elif escribe is not None and r.get("ok"):
+            cambios.recibir_sin_numero(config, maquina_, *escribe)
+    except (OSError, ValueError):
+        pass  # sin anotarlo, la respuesta vale igual
+    return r
+
+
+def pedir(config, a_maquina: str, verbo: str, datos: dict, *, espera: float = 30,
+          escribe: tuple[str, str] | None = None) -> dict:
     """Un pedido con respuesta al nodo de otra máquina (`rpc.<persona>.<maquina>.<verbo>`). Siempre
-    devuelve un dict con `ok`; si nadie responde a tiempo, `ok: False` con el motivo."""
+    devuelve un dict con `ok`; si nadie responde a tiempo, `ok: False` con el motivo.
+
+    `espera` es el plazo entero, todo incluido (conectar, si hace falta, y repetirlo si nadie escuchaba): pasado eso,
+    vuelve, y no después. Viaja en el pedido (`Telar-Vence`): el nodo de allá no lo atiende si le llega vencido (se
+    quedó en una cola de la red), y lo que corre para él tiene hasta ahí (docs/contratos.md, «Los topes»).
+
+    Lo que la otra máquina numeró al atenderlo vuelve con la respuesta, y aquí se anota en su copia (telar.cambios): quien
+    pidió ya cuenta con su propio cambio. `escribe`: (colección, dirección) de lo que este pedido cambia, para cuando la
+    otra tiene un telar de antes y no lo dice."""
     if not hay_bus(config):
         return {"ok": False, "error": "no hay bus: [bus] url en la configuración"}
     tema, cuerpo = tema_rpc(config, a_maquina, verbo), json.dumps(datos, ensure_ascii=False).encode()
+    vence = time.time() + espera
+    from urllib.parse import quote
+
+    from telar import cambios
+
+    cabeceras = {VENCE: f"{vence:.3f}", QUIEN: quote(cambios.quien())}
+
+    def queda() -> float:
+        return max(0.1, vence - time.time())
 
     async def _por(nc):
-        r = await nc.request(tema, cuerpo, timeout=espera)
+        r = await nc.request(tema, cuerpo, timeout=queda(), headers=cabeceras)
         return desempacar(r.data)
 
     async def _pedir():
@@ -812,17 +898,19 @@ def pedir(config, a_maquina: str, verbo: str, datos: dict, *, espera: float = 30
             viva = _conexion_viva()
             if viva is not None:
                 nc, bucle = viva
-                return asyncio.run_coroutine_threadsafe(asyncio.wait_for(_por(nc), espera + 5), bucle).result(espera + 10)
-            return asyncio.run(asyncio.wait_for(_pedir(), espera + 5))
+                r = asyncio.run_coroutine_threadsafe(asyncio.wait_for(_por(nc), queda()), bucle).result(queda() + 1)
+            else:
+                r = asyncio.run(asyncio.wait_for(_pedir(), queda()))
+            return _con_lo_escrito(config, a_maquina, r, escribe)
         except ErrorDeBus as e:
             return {"ok": False, "error": str(e)}
         except Exception as e:  # noqa: BLE001 - sin respuesta a tiempo, o una que no es JSON
             nombre = type(e).__name__
             if "NoResponders" in nombre:
-                if intento == 0:
+                if intento == 0 and vence - time.time() > REINTENTO_SIN_SERVICIO + REINTENTO_MINIMO:
                     # nadie escucha ahora: un nodo que se reinicia (telar-serve) tarda un par de segundos en volver, y
                     # eso no es estar caído. El pedido no le llegó a nadie, así que repetirlo no duplica nada: una vez
-                    # más, al rato
+                    # más, al rato, si queda plazo
                     time.sleep(REINTENTO_SIN_SERVICIO)
                     continue
                 # nadie escucha ese tema: o la máquina no tiene su nodo, o su telar no conoce ese pedido

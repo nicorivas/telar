@@ -27,7 +27,7 @@ class ErrorDeServicio(Exception):
 
 class Pagina(BaseModel):
     """Una página: la de una sección, la de un bloque del día o la ficha de una tarea (docs/contratos.md,
-    «telar seccion»). La arma un programa de afuera; telar la valida y la entrega como viene."""
+    «Una página»). La arma un programa de afuera; telar la valida y la entrega como viene."""
 
     model_config = ConfigDict(extra="allow")
 

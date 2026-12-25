@@ -21,9 +21,9 @@ Cada dos segundos:
    anota aquí al instante, sin sondeo. Su ventana aquí se trae, se cierra o se reabre según lo que publica;
    reabierta tres veces en cinco minutos sin que allá cambie nada, no se reabre más.
 
-Y lo que oye de las demás: un `telar cambio <tema>` se anota aquí para que el dashboard relea, y si un
-`[disparadores.x] al = "cambio:<tema>"` lo espera (en la máquina de los periódicos), se corre con freno
-(telar.disparadores). Cada 30 s mira el estado deseado (telar.deseado): avisa, sin arreglar, del residente
+Y lo que cambia: avisa a las demás lo que se numeró aquí, guarda lo que numeraron ellas (telar.reparto) y, si un
+periódico con `al = "cambio:<colección>"` lo espera (en la máquina de los periódicos), lo corre con freno
+(telar.al_cambiar). Cada 30 s mira el estado deseado (telar.deseado): avisa, sin arreglar, del residente
 que no tiene sesión.
 
 También atiende pedidos con respuesta: `leer` (los últimos turnos de un hilo de aquí) y `ping`.
@@ -40,6 +40,7 @@ import sys
 import time
 
 from telar import bus as mod_bus
+from telar import cambios
 from telar import estado as mod_estado
 from telar.ordenes import _comun
 
@@ -62,8 +63,10 @@ CASILLA_ESPERA = 1.0
 #: los pedidos que solo leen: varios del mismo verbo a la vez. Los demás escriben algo aquí (el registro de un
 #: hilo, una tarea, una nota) y se atienden de a uno por verbo, en orden, como antes: dos que leen y reescriben
 #: el mismo archivo a la vez podrían perder uno de los cambios
-SOLO_LEEN = ("leer", "resultado", "resultado-sin-ver", "proveedor", "notas", "serie", "archivo-leer", "hilo-revisar", "codigos",
-             "contexto", "avisos-archivo", "replica-estado", "mudanza-progreso", "repos-al-dia")
+SOLO_LEEN = ("leer", "resultado", "resultado-sin-ver", "resultado-pasadas", "proveedor", "notas", "serie", "archivo-leer", "hilo-revisar", "codigos",
+             "contexto", "contexto-pieza", "avisos-archivo", "replica-estado", "mudanza-progreso", "repos-al-dia", "cambios")
+#: los que ordenan ellos mismos lo que no puede ir a la vez: `modulo`, de a uno por módulo y verbo (`Nodo._modulo`)
+FILA_PROPIA = ("modulo",)
 #: lo que puede esperar en cada suscripción antes de que nats-py descarte (y avise «slow consumer»): el
 #: de fábrica es medio millón de mensajes o 128 MB, que es memoria sin tope si una se queda pegada
 PENDIENTES_MSGS = 2_000
@@ -75,7 +78,7 @@ ESPERA_JS = 10
 #: «hilos ajenos»). Lo demás —su ventana, su atención, cuándo se publicó— lo usa el nodo de lo que tiene
 #: en memoria, y guardarlo reescribiría el archivo con cada cambio de atención
 CAMPOS_AJENOS = ("maquina", "conversacion", "vinculo", "archivado", "publico", "etiquetas", "padre", "ficha", "dueno", "borradores",
-                 "cede", "mudanza")
+                 "notas", "notas_nuevas", "cede", "mudanza", "dormido", "sueno", "operando", "escribio")
 #: la ventana aquí de un hilo de otra máquina que se reabrió REABRIR_TOPE veces en REABRIR_EN segundos y se
 #: volvió a cerrar no se reabre más, hasta que cambie su dirección o el hilo publique otra cosa: allá no
 #: contesta, aunque el bus lo siga dando por vivo (ver `Nodo.puede_reabrir`)
@@ -202,6 +205,12 @@ class Nodo:
         #: el nombre de antes de cada agente de aquí que su agente.toml renombró → el de ahora: su casilla
         #: vieja se sigue recogiendo, hacia la nueva (lo llena `locales`)
         self.renombrados: dict[str, str] = {}
+        #: por qué no se ve a tmux (telar.mux.base.Ciego), mientras no se lo vea; "" si se lo ve (`_vuelta_ciega`), y desde
+        #: cuándo (ISO, del aviso de la franja)
+        self.ciego = ""
+        self.ciego_desde = ""
+        #: la última foto del espejo que se sacó viendo a tmux: sin verlo se vuelve a publicar esa (`_vuelta_ciega`)
+        self.ultima_foto: dict | None = None
 
     def anotar(self, texto: str) -> None:
         from datetime import datetime
@@ -211,7 +220,10 @@ class Nodo:
     # ── qué vive aquí (sincrónico: tmux, archivos) ──────────────────────────────
 
     def locales(self) -> dict[str, dict]:
+        """Los hilos que viven aquí, con lo que se publica de cada uno. Levanta `Ciego` si tmux está y no se lo ve: sin
+        saber qué ventanas hay, cada hilo parecería muerto (`_vuelta_ciega`)."""
         tel = _comun.tejer(self.ctx, con_ficha=False)
+        _comun.exigir_vista(tel)
         est = tel.estado
         remotos = est.remotos()
         atenciones = est.atenciones()
@@ -225,9 +237,13 @@ class Nodo:
         etiquetas, padres = est.etiquetas(), est.padres_efectivos()
         self.registro = (vinculos, archivados, remotos, publicos, etiquetas, padres)
         try:
-            # cuántos borradores le guardó la persona (telar.borradores): la fila de otra máquina lo dice, tenue
-            cuantos = {h: len(v) for h, v in est.todos_los_borradores().items()}
-        except Exception:  # noqa: BLE001 - sin poder leerlo, ninguno
+            # cuántas notas tiene a la vista y cuántas de un hilo o un agente no vio la persona (telar.notas_hilo): la
+            # fila de otra máquina lo dice
+            cuantos = {}
+            for h, v in est.todas_las_notas().items():
+                vivas = [n for n in v if not n.get("mandada")]
+                cuantos[h] = (len(vivas), sum(1 for n in vivas if n.get("nueva")))
+        except Exception:  # noqa: BLE001 - sin poder leerlo, ninguna
             cuantos = {}
         salida: dict[str, dict] = {}
 
@@ -240,16 +256,32 @@ class Nodo:
         except Exception:  # noqa: BLE001 - sin tmux no hay ventanas que mirar desde afuera
             direcciones = {}
 
+        from telar import cadenas, dormir
+
+        def escribio(nombre: str) -> str:
+            cuando = cadenas.cuando_escribio(self.config, nombre)
+            return cuando.isoformat(timespec="seconds") if cuando else ""
+
         try:
             dormidos = est.dormidos()
         except Exception:  # noqa: BLE001 - sin poder leerlo, nadie duerme
             dormidos = {}
+        try:
+            from telar import rotacion
+
+            operaciones = rotacion.operaciones(self.config)
+        except Exception:  # noqa: BLE001 - sin poder leerlo, telar no opera ninguna
+            operaciones = {}
 
         def ficha_de(nombre: str, vivo: bool, residente: str = "", ventana: str = "") -> dict:
             atencion, desde = atenciones.get(nombre, (None, None))
+            duerme = vivo and nombre in dormidos
             return {"nombre": nombre, "maquina": self.yo, "vivo": vivo, "residente": residente,
                     # si duerme (telar.dormir): su ventana sigue, sin agente; despertarlo o escribirle lo retoma
-                    "dormido": vivo and nombre in dormidos,
+                    "dormido": duerme,
+                    # y desde cuándo y por qué, sin su conversación: con eso la página de otra máquina muestra en su
+                    # ventana de este hilo el mismo modal que la de aquí (telar.dormir.sueno_publicado)
+                    **({"sueno": dormir.sueno_publicado(dormidos[nombre])} if duerme else {}),
                     "atencion": atencion.value if atencion else "ninguna",
                     "desde": desde.isoformat(timespec="seconds") if desde else "",
                     "conversacion": (sesiones.get(nombre) or ("",))[0],
@@ -259,7 +291,14 @@ class Nodo:
                     "ventana": ventana,
                     # la palabra de su casilla y de su clave (telar.casilla.ficha): la apartada, si su nombre choca
                     "ficha": casilla.ficha(self.config, nombre),
-                    "borradores": cuantos.get(nombre, 0)}
+                    "notas": cuantos.get(nombre, (0, 0))[0], "notas_nuevas": cuantos.get(nombre, (0, 0))[1],
+                    # lo mismo con su nombre de antes, para un telar más viejo
+                    "borradores": cuantos.get(nombre, (0, 0))[0],
+                    # si telar está operando su terminal (telar.rotacion.operacion): la barra de allá lo dice igual
+                    "operando": operaciones.get(nombre) if vivo else None,
+                    # la última vez que la persona le escribió: una decisión que planteó él lo dice en la página de allá
+                    # (telar.servicios.esperas)
+                    "escribio": escribio(nombre)}
 
         agentes = self._agentes_de_aqui()
         # antes de publicar y suscribir con sus fichas: que dos hilos cuyos nombres solo difieren en mayúsculas,
@@ -326,7 +365,7 @@ class Nodo:
     def avisar(self, nombre: str, info: dict, encargo: bool = False) -> str:
         """Que el hilo se entere de lo que llegó a su casilla, sin teclear el contenido. Un residente sin
         sesión se abre con cualquier mensaje; uno con `residente = false`, solo si llegó un `encargo` (de
-        `telar encargar` o de un periódico: es pedirlo explícito, como sin bus)."""
+        `telar mensaje … --modo encargo` o de un periódico: es pedirlo explícito, como sin bus)."""
         from telar import agentes as mod_agentes
         from telar import casilla, encargos
         from telar import estado as mod_estado
@@ -369,25 +408,42 @@ class Nodo:
         return "en su casilla, hasta que se abra"
 
     def rotar_relevos(self) -> None:
-        """El paso de cada residente que está rotando su conversación (telar.rotacion): cuando quedó quieto tras
-        escribir su relevo, el /clear en su ventana; cuando la conversación nueva ya está anotada, que lo lea."""
-        from telar import encargos, rotacion
+        """El paso de cada hilo que está rotando su conversación (telar.rotacion): cuando quedó quieto tras escribir su
+        relevo, el /clear en su ventana; cuando la conversación nueva ya está anotada, que lo lea. Antes de teclear, su
+        pantalla: con algo escrito por la persona en la caja, espera."""
+        from telar import dormir, encargos, rotacion
         from telar import estado as mod_estado
         from telar.modelo import Atencion
+        from telar.ordenes import _comun
 
         pendientes = rotacion.leer(self.config)
         if not pendientes:
             return
         est = mod_estado.abrir(self.config)
+        # tejer cuesta (corre cada vuelta mientras haya una rotación anotada): se teje recién cuando `avanzar` pide la
+        # pantalla de un hilo, y una sola vez por vuelta; en «escribiendo» antes de la gracia o con el agente
+        # trabajando no la pide
+        tejido: list = []
+
+        def mux_de_la_vuelta():
+            if not tejido:
+                tejido.append(_comun.tejer(self.ctx, con_ficha=False).mux)
+            return tejido[0]
+
         for hilo in pendientes:
             escribir = encargos._donde(self.ctx, hilo)
             if escribir is None:
                 # su ventana no está aquí (se cerró): solo se abandona cuando vence
                 linea = rotacion.avanzar(self.config, hilo, quieto=False, sesion_actual="", escribir=lambda _t: None)
             else:
+                def pantalla(hilo=hilo):
+                    mux = mux_de_la_vuelta()
+                    return dormir.pantalla_de(mux, hilo) if mux is not None else None
+
                 quieto = est.atencion(hilo) != Atencion.TRABAJANDO or self.atencion_vieja(est, hilo)
                 sesion = (est.sesiones().get(hilo) or ("",))[0]
-                linea = rotacion.avanzar(self.config, hilo, quieto=quieto, sesion_actual=sesion, escribir=escribir)
+                linea = rotacion.avanzar(self.config, hilo, quieto=quieto, sesion_actual=sesion, escribir=escribir,
+                                         pantalla=pantalla)
                 if linea and "conversación nueva" in linea:
                     est.anotar_atencion(hilo, Atencion.TRABAJANDO)
             if linea:
@@ -430,6 +486,8 @@ class Nodo:
         turnos, suyos = asyncio.Semaphore(PEDIDOS_A_LA_VEZ), set()
 
         async def atender(m) -> None:
+            if await self._vencido(m):
+                return
             if len(suyos) >= PEDIDOS_EN_ESPERA:
                 if getattr(m, "reply", ""):
                     await m.respond(json.dumps({"ok": False, "ocupada": True, "error": (
@@ -439,6 +497,9 @@ class Nodo:
 
             async def con_turno() -> None:
                 async with fila or contextlib.nullcontext(), turnos:
+                    # el que esperó su turno puede haber vencido en la fila
+                    if await self._vencido(m):
+                        return
                     try:
                         await cb(m)
                     except Exception as e:  # noqa: BLE001 - uno que falla no tumba a los demás
@@ -451,11 +512,38 @@ class Nodo:
 
         return atender
 
+    async def _vencido(self, m) -> bool:
+        """Si el pedido `m` llegó, o esperó su turno, pasado el plazo que trae (`Telar-Vence`, telar.bus): entonces no
+        se atiende. Quien lo pidió ya se fue diciendo que no se pudo, y hacerlo igual (un envío) haría lo que se dio
+        por fallido. Se le contesta igual, por si sigue esperando (si los relojes de las dos máquinas difieren, así se
+        entera de por qué), y queda una línea en el registro, una vez cada diez minutos con cuántos hubo."""
+        tarde = mod_bus.vencido(m)
+        if not tarde:
+            return False
+        tema = getattr(m, "subject", "?")
+        if not hasattr(self, "vencidos"):
+            self.vencidos = mod_bus.Avisador(self.anotar, prefijo="pedido vencido")
+        self.vencidos._anotar(("vencido", tema), f"{tema} llegó {tarde:.0f} s después de su plazo: no lo atendí "
+                                                 "(¿se quedó en una cola de la red, o los relojes de las dos máquinas "
+                                                 "difieren?)")
+        if getattr(m, "reply", ""):
+            try:
+                await m.respond(json.dumps({"ok": False, "vencido": True, "error": (
+                    f"el pedido llegó a {self.yo} {tarde:.0f} s después de su plazo y no se atendió (¿la red, o los "
+                    f"relojes de las dos máquinas?)")}, ensure_ascii=False).encode())
+            except Exception:  # noqa: BLE001 - quien pidió ya no está
+                pass
+        return True
+
     async def correr(self, *, una_vez: bool = False) -> None:
         nc = await mod_bus.conectar(self.config, para_siempre=not una_vez)
-        # los pedidos al bus de este proceso (la API, en `telar serve --nodo`) van por esta conexión
-        mod_bus.registrar_conexion(nc, asyncio.get_running_loop())
-        vigia = vigia_espejo = None
+        # lo de este proceso que trae y lleva mucho o habla con JetStream (la réplica, el traspaso de un hilo) va por
+        # esta conexión; los pedidos de la API (en `telar serve --nodo`), por una aparte (`_abrir_la_de_pedidos`)
+        mod_bus.registrar_conexion(nc, asyncio.get_running_loop(), para="nodo")
+        # lo que el nodo escribe por su cuenta se numera como de telar; lo de un pedido, de quien lo pidió (`_responder`)
+        cambios.firmar("telar")
+        vigia = vigia_espejo = reparto = None
+        pedidos = None if una_vez else asyncio.create_task(self._abrir_la_de_pedidos())
         try:
             js, kv, self.espejo = await self._preparar(nc, una_vez=una_vez)
             self.kv, self.js = kv, js
@@ -466,13 +554,30 @@ class Nodo:
             await self.suscribirse(nc)
             vigia = self.vigia = None if una_vez else asyncio.create_task(self._vigilar(kv))
             vigia_espejo = None if una_vez else asyncio.create_task(self._vigilar_espejo())
+            reparto = None if una_vez else asyncio.create_task(self._reparto().girar(nc))
             await self._girar(js, kv, una_vez=una_vez)
         finally:
-            for t in (vigia, vigia_espejo):
+            for t in (vigia, vigia_espejo, reparto, pedidos):
                 if t:
                     t.cancel()
+            mod_bus.registrar_conexion(None, None, para="nodo")
             mod_bus.registrar_conexion(None, None)
+            la_de_pedidos, self.nc_pedidos = getattr(self, "nc_pedidos", None), None
+            if la_de_pedidos is not None:
+                try:
+                    await la_de_pedidos.close()
+                except Exception:  # noqa: BLE001 - al apagar, lo que no cierra se va con el proceso
+                    pass
             await nc.close()
+
+    async def _abrir_la_de_pedidos(self) -> None:
+        """La conexión para los pedidos de la API de este proceso (telar.bus, «las conexiones del nodo»): aparte de la
+        del nodo, para que un pedido chico no espere detrás de lo que esa sube (la foto del espejo, JetStream). Se abre
+        sin apurar al nodo; mientras no conecta, cada pedido abre la suya, como una orden suelta. Como la del nodo, no
+        se rinde: reconecta sola."""
+        nc = await mod_bus.conectar(self.config, para_siempre=True, para="pedidos")
+        self.nc_pedidos = nc
+        mod_bus.registrar_conexion(nc, asyncio.get_running_loop())
 
     async def _preparar(self, nc, *, una_vez: bool = False):
         """(js, el almacén del estado, el del espejo), con el stream y los almacenes creados si faltan. Con la conexión
@@ -593,10 +698,12 @@ class Nodo:
         for verbo, cb in (("leer", self._leer), ("responder", self._responder_pregunta), ("resultado", self._resultado),
                           ("resultado-comentar", self._resultado_comentar), ("resultado-agregar", self._resultado_agregar),
                           ("resultado-visto", self._resultado_visto), ("resultado-sin-ver", self._resultado_sin_ver),
+                          ("resultado-pasadas", self._resultado_pasadas),
                           ("proveedor", self._proveedor),
                           ("tarea", self._tarea), ("tipo", self._tipo), ("periodicos", self._periodicos),
-                          ("hilo", self._hilo), ("equipo", self._equipo), ("aviso", self._aviso),
-                          ("archivo", self._archivo), ("archivo-leer", self._archivo_leer), ("modulo", self._modulo),
+                          ("hilo", self._hilo), ("equipo", self._equipo), ("aviso", self._aviso), ("abrir", self._abrir),
+                          ("archivo", self._archivo), ("archivo-leer", self._archivo_leer),
+                          ("archivo-escribir", self._archivo_escribir), ("modulo", self._modulo),
                           ("notas", self._notas), ("nota", self._nota), ("serie", self._serie),
                           ("serie-recordar", self._serie_recordar), ("encargo", self._encargo),
                           ("agentes", self._agentes), ("hilo-llegar", self._hilo_llegar),
@@ -604,11 +711,15 @@ class Nodo:
                           ("hilo-traer", self._hilo_traer), ("mudanza-progreso", self._mudanza_progreso),
                           ("replica-estado", self._replica_estado), ("replica-escribir", self._replica_escribir),
                           ("replica-cerrar", self._replica_cerrar),
-                          ("codigos", self._codigos), ("contexto", self._contexto),
+                          ("codigos", self._codigos), ("contexto", self._contexto), ("contexto-pieza", self._contexto_pieza),
                           ("avisos-archivo", self._avisos_archivo), ("avisos-visto", self._avisos_visto),
+                          ("para-despues", self._para_despues),
+                          ("cambios", self._cambios),
                           ("repos-al-dia", self._repos_al_dia), ("repos-traer", self._repos_traer),
-                          ("comentarios", self._comentarios), ("borradores", self._borradores)):
-            await self._suscribir(nc, rpc(verbo), cb, en_fila=verbo not in SOLO_LEEN)
+                          ("comentarios", self._comentarios), ("hilo-notas", self._hilo_notas),
+                          ("hilo-comentarios", self._hilo_comentarios),
+                          ("borradores", self._borradores)):
+            await self._suscribir(nc, rpc(verbo), cb, en_fila=verbo not in SOLO_LEEN and verbo not in FILA_PROPIA)
 
     def releer_config(self) -> bool:
         """Si la configuración cambió en el disco, la vuelve a leer (la máquina y la persona del bus no cambian con el
@@ -656,11 +767,19 @@ class Nodo:
 
     async def _vuelta(self, js, kv) -> None:
         self.releer_config()
-        # los disparadores de cambio que quedaron esperando su pausa salen cuando se cumple
+        # los periódicos de «al cambiar» que quedaron esperando su pausa salen cuando se cumple
         despacho = self._despacho()
         if despacho and despacho.pendientes:
-            self._disparar(despacho.listos(asyncio.get_running_loop().time()))
-        locales = await asyncio.to_thread(self.locales)
+            self._al_cambiar(despacho.listos(asyncio.get_running_loop().time()))
+        from telar.mux.base import Ciego
+
+        try:
+            locales = await asyncio.to_thread(self.locales)
+        except Ciego as e:
+            await self._vuelta_ciega(e)
+            return
+        if getattr(self, "ciego", ""):
+            self.volver_a_ver()
         # casillas: una suscripción durable por hilo que vive aquí, y la del nombre de antes de un agente
         # renombrado (lo que le mandó una máquina que todavía no tiene su agente.toml nuevo)
         renombrados = getattr(self, "renombrados", {})
@@ -737,11 +856,11 @@ class Nodo:
                 await asyncio.to_thread(self.mirar_confiar)
             except Exception as e:  # noqa: BLE001 - la vuelta siguiente lo intenta de nuevo
                 self.anotar(f"la pregunta de confiar: {type(e).__name__}: {e}")
-            # y los borradores en espera de un hilo que terminó sin que el evento los soltara (telar.borradores)
+            # y las notas en espera de un hilo que terminó sin que el evento las soltara (telar.notas_hilo)
             try:
-                await asyncio.to_thread(self.soltar_borradores, locales)
+                await asyncio.to_thread(self.soltar_notas, locales)
             except Exception as e:  # noqa: BLE001 - la vuelta siguiente lo intenta de nuevo
-                self.anotar(f"soltar borradores: {type(e).__name__}: {e}")
+                self.anotar(f"soltar notas: {type(e).__name__}: {e}")
             # y los hilos quietos se duermen: su agente se cierra y su ventana espera (telar.dormir)
             try:
                 await asyncio.to_thread(self.mirar_dormir)
@@ -817,7 +936,8 @@ class Nodo:
             self.firma_foto = firma
             foto = await asyncio.to_thread(self.foto)
             if foto is not None:
-                await self.espejo.put(f"{self.persona}.{self.yo}", json.dumps(foto, ensure_ascii=False).encode())
+                self.ultima_foto = foto
+                await self.publicar_foto(foto)
                 # y el directorio, para las demás personas: solo nombres, carpetas y una línea
                 from telar import cuentas, entre_personas
 
@@ -829,6 +949,59 @@ class Nodo:
                 await asyncio.to_thread(self.conciliar)
             except Exception as e:  # noqa: BLE001 - la vuelta siguiente lo intenta de nuevo
                 self.anotar(f"conciliar las ventanas: {type(e).__name__}: {e}")
+
+    async def _vuelta_ciega(self, e: Exception) -> None:
+        """Una vuelta sin ver a tmux (telar.mux.base.Ciego: está, con sus ventanas, y no se lo ve). Sin saber qué
+        ventanas hay, cada hilo de aquí parecería muerto, y nada de lo que se concluiría de eso se hace: no se publica
+        muerto ninguno (la otra máquina cerraría su ventana), no se sueltan sus casillas, no se les entrega nada ni se
+        abren los residentes, no se toca lo anotado de los que duermen ni las ventanas de los hilos de otras máquinas.
+        Se dice: una línea al registro al empezar, y el aviso de la franja (telar.ceguera), que también ven las otras
+        máquinas. La foto del espejo es la última que se sacó viéndolo, al día, para que las otras sigan dando a esta
+        en línea (y le pidan el aviso). Lo que no depende de tmux sigue como siempre."""
+        from telar import ceguera
+
+        porque = str(e)
+        self.ciego = getattr(self, "ciego", "")
+        if not self.ciego or self.vueltas % ESPEJO_CADA == 0:
+            try:
+                await asyncio.to_thread(ceguera.anotar, self.config, porque, self.yo)
+            except Exception as falla:  # noqa: BLE001 - el aviso es un extra: la vuelta sigue
+                self.anotar(f"el aviso de tmux: {type(falla).__name__}: {falla}")
+        if not self.ciego:
+            self.anotar(f"{porque}. Hasta verlo de nuevo no creo ni borro nada: ni ventanas, ni lo anotado de los que "
+                        "duermen, ni publico muerto a ningún hilo de aquí")
+            self.ciego_desde = ceguera.desde(self.config)
+        self.ciego = porque
+        if self.vueltas % 15 == 0:
+            try:
+                from telar import avisos
+
+                await asyncio.to_thread(avisos.olvidar_los_ok, self.config)
+            except Exception as falla:  # noqa: BLE001 - la vuelta siguiente lo intenta de nuevo
+                self.anotar(f"lo visto de los avisos: {type(falla).__name__}: {falla}")
+            vigia = getattr(self, "vigia", None)
+            if vigia is not None and not vigia.done() and getattr(self, "ajenos_listos", False):
+                await asyncio.to_thread(lambda: mod_estado.abrir(self.config).refrescar_ajenos())
+            if getattr(getattr(self, "nc", None), "is_connected", False):
+                from telar import alcance
+
+                await asyncio.to_thread(alcance.marcar_al_dia, self.config)
+        if self.vueltas % ESPEJO_CADA == 1 and getattr(self, "ultima_foto", None) is not None \
+                and getattr(self, "espejo", None) is not None:
+            from datetime import datetime
+
+            await self.publicar_foto({**self.ultima_foto,
+                                      "publicado": datetime.now().astimezone().isoformat(timespec="seconds")})
+        self.vueltas += 1
+
+    def volver_a_ver(self) -> None:
+        """tmux se ve de nuevo después de una vuelta ciega: se dice. El aviso de la franja ya lo quitó quien lo vio
+        primero (`_comun.tejer`, también el de esta vuelta)."""
+        from telar import ceguera
+
+        desde = getattr(self, "ciego_desde", "")
+        self.anotar(f"tmux: lo veo de nuevo{f' (no lo veía desde {ceguera.cuando(desde)})' if desde else ''}")
+        self.ciego = self.ciego_desde = ""
 
     async def _soltar_claves_movidas(self, kv, actuales: dict) -> list[str]:
         """Un hilo de aquí que se apartó (telar.casilla.separar) publicaba su estado con la forma normalizada de su
@@ -1040,7 +1213,7 @@ class Nodo:
                             callados[nombre] = callados.get(nombre, 0) + 1
                         else:
                             nuevos[nombre] = nuevos.get(nombre, 0) + 1
-                        # un encargo explícito (`telar encargar`, un periódico, `--modo encargo`) abre a un agente
+                        # un encargo explícito (`--modo encargo`, un periódico) abre a un agente
                         # aunque no sea residente
                         if isinstance(datos, dict) and (datos.get("tipo") == "encargo" or casilla.modo_de(datos) == "encargo"):
                             encargos.add(nombre)
@@ -1327,10 +1500,42 @@ class Nodo:
                 mirando = None
             return espejo.foto(tel, maquina=self.yo, version_telar=__version__, web=self.web, mirando=mirando,
                                vista=dormir.sufijo_vista(), agentes=espejo.agentes_de(self.config),
-                               marcas=espejo.marcas_de(self.config))
+                               marcas=espejo.marcas_de(self.config),
+                               numeros=cambios.numeros(self.config, propios=True))
         except Exception as e:  # noqa: BLE001
             self.anotar(f"la foto del espejo no salió: {type(e).__name__}: {e}")
             return None
+
+    async def publicar_foto(self, foto: dict) -> None:
+        """La foto del espejo, como viaja (telar.espejo, «Cómo viaja»): los archivados, comprimidos y en su clave, solo
+        si cambiaron desde la última vez que salieron (y antes que la foto, para que quien la lea ya los tenga); la foto
+        sin ellos, comprimida, siempre; y la entera, en la clave de antes, solo mientras alguna máquina en línea la
+        mande así (un telar de antes, que solo lee esa). Cuando ya no hace falta, la de antes se borra, una vez.
+
+        Pesa poco a propósito: la conexión que la sube es la del nodo, y el laptop la sube por un túnel que a veces va
+        a 7 KB/s. La foto entera (80 KB, 58 de ellos los archivados) la tapaba 10 a 20 s cada vez."""
+        from telar import espejo
+
+        c = espejo.claves(self.persona, self.yo)
+        liviana, archivados, firma = espejo.partir(foto)
+        if firma != getattr(self, "firma_archivados", None):
+            await self.espejo.put(c["archivados"], espejo.empacar(
+                {"version": espejo.VERSION, "firma": firma, "archivados": archivados}))
+            self.firma_archivados = firma
+        await self.espejo.put(c["foto"], espejo.empacar(liviana))
+        try:
+            vieja = await asyncio.to_thread(espejo.hace_falta_la_vieja, self.config, self.yo)
+        except Exception as e:  # noqa: BLE001 - sin poder leer las fotos de las otras, como si alguna fuera de antes
+            self.anotar(f"las fotos de las otras máquinas: {type(e).__name__}: {e}")
+            vieja = True
+        if vieja:
+            await self.espejo.put(c["vieja"], json.dumps(foto, ensure_ascii=False).encode())
+            self.con_la_vieja = True
+        elif getattr(self, "con_la_vieja", None) is not False:
+            # al arrancar no se sabe si quedó una de antes en el bus: se borra (un telar de antes no la ve, y los de
+            # ahora la ignoran mientras llegue la liviana)
+            await self.espejo.delete(c["vieja"])
+            self.con_la_vieja = False
 
     async def _vigilar_espejo(self) -> None:
         """Las fotos de las otras máquinas, guardadas donde las lee el panel (telar.espejo).
@@ -1340,7 +1545,8 @@ class Nodo:
         sus límites de fábrica y que telar no puede cambiar: lo que la mantiene corta es vaciarla al tiro."""
         from telar import espejo
 
-        por_guardar: dict[str, str] = {}
+        # (qué es: «vieja», «foto» o «archivados»; de qué máquina) → lo último que llegó
+        por_guardar: dict[tuple[str, str], bytes] = {}
         hay, fin = asyncio.Event(), []
 
         async def guardar() -> None:
@@ -1348,26 +1554,33 @@ class Nodo:
                 await hay.wait()
                 hay.clear()
                 while por_guardar:
-                    de = next(iter(por_guardar))
-                    valor = por_guardar.pop(de)
+                    parte, de = next(iter(por_guardar))
+                    valor = por_guardar.pop((parte, de))
                     try:
-                        await asyncio.to_thread(espejo.guardar, self.config, de, valor)
+                        if parte == "archivados":
+                            await asyncio.to_thread(espejo.guardar_archivados, self.config, de, valor)
+                        else:
+                            foto = await asyncio.to_thread(espejo.guardar, self.config, de, valor, formato=(
+                                espejo.FORMATO_LIVIANO if parte == "foto" else espejo.FORMATO_VIEJO))
+                            # los números que trae: lo que no llegó por el bus (esta máquina estaba apagada) se pide
+                            await self._reparto().de_la_foto(de, (foto or {}).get("cambios"))
                     except Exception as x:  # noqa: BLE001 - una foto rota se ignora: el espejo queda con la anterior
-                        self.anotar(f"la foto de {de} no se guardó: {x}")
+                        self.anotar(f"la foto de {de} ({parte}) no se guardó: {x}")
                 if fin:
                     return
 
         trabajador = asyncio.create_task(guardar())
         try:
-            vigia = await self.espejo.watch(f"{self.persona}.>")
+            # todas las claves: la de antes (`<persona>.<maquina>`), la liviana y los archivados (telar.espejo.claves)
+            vigia = await self.espejo.watch(">")
             async for e in vigia:
                 if e is None or not e.value:
                     continue
-                de = e.key.split(".", 1)[-1]
-                if de == self.yo:
+                cual = espejo.de_la_clave(e.key, self.persona)
+                if cual is None or cual[1] == self.yo:
                     continue
-                por_guardar.pop(de, None)  # al final de la fila: el orden es el de los cambios
-                por_guardar[de] = e.value.decode()
+                por_guardar.pop(cual, None)  # al final de la fila: el orden es el de los cambios
+                por_guardar[cual] = e.value
                 hay.set()
             # el vigía terminó (en una prueba; en el bus no termina): lo que quedó se guarda antes de irse
             fin.append(True)
@@ -1464,7 +1677,8 @@ class Nodo:
             if hilo is None or historia.vetado(historia.no_leer(self.config), hilo.nombre,
                                                tel.estado.vinculos().get(hilo.nombre, "")):
                 return {"ok": False, "error": f"aquí no hay un hilo «{pedido.get('hilo', '')}» que se pueda leer"}
-            return {"ok": True, "historia": historia.leer(self.ctx, tel, hilo, int(pedido.get("ultimos") or 5))}
+            return {"ok": True, "historia": historia.leer(self.ctx, tel, hilo, int(pedido.get("ultimos") or 5),
+                                                             bool(pedido.get("enteras")))}
 
         try:
             r = await asyncio.to_thread(leer)
@@ -1492,9 +1706,22 @@ class Nodo:
         await self._responder(m, responder)
 
     async def _responder(self, m, hacer) -> None:
+        """Contesta el pedido `m` con lo que dé `hacer(pedido)`. Si dice quién lo hace (`Telar-Quien`), lo que se escriba
+        para él se numera a su nombre, y la respuesta lleva lo que se numeró (telar.cambios): quien pidió lo sabe al tiro,
+        sin esperar el aviso del bus."""
+        quien = mod_bus.quien_pide(m)
+
+        def correr(pedido):
+            if not quien:
+                return hacer(pedido)
+            antes = cambios.numeros(self.config, propios=True)
+            with cambios.como(quien):
+                r = hacer(pedido)
+            return {**r, mod_bus.ESCRITO: cambios.escritos(self.config, antes)} if isinstance(r, dict) else r
+
         try:
             pedido = json.loads(m.data or b"{}")
-            r = await asyncio.to_thread(hacer, pedido)
+            r = await asyncio.to_thread(correr, pedido)
         except Exception as e:  # noqa: BLE001 - un pedido roto se responde con su error
             r = {"ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
         # la grande (todas las tareas, con su texto) va comprimida: sin eso no salía, y el otro esperaba hasta su plazo
@@ -1511,6 +1738,12 @@ class Nodo:
         from telar.servicios import carga
 
         await self._responder(m, lambda p: carga.para_otra(self.ctx, p))
+
+    async def _contexto_pieza(self, m) -> None:
+        """El texto de una cosa del contexto de un hilo de aquí (telar.servicios.carga), para la página de otra."""
+        from telar.servicios import carga
+
+        await self._responder(m, lambda p: carga.pieza_para_otra(self.ctx, p))
 
     async def _resultado(self, m) -> None:
         from telar import resultados
@@ -1543,59 +1776,92 @@ class Nodo:
         # clasificadas aquí, con la configuración y las tareas de aquí
         await self._responder(m, lambda p: pasadas.sin_ver_local(self.config, str(p.get("clave", "")), ctx=self.ctx))
 
+    async def _resultado_pasadas(self, m) -> None:
+        from telar import pasadas
+
+        # las de un día, vistas o no, clasificadas aquí como lo sin ver
+        await self._responder(m, lambda p: pasadas.del_dia_local(self.config, str(p.get("clave", "")), str(p.get("dia", "") or ""),
+                                                                 ctx=self.ctx))
+
     async def _cambio(self, m) -> None:
-        """Algo cambió en alguna máquina (`telar cambio`): se anota aquí para que el dashboard lo relea, y salen
-        los disparadores que lo esperan (telar.disparadores)."""
-        from telar.ordenes import cambio
+        """Algo cambió en otra máquina: sus números quedan en la copia de aquí (telar.reparto), la página lo relee, y salen
+        los periódicos que lo esperan (telar.al_cambiar)."""
+        try:
+            await self._reparto().llego(m.subject.rsplit(".", 1)[-1], getattr(m, "data", None))
+        except (cambios.ErrorDeCambios, OSError) as e:
+            self.anotar(f"un cambio que llegó por el bus no se anotó ({m.subject}): {e}")
 
-        tema = m.subject.rsplit(".", 1)[-1]
-        if tema and tema.replace("-", "").isalnum():
-            await asyncio.to_thread(cambio.anotar, self.config, tema)
-            despacho = self._despacho()
-            if despacho:
-                self._disparar(despacho.llego(tema, asyncio.get_running_loop().time()))
+    async def _cambios(self, m) -> None:
+        """Lo que se numeró aquí desde un número, para la máquina a la que le falta."""
+        await self._responder(m, lambda p: cambios.para_enviar(
+            self.config, str(p.get("coleccion", "")), int(p.get("desde") or 0), str(p.get("serie") or "")))
 
-    # ── los disparadores de cambio y el estado deseado ──────────────────────────
+    def _reparto(self):
+        """Lo que lleva y trae los cambios numerados (telar.reparto), armado la primera vez."""
+        if getattr(self, "reparto", None) is None:
+            from telar.reparto import Reparto
+
+            self.reparto = Reparto(self)
+        return self.reparto
+
+    def cambio_de(self, coleccion: str, lista) -> None:
+        """Cambió algo de una colección, aquí o en otra máquina (`lista`, los cambios): los periódicos que lo esperan."""
+        despacho = self._despacho()
+        if despacho:
+            self._al_cambiar(despacho.llego(coleccion, lista, asyncio.get_running_loop().time()))
+
+    # ── los periódicos que corren al cambiar, y el estado deseado ───────────────
 
     def _despacho(self):
-        """El despacho de los disparadores de cambio de esta máquina, armado la primera vez (con lo que dice la
-        configuración al arrancar: uno nuevo pide reiniciar el nodo)."""
+        """El despacho de los periódicos que corren al cambiar (telar.al_cambiar), con los que hay ahora: se vuelven a leer
+        cuando cambia periodicos.toml o la configuración. Si no se entienden, siguen los de antes, y lo anota una vez."""
+        from telar import al_cambiar, periodicos
+
         despacho = getattr(self, "despacho", None)
         if despacho is None:
-            from telar import disparadores
-
-            despacho = self.despacho = disparadores.Despacho(disparadores.de_cambio(self.config, getattr(self, "yo", "")))
+            despacho = self.despacho = al_cambiar.Despacho()
+            self.de_despacho = None
+        de = (self.config, al_cambiar.marca(self.config))
+        if self.de_despacho is None or self.de_despacho[0] is not de[0] or self.de_despacho[1] != de[1]:
+            self.de_despacho = de
+            try:
+                procesos = al_cambiar.los_de_aqui(self.config, getattr(self, "yo", ""))
+            except periodicos.ErrorDePeriodicos as e:
+                self.anotar(f"los periódicos no se pudieron leer ({e}): al cambiar siguen los de antes")
+            else:
+                despacho.declarar(procesos, suyo=al_cambiar.Suyo(self.config))
         return despacho
 
-    def _disparar(self, salen) -> None:
-        """Corre cada disparador que salió, en su tarea, y anota lo que el freno tenga que decir."""
-        despacho = self._despacho()
+    def _al_cambiar(self, salen) -> None:
+        """Corre cada periódico que salió por un cambio, en su tarea, y anota lo que el freno tenga que decir."""
+        despacho = self.despacho
         for aviso in despacho.avisos:
             self.anotar(aviso)
         despacho.avisos.clear()
-        if not hasattr(self, "disparos"):
-            self.disparos = set()
-        for d in salen:
-            t = asyncio.create_task(self._correr_disparador(d))
-            self.disparos.add(t)
-            t.add_done_callback(self.disparos.discard)
+        if not hasattr(self, "corridas"):
+            self.corridas = set()
+        for x in salen:
+            t = asyncio.create_task(self._correr_al_cambiar(x))
+            self.corridas.add(t)
+            t.add_done_callback(self.corridas.discard)
 
-    async def _correr_disparador(self, d) -> None:
-        """Uno de cambio, corrido como un periódico (telar.periodicos.correr), en un hilo suyo: un comando largo no
+    async def _correr_al_cambiar(self, x) -> None:
+        """Uno que salió por un cambio, corrido como siempre (telar.periodicos.correr), en un hilo suyo: un comando largo no
         deja al nodo sin hilos para sus vueltas. El hilo es daemon, y no de un ThreadPoolExecutor: Python espera a
         los de un grupo al salir, y un `sleep 600` hacía esperar diez minutos al detener el nodo. Cuántos corren a
-        la vez ya lo cuida el despacho (`disparadores.A_LA_VEZ`)."""
-        from telar import disparadores
+        la vez ya lo cuida el despacho (`al_cambiar.A_LA_VEZ`)."""
+        from telar import periodicos
 
+        p, dice = x.proceso, f"periódico «{x.proceso.nombre}» (por {x.por})"
         try:
-            r = await _en_hilo_suelto(disparadores.correr, self.ctx, d, nombre=f"disparador-{d.nombre}")
-            self.anotar(f"disparador «{d.nombre}» ({d.al}): {r.get('resultado', '')}")
+            r = await _en_hilo_suelto(lambda: periodicos.correr(self.ctx, p, por=x.por), nombre=f"periodico-{p.nombre}")
+            self.anotar(f"{dice}: {r.get('resultado', '')}")
         except Exception as e:  # noqa: BLE001 - uno que falla no tumba el nodo
-            self.anotar(f"disparador «{d.nombre}» ({d.al}): {type(e).__name__}: {e}")
+            self.anotar(f"{dice}: {type(e).__name__}: {e}")
         finally:
-            self._despacho().termino(d.nombre)
+            self.despacho.termino(p.nombre)
             # lo que quedó pendiente mientras corría sale ahora, sin esperar la vuelta
-            self._disparar(self._despacho().listos(asyncio.get_running_loop().time()))
+            self._al_cambiar(self._despacho().listos(asyncio.get_running_loop().time()))
 
     #: lo más seguido que un hijo le avisa a su padre que terminó un turno (segundos): uno que conversa con la persona
     #: termina muchos turnos seguidos, y al padre le basta saber que avanzó
@@ -1629,7 +1895,7 @@ class Nodo:
             dijo = self._lo_ultimo(est, nombre)
             que = "terminó un turno y te espera" if at == "espera" else "terminó un turno"
             texto = f"«{nombre}», tu hilo hijo, {que}." + (f" Lo último que dijo:\n\n{dijo}" if dijo else "") + \
-                f"\n\n(Más: `telar hilo leer \"{nombre}\"`; escríbele con `telar mensaje \"{nombre}\" \"…\"`.)"
+                f"\n\n(Más: `telar hilo leer \"{nombre}\"`; escríbele con `telar mensaje \"{nombre}\" \"…\" --modo pedido`.)"
             try:
                 mensaje.enviar(self.ctx, padre, texto, modo="aviso", de=nombre)
                 avisados.append(nombre)
@@ -1717,7 +1983,7 @@ class Nodo:
         await self._responder(m, lambda p: alla.consultar_aqui(self.config, str(p.get("nombre", "")), str(p.get("dia", ""))))
 
     async def _tarea(self, m) -> None:
-        """`telar tarea …` corrido aquí, para otra máquina: la ficha o una acción de una tarea de aquí."""
+        """El pedido `tarea` de otra máquina (telar.pedidos): la ficha o una acción de una tarea de aquí."""
         from telar import alla
 
         def correr(p):
@@ -1743,7 +2009,7 @@ class Nodo:
         await self._responder(m, lambda p: servicio.atender(self.ctx, p))
 
     async def _tipo(self, m) -> None:
-        """`telar tipo …` corrido aquí, para otra máquina: leer, crear o cambiar los objetos de un tipo que
+        """El pedido `tipo` de otra máquina (telar.pedidos): leer, crear o cambiar los objetos de un tipo que
         viven aquí (telar.servicios.tipos)."""
         from telar import alla
 
@@ -1896,6 +2162,13 @@ class Nodo:
 
         await self._responder(m, lambda p: avisos.visto_para_otra(self.config, p))
 
+    async def _para_despues(self, m) -> None:
+        """Lo que la persona dejó para después en esta máquina («ahora no», telar.despues), que lee, pone o quita la
+        página de otra: solo lo de las esperas que viven aquí."""
+        from telar import despues
+
+        await self._responder(m, lambda p: despues.para_otra(self.config, p))
+
     async def _repos_al_dia(self, m) -> None:
         """Cómo están los repositorios de esta máquina con los de arriba, para la página de otra (telar.repos_al_dia)."""
         from telar import repos_al_dia
@@ -1914,6 +2187,13 @@ class Nodo:
 
         await self._responder(m, entrega.recibir_aviso)
 
+    async def _abrir(self, m) -> None:
+        """Abrir en el navegador de esta máquina el visor de un archivo (su ruta, nunca una dirección), que pide otra
+        sin escritorio (telar.entrega, `telar abrir`)."""
+        from telar import entrega
+
+        await self._responder(m, lambda p: entrega.recibir_abrir(self.config, p))
+
     async def _archivo(self, m) -> None:
         """Un archivo que manda otra máquina, a la carpeta de entrada de esta (telar.entrega)."""
         from telar import entrega
@@ -1926,26 +2206,39 @@ class Nodo:
 
         await self._responder(m, lambda p: archivos.leer_para_otra(self.ctx, p))
 
+    async def _archivo_escribir(self, m) -> None:
+        """Un .md de aquí que guarda otra máquina (el visor de su página, en modo editar), con los límites de aquí: si
+        cambió desde que allá se abrió, no se toca (telar.servicios.archivos, `escribir_md`)."""
+        from telar.servicios import archivos
+
+        await self._responder(m, lambda p: archivos.escribir_para_otra(self.ctx, p))
+
+    async def _hilo_notas(self, m) -> None:
+        """Las notas de un hilo de aquí (telar.servicios.notas_hilo), que pide la página de otra máquina o un agente de
+        allá: verlas, escribirlas, borrarlas, darlas por vistas o mandarlas como prompt a su hilo, que vive aquí."""
+        from telar.servicios import notas_hilo
+
+        await self._responder(m, lambda p: notas_hilo.para_otra(self.ctx, p))
+
     async def _borradores(self, m) -> None:
-        """Los borradores de un hilo de aquí (telar.servicios.borradores), que pide la página de otra máquina: verlos,
-        escribirlos, borrarlos o mandárselos a su hilo, que vive aquí."""
+        """Lo mismo, como lo pide un telar más viejo: los borradores de antes (telar.servicios.borradores)."""
         from telar.servicios import borradores
 
         await self._responder(m, lambda p: borradores.para_otra(self.ctx, p))
 
-    def soltar_borradores(self, locales: dict) -> list[str]:
-        """Los hilos de aquí con un borrador en espera cuyo agente ya terminó (telar.borradores): el evento de fin de
-        turno lo suelta al tiro; esto es el respaldo, por si un turno terminó sin evento. Devuelve a cuáles les escribió."""
-        from telar import borradores
+    def soltar_notas(self, locales: dict) -> list[str]:
+        """Los hilos de aquí con una nota en espera cuyo agente ya terminó (telar.notas_hilo): el evento de fin de turno
+        la suelta al tiro; esto es el respaldo, por si un turno terminó sin evento. Devuelve a cuáles les escribió."""
+        from telar import notas_hilo
 
         hechos = []
-        for nombre in borradores.pendientes(self.config):
+        for nombre in notas_hilo.pendientes(self.config):
             if nombre not in locales or str(locales[nombre].get("atencion") or "") in ("trabajando", "espera"):
                 continue
-            como = borradores.soltar(self.config, _comun.tejer(self.ctx, con_ficha=False), nombre, pausa=0)
+            como = notas_hilo.soltar(self.config, _comun.tejer(self.ctx, con_ficha=False), nombre, pausa=0)
             if como:
                 hechos.append(nombre)
-                self.anotar(f"«{nombre}»: terminó su turno y le dejé su borrador en espera ({como})")
+                self.anotar(f"«{nombre}»: terminó su turno y le dejé su nota en espera ({como})")
         return hechos
 
     async def _comentarios(self, m) -> None:
@@ -1955,11 +2248,40 @@ class Nodo:
 
         await self._responder(m, lambda p: comentarios.para_otra(self.ctx, p))
 
+    async def _hilo_comentarios(self, m) -> None:
+        """Los comentarios sobre las respuestas de un hilo de aquí (telar.servicios.respuestas), que pide la página de
+        otra máquina: verlos, comentar, editar o borrar. Se guardan aquí, donde corre el gancho que los entrega."""
+        from telar.servicios import respuestas
+
+        await self._responder(m, lambda p: respuestas.para_otra(self.ctx, p))
+
     async def _modulo(self, m) -> None:
-        """Una consulta a un módulo instalado aquí, que pide otra máquina (telar.servicios.modulos)."""
+        """Una consulta a un módulo instalado aquí, que pide otra máquina (telar.servicios.modulos). Varias a la vez
+        (cuatro, como los verbos que solo leen), salvo dos del mismo verbo del mismo módulo, que van de a una y en
+        orden: dos envíos seguidos salen en el orden en que se pidieron. Antes iban todas de a una, y en una ráfaga de
+        16 consultas que solo leían la última esperaba 2,7 s. Que dos verbos distintos corran juntos es lo que ya pasa
+        con las de la página de aquí, que no hacen fila. Lo que corre tiene hasta el plazo del pedido, menos lo que
+        tarda en volver la respuesta (`MARGEN_RESPUESTA`)."""
         from telar.servicios import modulos
 
-        await self._responder(m, lambda p: modulos.para_otra(self.ctx, p))
+        try:
+            p = json.loads(m.data or b"{}")
+            clave = (str(p.get("modulo", "")), str(p.get("verbo", "")))
+        except (ValueError, AttributeError):
+            clave = ("", "")
+        if not hasattr(self, "filas_modulo"):
+            import weakref
+
+            self.filas_modulo = weakref.WeakValueDictionary()
+        fila = self.filas_modulo.get(clave)
+        if fila is None:
+            fila = self.filas_modulo[clave] = asyncio.Lock()
+        async with fila:
+            if await self._vencido(m):
+                return
+            queda = mod_bus.restante(m)
+            plazo = None if queda is None else queda - mod_bus.MARGEN_RESPUESTA
+            await self._responder(m, lambda p: modulos.para_otra(self.ctx, p, plazo=plazo))
 
     async def _notas(self, m) -> None:
         from telar import notas

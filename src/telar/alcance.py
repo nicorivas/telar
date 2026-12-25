@@ -174,6 +174,10 @@ def _escribir(ruta: Path, datos: dict) -> None:
     tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
     os.chmod(tmp, 0o600)
     tmp.replace(ruta)
+    # <estado>/cola/<máquina>.json: lo que le espera se ve junto a su foto
+    from telar import cambios
+
+    cambios.anotar(ruta.parents[1], "espejos", f"maquina:{ruta.stem}", "cola")
 
 
 def encolar(config, maquina: str, hilo: str, *, texto: str = "", por: str = "", por_hilo: str = "",

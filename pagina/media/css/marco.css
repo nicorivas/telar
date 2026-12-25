@@ -136,8 +136,8 @@ body[data-cabecera="oculta"] #salir-modo {
 .logo-t { fill: var(--azul); }
 .logo-c { fill: var(--verde); }
 
-/* a la derecha, tres íconos: las apps (si hay), las máquinas y la configuración. Los modos y el mundo van en la banda,
-   debajo (modos.css) */
+/* a la derecha, los íconos: las apps (si hay), las máquinas, claro u oscuro (el sol o la luna) y la configuración. Los
+   modos y el mundo van en la banda, debajo (modos.css) */
 .cabecera .config { color: var(--dim); }
 .cabecera .config:hover { color: var(--fg); text-decoration: none; }
 /* una app a la vista: el ícono de las apps lo dice, como lo decía su fila en la barra */
@@ -202,8 +202,9 @@ body[data-cabecera="oculta"] #salir-modo {
   min-height: 0;
 }
 
-/* a la derecha de un hilo: su ficha, sus notas, sus códigos o su contexto (pagina/src/web/lado.ts), plegable; arriba las
-   pestañas, y debajo la hoja abierta, que se desplaza (la de las notas, web/borradores.ts, aparte: no se redibuja) */
+/* a la derecha de un hilo: su ficha, sus notas, sus comentarios, sus códigos o su contexto (pagina/src/web/lado.ts),
+   plegable; arriba las pestañas, y debajo la hoja abierta, que se desplaza (la de las notas, web/notas-hilo.ts, y la de
+   los comentarios, web/respuestas.ts, aparte: no se redibujan) */
 #lado {
   display: flex;
   flex-direction: column;
@@ -230,11 +231,11 @@ body[data-cabecera="oculta"] #salir-modo {
   }
 
   &.plegado > .lado-hoja { padding: var(--e-1) var(--h-1); overflow: hidden; }
-  /* plegada, cuántos borradores tiene, bajo la flecha; en el color de lo que terminó si terminó su turno con guardados */
-  & .lado-bor { display: block; color: var(--texto-tenue); cursor: pointer; text-decoration: none; text-align: center; margin-top: var(--e-1); }
-  & .lado-bor .i { display: block; }
-  & .lado-bor:hover { color: var(--texto); }
-  & .lado-bor.recuerda { color: var(--estado-termino); }
+  /* plegada, cuántas notas tiene, bajo la flecha; en el violeta de los agentes si un hilo o un agente dejó alguna sin ver */
+  & .lado-notas-cuenta { display: block; color: var(--texto-tenue); cursor: pointer; text-decoration: none; text-align: center; margin-top: var(--e-1); }
+  & .lado-notas-cuenta .i { display: block; }
+  & .lado-notas-cuenta:hover { color: var(--texto); }
+  & .lado-notas-cuenta.nuevas { color: var(--agente); }
 
   & .lado-cab { display: flex; gap: var(--h-1); align-items: baseline; }
   /* su barra, arriba: del alto de la de la pantalla de al lado y de la franja de avisos (--pantalla-barra-alto), con su
@@ -277,9 +278,19 @@ body[data-cabecera="oculta"] #salir-modo {
     --pestana-pad-x: var(--h-1);
   }
 
-  /* la hoja de las notas (web/borradores.ts): ocupa la hoja entera; la lista se desplaza, la caja y su pie debajo */
-  & > .lado-notas { flex: 1 1 auto; min-height: 0; overflow: auto; }
-  & > .lado-notas .bor-pie { border-bottom: var(--borde); }
+  /* la hoja de las notas (web/notas-hilo.ts): ocupa la hoja entera; la lista se desplaza y la caja queda abajo, con la
+     línea de la barra de mensaje arriba (la que cierra la terminal de al lado va a la misma altura) */
+  & > .lado-notas { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+
+  /* la hoja de los comentarios sobre las respuestas (web/respuestas.ts): la lista de borde a borde, como en la barra de
+     un documento (comentarios.css), y se desplaza */
+  & > .lado-comentarios {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    & .nada { margin: var(--e-2) var(--h-2); color: var(--texto-tenue); }
+  }
 
   /* la hoja de códigos (web/codigos.ts): la caja de buscar, y una fila por código, con su detalle debajo */
   & .cod-buscar { margin: 0 calc(-1 * var(--h-2)) var(--e-1); --buscador-margen: var(--h-2); }
@@ -303,62 +314,110 @@ body[data-cabecera="oculta"] #salir-modo {
   & .cod-campos dd { margin: 0; overflow-wrap: anywhere; }
   & .cod-texto { margin: var(--e-1) 0; max-height: 24em; overflow: auto; }
   & .cod-otras, & .cod-dijo { margin: var(--e-1) 0; overflow-wrap: anywhere; }
-
-  /* la hoja del contexto (web/carga.ts): el total y desde cuándo, sus partes, una fila por grupo (un submenú que se
-     abre) y, debajo de cada uno, sus cosas. Las filas son ítems: van de borde a borde de la barra, como en la de hilos */
-  & .carga-total { margin: var(--e-1) 0 0; }
-  & .carga-cifra { color: var(--titulo); }
-  & .carga-nota, & .carga-pie, & .carga-aviso { margin: var(--e-1) 0; }
-  & .carga-lista { margin: var(--e-1) calc(-1 * var(--h-2)); }
 }
 
 body.angosto #lado { display: none; }
 
-/* las notas del hilo (web/borradores.ts): la hoja «notas» de #lado, o su ventana en el teléfono. La lista en ítems del
-   alto de siempre, la caja y su pie de botones */
-.borradores {
+/* la hoja del contexto (web/carga.ts), en #lado o en el catálogo (catalogo-carga.ts): el total y desde cuándo, sus
+   partes, una fila de pestañas por clase de cosa y lo de la abierta (una fila por grupo, que se abre; el texto de una
+   cosa; una lista que se despliega). Va dentro de un contenedor con el relleno de la barra (--h-2 a los lados), que sus
+   filas y sus pestañas deshacen para ir de borde a borde, como en la barra de hilos */
+.carga {
+  & .carga-total { margin: var(--e-1) 0 0; }
+  & .carga-cifra { color: var(--titulo); }
+  & .carga-nota, & .carga-pie, & .carga-aviso { margin: var(--e-1) 0; }
+  & .carga-lista { margin: var(--e-1) calc(-1 * var(--h-2)); }
+  /* sus pestañas, una por clase de cosa (componentes/pestanas.ts): de borde a borde, como las de arriba, con menos
+     aire por pestaña (las que no caben van al «⋯») */
+  & .pestanas.carga-pestanas {
+    margin: var(--e-1) calc(-1 * var(--h-2)) 0;
+    --pestanas-margen: var(--h-2);
+    --pestana-pad-x: var(--h-1);
+  }
+  & .carga-para { margin: var(--e-1) 0 0; }
+  /* el texto de una cosa, como lo vio el modelo: en la letra de la casa, con sus saltos de línea, sin pasarse del ancho
+     de la barra y con su propio desplazamiento (no se lleva la hoja). Desplegado bajo su fila, con la sangría de los
+     nombres; el de una clase de una sola cosa, más alto */
+  & .carga-cuerpo { padding: 0 var(--h-2) var(--e-1) calc(var(--h-2) + 2ch); }
+  & .carga-cuerpo.sola { padding: 0; margin: 0 0 var(--e-1); }
+  & .carga-texto {
+    margin: 0;
+    padding: var(--e-1) var(--h-1);
+    max-height: 24em;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-left: var(--borde);
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--letra), iconos, monospace;
+    font-size: var(--t-chica);
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+    outline: none;
+  }
+  & .carga-texto:focus-visible { border-left-color: var(--acento); }
+  & .carga-cuerpo.sola .carga-texto { max-height: 60vh; }
+  & .carga-sin, & .carga-nota-texto { padding: var(--e-1) 0; overflow-wrap: anywhere; }
+  & .carga-sin .i { margin-right: 1ch; }
+  & .carga-mas { display: block; padding: var(--e-1) 0; color: var(--texto-tenue); cursor: pointer; text-decoration: none; }
+  & .carga-mas:hover { color: var(--texto); }
+  /* en el teléfono, «traer más» mide el blanco táctil, como una fila */
+  .angosto & .carga-mas { display: flex; align-items: center; min-height: var(--tactil); padding: 0; }
+}
+
+/* las notas del hilo (web/notas-hilo.ts): la hoja «notas» de #lado, o su ventana en el teléfono. Arriba la lista, que se
+   desplaza: por día (la cabecera de la casa, componentes/item.ts), cada nota en su tarjeta holgada (componentes/tarjeta.ts)
+   con el texto entero y sus líneas; abajo la caja, la barra de mensaje de la casa (mensaje.css) sin destino. Quién la dejó
+   se distingue por su ícono y su color (la persona tenue, un hilo en azul, un agente en violeta), nunca por el tamaño */
+.notas-hilo {
   display: flex;
   flex-direction: column;
+  height: 100%;
+  min-height: 0;
 
   &[hidden] { display: none; }
 
-  /* sobre la caja: si su agente terminó su turno (en el color de lo que terminó) o trabaja */
-  & .bor-turno { padding: var(--e-1) var(--h-2) 0; color: var(--texto-tenue); }
-  & .bor-turno[hidden] { display: none; }
-  & .bor-recuerda { color: var(--estado-termino); }
+  & .nh-lista { flex: 1 1 auto; min-height: 0; overflow: auto; padding-bottom: var(--e-2); }
+  & .nh-vacio { margin: var(--e-2) var(--item-pad-x); color: var(--texto-tenue); }
 
-  & .bor-cuerpo { display: flex; flex-direction: column; min-height: 0; }
-  & .bor-lista { flex: 0 1 auto; min-height: 0; overflow: auto; }
-  & .bor-nota { margin: var(--e-1) var(--h-2); }
-  /* la caja con el mismo aire arriba y abajo (de lo de arriba y de la línea del pie), y a los lados el de la hoja */
-  & .bor-caja { padding: var(--e-2) var(--h-2); }
+  /* el texto de una nota, como se escribió: sus saltos de línea y sus espacios */
+  & .nh-nota .item-titulo { white-space: pre-wrap; }
+  & .nh-nota .tarjeta-titulo { color: var(--texto); }
+  & .nh-nota.apagada .tarjeta-titulo { color: var(--texto-tenue); }
+  /* el pie, en una línea: quién y cuándo (lo que no cabe, con «…»), y a la derecha si espera o es nueva y sus acciones */
+  & .nh-nota.espera .item-aviso { cursor: pointer; }
 
-  & .bor-campo {
-    display: block;
-    box-sizing: border-box;
-    width: 100%;
-    resize: none;
-    padding: var(--e-1) var(--h-1);
-    border: var(--borde);
-    border-radius: 0;
-    background: var(--superficie);
-    color: var(--texto);
-    font: inherit;
-    line-height: var(--alto);
-    /* dos líneas, aunque todavía no se haya medido lo escrito */
-    min-height: calc(2lh + 2 * var(--e-1) + 2px);
-  }
-  & .bor-campo:focus { outline: none; border-color: var(--acento); }
-  & .bor-campo::placeholder { color: var(--texto-tenue); }
+  /* sus acciones, en el pie, al final: se ven al pasar el mouse, con el foco adentro y en la que está en la caja */
+  & .nh-acciones { display: inline-flex; visibility: hidden; opacity: 0; transition: opacity var(--item-despliegue) var(--item-curva), visibility var(--item-despliegue); }
+  & .nh-nota:is(:hover, :focus-within, .activa) .nh-acciones { visibility: visible; opacity: 1; }
+  & .nh-acciones > .item-accion + .item-accion { margin-inline-start: var(--entre-celdas); }
 
-  /* el pie: una banda de botones (componentes/boton.ts), con lo que dice si se guardó a la izquierda, pegada a la caja
-     (el aire lo pone la caja). En la barra no hay un borde de ventana bajo ella: lleva su línea abajo, de borde a borde,
-     que cierra la banda y las líneas entre sus celdas; en la ventana del teléfono, la cierra el borde de la ventana */
-  & .bor-pie { margin-top: 0; }
-  /* en el teléfono lo de la izquierda va en su fila (boton.css): vacía, sería una franja hueca entre la caja y los botones */
-  &:is(.angosto *) .bor-estado:empty { display: none; }
-  & .bor-estado { overflow: hidden; color: var(--texto-tenue); text-overflow: ellipsis; white-space: nowrap; }
+  /* la caja: sin la línea de arriba de la barra de mensaje si no hay nada encima (la hoja vacía) */
+  & .nh-escribir { flex: none; }
+  & .nh-estado[hidden] { display: none; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .notas-hilo .nh-acciones { transition: none; }
+}
+
+/* en el teléfono no hay mouse: las acciones se ven siempre, cada una un blanco táctil; la caja, con el margen de la
+   pantalla a la izquierda (la barra de mensaje lo pone en su destino, que aquí no está) */
+.angosto .notas-hilo {
+  & .nh-acciones { visibility: visible; opacity: 1; }
+  /* a la vista, las acciones pueden ir en su propia línea, a la derecha, si con quién y cuándo no caben */
+  & .nh-nota .tarjeta-pie { flex-wrap: wrap; }
+  & .nh-acciones > .item-accion { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--tactil); min-block-size: var(--tactil); margin-block: calc((var(--tactil) - 1lh) / -2); }
+  & .nh-acciones > .item-accion + .item-accion { margin-inline-start: 0; }
+  & .nh-escribir .mensaje-fila { padding-inline-start: var(--pantalla-margen); }
+}
+
+/* su ventana en el teléfono: no pasa del alto de la pantalla; lo que se desplaza es la lista, y la caja queda abajo, a
+   la vista (el cuerpo de una ventana se desplaza entero: este no) */
+dialog.nh-ventana .ventana-cuerpo { display: flex; flex-direction: column; overflow: hidden; }
+dialog.nh-ventana .nh-en-ventana { flex: 1 1 auto; height: auto; min-height: 0; }
 
 /* la franja de agarre de cada línea (web/anchos.ts): 6 px invisibles a caballo de la línea, que sigue siendo la de un
    píxel; al pasar, el cursor de cambiar el ancho, y mientras se arrastra, la línea con el acento (y ese cursor en toda

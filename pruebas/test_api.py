@@ -151,7 +151,12 @@ class EspejosProyectosPendientes(Prueba):
         with mock.patch.object(sp, "pendientes", return_value=sp.Pendientes(dia="d", raiz="/r")) as p:
             TestClient(api.app).get("/pendientes", params={"repo": "true", "limite": 3, "mundo": ["trabajo", "sin-clasificar"]})
         self.assertEqual(p.call_args.kwargs, {"repo": True, "hechos": False, "proveedores": False, "hilo": "", "limite": 3,
-                                              "mundos": ("trabajo", "sin-clasificar")})
+                                              "mundos": ("trabajo", "sin-clasificar"), "fuera_de_formato": False,
+                                              "sin_marca": False})
+        # las casillas fuera de formato y las que heredan su responsable, también por la API
+        with mock.patch.object(sp, "pendientes", return_value=sp.Pendientes(dia="d", raiz="/r")) as p:
+            TestClient(api.app).get("/pendientes", params={"fuera_de_formato": "true", "sin_marca": "true"})
+        self.assertTrue(p.call_args.kwargs["fuera_de_formato"] and p.call_args.kwargs["sin_marca"])
 
 
 @unittest.skipIf(api is None, "sin fastapi")
@@ -297,6 +302,30 @@ class TareasBloquesResultados(Prueba):
         self.addCleanup(p.stop)
         self.c = TestClient(api.app)
 
+    def test_la_ficha_y_sus_acciones_por_la_direccion_de_la_tarea(self):
+        """`/objetos/tarea:<id>/ficha` y su acción `ficha`: lo que daban `/tareas/<id>` y `/tareas/<id>/accion`, que
+        quedan como alias y dicen en una cabecera qué los reemplaza."""
+        from telar.servicios import Pagina
+        from telar.servicios import tareas as st
+
+        with mock.patch.object(api.servicio_tareas, "ficha", return_value=Pagina(titulo="T7 · algo")) as ficha:
+            r = self.c.get("/objetos/tarea:T7/ficha")
+            rara = self.c.get("/objetos/tarea:2026-10-05%2520lectura·rara/ficha", params={"proveedor": "lecturas"})
+            antes = self.c.get("/tareas/2026-10-05 lectura·rara", params={"proveedor": "lecturas"})
+        self.assertEqual((r.json(), api.ALIAS in r.headers), ({"titulo": "T7 · algo"}, False))
+        self.assertEqual(rara.json(), antes.json())
+        self.assertIn("/objetos/tarea:", antes.headers[api.ALIAS])
+        self.assertEqual([c.args[1:] for c in ficha.call_args_list],
+                         [("T7", "tareas"), *[("2026-10-05 lectura·rara", "lecturas")] * 2])
+        with mock.patch.object(api.servicio_tareas, "accion", return_value=st.AccionHecha(tipo="comando", hecho="✓ hecha")) as accion:
+            r = self.c.post("/objetos/tarea:T7/acciones/ficha",
+                            json={"params": {"rol": "hecha", "texto": "sigue viva", "proveedor": "lecturas"}, "version": "abc"})
+            self.assertEqual(self.c.post("/objetos/tarea:T7/acciones/ficha", json={"params": {"accion": "dos"}}).status_code, 422)
+        self.assertEqual((r.json()["accion"], r.json()["resultado"]["hecho"]), ("ficha", "✓ hecha"))
+        self.assertEqual(accion.call_args.args[1:], ("T7", "lecturas"))
+        self.assertEqual(accion.call_args.kwargs, {"n": None, "rol": "hecha", "texto": "sigue viva", "version": "abc",
+                                                   "hilo": "", "conexiones": None})
+
     def test_un_error_del_servicio_es_su_codigo_con_el_mensaje_de_la_cli(self):
         from telar.servicios import ErrorDeServicio
 
@@ -415,6 +444,30 @@ class TiposTarea(Prueba):
         self.assertNotEqual(r.json()["version"], v)
         self.assertIn("estado: activa", (self.dir / "T1.md").read_text())
 
+    def test_lo_mismo_por_su_direccion(self):
+        """`/objetos/tarea:` hace lo de `/tipos/tarea`, que queda como alias: lo dice en una cabecera."""
+        antes = self.c.get("/tipos/tarea")
+        self.assertEqual(antes.headers[api.ALIAS], "GET /objetos/tarea:?lugar=archivo")
+        r = self.c.get("/objetos/tarea:", params={"lugar": "archivo"})
+        self.assertNotIn(api.ALIAS, r.headers)
+        self.assertEqual([(o["id"], o["version"]) for o in r.json()["objetos"]],
+                         [(t["id"], t["version"]) for t in antes.json()["tareas"]])
+        self.assertEqual(len(self.c.get("/objetos/tarea:", params={"lugar": "archivo", "todas": "true"}).json()["objetos"]), 2)
+        (self.dir / "T1.md").write_text("---\ntitulo: Una\nestado: activa\n---\nEl porqué.\n", encoding="utf-8")
+        for enteras, trae in (("true", True), ("false", False)):
+            (una,) = self.c.get("/objetos/tarea:", params={"lugar": "archivo", "enteras": enteras}).json()["objetos"]
+            self.assertEqual("El porqué." in una["campos"].get("contexto", ""), trae)
+        nueva = self.c.post("/objetos/tarea:/acciones/crear", json={"params": {"titulo": "Llamar a Ana"}}).json()
+        self.assertEqual((nueva["direccion"], nueva["objeto"]["titulo"]), ("tarea:T03", "Llamar a Ana"))
+        v = nueva["objeto"]["version"]
+        vieja = self.c.post("/objetos/tarea:T03/acciones/completar", json={"version": "0" * 16})
+        self.assertEqual((vieja.status_code, vieja.json()["version"]), (409, v))
+        hecha = self.c.post("/objetos/tarea:T03/acciones/completar", json={"version": v, "params": {"nota": "listo"}}).json()
+        self.assertEqual((hecha["objeto"]["estado"], hecha["objeto"]["campos"]["historia"][-1]["texto"]), ("hecha", "hecha: listo"))
+        self.assertEqual(self.c.post("/objetos/tarea:T03/acciones/borrar", json={}).json()["resultado"]["borrada"], True)
+        self.assertEqual(self.c.post("/objetos/agente:/acciones/crear", json={}).status_code, 404)
+        self.assertEqual(self.c.get("/objetos/agente:", params={"mundo": "trabajo"}).status_code, 422)
+
     def test_crear_le_da_el_numero_que_sigue_y_la_commitea(self):
         r = self.c.post("/tipos/tarea", json={"params": {"titulo": "Llamar a Ana", "prioridad": 1}})
         self.assertEqual(r.status_code, 200)
@@ -504,8 +557,9 @@ class LeerSiHay(Prueba):
             self.assertEqual((r.status_code, r.content), (204, b""))
             r = c.get("/archivos", params={"ruta": "memoria.json", "si_hay": "true"})
             self.assertEqual((r.status_code, r.json()["texto"]), (200, "{}"))
-            # lo que no se puede leer sigue siendo un error
-            self.assertEqual(c.get("/archivos", params={"ruta": "/etc/hosts", "si_hay": "true"}).status_code, 403)
+            # lo que no se puede leer (lo secreto) sigue siendo un error
+            (raiz / ".env").write_text("CLAVE=x")
+            self.assertEqual(c.get("/archivos", params={"ruta": ".env", "si_hay": "true"}).status_code, 403)
 
 
 @unittest.skipIf(api is None, "sin fastapi")
@@ -518,7 +572,8 @@ class VerUnHtml(Prueba):
             api.app.dependency_overrides[api.contexto] = lambda: SimpleNamespace(config=SimpleNamespace(raiz=raiz, apps=()))
             self.addCleanup(api.app.dependency_overrides.clear)
             r = TestClient(api.app).get("/archivos/ver", params={"ruta": "lamina.html"})
-            self.assertEqual((r.status_code, r.text), (200, "<h1>hola</h1>"))
+            # tal cual, con el script de comentar al final (pruebas/test_html_comentarios.py)
+            self.assertEqual((r.status_code, r.text[:13]), (200, "<h1>hola</h1>"))
             self.assertTrue(r.headers["content-type"].startswith("text/html"))
             self.assertTrue(r.headers["content-security-policy"].startswith("sandbox"))
             self.assertEqual(TestClient(api.app).get("/archivos/ver", params={"ruta": "nota.md"}).status_code, 415)

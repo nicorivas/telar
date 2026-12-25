@@ -2,7 +2,7 @@
 `POST /directorio/escribir`, para la sección EQUIPO de la barra de la página.
 
 Lo que se ve de otra persona es lo que su nodo publica (nombre, si vive, su carpeta y una línea), nunca su
-conversación; escribirle deja un mensaje en la casilla de ese hilo, como `telar correo enviar`.
+conversación; escribirle deja un mensaje en la casilla de ese hilo, como `telar mensaje persona+hilo@servidor`.
 """
 
 from __future__ import annotations

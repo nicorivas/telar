@@ -63,6 +63,7 @@ def conversacion() -> list[dict]:
     """Una conversación corta: arranca con lo general, lee, recibe un mensaje de otro hilo, se compacta y sigue."""
     return [
         {"type": "file-history-snapshot", "snapshot": {}},
+        adjunto("prompt_snapshot", 0, None, systemPrompt=["Eres un agente de prueba.", "Sé breve."]),
         adjunto("hook_success", 0, "h" * 260, hookName="SessionStart:startup", hookEvent="SessionStart",
                 command="/opt/bin/telar agente contexto claude-code", content="h" * 250),
         persona(0, "Revisa el README de Faro"),
@@ -255,8 +256,8 @@ class LeerBash(Prueba):
             self.assertIsNone(lee_bash(comando, "/w"), comando)
 
 
-class DeAPoco(Prueba):
-    """`telar.conversacion.carga`: lee el archivo, lo guarda, y cuando crece sigue desde donde quedó."""
+class ConArchivo(Prueba):
+    """Una conversación en un archivo, con un agente de mentira que la lee con `LectorClaude`."""
 
     def setUp(self):
         super().setUp()
@@ -282,6 +283,14 @@ class DeAPoco(Prueba):
         with open(self.archivo, modo, encoding="utf-8") as f:
             f.write("".join(json.dumps(r) + "\n" for r in registros) + cola)
 
+
+def sin_piezas(r: dict) -> dict:
+    return {**r, "items": [{k: v for k, v in x.items() if k != "piezas"} for x in r["items"]]}
+
+
+class DeAPoco(ConArchivo):
+    """`telar.conversacion.carga`: lee el archivo, lo guarda, y cuando crece sigue desde donde quedó."""
+
     def test_sigue_desde_donde_quedo(self):
         registros = conversacion()
         self.escribir(registros[:12])
@@ -295,7 +304,10 @@ class DeAPoco(Prueba):
         self.escribir(registros[13:], "a")
         _, r2 = m.carga(self.config, [SID])
         self.assertEqual(len(self.lectores), 1)  # el mismo lector, con lo nuevo
-        self.assertEqual(r2, leer(registros))
+        self.assertEqual(sin_piezas(r2), leer(registros))
+        # y las piezas, las mismas que leyéndolo de una vez
+        m._cache_carga.clear()
+        self.assertEqual(r2, m.carga(self.config, [SID])[1])
         self.assertNotEqual(r1["total"], r2["total"])
 
     def test_si_el_archivo_se_achica_se_lee_de_nuevo(self):
@@ -364,6 +376,36 @@ class ElServicio(Prueba):
             self.correr(sesiones=())
         self.assertIn("no se sabe qué cargó", str(e.exception))
 
+    def test_una_pieza_por_el_bus_y_su_veto(self):
+        from telar.servicios import ErrorDeServicio
+        from telar.servicios import carga as servicio
+
+        respuesta = {"conversacion": SID, "texto": "hola", "caracteres": 4, "desde": 0, "falta": 0, "partes": 1}
+        hilo = SimpleNamespace(nombre="Faro", vinculo=CARPETA, sesiones=(SID,))
+        tel = SimpleNamespace(estado=SimpleNamespace(vinculos=lambda: {"Faro": "faro"}))
+
+        def ctx_con(no_leer=()):
+            config = SimpleNamespace(agente=SimpleNamespace(nombre="claude-code"), bus=SimpleNamespace(no_leer=no_leer),
+                                     puerta=SimpleNamespace(no_leer=()))
+            return SimpleNamespace(config=config)
+
+        def correr(ctx):
+            with mock.patch("telar.ordenes._comun.tejer", return_value=tel), \
+                    mock.patch("telar.ordenes._comun.resolver", return_value=(hilo, "")), \
+                    mock.patch("telar.conversacion.pieza", return_value=respuesta) as leida, \
+                    mock.patch("telar.bus.hay_bus", return_value=True), \
+                    mock.patch("telar.bus.maquina", return_value="laptop"), \
+                    mock.patch("telar.bus.pedir", side_effect=lambda c, a, verbo, datos, espera: servicio.pieza_para_otra(ctx, datos)):
+                r = servicio.pieza(ctx, "Faro", SID, ["12", "40.f0"], maquina="servidor")
+                self.assertEqual(leida.call_args.args[3], ["12", "40.f0"])
+                return r
+
+        r = correr(ctx_con())
+        self.assertEqual((r.maquina, r.texto, r.conversacion), ("servidor", "hola", SID))
+        with self.assertRaises(ErrorDeServicio) as e:
+            correr(ctx_con(no_leer=("faro",)))
+        self.assertEqual(e.exception.codigo, 403)
+
     def test_de_otra_maquina_por_el_bus_y_su_veto(self):
         from telar.servicios import ErrorDeServicio
 
@@ -372,3 +414,82 @@ class ElServicio(Prueba):
         with self.assertRaises(ErrorDeServicio) as e:
             self.correr(maquina="servidor", no_leer=("faro",))
         self.assertEqual(e.exception.codigo, 403)
+
+
+class Piezas(ConArchivo):
+    """Cada cosa dice dónde está su texto (`piezas`), y `telar.conversacion.pieza` lo trae: lo que el modelo vio."""
+
+    def setUp(self):
+        super().setUp()
+        self.escribir(conversacion() + compactada())
+        _, self.r = m.carga(self.config, [SID])
+
+    def cosa(self, grupo: str, nombre: str) -> dict:
+        return de(self.r, grupo)[nombre]
+
+    def texto(self, x: dict, **kw) -> dict:
+        return m.pieza(self.config, [SID], SID, x["piezas"], **kw)
+
+    def test_lo_general_con_su_texto(self):
+        claude_md = self.cosa("inicio", f"{CARPETA}/CLAUDE.md")
+        self.assertEqual(claude_md["veces"], 0)  # ya lo resumió la compactación: igual se puede ver
+        self.assertEqual(self.texto(claude_md)["texto"], CLAUDE_MD)
+        memoria = self.cosa("inicio", f"{CASA}/.claude/memoria/MEMORY.md")
+        self.assertEqual(self.texto(memoria)["texto"], MEMORIA)
+        self.assertEqual(self.texto(self.cosa("inicio", "la lista de skills"))["texto"], "s" * 7800)
+
+    def test_un_mcp_sus_instrucciones_y_sus_herramientas(self):
+        r = self.texto(self.cosa("inicio", "el MCP Calendario"))
+        self.assertEqual(r["partes"], 2)
+        self.assertIn("c" * 1200, r["texto"])
+        self.assertIn("mcp__calendario__ver", r["texto"])
+        self.assertNotIn("WebFetch", r["texto"])
+        self.assertIn("WebFetch", self.texto(self.cosa("claude", "los nombres de sus herramientas a pedido"))["texto"])
+
+    def test_lo_leido_es_lo_que_devolvio_la_herramienta(self):
+        readme = self.cosa("leido", f"{CARPETA}/README.md")
+        # en el contexto de ahora: lo que se volvió a adjuntar al compactar
+        self.assertEqual(self.texto(readme)["texto"], "a" * 2600)
+        plan = self.cosa("leido", f"{CARPETA}/docs/plan.md")
+        self.assertEqual(self.texto(plan)["texto"], "b" * 1300)
+        skill = self.cosa("leido", "revisar")
+        self.assertTrue(self.texto(skill)["texto"].startswith("Base directory for this skill:"))
+
+    def test_lo_que_se_repite_una_vez_con_cuantas(self):
+        hook = self.cosa("repetido", "UserPromptSubmit")
+        r = self.texto(hook)
+        self.assertEqual(r["partes"], 2)
+        self.assertIn("igual las 2 veces", r["texto"])
+        self.assertEqual(r["texto"].count("r" * 250), 1)
+
+    def test_de_otros_hilos_y_el_resumen(self):
+        self.assertIn("¿Revisaste el acta?", self.texto(self.cosa("hilos", "la casilla de telar"))["texto"])
+        resumen = self.cosa("conversacion", "el resumen de la compactación")
+        self.assertTrue(self.texto(resumen)["texto"].startswith("Resumen: "))
+        self.assertIn("sigamos", self.texto(self.cosa("conversacion", "lo que escribió la persona"))["texto"])
+
+    def test_las_instrucciones_de_sistema_si_se_guardaron(self):
+        sistema = next(x for x in self.r["items"] if x["clase"] == "sistema")
+        self.assertEqual(self.texto(sistema)["texto"], "Eres un agente de prueba.\nSé breve.")
+
+    def test_el_tope_y_lo_que_falta(self):
+        r = self.texto(self.cosa("inicio", "la lista de skills"), tope=1000)
+        self.assertEqual((len(r["texto"]), r["caracteres"], r["falta"]), (1000, 7800, 6800))
+        r2 = self.texto(self.cosa("inicio", "la lista de skills"), tope=1000, desde=7500)
+        self.assertEqual((len(r2["texto"]), r2["falta"]), (300, 0))
+        self.assertLessEqual(m.TOPE_PIEZA, 20000)
+
+    def test_una_pieza_que_no_es(self):
+        bueno = self.cosa("inicio", "la lista de skills")["piezas"][0]
+        byte = int(bueno.split(".")[0])
+        for malo in (str(byte + 3), "999999999", "x", f"{byte}.f9", f"{byte}.c0"):
+            with self.assertRaises(m.ErrorDeConversacion, msg=malo):
+                m.pieza(self.config, [SID], SID, [malo])
+        with self.assertRaises(m.ErrorDeConversacion):
+            m.pieza(self.config, [SID], "dddddddd-1111-2222-3333-444444444444", [bueno])
+
+    def test_el_resumen_no_crece_con_los_textos(self):
+        texto = json.dumps(self.r)
+        for secreto in ("Revisa el README", "¿Revisaste el acta?", "Eres un agente", CLAUDE_MD[:50]):
+            self.assertNotIn(secreto, texto)
+        self.assertTrue(all(len(x.get("piezas", [])) <= mod_carga.MAX_PIEZAS for x in self.r["items"]))

@@ -165,20 +165,123 @@ def carga(config, sesiones: list[str], sesion: str = "") -> tuple[str, dict]:
                     datos = resto + trozo
                     corte = datos.rfind(b"\n") + 1  # la última línea puede estar a medio escribir: espera
                     resto = datos[corte:]
+                    # el byte donde empieza cada línea: es su pieza (`pieza`, más abajo)
+                    inicio = hasta
                     hasta += corte
                     for linea in datos[:corte].split(b"\n"):
+                        empieza, inicio = inicio, inicio + len(linea) + 1
                         if not linea or lector.saltar(linea):
                             continue
                         try:
-                            lector.registro(json.loads(linea))
+                            d = json.loads(linea)
                         except ValueError:
                             continue
+                        lector.posicion = empieza
+                        lector.registro(d)
         except OSError as e:
             raise ErrorDeConversacion(f"no se pudo leer: {e}") from e
         _cache_carga[clave] = (st.st_mtime_ns, st.st_size, hasta, lector)
         if len(_cache_carga) > 8:
             _cache_carga.pop(next(iter(_cache_carga)))
         return sid, lector.resumen()
+
+
+#: cuánto texto de las piezas viaja en un pedido (caracteres): más que eso se pide de a trozos (`desde`)
+TOPE_PIEZA = 20000
+#: cuántas piezas en un pedido, y lo más largo que puede ser la línea de una (una conversación guarda imágenes enteras)
+MAX_PIEZAS = 8
+MAX_LINEA = 64 * 1024 * 1024
+
+
+def pieza(config, sesiones: list[str], sesion: str, piezas: list[str], *, desde: int = 0,
+          tope: int = TOPE_PIEZA) -> dict:
+    """El texto de lo que el modelo vio de una cosa del contexto (telar.agente.carga: sus `piezas`), leído de la
+    conversación `sesion` del hilo: `{texto, caracteres, desde, falta, partes}`. Si son varias (las veces que entró),
+    una detrás de otra con una línea que dice cuál es; las iguales a la anterior, una vez, con cuántas fueron. De a
+    `tope` caracteres: `falta` es lo que queda después de este trozo (se pide con `desde`). Levanta
+    `ErrorDeConversacion` si la conversación no es del hilo o una pieza no está."""
+    import json
+    from datetime import datetime
+
+    piezas = [p for p in piezas if p][:MAX_PIEZAS]
+    if not piezas:
+        raise ErrorDeConversacion("¿qué pieza? las `piezas` de una cosa del resumen")
+    sid, archivo, agente = _elegir(config, sesiones, sesion)
+    lector = agente.carga()
+    texto_de = getattr(lector, "texto_de", None)
+    if texto_de is None:
+        raise ErrorDeConversacion(f"{getattr(agente, 'nombre', 'este agente')} no sabe sacar el texto de lo que carga")
+    textos: list[tuple[str, str]] = []
+    try:
+        with open(archivo, "rb") as f:
+            tamano = f.seek(0, 2)
+            for p in piezas:
+                byte, _, parte = p.partition(".")
+                if not byte.isdigit() or int(byte) >= tamano:
+                    raise ErrorDeConversacion(f"esa pieza no está en la conversación: {p}")
+                n = int(byte)
+                if n:
+                    f.seek(n - 1)
+                    if f.read(1) != b"\n":  # una pieza empieza siempre donde empieza una línea
+                        raise ErrorDeConversacion(f"esa pieza no está en la conversación: {p}")
+                f.seek(n)
+                linea = f.readline(MAX_LINEA)
+                try:
+                    d = json.loads(linea)
+                except ValueError as e:
+                    raise ErrorDeConversacion(f"esa pieza no está en la conversación: {p}") from e
+                t = texto_de(d, parte)
+                if t is None:
+                    raise ErrorDeConversacion(f"esa pieza no está en la conversación: {p}")
+                hora = ""
+                try:
+                    hora = datetime.fromisoformat(str(d.get("timestamp", "")).replace("Z", "+00:00")).astimezone().strftime("%H:%M")
+                except ValueError:
+                    pass
+                textos.append((hora, t))
+    except OSError as e:
+        raise ErrorDeConversacion(f"no se pudo leer: {e}") from e
+    # las iguales seguidas, una vez (lo que un hook repite en cada mensaje)
+    juntos: list[tuple[str, str, int]] = []
+    for hora, t in textos:
+        if juntos and juntos[-1][1] == t:
+            juntos[-1] = (juntos[-1][0], t, juntos[-1][2] + 1)
+        else:
+            juntos.append((hora, t, 1))
+    if len(juntos) == 1 and len(textos) == 1:
+        entero = juntos[0][1]
+    else:
+        trozos = []
+        for i, (hora, t, veces) in enumerate(juntos, 1):
+            cabeza = " · ".join(x for x in (f"{i} de {len(juntos)}" if len(juntos) > 1 else "",
+                                            hora, f"igual las {veces} veces" if veces > 1 else "") if x)
+            trozos.append(f"─── {cabeza} ───\n{t}")
+        entero = "\n\n".join(trozos)
+    desde = max(0, min(int(desde), len(entero)))
+    tope = max(1, int(tope))
+    trozo = entero[desde:desde + tope]
+    return {"conversacion": sid, "texto": trozo, "caracteres": len(entero), "desde": desde,
+            "falta": len(entero) - desde - len(trozo), "partes": len(textos)}
+
+
+def con_ids(mensajes: list[dict]) -> list[dict]:
+    """Los mensajes, cada uno con su `id`: el que trae (el uuid de su registro en Claude Code) o, si no trae (la
+    conversación del mod, que no lo guarda), uno sacado de quién lo dijo y su texto (`t-<hash>`). Dos iguales no
+    comparten id: el segundo lleva `-2`, y así. Lo leído no se toca: los que cambian van copiados. Con él la página nombra
+    una respuesta y la persona la comenta (telar.respuestas)."""
+    import hashlib
+
+    vistos: dict[str, int] = {}
+    salida = []
+    for m in mensajes:
+        base = str(m.get("id") or "")
+        if not base:
+            plano = " ".join(str(m.get("texto") or "").split())[:400]
+            base = "t-" + hashlib.sha1(f"{m.get('quien', '')}\0{plano}".encode()).hexdigest()[:12]
+        vistos[base] = vistos.get(base, 0) + 1
+        uid = base if vistos[base] == 1 else f"{base}-{vistos[base]}"
+        salida.append(m if m.get("id") == uid else {**m, "id": uid})
+    return salida
 
 
 def aplanar(historia: dict) -> list[dict]:

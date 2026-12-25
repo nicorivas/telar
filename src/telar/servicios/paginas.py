@@ -1,12 +1,12 @@
-"""Las páginas que arma un programa de afuera: el home de una sección, el de un agente y una app
-(telar.ordenes.seccion, telar.ordenes.app). telar las valida contra el contrato y las entrega como vienen.
+"""Las páginas que arma un programa de afuera: la de un grupo de hilos (su home), la de un agente y la de una app.
+telar las valida contra el contrato (telar.paginas) y las entrega como vienen.
 
     from telar.servicios import paginas
     p = paginas.seccion(ctx, "correo")          # o "agente:Vigía"
     p = paginas.app(ctx, "lecturas")
     r = paginas.apps(ctx)
 
-Lo usan `telar seccion`, `telar app` y `GET /secciones/{clave}`, `/apps`, `/apps/{clave}`.
+Lo usan `telar vista` y `GET /secciones/{clave}`, `/apps`, `/apps/{clave}`.
 """
 
 from __future__ import annotations
@@ -31,7 +31,8 @@ class Apps(BaseModel):
 
 
 def seccion(ctx, clave: str) -> Pagina:
-    from telar.ordenes.seccion import ESPERA, validar
+    from telar.modulos import entorno_de
+    from telar.paginas import ESPERA, validar
 
     if clave.startswith("agente:"):
         from telar import agentes as mod_agentes
@@ -47,11 +48,12 @@ def seccion(ctx, clave: str) -> Pagina:
 
     s = next((x for x in ctx.config.secciones if x.clave == clave), None)
     if s is None:
-        raise ErrorDeServicio(f"no hay sección «{clave}»: `telar seccion` lista las que hay", 404)
+        raise ErrorDeServicio(f"no hay sección «{clave}»: `telar vista` lista las que hay", 404)
     if not s.home:
         raise ErrorDeServicio(f"la sección «{clave}» no declara home", 404)
     try:
-        r = subprocess.run(list(s.home), capture_output=True, text=True, timeout=ESPERA)
+        r = subprocess.run(list(s.home), capture_output=True, text=True, timeout=ESPERA,
+                           env=entorno_de(ctx.config, clave, "hilos"))
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ErrorDeServicio(f"el home de «{clave}» no corrió: {e}", 502) from e
     if r.returncode != 0:
@@ -73,16 +75,15 @@ def apps(ctx) -> Apps:
 
 def app(ctx, clave: str) -> Pagina:
     from telar.modulos import entorno_de
-    from telar.ordenes import seccion as mod_seccion
-    from telar.ordenes.app import pagina
+    from telar.paginas import de_app, validar
 
     a = next((x for x in ctx.config.apps if x.clave == clave), None)
     if a is None:
-        raise ErrorDeServicio(f"no hay app «{clave}»: `telar app` lista las que hay", 404)
-    datos, error = pagina(a, entorno_de(ctx.config, clave, "app"))
+        raise ErrorDeServicio(f"no hay app «{clave}»: `telar vista` lista las que hay", 404)
+    datos, error = de_app(a, entorno_de(ctx.config, clave, "apps"))
     if datos is None:
         raise ErrorDeServicio(error, 502)
-    problema = mod_seccion.validar(datos)
+    problema = validar(datos)
     if problema:
         raise ErrorDeServicio(f"la página de «{clave}» no cumple el contrato: {problema}", 502)
     return Pagina(**datos)

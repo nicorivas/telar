@@ -160,12 +160,14 @@ def faltan(destino) -> tuple[str, ...]:
     import tomllib
 
     from telar import config as mod_config
+    from telar import mundos_raiz
 
     destino = _destino(destino)
     if not destino.exists():
         return ()
     hay = en(destino)
-    nombrados = mod_config._temas_nombrados(tomllib.loads(destino.read_text(encoding="utf-8")))
+    datos = tomllib.loads(destino.read_text(encoding="utf-8"))
+    nombrados = mod_config._temas_nombrados({**datos, "mundos": mundos_raiz.leidos(destino)})
     return tuple(t for t in dict.fromkeys(nombrados) if t not in hay and NOMBRE.fullmatch(t))
 
 
@@ -315,13 +317,15 @@ def _leidos(destino: Path) -> dict:
 
 
 def usos(ruta, tema: str) -> list[str]:
-    """Quién tiene puesto ese tema en el archivo: «el mundo «personal»», «el modo «lectura»»."""
+    """Quién tiene puesto ese tema según ese archivo (y los mundos de la raíz): «el mundo «personal»», «el modo «lectura»»."""
     import tomllib
+
+    from telar import mundos_raiz
 
     destino = _destino(ruta)
     if not destino.exists():
         return []
-    datos = tomllib.loads(destino.read_text(encoding="utf-8"))
+    datos = {**tomllib.loads(destino.read_text(encoding="utf-8")), "mundos": mundos_raiz.leidos(destino)}
     salida = []
     for clave, de in (("mundos", "el mundo"), ("modos", "el modo")):
         tabla = datos.get(clave, {})
@@ -644,10 +648,11 @@ _candado = threading.Lock()
 _al_salir = False
 
 
-def subir(archivo_raiz: Path, *, estado: Path | None = None, empujar: bool = True, mensaje: str = ""):
+def subir(archivo_raiz: Path, *, estado: Path | None = None, empujar: bool = True, mensaje=""):
     """Commitea `archivo_raiz` (solo ese archivo: nunca otro, aunque el árbol tenga cambios ajenos) y, con `empujar`, lo sube como
     `telar commit` (trae lo de arriba y rebasa encima; si choca, el commit queda local y lo dice). Devuelve el
-    telar.git.Resultado, o None si el archivo no está en un repositorio git. Con `estado`, queda en su commits.log."""
+    telar.git.Resultado, o None si el archivo no está en un repositorio git. Con `estado`, queda en su commits.log.
+    `mensaje`, el del commit: un texto, o una función que lo arma en ese momento (telar.columnas_raiz)."""
     import socket
 
     from telar import git
@@ -655,16 +660,16 @@ def subir(archivo_raiz: Path, *, estado: Path | None = None, empujar: bool = Tru
     repo = git.repositorio(archivo_raiz)
     if repo is None:
         return None
-    mensaje = mensaje or MENSAJE.format(maquina=socket.gethostname().split(".")[0])
+    mensaje = (mensaje() if callable(mensaje) else mensaje) or MENSAJE.format(maquina=socket.gethostname().split(".")[0])
     res = git.commitear([archivo_raiz], mensaje, repo=repo)
     if empujar and res.estado in ("commiteado", "nada"):
         res = git.subir(res)
     if estado is not None:
-        git.anotar(Path(estado), res, mensaje)
+        git.anotar(Path(estado), res, mensaje, automatico=True)
     return res
 
 
-def subir_luego(config, *, espera: float = ESPERA, archivo: Path | None = None, mensaje: str = "") -> None:
+def subir_luego(config, *, espera: float = ESPERA, archivo: Path | None = None, mensaje="") -> None:
     """Después de una escritura de ⚙ temas: `subir` el archivo de la raíz en `espera` segundos, en otro hilo (lo que vuelve a
     escribirse antes, lo corre). Si el proceso termina antes, se commitea al salir, sin subir (lo sube el próximo `telar
     commit` de esa máquina). `archivo` y `mensaje`, otro archivo de la raíz y su mensaje (el de los horarios de los mundos,
@@ -692,7 +697,7 @@ def subir_luego(config, *, espera: float = ESPERA, archivo: Path | None = None, 
 
         reloj = threading.Timer(espera, correr)
         reloj.daemon = True
-        reloj.mensaje = mensaje
+        reloj.mensaje, reloj.estado = mensaje, estado
         _pendientes[archivo_raiz] = reloj
         reloj.start()
     global _al_salir
@@ -708,7 +713,7 @@ def _commitear_lo_pendiente() -> None:
     for archivo_raiz, reloj in pendientes:
         reloj.cancel()
         try:
-            subir(archivo_raiz, empujar=False, mensaje=getattr(reloj, "mensaje", ""))
+            subir(archivo_raiz, estado=getattr(reloj, "estado", None), empujar=False, mensaje=getattr(reloj, "mensaje", ""))
         except Exception:  # noqa: BLE001
             pass
 

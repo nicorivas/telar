@@ -33,27 +33,30 @@ descripcion = "un saludo"
 comando = ["python3", "bin/hola.py"]    # relativo a su carpeta
 consulta = true                         # también sin terminal: un objeto JSON entra y otro sale (la página, el bus)
 
-[pestana]                               # una pestaña del dashboard: un comando que imprime una página
+[vistas.pestana]                        # una pestaña del dashboard: un comando que imprime una página
+aparece = "pestana"
 nombre = "saludo"
 comando = ["bin/saludo", "pagina"]
-# dentro = "proyectos"                  # o una subpestaña de una fija: ahora, tareas, proyectos, calendario
+# dentro = "proyectos"                  # o una subpestaña de una fija: tareas, proyectos, calendario
+
+[vistas.apps]                           # algo que se abre en el panel: comando, archivo o url
+aparece = "apps"
+archivo = "dist/app.html"
+
+[vistas.dia]                            # lo que su periódico deja por día
+aparece = "dia"
+carpeta = "~/.local/state/saludo"
 
 [configurar]                            # su pantalla de configuración, en ⚙ módulos y en el ⚙ del título de su pestaña:
-comando = ["bin/saludo", "configurar"]  # imprime una página, como [pestana]; su lienzo cambia lo suyo con sus consultas
+comando = ["bin/saludo", "configurar"]  # imprime una página, como su pestaña; su lienzo cambia lo suyo con sus consultas
 
 [fechas]                                # una fuente de fechas (telar fechas): imprime fechas en JSON, corre aquí
 comando = ["bin/saludo", "fechas"]
 # escribir = ["bin/saludo", "mover"]    # opcional: cómo cambia una (recibe el cambio en JSON; telar fecha)
 
-[app]                                   # algo que se abre en el panel: pagina, archivo o url
-archivo = "dist/app.html"
-
 [periodicos.bajar]                      # corre donde viven los periódicos, como cron
 cuando = "30 7 * * *"
 comando = "bin/saludo bajar"
-
-[resultado]                             # lo que el periódico deja por día
-carpeta = "~/.local/state/saludo"
 
 [instalar]                              # lo que corre al instalarlo y al actualizarlo, en su carpeta
 comando = ["python3", "-m", "venv", ".venv"]
@@ -62,7 +65,7 @@ comando = ["python3", "-m", "venv", ".venv"]
 archivo = "web/fondo.html"              # una página de su carpeta: se dibuja detrás de la terminal, aislada (un iframe
 nombre = "estrellas"                    # sin el origen de la página: no la ve, ni a la API) y sin clics
 
-[contexto]                              # lo que el agente de cada hilo sabe de él al arrancar: una o dos líneas
+[contexto]                              # cómo lo usa un agente: entero, al arrancar, solo a quien lo pide (abajo)
 texto = "El módulo saludo: `telar saludo hola`."
 
 [requiere]                              # lo que tiene que haber en la máquina
@@ -73,7 +76,7 @@ ver = "hola"
 # esperando = "pendientes"              # opcional: una consulta suya que da los suyos que esperan a la persona
                                         # (telar esperas; la forma, en configuracion.md, «tipos de objeto»)
 # listar = "todos"                      # opcional: una consulta suya que da todos los suyos
-                                        # (telar objeto saludo --listar, GET /objetos/saludo; y son
+                                        # (telar objeto saludo:, GET /objetos/saludo:; y son
                                         # una fuente de telar buscar y de Todo)
 # plural = "saludos"                    # opcional: cómo se llaman juntos en una lista
 # buscador = true                       # opcional, con listar: también se buscan en ⌘K, en su grupo
@@ -93,10 +96,39 @@ red = ["example.org"]                   # los sitios a los que se conecta; true:
 ordenes = ["mensaje"]                   # las órdenes de telar que corre
 ```
 
+**Sus vistas.** Cada `[vistas.<clave>]` es una fuente y un lugar (`aparece`), con las mismas claves y reglas que en la
+configuración ([configuracion.md](configuracion.md), `[vistas]`). La principal de un lugar lleva ese lugar de clave
+(`[vistas.pestana]`, `[vistas.apps]`, `[vistas.hilos]`, `[vistas.dia]`) y se llama como el módulo: `saludo`. Otra, con
+nombre propio, se llama `<módulo>-<clave>`: `[vistas.mapa]` es `saludo-mapa`. Así el manifiesto no repite el nombre del
+módulo, que quien lo instala puede cambiar.
+
+Con `aparece = "decisiones"`, un módulo pone una línea arriba de la pestaña «decisiones» de la persona: cuántas cosas suyas
+conviene mirar («3 por mirar · reglas por revisar»), con un clic a su pestaña. No es para pedirle una decisión: eso es
+`telar decisiones nueva`, sobre una tarea.
+
+```toml
+[vistas.decisiones]
+aparece = "decisiones"
+comando = ["python3", "saludo.py", "por-mirar"]     # imprime {"cuantas": 3, "texto": "reglas por revisar"}
+```
+
+Un telar anterior no conoce ese lugar y no lee el módulo que lo trae. Una pestaña que se llame como una de fábrica
+(«decisiones») se ve con el nombre del módulo al lado, y `telar doctor` lo avisa: dale otro `nombre`.
+
+Antes eran tres secciones: `[pestana]`, `[app]` (con `pagina` en vez de `comando`) y `[resultado]`. Se siguen leyendo, pero
+avisan en `telar modulos` y en `telar doctor`. Para pasar uno a la forma nueva, en su repositorio:
+
+```sh
+telar vista --migrar <carpeta>         # muestra la diferencia, sin escribir
+telar vista --migrar <carpeta> --si    # la escribe: conserva los comentarios y el orden, y comprueba que se vea igual
+```
+
+Uno ya migrado necesita un telar que lea `[vistas]` en un módulo: primero se actualiza telar en las máquinas que lo usan.
+
 Todo es opcional salvo `descripcion`. Las rutas relativas son de su carpeta. Las órdenes reciben en el entorno
 `TELAR_RAIZ`, `TELAR_REPOS` (los repos de `[repos]`, en JSON), `TELAR_MAQUINA`, `TELAR_MODULO` (su carpeta),
 `TELAR_PERSONA` (la del entorno, `[bus] persona` o el usuario) y `TELAR_MUNDOS` (los de `[mundos]`, en JSON: `[{nombre,
-etiquetas}]`, para que clasifique lo suyo por mundo), y también los comandos de su `[pestana]`, su `[app]`, su
+etiquetas}]`, para que clasifique lo suyo por mundo), y también los comandos de sus `[vistas]`, su
 `[configurar]` y sus periódicos: la página sabe dónde está la raíz y los repositorios sin preguntárselo a `telar
 config`. Una consulta que no se puede hacer sale con 1 e imprime `{"error", "codigo"}`: un 4xx (409: cambió desde que
 se leyó) le llega así a quien la pidió; otra cosa es una falla del módulo (502).
@@ -104,20 +136,51 @@ se leyó) le llega así a quien la pidió; otra cosa es una falla del módulo (5
 actualizar. Sin la tabla, el módulo «no dice qué pide», que no es lo mismo que la tabla vacía («nada fuera de su
 carpeta»).
 
+**Lo que les explica a los agentes.** `[contexto] texto`, hasta 600 caracteres, le llega entero al arrancar solo al
+agente que lo necesita: el residente que lo pide en su `agente.toml` (`contexto = ["saludo"]`) o todos, si la configuración
+lo dice (`[agente] contexto_modulos = ["saludo"]`). A los demás les llega una línea, que telar arma con su nombre, su
+`descripcion` y la orden para leer el resto, `telar modulos contexto saludo`. Por eso la `descripcion` tiene que
+alcanzar para saber cuándo hace falta, y ser corta: si la línea sale más larga que el texto entero, va el texto. Un
+módulo sin `[contexto]` no les dice nada.
+
 **Su página.** La de su pestaña, su app o su configuración es casi siempre un lienzo: un HTML aislado y sin red
-([contratos.md](contratos.md), «telar seccion»). Desde ahí le pide a telar con `window.lienzo.pedir(orden, datos)`:
+([contratos.md](contratos.md), «Una página»). Desde ahí le pide a telar con `window.lienzo.pedir(orden, datos)`:
 sus propias consultas (`consulta`), el menú de una entidad (`menu`), abrirla en la página (`abrir`, con
 `{direccion: "tarea:T84"}`: lo mismo que un clic en un enlace a esa dirección) o la ventana de la instrucción con lo
 que muestra como contexto (`instruccion`, con `{contexto, destino?, texto?}`: un chat, para que un agente lo procese),
-sin pedir permiso; el menú de la página con sus opciones (`opciones`), también; lo que cambia tus documentos (`fecha`,
-`idea`), con el permiso de la persona.
+sin pedir permiso; el menú de la página con sus opciones (`opciones`), lo que tiene elegido (`elegido`, abajo) y abrir
+una dirección web en otra pestaña del navegador (`enlace`, con `{url}`, http o https: el lienzo no tiene red y no sigue
+un enlace de afuera), también; lo que cambia tus documentos (`fecha`, `idea`), con el permiso de la persona.
 
 Un lienzo de pestaña puede abrirse en un ítem suyo cuando la página lo pide (la ventana de un chat de foco: «abrir el
 chat»): lo recibe en `window.lienzo.item` si se pinta entonces, o como el evento `lienzo-item` (con el ítem en
-`detail`) si ya estaba pintado. La dirección `pestana:<nombre>` abre la pestaña; el ítem lo pasa la página.
+`detail`) si ya estaba pintado. La dirección `pestana:<nombre>` abre la pestaña; el ítem lo pasa la página. Si la abrió
+su atajo de teclado (`atajo = "⌥W"`), lo sabe por `window.lienzo.atajo` o el evento `lienzo-atajo`, con el foco ya en
+su iframe: para dejarlo donde se sigue (whatsapp, en el campo de escribir del último chat).
+
+Mientras su pestaña se ve, telar no relee la página de un lienzo de pestaña ni lo repinta: el lienzo se mantiene al día
+con sus consultas y pone su aviso con `window.lienzo.aviso`. Releerlo rehacía el iframe cada cinco minutos (la pestaña
+perdía el scroll, el foco y lo que se hacía en ella). Se relee al abrir la pestaña (si lo leído tiene más de cinco
+minutos), y con ↻ o la tecla r; y aun releído, se repinta solo si cambió lo que imprime el comando, no la hora.
+
+**El pie de lo elegido.** Como en proyectos y en «tareas», la pestaña de un módulo lleva abajo la barra de mensaje sobre
+lo que se mira: escribirle a su hilo, a otro, a uno nuevo o a un agente, y lo escrito va con su contexto (el de esa
+dirección: su nombre, su carpeta, su estado). La barra es la de la página, no una copia en el lienzo; el lienzo solo le
+dice qué tiene elegido, cada vez que cambia, y la página pone el pie bajo su pestaña (y le quita alto al lienzo lleno):
+
+```js
+// al elegir un producto; al soltarlo, null. Sin nada elegido, no hay pie
+window.lienzo.pedir('elegido', { direccion: 'proyecto:productos/radar', titulo: 'Radar' });
+window.lienzo.pedir('elegido', null);
+```
+
+Lo atiende la página sola, sin permiso (no cambia nada), y contesta al tiro. Solo lo tiene el lienzo de una pestaña: el de
+una app o una configuración recibe un error. Si la pestaña se vuelve a pintar (↻, volver a ella), el lienzo nace de nuevo
+y lo dice otra vez desde su memoria. Llega con la versión 6 de los componentes (`window.lienzo.componentes.version >= 6`); un telar más viejo
+contesta con un error, que el lienzo puede ignorar.
 
 **Las pestañas y los filtros de telar.** Para que su página se vea y se maneje como las de telar sin copiar nada, un
-lienzo pide los componentes de la página con `"componentes": true` ([contratos.md](contratos.md), «telar seccion»), y
+lienzo pide los componentes de la página con `"componentes": true` ([contratos.md](contratos.md), «Una página»), y
 arma con ellos sus filas: en la primera, sus vistas como pestañas; en la segunda, el buscador con sus filtros a la
 derecha. Cada una del alto de una barra de telar, con su línea abajo de borde a borde:
 
@@ -188,6 +251,24 @@ versión y quién). `C.campos` hace lo demás: cómo va, la línea de cambio con
 dos salidas y el teclado. `K.campoFila(props)` arma a mano una fila que no se cambia (`campo.soloLectura`, con su porqué)
 en la misma grilla. Con la versión 3 o más; un telar más viejo no trae `campos`, y el lienzo dibuja lo de antes.
 
+**La barra de mensaje.** Lo que se escribe en un lienzo para mandarlo (la respuesta a un chat) se escribe en la barra de
+la casa, la misma del pie de foco (`componentes/mensaje.ts`, `media/css/mensaje.css`), sin su destino: el lienzo ya sabe
+adónde va. `C.mensaje({ llave, placeholder, texto? })` da su HTML (versión 5 de los componentes), y ella hace lo suyo: el
+campo crece hasta ocho líneas, ⏎ envía (y ⌘⏎), ⇧⏎ es una línea nueva, ⎋ suelta el campo, enviar es su ícono y se enciende
+con algo escrito, y en el teléfono sus botones miden el blanco táctil. Mandar es del lienzo:
+
+```js
+pie.innerHTML = C.mensaje({ llave: 'chat', placeholder: 'escribir…' });
+document.addEventListener('mensaje-enviar', async e => {            // ⏎ o enviar, con algo escrito
+    const barra = e.target, campo = barra.querySelector('.mensaje-campo');
+    barra.classList.add('ocupada');                                  // mientras va, ni se escribe ni se envía encima
+    try { await mandar(e.detail.texto); campo.value = ''; } finally { barra.classList.remove('ocupada'); C.mensajeAjustar(campo); }
+});
+```
+
+No toma el foco sola: si el lienzo quiere el foco en el campo (su atajo, `lienzo-atajo`), lo pone él. Con la versión 5 o
+más; un telar más viejo no trae `mensaje`, y el lienzo dibuja su campo.
+
 Desplegar en este orden: primero telar, después el módulo. Un telar sin componentes ignora el campo, y el lienzo que
 mira `window.lienzo.componentes` antes de usarlos dibuja lo de antes; un módulo viejo no los pide y queda igual.
 
@@ -238,6 +319,14 @@ la página; `""` con ambos) y, en silencio, `{"solo_cuantas": true}`, y da:
   Cada uno corre una consulta (`verbo`, `params`), abre una dirección (`abrir`, con `item` para su pestaña) o la ventana de
   la instrucción con lo que da una consulta (`instruccion`: `{texto, titulo}`); `despues`, si salió. Después, la ventana se
   cierra. `escape`: el botón que hacen ⎋ y un clic fuera (aplazar lo más corto: nunca «visto»); la celda lo dice con ⎋.
+- **`decision`** (opcional): lo que la ventana pide decidir, en la forma común de toda decisión (contratos.md,
+  «telar esperas --json»): `{pregunta, opciones: [{id, texto, nota, verbo, params}], recomendada, libre: {verbo, params,
+  campo}, destraba, vence, sobre}`. Cada opción corre su consulta (como un botón); `libre`, si se contesta también con
+  texto, la suya con lo escrito en `campo` (de fábrica `texto`); `recomendada`, el `id` de una de ellas. Sin opciones ni
+  `libre`, la ventana no sale. Una ventana con `decision` es además una espera, `ventana:<módulo>/<id>` (en la bandeja,
+  de todos los mundos y aunque haya silencio), y se contesta con el verbo de toda decisión, `telar contestar`, aquí o
+  allá: en la ventana, una fila por opción (la recomendada, marcada; un clic la contesta) y la caja si es `libre`. Lo
+  que se contesta va con la `version` que se leyó: si cambió, no corre nada.
 - **Solo lo declarado**: cada `verbo` tiene que ser `consulta` o uno de `acciones` de `[ventanas]`; si no, la ventana no
   sale (va a `fallas`). Lo que corre un botón llega por `POST /ventanas/accion`, que revisa lo mismo.
 - **El estado es del módulo**: qué espera, lo respondido, lo aplazado. Lo que se hace en una página cierra la ventana en

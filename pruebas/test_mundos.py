@@ -201,19 +201,25 @@ class DeLoDeclarado(Prueba):
         self.assertEqual(mundos.de_ruta(todo, "notas/x"), "personal")
         self.assertEqual(mundos.de_ruta(todo, "empresa/x"), "trabajo")
 
-    def test_una_tarea_por_su_area_y_si_no_por_su_proyecto(self):
-        self.assertEqual(mundos.de_tarea(self.c, "personal", "empresa/faro"), "personal")  # el área manda
-        self.assertEqual(mundos.de_tarea(self.c, "otra", "empresa/faro"), "trabajo")
-        self.assertEqual(mundos.de_tarea(self.c, "otra", ""), "")
+    def test_una_tarea_el_que_dice_y_si_no_el_de_su_proyecto(self):
+        self.assertEqual(mundos.de_tarea(self.c, "personal", "empresa/faro"), "personal")  # lo que dice manda
+        self.assertEqual(mundos.de_tarea(self.c, "", "empresa/faro"), "trabajo")
+        self.assertEqual(mundos.de_tarea(self.c, "ocio", "empresa/faro"), "trabajo")  # uno que aquí no se declara no vale
+        self.assertEqual(mundos.de_tarea(self.c, "ocio", ""), "")
+        # el `area` de antes, después de su mundo y antes de la carpeta
+        self.assertEqual(mundos.de_tarea(self.c, "", "casa/jardin", "cliente"), "trabajo")
+        self.assertEqual(mundos.de_tarea(self.c, "personal", "", "cliente"), "personal")
+        self.assertEqual(mundos.de_tarea(self.c, "", "casa/jardin", "otra"), "personal")
         self.assertEqual(mundos.de_tarea(config(), "personal", "empresa/faro"), "")  # sin [mundos], nada
 
     def test_una_fila_de_un_proveedor_o_de_un_documento(self):
         # la ruta de una tarea es la del hilo al que se la llevaría (sale de su título): no cuenta
-        tarea = {"proveedor": "tareas", "area": "otra", "proyecto": "", "ruta": "empresa/faro"}
+        tarea = {"proveedor": "tareas", "mundo": "", "area": "otra", "proyecto": "", "ruta": "empresa/faro"}
         self.assertEqual(mundos.de_fila(self.c, tarea), "")
+        self.assertEqual(mundos.de_fila(self.c, {**tarea, "mundo": "personal"}), "personal")
         self.assertEqual(mundos.de_fila(self.c, {**tarea, "area": "cliente"}), "trabajo")
         self.assertEqual(mundos.de_fila(self.c, {**tarea, "proyecto": "casa/jardin"}), "personal")
-        casilla = {"proveedor": "", "ruta": "casa/jardin", "area": ""}
+        casilla = {"proveedor": "", "ruta": "casa/jardin"}
         self.assertEqual(mundos.de_fila(self.c, casilla), "personal")
 
     def test_el_filtro(self):
@@ -477,13 +483,13 @@ class LasEsperas(Prueba):
         self.assertEqual([m for m, _ in orden.tandas([e for e in r.esperas if e.mundo == "personal"], r.mundos)],
                          ["personal"])
 
-    def test_la_tarea_lo_sabe_por_su_area(self):
+    def test_la_tarea_dice_el_suyo(self):
         from telar.servicios import tipos as st
 
         ctx = SimpleNamespace(config=SimpleNamespace(mundos=config(DOS).mundos, raiz=RAIZ,
                                                      tipos=(SimpleNamespace(clave="tarea", en="", carpeta="x"),)))
-        tareas = [st.TareaConVersion(id="T1", titulo="a", avance="pregunta 2026-11-10", area="cliente", version="v"),
-                  st.TareaConVersion(id="T2", titulo="b", avance="pregunta 2026-11-10", area="otra",
+        tareas = [st.TareaConVersion(id="T1", titulo="a", avance="pregunta 2026-11-10", mundo="trabajo", version="v"),
+                  st.TareaConVersion(id="T2", titulo="b", avance="pregunta 2026-11-10",
                                      proyecto="casa/jardin", version="v")]
         with mock.patch.object(st, "lista", return_value=st.Tareas(tareas=tareas)):
             r = objetos.Tarea().esperando(ctx)
@@ -501,7 +507,7 @@ class LasTareas(Prueba):
         self.ctx = SimpleNamespace(config=SimpleNamespace(mundos=c.mundos, raiz=RAIZ, bus=c.bus,
                                                           tipos=(cfg.Tipo(clave="tarea", carpeta="/x"),)))
         self.tareas = [(tipo.Tarea(id="T1", titulo="a", area="cliente"), "v1"),
-                       (tipo.Tarea(id="T2", titulo="b", area="personal", proyecto="empresa/faro"), "v2"),
+                       (tipo.Tarea(id="T2", titulo="b", mundo="personal", proyecto="empresa/faro"), "v2"),
                        (tipo.Tarea(id="T3", titulo="c", area="otra"), "v3")]
 
     def lista(self, **kw):
@@ -540,18 +546,19 @@ class LasTareas(Prueba):
 
 
 class LasFilas(Prueba):
-    def test_cada_fila_con_su_mundo_antes_de_inventarle_un_area(self):
-        from telar.ordenes.pendientes import con_area, con_mundo
+    def test_cada_fila_con_su_mundo_y_sin_area(self):
+        from telar.ordenes.pendientes import con_mundo
 
-        filas = [{"proveedor": "tareas", "area": "", "proyecto": "", "ruta": "empresa/faro"},
-                 {"proveedor": "", "area": "", "ruta": "casa/jardin"}]
-        con_area(con_mundo(config(DOS), filas))
-        self.assertEqual([f["mundo"] for f in filas], ["", "personal"])
-        self.assertEqual(filas[0]["area"], "empresa")  # el área de antes sigue igual
+        filas = [{"proveedor": "tareas", "mundo": "", "area": "", "proyecto": "", "ruta": "empresa/faro"},
+                 {"proveedor": "tareas", "mundo": "", "area": "cliente", "proyecto": "", "ruta": ""},
+                 {"proveedor": "", "ruta": "casa/jardin"}]
+        con_mundo(config(DOS), filas)
+        self.assertEqual([f["mundo"] for f in filas], ["", "trabajo", "personal"])
+        self.assertFalse(any("area" in f for f in filas), "el área se traduce y no sale")
 
 
 class LosEventos(Prueba):
-    def test_un_proveedor_declara_el_area_de_sus_items_y_el_dia_dice_su_mundo(self):
+    def test_un_proveedor_declara_el_mundo_de_sus_items_y_el_dia_lo_dice(self):
         from datetime import date, datetime
 
         from telar import alla
@@ -560,21 +567,26 @@ class LosEventos(Prueba):
         from telar.ordenes.pendientes import de_proveedores
         from telar.servicios import hoy as servicio_hoy
 
-        c = config(DOS + '\n[proveedores.cal]\narea = "equipo"\n[proveedores.otro]\n')
+        c = config(DOS + '\n[proveedores.cal]\nmundo = "trabajo"\n[proveedores.viejo]\narea = "equipo"\n[proveedores.otro]\n')
         items = [Item(proveedor="cal", id="e1", titulo="Comité", cuando=datetime(2026, 11, 17, 15), clase="evento"),
                  Item(proveedor="cal", id="e2", titulo="Cumpleaños", cuando=datetime(2026, 11, 17, 20), clase="evento",
+                      datos={"mundo": "personal"}),
+                 Item(proveedor="cal", id="e5", titulo="Regar", cuando=datetime(2026, 11, 17, 21), clase="evento",
                       datos={"area": "personal"}),
+                 Item(proveedor="viejo", id="e4", titulo="Balance", cuando=datetime(2026, 11, 17, 16), clase="evento"),
                  Item(proveedor="otro", id="e3", titulo="Algo", cuando=datetime(2026, 11, 17, 18), clase="evento")]
         tel = SimpleNamespace(hilos=[], raiz=RAIZ)
         ctx = SimpleNamespace(config=c)
         with mock.patch.object(alla, "consultar", return_value=(items, [])), \
                 mock.patch.object(_comun, "asegurar_proveedores"), mock.patch.object(_comun, "enrutar", return_value=None):
             filas, _ = de_proveedores(ctx, tel, date(2026, 11, 17))
-            self.assertEqual([f["area"] for f in filas], ["equipo", "personal", ""], "la del ítem le gana a la del proveedor")
+            self.assertEqual([f["mundo"] or f["area"] for f in filas], ["trabajo", "personal", "personal", "equipo", ""],
+                             "lo del ítem, aunque sea el área de antes, le gana a lo del proveedor")
             with mock.patch.object(_comun, "tejer", return_value=SimpleNamespace(hilos=[], raiz=RAIZ)), \
                     mock.patch("telar.ordenes.pendientes.juntar", return_value=[]):
                 h = servicio_hoy.hoy(ctx, dia=date(2026, 11, 17))
-        self.assertEqual([(e.texto, e.mundo) for e in h.agenda], [("Comité", "trabajo"), ("Algo", ""), ("Cumpleaños", "personal")])
+        self.assertEqual([(e.texto, e.mundo) for e in h.agenda], [("Comité", "trabajo"), ("Balance", "trabajo"), ("Algo", ""),
+                                                                  ("Cumpleaños", "personal"), ("Regar", "personal")])
 
 
 class LaOrden(Prueba):
@@ -619,8 +631,8 @@ class LaListaDeHilosYLasFotos(Prueba):
         unidades = [{"ruta": "empresa/faro"}, {"ruta": "casa/huerto"}, {"ruta": "notas/x.md"}]
         with mock.patch.object(_comun, "tejer"), mock.patch("telar.ordenes.proyectos.listar", side_effect=lambda *_: [dict(u) for u in unidades]), \
                 mock.patch.object(servicio, "plazos", return_value=({}, [])):
-            r = servicio.lista(SimpleNamespace(config=config(CON_HORARIO), perfil=SimpleNamespace(areas=[])))
-            sin = servicio.lista(SimpleNamespace(config=config(), perfil=SimpleNamespace(areas=[])))
+            r = servicio.lista(SimpleNamespace(config=config(CON_HORARIO), perfil=SimpleNamespace(areas=[], arquetipos=[])))
+            sin = servicio.lista(SimpleNamespace(config=config(), perfil=SimpleNamespace(areas=[], arquetipos=[])))
         self.assertEqual([p.model_dump().get("mundo") for p in r.proyectos], ["trabajo", "personal", ""])
         self.assertNotIn("mundo", sin.proyectos[0].model_dump())
 

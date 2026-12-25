@@ -8,6 +8,1462 @@ disagree. Up to 0.1.13 the VS Code extension shared the version number.
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-25
+
+**Decisions are part of telar.** Every decision has one form, whatever its source: a «decisiones» tab gathers what
+waits for the person, and `telar contestar` answers any of them. **Tasks can live next to what they are about**, say
+who has them and what closes them, show up from a given day (`desde`), belong to a class (`cadencia`) whose priority
+rises as its date gets closer, and be closed with a reason. **You define the projects screen**: its types are tabs,
+fields are declared with clicks, any profile field filters and groups, a field can take its values from a YAML list
+in the repository or from the unit's folder, and what is sold (services and products, with what uses them and their
+repositories) is one more tab. Also: worlds for tasks and folders, modules declare their views as `[vistas]`,
+comments on an agent's replies, `.md` editing in the viewer, thread notes, and changes that travel between machines
+with their number. **Upgrading:** a profile whose values come from a file (`valores: { de: … }`) needs this version,
+because 0.18.0 refuses it; an unknown profile key is now a warning instead of an error.
+
+### Added
+
+- **A profile field can come from its unit's folder.** `en: "{ruta:N}"` reads part N of the unit's folder, counted from
+  its repository (-1 is the last): `telar proyectos` and the object's fields bring it, read-only, with the reason
+  «sale de su carpeta». A list field gives the value it names (its value, its name or a synonym, from the field or from
+  the file of its values), so a service under `servicios/ai/` can read as «Analytics» and filter and group like any
+  other field, next to the same field written in another archetype's frontmatter. Before, such a field said nothing.
+- **What is sold is one more tab of the projects screen.** A list type of the new form `productos` shows the units that
+  `.telar/productos.yaml` declares as products, grouped by product type, with its wide table (▦) like projects. Its
+  columns are the archetype's fields, edited in their cell (state, owner), and what `telar productos` says, read-only:
+  the product type, how many units use it, its open ideas, its repositories and the fields of its declaration
+  (`producto:<clave>`). A product's detail adds what uses it (by archetype, a click opens it in its tab), its
+  repositories (its folder if mounted here, else its page) and its ideas by state. Columns, grouping and filters are
+  saved as `productos` and `productos_tabla`.
+- **A product's unit says its product type.** Each row of `telar proyectos` that is a product's unit brings `producto`,
+  the `nombre` of its type in `.telar/productos.yaml`.
+- **A module's tab has the footer with the message bar, about what its canvas has selected.** The canvas says what it
+  has selected with `window.lienzo.pedir("elegido", {direccion, titulo})` (`null` drops it), and the page puts the
+  usual footer under the tab: write to its thread, another one, a new one or an agent, with that address as context.
+  `window.lienzo.pedir("enlace", {url})` opens a web address in another browser tab. Both arrive with version 6 of the
+  canvas components.
+- **What uses a product says how many open tasks each unit has.** Each entry of `apuntan` in `telar productos --json`
+  brings `tareas`: the open tasks of its folder and the ones deeper inside, when this machine has tasks with a file.
+- **The toy page has a Gantt-like module inside projects** (`scripts/dev.py --juguete`), to see a module's view in the
+  projects header without the real module.
+- **Several product types in `.telar/productos.yaml`.** `productos:` accepts a list of types (services and software
+  products, say), each with its `arquetipo`, `nombre` and `campos`; the single-type map still works. `telar productos`
+  groups by type, and each product says its `arquetipo` and `tipo`; ideas work the same for every type.
+- **The reverse view of a `referencia` field.** For any unit, the units that name it in a `referencia` field, grouped by
+  archetype and with the field that says so: `campos.apuntan` in `telar objeto proyecto:<ruta> --json` and `apuntan` on
+  each product in `telar productos --json`. It works for every reference: what uses a product, the projects of a
+  program.
+- **The code repositories of a unit.** A unit's frontmatter may list its `repositorios`: a path in its repository (where
+  a separate clone is mounted), a remote (`https://…`, `git@…`), or both. Telar says whether each one is mounted on this
+  machine and where it opens (its folder, or its remote page), in `telar productos --json` and `telar objeto`.
+- **The task list can be filtered by the area and by the state of each task's project.** Both take several values at
+  once: within one, any of the chosen ones; between the two, and with the other filters, all of them. The menu stays
+  open while you choose. The area is the `area` field of the project's profile; the state is the section the project has
+  on its own page (in progress, to start, closing, paused…), and a sale goes under «negocio», because it has a stage and
+  not a project state. A task without a project is under «sin área» and «sin proyecto». They also apply to the review
+  and to the gaps, and the choice is remembered.
+- **A closing that was inferred can be confirmed.** `telar objeto tarea:<id> confirmar` sets `revisada` to today and
+  writes it in the history, without changing the state. A task closed as `inferida: …` waits for it while `revisada`
+  is missing or older than the closing, so one that is reopened and inferred again comes back. An agent has to say the
+  direct source; a person does not. `telar hoy --json` lists the ones that wait in `cierres`, apart from `pendientes`.
+- **In the task list, `d` answers the decision a task is waiting for.** It is also a box among the actions of the
+  selected task.
+- **The task list can be ordered by class.** Sections that fold, in a fixed order: yours, an agent's, the ones of
+  `clase: cadencia`, the ones of others, and the gaps (active projects with no dated next step) together in one. A
+  cadence task goes in its own section even when it is yours, and the header says how many are. You choose this order;
+  the list as it opens is not divided. The rows of `telar hoy --json` carry `quien_la_tiene` when it is known.
+- **The priority of a task rises by itself as the date it hangs from gets closer.** When its `sobre` names a date
+  (`fecha:<id>`) and nobody set its priority, it is P1 from seven days before and P0 the day before and on the day. The
+  row says why («sesión en 3 días»), and `telar hoy --json` gives it in `sube`. A priority that a person or an agent
+  set always wins, and choosing P2 for one that rose keeps it at P2. The file is never written: moving the date moves
+  the priority. The three steps are in docs/contratos.md.
+- **The task list by project shows which active projects have no next step.** An active project with no task dated today
+  or later gets a section marked «hueco», even when it is empty; the empty ones go last. Active is what its repository
+  says (its own state, its plan's dates or its Estado row); a project that says nothing is never a gap. Every section
+  header also gives the next dated action.
+- **Each project section lists the milestones of the next 14 days and who prepares them.** A milestone, session,
+  delivery or event is prepared by a `clase: cadencia` task whose `sobre` names it (`fecha:<id>`); without one it reads
+  «sin preparar». `telar fechas` says it in `preparada_por`, `telar proyectos --json` gives them in `vienen`, and a
+  task row in `telar hoy --json` carries `prepara`.
+- **A task can say from which day it should be shown (`desde`).** Until then it stays out of the work lists and is
+  not counted as yours; on that day it appears by itself. The list says how many are waiting («12 próximas») and a
+  click shows them, `telar objeto tarea:` counts them (`--proximas` lists them), and `telar hoy --json` gives them
+  in `proximas`. A decision that waits for you is still shown.
+- **A task can be of a class (`clase`): `contingencia`, the usual one, or `cadencia`.** The second kind is born from
+  the rhythm of its project. It carries its own icon in a neutral ink, and the task list can filter by class. `sobre`
+  names the event it hangs from. `telar tareas validar` checks both fields.
+- **A date that passed and nobody closed now says so.** In `telar fechas`, an activity, milestone, session, delivery or
+  event whose day is over and that nothing closes reads «pasado sin cerrar» instead of «pendiente», with a count at the
+  end, and carries `sin_cerrar: true` in the JSON. What closes it: its own source (done or cancelled), a finished task
+  whose `sobre` names it (`fecha:<id>`) and was closed that day or later (`cerrada_por` says which), or its project
+  having ended. Its `estado` is still the one its source gives; telar marks it and does not close it.
+- **The projects page shows what passed without being closed.** Each unit in `telar proyectos --json` carries
+  `sin_cerrar`; the table says how many in its «aviso» column, and the detail lists them, the latest three first, each
+  opening the place where it is closed. The list keeps its alert icon for what it meant before, and only tells it in
+  the row's tooltip.
+- **A repository can say who only gets a task with its impediment.** `solo_con_impedimento: [Name]` in
+  `.telar/tareas.yaml` names the people whose active tasks always say what stops an agent from doing them. It counts
+  the same on every machine, for `telar tareas validar`, `fuera_de_formato`, what `rige` rejects and who has a task
+  that becomes active again. Without it, it is still the person of each installation.
+- **`telar objeto tarea: --inferidas` lists the tasks closed by inference.** An agent that deduces a task is over,
+  with no direct source, starts its reason with `inferida:`. The task closes marked (`campos.inferida`, its page and
+  the list), so someone can check it and reopen it; reopening clears the mark. `GET /objetos/tarea:?inferidas=true`
+  returns the same.
+- **Closing a task on the page offers a field for the reason.** «✓ hecha» and «descartar» ask as before, and
+  «completar» in the side detail asks too, with one line that can be left empty; the ✓ of a list still closes with one
+  click. A provider's action asks for it with `opcional`.
+- **`telar objeto tarea: --mias` lists the tasks that are the person's.** `GET /objetos/tarea:?mias=true` returns the
+  same, and each task and each row of `telar hoy` says it in `mia`.
+- **A repository can require that a new task says who has it and what closes it.** With `rige: true` in its
+  `.telar/tareas.yaml`, `crear`, `a_archivo`, a task born from an idea and a `mover` from outside return 422 without
+  `cierra_cuando` and a valid row of `quien_la_tiene`. The message says what is missing, the values that work and the
+  whole command to repeat, and the page asks for it. Without `rige`, nothing changes.
+- **`mover` also takes `quien_la_tiene`, `cierra_cuando`, `dueno`, `impedimento` and `espera`.** `telar objeto idea:…
+  tarea` and `telar productos tarea --campo` take them too.
+- **The tasks list shows the selected task's detail in a side panel.** Picking a task in the page's "tareas" tab opens,
+  to the right of the list, what its file says: every frontmatter field under its own key, the body as markdown and the
+  history. ↑ ↓ move through the list and the panel follows. Its actions are the existing ones (complete, wait, note,
+  hand over, answer the decision it is waiting for, and the rest of the task type under "más"). It works for T### tasks
+  and for project tasks (`far-3f9a`); a checkbox or another provider's task shows what it has and says there is no file.
+  ✕ or ⎋ closes the panel (remembered per browser) and clicking a row opens it again. On a narrow screen the detail is
+  its own screen, with "‹" to go back. It refreshes by itself when the task changes elsewhere.
+- **A project task can be the own work of a team person.** `quien_la_tiene: persona` with `activa` and no impediment
+  is now valid when `dueno` is a team person other than the person of the installation (the one «mías» counts: no
+  `dueno`, or their name). Team persons are those under `personas:` in the repository's `.telar/equipo.yaml`, or,
+  without one, anyone who is neither the person of the installation nor a known agent. For the person of the
+  installation, or an agent as `dueno`, it is still flagged, in `fuera_de_formato` and in `telar tareas validar`. When
+  such a task becomes active again with no impediment (a decision answered, back from a wait), the team person has it.
+- **A task that waits on another comes back when that one closes.** Tasks with `espera: tarea:<id>` go back to
+  `activa`, with `quien_la_tiene` set as when a decision is answered and a history line saying which task closed. Each
+  machine wakes what it writes: project tasks in its copy, and the single task folder if it lives there (also when the
+  close arrives over the bus). Merging two tasks moves the waiting ones to the task that stays instead.
+- **Old task ids keep working.** A task that moved keeps its former ids in `antes`; `tarea:<old id>` opens it, runs its
+  actions and takes decisions, `telar tareas validar` counts it as existing, and `telar codigos` shows it with the new
+  address. `telar codigos` also recognizes project task ids such as `far-3f9a`.
+- **The task index of a README no longer conflicts in git when two copies add a task.** A repository marks its READMEs
+  with `README.md merge=telar-indice` in `.gitattributes`, and the rebase of `telar commit` and `telar repos traer`
+  merges the index lines as sets of ids (what either side added stays, what either side closed goes); new lines take
+  their place by id when the index is sorted. Anything else in the README conflicts as always, and a clean merge is byte
+  for byte the one of git. telar defines the driver with `-c`
+  on each rebase and writes nothing in anyone's git config; `telar doctor` warns about a repository that does not mark
+  its READMEs.
+- **`telar tareas indice [carpeta]` rebuilds the index of each README from the task files.** It rewrites the lines
+  telar writes, keeps the hand-written ones where they are, drops closed tasks, inserts missing open ones by id and
+  resolves a git conflict that falls only inside the index. Mid-merge it only writes and says what to run next.
+- **A task moves to another task folder, in the same repository or another one, with `telar objeto tarea:<id> mover`.**
+  It takes the prefix of the destination; when its id changes, the old one goes to `antes` and keeps naming it. Nothing
+  stays at the origin: the file is deleted and its index line removed. A task of the single task folder moves too, and
+  is deleted there with the usual `borrar`, also over the bus. If the origin cannot be deleted, the destination is
+  undone.
+- **A checkbox that copies a task (by its `<!-- id: … -->` or its leading code) can be united with the task.** `unir`
+  adds what the checkbox says beyond the task title to the task history, and removes the checkbox (closed task) or
+  leaves the index line or a line naming the task (open task). `completar` marks it only if the task is closed, and
+  `telar tareas validar` reports open copies in the READMEs it checks.
+- **`telar tareas validar` has `avisos`.** A `pregunta:` that is not among this machine's decisions may live in another
+  repository: it is reported there and no longer counts as a finding.
+- **Tasks can live next to what they are about.** A repository that declares `.telar/tareas.yaml` (`carpetas:
+  ["**/tareas"]`) keeps one file per task in each project's folder, `proyectos/faro/tareas/far-3f9a.md`, written by
+  telar and by people with an editor. They are the same tasks, with the same actions and addresses, and they show up
+  next to the ones in `[tipos.tarea]` in `telar objeto tarea:`, in the day, in the dates and in the search, also on a
+  machine without a task folder of its own. They are read and written in this machine's copy; closing one does not
+  move its file. A decision in one repository can hang from a task in another.
+- **Tasks say who can move them and what closes them.** Four optional fields: `quien_la_tiene` (agente, persona,
+  tercero or nadie), `cierra_cuando`, `sobre` (what it is about: paths, URLs or typed ids) and `revisada`. An action
+  that changes the state keeps `quien_la_tiene` in step. A file without them is as valid as before.
+- **`telar tareas validar [folder]` says what each of those tasks is missing.** Six checks, from required fields to
+  links in the README's index; it only reads, and exits with 1 if it finds something. The list says it too
+  (`fuera_de_formato`), without hiding the task.
+- **Ids with a prefix.** Where a folder's README declares `prefijo_tareas: far`, new tasks are named `far-3f9a`: a
+  prefix and four random hex digits, checked against every task seen from this machine. Elsewhere it is still `T84`.
+- **A checkbox can become a file.** The `a_archivo` action moves a `- [ ]` line, with everything under it, to its own
+  task file, and leaves a link in its place; a finished one keeps its proof in the file and leaves the document.
+- **A decision's deliverable can be read and corrected in the decision's own window.** If its material is something to
+  deliver (an email draft, a short text file), a new section between what is being decided and the options shows its
+  fields, open for editing. Save it, or just pick an option and it is saved first. If it changed elsewhere in the
+  meantime nothing is overwritten: you see it and choose which one to keep. It replaces the round trip of asking the
+  agent for a small fix, which used to end in a second decision.
+- **What you approve is what you had in front of you.** Answering from the page sends the version of each deliverable
+  shown (`vistos`); if one changed since, the answer is refused (409). The versions stay in the decision (`vistas`), so
+  whoever sends or publishes it later can check that it is still the same. A correction is written down in the
+  decision's history (`[editada]`), and the agent is told to use the material as it is now.
+- **Modules can offer their objects for correction.** A type declares `editar` in `[objetos.<type>]` and returns
+  `entregable` (its fields, version, link and, if it cannot be edited, why) from its `ver`. Only the person can edit:
+  telar sets `por`, also over the bus, and an agent gets a 403. New: `GET /decisiones/material` and the `editar` action
+  of a decision. Short `.md`, `.markdown` and `.txt` files under the root or in a declared repository need no module.
+- **Animations can be written as a field of light, drawn with any of nine looks.** `registrarCampo` takes a function
+  that says how much light each point has; the `letras` parameter picks how it is drawn: `ascii`, `bloques`, `iconos`,
+  `mezcla`, `trazos`, `tramado` (Bayer), `difusion` (Atkinson), `semitono` or `grabado`. The print-like looks split each
+  cell into small squares, so a panel reads as light and volume instead of letters. See `docs/animaciones.md`.
+- **Three new animations: `seda`, `bastidor` and `madeja`.** Loose cloth that ripples, a taut cloth whose lint gathers
+  where a sound wave stands still, and a ball, knot or helix of yarn in three dimensions. They are in the catalog only
+  (`/componentes#movimiento`), where every look is shown side by side and `madeja` turns when dragged.
+- **An animation can respond to the pointer with `data-puntero`.** A field bends around it like a lens and eases back
+  when it leaves. It is opt-in per element and off with reduced motion.
+- **A machine's page can be reached over HTTPS through `tailscale serve`, on a laptop too.**
+  `telar instalar --web-url https://<machine>.<tailnet>.ts.net` tells telar the address people enter by: `telar abrir`
+  opens it, the node publishes it to the person's other machines, and the page stays on its own port as well.
+  `--web-url no` goes back. telar does not touch Tailscale; servidor/README.md has the command and what to know first.
+- **`telar doctor` warns when Tailscale does not serve that address, or sends it to another port.**
+- **`telar doctor` warns when a running resident agent lacks the arguments of its configuration.** It compares the
+  command line of the live process with `[agentes.<folder>] argumentos` (plus the `modelo` and `[politica]` of its
+  `agente.toml`), names the flags that are missing or different, and gives the command that relaunches it keeping its
+  conversation.
+- **`telar agentes argumentos <thread> [--json]`** says which arguments the agent of a thread runs with on this machine,
+  if it is a resident's.
+- **A pass of "what was done" carries the decisions it raised, by address.** `decisiones` holds `pregunta:…`
+  addresses, and telar adds the ones that agent or thread raised while the pass ran. When read, each comes with its
+  current state (open, answered, withdrawn), subject, reasons and task; nothing is copied. A pass also takes
+  `barrido`, the sweep of overdue tasks in three numbers (`revisadas`, `cerradas`, `vivas`).
+- **«Siguiente» in the «Contestar» window skips a decision without answering it.** Its key is `s`. The decision keeps
+  waiting, with what was written in it.
+- **A «decisiones» tab with everything that waits for the person's choice.** One line per decision: its weight, why it
+  is theirs in a word, what has to be chosen, the task it stops, who asks and when it is due. Hard dates go first
+  (`--dura`, new in `telar decisiones nueva`), then weight, then the oldest. Decisions from before tasks were required
+  are listed too, marked «sin tarea» or «sin contexto». Folded below, the ones closed in the last 7 days and how each
+  one ended (`telar decisiones cerradas`, `GET /decisiones/cerradas`). A click opens the same «Contestar» window as
+  before.
+- **The person can withdraw a decision with «ya no aplica».** From its line or from the window, with a reason. telar
+  withdraws it in their name, notes it in the task's history and tells the agent that asked, without waking it. It is
+  not feedback on how it was asked: that stays separate.
+- **An answer given in conversation is not lost.** When the person picks an option while talking to the agent, the
+  agent records it with `telar decisiones anotar <id> <option> --cita "their words"`. It closes the decision as
+  answered in the conversation, signed by the agent. It never runs the option's action and never counts as the
+  person's approval. The decision's line also says when the person wrote to that thread after it was asked.
+- **A module can put one line on top of the «decisiones» tab.** A view with `aparece = "decisiones"` runs a command
+  that prints `{"cuantas": 3, "texto": "…"}`; the page shows «3 por mirar» with a link to the module's tab. Older
+  telar versions do not know this place and will not read a module that declares it.
+- **«Registrar» when answering.** With `[decisiones] registrar = "agente:<name>"` (or `hilo:<name>`), the window
+  offers a checkbox. If the person ticks it, telar asks that agent to add the decision to its register. Nothing gets
+  there by itself.
+- **`telar doctor` warns about two tabs with the same title.** The page tells them apart by adding where the module's
+  one comes from, and `/pestana/<name>/` always opens the built-in one.
+- **An agent can ask for the full instructions of the modules it needs.** With `contexto = ["registro", "tablero"]` in
+  its `agente.toml`, its threads get the whole `[contexto]` text of those modules when they start. In the
+  configuration, `contexto_modulos = ["grafo"]` under `[agente]` gives a module's full text to every agent. A name that
+  is not an active module is ignored, and `telar doctor` warns about it.
+- **`telar modulos contexto <name>` prints what a module explains to agents.** Agents may run it without asking for
+  permission (run `telar agente instalar` again to add it).
+- **Decisions are part of telar.** `telar decisiones` asks the person for a choice only they can make, and every one
+  hangs from a task (`--sobre tarea:T84`). It takes in the `preguntas` module: same files, same `.telar/preguntas.yaml`,
+  same `pregunta:<repo>/<id>` addresses. telar refuses one without its task or without the whole context (why it is
+  the person's, what is going on, what changes with each option, the recommended one and why, what to look at), and
+  says everything that is missing and how to add it. While it waits, the task waits for it; the answer goes to the
+  task's history and wakes whoever asked; closing the task withdraws it; one that expires picks nothing and goes back to
+  the agent.
+- **What the person says about how they were asked is not lost.** «You should not have asked», «context was missing» or
+  their own words stay in the decision and in a criteria document (`criterios:` in the root's `.telar/preguntas.yaml`)
+  that every agent reads from its next session. What they say about something already done («deshazlo»'s neighbours in
+  Pulso) goes to the same place, so those buttons now show.
+- **A task handed to the person says what stopped the agent.** `telar objeto tarea:<id> pasar` takes an `impedimento`
+  (`acceso`, `presencia`, `firma`, `pago`, `solo-ella`, `herramienta`) with its detail; an agent that creates or assigns
+  the person a task without one gets a 422 with the command to run. `telar objeto tarea: --impedimento [category]
+  --todas` lists them: that is the list of what to automate.
+- **"Lo hecho": one record of what your agents did, open to all of them.** `telar hecho "what" --sobre <address> --por
+  "cause" [--deshacer "how"]` lets any thread, nightly run or periodic process note something you would want to know
+  about, in the same record the hourly `pulso` passes already use (the first view with `pasadas = "pulso"`). Agents are
+  told to note only what changes something you use, or what carries weight even if it can be undone; everything else
+  stays in the history of the object they touched.
+- **"Deshazlo" asks whoever did something to undo it.** Each entry that says how it can be undone has a button in the
+  window; it sends that instruction to the thread or agent that did it, as a request from you. If the thread no longer
+  exists, telar says so and shows how to undo it. `POST /resultados/<key>/deshacer`.
+- **`[mensaje] rondas`, `presupuesto` and `por_hora` set the three brakes.** A message sent by a thread now
+  carries its `cadena` (who started it, its length and the count between the two threads), and a held one says
+  which brake cut it in `corte`.
+- **The agents screen keeps itself up to date.** While it is in view it follows `agentes` and `encargos`, on this
+  machine and the others, so a task that moves forward or finishes shows up on its own. Whether each agent is alive
+  and what it is doing comes from the threads the page already follows. What is done from the screen itself does not
+  trigger another read, and coming back to it only reads if something changed or five minutes went by.
+- **The projects screen keeps itself up to date.** While a page is open, telar notices within five seconds that a
+  unit's document changed outside of it (an editor, an agent, a `git pull`), numbers it in `proyectos` as `documento`,
+  and the screen updates those rows without losing the selected project or the scroll position. It also follows
+  profiles, dates, checkboxes and threads. What the page itself saves does not trigger another read.
+- **`GET /proyectos?solo=proyecto:<path>` returns only those units.** The parameter can be repeated; the rows are the
+  same as in the full list, and a unit that does not come back no longer exists. On the page, any followed collection
+  can declare how to read by address (`leerSolo`); over 100 changes, or when it is unknown what changed, it reads
+  everything once.
+- **A value in a list from a repository's YAML can be declared `fijo`, and telar will not remove or rename it.**
+  `fijo: true`, or the reason as text (`fijo: used by name in the index scripts`), next to `valor`, for the values
+  that the repository's own code uses by name. ⚙ proyectos › campos shows it with a padlock whose tooltip gives the
+  reason, and does not offer to remove or rename it; `telar campos cambiar` and `PATCH /campos` refuse with that
+  reason (403) and write nothing. It can still be reordered, and the file can still be edited by hand (docs/perfil.md).
+- **A field can take its values from a list in a YAML file of the repository.** In a profile,
+  `valores: { de: docs/lists.yaml, lista: states }` points at a file the repository's own scripts already validate,
+  instead of repeating the list; `areas` takes the same form. Each item is a text, or a map with `valor` and maybe
+  `nombre`, `clase` and `sinonimos`; other keys are left alone. `excepto: [cancelled]` leaves some of them out of a
+  field, so a value added to the file is offered without touching the profile.
+- **When that file can't be read, telar says so and offers nothing.** The field shows what each document says but
+  can't be changed, with the reason, and `telar doctor` names the file. The rest of the profile keeps working.
+- **⚙ projects › fields shows where those values come from and edits them there.** Adding, removing, renaming or
+  reordering one changes its lines in that file, not the profile, with a commit of that file alone; the notice says
+  how many documents still use a value that is gone. `telar campos cambiar … valores=…` does the same, with
+  `--renombrar OLD=NEW`.
+- **The projects screen rereads itself when one of those files changes**, as it does with a profile.
+- **You declare the fields of a folder with clicks.** ⚙ projects › fields lists every folder of every repository by its
+  path. Its "+" adds a field: a state or a deadline in one click, the state another folder already uses, or one with the
+  name and type you say. An open field changes in place: its name, its values and their order, whether it is required,
+  and where it lives. Renaming a value keeps reading what documents already say. Removing a field first says how many
+  documents use it, and never touches them.
+- **`telar campos` does the same from the terminal.** `agregar`, `cambiar` and `quitar` only say what they would change;
+  `--si` writes it, `--como` copies a field from another archetype, and `--json` is for programs.
+- **A field declared on a profile is written without disturbing the file.** Only the lines of that field change in
+  `.telar/perfil.yaml`; comments, order, quotes and anchors stay byte for byte. telar commits that file alone. It is
+  pushed by itself in the root's repository; in a shared one it waits for the next sync, and the notice says so. Also
+  `POST /campos`, `PATCH /campos` and `POST /campos/quitar`.
+- **Worlds are created, renamed and deleted in ⚙ worlds.** `+` in the header asks for a name and leaves the world
+  ready to take folders. Renaming carries its tasks and agents along, and anything that still says the old name reads
+  as the new one. Deleting says first what happens to what it had.
+- **⚙ worlds assigns folders with clicks.** The root's folders are listed with one column per world: a click moves a
+  folder to a world, another takes it out. A subfolder shows the world it inherits or its own, and folders in no world
+  stand out. API: `GET` and `POST /mundos/carpetas`, `POST /mundos/<name>/nombre`.
+- **A component to pick one of a few options in view.** `elegir-una`: each option with its circle, marked on the one in
+  force. Settings use it for the engine, the terminal's position, the glyphs and the periodic-process form.
+- **You choose the filters of the projects screen.** ⚙ projects › filters, or the new "filters" icon on the screen
+  itself, says which filters each list has and in what order. They are saved in the root's `.telar/dashboard.toml`
+  (`[dashboard.filtros]`), next to the columns, so every machine shows the same ones. A list that says nothing keeps
+  them all, as before, and one that is chosen but would not split the list says why it is not shown. Also
+  `PUT /config/filtros`. An older telar does not read a `dashboard.toml` with this table, nor one that groups by
+  world: update every machine before choosing filters.
+- **Projects can be filtered by world.** With `[mundos]`, the bar has a "world" filter, with "no world" for the units
+  that belong to none. It hides while a world is set, since the whole page is already filtered. The world is also a
+  column and a way to group.
+- **⚙ projects shows the fields each repository declares, folder by folder.** Also `GET /campos`.
+- **A table that scrolls sideways, as a component.** `componentes/tabla.ts` frames a list with columns: each column
+  keeps its width, the row's name stays fixed on the left and the column names on top, section headers never scroll away
+  sideways, and a row's ⋯ shows at the visible edge. Its page is `/componentes#tabla`.
+- **telar can bring a repository up to date by itself.** `[al_dia] traer` names which ones: `"raiz"`, repositories of
+  `[repos]` by name, or `"todos"`. After each successful fetch, one that is only behind is fast-forwarded and the page
+  rereads, as with the notice's "traer" button, which stays the same. It never rebases, stashes or resets, and it does
+  nothing if the branch diverged, if a file here would be overwritten (ignored ones included), or in the middle of a
+  merge, a rebase or a cherry-pick. What it brought, or why it could not, is in `telar doctor`, in the repository's
+  notice if it has one, and in `<estado>/repos/traer.log`. Off by default.
+- **You define the types of the projects screen.** ⚙ types: each type has a name, an icon picked from a searchable
+  grid, a way of being shown (as projects, as deals or as initiatives) and the folders whose units belong to it.
+  Each type with units in the current world is a tab. They live in the root's `.telar/dashboard.toml`
+  (`[dashboard.listas]`), next to the columns, so every machine shows the same ones. `telar proyectos --json`
+  carries them (`listas`), and each unit its own.
+- **A single unit can be the exception.** `lista:` in its document's front matter puts it in another type, or in
+  none; it is the editable field "tipo", in its detail and as a column.
+- **An icon picker in the design system.** Every icon that can name something, found by what it means.
+- **A task says which world it belongs to.** `mundo: trabajo` in its file, one of the worlds declared in `[mundos]`; a
+  task that says none takes the one of its project's folder, and a checkbox keeps the one of its document's. It is
+  chosen in the task's card (only with `[mundos]`) or with
+  `telar objeto tarea:T84 editar --params '{"mundo": "trabajo"}'`, and a world that is not declared is an error.
+- **`telar mundos migrar-tareas` rewrites `area:` as `mundo:` in every task file.** Only that line changes, in a single
+  commit. `--ver` counts what it would do, by area, and writes nothing; a task whose area is in no world is left as it
+  is and listed. It runs where the tasks live (`[tipos.tarea] carpeta`). Update telar on every machine first: an older
+  one reads the migrated tasks as if they said nothing.
+- **`[proveedores.<n>] mundo` is the world of the items that bring none.** A work calendar's events belong to work.
+  `ideas.mundo_tareas`, in a profile, does the same for the tasks born from an idea.
+- **The project lists are filtered and grouped by any field the profile declares.** A list, a person or a reference
+  (the area, who runs it, its program) is a filter in the search bar and an option of the new «agrupar» icon, in the
+  projects, their table, the deals and the initiatives. Nothing is particular to the area, whose filter is now one of
+  these.
+- **What a list is grouped by is remembered with its columns.** It goes in `[dashboard.agrupar]`, per list, in the
+  root's `.telar/dashboard.toml`, so it is the same on every machine (`PUT /config/agrupar`). A machine with an older
+  telar does not read a `dashboard.toml` that has this table: update them together.
+- **The area of a project is assigned in its cell.** The `areas` of a profile are now read as one more declared field,
+  `area`, so it is changed in the list, the table, the deals, the initiatives and the detail like any other. It offers
+  those `areas` and the ones in use; a new one can be typed, and is offered apart. A type that declares its own `area`
+  rules. An initiative's next decision and weight are edited the same way.
+- **`abierta: true` on a list field of the profile.** It also offers the values in use and accepts a new one.
+  Typing one that exists with other capitals or without accents writes the existing one.
+- **`telar commit` names the commits by others that it pushes.** It pushes the whole branch, so commits someone left
+  local go up with yours. They are listed with hash and title, in the text and in `arrastrados` in the JSON. What gets
+  pushed does not change.
+- **`telar doctor` reports the automatic commits that failed.** Tasks, fields, themes, schedules and comments are
+  committed in the background, where a rejecting hook or a failed push went unseen. Each one still uncommitted or not
+  pushed is a `commits` warning with the reason and the command that finishes it; once solved, it goes away.
+- **`telar commit --automatico` marks a commit nobody is watching.** A program that runs `telar commit` in the
+  background passes it, so that `telar doctor` reports the failure.
+- **`telar commit --sin-hook` skips the repository's commit hooks.** It is git's `--no-verify`, for a hook that fails by
+  mistake. `pre-push` still runs; `telar commit --subir --sin-hook` skips that one.
+- **`telar objeto tarea: --enteras` lists every task with its context and history.** Each one comes with the same
+  `campos` that `telar objeto tarea:T84 --json` gives, without its actions, so a program that needs them all reads them
+  in one call. A checkbox still says in `sin` what it does not keep. Also `GET /objetos/tarea:?enteras=true`.
+- **`telar mensaje reunion:"<title>"` writes to whoever a meeting belongs to.** It works out the project from the title
+  and the guests, or from what the person chose before for that series, and delivers to that project's thread, to the
+  agent that gets what has no project, or to a thread of its own. The time, the guests and the link come from the
+  calendar, or from `--hora`, `--fecha` and `--asistentes`; `--sobre proyecto:<path>` settles the project and is
+  remembered. `--donde --json` gives the project, or the candidates with their reasons. Without a text it asks for the
+  preparation, or for the minutes if the meeting has started.
+- **A periodic process can run when something changes.** `al = "cambio:tareas"` in `periodicos.toml` runs it when a task
+  changes on any machine, with or without a `cuando` schedule. `que`, `direccion` and `quien` filter which changes count
+  (`que = "completar"`, `quien = "!hilo:Faro"`), and what the process itself writes never triggers it: its command, the
+  thread it opens, the agent it hands work to. The brake is the one change triggers already had (30 s between runs, 12
+  an hour), now settable per process with `pausa` and `por_hora`. It takes effect right away, with no node restart.
+- **`telar periodicos nuevo` and `editar` take `--al`, `--que`, `--direccion`, `--quien`, `--pausa` and `--por-hora`.**
+  The form and the calendar in the page's settings show them too, and each run says which change caused it.
+- **`telar mensaje --guardado <key>` sends a saved message.** It is the `[atajos.<key>]` behind a dashboard button; with
+  no key it lists them. From an agent it needs `telar --abrir mensaje …`, like anything that opens a thread.
+- **`telar vista` shows any view: a tab, an app, a group of threads, or what a skill leaves each day.** Without a
+  key it lists them all, with where each one appears and which module brings it; `--aparece` keeps those of one
+  place.
+- **A module declares its views as `[vistas.<key>]` in `modulo.toml`, with the same keys as the configuration.** The
+  main view of a place uses the place as its key (`[vistas.pestana]`, `[vistas.apps]`, `[vistas.hilos]`,
+  `[vistas.dia]`) and is named after the module; any other is named `<module>-<key>`, so a module can bring more
+  than one tab.
+- **`telar vista --migrar` rewrites a configuration or a `modulo.toml` into `[vistas]`.** It shows the diff and
+  writes only with `--si` (`--seco` just lists the changes). Comments and order are kept, and it refuses to write if
+  the result would not show the same views. What it cannot move by itself is listed and left as it was.
+- **`[vistas] antes = "no"` stops reading the previous form, in the configuration and in modules.** The default,
+  `"leer"`, keeps reading it. With `"no"`, `telar doctor` names what is no longer shown.
+- **Every node numbers what it writes, per collection.** `<state>/cambios/<collection>.jsonl` keeps one line per change
+  (number, address, what, who, when, series). Numbers grow by one with no gaps, even with several processes writing at
+  once. Writes are numbered where types, checkboxes and services save (`telar.cambios`), not in each command; a test
+  fails when a new file writes and nobody said whether it is numbered.
+- **`GET /cambios?coleccion=tareas&desde=N` returns what changed after a number.** With `con=filas`, also how those rows
+  of the day look now. When telar cannot tell what is missing (an unknown series, a number from the future, a change
+  without an address) it answers `todo: true` and says why. Without parameters, how far each collection goes. Responses
+  the page follows carry the numbers in `X-Telar-Cambios`.
+- **Changes travel between machines with their original number.** Each node publishes what it numbered and keeps a copy
+  of what the others did (`tareas@<machine>`). A missed notice is recovered from the snapshot, which carries the
+  numbers. See "Los cambios" in `docs/contratos.md` for restarts, a deleted `cambios/` and a page with an unknown
+  number.
+- **The service notices what nobody writes.** While a page is open it numbers a thread window that closes by itself,
+  the terminal session appearing or going away, and a machine going offline (`telar.vigilancia`).
+- **Every page of the design system now has its annotated wireframe.** The 44 that were missing in `/componentes` are
+  done: what you pick and sort with, what speaks and asks, the page's own pieces, the windows and the side sheet, and
+  the fourteen views. Each one draws the real component with made-up data and names its parts: what it is, the prop that
+  sets it and what it is for. A view is drawn as a floor plan of its sets.
+- **The design system has an order, and a test that keeps it.** The catalog (`/componentes`) is now built from data:
+  foundations, elements, components, compositions and views, each made only of the ones below, and a workshop apart
+  for what is being tried, what was discarded (with why, and what took its place) and what is missing. Every level has
+  its own page, and every page says what it is made of and where it is used, with links. `npm run prueba:sistema`
+  fails when something uses a higher level, when a component in the code has no page, when a page does not say what
+  its code imports, or when a text runs over its length.
+- **Every page has an annotated blueprint, or says which parts it will have.** The drawing that named the parts of the
+  list item now exists for the foundations, the elements, the card, the section, the search box and the tasks view.
+  Each lives in its own file (`pagina/src/componentes/laminas/`), and `/componentes#por-hacer` lists the missing ones.
+- **A document for the design system** ([docs/diseno.md](docs/diseno.md)): the order, how its texts are written and how
+  long they are, how a blueprint is drawn and how a page is added.
+- **The component catalog has its icon page.** `/componentes#icono` lists every glyph of `web/iconos.ts` with its names,
+  and the glyphs that carry more than one name, each marked as intended or still to be decided. A test fails when a
+  new shared glyph is not declared.
+- **The catalog shows the three ways the page draws a text field.** `/componentes#campo` puts them side by side on every
+  theme, lists where each one is used and proposes one; the app itself does not change.
+- **`window.telar.ensayoFiesta()`** plays the done animation and its sound without marking anything: on the selected
+  task in «tareas» (which hides and comes back) or on a toy list. `{ quieta: .3 }` freezes it at an instant for
+  screenshots, `'quitar'` removes it, and `'sonido'` renders the sound offline and reports its peak, timing and length.
+  The animation catalog has «hecha» and «cinco seguidas» buttons under `fiesta`.
+- **A decision has one form, whatever its source.** Every wait in `telar esperas --json` (and `GET /esperas`) now
+  carries `opciones` (`id`, `texto`, `nota`), `recomendada`, `libre`, `destraba` (what answering unblocks), `vence`
+  (until when answering helps), `sobre` (the address of what is being decided, so a task's or a project's view can find
+  its own) and `contestable`. Agents declare them at the start of a proposal: `opciones=a | b* · destraba=… ·
+  vence=AAAA-MM-DD`; a module's `esperando` gives them at the top or in `campos`.
+- **One verb to answer any decision: `telar contestar <address> [option] [--texto …]`** (and `POST
+  /objetos/<address>/contestar`). Without an option it shows the decision: the question, the options with ★ on the
+  recommended one, what it unblocks and when it expires. It reaches whoever asked; a module gets `por` (`persona` or
+  `hilo:<name>`) and can refuse what only the person may answer.
+- **A module's page asking for an order, and a module's window asking to decide, wait for the person.** What a page
+  asked with `window.lienzo.pedir` and nobody allowed or denied is `concesion:<module>/<order>`; a window with
+  `decision` (question, options that each run a query, `libre`, the recommended one) is `ventana:<module>/<id>`. Both
+  show in the bandeja and are answered with `contestar`; the dialog and the window stay where they were and use the
+  common form.
+- **The «decisión» component in the page** (`componentes/decision.ts`, with its page in `/componentes`): the question,
+  the options with the recommended one marked, what it unblocks, how much time is left, who asks and a way to discuss
+  it with them. Táctica draws its cards with it; any other view can place it with its own actions. Its test runs in CI
+  (`npm run prueba:decision`), and `window.telar.ensayoTactica('fuentes')` shows one decision from each source.
+- **Every agent's startup context and the `/hilos` skill say how to ask the person to decide:** as a decision, with
+  options and the recommended one, never at the end of a reply.
+- **«tareas» is worked from the keyboard: h marks the chosen task done, p postpones it and a assigns it.** Only when no
+  field has the focus; the letters avoid the dashboard's global ones (r, o, c). Each key shows next to its icon in the
+  chosen task's actions, in their tooltips and in the search box help; after acting, the next task is chosen at once.
+  Postponing opens the usual «for when» window; assigning opens the provider's people list (type to filter, ⏎ picks),
+  read in the background on first paint so it opens without a round trip.
+- **Marking a task done is a small party.** A new row-scale animation, `fiesta` (a strike of light crosses the title,
+  ties a ✓ knot and throws sparks), runs on an inert copy of the row that leaves, so the keyboard is never taken; with
+  «reduce motion» it shows its still frame. A short synthesized chime (Web Audio, no files, under a second) rises one
+  scale step per task when they are done in a row; it can be muted per browser in the new ⚙ sound section.
+- **A checkbox without a mark inherits its document's owner.** A `- [ ]` that names nobody (no `@Name Surname:` at the
+  start, no `@owner(…)`) belongs to the `responsable:` in its document's frontmatter, and its row says so
+  (`dueno_de: "documento"`; the page shows it dimmed). The line's mark wins over the inherited one. Rows also say
+  `dueno_de: "linea"` when the line names someone.
+- **Checkboxes out of format, listed apart.** Each checkbox row says why it breaks the format in a short phrase
+  (`fuera_de_formato`): nobody knows whose it is (neither the line nor the document say), or it only copies a task (it
+  starts with the codes of existing tasks, `T620: …`, `T624, T625: …`; the code pattern is the task type's). telar does
+  not guess the owner from the prose. For the process that fixes them, `telar pendientes --fuera-de-formato` (with
+  their reason) and `--sin-marca` (the ones that inherit, to write them their own mark), from every unit, and the same
+  in `GET /pendientes` (`fuera_de_formato`, `sin_marca`). The format is written once in docs/perfil.md («El formato de
+  una casilla») and told to every agent in its thread context.
+- **Past pulse runs can be seen again from the page.** With everything seen, the pulse line no longer disappears: it
+  stays dim with the latest run («pulso 13:00 · visto»), and a click opens the past runs of a day, seen or not, newest
+  first, drawn like the unseen ones (the seen ones dimmer), with ‹ ›, ← → and a day picker. Opening it marks nothing.
+  It is also «pulso: anteriores» in ⌘K, and follows the world filter like the unseen ones.
+- **Undo closing the pulse window by mistake.** Closing the window of unseen runs shows «N pasadas vistas» with
+  «volver a abrir» for a few seconds, which reopens the same window without marking anything again.
+- **`GET /resultados/<clave>/pasadas?dia=`** gives the runs of a day, seen or not, classified and with `sin_ver_en`,
+  and the days there are; through the bus, the `resultado-pasadas` request to the machine where they live.
+- **`window.telar.ensayoConversacion()`.** Covers the page with a toy thread's conversation, to look at and screenshot
+  how it reads.
+- **Comment on the agent's answers in the conversation view (⌥C).** Selecting inside an answer offers "comentar" next
+  to the selection (or the c key), with the same layer as the reading view: marks and numbers show there too.
+  What the person wrote cannot be commented.
+- **The "comentarios" tab is always present in a thread.** Empty, it says in one line how to comment in the current
+  view; in the terminal, which does not comment, it says comments go in the conversation and has a button that opens it.
+- **`scripts/medir_bus.py` measures a small query to another machine and what the mirror uploads.** It asks
+  `GET /modulos/<module>/<verb>?maquina=<other>` of the local `telar serve` as many times as told and prints p50, p90,
+  p99 and max, while counting every put to the mirror store (its key and its size) over a quiet connection of its own.
+- **Comment an agent's replies the way you comment a file.** In a thread's reading view (⌥L) select a passage of the
+  reply, press c (or the button by the selection), write and ⌘⏎: the passage gets its faint mark and number, and the
+  thread's right bar gets a «comentarios» sheet with each comment, which reply it is on, its quote and its state.
+  The comments reach the agent with the person's next message, as context added by the casilla hook on
+  `UserPromptSubmit`: never with the «↯» notice, with what telar types, or on `Stop`; once delivered they turn faint
+  with the time and are not sent again. They live on the thread's machine in `~/.local/share/telar/respuestas`, not
+  in the disposable state. A reply is recognised by its first message's id and a hash of its beginning, and failing
+  that by the quote; comments from before a `/relevo` or `/clear` reach the new conversation saying so. A thread on
+  another machine is commented through the bus (`hilo-comentarios`). `telar hilo comentarios [--leer]` lists them,
+  and lets an agent without the hook read them. Desktop only: on the phone the reading view does not comment.
+- **`telar hilo leer --json` gives each message an `id`**: the agent's record uuid, or a hash of its text when the
+  conversation comes from the telar mod.
+- **A thread's bar says when telar is operating its terminal.** While a `/relevo` or a resident's rotation runs, the
+  bar above the thread shows only what telar is doing, in words on the left ("relevo: esperando que termine el
+  turno", "relevo: abriendo la conversación nueva"), and a new row animation, `traspaso`, in the rest. The views,
+  the notes and the folder disappear, and ⌥T, ⌥L and ⌥C do nothing until it ends; then the bar comes back by itself,
+  without reloading. It arrives with the `hilos` event of `/eventos`, and a thread from another machine shows it from
+  its photo. The catalog shows the bar "en curso" in every theme.
+- **`operando` in the JSON of the threads.** `telar hilos --json` (and `/hilos`, the bus registry, the machine photo
+  and the agent's card) says `{operacion, origen, paso, espera, desde, paso_desde}` while telar types into a thread's
+  terminal in several steps. A `/relevo` starts it when the person sends it (the `UserPromptSubmit` hook), not when
+  the agent calls `telar hilo relevo` a minute or two later. In the agent's card it replaces `rotacion`, which stays
+  for older readers.
+- **An `.html` in the viewer loads what it names beside it.** Relative paths (`assets/x.png`, `../comun/estilo.css`,
+  a script, a `fetch`) now resolve: the iframe loads the page from a folder-shaped address with a signed ticket that
+  lasts four hours (`/api/archivos/carpeta/<ticket>/…`), because the sandboxed iframe does not carry the page cookie.
+  The ticket covers the page's folder and the one above it, never a known root, the home folder or `/`; nothing
+  secret and nothing in `[bus] no_leer` is served, on this machine too. The page key never reaches the iframe.
+- **Files from another machine arrive in chunks over the bus.** `archivo-leer` with `trozo` returns 512 KB at a
+  time, four in flight, compressed when it helps; the viewer, the iframe and downloads use it, up to 200 MB. A node
+  with an older telar still answers up to 2 MB, and above that the viewer says to update it.
+- **Download, and open in a tab, what the viewer does not show.** A binary file is a designed state of the document
+  viewer (`binario`) with «bajar» and, for images, PDFs, audio and video, «abrir en una pestaña»
+  (`GET /archivos/bajar`, now also from another machine, with `ver=1` to show it inline).
+- **A profile field can carry its change to the system that owns it (`al_cambiar`).** A field declares the command
+  that runs when it is changed, as a list of words with markers (`{valor}`, `{antes}`, `{campo}`, `{documento}`,
+  `{carpeta}`, `{frontmatter:x}`); telar runs it in the document's repository before writing, and writes only if it
+  exits 0. If it fails, is missing or takes more than 15 s, the document stays as it was and the page says why, with
+  what the command said last (502, or 504). Undo goes through the same command. Its last line comes back as `orden`,
+  and the page shows it in the change's line, so it is visible that the change reached the other system.
+- **The deals list (proyectos › comercial) filters by its profile fields.** Each field that is a person or a list
+  gets a folded group in the search bar, with every value in use and its count (the viewer first, marked «tú») and
+  «sin …»; groups combine, so «mine» and «Pendiente» together show what is left to write. Folded, a group that does
+  not filter says which field it is («<field>: todos»).
+- **`columna: despues` shows a field's column by default after the name**, in every view that has it (the deals list
+  too), next to `columna: antes`.
+- **The file viewer opens the same file in its own browser tab.** A new button in the viewer's bar (or the `p` key)
+  opens `/ver?ruta=…`, the full-width page of `telar abrir`, with the path as the viewer has it (with `machine:` in
+  front for a file of another machine). It shows for any file, not only an .html, and not on `/ver` itself nor on a
+  phone, where the viewer already fills the screen.
+- **A drawn .html can be commented like a .md.** In the document viewer, select text in the .html (a gantt, a chart) and
+  press c or the «comentar» button: the thread is anchored on the text the page shows (`"sobre": "dibujado"` in the
+  anchor, kept by the editor extension), and `telar comentarios` gives the source line where it starts. The iframe stays
+  isolated: a small script injected by `/api/archivos/ver` reports the selection and draws the highlights and numbers
+  with the CSS Custom Highlight API, without touching the page's DOM, so its own scripts keep working. Text that a
+  script draws from its data is anchored on the file; a value it computes cannot be commented, and the page says so.
+- **`/ver?ruta=…`, a tab with just one file.** The viewer at full width, with the comments bar foldable, for files on
+  this machine and on another (`máquina:ruta`).
+- **`telar abrir <ruta>`.** Opens that tab in the person's browser: here if this machine has a desktop, else over the
+  bus on the other machines online (or `--en <máquina>`); the bus carries the path, never a URL. The agent context and
+  the /comentarios skill tell agents to use it instead of `open file://`.
+- **A file that isn't where it was asked for is looked for on the other machines.** The viewer tries the page's machine
+  and the other online ones, opens it where it is and says so («laptop:x.html», with a line that says it wasn't on the
+  server).
+- **What the viewer couldn't show is a designed state.** Not there, secret, the machine doesn't answer, or couldn't be
+  read: the failure animation in the background and a window with what happened, the full path and what can be done
+  (open the nearest folder that exists, retry, copy the path, go back or close), ⏎ for the first one. The API gives it
+  in `falla` (`GET /hilos/documento`), and the catalog shows every case.
+- **Ephemeral threads close themselves when their work is done: `efimero`.** A thread opened for a one-off task (a
+  periodic prompt three times a day, a short child task) used to stay in the bar, awake or asleep, holding an agent
+  (Claude Code, about 300 MB) and saying "finished" to nobody; `max_abiertos` only stopped the next one from opening.
+  Declare it with `efimero = true` in a `periodicos.toml` process or a clock or change trigger that opens a thread
+  (`mensaje` without `agente`; `telar periodicos nuevo|editar --efimero si|no`), with `telar hilo hijo --efimero` (and
+  `efimero` in `POST /hilo/hijo`), or with `telar hilo efimero [no]` on an open thread. The node closes it, in the same
+  30 s pass that puts idle threads to sleep and before it, when its agent finished its turn (`termino`) and has been
+  quiet for two minutes, nobody is looking at it, nothing runs or waits in it (a question, background work, unsent
+  text) and nothing is pending (messages in its mailbox, a commission it received and did not close or sent and got no
+  answer to, notes from the person not sent or from an agent not seen). Closing it archives it, records when, and
+  kills its window and agent, without notifying the person or its parent; its conversation resumes from the archive.
+  It stops being ephemeral when the person writes to it (a prompt that is neither its opening task nor another
+  thread's "↯"); looking at it only holds it while it is looked at. Closed ones do not count for `max_abiertos`.
+  `telar hilos --json` says `efimero` (`{desde, por, cerrado}`) and `telar hilo dormir --seco` says why each ephemeral
+  thread would or would not close.
+- **A `.md` can be edited in the document viewer.** The pencil in its bar (or `e`) swaps the rendered document for its
+  source in a plain-text editor (CodeMirror 6, loaded only the first time, in its own `editor.js`); the disk button or
+  ⌘S saves; the pencil or ⎋ goes back to reading. It uses the theme's tokens and the page's font, in light and dark,
+  on a laptop and on a phone. While the editor has focus, no page shortcut fires. Leaving with unsaved changes asks
+  first (discard, save or keep editing), and so does closing the browser tab.
+- **`PUT /archivos/md` saves a `.md` in place, without committing.** It carries the version (sha256) the viewer read:
+  if the file changed on disk since then (an agent, another editor), it answers 409 and writes nothing, and the viewer
+  says so and offers to reread. It writes the same file (same inode, under `flock`), so whatever watches it sees a
+  normal change. Only `.md` files under the root; anything outside it (also through a symlink), or not valid UTF-8, is
+  read-only and the pencil says why. `GET /hilos/documento` gains `version` and `solo_lectura`.
+- **Saving a file from another machine goes over the bus** (`archivo-escribir`), with that machine's own limits. A
+  node running an older telar can't save, and the viewer shows it read-only.
+- **`npm run prueba:editar`**: the viewer in edit mode in Chromium (open, type, save, conflict, leave without saving,
+  phone), against a toy page on its own port (`pagina/pruebas/pagina_de_juguete.py`).
+- **tmux can keep its socket out of `/tmp`: `[tmux] carpeta`.** The cleanup of `/tmp` (macOS `tmp_cleaner` after three
+  idle days, systemd-tmpfiles after thirty) deleted the socket of a live tmux server and telar stopped seeing its
+  threads. With `[tmux] carpeta` (by default `~/.local/state/telar/tmux` when moving), every tmux call from telar goes
+  with `-S <carpeta>/tmux-<uid>/default` and what telar launches inherits `TMUX_TMPDIR`. Each process fixes its socket
+  once, when it loads the configuration, so a running `telar serve` never looks at the new socket before its server
+  exists. Without the key nothing changes. The guiones run on another machine (`despliegue_alla`) ask `telar tmux
+  socket` for it.
+- **`telar tmux mudar-socket` moves tmux to its own socket, outside tmux and at an agreed time.** It records every
+  window of the session in order (awake with its conversation, asleep with its record, watching another machine,
+  shell), stops `telar serve`, writes `[tmux] carpeta` and a marked line in the shell files (`TMUX_TMPDIR`, for a bare
+  `tmux` and for `bash -lc` from the other machine), kills the old server by its path (`tmux -S <old> kill-server`,
+  nothing else) and undoes everything if it does not go, revives each window in the new socket with the same name and
+  order (awake ones resume their conversation, the one that was working is told to go on, sleeping ones come back
+  asleep with their waiting program, without opening their agent), links the old socket to the new one, starts what
+  it stopped and leaves a report (`--avisar <thread>` sends it). `--seco` says all of it without touching anything,
+  `--hasta` refuses after a deadline, `--revivir <photo>` revives from the saved photo if it was cut short, and it
+  refuses to run inside the tmux it would kill or in a systemd unit that would kill the new server.
+  `telar tmux programar --a … --hasta …` prints the exact commands to schedule it (a one-shot launchd job, or
+  `systemd-run --user … -p KillMode=process`) and to unschedule it, without scheduling anything (`--escribir`, on
+  macOS, only leaves the plist in place, unloaded).
+- **`telar doctor` checks the tmux socket.** With `[tmux] carpeta`, it warns if a fresh login shell says another
+  `TMUX_TMPDIR`, and fails if a tmux server is still alive in the `/tmp` socket (threads split in two); for a remote,
+  it says whether a login shell there sees the telar session and with which `TMUX_TMPDIR`.
+- **`docs/principios.md`: what telar believes and why.** A short manifesto for a way of working in which one person
+  directs several agents at once. Six principles, each with the mechanism that keeps it: focus (the person's attention
+  is the scarce thing, and telar exists to protect it), who decides, the place that remembers, nothing guessed and
+  nothing hidden, one form for one meaning, and subtraction. It ends with where telar still falls short and the open
+  questions. It is a living document: it changes in the same commit as the decision that contradicts or extends it,
+  and `desarrollar.md` asks to read it before designing anything new. The README, `arquitectura.md`, the proposals
+  index, `componentes.md` (and its night run) and the visual grammar point to it.
+- **The alert strip says when telar cannot see tmux: «tmux · no veo laptop desde las 08:42».** A file alert that telar
+  writes without being declared (`<state>/avisos/tmux.json`, `telar.ceguera`), with a report and a stable id while it is
+  the same episode, so it can be marked as seen. It is shown on every machine's page (each asks the other online
+  nodes over the bus, `avisos-archivo` with `propios`) and goes away on its own when tmux is visible again. An example
+  lives in the catalog (`#avisos/ver/tmux`).
+- **Sleeping threads are re-recorded from their panes.** Every 30 s the node records again, as sleeping, a thread whose
+  pane runs the program that waits for it but is missing from `dormidos.json` (`reanotado: true`, `desde` from the
+  program's start): the pane is the truth, so a lost record heals itself.
+- **Thread notes: a place where anyone can leave what is worth remembering.** The «notas» sheet beside a thread's
+  terminal used to hold the next prompts; now it holds notes in general (a decision, a fact, a to-do, an idea), written
+  by the person or left by any thread or agent. Each note has an author (`persona`, `hilo:<name>` or `agente:<key>`), a
+  created and an edited time, and the ones from a thread or an agent arrive *new* until the person sees them. Sending a
+  note as a prompt is now an action on any note, as before: leave it in the agent's input, send it with ⏎, or have it go
+  out on its own when the agent's turn ends. A sent note is not deleted: it moves to «mandadas» (the last 30 per
+  thread). The model and why: `docs/notas-del-hilo.md`.
+- **`telar nota` and `telar notas`.** `telar nota "…"` leaves a note in this thread (`$TELAR_HILO`) or another
+  (`--hilo X`, on another machine through the bus), signed by the thread or agent it runs in (`--de` to say who);
+  `--editar N|ID`, `--borrar N|ID` and `--mandar N|ID [--enviar] [--esperar]` act on one. `telar notas [X] [--todas]
+  [--json]` lists them with who and when. The API is `GET|POST|PATCH|DELETE /api/hilos/notas`,
+  `POST /api/hilos/notas/mandar` and `POST /api/hilos/notas/vistas`; across machines, the bus verb `hilo-notas`. The
+  thread JSON carries `notas` and `notas_nuevas`. The contract is in `docs/contratos.md`, «telar notas».
+- **Agents know they can leave a note.** One line in the agent context and a section in the `/hilos` skill: what the
+  person should remember from the conversation can go in a note (`telar nota "…"`); a note is not a way to talk to them.
+- **The message bar is now one of the components a module's canvas can ask for.** With `"componentes": true`, a canvas
+  gets `C.mensaje({ llave, placeholder })` (components version 5): the same bar as the one under focus, without its
+  recipient, with the field that grows up to eight lines, ⏎ to send and ⇧⏎ for a new line, the send icon and the touch
+  height on a phone. What is written reaches the canvas as a `mensaje-enviar` event; `C.mensajeAjustar` resizes the
+  field after the canvas changes it. The field's growth and keys live in one place (`web/mensaje-campo.ts`), shared
+  by the page and the canvas.
+- **A modes window, sibling of the worlds one.** ⌥M, a click on the mode in the band, or «cambiar de modo» in ⌘K opens
+  it: one row per mode the current world has, in the band's order, with its number, icon, name and a line of what it
+  does (from its settings: which tabs, only the terminal, which threads, the world it sets, quieter notices, its base).
+  A number, ⏎ or a click sets it; ↑ ↓ move, e goes to ⚙ modos, ⎋ closes. On the phone it takes the whole screen, each
+  row of touch height. It shares the grid, the numbers and the keys with the worlds window (`componentes/eleccion.ts`,
+  `web/eleccion.ts`). In /componentes, «ventana de modos» shows the band and the window in every theme.
+- **`window.telar.ponerModo(clave)` and `window.telar.modos()`.** Set a mode as the window does, and open the window;
+  `scripts/medir.py` (`modo:<clave>`) now sets modes through the first.
+- **A light/dark button in the header.** A sun (on a dark theme) or a moon (on a light one), icon only, between machines
+  and ⚙, also in ⌘K as «tema claro» / «tema oscuro». It inverts the theme that rules (the mode's, the world's or one
+  picked by hand) to its pair of the other light, without touching the config: telar ↔ latte, riso ↔ papel, and the
+  night themes (brasa, rescoldo, ámbar) to papel, warm like them. The pairs live in one place
+  (`componentes/temas.ts`, `PAREJAS`). The choice is kept in the browser and survives a reload; when the world changes,
+  the light stays and follows the new theme's family; picking a theme by hand drops it. ⚙ temas says which theme ruled.
+- **The «contexto» sheet shows what the model saw, not only how much it weighs.** Below the summary (the total, since
+  when, its parts) a second row of tabs, one per kind of thing (CLAUDE.md, memory, hooks, the skill list, MCP, git,
+  skills used, files read, messages from other threads, Claude Code, the conversation), each with its icon and weight.
+  A kind with one thing shows its text directly; one with several is a list that unfolds each text, and files keep
+  their click to the viewer. The text is what the model saw (the tool result, the attachment as rendered, the
+  compaction summary), in the house monospace with its own scroll; what the conversation doesn't keep (Claude Code's
+  base prompt and tool schemas, what is deduced) says «sin contenido disponible» and why. In the catalog,
+  `/componentes#contexto`.
+- **`GET /contexto/pieza` and `telar hilo contexto --pieza`: the text of one thing in a thread's context, on demand.**
+  The `/contexto` summary stays small: each thing carries `piezas` (where its text is in the conversation: the byte
+  of its record and which part), and the text is fetched when opened, 20 000 characters at a time (`falta` and
+  `desde`). From another machine, through the bus (`contexto-pieza`), with the same `[bus] no_leer` veto. Claude Code
+  versions that store their system prompt now show it too.
+- **`scripts/medir.py componentes:<page>`: a catalog page, with its made-up data.** To photograph a component without
+  real data.
+- **`lugar` in `/api/hilos`: the thread's folder as it is shown.** A folder under the root is its relative path, the
+  root itself is the root with `~` (`~/vida`), and one outside it goes with `~` (`~/worktrees/x`): never `.` or `..`.
+  The thread's bar shows it, cut with `…` when long and whole in its tooltip.
+- **A module's tab knows when its keyboard shortcut opened it.** With `atajo = "⌥W"`, the tab's canvas gets
+  `window.lienzo.atajo` (painted then) or the `lienzo-atajo` event (already painted, with the focus on its iframe),
+  so it can put the focus where the work goes on: whatsapp opens the last chat with the cursor in its «escribir…»
+  field. A click on the tab sends nothing (docs/contratos.md).
+
+### Changed
+
+- **Without declared list types, products get their own.** The types derived from the modes add «productos» with the
+  folders of the archetypes `.telar/productos.yaml` declares, and those no longer go in «proyectos» (nor in a type a
+  mode names). This replaces the old exception for the `servicio` archetype. With declared types, their folders rule.
+- **A unit's `repositorios` take the short remote form.** A bare `owner/repo` (or a comma-separated line of them) is a
+  remote, not a path; a path is written with another shape (`clones/radar/`, `./x/y`) or as `ruta:` in a map. A
+  profile's new `montaje` (`clones/{nombre}`) says where its repository mounts the clone of a remote: it counts as
+  mounted on this machine only if that folder exists, is not empty and has that remote as `origin`.
+- **A profile key this telar doesn't know is a warning, not an error.** In an archetype, in a section or at the top
+  of the profile, it is left out and the rest is read: a team's profile written for a newer telar (a new
+  key) no longer leaves an older one without a profile. `telar doctor` and `telar perfil` (`avisos` in
+  `--json`) say which key, where and from which repository. In an action it is still an error.
+- **The projects screen has a three-row header: the title, one tab per type, and the views of the open tab.** The title
+  row keeps only the reload button. Below it, each type the mode declares (client projects, deals, initiatives) is a tab
+  with its icon and name, the same tabs component the products tab uses; with a single type there are no tabs. Below
+  the tabs, a row with the views on the left (the list, the wide table and the modules that live inside projects, such
+  as the Gantt; the last two only in the types shown as projects) and the actions on the right (group, columns,
+  filters). With the Gantt open, the tabs and the row stay, with the Gantt marked. The list loses two rows of height
+  (52 px on a laptop, 103 px on a phone). The open type, the table and the Gantt are now remembered in the browser, also
+  after a reload.
+- **A screen bar can carry the two rows below it** (`pestanas` and `fila` in `componentes/pantalla.ts`), for any screen
+  that shows several kinds of things; only projects uses them for now.
+- **On a phone, the filters of the task list are all folded, in as many lines as they need.** They used to run off the
+  screen in a single line, and swiping to them moved the whole page.
+- **The tasks tab opens on a review.** Open at the top, what waits for you (with what keeps an agent from doing it, or
+  the decision) and the inferred closings to confirm (`h`) or reopen. Below, folded and by project, what is overdue or
+  has no owner; last, the active projects with no dated next step. Only the world filter applies there. The whole list
+  is now the "importance" order, one click away, and the page remembers which one you chose.
+- **Postponing a task no longer moves its due date.** The action `posponer` (key `p`, and the icon on a row) sets
+  `desde`. If the new day is after the due date, the page asks whether to move that too, and the API answers 422
+  unless `vence` comes in the same request. `reagendar` still changes the due date; if it lands before `desde`, the
+  task is shown right away.
+- **«Mías» and assigning follow `solo_con_impedimento`.** In a repository that declares it, for a person it does not
+  name, an active task in their name is theirs without an impediment, and an agent can create it for them or assign it.
+  For those it names, and in a repository without it, nothing changes. Leaving a task waiting for the person is still a
+  422, and now says how to assign it.
+- **The tasks list sorted by project is split into collapsible sections.** The "proyecto" order in the page's "tareas"
+  tab used to be one flat list; now each project is a section, with tasks that have no project at the end. A section's
+  header shows how many tasks it has and how many are overdue, and clicking it folds or unfolds the section. The ◎ in
+  the header leaves only that project open, and clicking it again opens them all. The browser remembers what was folded,
+  also when new tasks arrive. Searching opens the sections that have matches without changing what is remembered, and
+  sections with nothing to show are hidden. ↑ ↓ skip folded sections; if the selected task gets folded away, the
+  selection moves to the nearest visible one. The other orders are unchanged.
+- **«Mías» only has the tasks that wait for the person.** Those with an impediment that is hers, and those that wait
+  for an open decision she answers, in the single folder and in the repositories with their own tasks. A task with no
+  owner, an agent's, a third party's or a teammate's is no longer hers by default, and neither is a checkbox. They are
+  one click away in «las demás», which replaces «de otros», and an empty list says who has them. Tasks from another
+  provider keep the old rule.
+- **An agent can no longer close a task without saying how it knows, or why.** `cerrar` and `completar` return 422
+  with what is missing and the whole command to repeat, on every path: the page of a task (`ficha`), an old proposal,
+  a checkbox closed while it moves to its file, and a request that arrives from another machine. People are not asked.
+  What cannot be told apart counts as an agent; `docs/contratos.md` («Quién cierra») has the table. A program that
+  runs on a person's behalf without a terminal says so with `TELAR_CAMBIO_QUIEN=persona`.
+- **An error from the machine that holds the tasks arrives whole.** Only its last line did when running an action of a
+  task's page.
+- **Actions run from an entity's menu ask for known values with a list.** Handing a task over (`pasar`) offers the six
+  impediments, and closing it (`cerrar`) its three outcomes, instead of a free-text field.
+- **A new task enters the README index in its place by id**, before the first line with a greater id, instead of at
+  the end. Ids are random, so two writers rarely touch the same line. An unsorted index is not reordered, and
+  `telar tareas validar` does not require the order.
+- **`telar tareas validar` no longer asks for the index line when the README has no `## Pendientes` section.**
+- **`a_archivo` refuses a checkbox that copies a task**, with a 409 that names the task and its state, instead of
+  creating a duplicate. A checkbox whose id is a task id (or an old one, `antes`) also counts as a copy.
+- **Project tasks always get `quien_la_tiene` when an action changes their state**, even if the file did not have the
+  field, as their convention asks. Tasks in the single task folder only get it if they already had it.
+- **A project `tareas/` folder only reads files named like one of its tasks** (`<prefix>-<4 hex digits>.md`). Any other
+  `.md` but the README, such as a `T672.md`, is listed in `fallas` and in `telar tareas validar` with the reason.
+- **A task's project can be deduced from `sobre`.** The nearest project folder above its first path is the one telar
+  shows and filters by. Files that say `proyecto:` are still read.
+- **What another machine writes in a document shows up here in seconds, not minutes.** When a change to documents
+  (a decision, a task, a project document, an idea, a date, a file, a comment, an agent) arrives over the bus from
+  another machine, a machine with `[al_dia] traer` on fetches and fast-forwards those repositories at once, without
+  waiting for its `cada` round: at 3, 15 and 60 s after the notice, since the push can land after it, and stops as soon
+  as something arrives. Ten notices in a row make one fetch, never two at a time per repository; the notice that the
+  other machine itself pulled does not count. It works both ways, wherever `traer` is on, with no new setting.
+- **The list of what waits for you rereads when a decision changes.** After pulling, telar now also numbers
+  `preguntas` (besides `tareas` and `hilos`), `GET /esperas` carries `X-Telar-Cambios`, and Táctica and «decisiones»
+  reread what waits as soon as this machine's `preguntas` goes up, instead of within 90 s.
+- **Agents are told that the deliverable goes in as material.** `telar decisiones nueva --help` and the
+  skill say that the person can correct it there, and not to copy its text into `--que-pasa`.
+- **The light behind `vacio` is now a field.** Its `fondoletras` options are now `tramado`, `difusion`, `semitono`,
+  `grabado`, `ascii` and `iconos`; the previous names fall back to the default.
+- **The report of each pass is read by its shape, without prose.** The window shows, in this order, what to decide,
+  the tasks (new, advanced and closed, each with its icon), what was done and the sources in numbers. Clicking a
+  decision opens "Contestar" on top, with the same queue as Decidir, and its line then says how it ended. The line
+  under the notices starts with what there is to decide. What you can say about each thing ("debiste preguntarme"…) is
+  now three icons that show on hover; on the phone they keep their words.
+- **`resumen` and `resumenes` are optional in a pass.** They are not shown when the pass carries `decisiones`,
+  `hechos` or `barrido`. Older passes, which only have prose, are read and shown as before.
+- **Resolving a decision opens the next one.** After answering it or withdrawing it, the «Contestar» window moves on to
+  the next open decision, in the order of the «decisiones» tab, and closes when none is left. The header says which one
+  it is («3 de 8»). It stays put if sending fails, and closes as before when only feedback was sent. Tasks that wait are
+  answered one at a time, as before.
+- **The task is back on the right of the window that answers.** A decision keeps its three sections on the left, and the
+  task it holds (what it is about, how it got here, what is at stake, what is related) fills a column beside them, so
+  its line no longer repeats it there. A task waiting on you follows the same order: what is asked on the left, its
+  record on the right. The window is wider, and the left column gets most of it. On a phone nothing changes.
+- **The window that answers a decision takes the full width, in three sections.** What is being decided (the question,
+  its data, the context, why it is yours, what to look at and, in one line, the task it holds), the options, and what is
+  not choosing (withdrawing it, and how it was asked), with a line between them. The task's history unfolds under its
+  line instead of taking a second column. On a phone it is the same single column.
+- **That window explains less and shows more.** Who asks, the repository, the due date, the urgency and why the
+  decision is yours are an icon and a word or two, with the whole sentence on hover. What changes with each option,
+  the reason for the recommended one and what cannot be undone stay in plain sight. "Register" moved next to "answer".
+- **"Something else…" is always an open field.** Writing in it chooses it. Choosing an option afterwards, or a reason
+  not to choose, no longer erases what was written: it stays in the field, unmarked, and only the marked one is sent.
+- **Táctica shows the first three decisions, one line each.** It used to show every decision whole, with its context
+  and options. The rest are one click away, in «decisiones». Deciding now means opening it: a line cannot be answered.
+  Threads stopped in their turn keep their card.
+- **The number next to «Hacer» counts what the list holds.** It used to leave out the tasks that are the person's
+  because of an impediment.
+- **The default tabs of a mode are now `tactica, decisiones, calendario`.** A mode with its own `filas` stays as it
+  was: add `decisiones` to see the tab there.
+- **A decision is also mentioned in the conversation.** Agents still raise every decision with `telar decisiones nueva`;
+  if the person is talking to them, they now also say it in their answer, with its address and without repeating the
+  whole context. Before, they were told not to write it there.
+- **By default, agents start with one line about each module instead of its full text.** The line has the module's name,
+  its `descripcion` and the command that prints the rest; a text no longer than that line is given as is. Modules do not
+  need to change. To keep the full text for every agent, list the module in `contexto_modulos`, under `[agente]`.
+- **Táctica has two blocks: Decidir and Hacer.** Decisions are grouped by the task they stop, and the person's tasks
+  show their impediment first. «Contestar» shows the context before the options, the task beside it and a row to say how
+  it was asked. The four ways (`decidir`, `aprobar`, `cerrar`, `hacer`) are now two; the old ones are still read.
+- **`telar agente instalar` now also allows `telar hecho` without asking.** It only writes to the record of
+  "lo hecho". An agent that does not run in a thread can sign there only as a periodic process, never as another
+  thread or agent.
+- **The pulse line in the sidebar is now the line of "lo hecho".** It counts the things every agent did that you
+  have not seen in the current world, and says whose they are; the window shows who did each one, when, why and on what.
+  What a dry pass would have done is not counted as done. Passes are added and stored exactly as before, and may now
+  carry `quien`, `hechos` and `deshacer`.
+- **"Seen up to here" follows the order in which entries arrived, not when they started.** A pass that starts at 13:00
+  and finishes at 13:12 is no longer taken as seen because you looked at something noted at 13:05. Records and
+  `visto.json` files written by earlier versions read the same.
+- **Messages between threads are braked by lack of progress, not by how many there are.** The cap of 6 hops is
+  gone, and so is the separate count between a parent and its child. Any two threads can keep working together
+  while either of them makes progress telar can check: a commit or an uncommitted file in its folder, a task,
+  question, project or document it changed through telar, or the person changing something it had touched (an
+  answered decision). The person talking to either one also resets the count. A chain is cut after 6 round
+  trips between the same two threads with no progress, at 200 messages, or when a thread sends more than 120
+  in an hour (it was 30). A message sent as `aviso` wakes nobody, so it does not count towards the round
+  trips.
+- **A chain that is cut goes back to the thread that started it.** That thread gets one request from telar
+  with the reason and the last messages, and decides how to go on. For the person it is no longer a decision:
+  held messages are out of `telar esperas` and of Táctica, and a chain cut in the last 24 hours is a notice in
+  the strip, with «reanudarla». Releasing a message (`telar mensaje --soltar`) now resets the counts of its
+  chain and tells the sender. Messages held by an earlier version can still be released or discarded.
+- **The views that show projects share one list, and it stays up to date.** Everything, Tactics (and its Now), the task
+  list, the answer window and the projects screen each used to request `/proyectos` on their own, and all but the last
+  kept what they had read until the page was reloaded. Now the page reads the list once, follows the changes while a
+  view that uses it is visible, re-reads only the projects that changed, and repaints what shows them, keeping what is
+  open and what is being typed. With no such view visible it requests nothing; on returning to one, it catches up.
+- **`GET /agentes` reads the tasks once instead of twice per agent.** On a machine with 7 agents and 1,000 tasks, its
+  part of the answer went from 0.93 s to 0.37 s. The answer now carries `X-Telar-Cambios`.
+- **Periodics with `al = "cambio:proyectos"` also run when a unit's document changes outside telar.** To keep them to
+  telar's own writes, filter with `que = "!documento"`.
+- **The time of a numbered change (`cuando`) now has milliseconds.**
+- **A field that lives in a document's field table can be set even if its row is missing.** A field declared
+  `en: "{campo:X}"` used to be read-only in a document without the row `X`. Now it shows as empty, and writing it adds
+  `| X | value |` at the end of that table, with the bold, padding and line ending of the other rows; the rest of the
+  document stays byte for byte. The field table is the two-column one that already has the row of another field of the
+  archetype or, if none does, the one headed «Campo». With two that fit, or none, the field stays read-only and its
+  tooltip says why (docs/perfil.md).
+- **The `/ramas` skill asks a telar branch that carries a CHANGELOG fragment to run `pruebas/test_changelog.py`.**
+  Even if it only touches the page: the test reads the fragment the way `telar hilo fusionar` will.
+- **The projects screen rereads itself when a profile changes.** A new field shows up as a column, a filter and an
+  editable cell without reloading, whether it came from settings, the command line or an editor.
+- **The "stage" column is editable where a profile declares a field `etapa`.** Other units keep showing the stage their
+  deadline's source says.
+- **`GET /campos` answers folder by folder.** Each repository brings `carpetas` with their fields, its `version` and
+  whether a change is pushed, instead of one merged list of fields.
+- **Worlds are defined once, in the root, for every machine.** `<root>/.telar/mundos.toml` now holds each world's
+  folders, labels, color, theme, art and modes, besides its schedule. A machine's `config.toml` adds folders and
+  labels to them, or overrides the rest only there. Update telar on every machine before migrating or changing a
+  world: an older version rejects the whole file, schedule included.
+- **`telar mundos migrar` shows what it would write and writes nothing.** `--si` does it, with a backup of the
+  configuration.
+- **`GET /mundos` says where each world lives with `vive`, `pisa` and `solo_aqui`,** in place of `horario_vive`.
+- **In the week of ⚙ worlds, an overlap is drawn in the danger ink with an outline,** instead of diagonal stripes.
+- **Every section of ⚙ settings follows the design system.** Tabs, calendar, threads, modes, themes, glyphs, sound,
+  terminal, agent, periodic processes, messages, modules, people, server and version are lists with sections that fold.
+  Circles say the state and icons say the action. `+` creates from the header, and a row's ⋯ holds the rest, with what
+  deletes in the danger ink. A value is changed where it is shown, with undo, instead of in a window.
+- **On the phone, ⚙ opens on the list of its subjects.** Tapping one enters it and `‹` goes back; before, it was a row
+  of tabs that showed four and hid the rest.
+- **Modules take one line each.** A click opens what it adds, its folder, where it came from and what it asks for.
+- **Periodic processes: day, week and list are views in the screen's bar**, next to the arrows that move in time.
+- **When telar does not answer in time, the notice strip says it once, and the screens no longer say it themselves.**
+  The projects list and its detail, the agents, the sections and apps, the day and the week, a document's comments, the
+  thread notes, the context load and the pulse keep showing what they had (or "reading…") and ask again on their own
+  every few seconds. An error that telar does answer with still shows where it happened, and so does the reply to
+  something you just did (saving, sending, opening).
+- **Everything about projects is in one section of ⚙.** ⚙ types is now ⚙ projects, with five tabs: types, columns
+  (and grouping), filters, fields and agent. What the agent is told when a project opens moved there from ⚙ agent, and
+  the old per-mode lines (`proyectos`, `negocios`, `iniciativas`, `agrupar_iniciativas`) left ⚙ modes: if any remain,
+  ⚙ projects › types shows them and removes them. Every setting keeps its key and its command.
+- **The toy page has projects.** `scripts/dev.py --juguete`, which `scripts/medir.py` uses, comes with made-up
+  projects, deals and improvements, with their profile, types and worlds.
+- **Opening a project in the extended table (↔) shows its detail beside it.** It used to go back to the list, with other
+  columns. The table stays as it was, and ✕ or ⎋ gives it the whole width again.
+- **The project lists scroll inside their own frame on a computer.** The search bar and the column names stay in view
+  while the rows move, and a repaint leaves the list where it was. On a phone the page scrolls, as before.
+- **Only a project's name opens its detail.** In the lists, the table and every type's tab, the name is a link; a click
+  anywhere else in the row opens nothing, so a click next to an empty cell no longer takes you away from editing it. A
+  column that is only read says where its value comes from. The row's menu and its state no longer open the detail
+  either. On a phone, the whole row opens it, except its columns and its menu.
+- **The tabs of the projects screen are named after their types.** They were "clientes", "comercial" and "interno".
+- **The column with a unit's archetype is now called "arquetipo".** It was "tipo"; its key does not change.
+- **The task list, its filter and its card say «mundo» instead of «área».** The filter appears with two or more worlds.
+  For a task, `telar hoy`, `telar objeto tarea:` and the pending lists no longer carry `area`, only `mundo`.
+- **`[proveedores.tareas] gmail` is looked up by the task's world.** Keys that are areas still work.
+- **`agrupar_iniciativas` is now only the default.** What the person picks with «agrupar» wins over the mode.
+- **The columns chosen for the project lists are the same on every machine.** They were saved in the configuration of
+  the machine serving the page, so a phone looking at the server never saw what was chosen on the laptop. They now go
+  to `<root>/.telar/dashboard.toml`, which telar commits and pushes by itself. A list in a machine's own configuration
+  still wins there, and moves to the root the next time it is changed. `telar doctor` reports what is only on one
+  machine.
+- **The deadline is also changed from the list of projects and from the deals.** Before, only from the table, the
+  initiatives and the detail. It still has to be declared in the profile and not be ruled by another source.
+- **A text or a number is written in its own cell.** In a list or a table, a click did nothing visible unless the
+  detail was open. What is not valid is said at the foot, and the list is not redrawn while writing.
+- **A column that cannot be changed says where its value comes from.** Its tooltip names the source: the project
+  manager, the schedule, the CRM, telar itself. A click on a read-only cell now also opens the detail.
+- **The mark of a thread that lives on another machine is now a small gray dot.** It was a filled circle in the remote
+  color and stood out more than the threads that need you. It stays in the last slot of the row, with the machine's name
+  on hover; while a thread moves to another machine, the mark spins in the same gray. Táctica uses the same dot. A
+  machine that does not respond keeps its color.
+- **`telar commit --json` carries `hook`.** It names the hook that rejected the commit or the push, and is empty
+  otherwise.
+- **`telar reunion` and `POST /reunion` share one service with `telar mensaje reunion:…`.** The alias still gives the
+  same JSON and now advises the equivalent `telar mensaje reunion:…`.
+- **telar no longer calls its own aliases.** The bus requests `tipo` and `tarea` keep their names and their answers, but
+  run `telar.pedidos` instead of the commands that became aliases. An assignment that goes over ssh runs
+  `telar mensaje … --modo encargo`, and freeing sessions, `telar agentes liberar`: the other machine needs a telar that
+  has them.
+- **Completing a checkbox task is numbered as `completar`, like a task with its own file.** It used to be `hecha`, and
+  reassigning one was `cambiar`; a filter on changes now means the same in both places.
+- **`telar doctor` no longer suggests moving `[atajos]` to `[disparadores]`.** Shortcuts stay where they are.
+- **telar now starts from `[vistas]`, and the previous tables are translated into it.** It used to be the other way
+  around. The views, their order, the API and `telar config --json` are the same.
+- **`telar doctor` warns about modules in the previous form, and about a key shared by two previous tables.** `telar
+  modulos`, `telar modulos revisar` and installing a module say it too, and `telar modulos --json` lists the sections
+  in `de_antes`.
+- **The command of a module's group of threads receives the module's environment, like its tab and its app.** A
+  group declared by hand keeps running with telar's.
+- **`telar mensaje` is the one order to write to anyone.** The destination can be a thread or an agent, the address of
+  a thing (`tarea:T84`, `proyecto:…`: it goes to the thread where that is worked on, with its context, or opens one),
+  what has to be done with the address inside ("trabajar en tarea:T84"), or another person
+  (`ana+faro@servidor -s "subject"`). It gains `--nuevo`, `--escribir`, `--donde`, `--sobre`, `--skill`, `--contexto`
+  and `--nota`, and its options can go anywhere. What goes to a task's open thread now lands in its inbox, signed and
+  with its mode, instead of being typed into its prompt as if the person had.
+- **From a thread, writing to another person or opening a thread needs a flag before the order.** That is `telar
+  --otra-persona mensaje …` and `telar --abrir mensaje …`: telar installs a permission that lets agents run `telar
+  mensaje` without asking, and these forms do not match it, so the engine asks the person. Without the flag telar
+  refuses and prints the exact form that works. `telar correo enviar` to another person asks for the same flag.
+  People in their own terminal do not need it.
+- **What telar teaches an agent always says the mode.** The start-up context, the skills, the inbox, the turn notices
+  and the help texts; a test checks it. `docs/contratos.md` says what a message to another person requires.
+- **`telar agentes liberar` closes idle agent sessions.** It was `telar encargar --liberar`.
+- **The page asks only for what it is missing.** Marking a task done fetches that row instead of the whole day (5
+  requests and 2.4 KB down to 3 and 0.6 KB, with toy data), and a task closed by another process or machine leaves the
+  list in about half a second instead of up to five minutes.
+- **`/eventos` sends the number, not just the topic.** `tareas:812:9f2c41ab`, for every collection on connect and then
+  each one as it grows. Anyone reading the old `hilos` or `espejos` lines has to read the part before the first colon.
+- **`telar cambio <topic> [address…] [--que X]` now numbers the change.** It remains for programs that write outside
+  telar. With addresses, pages fetch only those.
+- **Triggers with `al = "cambio:<topic>"` fire on any numbered change.** Before, only an explicit `telar cambio` set
+  them off. The existing brake (30 s, 12 per hour) still applies.
+- **The guides of a wireframe no longer cross out text.** Where a guide runs into something written, it stops and goes
+  on after it.
+- **Six pages of the design system now say what the code does.** The calendar adds up its hours in the week only;
+  settings are mostly written as you touch them; a task and a thread do not have the message bar; agents and the team
+  inbox still draw some of their rows by hand.
+- **A task is one type that lives in one of two places.** Its own file (`tarea:T84`) or a checkbox in a document
+  (`tarea:c-1a2b3c`; by its position while it has no id, `tarea:faro:2`). Both use the same field names (`proyecto`,
+  `vence`, `dueno`, `mundo`…) and the same actions (`completar`, `asignar`), and `lugar` says which one it is. What a
+  checkbox does not keep, such as a history, the object says in its new `sin` field, and asking for it is a 409 with the
+  reason. The `pendiente` type is gone.
+- **`telar objeto tarea:` lists the tasks of both places, and `telar objeto <type>:` is the collection of any type.**
+  The filters are `--lugar`, `--todas`, `--mundo`, `--proyecto`, `--area`, `--dueno`, `--vence-hasta`, `--hilo`,
+  `--fuera-de-formato`, `--sin-marca` and `--limite`, also in `GET /objetos/tarea:`. A filter the type does not know is
+  a 422, not an unfiltered list. `telar objeto tarea: crear` makes a new one, and `borrar` deletes it.
+- **A provider's page for a task and its buttons are the `ficha` action of the task.** `telar objeto tarea:T84 ficha`
+  reads it and `--params '{"accion": 0}'` (or `{"rol": "hecha"}`) runs one; in the API, `GET /objetos/tarea:T84/ficha`
+  and `POST /objetos/tarea:T84/acciones/ficha`.
+- **`telar actuar tarea:X --escribir` takes a task to the thread where the work lives.** With nothing else asked, it
+  writes what `[agente] pendiente` says and does not send it.
+- **The page, the agents' context and the skills use the new addresses and commands.** Opening a checkbox by its address
+  shows the object, with what it does not have.
+- **The catalog reads from the bottom up.** Its old addresses still lead to the right page, its introductions are
+  shorter, and it can be read on a phone. The app itself does not change.
+- **The components proposal is a workshop again**: what is under way, what comes next and how the night run works.
+  What describes a component moved to its page in the catalog.
+- **Closing a task in «tareas» now lands with weight.** The row winds up for an instant, a slash of light accelerates
+  across it and strikes the end: the whole line flashes, the row shakes a pixel or two, the knot ties (✓), and sparks
+  leap out of the row, rise above the neighbouring rows, fall with gravity and fade, while the row is sucked upwards.
+  The sparks live in their own fixed layer (`#fiesta-capa`) that catches no clicks and moves nothing in the list, so
+  neither the row nor the list clips them; they use the page's letters, the theme's inks and the existing glyph sets.
+  Marking another task while one is closing hurries the earlier one, so five in a row never pile up. With reduced
+  motion, a still frame and the sound. The animation runs at 30 fps (measured: no more CPU than at 20).
+- **The done sound is now a closing sound.** A rising whoosh while the slash crosses, then, at the same instant as the
+  visual strike, a short dry low thump with a wooden knock and a two-click latch, and soft bell sparkles that follow
+  the sparks; all synthesized with Web Audio, under 0.75 s, through one shared compressor so a streak never saturates.
+  ⚙ sonido still mutes it, and a streak still raises its pitch.
+- **Task actions in «tareas» show at once and the request goes out behind (`vistas/dashboard/optimista.ts`).** Done,
+  discard, date, assignee and size change the row (or remove it) immediately; requests for the same task go in order,
+  one queue per task. A day read that started before telar confirmed cannot bring the old value back: pending changes
+  are laid over what was read until a later read carries them. If a request fails (an error, a 409), the row returns
+  to its real state and a visible notice says what was not done. Táctica and the calendar see the same overlay. The
+  ✓ and date icons on each row's hover go the same way while the list is on screen.
+- **«fuera de formato» replaces «sin responsable» in the «tareas» list.** The «responsable» filter is now «mías»,
+  «de otros» and «fuera de formato». What is out of format is not in «mías», «de otros» or «todas», nor in their counts
+  or the search box's: only its own filter shows it, with its count and its reason underneath, dimmed. Before, a
+  checkbox that named nobody counted as «mías». A checkbox with an inherited owner counts as that person's. A saved
+  «sin responsable» opens as «fuera de formato». Táctica's own tasks and «esperando» leave them out too.
+- **A thread's conversation view (⌥C) reads like the terminal, or better.** An agent's reply keeps the single line
+  breaks it wrote for the terminal, so a bold title and the text on the next line no longer run together; a whole bold
+  line is a title, with more space above than below, and a block written right under another stays close to it.
+  Blocks are a blank line apart, lines are taller, the column stops at about 80 characters, list markers sit in the
+  text column with the second line hanging under the first word, and tables scroll sideways instead of breaking words.
+  What isn't the reply is quieter: what the agent said between tools is dimmer, and tool steps and harness notices are
+  smaller and dim. The reading view keeps the line breaks too; comments anchor as before.
+- **The mirror photo travels light.** Each node now publishes it gzip-compressed and without its archived threads in
+  `foto.<person>.<machine>`; the archived ones go compressed in `archivados.<person>.<machine>`, only when they change.
+  A laptop with 36 threads and 338 archived ones went from 79.7 KB per put to 2.7 KB (its archived list, 8.3 KB, now
+  travels only when it changes). The full uncompressed photo in `<person>.<machine>`, the only one an older telar
+  reads, is still published while some other machine online sends its own that way, and deleted once none does; the
+  reader understands all three, so machines can be upgraded one at a time.
+- **Requests from the API to another machine use a connection of their own.** In `telar serve --nodo` the page's and
+  the CLI's requests no longer share the node's connection, which carries the mirror, the thread state and JetStream:
+  TCP delivers in order, and a request of a few bytes waited behind whatever the node was uploading (over a slow
+  tunnel, p99 of 40 s instead of 2.3 s). Conversation replicas and thread handovers still go through the node's.
+- **Timeouts are nested, the inner ones expiring first.** A request to another machine sends its deadline
+  (`Telar-Vence`) and its `espera` now covers everything, connecting and the retry included. A module query to another
+  machine waits 25 s on the bus, less than the 30 s a local query gets and the 60 s the page waits; over there the
+  module runs until the deadline minus 2 s. The whole ladder is in docs/contratos.md, «Los pedidos entre máquinas».
+- **Module queries from another machine run in parallel.** The node used to run every `modulo` request one at a time;
+  now up to four run together, and only those of the same verb of the same module keep their order.
+- **"tareas › pendientes" opens on your own tasks.** The owner filter starts on "mine": tasks with no owner, tasks in
+  your name, and document checkboxes that name no one. Delegated tasks are one click away, under "others", with their
+  count, and still show in "esperando". Your choice is remembered; a saved state without an owner moves to "mine" once.
+  The "all" count and the search count are those of the owner filter, so nothing looks missing.
+- **"On another machine" is now a small filled circle in the remote tone, nothing else.** The satellite (a small ring
+  with a dot outside, in the corner) broke the circular symmetry. A thread travelling to another machine shows the same
+  small circle, half filled and turning (the existing "in transit" movement). Messages that arrived through the bus are
+  marked with the same small circle, in the remote tone instead of the agent's.
+- **«tareas» is one list: every pending task, ordered by importance, edge to edge.** «foco» (five cards, the rest
+  «waiting their turn») and «lista» (the table that opened on «this week») were two ways to look at the same tasks;
+  they are now a single view, the one the tab opens. Overdue first, then today, then urgency (priority leads, the date
+  breaks ties). Each row is read whole: the title in up to two lines and, below, its code, project, size and date. The
+  chosen row (↑ ↓ or a click) has its actions and the message bar pinned at the bottom; acting on it moves to the next
+  one. The table's search, filters with counts and other orders stay; «gestión» and «concentración» became a size
+  filter (quick, long, no size). The same list on the phone, with touch rows.
+- **`scripts/dev.py --juguete` seeds about 30 toy tasks** (overdue, due today, starred, delegated, undated, both sizes
+  and none), so `scripts/medir.py` can photograph the tasks tab without anyone's data.
+- **The «tareas» list runs edge to edge.** Each task row's background, line and hover now reach both sides of the main
+  screen, with the padding inside the row, like «esperando» and the thread bar; the search bar, filters and empty
+  states stay aligned with the row contents. Both lists share one `.a-sangre` rule instead of a rule per list.
+- **The mode picker of ⚙ modes on a phone is the page's tab row.** The words that used to wrap under the title are
+  now tabs, with each mode's icon; the ones that don't fit go to the «⋯» menu.
+- **A yes-or-no is one control: ✓ or a dot before its name.** The glyphs switch of ⚙ glifos, «active» on a periodic job
+  and «leave it written» in the instruction window use it, instead of two words and native checkboxes.
+- **`scripts/medir.py` measures and captures a toy page by default.** It now starts `scripts/dev.py --juguete`, isolated
+  like the tests (a temporary home, configuration and tmux, a root with only a README, the key `llave-de-juguete`),
+  and `arch:`/`ver:` only open files in the repository copy or the temp folder. The person's page, with their threads,
+  agents and files, needs `--datos-reales`, whose help says so; `--url` requires it too. The `/ramas` skill and
+  `docs/desarrollar.md` say the same.
+- **An `.html` is shown whole, whatever its size.** The document no longer carries its source: `/archivos/ver`
+  streams it in 1 MB blocks with the comment script injected before its last `</body>`, and the source view asks for
+  it the first time (`codigo=1`). Measured with a 25 MB page: served in under a second, constant memory; extracting
+  its drawn text to comment on it, 0.1 s. While it loads, the viewer says its size; on the phone there is no extra
+  gate, since opening it was already the person's click.
+- **Markdown and text are shown, edited and commented whole up to 32 MB.** Measured in the viewer: 5 MB in 1.4 s,
+  25 MB in 6.6 s, then it scrolls freely. Above that, its first 4 MB, read-only, with a notice and a download link,
+  never «no se muestra». A `.md` from another machine larger than 512 KB is read-only there, because saving goes in a
+  single bus request.
+- **The document viewer reads any file of its machine, except secrets.** A click on a path is already the person's
+  decision, and the page already gives them a terminal: there is no approval step. Secrets are never read, not even
+  under the root: `~/.ssh`, `~/.gnupg`, `~/.aws` and other credential folders, files that are keys by their name
+  (`.env`, `id_ed25519`, `*.pem`…) and telar's own keys (the page key, the bus token). Writing is still only under the
+  root, so a file outside it opens read-only. The inbox folder (`[bus] entrada`, and `~/telar-entrada`) is a known
+  folder, read and browsed always.
+- **`[bus] no_leer` also covers files.** Another machine asking over the bus (`archivo-leer`, `archivo-escribir`) can't
+  read or write what it vetoes, matched against the path from the root and the full path.
+- **`telar archivo` says where the file landed with the machine in front** (`laptop:~/telar-entrada/x.html`, and
+  `direccion` in `--json`), so an agent that copies it writes an address that can't be read as a path of its own
+  machine.
+- **`telar tmux mudar-socket --seco` rehearses its writes.** It builds the new configuration and runs it through the
+  same check as the real write, and says for each shell file whether it would add, change or keep the line and whether
+  it can be written; if one cannot, the dry run fails.
+- **On the phone, ⏎ is a new line and the icon sends.** With an on-screen keyboard (`(pointer: coarse)`, the same test
+  as the «auto» density, not the narrow layout), every multi-line field that used to send with ⏎ now inserts a line
+  break and sends with its icon, like phone messaging apps; ⌘⏎ still sends. It covers the message bar (page and module
+  canvases), the decision card's write-in field, the thread's notes box, the conversation box, the question form and
+  «Contestar». Placeholders no longer say «⏎ envía» there. The desktop keeps ⏎ to send and ⇧⏎ for a new line.
+- **The world picker in ⚙ modes and ⚙ worlds is the house tab row.** Each world keeps its stripe where the icon goes,
+  and the open one takes its world's color, instead of loose words.
+- **The notes sheet, redesigned.** A readable list grouped by day, oldest first: each note shows its whole text with its
+  line breaks, and below, dim, who left it and when. The author is told apart by icon and color, never by size: the
+  person dim, a thread in blue, an agent in violet. Each note has icon actions: send as a prompt (a menu: leave it, send
+  it, or wait for the end of the turn; ⌥-click leaves, ⌘-click sends), edit in the box, copy and delete. Sent ones fold
+  at the top. The box at the bottom is the house message bar; what is typed saves itself, ⏎ files it, ⇧⏎ is a new line,
+  ⌥⏎ leaves it in the agent's input and ⌘⏎ sends it. The tab, the thread's row and its bar button turn violet with a
+  dot while a note from a thread or an agent is unseen; the end-of-turn reminder of the old sheet is gone. On the phone
+  it still opens in its window, with touch-height actions and the box always in view.
+  `window.telar.ensayoNotas()` fills the sheet with toy notes, in memory, to measure and photograph it.
+- **The band shows only the current mode, like the world.** Its icon and name, in violet; after it, unless it is todo
+  (or the world has no todo), a ✕ («volver a todo») that goes back to todo at once, with the house's quarter gap. ⌥⇧1–9,
+  ⌥⇧F and ⌥⇧M still set a mode without opening anything; right click still lists the others.
+- **`telar doctor` («atajos») keeps ⌥M, ⌥⇧F and ⌥⇧M for telar.** A tab can no longer take them.
+- **«Ahora no» replaces «Descartar» on an approval card.** In táctica (and in «Contestar») the approval option no longer
+  answers the task with «descartado: no va», in red and asking first: it is «Ahora no», in the normal colour, with the
+  snooze icon, and it doesn't touch the task or tell the agent anything; the proposal stays pending. The card leaves
+  táctica until 6 the next morning, or earlier if the proposal changes (a new progress note, any new version of the
+  task). It is kept with the version that was seen, in the state of the machine where the waiting item lives
+  (`<estado>/para-despues.json`; another machine's over the bus, `para-despues`), so it holds on the laptop and on the
+  phone alike. At the end of the lanes, a faint «N para después» line unfolds them, each with when it comes back and
+  «volver a táctica». `telar esperas --json` gives `despues` (until when) for each one; `POST /esperas/despues` sets it
+  or, with `quitar`, brings it back. Discarding a held message is unchanged.
+- **The free-text field of a decision card says what it is for, and sends it as is.** On an approval card it reads
+  «considera esto…» (it was «qué cambiar antes de enviarlo») and what is written reaches the task without the
+  «editar: » prefix, so the agent takes it as an instruction to consider rather than an order to redo the draft; in
+  «Contestar» that option is now «Otra cosa…», like the others. A decision's field reads «otra respuesta». The help line
+  that showed under the field while typing is gone from the card: the placeholder is all it says.
+- **The last row of a decision card in Tactics is now a text field, not a button that opens "Contestar".** "Edit…",
+  "Something else…" and "Another answer…" are written right there, with a placeholder for each case; the field grows
+  with what is written, up to six lines. ⏎ sends it and ⇧⏎ adds a line, like the message bar. It goes the same way as
+  the free text in "Contestar", version included. While the field has focus, no Tactics key or one-letter shortcut
+  fires. A small icon still opens the full "Contestar", carrying the text. Sending, failing and leaving the list behave
+  like a one-click answer. What is written survives repaints and reloads, in the same place "Contestar" keeps its
+  drafts, but never in a rehearsal or the catalog. On the phone the field is a touch target and its row scrolls above
+  the keyboard; the field takes the full width, with the note and the two icons in a row below it.
+- **Táctica shows each decision as a card.** Everything in Decidir (en vivo and the decidir, aprobar, cerrar and
+  unclassified lanes) is a decision card: what to decide, two or three lines of context, what is at stake (the work the
+  agent left, the weight, a hard date, where it comes from and since when), why it is there, a folded «leer más» with
+  Contestar's full context, and one row per action at the bottom. A row answers with one click through the same path as
+  Contestar; what destroys (discard) or goes out as is (send what an agent prepared, an option that runs an action) asks
+  first, and the last row opens Contestar. Where two fit, the accounts of a lane sit in two columns. Hacer's «te piden»
+  keeps its rows.
+- **The card grammar has a named exception.** The decision card has a window's frame (no background or shadow),
+  because its action rows would otherwise read as the start of the next card. The rule and the catalogue («tarjeta»)
+  say so, with scenes for two, three and five long options, aprobar, «leer más» open, sending and failure.
+- **Latte and papel read well.** Their inks now reach 4.5:1 on the background, the bars and the active row, like the
+  night themes (latte's headings were at 1.8:1), and their dim text is no worse than the default theme's: the same hue,
+  darker in OKLCH. `npm run prueba:temas` holds the light themes to it.
+- **The sleeping-thread modal no longer has a field for a first message.** It shows the two lines (who sleeps, and since
+  when and why) and «wake up» with ⏎ in its footer, like the other terminal-state modals. On opening, the focus goes to
+  that button, so ⏎ wakes the thread; on a phone nothing takes the focus. Waking sends `POST /despertar` without text:
+  the agent resumes its conversation and waits for someone to write in its terminal. The field's CSS, state and tests
+  are gone, and the catalog (/componentes#dormido) shows the scenes without it.
+- **The thread-move panel is a window now.** `web/mudanza.ts` opens its panel with `abrirVentana` (the same frame as the
+  question, text and menu windows) instead of building its own `<dialog>`; its CSS moved from `web.css` to `ventana.css`
+  as `.ventana-mudanza`. ⎋ still presses its ⎋ button (and does nothing while the move runs); a click outside no longer
+  does anything. The panel shows the same steps, bar and sections; it sits at the window's usual height and shadow.
+- **A terminal that isn't there gets the same modal as a sleeping thread.** When the thread doesn't exist, its terminal
+  could not be opened, or its machine doesn't answer, the page covers the terminal with an animated background
+  (`cortado`, chosen in one place: `ANIMACION_FALLA`) and a house window, centered a third of the way down: what
+  happened on the first line (the name cut with «…»), why on a dim second line without repeating the name, and the
+  actions of each case in the footer with their key (⏎ resume if it is in the archive, retry if it may be transient,
+  wake on return and write to it if its machine is offline; ⎋ always leaves, to the next thread in the list or back
+  to the dashboard). No shouting red: the usual window border and a dim alert tone on the icon. The same on the
+  phone, with touch-height buttons (four go two by two), and in `/componentes#dormido` with every case. The shared
+  pieces of the sleeping modal moved to `componentes/estado-terminal.ts` and `estado-terminal.css`.
+  `window.telar.ensayoFalla('no-existe')` shows it without touching any thread.
+
+### Deprecated
+
+- **When creating a task, the origin parameter `desde` is now `salio_de`.** A `desde` that is not a date still works
+  as the origin, with a warning (`X-Telar-Alias` in the API).
+- **The `preguntas` module.** `telar doctor` says it can be removed (`telar modulos quitar preguntas`), and `telar
+  preguntas` is an alias of `telar decisiones`.
+- **`avance` proposals inside a task.** `proponer` is refused and says what replaced it: a decision, `pasar`, or closing
+  the task with its proof. The ones already written are still read, shown and answered.
+- **A mode's `proyectos`, `negocios` and `iniciativas` settings.** They are read only until there are types; `telar
+  doctor` warns about them, and `telar proyectos --migrar` shows what would change (`--si` does it, keeping a copy
+  of the config).
+- **The `area` of a task.** It is still read, and accepted by `crear`, `editar` and `--area`, translated with the
+  `areas` of each world, with a notice (`X-Telar-Alias` in the API). So are `[proveedores.<n>] area` and
+  `ideas.area_tareas`.
+- **`[mundos.<m>] areas` only serves to read tasks that still say `area:`.** `telar doctor` says when none is left and
+  it can go.
+- **`[disparadores]` and `telar disparadores` are now periodic processes.** The tables are still read and do the same;
+  `telar doctor` writes the replacement for each one, ready to paste. The command keeps its JSON and warns in one line.
+- **`telar atajo` is now `telar mensaje --guardado`.** It keeps its JSON and warns in one line. The buttons
+  are unchanged.
+- **`telar bloque`, `telar app`, `telar seccion` and `telar resultado` are now aliases of `telar vista`.** They
+  return the same JSON and say, in one line on stderr, which command replaces them.
+- **The tables that `[vistas]` replaces are deprecated.** They are `[bloques]`, `[apps]`, `[secciones]` and
+  `[resultados]` in the configuration, and `[pestana]`, `[app]` and `[resultado]` in `modulo.toml`. They are still
+  read, and `telar vista --migrar` rewrites them.
+- **A message between threads that does not say its mode.** It still goes as a `pedido`, and warns on stderr that it
+  will be refused. `[mensaje] sin_modo = "negar"` refuses it now; the default is `"avisar"`.
+- **Seven orders are now aliases of `telar mensaje`.** `encargar`, `actuar`, `correo enviar`, `reunion`, `proyectos
+  abrir`, `compartir --a hilo:…` and `nota --mandar` keep working with the same JSON, and print on stderr the message
+  that replaces them.
+- **`telar pendientes`, `telar pendiente`, `telar tarea` and `telar tipo` are aliases.** They return the same JSON as
+  before and say on stderr, in one line, what replaces them: `telar objeto tarea:`, `telar actuar tarea:X --escribir`,
+  `telar objeto tarea:X ficha` and `telar objeto`. `TELAR_SIN_AVISO_DE_ALIAS=1` silences the line. `telar --help` lists
+  them apart.
+- **`/pendientes`, `/pendiente/…`, `/tareas/…` and `/tipos/tarea…` are aliases in the API.** Each answer names its
+  replacement in the `X-Telar-Alias` header.
+- **`pendiente:<id>` is an alias of `tarea:<id>`.** So are its actions `hecho` and `responsable` (now `completar` and
+  `asignar`), and `telar objeto <type> --listar` (now `telar objeto <type>:`).
+- **The old ways to answer still work, as aliases of `telar contestar`.** `telar mensaje --soltar`, `telar objeto
+  <address> responder`, `telar tipo <type> responder`, `POST /mensajes/<id>/soltar` and `POST /hilos/responder` say in
+  one line that `telar contestar` replaces them (the API ones, with the `X-Telar-Alias` header).
+- **`telar hilo borradores`, `/api/hilos/borradores` and the `borradores` bus verb.** They keep answering with their old
+  shape over the notes (a draft is an unsent note), for older machines and scripts; use `telar notas` and
+  `/api/hilos/notas`. Saved drafts (`borradores.json`) move to `notas-hilos.json` on first read as the person's notes,
+  none lost; the old file stays beside it as `borradores.json.migrado`, and anything an older telar writes there later
+  is merged on the next read.
+
+### Removed
+
+- **A held message is no longer something to answer.** The `retenido` class of «Contestar» and Táctica's footer line
+  are gone: a chain that a brake cut shows in the notice strip, with «reanudarla».
+- **`telar agente instalar` no longer grants `Bash(telar encargar:*)`.** The command is an alias of `telar mensaje`.
+  `telar agente desinstalar` still removes it where an earlier version left it.
+- **The folder signature behind `/eventos` and the page's own read counter.** Numbers replace both.
+- **Five backup polls in the page.** Other machines (6 to 30 s), the thread list (3 to 10 s), a missing session (5 s),
+  fields that failed to upload (5 min) and the pulse (2 min) now arrive by number. Polls for what telar does not write
+  (documents edited by hand, git, calendars, modules) stay, each with a note saying why.
+- **The `satelite` circle figure** and its concept in the visual grammar: nothing uses it anymore.
+- **The «foco» and «lista» views and the «this week» filter of «tareas».** The `foco` action still opens the list and
+  says the two were merged; a saved «this week» filter opens on «all».
+- **The «ahora» tab is gone: what it showed of the current block unfolds in táctica's Ahora.** The tab and its view are
+  removed from the dashboard, from the tab order and from ⌘K. A click on Ahora's header or on its card (or Tab to the
+  header and ⏎) unfolds the rest of the block under the card, in «ahora»'s order: what comes next (when free), prepare
+  it and join, the plan's whole card (what to bring and ask, the risk), who and where, the day's focus, the latest
+  preparation and what the previous minutes left «for next time» (each with «abrir»), the tasks the plan puts in the
+  block, and its project with its «Estado» and its first six pending items. The project is read the first time it
+  unfolds, and the page remembers whether Ahora was left unfolded. Walking the day (‹ › between blocks, pinning one,
+  another time or day) is gone: that's the calendar. The block row in Hacer and an old `pestana:ahora` address (or a
+  reload that was on it) open táctica with Ahora unfolded. A configuration that still names `ahora` in
+  `[dashboard] orden` or `ocultas`, or in a mode's `filas`, loads as before: it doesn't count, and `telar doctor` says
+  the tab no longer exists; a block with `dentro = "ahora"` is left out, with the same notice. The component catalog
+  shows Ahora folded and unfolded, in a meeting and in a strategic block (`#tactica/ver/<layout>/<state>/desplegada`).
+- **The modes window no longer shows a help line under its title.** The header is just the icon and «modos».
+- **The «te esperan» tab is gone: what waits for you lives in táctica.** The tab, its view and its count in the left
+  bar are removed from the dashboard, from the tab order and from ⌘K. What only lived there and is needed to operate
+  moved to táctica: the held messages line at its foot (and the held message notice in the band) walks them in
+  «Contestar», where each one is released or discarded, and «+N more accounts» in a lane now unfolds them in place.
+  Grouping by class, its search and filters, and discarding every held message at once are gone (Todo still searches
+  what waits; `telar esperas` still lists it). Táctica now reads what waits every 90 s even when not shown, for the
+  notices in the band and for Todo. A configuration that still names `esperas` in `[dashboard] orden` or `ocultas`, or
+  in a mode's `filas`, loads as before: it doesn't count, and `telar doctor` says the tab no longer exists. In search,
+  that source is now called «lo que te espera». `telar esperas` and `GET /esperas` stay.
+
+### Fixed
+
+- **The thread bar lists the dashboard's tabs even with no threads.** Without the tmux session, or before the first
+  thread, it showed only «sin hilos» (or «ningún hilo todavía»): now the dashboard group comes first and the note
+  below it. `scripts/medir.py` found no tab on the toy page because of it.
+- **In the review of the task list, each world in the filter says how many tasks the review would show.** It counted
+  those of the list by importance, with its owner filter on.
+- **Closing or reopening a task that names a date refreshes that date on open pages.** Before, a session closed by a
+  task went on reading «pasado sin cerrar» until the project list was read again for another reason.
+- **«N más» in a project's «pasado sin cerrar» lines up with its rows, and goes away once open.** It used to stay in the
+  middle of the list, outside its column.
+- **The command `telar commit` gives to bring back what it set aside always works.** It named the stash by its
+  abbreviated hash; when that came out all digits (about one in 110), `git stash apply` read it as a position or a
+  date in the list, and failed or applied somebody else's stash. It now gives the whole hash.
+- **The h, p and a keys no longer act on a task that is not on screen.** In the "tareas" tab, with a search or a filter
+  that left the list empty, they still acted on the last selected task.
+- **What another machine writes because you asked from this one is now brought here in seconds too.** Completing or
+  rescheduling, from the laptop's page, a task that lives on the server left the laptop's repository behind until the
+  next `[al_dia] cada` round: the change was already known from the reply, so the notice that followed brought nothing
+  new. The node now looks at what it knows of the other machines, whichever way it arrived and whichever program saved
+  it (the page, a command that already ended), and each change triggers bringing once.
+- **A fetch by another program no longer cuts the attempts short.** With an editor that fetches on its own, telar took
+  the moved remote ref for work already brought and left the branch behind until the next round. It now stops when the
+  branch has moved forward, or when the reason it could not is written down.
+- **A Mac's page answers over HTTPS through `tailscale serve`.** On macOS, Tailscale's extension cannot reach its own
+  machine's Tailscale address, so the proxy connected and never answered. With `--web-url` and no gateway, the page now
+  also listens on 127.0.0.1, on the same port and with the same key; on macOS the command is `tailscale serve --bg
+  --https=443 http://127.0.0.1:8780`. If another program holds that port, telar says so and keeps serving on the
+  Tailscale address. Linux does not change. `/salud` says it in `web_local`.
+- **`telar doctor` on macOS warns when `tailscale serve` points to the machine's own Tailscale address**, or when it
+  points to 127.0.0.1 and the running `telar serve` does not listen there. It gives the command that fixes it.
+- **A quiet thread sleeps again when Claude Code shows the effort on the line above the prompt box.** That line ends in
+  a label (`──── ● high · /effort ─`), and telar did not recognize the box: the thread never slept, an ephemeral one
+  never closed, and a rotation did not see what the person had typed there before typing its own `/clear`.
+- **`telar instalar --web-url` no longer takes the page off its port when there is no gateway.** It dropped `--web`
+  even without `--web-socket`, which left the machine without a page. `telar abrir` also ignored that address.
+- **Many open telar tabs no longer leave the page silent.** Each tab kept an `EventSource` on `/eventos`, and a browser
+  opens at most six HTTP/1.1 connections to one address, across all its tabs: with the page and five documents open,
+  no other request went out and the page stopped reading. The notices now travel over a WebSocket on the same path,
+  which does not count towards that limit. `GET /eventos` still answers, for pages opened before the update.
+- **A resident agent keeps its configured `argumentos` every time it is opened or resumed.** They were only added when
+  an assignment opened its session: waking it from sleep, `telar hilo retomar`, `telar tejer`, reviving the session,
+  rotating a heavy conversation, bringing it from another machine or opening it there over ssh left it as a bare
+  `claude --resume <id>`, so its permissions, and what it was forbidden to do, did not apply. All of them now build the
+  command line in one place. A resident with a `[politica]` and no `modelo` lost its policy the same way. Over ssh the
+  arguments are those of the other machine's configuration, asked to its telar; if it does not answer them, the agent of
+  a resident is not opened. Agents already running keep the ones they started with until they are relaunched.
+- **`telar agente retomar` and `telar agente nuevo` print a command that can be pasted**, quoted, and with the arguments
+  of the resident agent.
+- **The reason and the feedback written in the «Contestar» window are kept when it closes without sending.** Before,
+  only the text in «Otra cosa…» was.
+- **Sending only feedback no longer drops the decision from the list until the next reading.** It also keeps the answer
+  that was half written.
+- **An option that cannot be undone is confirmed before the window sends it.** Only the one-click answer from the
+  tactics view asked; the window sent it straight away.
+- **Enter keeps working after a click in the answer window.** Repainting dropped the focus out of the window, so the
+  key that sends the answer did nothing until something was clicked again.
+- **What you say about something in "lo hecho" is only shown as noted when it reached the criteria document.** If the
+  root repository does not declare one, the window says so, and says where it did stay: the history of the task, or a
+  notice to whoever did it.
+- **A failed comment no longer brings back a "deshazlo" button that had already been pressed.** Each button of an entry
+  now keeps its own answer.
+- **`telar objeto` with an error on standard error no longer fails for a missing import.**
+- **Reading the inbox with `telar agente casilla --leer` now counts towards the chain.** Messages read that
+  way were invisible to the brakes.
+- **A table field (`en: "{campo:X}"`) is read with one rule, the card's.** If the archetype declares `tabla` sections,
+  `{campo:X}` is row X of those tables and nothing else, for reading, writing and adding the missing row, and the
+  project list reads the same tables (`telar.lectura.tablas_de_campos`). Before, the editor found the row in any table
+  of the document while `telar proyectos` read only the declared one, so a state set from the projects table could
+  show in its cell and leave the row in its old group. A document whose table is not under the section's heading, or
+  whose row is in another table, now shows the field as read-only and says why; telar does not create the heading. A
+  field another source rules (`manda`) is never written, so it still shows a row found in another table.
+- **Changing a state that lives in the document's field table moves the row to its section right away.** With a field
+  declared `en: "{campo:Estado}"`, the projects screen saved the new value but kept the row in its old section until the
+  list was read again. Now its section, its circle, its filters and its detail follow what was written, and so do the
+  client at the front of the name (`{campo:Cliente}`) and the rows the deal columns read (`{campo:Monto}`,
+  `{campo:Etapa}`…). A project with a deadline still goes in the section its deadline gives it.
+- **Emptying and refilling a cell of the field table no longer widens it.** Each round added spaces around the value.
+- **Changing one value of a list in ⚙ projects › fields no longer writes a `clase` on the others.** The page sent
+  back the state telar guesses from each name as if the profile had said it.
+- **In ⚙ settings on the phone, modules, version, sound and agent no longer run off the right edge.**
+- **When telar does not answer, the sections of ⚙ no longer repeat it one by one.** The notice strip says it once, and
+  the section keeps trying while it is open.
+- **The projects list no longer takes up to a minute on a Mac.** The `telar serve` service did not say what kind of
+  process it is, and launchd throttles the disk of those: every directory read waited while other programs used the
+  disk. `telar instalar` now writes `ProcessType: Interactive`. A service installed before needs `telar instalar --si`
+  once (deploying restarts it without re-reading its plist), and `telar doctor` says so.
+- **Opening a project's detail no longer squeezes the project columns.** With several columns chosen, the name shrank
+  to nothing and the columns ran over the detail. Now none is hidden or narrowed: the list scrolls sideways, also in a
+  narrow window. On a phone the list still shows the name and the date, and the rest is in the detail.
+- **The "traer" button no longer overwrites a file that git ignores.** If a commit from upstream brought a file with
+  the name of an ignored one here (a `.env`), git replaced it without a word. Now nothing is brought and the notice
+  names it. It does not stash either, even with `merge.autostash` set in git.
+- **A unit only offers the areas of its own profile.** With several repositories, one whose profile has no `areas`
+  offered those of another. It no longer has the field, and two profiles with an archetype of the same name each keep
+  their own.
+- **A field without a value no longer marks the first option as the current one.** The menu of a list whose values
+  have no separate name showed a ✓ on the first.
+- **What is being written in a field keeps the focus when the dashboard redraws itself.** The search box took it.
+- **An overdue deadline that can be changed keeps its color in the table.**
+- **`telar commit` reports its own hash when someone commits on top before the push.** It used to give theirs.
+- **`telar commit` runs the repository's `pre-commit` and `commit-msg` hooks.** It always skipped them, so a repository
+  with a hook that stops large files or secrets let them in. If a hook rejects, there is no commit and no push, and what
+  the hook said comes in the text and in `detalle`. The hook sees only the given paths, not what others left staged or
+  modified, and what was rejected does not stay staged. The commits telar makes by itself (tasks, fields, themes,
+  schedules, agents) run them too.
+- **A `pre-push` that rejects is reported as such.** What it said reaches the result whole, and a message with the word
+  "rejected" is no longer taken for a lost race and retried. Commits and pushes now wait up to ten minutes for a hook.
+- **A task with priority 0 says so in `telar objeto`.** Its `campos.prioridad` was left out as if it were empty, so
+  whoever read it took the default, 2.
+- **An agent can no longer release or discard a held message.** The permission telar installs covers `telar mensaje`, so
+  an agent could run `--soltar` on its own held message and skip the brake without anyone being asked. Only the person
+  decides it now, from the page or their own terminal. An agent gets a 403 on every path (`telar mensaje --soltar` and
+  `--descartar`, `telar contestar mensaje:<id>`, `telar objeto … contestar`), whatever its parameters say.
+- **An agent can no longer send a message as if the person had written it.** `telar mensaje … --tipo persona` reaches
+  the thread as the person's own words and resets its message chain, and the installed permission covered it too. From
+  an agent (`TELAR_HILO` or `CLAUDECODE` set) it is refused, and the refusal gives the same command in the agent's own
+  name. The page, the person's terminal and scheduled commands still send as the person.
+- **The test suite no longer reloads the real bus.** 79 hosting tests ran `systemctl --user reload telar-bus` for real
+  while setting up, so every suite run on the machine that hosts the bus dropped messages between threads. Tests now get
+  a stand-in for `systemctl`, `systemd-run`, `loginctl`, `launchctl` and `crontab`, and a test that tries to run one of
+  them without its own double fails, with pytest and with `unittest`.
+- **A module's pending decision keeps its world.** `esperando` now takes the `mundo` the module gives (or the one in its
+  `campos`), so a WhatsApp draft no longer arrives without one.
+- **`telar tipo <type> contestar <id>`** answers the decision, like `telar contestar <type>:<id>`.
+- **Long answers are commented in full.** Answers over 4000 characters reached the page cut, so their end could not be
+  commented; the views that comment now ask for whole answers (`enteras`). The cap stays for everything else.
+- **Harness notices are no longer the person's words.** `<task-notification>`, `<system-reminder>` and similar blocks
+  are stripped; a background task's end keeps its turn as a one-line notice (`arnes`) that the reading view hides and
+  the conversation shows faint.
+- **A thread from another machine is read as its conversation, not as a screen ("panel").** A view mounted before the
+  thread list arrived read it without its machine and never re-read; now the page asks with the machine as soon as it
+  knows it, and the API, given no machine, finds the thread in the mirror and reads it from the machine that has it.
+- **The reading view of a screen ("panel") wraps long lines** instead of cutting them at the right edge.
+- **An expired request is not carried out late.** The receiving node drops a request that arrives, or waits for its
+  turn, past its deadline, and answers `vencido`. Before, a WhatsApp tab gave up at 30 s while the request still sat
+  in the network queue, and a send went out after the tab had said it could not send.
+- **The dashboard no longer reloads the tab of a module with a canvas while it is being looked at.** The block on screen
+  was read again every five minutes, and since its read time changed, its iframe was rebuilt: the tab (WhatsApp, for
+  one) lost its scroll, its focus and whatever was being done in it, and sometimes did not answer clicks. Now a block
+  with a canvas that is on screen is read again only when its tab opens, with ↻ or with r, and even then it is
+  repainted only if what its command prints changed. Its notice still comes from the canvas (`window.lienzo.aviso`).
+- **The owner filter's counts treated a task with a card and no owner as unassigned.** They now count it as yours, as
+  the rows already did.
+- **A `/relevo` no longer sends the person's text and telar's together.** Before typing `/clear` and the new
+  conversation's notice, the node reads the Claude Code box; if the person has written something there, it waits
+  until it is sent or deleted (the bar says so). A `/relevo` whose turn ends, or is interrupted, without
+  `telar hilo relevo` is dropped instead of lingering.
+- **No tooltip over an embedded document.** Hovering a rendered .html in the viewer or in `/ver` no longer shows its
+  path in a tooltip that stayed stuck until the cursor left the file: the page tooltip skips any `iframe`, `frame`,
+  `embed` or `object` (their content swallows mouse events), and one already open hides when the cursor enters them.
+  The iframe keeps its `title` as its accessible name.
+- **A missing page an `.html` links to is named, and «volver» goes back to the `.html`.** The failure state in the
+  viewer used the name of the `.html` itself; now it names what was missing, and backspace returns to the page.
+- **What could not be loaded inside the iframe is a state, not a grey page.** A missing file, a machine that does not
+  answer or an old node now posts the failure to the viewer, which shows it with `componentes/estado-documento.ts`.
+- **`/ver` no longer hides the file behind the dashboard** when a mode is applied while the page loads.
+- **A viewer test no longer races the comments.** `prueba:editar` waited for the document and then looked for the
+  comment mark at once; it now waits for it.
+- **Saving the configuration works again with a module shortcut.** A `[modulos.<x>]` with only `atajo` (the module's
+  folder lives in `modulos.toml`) loaded fine, but every write was refused («modulos.x.carpeta: se esperaba la
+  carpeta del módulo»): changing the theme, a mode, a world, a glyph, the terminal, the tabs or the calendar from the
+  page, and `telar tmux mudar-socket`. Writes are now checked the way `cargar` reads, with `modulos.toml`; a new
+  shortcut for a module that is not installed is still refused, and one that was already there does not block others.
+- **In a light theme, the terminal no longer shows dark bars.** Programs draw for a dark background: Claude Code under
+  tmux puts the person's message in white (231) on a near-black gray (237). In latte, papel and the custom themes based
+  on them, the terminal now translates the 256-color palette: each gray of the ramp (232–255) sits between the theme's
+  background and text at the height it had between black and white (measured in contrast), and the cube's black and
+  white (16, 231) become the background and the text, so that message is a light bar with dark text. Every letter is
+  also kept at 4.5:1 or more against its background (xterm.js `minimumContrastRatio`), so accents meant for a dark
+  background (a yellow, a pink) stay readable. Dark themes are unchanged; switching themes applies it to open
+  terminals. A program that already draws for a light background looks inverted, as in a dark terminal.
+- **telar no longer mistakes a tmux it cannot see for a dead one.** When the cleanup of `/tmp` deletes the socket of a
+  live tmux server, `telar serve` read it as «no windows»: it forgot which threads were sleeping and any new thread
+  would have started a second server. Now `telar.mux.tmux.correr` tells alive, dead and blind apart: it finds the server
+  still bound to the socket path (`lsof` on macOS, `/proc/net/unix` on Linux; only the user's tmux processes), sends it
+  `SIGUSR1` so it recreates the socket, and retries once; it does not create the session either when the server that
+  answers lacks it and another one is still bound to the same path. If it still cannot see it, it raises `Ciego` and
+  nothing is created or deleted until it can: no `new-session` (tejer, opening a thread here or on another machine over
+  ssh, `telar mirar`, scheduled threads), no forgetting sleeping threads, no `telar hilo caidos`, and the node does not
+  publish any local thread as dead. `telar hilos` and its JSON say so (`ciego`).
+- **The action rows of a decision card no longer stick out past its right edge in Tactics.** Each row filled the card
+  with `width: 100%` plus its own padding, which only fit where boxes are border-box: the dashboard makes everything
+  content-box, so the rows, their dividing lines and their verbs ran one padding-width beyond the frame. The rows now
+  stretch to fill the band instead, and `prueba:componentes` checks in a real browser that the band and every row go
+  exactly from edge to edge, in the three densities, at a column width and on the phone, with "read more" open and
+  with the failure notice.
+- **A thread that sleeps on another machine shows its modal in this machine's page.** Its owner already published
+  `dormido` on the bus, but the node dropped it when writing `ajenos.json`, so the window of a remote thread came
+  back from `/hilos` with `dormido: null`: no modal, no animation, and waking it from its window did nothing. The node
+  now keeps `dormido`, and the owner also publishes `sueno` (since when, why, where it is moving), so a remote
+  sleeping thread arrives with the same shape as a local one, without its conversation. Waking it goes to its machine
+  over the bus (`hilo-despertar`). The same holds in both directions.
+- **The folder in a thread's bar no longer reads `../../..`.** The window of a thread that lives on another machine
+  runs mosh, and its working directory (the local client's, `/` under the service) was taken as the thread's folder.
+  Now that window has no folder of its own: the thread's `relativa` comes from its link, relative to the root of the
+  machine where its agent runs (`[remotos] raiz`), and an unlinked one sits at that root. An empty path is never
+  resolved against the process's working directory.
+- **Discarding the thread you're looking at moves on to the next one.** Discarding it from its row or its ⋯ menu now
+  shows the next thread in the bar (or the previous one if it was the last; with none left, the dashboard in the tab
+  it had). Before, a thread watched on another machine (`rem:…`) was compared by its bare name, so the page stayed on
+  its dead terminal, reconnecting and then saying it could not be opened. Its terminal is closed too, and ⌥⇧F no
+  longer goes back to a thread that's gone. While the page itself is closing a thread, its terminal waits instead of
+  reporting a failure.
+
+### Security
+
+- **A request to join the bus that comes from the bus machine itself is refused.** Through a `tailscale serve` in front
+  of the page, or from another account of that server, `tailscale whois` named the person who runs the machine, not the
+  one asking. It never gave access (every request waits for approval), but the request showed the wrong account. People
+  who join use the address with the port, or the gateway.
+- **The page no longer believes `X-Forwarded-For` on 127.0.0.1**, where any local process can write it.
+- **Who answers a decision (`por`) is set by telar, never by the caller's parameters.** On every path that reaches
+  a `contestar` action (`telar contestar`, `telar objeto … contestar`, `telar tipo … contestar`, the API, the windows),
+  the core sets `por` (`hilo:<X>` with `TELAR_HILO`, `persona` without it, `persona` from the page) and overwrites any
+  `por` in the parameters, logging a line when they said otherwise. A `contestar` query to a module without `por` is
+  refused (400). This is a guard against an agent's mistake, not against a hostile process.
+- **Over the bus, the origin's `por` travels with a `contestar`.** The node on the other machine passes it to the
+  module as it arrived, instead of computing it from its own environment or taking it from the parameters; without it,
+  400. Before, an agent on one machine could approve a draft living on another with `{"por": "persona"}`.
+
 ## [0.18.0] — 2026-12-02
 
 **No stray key starts work anymore.** The dashboard tabs lost their letters and `[atajos]` shortcuts no longer fire

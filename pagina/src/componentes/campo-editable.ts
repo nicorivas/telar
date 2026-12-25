@@ -65,8 +65,12 @@ export interface Campo {
     max?: number;
     entero?: boolean;
     unidad?: string;
-    /** texto: cuántas letras, como mucho */
+    /** texto, y un valor nuevo de una lista abierta: cuántas letras, como mucho */
     largo?: number;
+    /** lista: se puede escribir un valor que no está (el área de un proyecto): sus opciones son las que ya se usan */
+    abierta?: boolean;
+    /** qué es, en una línea: lo dice su globo, antes de cómo se cambia */
+    ayuda?: string;
     /** por qué no se puede cambiar aquí («lo manda el PMO: se cambia allá»): el campo se ve, sin editor */
     soloLectura?: string;
 }
@@ -86,6 +90,8 @@ export interface Cambio {
     deshecho?: boolean;
     /** guardado y commiteado en esta máquina, sin subir: lo sube la próxima sincronización (un repositorio de equipo) */
     local?: boolean;
+    /** lo que dijo la orden que lo llevó a su fuente antes de guardarlo (un campo con `al_cambiar`): que allá lo tomó */
+    fuente?: string;
 }
 
 // ── cómo se lee un valor ──
@@ -122,6 +128,8 @@ export function relativa(iso: string): { texto: string; tono?: Tono } {
 /** La opción de una lista que dice este valor (por su valor, su nombre o un sinónimo, sin mayúsculas ni tildes). */
 export function opcionDe(c: Campo, valor: string): OpcionCampo | undefined {
     const n = normal(valor);
+    // sin valor, ninguna (una sin nombre propio no dice «»)
+    if (!n) return undefined;
     return c.opciones?.find(o => normal(o.valor) === n || normal(o.nombre ?? '') === n || (o.sinonimos ?? []).some(s => normal(s) === n));
 }
 const normal = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -134,6 +142,8 @@ export function valorHtml(c: Campo, valor: string, o: { celda?: boolean } = {}):
     switch (c.tipo) {
         case 'lista': {
             const op = opcionDe(c, valor);
+            // en una abierta, todo lo escrito vale
+            if (!op && c.abierta) return esc(valor);
             if (!op) return `<span class="tono-atencion" title="${esc(`«${valor}» no es uno de sus valores (${(c.opciones ?? []).map(x => x.nombre ?? x.valor).join(', ')})`)}">${esc(valor)}</span>`;
             // en una celda, sin su señal: la fila ya la lleva en su ranura (el círculo del estado)
             return `${o.celda && op.senal?.circulo ? '' : senalHtml(op.senal)}${esc(op.nombre ?? op.valor)}`;
@@ -193,7 +203,7 @@ const pista = (c: Campo): string => (c.tipo === 'texto' || c.tipo === 'numero' ?
 export function ayudaCampo(c: Campo): string {
     if (c.soloLectura) return `${c.nombre}: ${c.soloLectura}`;
     const como = c.tipo === 'texto' || c.tipo === 'numero' ? 'clic o ⏎ para escribirlo' : 'clic o ⏎ para elegir otro';
-    return `${c.nombre}: ${como}${c.vacio ? ' (se puede quitar)' : ''}`;
+    return `${c.nombre}: ${c.ayuda ? `${c.ayuda} · ` : ''}${como}${c.vacio ? ' (se puede quitar)' : ''}`;
 }
 
 export interface PropsCampo {
@@ -249,6 +259,8 @@ export function lineaCambio(c: Campo, cambio: Cambio, o: { de?: string; titulo?:
     return `<div class="campo-linea" role="status" ${datos} title="${esc(`${c.nombre}: ${nombre(cambio.antes)} → ${nombre(cambio.ahora)}`
         + (cambio.local ? '\nguardado y commiteado en esta máquina; lo sube la próxima sincronización' : ''))}">`
         + `${de}${o.titulo ? `${esc(c.nombre)}: ${esc(nombre(cambio.ahora))} · ` : cambio.local ? 'guardado · ' : 'cambiado · '}${local}`
+        // lo que dijo su fuente al tomarlo («en el CRM, deal 4818»): que llegó allá, no solo aquí
+        + (cambio.fuente ? `<span class="campo-fuente">${esc(cambio.fuente)}</span> · ` : '')
         + `<a data-accion="campo-deshacer" ${datos} title="vuelve a «${esc(nombre(cambio.antes))}» (⌘Z)">deshacer</a></div>`;
 }
 
@@ -290,8 +302,10 @@ export function campoCelda(p: PropsCampo & { elegida?: boolean }): string {
     const valor = estado === 'editando' && !abreLista ? entrada(p) : `<span class="campo-texto"${entera}>${p.html ?? valorHtml(c, p.valor, { celda: true })}</span>`;
     // en la celda, lo que dice cómo va (gira, ✓, ⚠) y el candado de una que no se cambia (al pasar el mouse); la pista, no:
     // la línea de abajo ya dice que se cambia
-    const marca = c.soloLectura || estado === 'guardando' || estado === 'guardado' || estado === 'error' ? fin(c, estado, p.cambio) : '';
-    return `<span class="${clases}" role="gridcell"${p.elegida ? ' aria-selected="true"' : ''}${atributos} title="${esc(ayudaCampo(c))}">${valor}${marca}</span>`;
+    // lo escrito que no sirve: su ⚠ aquí, y el porqué en su globo y al pie (web/campos.ts, `linea`)
+    const marca = p.problema ? `<span class="campo-fin tono-peligro"><span class="i">${I.alerta}</span></span>`
+        : c.soloLectura || estado === 'guardando' || estado === 'guardado' || estado === 'error' ? fin(c, estado, p.cambio) : '';
+    return `<span class="${clases}" role="gridcell"${p.elegida ? ' aria-selected="true"' : ''}${atributos} title="${esc(p.problema ?? ayudaCampo(c))}">${valor}${marca}</span>`;
 }
 
 /** El ancho de la columna de un campo en una tabla, en letras: el del valor más largo que puede tener (su nombre, una
@@ -341,8 +355,9 @@ export function opcionesEditor(c: Campo, valor: string, o: { yo?: string } = {})
         ...(op.senal?.icono && op.senal.tono && COLOR[op.senal.tono] ? { color: COLOR[op.senal.tono] } : {}),
         ...(op.valor === rige ? { marcada: true } : {}),
     }));
-    // uno escrito fuera de la lista: arriba, marcado y apagado, para que se vea qué había
-    if (valor && !opcionDe(c, valor) && c.tipo === 'lista') xs.unshift({ label: valor, valor, marcada: true, apagada: true, description: 'fuera de la lista: elige uno de abajo' });
+    // uno escrito fuera de la lista: arriba, marcado y apagado, para que se vea qué había (en una abierta, uno más)
+    if (valor && !opcionDe(c, valor) && c.abierta) xs.unshift({ label: valor, valor, marcada: true });
+    else if (valor && !opcionDe(c, valor) && c.tipo === 'lista') xs.unshift({ label: valor, valor, marcada: true, apagada: true, description: 'fuera de la lista: elige uno de abajo' });
     if (c.vacio && valor) xs.push({ label: '', valor: '', separador: true }, { label: 'quitar', description: `queda ${c.vacio}`, valor: '', icono: I.ninguno, color: 'rojo' });
     return xs;
 }
@@ -471,6 +486,20 @@ export function opcionesPersona(c: Campo, valor: string, escrito = '', o: { yo?:
     return exacta ? calzan : calzan.length ? [...calzan, otra] : [otra];
 }
 
+/** Lo que se ofrece en el editor de una lista abierta (el área de un proyecto) con algo escrito: los valores que calzan
+ *  y, si lo escrito no es ninguno, él mismo como un valor nuevo, al final: así uno que ya está no nace dos veces. Uno más
+ *  largo de lo que cabe dice por qué no. Sin nada escrito, todos y, al final, cómo se escribe otro. */
+export function opcionesAbierta(c: Campo, valor: string, escrito = ''): { opciones: OpcionEditor[]; problema?: string } {
+    const todas = opcionesEditor(c, valor);
+    const t = escrito.trim().replace(/\s+/g, ' ');
+    if (!t) return { opciones: [...todas, { label: 'otro valor…', valor: '', apagada: true, icono: I.editar, description: 'escríbelo arriba' }] };
+    const calzan = todas.filter(x => !x.separador && x.valor && normal(`${x.label} ${x.valor}`).includes(normal(t)));
+    const exacta = opcionDe(c, t)?.valor ?? (normal(valor) === normal(t) ? valor : undefined);
+    if (exacta !== undefined) return { opciones: calzan.length ? calzan : todas.filter(x => x.valor === exacta) };
+    if (c.largo && t.length > c.largo) return { opciones: calzan, ...(calzan.length ? {} : { problema: `hasta ${c.largo} letras (lleva ${t.length})` }) };
+    return { opciones: [...calzan, { label: t, valor: t, icono: I.nuevo, description: 'valor nuevo: no está en la lista' }] };
+}
+
 /** Un campo como lo entrega telar (`editables` de un objeto, telar.campos; cli.JsonEditable), en la forma del componente:
  *  cada valor de una lista con la señal de su clase (el círculo de un estado), las personas con su nombre, y una
  *  referencia (un programa) como una lista: se ve su nombre y se guarda su clave. */
@@ -479,10 +508,15 @@ export interface Editable {
     tipo: TipoCampo | 'referencia'; nombre: string; valor?: string; plural?: string; vacio?: string;
     /** dónde vive (`{frontmatter:dueno}`, `{campo:Estado}`) */
     en?: string;
-    valores?: { valor: string; nombre?: string; clase?: string }[];
+    /** `ayuda`, una línea que explica ese valor, en el menú; `tinta`, una del tema (`cian`): el valor lleva su muestra */
+    valores?: { valor: string; nombre?: string; clase?: string; ayuda?: string; tinta?: string }[];
+    /** qué es el campo, en una línea: va en su globo */
+    ayuda?: string;
     sinonimos?: Record<string, string>;
     yo?: string;
     min?: number; max?: number; entero?: boolean; unidad?: string; largo?: number;
+    /** de una lista: se puede escribir un valor que no está */
+    abierta?: boolean;
     solo_lectura?: string;
 }
 export function desdeEditable(clave: string, e: Editable): Campo {
@@ -490,13 +524,17 @@ export function desdeEditable(clave: string, e: Editable): Campo {
     const opciones = (e.valores ?? []).map(v => ({
         valor: v.valor, ...(v.nombre ? { nombre: v.nombre } : {}),
         ...(v.clase && (CLASES_ESTADO as readonly string[]).includes(v.clase) ? { senal: ESTADO_INICIATIVA[v.clase as ClaseEstado] } : {}),
+        ...(v.tinta && /^[a-z]+$/.test(v.tinta) ? { senal: { html: `<span style="color: var(--${v.tinta})">■</span>` } } : {}),
+        ...(v.ayuda ? { ayuda: v.ayuda } : {}),
         ...(sinonimosDe(v.valor).length ? { sinonimos: sinonimosDe(v.valor) } : {}),
     }));
     return {
         clave, nombre: e.nombre || clave, tipo: e.tipo === 'referencia' ? 'lista' : e.tipo, ...(e.plural ? { plural: e.plural } : {}),
         ...(opciones.length ? { opciones } : {}), ...(e.vacio ? { vacio: e.vacio } : {}),
         ...(e.min !== undefined ? { min: e.min } : {}), ...(e.max !== undefined ? { max: e.max } : {}),
+        ...(e.abierta ? { abierta: true } : {}),
         ...(e.entero ? { entero: true } : {}), ...(e.unidad ? { unidad: e.unidad } : {}), ...(e.largo ? { largo: e.largo } : {}),
+        ...(e.ayuda ? { ayuda: e.ayuda } : {}),
         ...(e.solo_lectura ? { soloLectura: e.solo_lectura } : {}),
     };
 }

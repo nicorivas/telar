@@ -2,6 +2,9 @@
 
     telar archivo foto.png --a laptop           queda en `[bus] entrada` de esa máquina (nunca pisa otro)
 
+Dice dónde quedó con la máquina delante (`laptop:~/telar-entrada/foto.png`): así hay que nombrarlo, porque la ruta
+sola, escrita en un hilo de otra máquina, se busca en esa otra.
+
 Hasta 25 MB: lo grande va en trozos de 700 KB (lo que cabe en un mensaje del bus) y se junta allá; para más, git o el panel.
 """
 
@@ -31,5 +34,6 @@ def main(argv: list[str], ctx) -> int:
         return _comun.queja(str(e))
     if o.json:
         return _comun.escribir_json(r)
-    print(f"{o.a}: {r['ruta']} ({r['bytes']} bytes)")
+    print(f"{r['direccion'] or o.a + ': ?'} ({r['bytes']} bytes)")
+    print(f"  la ruta es de {o.a}: para nombrarla, escríbela así, con la máquina delante")
     return 0

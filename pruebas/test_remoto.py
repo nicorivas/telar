@@ -10,7 +10,9 @@ import os
 import shlex
 import subprocess
 import tempfile
+import shutil
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from comun import Prueba  # noqa: E402  (pone src/ en el camino)
@@ -140,6 +142,49 @@ class Llevar(Prueba):
             (raiz / "proyecto" / "a.txt").write_text("x", encoding="utf-8")
             p = sin_subir.revisar(config, raiz / "proyecto", None)
             self.assertIn("1 sin commitear en su carpeta", sin_subir.lineas(p)[0])
+
+
+class CrearAllaSinVerATmux(Prueba):
+    """El guion con que se abre un hilo allá por ssh (`crear_alla`), corrido aquí con un `tmux` y un `pgrep` de mentira:
+    si allá no se ve a tmux (no conecta y corre alguno), no levanta la sesión, que sería un segundo servidor."""
+
+    def correr(self, dice_tmux: str, corre_alguno: bool) -> tuple[int, list[str]]:
+        carpeta = Path(tempfile.mkdtemp(prefix="telar-crear-alla-"))
+        self.addCleanup(shutil.rmtree, carpeta, True)
+        anotado = carpeta / "tmux.log"
+        (carpeta / "tmux").write_text(
+            "#!/bin/sh\n"
+            f"echo \"$*\" >> {shlex.quote(str(anotado))}\n"
+            'case "$1" in\n'
+            f"  has-session) echo {shlex.quote(dice_tmux)} >&2; exit 1;;\n"
+            "  new-session|new-window) echo @9;;\n"
+            "esac\n")
+        (carpeta / "pgrep").write_text(f"#!/bin/sh\nexit {0 if corre_alguno else 1}\n")
+        for f in ("tmux", "pgrep"):
+            (carpeta / f).chmod(0o755)
+        guiones = []
+        with unittest.mock.patch.object(r, "_ssh", side_effect=lambda remoto, g, *a: guiones.append(g) or (1, "", "")):
+            with self.assertRaises(Exception):
+                r.crear_alla(Config(sesion="telar"), CASA, "Faro", "claude")
+        entorno = {k: v for k, v in os.environ.items() if k != "TMUX"}
+        entorno["PATH"] = f"{carpeta}:/usr/bin:/bin"
+        hecho = subprocess.run(["bash", "-c", guiones[0]], capture_output=True, text=True, env=entorno, timeout=10)
+        ordenes = anotado.read_text().splitlines() if anotado.exists() else []
+        return hecho.returncode, [o.split()[0] for o in ordenes]
+
+    def test_sin_ver_a_tmux_no_levanta_otro(self):
+        for dice in ("error connecting to /tmp/tmux-1000/default (No such file or directory)",
+                     "no server running on /tmp/tmux-1000/default"):
+            with self.subTest(dice=dice):
+                codigo, ordenes = self.correr(dice, corre_alguno=True)
+                self.assertEqual(codigo, 3)
+                self.assertNotIn("new-session", ordenes)
+
+    def test_muerto_o_sin_la_sesion_la_levanta_como_siempre(self):
+        for dice, corre in (("no server running on /tmp/tmux-1000/default", False), ("can't find session: =telar", True)):
+            with self.subTest(dice=dice):
+                codigo, ordenes = self.correr(dice, corre_alguno=corre)
+                self.assertIn("new-session", ordenes)
 
 
 class SesionesQueNacieronAlla(unittest.TestCase):

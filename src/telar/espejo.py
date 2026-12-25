@@ -20,20 +20,34 @@ laptop no lo toca, y entrar a su terminal no es posible desde aquí (su agente v
 Una foto es **vigente** mientras tenga menos de `VIGENTE` segundos; pasado eso el laptop se
 da por apagado y se sigue mostrando la última, atenuada y con su edad. El contrato está en
 docs/contratos.md.
+
+**Cómo viaja** (`claves`, `empacar`, `abrir`). La foto va comprimida con gzip y sin los archivados, en la clave
+`foto.<persona>.<maquina>`; los archivados, comprimidos, en `archivados.<persona>.<maquina>`, solo cuando cambian. Así
+cada foto pesa unos pocos KB y no las decenas que pesaba entera: el laptop la sube por un túnel lento, y la misma
+conexión lleva los pedidos (14-dic-2026: 80 KB cada pocos segundos tapaban la conexión 10 a 20 s). Un telar de antes
+la publicaba entera y sin comprimir en `<persona>.<maquina>`, la clave que él lee: esa se sigue leyendo, y se sigue
+publicando solo mientras alguna máquina en línea la mande así (`hace_falta_la_vieja`).
 """
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import os
 import re
 import socket
 import tempfile
 import time
+import zlib
 from datetime import datetime
 from pathlib import Path
 
 VERSION = 1
+#: cómo llegó una foto: entera y sin comprimir, en la clave de antes (un telar de antes), o liviana, en `foto.…`
+FORMATO_VIEJO, FORMATO_LIVIANO = 1, 2
+#: el prefijo de las claves de la foto liviana y de los archivados, en el almacén del espejo
+PREFIJO_FOTO, PREFIJO_ARCHIVADOS = "foto", "archivados"
 #: cuánto vive una foto como «en línea» (segundos). El laptop publica cada ~30 s.
 VIGENTE = 120.0
 #: lo más que se acepta de una foto: un telar con cientos de hilos pesa decenas de KB.
@@ -43,7 +57,9 @@ NOMBRE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 #: qué campos de cada hilo viajan (el resto —ruta absoluta, sesiones, conversaciones— se queda allá)
 CAMPOS = ("nombre", "atencion", "vivo", "activo", "prioridad", "tiempo", "visto", "relativa", "arquetipo", "remoto",
           "publico", "etiquetas", "padre", "sin_ver", "atencion_desde", "agente", "dormido", "conv_bytes", "conv_crecio",
-          "borradores")
+          "borradores", "notas", "notas_nuevas", "operando")
+#: de uno cuya terminal telar está operando (telar.rotacion.operacion), lo que viaja en `operando`: la barra de su hilo
+OPERANDO = ("operacion", "origen", "paso", "espera", "desde", "paso_desde")
 #: de uno que duerme, lo que viaja en `sueno` (telar.dormir.json_dormido sin su conversación): el modal de la página
 SUENO = ("desde", "porque", "cede")
 
@@ -86,6 +102,78 @@ def carpeta(config) -> Path:
     return Path(config.estado) / "espejos"
 
 
+def carpeta_archivados(config) -> Path:
+    """Donde se guardan los archivados de cada máquina, aparte de su foto: llegan por su clave y cuando cambian."""
+    return carpeta(config) / "archivados"
+
+
+# ── cómo viaja ─────────────────────────────────────────────────────────────────
+
+def claves(persona: str, maquina: str) -> dict[str, str]:
+    """Las claves de una máquina en el almacén del espejo: `vieja` (la entera, la que lee un telar de antes), `foto`
+    (la liviana) y `archivados`."""
+    return {"vieja": f"{persona}.{maquina}", "foto": f"{PREFIJO_FOTO}.{persona}.{maquina}",
+            "archivados": f"{PREFIJO_ARCHIVADOS}.{persona}.{maquina}"}
+
+
+def de_la_clave(clave: str, persona: str) -> tuple[str, str] | None:
+    """(qué es, de qué máquina) para una clave del almacén: ("vieja" | "foto" | "archivados", máquina). None si es de
+    otra persona o no se entiende."""
+    partes = clave.split(".")
+    if len(partes) == 2 and partes[0] == persona:
+        return "vieja", partes[1]
+    if len(partes) == 3 and partes[0] in (PREFIJO_FOTO, PREFIJO_ARCHIVADOS) and partes[1] == persona:
+        return partes[0], partes[2]
+    return None
+
+
+def partir(f: dict) -> tuple[dict, list[dict], str]:
+    """(la foto sin los archivados, los archivados, su firma): lo que viaja en cada clave. La firma cambia solo si
+    cambian los archivados, y con ella quien publica sabe si tiene que volver a mandarlos."""
+    archivados = list(f.get("archivados") or [])
+    liviana = {k: v for k, v in f.items() if k != "archivados"}
+    firma = hashlib.sha1(json.dumps(archivados, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+    return liviana, archivados, firma
+
+
+def empacar(datos) -> bytes:
+    """JSON comprimido con gzip, sin la hora dentro (dos iguales dan los mismos bytes)."""
+    return gzip.compress(json.dumps(datos, ensure_ascii=False).encode(), compresslevel=6, mtime=0)
+
+
+def abrir(valor: bytes | str) -> str:
+    """El texto de lo que llegó: JSON tal cual (un telar de antes) o comprimido con gzip. Lo comprimido se abre con
+    tope: más de `MAXIMO` descomprimido se rechaza, como una foto sin comprimir de ese tamaño."""
+    if isinstance(valor, str):
+        return valor
+    if valor[:2] != b"\x1f\x8b":
+        try:
+            return valor.decode()
+        except UnicodeDecodeError as e:
+            raise ErrorDeEspejo(f"la foto no es texto: {e}") from e
+    d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        crudo = d.decompress(valor, MAXIMO + 1)
+    except zlib.error as e:
+        raise ErrorDeEspejo(f"la foto comprimida está rota: {e}") from e
+    if len(crudo) > MAXIMO or d.unconsumed_tail:
+        raise ErrorDeEspejo(f"la foto pesa más de {MAXIMO // 1024} KB")
+    try:
+        return crudo.decode()
+    except UnicodeDecodeError as e:
+        raise ErrorDeEspejo(f"la foto no es texto: {e}") from e
+
+
+def hace_falta_la_vieja(config, yo: str, ahora: float | None = None) -> bool:
+    """Si hay que publicar además la foto entera en la clave de antes: sí mientras alguna otra máquina en línea la
+    mande así (un telar de antes, que solo lee esa). Una que no se sabe cómo llegó (guardada por un telar de antes de
+    este, aquí) cuenta como de antes, hasta que llegue la siguiente."""
+    for f in leer_todos(config, ahora):
+        if f.get("nombre") != yo and f.get("en_linea") and f.get("formato") != FORMATO_LIVIANO:
+            return True
+    return False
+
+
 def nombre_de_esta_maquina() -> str:
     """El nombre corto y en minúsculas de esta máquina, apto para nombre de archivo."""
     return nombre_valido(socket.gethostname().split(".")[0]) or "maquina"
@@ -125,7 +213,7 @@ def marcas_de(config) -> dict:
 
 
 def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: list[dict] | None = None,
-         vista: str = "", agentes: list[dict] | None = None, marcas: dict | None = None) -> dict:
+         vista: str = "", agentes: list[dict] | None = None, marcas: dict | None = None, numeros: dict | None = None) -> dict:
     """La foto de los hilos de este telar, lista para viajar. Los archivados, aparte (`archivados`), con poco: los suyos,
     no los que aquí se archivaron siendo de otra máquina (`dueno`) ni las ventanas que miran a otra. `web`: la dirección de su
     página, si la sirve (las otras máquinas le reenvían por ahí las terminales de sus hilos). `mirando`: lo que se mira
@@ -133,7 +221,8 @@ def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: 
     cómo se llama esta máquina en las sesiones con que mira las ventanas de otra (`ver-<n>-<vista>`). `agentes`: sus
     agentes residentes (`agentes_de`); None, no van. `marcas`: las marcas de sus agentes eliminados y traídos de vuelta
     (telar.agentes.marcas_propias), que las otras máquinas respetan mientras su copia del repositorio no trae el
-    movimiento; None o vacías, no van."""
+    movimiento; None o vacías, no van. `numeros`: hasta dónde va cada colección aquí (telar.cambios.numeros), para que la
+    otra sepa qué le falta."""
     from telar.ordenes import _comun
 
     hilos, archivados = [], []
@@ -170,6 +259,10 @@ def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: 
         salida["agentes"] = agentes
     if marcas:
         salida["agentes_marcas"] = marcas
+    if numeros:
+        from telar import cambios
+
+        salida["cambios"] = {c: [m.n, m.serie] for c, m in numeros.items() if c not in cambios.LOCALES}
     return salida
 
 
@@ -212,9 +305,15 @@ def validar(datos: object, de: str) -> dict:
         sueno = h.get("sueno")
         if limpio.get("dormido") and isinstance(sueno, dict):
             limpio["sueno"] = {k: sueno[k][:200] if isinstance(sueno.get(k), str) else "" for k in SUENO}
-        if "borradores" in limpio and (isinstance(limpio["borradores"], bool) or not isinstance(limpio["borradores"], int)
-                                       or not 0 <= limpio["borradores"] <= 1000):
-            del limpio["borradores"]
+        # si telar opera su terminal allá: solo lo que la barra sabe leer, en texto
+        if "operando" in limpio:
+            op = limpio["operando"]
+            limpio["operando"] = ({k: op[k][:40] if isinstance(op.get(k), str) else "" for k in OPERANDO}
+                                  if isinstance(op, dict) and isinstance(op.get("paso"), str) else None)
+        # cuántas notas tiene a la vista, y cuántas de un hilo o un agente sin ver (telar.notas_hilo; `borradores`, lo de antes)
+        for k in ("borradores", "notas", "notas_nuevas"):
+            if k in limpio and (isinstance(limpio[k], bool) or not isinstance(limpio[k], int) or not 0 <= limpio[k] <= 1000):
+                del limpio[k]
         if "conv_bytes" in limpio and (isinstance(limpio["conv_bytes"], bool) or not isinstance(limpio["conv_bytes"], int)
                                        or limpio["conv_bytes"] < 0):
             limpio["conv_bytes"] = None
@@ -237,6 +336,13 @@ def validar(datos: object, de: str) -> dict:
                              if isinstance(m, dict) and isinstance(m.get("maquina"), str) and isinstance(m.get("hilo"), str)]
     if isinstance(datos.get("vista"), str) and re.fullmatch(r"[a-z0-9-]{1,20}", datos["vista"]):
         limpia["vista"] = datos["vista"]
+    # hasta dónde van sus colecciones (telar.cambios): solo los pares bien formados
+    if isinstance(datos.get("cambios"), dict):
+        from telar import cambios
+
+        limpia["cambios"] = {c: [p[0], p[1]] for c, p in list(datos["cambios"].items())[:200]
+                             if cambios.COLECCION.fullmatch(c) and c not in cambios.LOCALES and isinstance(p, list)
+                             and len(p) == 2 and type(p[0]) is int and p[0] > 0 and isinstance(p[1], str)}
     # sus agentes residentes: solo los que se entienden (una clave de carpeta, un nombre y un mundo de texto); una foto
     # de un telar de antes no los trae
     if isinstance(datos.get("agentes"), list):
@@ -260,39 +366,115 @@ def validar(datos: object, de: str) -> dict:
     return limpia
 
 
-def guardar(config, de: str, crudo: str) -> dict:
-    """Recibe una foto (JSON) de la máquina `de` y la guarda con la hora de llegada.
-
-    La hora es la de *este* reloj, no la que diga la foto: la edad se mide donde se lee, y un
-    laptop con la hora corrida no puede hacerse pasar por vigente. Se escribe a un temporal y
-    se renombra, así que quien lea nunca ve medio archivo."""
-    if len(crudo.encode()) > MAXIMO:
-        raise ErrorDeEspejo(f"la foto pesa más de {MAXIMO // 1024} KB")
-    try:
-        datos = json.loads(crudo)
-    except ValueError as e:
-        raise ErrorDeEspejo(f"la foto no es JSON: {e}") from e
-    limpia = validar(datos, de)
-    limpia["recibido"] = time.time()
-    dest = carpeta(config)
+def _escribir(dest: Path, nombre: str, datos: dict) -> None:
+    """`datos` en `dest/nombre`, privado: a un temporal que se renombra, así quien lea nunca ve medio archivo."""
     dest.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=dest, prefix=".espejo.")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(limpia, f, ensure_ascii=False)
+            json.dump(datos, f, ensure_ascii=False)
         os.chmod(tmp, 0o600)
-        os.replace(tmp, dest / f"{de}.json")
+        os.replace(tmp, dest / nombre)
     except BaseException:
         try:
             os.unlink(tmp)
         except OSError:
             pass
         raise
+
+
+def _json(valor: bytes | str) -> object:
+    texto = abrir(valor)
+    if len(texto.encode()) > MAXIMO:
+        raise ErrorDeEspejo(f"la foto pesa más de {MAXIMO // 1024} KB")
+    try:
+        return json.loads(texto)
+    except ValueError as e:
+        raise ErrorDeEspejo(f"la foto no es JSON: {e}") from e
+
+
+def _instante(iso) -> float:
+    try:
+        return datetime.fromisoformat(str(iso)).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def guardar(config, de: str, crudo: bytes | str, *, formato: int = FORMATO_VIEJO) -> dict | None:
+    """Recibe una foto de la máquina `de` (JSON, o JSON comprimido con gzip) y la guarda con la hora de llegada y
+    cómo llegó (`formato`). None si no se guardó porque ya hay una mejor: una vieja (la clave de antes) de una máquina
+    que ya manda la liviana y sigue en línea, o una más antigua que la guardada (las dos claves pueden llegar en
+    cualquier orden).
+
+    La hora es la de *este* reloj, no la que diga la foto: la edad se mide donde se lee, y un
+    laptop con la hora corrida no puede hacerse pasar por vigente. Se escribe a un temporal y
+    se renombra, así que quien lea nunca ve medio archivo."""
+    limpia = validar(_json(crudo), de)
+    if formato == FORMATO_VIEJO:
+        try:
+            guardada = json.loads((carpeta(config) / f"{de}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            guardada = None
+        if isinstance(guardada, dict) and guardada.get("formato") == FORMATO_LIVIANO:
+            try:
+                vigente = time.time() - float(guardada.get("recibido") or 0) < VIGENTE
+            except (TypeError, ValueError):
+                vigente = False
+            # si dejó de mandar la liviana (volvió a un telar de antes), su vieja vale de nuevo cuando la liviana
+            # se apaga; una vieja más antigua que la liviana guardada es la que quedó en el bus de antes
+            if vigente or _instante(limpia.get("publicado")) < _instante(guardada.get("publicado")):
+                return None
+    limpia["recibido"] = time.time()
+    limpia["formato"] = formato if formato in (FORMATO_VIEJO, FORMATO_LIVIANO) else FORMATO_VIEJO
+    _guardar_y_numerar(config, carpeta(config), de, limpia)
     return limpia
 
 
+#: lo que cambia en cada foto aunque nada haya cambiado en sus hilos: no cuenta como un cambio (los `cambios` de allá
+#: llegan por su cuenta, cada colección con sus números)
+_HORAS = ("recibido", "publicado", "cambios")
+
+
+def _guardar_y_numerar(config, dest: Path, de: str, datos: dict) -> None:
+    """Guarda lo que llegó de la máquina `de`, y lo numera en `espejos` si dice algo distinto de lo que había: la foto
+    llega cada 30 s, casi siempre igual. Que esa máquina se fue o volvió lo numera telar.vigilancia."""
+    from telar import cambios
+
+    sin_horas = lambda d: {k: v for k, v in d.items() if k not in _HORAS}  # noqa: E731
+    try:
+        antes = json.loads((dest / f"{de}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        antes = None
+    _escribir(dest, f"{de}.json", datos)
+    if not isinstance(antes, dict) or sin_horas(antes) != sin_horas(json.loads(json.dumps(datos))):
+        cambios.anotar(config, "espejos", f"maquina:{de}", "foto", por="telar")
+
+
+def guardar_archivados(config, de: str, crudo: bytes | str) -> list[dict]:
+    """Los archivados de la máquina `de`, que llegan aparte de su foto (`archivados.<persona>.<maquina>`):
+    `{"version": 1, "firma": …, "archivados": [...]}`, limpios como los de una foto."""
+    if not NOMBRE.match(de or ""):
+        raise ErrorDeEspejo(f"«{de}» no es un nombre de máquina válido (a-z, 0-9, - y _; hasta 32)")
+    datos = _json(crudo)
+    if not isinstance(datos, dict) or datos.get("version") != VERSION or not isinstance(datos.get("archivados"), list):
+        raise ErrorDeEspejo(f"archivados de otra versión, o sin lista (esta entiende la {VERSION})")
+    limpios = [_archivado_limpio(a) for a in datos["archivados"][:MAX_ARCHIVADOS]
+               if isinstance(a, dict) and isinstance(a.get("nombre"), str) and a["nombre"]]
+    _guardar_y_numerar(config, carpeta_archivados(config), de, {"recibido": time.time(), "archivados": limpios})
+    return limpios
+
+
+def _archivados_guardados(config, nombre: str) -> list[dict] | None:
+    try:
+        d = json.loads((carpeta_archivados(config) / f"{nombre}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d.get("archivados") if isinstance(d, dict) and isinstance(d.get("archivados"), list) else None
+
+
 def leer_todos(config, ahora: float | None = None) -> list[dict]:
-    """Las fotos guardadas, con su edad y si siguen vigentes. Un archivo roto se dice, no se esconde."""
+    """Las fotos guardadas, con su edad y si siguen vigentes. Un archivo roto se dice, no se esconde. Los archivados
+    de una foto liviana salen de lo que llegó aparte (`guardar_archivados`); los de una vieja, de la foto misma."""
     ahora = time.time() if ahora is None else ahora
     salida = []
     for ruta in sorted(carpeta(config).glob("*.json")):
@@ -304,12 +486,17 @@ def leer_todos(config, ahora: float | None = None) -> list[dict]:
             salida.append({"nombre": nombre, "error": f"no se pudo leer: {e}", "en_linea": False, "edad": None, "hilos": []})
             continue
         edad = max(0.0, ahora - recibido)
+        if "archivados" not in datos and datos.get("formato") == FORMATO_LIVIANO:
+            archivados = _archivados_guardados(config, nombre)
+            if archivados is not None:
+                datos["archivados"] = archivados
         salida.append({
             "nombre": nombre, "en_linea": edad < VIGENTE, "edad": round(edad, 1),
             "recibido": recibido, "publicado": datos.get("publicado", ""), "telar": datos.get("telar", ""),
             "sesion": datos.get("sesion", ""), "web": datos.get("web", ""), "hilos": datos.get("hilos", []),
             # lo que se mira allá y cómo se llama en las sesiones con que mira (telar.dormir); sin ellas, no vienen
-            **{k: datos[k] for k in ("mirando", "vista", "agentes", "archivados", "agentes_marcas") if k in datos},
+            **{k: datos[k] for k in ("mirando", "vista", "agentes", "archivados", "agentes_marcas", "formato")
+               if k in datos},
         })
     return salida
 

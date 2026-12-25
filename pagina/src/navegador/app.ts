@@ -26,25 +26,36 @@ import * as version from '../web/version';
 import * as jornadaCab from '../web/jornada';
 import * as recarga from '../web/recarga';
 import * as lado from '../web/lado';
-import * as borradores from '../web/borradores';
+import * as respuestas from '../web/respuestas';
+import * as notasHilo from '../web/notas-hilo';
 import * as anchos from '../web/anchos';
 import * as modos from '../web/modos';
 import * as buscador from '../web/buscador';
 import * as buscadores from '../web/buscadores';
+import * as siNos from '../web/si-no';
 import * as mensajes from '../web/mensaje';
+import * as camposTarjeta from '../web/tarjeta-campo';
+import { guardar as guardarLocal, leer as leerLocal } from '../web/guardado';
 import * as pestanasWeb from '../web/pestanas';
 import * as atajosPestanas from '../web/atajos-pestanas';
 import * as buscadorHilos from '../web/buscador-hilos';
 import * as hallados from '../web/hallados';
 import { type Vista, vista, VISTAS } from '../web/vistas-hilo';
 import { barra as barraPantalla, fueraDeLaBarra } from '../componentes/pantalla';
-import { modosAdentro, mundoBoton } from '../componentes/modos-mundos';
+import { barraDeHilo, esOperando, type Operando } from '../componentes/operando';
+import { semillaDe } from '../componentes/estado-terminal';
+import { animarTodas } from '../web/animaciones';
+import { conQuitar, modoPuesto, mundoBoton } from '../componentes/modos-mundos';
 import * as mundo from '../web/mundo';
 import * as mundosVentana from '../web/mundos-ventana';
+import * as modosVentana from '../web/modos-ventana';
 import * as franja from '../web/franja';
 import * as pulso from '../web/pulso';
 import * as vigia from '../web/vigia';
 import * as avisosArchivos from '../web/avisos-archivos';
+import * as cambios from '../web/cambios';
+import * as eventos from '../web/eventos';
+import * as proyectosLista from '../web/proyectos-lista';
 import * as camposSubidas from '../web/campos-subidas';
 import * as reposAlDia from '../web/repos-al-dia';
 import * as dormidos from '../web/dormidos';
@@ -52,6 +63,7 @@ import { Vigia as VigiaVentanas, montarSilencio } from '../web/ventanas';
 import { dondeVive, partirVista, Seguidor } from '../web/donde-vive';
 import * as globo from '../web/globo';
 import * as juntar from '../web/juntar';
+import { propia } from '../web/teclado';
 
 
 // el globo de la casa: lo que dice cada cosa (su `title`) al pasar el mouse, al instante y en toda la página
@@ -119,6 +131,8 @@ const TOPE = 8;
 const usadas: string[] = [];
 /** Cierra la terminal de un hilo que ya no la tiene (archivado, cerrado). */
 function soltar(hilo: string): void {
+    // el foco (⌥⇧F) ya no vuelve a uno que no está
+    if (ultimoHilo === hilo) ultimoHilo = '';
     const llave = `term:${hilo}`;
     if (!montadas.has(llave)) return;
     cerrarVista(llave);
@@ -145,8 +159,8 @@ function vueltaA(o: string): Vuelta | null {
     return { nombre: como ? `${nombre} · ${vista(como)?.nombre ?? como}` : nombre, ir: () => mostrar(o) };
 }
 
-/** Una dirección (`tipo:id[@máquina]`) en la vista de siempre de su objeto: una tarea, en su ficha (con «‹» de vuelta
- *  a lo que se veía); un archivo o un proyecto, en el visor (el proyecto, su carpeta); una pestaña del dashboard
+/** Una dirección (`tipo:id[@máquina]`) en la vista de siempre de su objeto: una tarea con su archivo, en su ficha (con «‹»
+ *  de vuelta a lo que se veía); un archivo o un proyecto, en el visor (el proyecto, su carpeta); una pestaña del dashboard
  *  (`pestana:<nombre>`), el dashboard en ella; un hilo de la lista (en esa máquina, si la dice), el hilo, como un clic
  *  en la barra. Si no es de esas, o es un hilo que la lista no tiene,
  *  false: la vista del objeto (web/objeto.ts), que dice si existe y deja escribirle. */
@@ -154,6 +168,8 @@ function abrirDireccion(direccion: string): boolean {
     const { tipo, id, maquina } = partirDireccion(direccion);
     const alla = maquina && maquina !== modelo.aqui ? maquina : '';
     if (!id) return false;
+    // la que es una casilla de un documento no tiene ficha: la vista del objeto, con lo que se le puede hacer
+    if (cli.esCasilla(direccion)) return false;
     if (tipo === 'tarea') { void hoy.abrirTarea(JSON.stringify(['tareas', id, id]), vueltaA(actual) ?? undefined); return true; }
     // una pestaña del dashboard (`pestana:calendario`, o la de un módulo por su nombre): el dashboard, en ella
     if (tipo === 'pestana') { mostrar('dashboard'); void hoy.irAPestanaNombrada(id); return true; }
@@ -234,6 +250,8 @@ function mostrar(que: string): void {
     // lo que se mira no se duerme (web/dormidos.ts). Mostrar uno dormido no lo despierta: se ve su modal (web/dormido.ts)
     mirador.decir(que, document.hidden);
     ubicarCampo();
+    // lo que no se veía no se releía: si quedó atrás, ahora
+    cambios.revisarTodas();
 }
 
 /** Dónde se está, a la izquierda de la cabecera (indice.html, componentes/cabecera.ts): la máquina que se mira y la
@@ -276,14 +294,14 @@ barra.montar(document.getElementById('barra')!);
 // arriba de la barra, la franja de avisos: el estado del sistema y de los hilos (web/franja.ts; lo que mira, web/vigia.ts)
 franja.montar(document.getElementById('barra')!);
 // debajo, la última pasada de pulso que no has visto, si hay un pulso declarado (web/pulso.ts)
-void pulso.montar(document.getElementById('barra')!);
+void pulso.montar(document.getElementById('barra')!, (direccion, salir) => hoy.contestar(direccion, salir));
 vigia.vigilar();
 // y lo que dicen los archivos de aviso declarados (`[avisos]`), en la misma franja (web/avisos-archivos.ts)
 avisosArchivos.vigilar();
 // y lo que no subió de un campo cambiado desde la página (telar.campos), en la misma franja (web/campos-subidas.ts)
 camposSubidas.vigilar();
 // y los repositorios que van atrás de los suyos de arriba o tienen commits sin subir, con «traer» (web/repos-al-dia.ts)
-reposAlDia.vigilar({ sincronizar: tecla => hoy.lanzarAtajo(tecla), traido: () => hoy.traidoDeArriba() });
+reposAlDia.vigilar({ sincronizar: tecla => hoy.lanzarAtajo(tecla), traido: () => hoy.traidoDeArriba(), ocupada: recarga.ocupada });
 hoy.alCambiarFoco = () => {
     const app = hoy.appActual;
     if (barra.appActiva === app) return;
@@ -295,7 +313,7 @@ barra.pestanasDashboard = () => hoy.pestanas();
 // (también la app: al salir de ella a una pestaña, su fila dejaba de ser la que se ve y seguía marcada)
 // los atajos de teclado de las pestañas (`atajo = "⌥W"`, web/atajos-pestanas.ts): desde cualquier lugar, aunque el
 // dashboard no se haya abierto todavía; se leen al arrancar y con cada pintada (la configuración pudo cambiar)
-atajosPestanas.montar(pestana => { mostrar('dashboard'); void hoy.irAPestanaNombrada(pestana, true, '', true); });
+atajosPestanas.montar(pestana => { mostrar('dashboard'); void hoy.irAPestanaNombrada(pestana, true, '', true, true); });
 void cli.config().then(r => atajosPestanas.poner(r.datos));
 hoy.alPintar = () => { const cfg = hoy.config(); if (cfg) atajosPestanas.poner(cfg); barra.pestanaActiva = hoy.pestanaActiva(); barra.appActiva = hoy.appActual; barra.refrescar(); ponerApps(); pintarModos(); if (actual === 'dashboard') { ubicarCampo(); decirDonde(); } };
 // cambiar de modo puede prender, apagar o mover el campo
@@ -314,6 +332,9 @@ window.addEventListener('drop', e => { if (e.dataTransfer?.types.includes('Files
 // columna ancha
 // una versión nueva de telar, arriba (web/version.ts): un clic la instala; si no se puede desde aquí, ⚙ versión
 lado.montar();
+// la hoja «comentarios» pide otra vista del hilo: la conversación, donde se comenta, o la lectura, que va a una respuesta
+// más vieja (web/respuestas.ts)
+respuestas.alAbrirVista(v => cambiarVista(v));
 // el ancho de la barra y de la ficha, arrastrando su línea (web/anchos.ts)
 anchos.montarEnPagina();
 version.vigilar(() => { mostrar('dashboard'); void hoy.irAPestana('config', 'version'); });
@@ -338,12 +359,12 @@ buscador.registrar({
         })),
     ],
 });
-// las notas del hilo que se ve (web/borradores.ts): ir a su caja, como ⌥B
+// las notas del hilo que se ve (web/notas-hilo.ts): ir a su caja, como ⌥B
 buscador.registrar({
-    clave: 'borradores', nombre: 'este hilo', orden: 2, color: 'violeta',
-    resultados: () => borradores.deHilo() ? [{ titulo: `notas de «${borradores.deHilo()}»`, icono: I.borrador,
-        detalle: `${borradores.cuantos() || 'ninguna'} guardada${borradores.cuantos() === 1 ? '' : 's'} · ⌥B`,
-        claves: 'borrador borradores prompt guardar scratch notas siguiente', peso: 30, abrir: () => borradores.enfocar() }] : [],
+    clave: 'notas-hilo', nombre: 'este hilo', orden: 2, color: 'violeta',
+    resultados: () => notasHilo.deHilo() ? [{ titulo: `notas de «${notasHilo.deHilo()}»`, icono: I.borrador,
+        detalle: `${notasHilo.cuantos() || 'ninguna'}${notasHilo.nuevas() ? `, ${notasHilo.nuevas()} nueva${notasHilo.nuevas() === 1 ? '' : 's'}` : ''} · ⌥B`,
+        claves: 'notas nota anotar recordar memoria borrador borradores prompt guardar scratch siguiente', peso: 30, abrir: () => notasHilo.enfocar() }] : [],
 });
 buscador.registrar({
     clave: 'modos', nombre: 'modos', orden: 4, color: 'amarillo',
@@ -358,6 +379,11 @@ buscador.registrar({
         { titulo: 'hilo nuevo', icono: I.nuevo, detalle: 'un tab con su agente', claves: 'nuevo crear abrir', abrir: () => ui.orden('telar.nuevo') },
         { titulo: 'agente nuevo', icono: I.nuevo, detalle: 'un agente residente: su carpeta', claves: 'nuevo crear', abrir: () => ui.orden('telar.agenteNuevo') },
         { titulo: 'máquinas', icono: I.maquinas, detalle: 'tus máquinas y los servidores', claves: 'servidores maquinas', abrir: () => { location.href = '/maquinas'; } },
+        // claro u oscuro, como el botón de la cabecera (sin tecla suelta: en el dashboard las letras son atajos)
+        ((claro: boolean) => ({ titulo: claro ? 'tema oscuro' : 'tema claro', icono: claro ? I.luna : I.sol,
+            detalle: `la pareja ${claro ? 'oscura' : 'clara'} del tema que rige · en este navegador`,
+            claves: `tema luz colores ${claro ? 'oscuro noche dark' : 'claro dia light'}`,
+            abrir: () => { modos.alternarLuz(); pintarLuz(); } }))(modos.luzVista() === 'claro'),
         { titulo: 'actualizar la lista', icono: I.releer, detalle: 'volver a leer los hilos', claves: 'refrescar', abrir: () => ui.orden('telar.actualizar') },
         // los atajos de [atajos]: ninguno tiene tecla (una letra suelta no encarga trabajo), y los de «hoy», ni botón
         ...hoy.atajosDeclarados().map(a => ({ titulo: a.nombre, icono: I.agente, detalle: a.descripcion || a.mensaje,
@@ -366,6 +392,12 @@ buscador.registrar({
         ...ventanas.hay ? [{ titulo: ventanas.silencio.a_mano ? 'que vuelvan a salir las ventanas' : 'no molestar', icono: I.silencio,
             detalle: ventanas.silencio.a_mano ? 'ahora en silencio: las de los módulos esperan' : 'que no salga ninguna ventana de un módulo',
             claves: 'silencio no molestar ventanas foco', abrir: () => ventanas.silenciar() }] : [],
+        // lo hecho que ya se vio, por día (también un clic en su línea con todo visto: web/pulso.ts)
+        ...pulso.hay() ? [{ titulo: 'lo hecho: anteriores', icono: I.pulso, detalle: 'lo que hicieron los agentes cada día, visto o no · verlas no marca nada',
+            claves: 'pulso pasadas agentes hicieron deshacer anteriores vistas historial ayer', abrir: () => pulso.anteriores() }] : [],
+        // la ventana de modos (también ⌥M y un clic en el modo de la banda)
+        { titulo: 'cambiar de modo', icono: I.modo, detalle: `ahora ${modos.puesto().nombre} · ⌥M`,
+            claves: `modo modos ${modos.permitidos().map(m => m.nombre).join(' ')}`, abrir: () => modosVentana.abrir(opcionesModos) },
         // con mundos declarados: la ventana de mundos (también ⌘M y un clic en el mundo de la banda)
         ...mundo.declarados().length ? [{ titulo: 'cambiar de mundo', icono: I.planeta, detalle: `ahora ${mundo.mundo()?.nombre ?? 'ambos'} · ⌘M`,
             claves: `mundo mundos ${mundo.declarados().map(m => m.nombre).join(' ')} ambos`, abrir: () => mundosVentana.abrir(opcionesMundos) }] : [],
@@ -390,24 +422,43 @@ buscador.alFinal('en todo', 'cian', q => ({ titulo: `buscar «${q}» en todo`, i
 buscador.montar();
 // el ✕ de cualquier buscador de la página (componentes/buscador.ts): lo borra y avisa a su vista
 buscadores.atender();
+siNos.atender();
 // las pestañas (componentes/pestanas.ts: ← → y cuando no caben) y la barra de mensaje (componentes/mensaje.ts: escribir,
 // elegir a quién, enviar), dondequiera que estén
 pestanasWeb.atender();
 mensajes.atender();
+// el campo de otra respuesta de una tarjeta de Táctica (web/tarjeta-campo.ts): lo escrito de verdad, donde lo retoma
+// «Contestar» (web/contestar.ts guarda ahí lo escrito en su campo de otra respuesta: un bloque, el primero)
+camposTarjeta.atender(document, {
+    guardar: (llave, texto) => guardarLocal(`contestar:${llave}`, texto.trim() ? [texto] : undefined),
+    leer: llave => leerLocal<string[]>(`contestar:${llave}`)?.[0] || undefined,
+});
 
 // los íconos de la cabecera (la página es estática: la letra de íconos se recorta con lo que nombra web/iconos.ts)
 for (const [id, icono] of [['ir-maquinas', I.maquinas], ['ir-config', I.config]]) {
     const a = document.getElementById(id);
     if (a) a.textContent = icono;
 }
+// claro u oscuro (web/modos.ts, `alternarLuz`): el sol con el tema oscuro (pasa a claro), la luna con el claro. Cambia los
+// colores sin tocar la configuración: la pareja de la otra luz del tema que rige, recordada en este navegador
+const botonLuz = document.getElementById('ir-luz');
+function pintarLuz(): void {
+    if (!botonLuz) return;
+    const claro = modos.luzVista() === 'claro';
+    const icono = claro ? I.luna : I.sol, titulo = claro ? 'oscuro' : 'claro';
+    if (botonLuz.textContent !== icono) botonLuz.textContent = icono;
+    if (botonLuz.title !== titulo) { botonLuz.title = titulo; botonLuz.setAttribute('aria-label', titulo); }
+}
+botonLuz?.addEventListener('click', e => { e.preventDefault(); modos.alternarLuz(); pintarLuz(); });
 
 // los modos y el mundo (docs/propuestas/orden-por-modos.md, paso 2), a la vista en la banda, el segundo nivel de la
-// cabecera (indice.html, modos.css): a la izquierda los modos que tiene el mundo puesto (`[mundos.<n>] modos`; sin
-// decirlo, todos): los de fábrica, todo y foco, y los de la configuración, cada uno con su botón (su ícono, el de su ajuste
-// `icono`; el puesto en violeta), y a la derecha el mundo, su nombre en su color y hasta cuándo (la línea de abajo de la
-// cabecera, que es la de la banda, es la de siempre). Un clic en un modo lo pone y lleva a su vista; en el mundo, la
-// ventana de mundos. Clic derecho en los modos: todos y editarlos. Teclas: ⌥⇧1–9 (el lugar de cada uno en la lista),
-// ⌥⇧F foco y vuelta, ⌥⇧M el siguiente, ⌥⇧0 el mundo (web/modos.ts); ⌘M, la ventana de mundos
+// cabecera (indice.html, modos.css): a la izquierda el modo puesto (desde el 3-dic-2026, solo él, como el mundo: su ícono,
+// el de su ajuste `icono`, y su nombre, en violeta) y, si no es todo, su ✕, que vuelve a todo al tiro; a la derecha el
+// mundo, su nombre en su color (la línea de abajo de la cabecera, que es la de la banda, es la de siempre). Un clic en el
+// modo abre la ventana de modos (web/modos-ventana.ts), con los que tiene el mundo puesto (`[mundos.<n>] modos`; sin
+// decirlo, todos); en el mundo, la de mundos. Clic derecho en el modo: los otros en un menú, y editarlos. Teclas: ⌥M la
+// ventana de modos, ⌥⇧1–9 (el lugar de cada uno en la lista), ⌥⇧F foco y vuelta, ⌥⇧M el siguiente, ⌥⇧0 el mundo
+// (web/modos.ts); ⌘M, la ventana de mundos
 mundo.montar();
 modos.montar();
 const filaModos = document.getElementById('modos-fila');
@@ -420,17 +471,17 @@ let modosDeAntes: string[] | null = (() => {
 function pintarModos(): void {
     const fila = document.getElementById('modos-fila');
     if (!fila) return;
-    // solo los que tiene el mundo puesto (y el puesto, siempre), cada uno con su botón: los de fábrica en su orden, y los
-    // de la configuración tras el de fábrica que los precede en la lista del mundo; sin `modos` en el mundo, todos, en el
-    // orden de la lista. Mientras no llegan los mundos, los de la última vez (`modosDeAntes`)
+    // los modos que tiene el mundo puesto (sin `modos` en el mundo, todos): ahí se mira si tiene todo, adonde vuelve el ✕.
+    // Mientras no llegan los mundos, los de la última vez (`modosDeAntes`)
     const delMundo = mundo.conocidos() ? modos.delMundo() : modosDeAntes;
     if (mundo.conocidos() && JSON.stringify(delMundo) !== JSON.stringify(modosDeAntes)) {
         modosDeAntes = delMundo;
         try { localStorage.setItem('telar.modos.banda', JSON.stringify(delMundo)); } catch { /* sin almacén */ }
     }
-    const lista = modos.lista().map(x => ({ clave: x.clave, nombre: x.nombre, icono: modos.iconoDe(x), que: modos.queEs(x),
-        fabrica: x.de_fabrica, tecla: modos.tecla(x) }));
-    const html = modosAdentro(lista, modos.puesto().clave, { solo: delMundo, orden: delMundo });
+    // el puesto, solo, con su ✕ si no es todo y el mundo tiene todo (si no, el ✕ no tendría adónde volver)
+    const puesto = modosVentana.deLaLista().find(x => x.clave === modos.puesto().clave)
+        ?? { clave: modos.puesto().clave, nombre: modos.puesto().nombre, icono: modos.iconoDe(modos.puesto()), que: modos.queEs(modos.puesto()) };
+    const html = modoPuesto(puesto, { quitar: conQuitar(puesto.clave, modos.lista().map(m => m.clave), delMundo) });
     if (fila.innerHTML !== html) fila.innerHTML = html;
 }
 function pintarMundo(): void {
@@ -441,6 +492,8 @@ function pintarMundo(): void {
 pintarModos();
 pintarMundo();
 modos.alCambiar(pintarModos);
+pintarLuz();
+modos.alCambiar(pintarLuz);
 mundo.alCambiar(() => { pintarMundo(); pintarModos(); barra.refrescar(true); hoy.repintar(); ventanas.alCambiarMundo(); });
 // las ventanas que piden los módulos (web/ventanas.ts, `[ventanas]`): un mensaje a un chat de foco abre la suya en cualquier
 // pantalla, para responder o aplazar. Con el mundo puesto (lo de otro no llega), en silencio a mano (el ícono de la banda)
@@ -452,6 +505,7 @@ let pintarSilencio = () => {};
 const ventanas = new VigiaVentanas({
     pedir: (m, solo) => cli.ventanas(m, solo),
     accion: (modulo, verbo, params) => cli.accionDeVentana(modulo, verbo, params),
+    contestar: (direccion, c) => cli.contestar(direccion, c),
     silenciar: si => cli.silenciar(si),
     mundo: () => (mundo.declarados().length ? mundo.puesto().mundo : ''),
     reunion: () => (enReunion ? 'en reunión' : ''),
@@ -476,21 +530,27 @@ setInterval(mirarReunion, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) mirarReunion(); });
 
 // poner un modo lleva a su vista: la pestaña de su primera fila en DASHBOARD; uno de actitud foco, al último
-// hilo que se miró si se estaba en el dashboard. El que pone un mundo al entrar a él no saca de un hilo
+// hilo que se miró si se estaba en el dashboard. El que pone un mundo al entrar a él no saca de un hilo. En la pestaña de
+// un archivo (/ver) no hay a dónde llevar: el modo que llega al cargar tapaba el archivo con el dashboard
 modos.alPoner((_, o) => {
+    if (document.body.classList.contains('solo-archivo')) return;
     const b = modos.actitud();
     if (o.porMundo && actual !== 'dashboard' && b !== 'foco') return;
     if (b === 'foco') { if (actual === 'dashboard' && ultimoHilo) mostrar(ultimoHilo); return; }
     mostrar('dashboard');
     void hoy.irAModo();
 });
+// la ventana de modos: la abren un clic en el modo de la banda, ⌥M y «cambiar de modo» en ⌘K; «editar» lleva a ⚙ modos
+const opcionesModos: modosVentana.OpcionesModos = { editar: () => { mostrar('dashboard'); void hoy.irAPestana('config', 'modos'); } };
 filaModos?.addEventListener('click', e => {
-    const a = (e.target as HTMLElement).closest<HTMLElement>('[data-accion="modos-modo"]');
-    if (!a?.dataset.id) return;
+    const a = (e.target as HTMLElement).closest<HTMLElement>('[data-accion]');
+    if (!a) return;
     e.preventDefault();
-    // cada modo tiene su botón: ponerlo (el puesto, volver a su vista)
-    modos.cambiar(a.dataset.id);
+    // el ✕: de vuelta a todo, al tiro (lleva a su vista, como ponerlo)
+    if (a.dataset.accion === 'modos-todo') modos.cambiar('todo');
+    else if (a.dataset.accion === 'modos-ventana') void modosVentana.abrir(opcionesModos);
 });
+modosVentana.montar(opcionesModos);
 filaModos?.addEventListener('contextmenu', async e => {
     e.preventDefault();
     const puesto = modos.puesto().clave;
@@ -516,7 +576,7 @@ lugarMundo?.addEventListener('click', e => {
 });
 mundosVentana.montar(opcionesMundos);
 
-// las apps (`[apps]`: juegos, visores), en un menú de la cabecera y no en la barra, que es la del trabajo: su ícono, si
+// las apps (`aparece = "apps"`: juegos, visores), en un menú de la cabecera y no en la barra, que es la del trabajo: su ícono, si
 // hay alguna, y un clic las lista debajo. La que se mira, marcada (y el ícono, en el acento)
 function ponerApps(): void {
     const sel = document.getElementById('apps-sel');
@@ -539,13 +599,18 @@ document.getElementById('apps-sel')?.addEventListener('click', async e => {
 void fetch('/api/salud', { cache: 'no-store' }).then(r => r.json()).then((s: { maquina?: string }) => {
     barra.aqui = modelo.aqui = s.maquina ?? ''; barra.refrescar(true);
 }).catch(() => undefined);
+let espejosLeidos: cambios.Numeros | undefined;
 const otras = async () => {
     const r = await cli.espejos().catch(() => undefined);
     // sin respuesta (telar se reinicia), las otras máquinas quedan como estaban: no se borran de la barra
     if (!r?.datos) return;
+    espejosLeidos = r.numeros ?? {};
+    const leido = Date.now();
     // fuera de línea (telar.alcance): su foto envejeció con el nodo de aquí al día; con lo que le espera en cola
     const nuevas = (r?.datos?.espejos ?? []).filter(e => !e.error)
-        .map(e => ({ nombre: e.nombre, en_linea: e.en_linea, edad: e.edad, fuera: !e.en_linea && !!r.datos?.al_dia,
+        // la edad de su foto sigue corriendo: se relee cuando cambia algo, no cada tanto
+        .map(e => ({ nombre: e.nombre, en_linea: e.en_linea,
+            get edad() { return e.edad === null ? null : e.edad + (Date.now() - leido) / 1000; }, fuera: !e.en_linea && !!r.datos?.al_dia,
             cola: e.cola ?? [], hechos: e.hechos ?? [], hilos: e.hilos.filter(h => !h.remoto), archivados: e.archivados ?? [] }));
     vigia.espejos(nuevas);
     // el modal de un hilo que duerme allá sale de su foto (web/dormidos.ts)
@@ -585,85 +650,115 @@ async function seguirLoQueSeMira(): Promise<void> {
 }
 modelo.cambio.event(() => void seguirLoQueSeMira());
 void otras();
-// el servidor avisa cuando cambia algo de telar (`/eventos`): la lista y las fotos de las otras máquinas se releen al
-// tiro. Los sondeos de abajo quedan de respaldo, más espaciados mientras los avisos llegan (lo que no pasa por el
-// estado de telar, como una ventana de tmux que se cae sola, lo trae el sondeo)
-let avisos = false;
-(() => {
-    if (typeof EventSource === 'undefined') return;
-    const es = new EventSource('/eventos');
-    let pendiente = 0;
+// lo que se hizo de la cola de una máquina deja de decirse a la media hora: la hora pasa sin que cambie nada
+setInterval(() => vigia.espejos(barra.otras as Parameters<typeof vigia.espejos>[0]), 60 * 1000);
+
+// el servidor avisa el número de cada colección que cambia (`/eventos`, web/cambios.ts), y se relee lo que se muestra y
+// quedó atrás. Al conectarse van todos: lo que cambió sin conexión (telar se reinició, el laptop durmió) no se pierde, y
+// por eso esto no tiene sondeos de respaldo. Los que quedan vigilan lo que nadie numera, y lo dicen donde están
+cambios.seguir({ coleccion: 'espejos', leido: () => espejosLeidos, leer: otras });
+cambios.seguir({ coleccion: 'hilos', leido: () => modelo.numeros, leer: () => modelo.sondear() });
+// las tareas, si se ve el dashboard (al abrirlo se pone al día solo): pide las que cambiaron, no todas (dia.ts)
+cambios.seguir({ coleccion: 'tareas', leido: () => (hoy.panel && actual === 'dashboard' ? hoy.numeros : undefined), leer: () => hoy.actualizar() });
+// la lista de proyectos, una para toda la página, mientras la muestre una vista que se ve (web/proyectos-lista.ts): los
+// documentos de las unidades, los perfiles y los plazos; y las casillas, que son de la pantalla de proyectos
+for (const s of [...proyectosLista.seguidas(), ...hoy.proyectos.seguidas()]) cambios.seguir(s);
+modelo.cambio.event(() => hoy.proyectos.alCambiarHilos());
+// la de agentes, si se ve: sus agentes y sus encargos, también los de otra máquina; qué hace cada uno, de los hilos
+for (const s of hoy.agentesVista.seguidas(() => !!hoy.panel && actual === 'dashboard')) cambios.seguir(s);
+modelo.cambio.event(() => hoy.agentesVista.alCambiarHilos());
+dormidos.fotos.alCambiar(() => hoy.agentesVista.alCambiarHilos());
+// un botón de una ventana de un módulo, o el silencio, en otra pestaña de esta máquina: que esta se entere ya
+cambios.seguir({ coleccion: 'ventanas', leido: () => ventanas.numeros, leer: () => ventanas.revisar() });
+eventos.escuchar({
     // al volver la API (telar se reinició), la lista se relee al tiro, sin esperar el sondeo
     // (y si volvió de un despliegue, con otra página: web/recarga.ts)
-    es.onopen = () => { avisos = true; if (modelo.error) void modelo.sondear().catch(() => undefined); void recarga.revisar(); };
-    es.onerror = () => { avisos = false; };
-    es.onmessage = e => {
-        if (e.data === 'espejos') { void otras(); return; }
-        // un botón de una ventana de un módulo, o el silencio, en otra pestaña de esta máquina: que esta se entere ya
-        if (e.data === 'ventanas') { void ventanas.revisar(); return; }
-        // un commit de un campo cambiado que no subió (o que ya se arregló): la franja lo dice al tiro
-        if (e.data === 'campos') { void camposSubidas.leer(); return; }
-        // llegó lo de arriba de un repositorio (el fetch de cada tanto), o se trajo: la franja lo dice al tiro
-        if (e.data === 'repos') { void reposAlDia.leer(); return; }
-        // juntar los que llegan seguidos (una orden escribe varios archivos): una sola lectura
-        if (e.data === 'hilos' && !pendiente) {
-            pendiente = window.setTimeout(() => { pendiente = 0; if (!document.hidden) void modelo.sondear().catch(() => undefined); }, 120);
-        }
-    };
-})();
-// cada 6 s (30 con avisos): es leer un archivo de aquí (el nodo guarda la foto apenas llega por el bus)
-const otrasCada = () => { void otras().finally(() => setTimeout(otrasCada, avisos ? 30000 : 6000)); };
-setTimeout(otrasCada, 6000);
+    alAbrir: () => { if (modelo.error) void modelo.sondear().catch(() => undefined); void recarga.revisar(); },
+    alAviso: texto => cambios.ver(cambios.deAviso(texto)),
+});
+// al volver a la pestaña: lo que cambió mientras no se miraba, y por si los avisos se cortaron sin que se notara
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    cambios.revisarTodas();
+    void cli.numerosDeAhora();
+});
 
-/** Una ruta, relativa a la raíz del repositorio si está adentro (para el título). */
-function relativa(ruta: string): string {
-    const raiz = (modelo.raiz || '').replace(/\/$/, '');
-    return raiz && ruta.startsWith(raiz + '/') ? ruta.slice(raiz.length + 1) : ruta;
+/** Lo que telar está operando en la terminal del hilo de `que` (componentes/operando.ts: un /relevo, una rotación): el
+ *  `operando` del hilo de aquí, o el de la foto de su máquina si es de otra (en línea); undefined si nada. */
+function operandoDe(que: string): Operando | undefined {
+    const { hilo, maquina } = dormidos.hiloDe(que);
+    if (!hilo) return undefined;
+    const x = maquina
+        ? dormidos.fotos.otras.find(m => m.nombre === maquina && m.en_linea !== false)?.hilos.find(h => h.nombre === hilo)?.operando
+        : modelo.porNombre(hilo)?.operando;
+    return esOperando(x) ? x : undefined;
 }
+// lo que anima la barra mientras telar opera (su `traspaso`), y lo que se pintó: con otro, se repinta
+let vivasAcciones: ReturnType<typeof animarTodas> | undefined;
+let operandoPintado = '';
 
 /** La barra de acciones de un hilo, arriba: sus vistas (con su atajo) y su carpeta. Solo con un hilo a la vista. */
 function pintarAcciones(que: string): void {
     const barraH = document.getElementById('acciones')!;
     const como = forma(que);
     barraH.hidden = !como;
+    vivasAcciones?.parar();
+    vivasAcciones = undefined;
+    const op = como ? operandoDe(que) : undefined;
+    operandoPintado = JSON.stringify([que, op ?? null]);
     if (!como) return;
     const local = !que.startsWith('rem:');
     // la barra de una pantalla (componentes/pantalla.ts), la misma de las apps del dashboard: sin nombre (lo dice la
     // cabecera de la página), sus vistas y, a la derecha, su carpeta como ruta (un ícono no alcanza: es una palabra)
     const h = local ? modelo.porNombre(que) : undefined;
-    const ruta = h?.relativa && h.relativa !== '.' ? h.relativa : h?.ruta ? relativa(h.ruta) : '';
-    barraH.innerHTML = barraPantalla({
+    // su carpeta como la dice telar (`lugar`): la relativa a la raíz, la raíz o la ruta con «~», nunca «.» ni «..»; si
+    // es larga se corta con «…» (.palabra) y va entera en el globo, con la absoluta si es de aquí
+    const ruta = h?.lugar ?? '';
+    const globo = [ruta || 'no se sabe dónde', h?.remoto ? `en ${h.remoto}` : h?.ruta && h.ruta !== ruta ? h.ruta : ''].filter(Boolean).join(' · ');
+    // mientras telar opera su terminal, la barra dice qué hace y nada más (sin vistas ni acciones) hasta que termine
+    barraH.innerHTML = barraPantalla(barraDeHilo({
         vistas: VISTAS.map(v => ({ accion: 'vista', valor: v.clave, icono: v.icono, nombre: `${v.nombre} (${v.atajo})`, ayuda: v.ayuda, si: v.clave === como })),
-        // sus notas (web/borradores.ts: en el teléfono, en una ventana; en el laptop, la pestaña «notas» de la barra) y su
-        // carpeta, como ruta (relativa a la raíz si está adentro); sin vínculo, la raíz
-        acciones: [{ accion: 'borradores', icono: I.borrador, texto: borradores.cuantos() ? String(borradores.cuantos()) : '',
-            tono: borradores.recordando() ? 'verde' : undefined, si: borradores.recordando(),
-            ayuda: 'sus notas: los próximos prompts que le guardas, para mandárselos cuando termine (⌥B)' },
-            ...local ? [{ accion: 'carpeta', icono: I.carpeta, texto: ruta || '~', tono: 'azul',
-                ayuda: `${ruta || 'la raíz'}\nclic: la carpeta del hilo y su documento` }] : []],
-    });
+        // sus notas (web/notas-hilo.ts: en el teléfono, en una ventana; en el laptop, la pestaña «notas» de la barra), en
+        // violeta si un hilo o un agente dejó alguna que no has visto, y su carpeta, como ruta (`lugar`); sin saberse, solo
+        // el ícono
+        acciones: [{ accion: 'notas-hilo', icono: I.borrador, texto: notasHilo.cuantos() ? String(notasHilo.cuantos()) : '',
+            tono: notasHilo.nuevas() ? 'violeta' : undefined, si: notasHilo.nuevas() > 0,
+            ayuda: `sus notas: lo que conviene recordar de esta conversación${notasHilo.nuevas() ? ` (${notasHilo.nuevas()} nueva${notasHilo.nuevas() === 1 ? '' : 's'})` : ''} (⌥B)` },
+            ...local ? [{ accion: 'carpeta', icono: I.carpeta, texto: ruta, tono: 'azul',
+                ayuda: `${globo}\nclic: la carpeta del hilo y su documento` }] : []],
+    }, op, { semilla: semillaDe(dormidos.hiloDe(que).hilo) }));
+    if (op) vivasAcciones = animarTodas(barraH);
 }
 
 /** Cambiar la vista del hilo que se ve (la barra de acciones, o ⌥ y su letra desde adentro de una vista). */
 function cambiarVista(clave: string): void {
     if (!forma(actual) || !vista(clave) || forma(actual) === clave) return;
+    // mientras telar opera la terminal del hilo, la vista queda como está (su barra no ofrece otra)
+    if (operandoDe(actual)) return;
     modo[actual] = clave;
     mostrar(actual);
 }
 
-// la cuenta de borradores en la barra del hilo, al cambiar
-let borradoresVistos = '';
-window.addEventListener('telar:borradores', e => {
+// la cuenta de las notas en la barra del hilo, al cambiar
+let notasVistas = '';
+window.addEventListener('telar:notas-hilo', e => {
     const d = JSON.stringify((e as CustomEvent).detail);
-    if (d === borradoresVistos) return;
-    borradoresVistos = d;
+    if (d === notasVistas) return;
+    notasVistas = d;
     if (forma(actual)) pintarAcciones(actual);
 });
+// telar empieza o termina de operar la terminal del hilo que se ve (o cambia de paso): la barra se pone al día sola, al
+// tiro (llega con el aviso «hilos» de /eventos; el de otra máquina, con su foto)
+const alCambiarOperando = (): void => {
+    if (forma(actual) && JSON.stringify([actual, operandoDe(actual) ?? null]) !== operandoPintado) pintarAcciones(actual);
+};
+modelo.cambio.event(alCambiarOperando);
+dormidos.fotos.alCambiar(alCambiarOperando);
 document.getElementById('acciones')!.addEventListener('click', e => {
     const a = (e.target as HTMLElement).closest<HTMLElement>('[data-accion]');
     if (!a) return;
     if (a.dataset.accion === 'vista' && a.dataset.valor) cambiarVista(a.dataset.valor);
-    else if (a.dataset.accion === 'borradores') borradores.enfocar();
+    else if (a.dataset.accion === 'notas-hilo') notasHilo.enfocar();
     else if (a.dataset.accion === 'carpeta') {
         // en el celular la ruta está escondida: el clic en el ícono la muestra y, con ella a la vista, un clic en ella abre la carpeta
         const celular = document.body.classList.contains('angosto');
@@ -674,8 +769,9 @@ document.getElementById('acciones')!.addEventListener('click', e => {
 });
 // el atajo (⌥ y la letra), antes que nadie: la terminal se lo comería
 window.addEventListener('keydown', e => {
-    if (!e.altKey || e.metaKey || e.ctrlKey) return;
+    if (!e.altKey || e.metaKey || e.ctrlKey || propia(e)) return;
     const v = VISTAS.find(x => x.tecla === e.code);
+    // mientras telar opera la terminal, el atajo no hace nada (y no le llega a la terminal)
     if (v && forma(actual)) { e.preventDefault(); e.stopPropagation(); cambiarVista(v.clave); }
 }, true);
 
@@ -685,6 +781,11 @@ declare global {
             mostrar?: (que: string) => void;
             /** poner un mundo a mano ("" ambos; web/mundo.ts), como la ventana de mundos: para recorrer la página en cada uno */
             ponerMundo?: (clave: string) => void;
+            /** poner un modo por su clave (web/modos.ts, `cambiar`), como elegirlo en la ventana de modos; false si el mundo
+             *  puesto no lo tiene o no existe. Lo usa scripts/medir.py (`modo:<clave>`) */
+            ponerModo?: (clave: string) => boolean;
+            /** abrir la ventana de modos (o cerrarla, si está abierta), como ⌥M; devuelve lo elegido (web/modos-ventana.ts) */
+            modos?: () => Promise<string | undefined>;
             /** las ventanas de los módulos (web/ventanas.ts): preguntar ya, el silencio, y cuál está abierta (para medir) */
             ventanas?: { revisar: () => Promise<void>; silenciar: (si?: boolean) => Promise<void>; abierta: () => string };
             /** abrir la ventana de mundos (o cerrarla, si está abierta), como ⌘M; devuelve lo elegido (web/mundos-ventana.ts) */
@@ -700,7 +801,10 @@ declare global {
              *  `traer` (con contenido largo, que se desplaza) y `permiso` (tres botones); dice qué se apretó y no lo hace
              *  (web/ensayo-confirmar.ts) */
             ensayoConfirmar?: (cual?: string) => Promise<string>;
-            /** la ventana de contestar con una espera de mentira (`tarea`, `retenido`, `en-vivo`, `decide`, `permiso`, y las
+            /** las notas del hilo que se ve con unas de juguete, en memoria (`varias`, `vacia`, `trabajando`), sin pedir ni tocar
+             *  las de verdad mientras dure (web/notas-hilo.ts, `ensayo`) */
+            ensayoNotas?: (escena?: 'varias' | 'vacia' | 'trabajando') => Promise<string>;
+            /** la ventana de contestar con una espera de mentira (`tarea`, `en-vivo`, `decide`, `permiso`, y las
              *  de la ficha: `decision`, `aprobar`, `sin-contexto`), sin contestar nada; con `cambio`, el primer envío
              *  responde que cambió mientras se miraba (web/contestar.ts) */
             ensayoContestar?: (clase?: string, cambio?: boolean) => Promise<string | undefined>;
@@ -714,9 +818,10 @@ declare global {
             /** la franja de avisos con los de una escena de mentira (`ninguno`, `sin-conexion`, `fuente`, `varios`:
              *  componentes/muestras-avisos.ts), sin que nada falle; con `abrir`, la lista abierta (web/franja.ts) */
             ensayoAvisos?: (escena?: string, abrir?: boolean) => string;
-            /** la línea del pulso con pasadas de mentira (componentes/muestras-pulso.ts) y, con `abrir` (de fábrica), su
-             *  ventana, sin leer ni marcar nada (web/pulso.ts) */
-            ensayoPulso?: (abrir?: boolean) => Promise<string>;
+            /** la línea de lo hecho con pasadas y cosas sueltas de mentira (componentes/muestras-pulso.ts) y, con `abrir` (de fábrica), su
+             *  ventana, sin leer ni marcar nada (web/pulso.ts); «visto», la línea tenue; «anteriores», la ventana de las
+             *  anteriores; «aviso», el que sale al cerrar la de las sin ver */
+            ensayoPulso?: (abrir?: boolean | 'visto' | 'anteriores' | 'aviso' | 'feedback') => Promise<string>;
             /** lo próximo que se guarde en un campo editable no va a telar: contesta `bien`, `local`, `falla` o `choque`
              *  (web/campos.ts), y nada se escribe */
             ensayoCampos?: (como?: 'bien' | 'local' | 'falla' | 'choque') => Promise<string>;
@@ -724,9 +829,19 @@ declare global {
              *  `yendose` o `falla`; despertar no llama a telar (espera un segundo y sale bien, o con `falla` no). `quitar` lo
              *  deshace */
             ensayoDormido?: (caso?: string, nombre?: string) => Promise<string>;
+            /** la terminal que se ve, con el modal de una terminal que no hay, de mentira (web/terminal-falla.ts):
+             *  `no-existe`, `archivado`, `no-abre`, `no-abre-solo`, `fuera` o `fuera-en-cola`, con un nombre inventado (o
+             *  `nombre`); sus botones solo lo quitan. `quitar` lo deshace */
+            ensayoFalla?: (caso?: string, nombre?: string) => Promise<string>;
+            /** la fiesta de una tarea hecha, sin marcar nada (web/ensayo-fiesta.ts): sobre la elegida de «tareas», o sobre una
+             *  lista de juguete; con `{ quieta: s }`, detenida en ese instante hasta `'quitar'`; `'sonido'` lo graba y lo mide */
+            ensayoFiesta?: (o?: { quieta?: number; reducido?: boolean; semilla?: number } | 'quitar' | 'sonido') => Promise<string>;
             /** la barra de mensaje a la vista con una conversación de juguete (web/conversar.ts): `abierta`, `cerrada` (su
              *  fila) o `grande`; lo que se le escriba no sale de la página */
             ensayoConversar?: (como?: 'abierta' | 'cerrada' | 'grande') => Promise<string>;
+            /** la conversación de un hilo de juguete (⌥C, web/ensayo-conversacion.ts), cubriendo la página: para mirar
+             *  cómo se lee. `quitar` la saca; lo que se le escriba no sale */
+            ensayoConversacion?: (como?: 'ver' | 'quitar') => Promise<string>;
             /** la barra de mensaje de una cosa, en HTML (web/mensaje.ts, `barra`): para ponerla donde sea desde la consola y
              *  probarla de verdad (lo que se envía, sale: a un hilo de juguete) */
             barraMensaje?: (c: mensajes.ContextoMensaje) => string;
@@ -743,11 +858,16 @@ function revisarBarra(): { titulo: string; ayuda: string; fuera: string[] } | nu
     const t = nav.querySelector<HTMLElement>('.pantalla-nombre');
     return { titulo: t?.textContent ?? '', ayuda: t?.title ?? '', fuera: fueraDeLaBarra(nav) };
 }
-window.telar = { ...(window.telar ?? {}), mostrar, ponerMundo: mundo.poner, barraMensaje: mensajes.barra, revisarBarra,
+window.telar = { ...(window.telar ?? {}), mostrar, ponerMundo: mundo.poner, ponerModo: (clave: string) => modos.cambiar(clave),
+    modos: () => modosVentana.abrir(opcionesModos), barraMensaje: mensajes.barra, revisarBarra,
     ventanas: { revisar: () => ventanas.revisar(), silenciar: si => ventanas.silenciar(si), abierta: () => ventanas.abierta?.v.titulo ?? '' }, mundos: () => mundosVentana.abrir(opcionesMundos), vista: cambiarVista, ensayoAvisos: franja.ensayo, ensayoPulso: pulso.ensayo,
     ensayoCampos: async como => (await import('../web/campos')).ensayo(como),
     ensayoDormido: async (caso, nombre) => (await import('../web/dormido')).ensayo(caso, nombre),
+    ensayoFalla: async (caso, nombre) => (await import('../web/terminal-falla')).ensayo(caso, nombre),
+    ensayoFiesta: async o => (await import('../web/ensayo-fiesta')).ensayo(o),
     ensayoConversar: async como => (await import('../web/conversar')).ensayo(como),
+    ensayoConversacion: async como => (await import('../web/ensayo-conversacion')).ensayo(como),
+    ensayoNotas: escena => notasHilo.ensayo(escena),
     ensayoMudanza: async (maquina, falla) => { const { ensayo } = await import('../web/mudanza'); await ensayo(maquina, falla); },
     ensayoSeguir: async (aqui, falla) => { const { ensayoSeguir } = await import('../web/mudanza'); await ensayoSeguir(aqui, falla); },
     ensayoConfirmar: async cual => { const { ensayo } = await import('../web/ensayo-confirmar'); return ensayo(cual); },
@@ -781,8 +901,13 @@ const compartiendo = location.pathname === '/compartir';
 recarga.lugar(() => ({ que: actual, como: forma(actual), pestana: actual === 'dashboard' ? hoy.pestanaActiva() : '',
     lista: angosto() && document.body.classList.contains('en-lista') }));
 // recargada: lo que se miraba, como estaba (gana sobre `?abrir=`, que es de cuando se abrió). La pestaña sola no tiene otra cosa
-const retomar = /^\/pestana\//.test(location.pathname) ? undefined : recarga.lugarAlRecargar();
-mostrar((retomar ? retomar.que === 'compartir' : compartiendo) ? 'compartir' : 'dashboard');
+// `/ver?ruta=<ruta>`: un archivo solo, en su propia pestaña del navegador (lo que abre `telar abrir`, api_web): el visor a
+// todo el ancho, sin la cabecera ni la lista de hilos, con su barra de comentarios plegable. No se monta el dashboard ni
+// se sondean los hilos: es para leer y comentar ese archivo (y los que enlaza)
+const soloArchivo = location.pathname === '/ver' ? (new URLSearchParams(location.search).get('ruta') ?? '').trim() : '';
+const retomar = /^\/(pestana\/|ver$)/.test(location.pathname) ? undefined : recarga.lugarAlRecargar();
+if (soloArchivo) montarSoloArchivo(soloArchivo);
+else mostrar((retomar ? retomar.que === 'compartir' : compartiendo) ? 'compartir' : 'dashboard');
 // `?abrir=<dirección>` (`hilo:Secretaría`, `tarea:T84`, `pestana:calendario`): la página abre eso al cargar, en vez del dashboard o la lista. Un
 // hilo, en el celular, en su conversación (la que tiene la caja para escribir), con «◀ hilos» de vuelta a la lista.
 // Espera a la primera lectura de los hilos: hasta entonces no se sabe dónde vive
@@ -792,29 +917,47 @@ const soloPestana = /^\/pestana\/([^/]+)\/?$/.exec(location.pathname)?.[1];
 const abrirAlCargar = compartiendo ? '' : soloPestana ? `pestana:${decodeURIComponent(soloPestana)}`
     : (new URLSearchParams(location.search).get('abrir') ?? '').trim();
 // en el celular se empieza por la lista (o en ella, si ahí se estaba al recargar)
-if (document.body.classList.contains('angosto') && (retomar ? retomar.lista : !compartiendo && !abrirAlCargar)) {
+if (document.body.classList.contains('angosto') && !soloArchivo && (retomar ? retomar.lista : !compartiendo && !abrirAlCargar)) {
     document.body.classList.remove('en-detalle'); document.body.classList.add('en-lista');
 }
 // el dashboard, en la pestaña que se miraba
-if (retomar?.que === 'dashboard' && !retomar.lista && retomar.pestana && retomar.pestana !== 'ahora') {
+if (retomar?.que === 'dashboard' && !retomar.lista && retomar.pestana) {
     void (retomar.pestana === 'config' ? hoy.irAPestana('config') : hoy.irAPestanaNombrada(retomar.pestana, true));
 }
 
+/** El visor de un archivo como la página entera (`/ver?ruta=…`): en una vista propia, no en una ventana encima de otra
+ *  cosa; sin ✕ (no hay a qué volver: se cierra la pestaña), y con «‹» entre los archivos que se abran desde él. */
+function montarSoloArchivo(ruta: string): void {
+    document.body.classList.add('solo-archivo', 'en-detalle');
+    document.body.classList.remove('en-lista');
+    const f = nuevaVista('ver');
+    f.innerHTML = visor.ESQUELETO;
+    for (const x of vistas()) x.hidden = x !== f;
+    const el = f.querySelector<HTMLElement>('.v-documento')!;
+    void visor.montar(el, '', ruta, ui.markdown);
+    const nombre = ruta.slice(ruta.lastIndexOf('/') + 1) || ruta;
+    document.title = `${nombre} · telar`;
+    el.querySelector<HTMLElement>('.doc-cuerpo')?.focus({ preventScroll: true });
+}
+
+// deuda: las casillas de un documento que alguien edita a mano (o que trae un `git pull`) y lo que cambia en un calendario
+// o un correo no se numeran; las primeras se releen del disco cada minuto y los otros cada cinco (dia.ts, CADA_RED)
 setInterval(() => { if (hoy.panel && !document.hidden && actual === 'dashboard') void hoy.actualizar(); }, 60 * 1000);
 // al volver a la pestaña, el dashboard se pone al día (lo que pasó mientras no se miraba)
 document.addEventListener('visibilitychange', () => { if (hoy.panel?.visible) void hoy.actualizar(); });
-// el modelo (los hilos, su atención) se sondea mientras la página se mira
+// los hilos se releen cuando su número sube (arriba). Deuda: su ficha sale de un documento que edita cualquiera y de git,
+// que nadie numera; se relee cada minuto, mientras la página se mira
 const sondear = async () => {
     if (!document.hidden) await modelo.sondear().catch(() => undefined);
     // sin API, cada 2 s: un reinicio de telar dura unos segundos y la lista vuelve apenas contesta
-    setTimeout(sondear, modelo.error ? 2000 : !modelo.viva ? 5000 : avisos ? 10000 : 3000);
+    setTimeout(sondear, modelo.error ? 2000 : 60000);
 };
-// la pestaña sola no espera a los hilos: se abre ya, sin pasar por «ahora»
+// la pestaña sola no espera a los hilos: se abre ya, sin pasar por la de partida
 if (soloPestana) void hoy.irAPestanaNombrada(decodeURIComponent(soloPestana));
-// recargada (un despliegue): la lista de antes, mientras llega la de ahora (cli.recordar)
-modelo.desdeRecordado();
+// recargada (un despliegue): la lista de antes, mientras llega la de ahora (cli.recordar). Un archivo solo no los usa
+if (!soloArchivo) modelo.desdeRecordado();
 // primero sin los documentos de cada hilo (la barra al tiro), y enseguida con ellos
-void modelo.sondear(false, true).catch(() => undefined).then(() => {
+if (!soloArchivo) void modelo.sondear(false, true).catch(() => undefined).then(() => {
     // recargada viendo un hilo (o un archivo, un objeto): ese, en la vista que tenía
     if (retomar) {
         const q = retomar.que;

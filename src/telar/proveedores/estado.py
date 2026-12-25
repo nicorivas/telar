@@ -545,7 +545,9 @@ class Documento:
             titulo=titulo or self._titulo_por_ruta(documento, arq),
             resumen=self._primero(valores, campos, cascada["resumen"]),
             campos=campos,
-            pendientes=tuple(self._pendientes(valores, cascada["pendientes"])),
+            # las de otras secciones que la cascada suma también heredan el `responsable:` del documento
+            pendientes=lectura.heredar(tuple(self._pendientes(valores, cascada["pendientes"])),
+                                       lectura.responsable_de(texto)),
             esperando=tuple(self._esperando(valores, cascada["esperando"])),
             hitos=tuple(self._hitos(valores, cascada["hitos"], campos)),
             enlaces=tuple(self._tope(_enlaces_en(texto))),

@@ -25,7 +25,7 @@ from telar.config import cargar as cargar_config
 from telar.perfil import ErrorDePerfil, Perfil
 from telar.perfil import cargar_todos as cargar_perfiles
 
-__all__ = ["Contexto", "ORDENES", "main"]
+__all__ = ["ALIAS", "Contexto", "ORDENES", "main"]
 
 #: Las órdenes que telar va a tener, con su línea de ayuda. El módulo de cada una
 #: es `telar.ordenes.<nombre>`; mientras no exista, el despachador lo dice.
@@ -42,30 +42,26 @@ ORDENES: dict[str, str] = {
     "fecha": "Cambiar una fecha (su inicio, su fin) donde vive: la celda de su documento, su tarea, su programa.",
     "fechas": "Lo que tiene día (actividades, hitos, sesiones), venga de donde venga.",
     "productos": "Lo que se vende y sus ideas: la lista, el backlog y el tablero; crear y mover una idea.",
-    "pendientes": "Lo que está por hacer, junto y con su hilo al lado.",
-    "pendiente": "Llevar un pendiente al hilo donde se trabaja.",
-    "tarea": "La ficha de una tarea de un proveedor, y correr una de sus acciones.",
     "aviso": "Un aviso en la pantalla de otra máquina, por el bus.",
     "archivo": "Mandar un archivo a la carpeta de entrada de otra máquina, por el bus.",
-    "tipo": "Los objetos de un tipo (las tareas): leerlos, crearlos y aplicarles sus acciones.",
-    "cambio": "Avisar que algo cambió (las tareas), para que el dashboard lo relea ya.",
+    "abrir": "Mostrarle un documento a la persona: en su navegador, con sus comentarios (en vez de open file://).",
+    "cambio": "Avisar que algo cambió (las tareas), cuando lo escribió un programa de afuera: lo numera.",
     "commit": "Commitear solo unas rutas y subirlas, sin pisar lo que otros dejaron a medias.",
     "desplegar": "Dejar corriendo lo que está en main en todas las máquinas donde vive el repositorio.",
     "hoy": "El día en una pantalla: agenda, quién te espera, qué falta.",
-    "reunion": "Preparar una reunión: un hilo con el agente ya trabajando en ella.",
-    "atajo": "Un botón del dashboard: un hilo con el agente haciendo algo recurrente.",
-    "bloque": "Lo que muestra un bloque del día: corre su comando y devuelve su página.",
     "mirar": "Engancharse a la ventana de un hilo en esta terminal, sin tocar lo que ven los demás.",
-    "objeto": "Cualquier objeto por su dirección (tarea:T366, hilo:Telar…): verlo y aplicarle una acción.",
+    "vista": "Qué se muestra en la página y dónde aparece (una pestaña, una app, un grupo de hilos, lo de un día): las que "
+             "hay, y lo que muestra una.",
+    "objeto": "Cualquier objeto por su dirección (tarea:T366), o los de un tipo (tarea:): verlos y aplicarles una acción.",
+    "tareas": "Revisar las tareas que un repositorio guarda en la carpeta de cada proyecto (tareas validar).",
     "comentarios": "Los comentarios sobre un archivo: encontrarlos, leerlos con su ancla, responder y resolver.",
-    "esperas": "Lo que espera una decisión tuya: permisos y preguntas de los hilos, propuestas en tareas, retenidos.",
+    "esperas": "Lo que te espera, junto: decisiones, y permisos y preguntas en vivo de los hilos.",
+    "decisiones": "Las decisiones de la persona, cada una sobre una tarea: plantear una, verlas, retirarla o replantearla.",
+    "contestar": "Contestar una decisión (lo que te espera), venga de donde venga: con una de sus opciones o con texto.",
     "buscar": "Buscar en todo junto: lo que espera, las tareas, las casillas, los hilos, los proyectos, los objetos de los "
               "módulos y los bloques.",
     "modulos": "Los módulos instalados (una carpeta con modulo.toml) y lo que aporta cada uno.",
-    "app": "Las apps del panel (un juego, un vivero): la lista, o la página de una.",
-    "seccion": "La página de una sección de la lista: corre su `home` y devuelve su JSON.",
     "directorio": "Los hilos remotos de cada persona de una máquina compartida: leerlos y publicar los propios.",
-    "correo": "Escribirle a un hilo de otra persona (por el bus, si es propio).",
     "espejo": "Los hilos de otra máquina, vistos desde esta.",
     "equipo": "Que una persona de confianza vea tus tareas del equipo y te sugiera prioridades.",
     "persona": "Las personas de este servidor: darles de alta con un perfil, verlas, cerrarles el acceso.",
@@ -73,15 +69,17 @@ ORDENES: dict[str, str] = {
     "imagen": "Llevar una imagen del portapapeles (o un archivo) a la máquina donde corre el hilo.",
     "puerta": "La puerta de un servidor con alojados: una sola dirección, y cada persona a su telar.",
     "serve": "La API de telar: los mismos datos que la CLI, por HTTP, desde un proceso que se queda.",
-    "periodicos": "Los procesos que corren solos cada cierto tiempo: verlos, crearlos, cambiarlos.",
-    "disparadores": "Lo que corre o manda algo solo: por un reloj, una tecla o un cambio.",
-    "encargar": "Pedirle algo a un agente residente, en su hilo de siempre.",
-    "mensaje": "Un mensaje para un hilo o un agente, en la máquina que sea, por el bus.",
+    "periodicos": "Los procesos que corren solos, cada cierto tiempo o al cambiar algo: verlos, crearlos, cambiarlos.",
+    "mensaje": "Escribirle a un hilo, a un agente o a otra persona, por su nombre, su dirección o lo que hay que hacer.",
+    "nota": "Dejar una nota en un hilo (lo que conviene recordar de su conversación), editarla, borrarla o mandarla "
+            "como prompt.",
+    "hecho": "Anotar en «lo hecho» algo que hizo un agente y que a la persona le conviene saber, con cómo se deshace.",
+    "notas": "Las notas de un hilo, en orden, con quién las dejó y cuándo.",
     "compartir": "Llevar algo de afuera (un enlace, un texto) a un hilo, a un agente o a un proveedor que lo recibe.",
     "nodo": "Esta máquina en el bus: recibe lo suyo, avisa a sus hilos y publica su estado.",
     "bus": "Las cuentas del bus: una por persona, que el servidor hace cumplir.",
+    "tmux": "El socket de tmux de telar: cuál es, y mudarlo fuera de /tmp (con el reinicio de tmux).",
     "instalar": "Dejar esta máquina andando de una vez: configuración, página, servicio y agente.",
-    "resultado": "Lo que una skill dejó un día (el plan, por ejemplo), leído de la máquina donde vive.",
     "evento": "Las notas de los eventos del día: verlas y dejarle una a un evento.",
     "proyectos": "Todas las unidades del perfil, y abrir un hilo cargando una.",
     "atencion": "Qué dice el agente de cada hilo: trabajando, espera, terminó.",
@@ -89,13 +87,37 @@ ORDENES: dict[str, str] = {
     "agentes": "Los agentes residentes y lo que declara cada uno en su agente.toml.",
     "tiempo": "Cuánto estuvo arriba cada hilo, medido por el foco.",
     "accion": "Correr una acción declarada por el perfil.",
-    "actuar": "Mandarle a un hilo o a un agente un prompt sobre una entidad, con su contexto (y una skill).",
     "config": "Mostrar la configuración resuelta y de dónde salió.",
+    "campos": "Los campos que se cambian en cada tipo de unidad: verlos, y agregar, cambiar o quitar uno del perfil.",
     "temas": "Dónde vive cada tema (en la raíz, para todas las máquinas, o solo en esta), y pasarlos a la raíz.",
     "mundos": "Cuándo rige cada mundo y dónde vive su horario (en la raíz, para todas las máquinas, o solo en esta), y "
               "pasarlo a la raíz.",
     "perfil": "Mostrar el perfil del repositorio y qué documentos alcanza.",
+    "pendientes": "telar objeto tarea:",
+    "pendiente": "telar mensaje tarea:… --escribir, y telar objeto tarea:… completar o asignar",
+    "tarea": "telar objeto tarea:… ficha",
+    "tipo": "telar objeto tarea:…, con sus acciones",
+    "preguntas": "telar decisiones",
+    "encargar": "telar mensaje <agente> … --modo encargo, y telar agentes liberar",
+    "actuar": "telar mensaje <a quién, o sobre qué> …, con --nuevo, --escribir o --donde",
+    "correo": "telar mensaje usuario+hilo@servidor -s …",
+    "reunion": "telar mensaje reunion:\"<título>\" [--hora HH:MM] --modo pedido, o --donde",
+    "disparadores": "telar periodicos",
+    "atajo": "telar mensaje --guardado <clave>",
+    "bloque": "telar vista <clave>, o telar vista --aparece pestana",
+    "app": "telar vista <clave>, o telar vista --aparece apps",
+    "seccion": "telar vista <clave>, o telar vista --aparece hilos",
+    "resultado": "telar vista <clave> [día], o telar vista --aparece dia",
 }
+
+#: Las que quedaron como alias: entregan lo mismo de siempre y avisan, en una línea por stderr, qué orden las reemplaza
+#: (docs/desarrollar.md, «Lo nuevo dice qué reemplaza»). Su ayuda, arriba, es esa orden.
+ALIAS = frozenset({
+    "pendientes", "pendiente", "tarea", "tipo", "preguntas",
+    "encargar", "actuar", "correo", "reunion",
+    "disparadores", "atajo",
+    "bloque", "app", "seccion", "resultado",
+})
 
 AYUDA = f"""\
 telar {__version__} — un telar para hilos de trabajo.
@@ -107,10 +129,15 @@ Banderas globales:
                       ~/.config/telar/config.toml)
   -r, --raiz RUTA     raíz del repositorio de trabajo (pisa la de la configuración)
   -V, --version       la versión y nada más
+  --otra-persona      con mensaje, desde un hilo: sí, es para otra persona
+  --abrir             con mensaje, desde un hilo: sí, abre un hilo o deja algo escrito en la entrada de otro
   -h, --help          esto
 
 Órdenes:
-{chr(10).join(f"  {n:<12}{d}" for n, d in ORDENES.items())}
+{chr(10).join(f"  {n:<13}{d}" for n, d in ORDENES.items() if n not in ALIAS)}
+
+Alias, que siguen andando y avisan qué orden los reemplaza:
+{chr(10).join(f"  {n:<13}{d}" for n, d in ORDENES.items() if n in ALIAS)}
 
 Cada orden explica lo suyo con --help, y lo que imprime con --json es un contrato:
 está escrito en docs/contratos.md.
@@ -125,6 +152,8 @@ class Contexto:
     """Lo que toda orden recibe. El perfil se lee la primera vez que se pide."""
 
     config: Config
+    #: lo que se dijo antes de la orden (`--otra-persona`, `--abrir`): telar.ordenes.mensaje lo pide desde un hilo
+    permite: frozenset[str] = frozenset()
     _perfil: Perfil | None = None
 
     @property
@@ -137,6 +166,10 @@ class Contexto:
     def raiz(self) -> Path:
         return self.config.raiz
 
+
+#: las banderas que van antes de la orden y no después, y con qué órdenes: ahí no calzan con el permiso que telar le
+#: instala al agente (`Bash(telar mensaje:*)`, telar.agente.claude_code), y su motor le pregunta a la persona
+PERMITE = {"otra-persona": ("mensaje", "correo"), "abrir": ("mensaje",)}
 
 #: las órdenes que arrancan aunque un módulo declarado no se pueda leer (lo dejan fuera y lo anotan en
 #: `Config.modulos_rotos`); las demás se niegan, como siempre.
@@ -158,7 +191,8 @@ def _banderas(argv: list[str]) -> tuple[dict[str, str], list[str]]:
     resto: list[str] = []
     i = 0
     con_valor = {"-c": "config", "--config": "config", "-r": "raiz", "--raiz": "raiz"}
-    solas = {"-h": "ayuda", "--help": "ayuda", "-V": "version", "--version": "version"}
+    solas = {"-h": "ayuda", "--help": "ayuda", "-V": "version", "--version": "version",
+             **{f"--{n}": n for n in PERMITE}}
 
     while i < len(argv):
         arg = argv[i]
@@ -209,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         externo = _de_un_modulo(orden, argumentos, opciones)
         if externo is not None:
             return externo
-        parecidas = [n for n in ORDENES if n.startswith(orden[:2])]
+        parecidas = [n for n in ORDENES if n.startswith(orden[:2]) and n not in ALIAS]
         pista = f" ¿Quisiste decir {' o '.join(parecidas)}?" if parecidas else ""
         return _error(f"no conozco la orden '{orden}'.{pista}\nPrueba: telar --help")
 
@@ -224,6 +258,11 @@ def main(argv: list[str] | None = None) -> int:
             config = replace(config, raiz=Path(opciones["raiz"]).expanduser().absolute())
     except ErrorDeConfig as e:
         return _error(str(e))
+    _fijar_tmux(config)
+
+    permite = frozenset(n for n in PERMITE if n in opciones)
+    if sobra := [n for n in sorted(permite) if orden not in PERMITE[n]]:
+        return _error(f"--{sobra[0]} va con {' o '.join(PERMITE[sobra[0]])}, no con «{orden}»")
 
     ruta_modulo = f"telar.ordenes.{orden}"
     try:
@@ -236,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
 
     salida.SIN_ESPERAR = False
     try:
-        codigo = int(modulo.main(argumentos, Contexto(config=config)))
+        codigo = int(modulo.main(argumentos, Contexto(config=config, permite=permite)))
         if salida.SIN_ESPERAR:
             # lo que quedó corriendo aparte ya no le sirve a nadie (salida.salir_sin_esperar)
             sys.stdout.flush()
@@ -260,12 +299,22 @@ def _de_un_modulo(orden: str, argumentos: list[str], opciones: dict) -> int | No
     m = mod_modulos.buscar(config, orden)
     if m is None or not m.ordenes:
         return None
+    _fijar_tmux(config)
     try:
         return mod_modulos.correr_orden(config, m, argumentos)
     except mod_modulos.ErrorDeModulo as e:
         return _error(str(e))
     except KeyboardInterrupt:  # pragma: no cover
         return 130
+
+
+def _fijar_tmux(config) -> None:
+    """El socket de tmux de este proceso: el propio si la configuración lo dice (`[tmux] carpeta`), si no el de siempre
+    (telar.mux.tmux, «el socket»). Una vez, al comienzo: todo lo que el proceso haga con tmux, y lo que lance, va ahí."""
+    if config.multiplexor == "tmux":
+        from telar.mux import tmux
+
+        tmux.fijar_carpeta(config.tmux_carpeta)
 
 
 if __name__ == "__main__":  # pragma: no cover

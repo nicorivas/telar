@@ -3,9 +3,14 @@
 // se actualiza desde aquí (la del repositorio), qué hacer a mano. Y cómo le fue a la última actualización.
 
 import type * as cli from '../../../cli';
+import { pieBotones } from '../../../componentes/boton';
+import { circulo } from '../../../componentes/circulo';
+import { item } from '../../../componentes/item';
 import { esc, fechaCorta } from '../../../estilo';
+import { I } from '../../../web/iconos';
 import * as version from '../../../web/version';
-import type { FabricaSeccion } from './seccion';
+import { grupo } from './grupos';
+import { falla, nota, type FabricaSeccion } from './seccion';
 
 const COMO: Record<string, string> = {
     uv: 'instalado con uv tool: se actualiza desde aquí',
@@ -24,13 +29,14 @@ export const versionSeccion: FabricaSeccion = ctx => {
         if (ctx.seVe('version')) seccion.pintar();
     };
 
-    const progreso = (p: cli.JsonProgreso) => {
+    const corta = (t: number) => fechaCorta(new Date(t * 1000).toISOString());
+
+    /** Cómo le fue a la última actualización. */
+    const progreso = (p: cli.JsonProgreso): string => {
         const cuando = p.hasta ?? p.desde;
-        const h = [`<h2>la última actualización<small>${esc(p.version ?? '')} · ${esc(p.estado ?? '')}`
-            + `${cuando ? ` · ${esc(fechaCorta(new Date(cuando * 1000).toISOString()))}` : ''}</small></h2>`];
-        if (p.error) h.push(`<div class="fila falla">${esc(p.error)}</div>`);
-        if (p.log) h.push(`<pre class="dim" style="white-space:pre-wrap">${esc(p.log)}</pre>`);
-        return h;
+        return grupo({ clave: 'version:ultima', titulo: 'la última actualización', ayuda: 'cómo le fue, y lo que dijo', filas: () =>
+            item({ titulo: p.version ?? '', inicio: [null], sufijo: [{ texto: p.estado ?? '', tono: 'tenue' }], ...cuando ? { meta: { texto: corta(cuando) } } : {} })
+            + falla(p.error ?? '').join('') + (p.log ? `<pre class="config-nota config-log">${esc(p.log)}</pre>` : '') });
     };
 
     const seccion = {
@@ -41,23 +47,22 @@ export const versionSeccion: FabricaSeccion = ctx => {
         pintar(): void {
             const v = version.lo();
             const h: string[] = [];
-            if (!v) {
-                h.push(`<div class="fila dim">${buscando ? 'preguntando…' : 'no sé todavía'}</div>`);
-            } else {
-                h.push(`<div class="fila">corre la <b>${esc(v.corre)}</b><span class="dim"> · ${esc(COMO[v.como] ?? v.como)}</span></div>`);
-                const consultado = v.consultado ? fechaCorta(new Date(v.consultado * 1000).toISOString()) : '';
-                h.push(`<div class="fila">la última en PyPI: <b>${esc(v.ultima || '?')}</b>`
-                    + `<span class="dim">${consultado ? ` · preguntado ${esc(consultado)}` : ''}</span></div>`);
-                if (v.error) h.push(`<div class="fila falla">${esc(v.error)}</div>`);
-                if (v.hay_nueva && v.notas) h.push(`<div class="fila"><a href="${esc(v.notas)}" target="_blank" rel="noopener">qué trae la ${esc(v.ultima)}</a></div>`);
-                if (v.hay_nueva && !v.puede && v.a_mano) h.push(`<div class="fila">${esc(v.a_mano)}</div>`);
-                if (!v.hay_nueva) h.push('<div class="fila dim">está al día</div>');
+            if (!v) h.push(nota(buscando ? 'preguntando…' : 'no sé todavía'));
+            else {
+                h.push(item({ titulo: `corre la ${v.corre}`, inicio: [null], sufijo: [{ texto: COMO[v.como] ?? v.como, tono: 'tenue' }] }),
+                    item({ titulo: v.hay_nueva ? `hay una nueva: la ${v.ultima}` : v.ultima ? 'está al día' : 'no sé cuál es la última', inicio: [null],
+                        ...v.ultima ? { sufijo: [{ texto: `la última en PyPI es la ${v.ultima}`, tono: 'tenue' as const }] } : {},
+                        ...v.consultado ? { meta: { texto: corta(v.consultado), ayuda: 'cuándo se preguntó' } } : {} }),
+                    ...falla(v.error ?? ''));
+                if (v.hay_nueva && v.notas) h.push(nota(`<a href="${esc(v.notas)}" target="_blank" rel="noopener">qué trae la ${esc(v.ultima)}</a>`));
+                if (v.hay_nueva && !v.puede && v.a_mano) h.push(nota(esc(v.a_mano)));
             }
-            h.push('<div class="fila">'
-                + `<a data-accion="version-buscar" title="preguntarle a PyPI ahora, sin esperar la hora">${buscando ? 'buscando…' : 'buscar ahora'}</a>`
-                + (v?.puede ? ` · <a data-accion="version-instalar" title="instalarla y reiniciar el servicio">instalar la ${esc(v.ultima)}</a>` : '')
-                + '</div>');
-            if (v?.progreso?.estado) h.push(...progreso(v.progreso));
+            h.push(pieBotones([
+                ...v?.puede ? [{ texto: `instalar la ${v.ultima}`, accion: 'version-instalar', icono: I.actualizar, ayuda: 'instalarla y reiniciar el servicio' }] : [],
+                { texto: 'buscar ahora', accion: 'version-buscar', icono: I.releer, ayuda: 'preguntarle a PyPI ahora, sin esperar la hora',
+                    ...buscando ? { enCurso: circulo({ tam: 'chico', mov: 'gira' }) } : {} },
+            ]));
+            if (v?.progreso?.estado) h.push(progreso(v.progreso));
             ctx.pintar(h);
         },
         async accion(accion: string): Promise<boolean> {

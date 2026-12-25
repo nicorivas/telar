@@ -3,7 +3,7 @@
 //
 // · La semana: un renglón por día, de lunes a domingo, y en cada uno una franja de 0 a 24 h partida en pedazos: el de un
 //   mundo, en su color; donde dos o más se pisan (un choque: a esa hora no rige ninguno, sino el de fuera), en el de
-//   peligro y rayado; donde no rige ninguno (un hueco), el de fuera de todo horario, apagado (o nada, si es ambos). La
+//   peligro, con su contorno; donde no rige ninguno (un hueco), el de fuera de todo horario, apagado (o nada, si es ambos). La
 //   hora de ahora, una línea en el día de hoy. Lo que se ve es el borrador: lo que quedaría si se guarda.
 // · El editor de un mundo: sus tramos, uno por renglón, cada uno con sus días (lun … dom, un clic prende o apaga uno) y de
 //   qué hora a qué hora (de a 15 minutos; «hasta» antes que «desde» pasa la medianoche). Al pie, lo que se va a escribir
@@ -184,7 +184,7 @@ const estilo = (p: Pedazo, m: MundoDibujo | undefined) =>
     ` style="left: ${pct(p.desde)}; width: ${pct(p.hasta - p.desde)}${m ? `; --mundo-c: var(--${esc(m.color)})` : ''}"`;
 
 /** La vista previa de la semana: un renglón por día (de lunes a domingo), con sus pedazos (el de cada mundo en su color,
- *  los choques rayados en el de peligro, los huecos en el de fuera, apagado), la hora de ahora en el día de hoy, la escala
+ *  los choques en el de peligro, con su contorno, los huecos en el de fuera, apagado), la hora de ahora en el día de hoy, la escala
  *  de horas y la leyenda. */
 export function htmlSemana(horarios: readonly HorarioDe[], mundos: readonly MundoDibujo[], fuera: string, ahora?: Date): string {
     const dias = semana(horarios);
@@ -262,7 +262,7 @@ export function htmlEditor(m: MundoDibujo, tramos: readonly TramoHorario[], e: E
             + `<a class="hs-quitar" data-accion="horario-quitar" data-valor="${v(String(i))}" title="quitar este tramo"><span class="i">${I.descartar}</span></a>`
             + `${nota}</div>`;
     });
-    const vacio = tramos.length ? '' : '<div class="fila dim">&nbsp;&nbsp;sin horario: se pone solo a mano</div>';
+    const vacio = tramos.length ? '' : '<div class="fila dim">sin horario: se pone solo a mano</div>';
     const otro = `<div class="fila"><a data-accion="horario-tramo" data-valor="${esc(m.clave)}" title="otro tramo de días y horas">`
         + `<span class="i">${I.nuevo}</span> otro tramo</a></div>`;
     const escribe = e.textos.length ? `horario = ${e.textos.length === 1 ? `"${e.textos[0]}"` : `[${e.textos.map(x => `"${x}"`).join(', ')}]`}` : 'sin horario';

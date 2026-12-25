@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 import json
 
 import io
+import os
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime
@@ -71,7 +72,7 @@ class EnOtraMaquina(Prueba):
         from telar.servicios import ErrorDeServicio
         from telar.servicios import tareas as servicio
 
-        respuesta = {"ok": True, "codigo": 2, "salida": '{"error": "T7 cambió", "codigo": 409}\n',
+        respuesta = {"ok": True, "codigo": 2, "salida": '{"error": "T7 cambió desde que se leyó", "codigo": 409}\n',
                      "error_salida": "telar: T7 cambió desde que se leyó\n"}
         with mock.patch.object(mod_bus, "pedir", return_value=respuesta):
             with self.assertRaises(ErrorDeServicio) as e:
@@ -196,3 +197,46 @@ class LoConsultadoPorUnRato(Prueba):
             cliente.post("/ruta-que-no-existe", json={})
             self.assertEqual(olvidar.call_count, 2)                        # antes y después del cambio
         self.assertEqual(self.ids(), ["T2"])
+
+
+class LosPedidosDeOtraMaquina(Prueba):
+    """Los pedidos `tipo` y `tarea` del bus, corridos de verdad: no pasan por las órdenes que se llamaban igual (son
+    alias, y se van a borrar), y responden lo mismo que ellas."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        tareas = base / "tareas"
+        tareas.mkdir()
+        (tareas / "T1.md").write_text("---\ntitulo: Pedir el plano\nestado: activa\n---\n", encoding="utf-8")
+        (base / "config.toml").write_text(f'[tipos.tarea]\ncarpeta = "{tareas}"\n[proveedores.tareas]\ntipo = "tipo"\n'
+                                          f'carpeta = "{tareas}"\n', encoding="utf-8")
+        p = mock.patch.dict(os.environ, {
+            "TELAR_CONFIG": str(base / "config.toml"), "TELAR_ESTADO": str(base / "estado"), "TELAR_RAIZ": str(base),
+            "PYTHONPATH": str(Path(alla.__file__).resolve().parents[1])})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_responden_sin_los_alias(self):
+        r = alla.tarea_aqui(["tarea", "lista", "--params", "{}", "--json"], "tipo")
+        self.assertEqual((r["ok"], r["codigo"], r["error_salida"]), (True, 0, ""))
+        self.assertEqual([t["id"] for t in json.loads(r["salida"])["tareas"]], ["T1"])
+        r = alla.tarea_aqui(["T1", "--proveedor", "tareas", "--json"], "tarea")
+        self.assertEqual((r["codigo"], r["error_salida"]), (0, ""))
+        self.assertIn("Pedir el plano", json.loads(r["salida"])["titulo"])
+        # el error va con su código, para quien lo pidió
+        r = alla.tarea_aqui(["tarea", "ver", "T99", "--json"], "tipo")
+        self.assertNotEqual(r["codigo"], 0)
+        self.assertEqual(json.loads(r["salida"])["codigo"], 404)
+
+    def test_lo_que_corre_no_es_una_orden_retirada(self):
+        from telar.cli import ALIAS
+
+        for orden, programa in (("tipo", "telar.pedidos"), ("tarea", "telar.pedidos"), ("periodicos", "telar"), ("hilo", "telar")):
+            hecho = SimpleNamespace(returncode=0, stdout="", stderr="")
+            with mock.patch.object(alla.subprocess, "run", return_value=hecho) as va:
+                alla.tarea_aqui(["x"], orden)
+            self.assertEqual(va.call_args.args[0][1:], ["-m", programa, orden, "x"])
+            self.assertFalse(programa == "telar" and orden in ALIAS, orden)

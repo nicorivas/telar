@@ -5,7 +5,8 @@
 //
 // · Cuándo pregunta: al cargar la página, cada CADA (cada CADA_ABIERTA con una abierta, para cerrarla pronto si se
 //   atendió en otra parte), al volver a la pestaña, al cambiar de mundo o el silencio, y cuando `/eventos` avisa
-//   «ventanas» (un botón en otra pestaña de esta máquina). Con la pestaña escondida, no.
+//   «ventanas» (un botón en otra pestaña de esta máquina). Con la pestaña escondida, no. Deuda: lo que llega a un módulo
+//   (un mensaje) lo escribe él por fuera de telar y no se numera; por eso sigue preguntando cada tanto.
 // · El estado no es de esta pestaña: es del módulo (lo que se respondió, lo aplazado). Responder o aplazar en una página
 //   la cierra en las demás, aquí y en otras máquinas, cuando vuelven a preguntar; lo que llegó con la página cerrada sale
 //   al abrirla, una vez.
@@ -24,6 +25,7 @@
 //   (siguiendo lo que la respuesta diga, `seguir`) o por qué no salió, y lo escrito vuelve a la caja.
 
 import type * as cli from '../cli';
+import type { Numeros } from './cambios';
 import { ventana } from '../componentes/ventana';
 import { juntoHtml, propsVentanaModulo, type Envio } from '../componentes/ventana-modulo';
 import { abrirVentana } from './ventana';
@@ -48,6 +50,9 @@ export const TIEMPOS: Tiempos = { cada: 10000, cadaAbierta: 3000, quieto: 1500, 
 export interface Dependencias {
     pedir(mundo: string, soloCuantas: boolean): Promise<cli.Respuesta<cli.JsonVentanas>>;
     accion(modulo: string, verbo: string, params: Record<string, unknown>): Promise<cli.Respuesta<Record<string, unknown>>>;
+    /** contestar lo que una ventana pide decidir (`ventana:<módulo>/<id>`), con el verbo de toda decisión; sin él, no se
+     *  contesta aquí (dice por qué) */
+    contestar?(direccion: string, c: cli.Contestacion): Promise<cli.Respuesta<cli.JsonContestado>>;
     silenciar(si: boolean): Promise<cli.Respuesta<cli.JsonSilencio>>;
     /** el mundo puesto ("" ambos) */
     mundo(): string;
@@ -168,6 +173,9 @@ export class Vigia {
         return false;
     }
 
+    /** hasta qué número de las ventanas sabe (web/cambios.ts); undefined: todavía no preguntó */
+    numeros?: Numeros;
+
     private async una(): Promise<void> {
         if (!this.d.visible()) return;
         const mundo = this.d.mundo();
@@ -176,6 +184,7 @@ export class Vigia {
         const callado = !!this.enSilencio();
         const r = await this.d.pedir(mundo, callado);
         if (!r.datos) return;   // telar no contestó: queda lo de antes
+        this.numeros = r.numeros ?? {};
         this.hay = Array.isArray(r.datos.modulos) ? r.datos.modulos.length > 0 : this.hay || !!r.datos.ventanas?.length;
         this.silencio = r.datos.silencio ?? this.silencio;
         this.cuantas = r.datos.cuantas ?? 0;
@@ -309,7 +318,8 @@ export class Vigia {
     /** Lo que hace un botón (su índice en `acciones`, o «responder»). */
     async hacer(a: Abierta, que: string): Promise<void> {
         if (a.ocupada || this.abierta !== a) return;
-        if (que === 'responder') { await this.responder(a); return; }
+        if (que === 'responder') { await (a.v.responder ? this.responder(a) : this.contestar(a, { texto: '' })); return; }
+        if (que.startsWith('opcion:')) { await this.contestar(a, { opcion: que.slice('opcion:'.length) }); return; }
         if (/^(aprobar|descartar):\d+$/.test(que)) { await this.borrador(a, que); return; }
         const v = a.v, b = v.acciones[Number(que)];
         if (!b) return;
@@ -369,6 +379,23 @@ export class Vigia {
     }
 
     /** Responder con lo escrito, por la consulta de la ventana; y seguirlo hasta que sale. */
+    /** Contestar lo que la ventana pide decidir: una de sus opciones o (sin `opcion`) lo escrito en la caja, con el verbo
+     *  de toda decisión (`contestar`, sobre la versión que se leyó); el módulo corre lo de esa opción. Contestada, se da por
+     *  atendida y se cierra; si no salió, lo dice y se queda. */
+    private async contestar(a: Abierta, c: { opcion?: string; texto?: string }): Promise<void> {
+        const v = a.v;
+        if (!v.decision) return;
+        if (!this.d.contestar) { a.falla = 'esta página no contesta decisiones'; this.repintar(a); return; }
+        const caja = a.d?.querySelector<HTMLTextAreaElement>('textarea.vm-caja');
+        const texto = (caja?.value ?? '').trim();
+        if (!c.opcion && !texto) { a.falla = 'elige una opción o escribe la respuesta (⌘⏎ la envía)'; this.repintar(a); caja?.focus(); return; }
+        a.ocupada = true; a.falla = undefined; this.repintar(a);
+        const r = await this.d.contestar(`ventana:${v.modulo}/${v.id}`, { ...c.opcion ? { opcion: c.opcion } : {}, ...texto ? { texto } : {}, version: v.version });
+        if (!r.datos) { a.ocupada = false; a.falla = `no pude: ${r.error ?? 'falló'}`; this.repintar(a); return; }
+        this.suprimir(a.clave);
+        this.cerrar(a);
+    }
+
     private async responder(a: Abierta): Promise<void> {
         const v = a.v, r0 = v.responder, d = a.d;
         if (!r0 || !d) return;

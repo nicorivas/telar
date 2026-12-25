@@ -1,10 +1,11 @@
-"""Los atajos del dashboard (`[atajos.<tecla>]`) y abrir el hilo de una unidad (telar.ordenes.atajo,
+"""Los mensajes guardados (`[atajos.<clave>]`, un botón del dashboard) y abrir el hilo de una unidad (telar.ordenes.atajo,
 telar.ordenes.proyectos).
 
 Un atajo abre un hilo nuevo con el agente y su mensaje como primer prompt, o, si es de un agente residente,
 le encarga el mensaje y lleva a su hilo. Abrir una unidad va a su hilo, o le abre uno.
 
-Lo usan `telar atajo`, `telar proyectos abrir` y `POST /atajos/{tecla}`, `POST /proyectos/abrir`.
+Lo usan `telar mensaje --guardado` (y su alias, `telar atajo`), `telar mensaje proyecto:…` (y su alias, `telar proyectos
+abrir`) y `POST /atajos/{tecla}`, `POST /proyectos/abrir`.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ def correr(ctx, tecla: str) -> AtajoHecho:
 
     atajo = next((a for a in ctx.config.atajos if a.tecla == tecla), None)
     if atajo is None:
-        raise ErrorDeServicio(f"no hay atajo en «{tecla}»: `telar atajo` lista los que hay", 404)
+        raise ErrorDeServicio(f"no hay atajo en «{tecla}»: `telar mensaje --guardado` lista los que hay", 404)
     if atajo.agente:
         return _al_agente(ctx, atajo)
     nombre = f"{atajo.nombre} {dt.datetime.now():%m/%d %H:%M}"
@@ -68,8 +69,9 @@ def _al_agente(ctx, atajo) -> AtajoHecho:
     return AtajoHecho(hilo=agente.nombre, mensaje=atajo.mensaje, encargo=r.estado)
 
 
-def abrir_unidad(ctx, ruta: str) -> Abierto:
-    """Ir al hilo de esa unidad (una carpeta del perfil, relativa a la raíz) o abrirle uno."""
+def abrir_unidad(ctx, ruta: str, *, nuevo: bool = False) -> Abierto:
+    """Ir al hilo de esa unidad (una carpeta del perfil, relativa a la raíz) o abrirle uno. Con `nuevo`, otro aunque ya
+    tenga el suyo abierto."""
     from telar.agente import ErrorDeAgente
     from telar.mux import ErrorDeMux
     from telar.ordenes import _comun
@@ -81,7 +83,7 @@ def abrir_unidad(ctx, ruta: str) -> Abierto:
     if tel.mux is None or not tel.viva:
         raise ErrorDeServicio(tel.aviso or "la sesión no está viva: primero telar tejer", 409)
     try:
-        return Abierto(**abrir(ctx, tel, ruta))
+        return Abierto(**abrir(ctx, tel, ruta, **({"nuevo": True} if nuevo else {})))
     except ValueError as e:
         raise ErrorDeServicio(str(e), 404) from e
     except (ErrorDeMux, ErrorDeAgente) as e:

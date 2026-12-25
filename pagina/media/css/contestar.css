@@ -1,7 +1,7 @@
-/* Contestar lo que te espera (componentes/contestar.ts, web/contestar.ts): la ventana que se abre desde «te esperan». Arriba
+/* Contestar lo que te espera (componentes/contestar.ts, web/contestar.ts): la ventana que se abre desde Táctica. Arriba
    el resumen (con la palabra de su clase en su color), lo plegado, las opciones como filas que se eligen (el círculo: aro,
-   o con un punto al medio si está elegida, en el acento), «Otra cosa…» con su campo, el aviso y, abajo, conversarlo o ir
-   al hilo, cancelar y el botón que hace lo elegido. Sin marcos adentro: lo único con marco es la ventana. Lo que distingue
+   o con un punto al medio si está elegida, en el acento), «Otra cosa…» con su campo siempre abierto, el aviso y, abajo,
+   conversarlo o ir al hilo, cancelar y el botón que hace lo elegido. Una decisión, en tres secciones. Con una tarea, su ficha en una columna a la derecha. Sin marcos adentro: lo único con marco es la ventana. Lo que distingue
    es el color y el ícono, nunca el tamaño de la letra. */
 
 /* el <dialog> que pone abrirVentana (web/ventana.ts): sin marco ni fondo propios (los dibuja .ventana), y lo de atrás,
@@ -43,6 +43,8 @@ dialog.ventana-dialogo {
     &.equipo.on, &.equipo:hover { color: var(--cian); }
   }
   & .contestar-barra { display: flex; align-items: baseline; }
+  /* de una decisión, cuál es de las que esperan («3 de 8») */
+  & .contestar-cola { color: var(--texto-tenue); white-space: nowrap; cursor: default; }
   & .haciendo .pantalla-boton, & .haciendo .icono-t { opacity: .5; pointer-events: none; }
   & .contestar-haciendo { padding-inline: var(--h-1); color: var(--texto-tenue); }
   & .ventana-cuerpo {
@@ -67,24 +69,14 @@ dialog.ventana-dialogo {
   padding-inline: var(--item-pad-x);
 
   & .contestar-marca-clase { display: block; color: var(--atencion); }
-  &.clase-retenido .contestar-marca-clase { color: var(--remoto); }
   &.clase-en-vivo .contestar-marca-clase,
   &.clase-permiso .contestar-marca-clase { color: var(--estado-espera); }
 }
 
-/* un mensaje, tal cual: con sus saltos, sobre la superficie de las listas (es un documento, no la ventana) */
-.contestar-literal {
-  max-block-size: 40vh;
-  padding: var(--e-1) var(--h-1);
-  overflow: auto;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-  background: var(--superficie);
-}
-
 /* lo plegado: una fila que se abre (▸ ▾), y cada parte con su título. «para el agente» se pliega igual, con a quién le
-   llega a la derecha */
+   llega a la derecha; la tarea que detiene una decisión, con su enlace en la fila */
 .contestar-detalle,
+.contestar-tarea-linea,
 .contestar-agente {
   padding-inline: var(--item-pad-x);
   color: var(--texto-tenue);
@@ -104,10 +96,12 @@ dialog.ventana-dialogo {
   & .contestar-parte-titulo { color: var(--titulo); }
 }
 
-/* para el agente: cuándo la atiende, en dos que se eligen, y sus dos campos, subrayados como «Otra cosa…» */
-.contestar-agente {
-  margin-top: var(--e-1);
+/* para el agente: cuándo la atiende, en dos que se eligen, y sus dos campos, subrayados como «Otra cosa…»; en una decisión,
+   por qué no se elige y cómo la plantearon se eligen y se escriben igual */
+.contestar-agente { margin-top: var(--e-1); }
 
+.contestar-agente,
+.contestar-resto-fila {
   & .contestar-a { margin: 0; }
   & .contestar-cuandos { display: flex; flex-wrap: wrap; gap: 0 var(--h-2); }
 
@@ -142,6 +136,144 @@ dialog.ventana-dialogo {
     &:focus { box-shadow: 0 1px 0 var(--acento); }
   }
 }
+
+/* una decisión: en tres secciones, de borde a borde de su columna, con una línea entre una y otra. Las opciones van sobre el fondo
+   de una lista (ahí se elige) y lo demás sobre el de la ventana: se distinguen antes de leer. Lo que no es elegir, tenue */
+.ventana.contestar.contestar-decide {
+  width: min(var(--contestar-ancho-decision), 100vw - 2 * var(--ventana-margen));
+  container: contestar / inline-size;
+
+  & .ventana-cabecera { padding-bottom: 0; }
+  & .ventana-cuerpo { gap: 0; padding-block: 0; }
+  & .botonera { margin-top: 0; }
+  & > .contestar-aviso:not([hidden]) { padding-block: var(--e-1); border-top: 1px solid var(--linea); }
+}
+
+.contestar-seccion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e-2);
+  flex: none;
+  padding-block: var(--e-2);
+
+  & + & { border-top: 1px solid var(--linea); }
+  &.contestar-que { padding-top: 0; }
+  /* la tarea, pegada a lo que hay que mirar */
+  & .contestar-mira + .contestar-tarea-linea { margin-top: calc(-1 * var(--e-2)); }
+  &.contestar-opciones { padding-block: var(--e-1); background: var(--bg); }
+  &.contestar-resto { gap: var(--e-1); color: var(--texto-tenue); }
+}
+
+/* los datos, por qué es tuya y qué mirar: en fila, cada uno con su ícono; lo que no cabe baja */
+.contestar-fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--h-2);
+  padding-inline: var(--item-pad-x);
+
+  &.contestar-datos { color: var(--texto-tenue); }
+  & .contestar-dato { display: inline-flex; gap: 0 var(--h-1); min-width: 0; }
+  & .contestar-dato .i { color: var(--texto-tenue); }
+  & .tono-atencion .i { color: inherit; }
+}
+
+/* sin elegir, y cómo te la planteó: el rótulo en su columna, para que las dos filas empiecen a la misma altura; el campo de
+   la elegida, bajo ella */
+.contestar-resto-fila {
+  display: grid;
+  grid-template-columns: 23ch minmax(0, 1fr);
+  padding-inline: var(--item-pad-x);
+
+  & > :not(.contestar-rotulo, .contestar-cuandos) { grid-column: 2; }
+  & .contestar-agente-campo { min-block-size: 1lh; }
+}
+
+/* lo que se entrega (componentes/entregable.ts): cada uno se pliega en su línea; sus campos, siempre abiertos, con la raya de lo
+   que se escribe (sin ella, solo se lee); el largo crece hasta su tope y después corre por dentro */
+.contestar-entrega {
+  padding-inline: var(--item-pad-x);
+
+  & summary {
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker { display: none; }
+    & .i { color: var(--texto-tenue); }
+    &:hover .i { color: var(--texto); }
+  }
+
+  & .abierto { display: none; }
+  &[open] .abierto { display: inline; }
+  &[open] .plegado { display: none; }
+  /* bajo los campos ya lo dice su pie */
+  &[open] .contestar-entrega-marca { display: none; }
+  & .contestar-entrega-marca { color: var(--atencion); }
+}
+
+.contestar-entrega-linea {
+  display: grid;
+  grid-template-columns: 7ch minmax(0, 1fr);
+  column-gap: var(--h-1);
+}
+.contestar-entrega-nombre { color: var(--texto-tenue); }
+
+.contestar-entrega-campo {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: 0 1px 0 var(--linea);
+  color: var(--texto);
+  font: inherit;
+  line-height: inherit;
+  resize: none;
+
+  &:focus { box-shadow: 0 1px 0 var(--acento); }
+  &:read-only { box-shadow: none; }
+}
+
+textarea.contestar-entrega-campo {
+  max-block-size: var(--contestar-entrega-alto);
+  margin-top: var(--e-1);
+  overflow: auto;
+}
+
+.contestar-entrega-dice {
+  margin: 0;
+  padding-inline: var(--item-pad-x);
+  color: var(--texto-tenue);
+
+  .contestar-entrega & { padding-inline: 0; }
+  &.falla { color: var(--peligro); }
+}
+
+.contestar-entrega-pie {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--h-2);
+  color: var(--texto-tenue);
+
+  &.falla { color: var(--peligro); }
+}
+
+.contestar-entrega-hace {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--acento);
+  font: inherit;
+  cursor: pointer;
+
+  &:is(:hover, :focus-visible) { text-decoration: underline; }
+}
+
+/* «registrar», al final de lo de la izquierda del pie: pegado al botón con que sale */
+.contestar-registrar { margin-left: auto; }
+.contestar-registrar.enviando { pointer-events: none; }
 
 /* un bloque de opciones (una pregunta): sin marco */
 .contestar-bloque {
@@ -180,8 +312,9 @@ dialog.ventana-dialogo {
   &:hover:not(:disabled) { background: var(--hover); }
   &:focus-visible { outline: 1px solid var(--acento); outline-offset: -1px; }
   &:disabled { cursor: default; }
-  &.si .contestar-marca { color: var(--acento); }
+  &.si { background: var(--hover); }
 }
+:is(.contestar-op, .contestar-otra).si .contestar-marca { color: var(--acento); }
 
 .contestar-marca {
   display: flex;
@@ -196,39 +329,53 @@ dialog.ventana-dialogo {
 .contestar-nombre { display: flex; flex-wrap: wrap; gap: 0 var(--h-2); }
 .contestar-nota { color: var(--texto-tenue); }
 .contestar-nota .efecto { color: var(--atencion); }
-.contestar-rec { color: var(--texto-tenue); }
-.contestar-rec .i { color: var(--atencion); }
+.contestar-firme { color: var(--peligro); }
+.contestar-rec { color: var(--atencion); }
 
-/* el ícono de lo que hace una opción (soltar, descartar un retenido), en el color de lo que hace (web/iconos.ts, C) */
+/* el porqué de la recomendada, con su ícono en la primera línea */
+.contestar-porque {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+  column-gap: var(--h-1);
+
+  & > .i { color: var(--texto-tenue); }
+}
+
+/* el ícono de lo que hace una opción («ahora no») */
 .contestar-icono { color: var(--texto-tenue); }
-.contestar-icono.tono-verde { color: var(--verde); }
-.contestar-icono.tono-rojo { color: var(--rojo); }
-.contestar-icono.tono-amarillo { color: var(--amarillo); }
-.contestar-icono.tono-azul { color: var(--azul); }
-.contestar-icono.tono-violeta { color: var(--violeta); }
-.contestar-icono.tono-cian { color: var(--cian); }
 
-/* «Otra cosa…»: la fila y, abierta, su campo subrayado, alineado con el texto de las opciones */
+/* «Otra cosa…»: la fila que sigue a las opciones, con su círculo en la misma ranura y un campo subrayado siempre abierto. Lo
+   escrito que no va (se eligió una opción) queda tenue */
 .contestar-otra {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+  column-gap: var(--h-1);
+  align-items: start;
+  padding: var(--e-1) var(--item-pad-x);
+  cursor: text;
+
   & .contestar-campo {
     box-sizing: border-box;
     display: block;
-    width: calc(100% - 2 * var(--item-pad-x) - 3ch);
-    min-block-size: 2lh;
-    margin: 0 var(--item-pad-x) var(--e-1) calc(var(--item-pad-x) + 3ch);
+    width: 100%;
+    min-block-size: 1lh;
     padding: 0;
     border: 0;
     outline: none;
     overflow: hidden;
     background: transparent;
     box-shadow: 0 1px 0 var(--linea);
-    color: var(--texto);
+    color: var(--texto-tenue);
     font: inherit;
     line-height: inherit;
     resize: none;
 
     &:focus { box-shadow: 0 1px 0 var(--acento); }
+    &::placeholder { color: var(--texto-tenue); opacity: 1; }
   }
+
+  &.si .contestar-campo,
+  & .contestar-campo:focus { color: var(--texto); }
 }
 
 /* lo que pasó al mandar (una falla, o que cambió mientras la mirabas), o lo que no se contesta aquí */
@@ -243,14 +390,16 @@ dialog.ventana-dialogo {
 /* el pie: la banda de botones (boton.css), con conversarlo o ir al hilo a la izquierda, en el acento, sin cortarse */
 .contestar-pie .botonera-izq a { white-space: nowrap; }
 
-.ventana.contestar.enviando .contestar-op { opacity: .7; }
+.ventana.contestar.enviando :is(.contestar-op, .contestar-otra) { opacity: .7; }
 
-/* con ficha (una tarea, una pregunta de un módulo): más ancha y más alta, la ficha a la izquierda y lo que se pide a la
-   derecha, cada una con su desplazamiento, y el pie siempre abajo. La ficha: cada pregunta con su título en la tinta de
+/* con ficha (una tarea que espera, o una decisión con la que detiene): más ancha y más alta, lo que se pide a la izquierda,
+   que manda, y la ficha a la derecha, cada una con su desplazamiento, y el pie siempre abajo. La ficha: cada pregunta con su título en la tinta de
    los títulos; la historia en tres columnas (cuándo, quién, qué), donde quién se distingue por su ícono y su color (tú en
    el acento, el agente en el suyo, lo que aplicó en el de lo hecho, una reunión en el de lo remoto, lo demás tenue) */
-dialog.ventana-dialogo.con-ficha.centrada { margin-top: 4vh; }
-dialog.ventana-dialogo.con-ficha > .ventana { max-height: calc(100dvh - 4vh - 2 * var(--ventana-margen)); }
+@media (width > 600px) {
+  dialog.ventana-dialogo.con-ficha.centrada { margin-top: 4vh; }
+  dialog.ventana-dialogo.con-ficha > .ventana { max-height: calc(100dvh - 4vh - 2 * var(--ventana-margen)); }
+}
 
 .ventana.contestar.con-ficha {
   width: min(var(--contestar-ancho-ficha), 100vw - 2 * var(--ventana-margen));
@@ -263,7 +412,7 @@ dialog.ventana-dialogo.con-ficha > .ventana { max-height: calc(100dvh - 4vh - 2 
 .contestar-dos {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 1fr) minmax(42ch, 36%);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 
@@ -278,8 +427,20 @@ dialog.ventana-dialogo.con-ficha > .ventana { max-height: calc(100dvh - 4vh - 2 
     display: flex;
     flex-direction: column;
     gap: var(--e-2);
-    border-left: 1px solid var(--linea);
   }
+
+  & > .contestar-ficha { border-left: 1px solid var(--linea); }
+
+  /* la tarea ya está al lado: su línea es para cuando no cabe la columna */
+  & .contestar-tarea-linea { display: none; }
+}
+
+/* de una decisión, sus secciones llegan a los bordes de la columna y la llenan: si la tarea es más larga, crece el fondo de
+   las opciones y lo que no es elegir queda abajo */
+.contestar-decide .contestar-dos {
+  & > .contestar-ficha { padding-top: 0; }
+  & > .contestar-pedido { gap: 0; padding-block: 0; }
+  & .contestar-opciones { flex: 1 0 auto; }
 }
 
 .contestar-ficha {
@@ -349,23 +510,38 @@ dialog.ventana-dialogo.con-ficha > .ventana { max-height: calc(100dvh - 4vh - 2 
   & .ficha-lista li { padding-left: 1ch; }
 }
 
-/* en una ventana angosta (el teléfono): una sola columna que se desplaza entera (la ficha, después lo que se pide); la
-   historia, con quién y cuándo en una línea y lo que dice debajo */
+/* la ficha de la tarea que detiene una decisión, desplegada: bajo su línea, con el texto a la altura del nombre */
+.contestar-tarea-linea .contestar-ficha { padding: var(--e-1) 0 0 3ch; color: var(--texto); }
+
+/* en una ventana angosta (el teléfono): una sola columna que se desplaza entera (la ficha, después lo que se pide; de una
+   decisión, sus secciones, con la tarea en su línea); la historia, con quién y cuándo en una línea y lo que dice debajo */
 @container contestar (width <= 100ch) {
   .ventana-cuerpo { overflow: auto; }
 
   .contestar-dos {
-    display: block;
+    display: flex;
+    flex: none;
+    flex-direction: column;
 
     & > .contestar-ficha,
-    & > .contestar-pedido { overflow: visible; }
-    & > .contestar-pedido { border-top: 1px solid var(--linea); border-left: 0; }
+    & > .contestar-pedido { flex: none; overflow: visible; }
+    & > .contestar-ficha { order: -1; border-bottom: 1px solid var(--linea); border-left: 0; }
+    & .contestar-tarea-linea { display: block; }
   }
+
+  .contestar-decide .contestar-dos > .contestar-ficha { display: none; }
 
   .contestar-ficha .ficha-hito {
     grid-template-columns: auto minmax(0, 1fr);
 
     & .ficha-texto { grid-column: 1 / -1; }
+  }
+
+  /* los rótulos de lo que no es elegir, arriba de lo suyo */
+  .contestar-resto-fila {
+    grid-template-columns: minmax(0, 1fr);
+
+    & > :not(.contestar-rotulo, .contestar-cuandos) { grid-column: 1; }
   }
 }
 
@@ -378,9 +554,9 @@ dialog.ventana-dialogo.con-ficha > .ventana { max-height: calc(100dvh - 4vh - 2 
 
   dialog.contestar-dialogo > .ventana { max-height: calc(100dvh - 2 * var(--ventana-margen)); }
 
-  /* con ficha, una pantalla: de arriba abajo, con el pie abajo */
-  dialog.contestar-dialogo.con-ficha.centrada { margin: var(--ventana-margen); }
-  dialog.contestar-dialogo.con-ficha > .ventana {
+  /* una tarea con su ficha, una pantalla: de arriba abajo, con el pie abajo */
+  dialog.contestar-dialogo.con-ficha:not(.de-decision).centrada { margin: var(--ventana-margen); }
+  dialog.contestar-dialogo.con-ficha:not(.de-decision) > .ventana {
     height: calc(100dvh - 2 * var(--ventana-margen));
     max-height: calc(100dvh - 2 * var(--ventana-margen));
   }

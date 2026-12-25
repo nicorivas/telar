@@ -20,7 +20,7 @@
 
 export type Tam = 'punto' | 'chico' | 'grande';
 export type Movimiento = 'vacia' | 'llena' | 'gira';
-export type Figura = 'centro' | 'diana' | 'doble' | 'satelite' | 'enlace';
+export type Figura = 'centro' | 'diana' | 'doble' | 'enlace';
 
 export interface Circulo {
     /** cuánto está lleno, de 0 (un aro) a 1; al vaciarse o llenarse, lo pone el movimiento */
@@ -38,7 +38,6 @@ export const FIGURAS: readonly { figura: Figura; nombre: string; dibujo: string 
     { figura: 'centro', nombre: 'centro', dibujo: 'un aro grande con un punto al medio' },
     { figura: 'diana', nombre: 'diana', dibujo: 'un aro grande con uno chico lleno adentro' },
     { figura: 'doble', nombre: 'doble', dibujo: 'un aro grande con un aro chico adentro' },
-    { figura: 'satelite', nombre: 'satélite', dibujo: 'un aro chico con un punto afuera, en la esquina; gira' },
     { figura: 'enlace', nombre: 'enlace', dibujo: 'dos aros chicos que se cruzan' },
 ];
 
@@ -51,8 +50,8 @@ export const MOVIMIENTOS: readonly { mov: Movimiento; nombre: string; cuando: st
 /** El círculo, en HTML. */
 export function circulo(c: Circulo = {}): string {
     const mov = c.mov ? ` mov-${c.mov}` : '';
-    // de las figuras, solo el satélite se mueve: gira, y su punto da la vuelta alrededor del aro (va en camino)
-    if (c.figura) return `<span class="circulo tam-grande fig-${c.figura}${c.figura === 'satelite' && c.mov === 'gira' ? mov : ''}"></span>`;
+    // las figuras no se mueven
+    if (c.figura) return `<span class="circulo tam-grande fig-${c.figura}"></span>`;
     const clases = `circulo tam-${c.tam ?? 'grande'}${mov}`;
     // al vaciarse o llenarse, el llenado es del movimiento (y de «reducir movimiento»): no se escribe aquí
     if (c.mov === 'vacia' || c.mov === 'llena') return `<span class="${clases}"></span>`;

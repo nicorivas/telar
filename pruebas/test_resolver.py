@@ -1,6 +1,6 @@
 """Dónde está un archivo que nombró un agente (telar.servicios.resolver): un nombre suelto bajo la carpeta que se
 nombró antes en el mismo mensaje, en la carpeta del hilo, por nombre en la raíz (uno se abre, varios se ofrecen), con
-tildes compuestas o no, y nada fuera de lo legible."""
+tildes compuestas o no; lo nombrado fuera de la raíz, sí, y lo secreto, no."""
 
 from __future__ import annotations
 
@@ -101,13 +101,18 @@ class ElNombreSuelto(Prueba):
         self.assertEqual(nfc(self.r(unicodedata.normalize("NFD", "artículos/2026-10-bench/original.md"), "/").ruta),
                          "personal/referencia/artículos/2026-10-bench/original.md")
 
-    def test_nada_fuera_de_lo_legible(self):
-        self.assertEqual(self.r("original.md", "", [str(self.afuera)]).candidatos[0].startswith("personal/"), True)
-        r = self.r("solo-afuera.md", str(self.afuera), [str(self.afuera)])
-        self.assertEqual((r.ruta, r.candidatos), ("", []))
+    def test_fuera_de_la_raiz_lo_nombrado_si_y_lo_secreto_no(self):
+        como = lambda p: resolver._como(self.ctx, p.resolve())  # noqa: E731
+        # una carpeta nombrada (o la del hilo) fuera de la raíz: lo que se nombró ahí se abre
+        self.assertEqual(self.r("original.md", "", [str(self.afuera)]).ruta, como(self.afuera / "original.md"))
+        self.assertEqual(self.r("solo-afuera.md", str(self.afuera)).ruta, como(self.afuera / "solo-afuera.md"))
         os.symlink(self.afuera, self.raiz / "atajo")
+        self.assertEqual(self.r("atajo/solo-afuera.md", str(self.raiz)).ruta, como(self.afuera / "solo-afuera.md"))
+        # por nombre no se busca fuera de la raíz, ni siguiendo un enlace
         self.assertEqual(self.r("solo-afuera.md", str(self.raiz)).candidatos, [])
-        self.assertEqual(self.r("atajo/solo-afuera.md", str(self.raiz)).ruta, "")
+        # lo secreto no se nombra
+        (self.afuera / ".env").write_text("llave")
+        self.assertEqual(self.r(".env", str(self.afuera)).ruta, "")
         with self.assertRaises(ErrorDeServicio):
             self.r("")
 

@@ -16,7 +16,7 @@ import { modelo } from '../modelo';
 import { C, I } from './iconos';
 import { grande } from './letras';
 import { boton as botonHtml, cancelar, type Boton } from '../componentes/boton';
-import { teclasDeBotones } from './botonera';
+import { abrirVentana } from './ventana';
 import { antes, detalle, fraccion, type Antes } from './mudanza-texto';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, clase = '', texto?: string): HTMLElementTagNameMap[K] {
@@ -45,7 +45,6 @@ const ANCHO = 42;
  *  título arriba, y otros pasos (seguir aquí no copia ni cierra nada). */
 function panel(hilo: string, maquina: string, desde = '', o: { arriba?: string; pasos?: [string, string][] } = {}) {
     const lista = o.pasos ?? PASOS;
-    const c = el('dialog', 'mudanza');
     const arriba = el('div', 'arriba', o.arriba ?? (desde ? `trayendo «${hilo}» de ${desde} a` : `llevando «${hilo}» a`));
     const letras = el('pre', 'letras', grande(maquina).join('\n'));
     const barra = el('pre', 'barra');
@@ -57,12 +56,23 @@ function panel(hilo: string, maquina: string, desde = '', o: { arriba?: string; 
     // sus botones: la banda de componentes/boton.ts, vacía mientras viaja
     const botones = el('div', 'ventana-pie botonera');
     botones.hidden = true;
-    c.append(arriba, letras, barra, pasos, pendiente, linea, botones);
-    document.body.appendChild(c);
-    // las teclas de sus botones; ⎋ aprieta el de ⎋ (no llevarlo, cerrar), y mientras viaja no hace nada
-    teclasDeBotones(c);
-    c.addEventListener('cancel', e => { e.preventDefault(); botones.querySelector<HTMLElement>('[data-tecla="⎋"]')?.click(); });
-    c.showModal();
+    // la ventana (web/ventana.ts): el cuerpo es lo que va aquí; abajo, la banda de botones, vacía mientras viaja. ⎋ y un clic
+    // fuera no la cierran: ⎋ aprieta el botón de ⎋ (no llevarlo, cerrar), y mientras viaja no hace nada
+    let c!: HTMLDialogElement, cerrarVentana!: () => void;
+    void abrirVentana({ clase: 'ventana-mudanza', cuerpo: '<div class="mudanza-cuerpo"></div>', pie: '' }, {
+        clase: 'ventana-mudanza',
+        puedeCerrar: () => { botones.querySelector<HTMLElement>('[data-tecla="⎋"]')?.click(); return false; },
+        montar: (d, cerrar) => {
+            c = d; cerrarVentana = () => cerrar();
+            d.querySelector('.mudanza-cuerpo')!.append(arriba, letras, barra, pasos, pendiente, linea);
+            d.querySelector('.ventana')!.append(botones);
+            // un clic fuera (en el fondo) no hace nada: lo que viaja no se cancela por descuido
+            // (y sin quitarle el foco al botón: el siguiente ⎋ sigue llegando)
+            d.addEventListener('click', e => { if (e.target === d) e.stopImmediatePropagation(); }, true);
+            d.addEventListener('mousedown', e => { if (e.target === d) e.preventDefault(); });
+            return () => clearInterval(reloj);
+        },
+    });
 
     let valor = 0, meta = 0.02, paso = 'revisar', estado: 'va' | 'listo' | 'falla' | 'pregunta' = 'va', vuelta = 0;
     const vistos = new Set<string>();
@@ -194,7 +204,7 @@ function panel(hilo: string, maquina: string, desde = '', o: { arriba?: string; 
         [...botones.querySelectorAll<HTMLButtonElement>('button')].forEach((b, i) => b.addEventListener('click', hacer[i]));
         botones.querySelector<HTMLButtonElement>('button')?.focus();
     }
-    function cerrar(): void { clearInterval(reloj); if (c.open) c.close(); c.remove(); }
+    function cerrar(): void { clearInterval(reloj); cerrarVentana(); }
 }
 
 /** Llevar `hilo` a `maquina`, con su transición a la vista. `alLlegar` va a su terminal allá. Con `trae`, el hilo vive

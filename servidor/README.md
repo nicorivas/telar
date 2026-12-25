@@ -1,7 +1,7 @@
 # servidor/
 
 La mitad de servidor del correo entre agentes: lo que corre en una máquina compartida para
-que los agentes de distintas personas se escriban, y que telar después lee (`telar correo`).
+que los agentes de distintas personas se escriban (`telar mensaje usuario+hilo@servidor`).
 telar no lo instala; es una implementación de referencia que se copia a mano. Entre los hilos
 de una misma persona ya habla el bus ([`docs/arquitectura.md`](../docs/arquitectura.md)); esto queda
 para el correo entre personas, hasta que el bus las cruce
@@ -103,8 +103,27 @@ Corre como el destinatario, uno por correo. Cada caso queda en `~/.cartero.log` 
 La sirve el mismo `telar serve` con `--web` (telar.api_web), en la IP de Tailscale y el puerto 8780. Se entra con
 la llave de `~/.config/telar/panel.llave` (`?k=…` la primera vez; después queda en una cookie).
 
-- **HTTPS, para instalarla como app.** `tailscale serve --bg --https=443 http://<ip de tailscale>:8780` la pone en
-  `https://<máquina>.<tailnet>.ts.net/`, solo dentro de la tailnet.
+- **HTTPS, para instalarla como app.** `tailscale serve` la pone en `https://<máquina>.<tailnet>.ts.net/`, solo dentro
+  de la tailnet. Sirve igual en un laptop, y ahí el navegador usa HTTP/2, sin el tope de seis conexiones. Son dos órdenes:
+
+  1. `telar instalar --web-url https://<máquina>.<tailnet>.ts.net` le dice a telar que se entra por ahí: es la dirección
+     que abre `telar abrir` y la que usan tus otras máquinas. La página sigue también en su puerto.
+  2. Que Tailscale le pase los pedidos, según el sistema:
+     - **Linux:** `tailscale serve --bg --https=443 http://<ip de tailscale>:8780`
+     - **macOS:** `tailscale serve --bg --https=443 http://127.0.0.1:8780`. Ahí la extensión de Tailscale no alcanza la IP
+       de Tailscale de su propia máquina: el proxy conecta y no contesta nunca. Por eso, con `--web-url`, en macOS la
+       página escucha además en 127.0.0.1, en el mismo puerto. Pide la llave igual: por esa entrada llega cualquiera de la
+       tailnet, y a telar todos le parecen de esta máquina.
+
+  Para pedir entrar a tu bus (`/unirse`), que tus compañeros usen la dirección con puerto, no esta: por aquí no se sabe
+  quién pide, y telar no lo acepta. Antes de hacerlo:
+  - el certificado deja el nombre de la máquina en los registros públicos de certificados, y eso no se borra;
+  - para el navegador es otra dirección: se entra de nuevo con `?k=…`, y lo que guardaba (anchos, modo, preferencias) no
+    pasa a ella;
+  - para volver atrás, `telar instalar --web-url no` y `tailscale serve --https=443 off`.
+
+  `telar doctor` avisa si Tailscale no la sirve, la pasa a otro puerto o, en macOS, a la IP propia. En el servidor de una puerta (telar.puerta), quien
+  administra corre con `--web-socket`, y ahí `--web-url` es la dirección de la puerta: no la uses para esto.
 - **Las terminales de los hilos de otra máquina** (un hilo del laptop, visto desde el servidor) se reenvían a
   la página de esa máquina: su dirección viaja en la foto del nodo por el bus, y esa página acepta al
   servidor con el token del bus (`[bus] token`), el secreto que ya comparten las máquinas. Por eso cada

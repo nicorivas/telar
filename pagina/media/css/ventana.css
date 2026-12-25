@@ -63,6 +63,9 @@
     color: var(--texto);
     font: inherit;
   }
+  & input.opcional { margin-top: var(--e-2); border-bottom-color: var(--linea);
+    &:focus { border-bottom-color: var(--acento); }
+  }
   & .problema { min-height: 1lh; margin-top: .3lh; color: var(--rojo); }
   & .destino { display: flex; gap: 1ch; align-items: baseline; margin-bottom: .6lh; color: var(--texto-tenue); }
   & select {
@@ -173,4 +176,46 @@ dialog.ventana-dialogo.sobre-modal::backdrop { background: none; }
   align-items: center;
   min-block-size: var(--tactil);
   padding-block: 0;
+}
+
+/* La mudanza de un hilo a otra máquina (web/mudanza.ts): una `centrada` con el nombre de la máquina en letras grandes de █, una barra
+   de carga y los pasos; lo que tiene sin subir, antes de llevarlo, y la banda de botones abajo. Todo del mismo tamaño de letra (las
+   letras grandes son caracteres, no letra más grande); lo que distingue es el color: viajando cian, listo verde, falla rojo. Detrás,
+   la trama ░ del buscador. */
+dialog.ventana-dialogo.ventana-mudanza::backdrop {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16' preserveAspectRatio='none'%3E%3Ctext x='0' y='12.5' font-family='Menlo,monospace' font-size='13' fill='%23cdd6f4' fill-opacity='.16'%3E%E2%96%91%3C/text%3E%3C/svg%3E")
+      0 0 / var(--celda-w, 8px) var(--celda-h, 16px),
+    color-mix(in srgb, var(--bg) 82%, transparent);
+}
+.ventana.ventana-mudanza {
+  --ventana-aire: 1lh;
+  width: min(72ch, 100vw - 2 * var(--ventana-margen));
+  & .mudanza-cuerpo { padding: 0 3ch; }
+  & .arriba { color: var(--texto-tenue); }
+  & pre { margin: 0; font: inherit; line-height: 1.05; white-space: pre; overflow: hidden; }
+  & .letras { margin: .6lh 0 .8lh; color: var(--cian); text-shadow: 0 0 6px color-mix(in srgb, var(--cian) 35%, transparent); }
+  & .letras[data-estado="listo"] { color: var(--verde); text-shadow: 0 0 6px color-mix(in srgb, var(--verde) 35%, transparent); }
+  & .letras[data-estado="falla"] { color: var(--rojo); text-shadow: none; }
+  & .barra { line-height: inherit; color: var(--cian); }
+  & .barra[data-estado="listo"] { color: var(--verde); }
+  & .barra[data-estado="falla"] { color: var(--rojo); }
+  & .barra[data-estado="pregunta"] { color: var(--amarillo); }
+  & .pasos { display: flex; flex-wrap: wrap; gap: 0 2.5ch; margin-top: .5lh; color: var(--texto-tenue); }
+  & .paso .ico { margin-right: 1ch; font-family: iconos, var(--letra), monospace; }
+  & .paso.hecho { color: var(--verde); }
+  & .paso.ahora { color: var(--cian); }
+  & .paso.ahora.falla { color: var(--rojo); }
+  & .paso.ahora.pregunta { color: var(--amarillo); }
+  & .linea { min-height: 1lh; margin-top: .6lh; color: var(--texto-tenue); white-space: pre-wrap; }
+  /* lo que tiene sin subir, antes de llevarlo (solo si hay algo): por repositorio, cada sección con su ícono y su color
+     (lo que se sube, verde; lo que se queda, amarillo; lo de allá, cian), y su lista tenue debajo */
+  & .pendiente { max-height: 45vh; margin-top: .8lh; overflow-y: auto; }
+  & .pendiente[hidden] { display: none; }
+  & .pendiente > * + * { margin-top: .5lh; }
+  & .pendiente .nombre { color: var(--texto); }
+  & .seccion .titulo { color: var(--tono, var(--texto)); }
+  & .seccion .ico { margin-right: 1ch; font-family: iconos, var(--letra), monospace; }
+  & .seccion ul { margin: 0; padding-left: 3ch; color: var(--texto-tenue); list-style: none; }
+  & > .botonera[hidden] { display: none; }
 }

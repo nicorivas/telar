@@ -1,5 +1,5 @@
 // Los botones con texto en el catálogo (/componentes#botones): «la tecla en el pie» (componentes/boton.ts), la forma
-// elegida el 22-nov-2026 de las cuatro que se propusieron el 20 (docs/propuestas/componentes.md, «Los botones»). Muestra la
+// elegida el 22-nov-2026 de las cuatro que se propusieron el 20 (las otras, en el taller: #botones-formas). Muestra la
 // forma en ventanas de confirmar (lo que destruye, con el mouse encima, lo que no, varias acciones, contenido largo), en cada
 // tema elegido; sus estados; lo que hace ⏎ y dónde parte el foco; qué confirmaciones destruyen (el catastro de hoy); y las
 // tres formas descartadas, con por qué. «probar» abre la ventana de verdad (`preguntar`, sin tocar nada) y dice qué haría.
@@ -42,7 +42,7 @@ export const ESCENAS: { clave: string; nombre: string; nota: string; html: () =>
     { clave: 'archivar', nombre: 'lo que no destruye', nota: 'el foco parte en lo que hace, con ⏎, en el color de su clase',
         html: () => confirmar({ titulo: 'archivar «faro»', texto: TEXTO_ARCHIVAR, botones: [con(ARCHIVAR, 'foco'), CANCELAR] }) },
     { clave: 'varias', nombre: 'varias acciones', nota: 'cada una con su número; lo que concede para siempre parte en cancelar (`foco: \'cancelar\'`)',
-        html: () => confirmar({ texto: 'El módulo «whatsapp» pide leer tus chats.', botones: deAviso(['Permitir siempre', 'Solo esta vez', 'No'], { foco: 'cancelar' }, 'cancelar') }) },
+        html: () => confirmar({ texto: 'El módulo «whatsapp» pide leer tus chats.', botones: deAviso(['Dejarlo', 'Solo esta vez', 'No dejarlo'], { foco: 'cancelar' }, 'cancelar') }) },
     { clave: 'largo', nombre: 'contenido largo', nota: 'lo que no cabe se desplaza en el cuerpo; la banda queda abajo, siempre a una línea de lo de arriba',
         html: () => confirmar({ texto: `La conversación de «faro» viaja, los archivos no. En servidor hay trabajo que aquí no va a estar:\n${LARGO}`,
             botones: deAviso(['Traer igual'], {}, 'primero'), clase: 'cat-largo' }) },
@@ -100,14 +100,14 @@ export async function probar(cual: string, tema: string, densidad: string, decir
         if (d) { d.dataset.tema = tema; d.dataset.densidad = densidad; }
     };
     const r = cual === 'archivar' ? preguntar(`¿Archivar «faro»? ${TEXTO_ARCHIVAR}`, ['Archivar'])
-        : cual === 'varias' ? preguntar('El módulo «whatsapp» pide leer tus chats.', ['Permitir siempre', 'Solo esta vez', 'No'], { foco: 'cancelar' })
+        : cual === 'varias' ? preguntar('El módulo «whatsapp» pide leer tus chats.', ['Dejarlo', 'Solo esta vez', 'No dejarlo'], { foco: 'cancelar' })
         : preguntar(`¿Borrar el estilo «nocturno»? ${TEXTO_BORRAR}`, ['Borrar'], { destruye: true });
     marcar();
     const elegido = await r;
     decir(elegido ? `apretó «${elegido}» (no hace nada)` : 'cancelada: no hace nada');
 }
 
-/** Las tres formas que no se eligieron, y por qué (la propuesta entera, en docs/propuestas/componentes.md). */
+/** Las tres formas que no se eligieron, y por qué. */
 export const DESCARTADAS: { nombre: string; como: string; por: string }[] = [
     { nombre: 'la palabra', como: 'la palabra sola, en su color; una línea abajo al pasar y con el foco',
         por: 'se lee como un enlace; el mouse y el foco se distinguían solo por el color de una línea de un píxel; en el teléfono el dedo no tenía dónde apretar' },
@@ -129,24 +129,27 @@ export const CONFIRMACIONES: { archivo: string; que: string; botones: string; cl
     { archivo: 'vistas/dashboard/config/glifos.ts', que: 'borrar un estilo de glifos', botones: '⌘⌫ borrar', clase: 'destruye', por: 'no se deshace: los modos que lo usan vuelven a «base»' },
     { archivo: 'vistas/dashboard/config/modos.ts', que: 'borrar un modo, o volver uno de fábrica', botones: '⌘⌫ borrar · ⌘⌫ volver', clase: 'destruye', por: 'lo cambiado en él se pierde' },
     { archivo: 'vistas/dashboard/config/mundos.ts', que: 'borrar un mundo', botones: '⌘⌫ borrar', clase: 'destruye', por: 'lo suyo queda sin clasificar' },
+    { archivo: 'vistas/dashboard/config/proyectos-tipos.ts', que: 'borrar un tipo de la pantalla de proyectos', botones: '⌘⌫ borrar', clase: 'destruye', por: 'sus carpetas quedan sin tipo, y sus unidades dejan de salir' },
+    { archivo: 'vistas/dashboard/config/proyectos-campos.ts', que: 'quitar un campo de una carpeta', botones: '⌘⌫ quitar', clase: 'destruye', por: 'su columna, su filtro y su celda se van; lo escrito en los documentos queda' },
     { archivo: 'vistas/dashboard/config/periodicos.ts', que: 'borrar un proceso periódico', botones: '⌘⌫ borrar', clase: 'destruye', por: 'deja de correr (queda el .anterior, a mano)' },
     { archivo: 'vistas/dashboard/config/temas.ts', que: 'borrar un tema propio', botones: '⌘⌫ borrar', clase: 'destruye', por: 'se van sus colores' },
     { archivo: 'vistas/dashboard/config/modulos.ts', que: 'quitar un módulo', botones: '⌘⌫ quitar', clase: 'destruye', por: 'borra la carpeta que bajó telar' },
     { archivo: 'vistas/dashboard/config/personas.ts', que: 'quitarle la cuenta a alguien', botones: '⌘⌫ quitar la cuenta', clase: 'destruye', por: 'deja de conectarse; para volver, pide entrar de nuevo (era un «elegir» con el «no» marcado)' },
-    { archivo: 'vistas/dashboard/esperas.ts', que: 'descartar mensajes retenidos (uno, o los del grupo)', botones: '⌘⌫ descartar', clase: 'destruye', por: 'los mensajes no llegan nunca' },
-    { archivo: 'web/contestar.ts', que: 'descartar un retenido desde contestar', botones: '⌘⌫ descartar', clase: 'destruye', por: 'lo mismo; y el botón de contestar, si quita, también va en rojo con ⌘⌫ (⏎ no lo hace)' },
+    { archivo: 'web/contestar.ts', que: 'de un clic desde una tarjeta en Táctica: enviar lo que dejó hecho un agente, o una opción que corre una acción', botones: '⌘⏎ enviar · ⌘⏎ responder', clase: 'mira', por: 'sale al mundo como está, o corre algo de afuera, sin haber abierto la ventana: se mira antes, con el foco en cancelar' },
     { archivo: 'web/ordenes.ts', que: 'descartar un hilo (vivo o archivado)', botones: '⌘⌫ descartar', clase: 'destruye', por: 'ya no se retoma con un clic y telar lo olvida' },
     { archivo: 'web/ordenes.ts', que: 'eliminar un agente', botones: '⌘⌫ eliminar', clase: 'destruye', por: 'se recupera a mano, pero lo encargado queda sin hacer' },
     { archivo: 'vistas/dashboard/agentes.ts', que: 'cancelar un encargo', botones: '⌘⌫ cancelar el encargo', clase: 'destruye', por: 'lo pedido no se hace' },
     { archivo: 'web/comentarios.ts', que: 'borrar un comentario de un archivo (el primero de un hilo: el hilo entero, con sus respuestas)', botones: '⌘⌫ borrar', clase: 'destruye', por: 'se va del archivo de al lado: queda solo en la historia de git, si ya se subió' },
     { archivo: 'web/lado.ts', que: 'cancelar un encargo, desde la hoja de un agente', botones: '⌘⌫ cancelar el encargo', clase: 'destruye', por: 'lo pedido no se hace' },
-    { archivo: 'vistas/dashboard/tareas.ts', que: 'una acción de tarea que pide confirmar (`confirmar` en su proveedor)', botones: '⌘⌫ <verbo> si destruye; si no, ⌘⏎ <verbo>', clase: 'destruye', por: 'viene de afuera: el botón dice su nombre, y es de peligro si su verbo destruye (`DESTRUYE`, boton.ts); si no, pide mirar' },
+    { archivo: 'vistas/dashboard/lado-tarea.ts', que: 'completar la tarea que se mira en el detalle de la lista', botones: '⏎ completar', clase: 'hace', por: 'pregunta para ofrecer el campo de cómo se sabe, que se puede dejar vacío; se reabre' },
+    { archivo: 'vistas/dashboard/tareas.ts', que: 'una acción de tarea que pide confirmar (`confirmar` en su proveedor)', botones: '⌘⌫ <verbo> si destruye; si no, ⌘⏎ <verbo>', clase: 'destruye', por: 'viene de afuera: el botón dice su nombre, y es de peligro si su verbo destruye (`DESTRUYE`, boton.ts); si no, pide mirar. Al cerrar una tarea (✓ hecha, descartar) trae un campo para la razón, que se puede dejar vacío y no se lleva el foco' },
     { archivo: 'web/objeto.ts', que: 'una acción de un objeto, sin parámetros', botones: '⌘⌫ <verbo> si destruye; si no, ⌘⏎ <verbo>', clase: 'mira', por: 'lo mismo: de afuera, con el foco en cancelar; en rojo solo si su verbo destruye (retirar, descartar…)' },
     { archivo: 'vistas/dashboard/pagina.ts', que: 'el permiso que pide un módulo', botones: '1 permitir siempre · 2 solo esta vez · 3 no', clase: 'mira', por: 'concede para siempre, y la caja sale sola, a veces mientras se escribe' },
     { archivo: 'vistas/dashboard/agentes.ts', que: 'rotar la conversación de un agente', botones: '⏎ rotar', clase: 'hace', por: 'su conversación queda en disco y la siguiente empieza leyendo su relevo' },
     { archivo: 'web/lado.ts', que: 'rotar, desde la hoja de un agente', botones: '⏎ rotar', clase: 'hace', por: 'lo mismo' },
-    { archivo: 'web/borradores.ts', que: 'borrar un borrador (un próximo prompt guardado)', botones: '⌘⌫ borrar', clase: 'destruye', por: 'lo escrito se pierde (uno vacío se va sin preguntar)' },
-    { archivo: 'web/borradores.ts', que: 'mandar un borrador a un hilo que trabaja: esperar a que termine', botones: '⏎ esperar a que termine', clase: 'hace', por: 'sale solo al terminar su turno; se le quita la espera con un clic en su reloj' },
+    { archivo: 'web/editar.ts', que: 'dejar de editar un .md con cambios sin guardar (⎋, el lápiz, la ✕, otro archivo); releer el del disco tras un choque', botones: '⌘⌫ descartar · ⌘⏎ guardar', clase: 'destruye', por: 'lo escrito y no guardado no queda en ninguna parte; cancelar sigue editando' },
+    { archivo: 'web/notas-hilo.ts', que: 'borrar una nota del hilo', botones: '⌘⌫ borrar', clase: 'destruye', por: 'lo escrito se pierde (una vacía se va sin preguntar)' },
+    { archivo: 'web/notas-hilo.ts', que: 'mandar una nota como prompt a un hilo que trabaja (⌥⏎ o ⌘⏎ en la caja, ⌥ o ⌘ y clic): esperar a que termine', botones: '⏎ esperar a que termine', clase: 'hace', por: 'sale sola al terminar su turno; se le quita la espera con un clic en su reloj. Con ▷, lo elige en su menú sin preguntar' },
     { archivo: 'vistas/dashboard/agentes.ts', que: 'archivar los hilos que abrió un agente', botones: '⏎ archivar', clase: 'hace', por: 'se retoman desde ARCHIVO' },
     { archivo: 'vistas/dashboard/proyectos.ts', que: 'archivar un hilo; marcar hecha una casilla del README; consolidar', botones: '⏎ archivar · ⏎ marcar hecha · ⏎ consolidar', clase: 'hace', por: 'se retoma; se desmarca; solo propone' },
     { archivo: 'web/ordenes.ts', que: 'archivar con sus hijos o solo él; traer igual; usar Claude Code', botones: '1 con sus hijos · 2 solo él · ⏎ traer igual · ⏎ usar claude code', clase: 'hace', por: 'nada se pierde: lo que no viaja sigue en la otra máquina' },

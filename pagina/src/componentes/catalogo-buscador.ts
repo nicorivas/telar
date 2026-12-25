@@ -1,5 +1,5 @@
 // El buscador en el catálogo (/componentes#buscador): sus estados (catalogo.ts los pone en la grilla de temas), las cuatro
-// maneras de dibujar el campo dentro de su barra que se probaron (#buscador/bordes), sus partes y dónde se usa: cada buscador
+// maneras de dibujar el campo dentro de su barra que se probaron (#buscador-bordes) y dónde se usa: cada buscador
 // de la página, cómo era antes del 18-nov-2026 y cómo es ahora. Aquí no se escribe: lo escrito y el foco van puestos.
 
 import { esc } from '../estilo';
@@ -61,45 +61,17 @@ export function filasBordes(): { nombre: string; nota: string; html: string }[] 
     ];
 }
 
-/** El texto de arriba de «bordes»: qué se probó y por qué la elegida. */
-export function notaBordes(): string {
-    const elegida = BORDES.find(b => b.elegida)!;
-    return '<p class="dim">Con la barra, el buscador ya tiene una línea abajo, de borde a borde, que lo aparta de la lista. El campo '
-        + 'no necesita otra. Se probaron cuatro maneras de dibujarlo dentro de la barra, una al lado de otra, en la barra de hilos '
-        + 'de verdad (la cabecera de HILOS, su barra y tres hilos):</p><ul class="dim">'
-        + BORDES.map(b => `<li><b>${esc(b.nombre)}</b>${b.elegida ? ' (la elegida)' : ''}: ${esc(b.nota)}.</li>`).join('')
-        + `</ul><p class="dim"><b>Se eligió «${esc(elegida.nombre)}»</b>: en reposo es lo más callado (solo la lupa, sin `
-        + 'cajas ni dos líneas); con el foco, la única línea que hay toma el acento entera, de borde a borde, como las demás líneas de '
-        + 'la página; y con el filtro puesto lo dicen la lupa en el acento y el ✕, solo con color. «Su línea» deja dos rayas paralelas '
-        + 'y una corta que no llega a los bordes; «otro fondo» hace del campo una caja (lo único con marco es lo que se abre aparte); '
-        + '«solo la lupa» casi no se nota al escribir. Es la de <code>buscador.css</code>; las otras viven solo aquí '
-        + '(<code>catalogo.css</code>, <code>.borde-…</code>).</p>';
-}
-
-/** Sus partes: qué dice cada una, la prop que la pone y su token. */
-export const PARTES: { parte: string; dice: string; prop: string; token: string }[] = [
-    { parte: 'la lupa', dice: '«aquí se busca»; en el acento, con el foco o con algo escrito', prop: '(siempre)', token: '--buscador-lupa, --buscador-activo' },
-    { parte: 'en qué se busca', dice: 'sin el verbo: «hilos», «tareas», «lo que te espera»; no se dibuja: va en el aria-label y al comienzo de la ayuda al pasar', prop: 'placeholder', token: '' },
-    { parte: 'el hueco', dice: 'entre la lupa y el primer carácter: un carácter, igual en todos', prop: '(siempre)', token: '--buscador-lupa-hueco' },
-    { parte: 'lo escrito', dice: 'el filtro', prop: 'valor', token: '--buscador-texto' },
-    { parte: 'la cuenta', dice: 'lo que el filtro dejó («4 de 30»); la vista la llena', prop: 'cuenta', token: '--buscador-cuenta' },
-    { parte: 'la tecla', dice: 'la que lo enfoca («/»), mientras está vacío y sin el foco', prop: 'atajo', token: '--buscador-ayuda' },
-    { parte: 'el ✕', dice: 'borra lo escrito (como ⎋); solo con algo escrito', prop: '(siempre)', token: '--buscador-borrar, --buscador-borrar-hover' },
-    { parte: 'la ayuda al pasar', dice: 'en qué se busca, y por qué campos y qué hacen ⏎ y ⎋', prop: 'ayuda', token: '' },
-    { parte: 'la barra', dice: 'que es una fila propia: del alto de las barras, con el aire de una pantalla', prop: 'barraBuscar()', token: '--pantalla-barra-alto, --buscador-margen, --buscador-barra-fondo' },
-    { parte: 'su línea', dice: 'la aparta de la lista, de borde a borde; en el acento mientras se escribe', prop: 'barraBuscar()', token: '--buscador-linea, --buscador-linea-foco' },
-    { parte: 'las herramientas', dice: 'lo que acompaña la búsqueda (el orden, un botón), a la derecha y en sus celdas', prop: 'herramientas', token: '' },
-];
+/** El texto de arriba: qué es cada uno (por qué quedó el elegido, en su ficha: sistema/taller.ts). */
+export const notaBordes = (): string => '<ul class="cat-reglas">'
+    + BORDES.map(b => `<li><b>${esc(b.nombre)}</b>${b.elegida ? ' (la elegida)' : ''}: ${esc(b.nota)}.</li>`).join('') + '</ul>';
 
 /** Dónde se usa: cada buscador de la página, cómo era antes y cómo es ahora. */
 export const DONDE: { lugar: string; archivo: string; antes: string; ahora: string }[] = [
     { lugar: 'barra de hilos: HILOS (también busca en ARCHIVO)', archivo: 'vistas/hilos.ts → componentes/seccion.ts',
         antes: '«buscar», sin lupa; su línea corta bajo el campo (acento con el foco), en una banda del alto de una fila sin línea propia',
         ahora: 'barra con su línea; «hilos», uno solo para los vivos y los archivados; el orden y las máquinas, a la derecha' },
-    { lugar: 'dashboard · tareas', archivo: 'vistas/dashboard/tareas.ts', antes: '«/ buscar», sin lupa; línea bajo campo y cuenta; el orden pegado al campo',
+    { lugar: 'dashboard · tareas', archivo: 'vistas/dashboard/lista-tareas.ts', antes: '«/ buscar», sin lupa; línea bajo campo y cuenta; el orden pegado al campo',
         ahora: 'barra; «tareas», la tecla / y la cuenta al final; el orden a la derecha' },
-    { lugar: 'dashboard · te esperan', archivo: 'vistas/dashboard/esperas.ts', antes: '«buscar en las 23», sin lupa; línea bajo campo y cuenta',
-        ahora: 'barra; «lo que te espera», con su cuenta' },
     { lugar: 'dashboard · proyectos (e iniciativas)', archivo: 'vistas/dashboard/proyectos.ts', antes: '«/ buscar en los 139», sin lupa; línea bajo el campo; la cuenta y los botones aparte',
         ahora: 'barra; «proyectos e iniciativas» (o «iniciativas»), la cuenta en el campo; «cerrados» y ↔ a la derecha' },
     { lugar: 'dashboard · la bandeja (correo)', archivo: 'vistas/dashboard/bloques.ts', antes: '«/ buscar», sin lupa; línea bajo campo y cuenta, hasta 60 letras',

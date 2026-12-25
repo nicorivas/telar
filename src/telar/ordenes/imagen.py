@@ -29,6 +29,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from telar.mux import tmux
 from telar.ordenes import _comun
 
 AYUDA = "Llevar una imagen del portapapeles (o un archivo) a la máquina donde corre el hilo."
@@ -128,12 +129,13 @@ def main(argv: list[str], ctx) -> int:
         ruta, problema = subir(remotos[0], origen, nombre)
     if problema:
         if o.pegar:  # no hay a quién quejarse: el atajo corre sin terminal
-            subprocess.run(["tmux", "display-message", "-d", "4000", f"telar imagen: no se subió: {problema}"], capture_output=True)
+            subprocess.run(tmux.orden_tmux("display-message", "-d", "4000", f"telar imagen: no se subió: {problema}"),
+                           capture_output=True)
             return 0
         return _comun.queja(f"no se subió: {problema}")
     if o.pegar:
         # la ruta como texto, sin Enter: la persona la ve en su input y decide
-        return subprocess.run(["tmux", "send-keys", "-t", o.pegar, "-l", ruta], capture_output=True).returncode
+        return subprocess.run(tmux.orden_tmux("send-keys", "-t", o.pegar, "-l", ruta), capture_output=True).returncode
     copiada = al_portapapeles(ruta)
     if o.json:
         return _comun.escribir_json({"ruta": ruta, "remoto": remotos[0].nombre, "portapapeles": copiada})

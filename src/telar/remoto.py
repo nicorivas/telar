@@ -18,12 +18,13 @@ anotado sin dirección (vacía) está muerto allá: abrirlo abre una ventana nue
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import re
 import shlex
 import subprocess
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from telar.config import Remoto
 
@@ -52,8 +53,6 @@ def carpeta_remota(config, remoto: Remoto, relativa: str = "") -> str:
     ruta dentro del hogar de aquí (`~/vida`, `/Users/ana/vida`) es la misma bajo el hogar de
     allá. Importa porque hay agentes cuya memoria cuelga de dónde arrancan.
     """
-    from pathlib import Path
-
     donde = getattr(getattr(config, "agente", None), "carpeta", "hilo") or "hilo"
     if donde == "hilo":
         return ruta_remota(remoto, relativa)
@@ -279,10 +278,23 @@ def principal(config, remoto: Remoto) -> str:
     return remoto.sesion or config.sesion
 
 
+#: el pedazo del guion de `crear_alla` que va antes de levantar la sesión allá: si tmux no se pudo conectar («error
+#: connecting», «no server running») y corre algún tmux de la persona (en Linux el servidor se llama «tmux: server»),
+#: no se crea nada y sale con 3
+_SIN_VER_NO_SE_CREA = (
+    'case "$(tmux has-session 2>&1)" in *"error connecting"*|*"no server running"*|*"failed to connect"*) '
+    'if pgrep -u "$(id -u)" "^tmux" >/dev/null 2>&1; then '
+    'echo "no veo tmux: corre y su socket no contesta; no levanto otro servidor" >&2; exit 3; fi;; esac;'
+)
+
+
 def crear_alla(config, remoto: Remoto, nombre: str, linea_remota: str) -> str:
     """Abre el hilo allá como ventana de la sesión del telar y devuelve su dirección («@338/marca»).
 
-    Si la sesión del telar no existe allá, nace con esta ventana. Lanza ErrorDeMux si no se pudo."""
+    Si la sesión del telar no existe allá, nace con esta ventana; pero no si allá no se ve a tmux (no se pudo conectar
+    y corre algún tmux de la persona: su servidor sin socket, telar.mux.tmux.correr), que levantarla sería un segundo
+    servidor. Ahí sale con 3 y lo dice; el nodo de allá le pide el socket de vuelta en su vuelta siguiente. Lanza
+    ErrorDeMux si no se pudo."""
     from telar import movil
     from telar.mux import ErrorDeMux
 
@@ -290,7 +302,8 @@ def crear_alla(config, remoto: Remoto, nombre: str, linea_remota: str) -> str:
     nueva = shlex.join(movil.ordenes_ventana(p, nombre, "", None, viva=True)[:-1] + [linea_remota])
     primera = shlex.join(movil.ordenes_ventana(p, nombre, "", None, viva=False)[:-1] + [linea_remota])
     guion = (f"if tmux has-session -t {shlex.quote('=' + p)} 2>/dev/null; then w=$(tmux {nueva}); "
-             f"else w=$(tmux {primera}); fi && tmux set-option -w -t \"$w\" {movil.OPCION_ID} {marca} && echo \"$w\"")
+             f"else {_SIN_VER_NO_SE_CREA} w=$(tmux {primera}); fi "
+             f"&& tmux set-option -w -t \"$w\" {movil.OPCION_ID} {marca} && echo \"$w\"")
     codigo, salida, error = _ssh(remoto, guion)
     ventana = salida.strip().splitlines()[-1] if salida.strip() else ""
     if codigo != 0 or not ventana.startswith("@"):
@@ -343,16 +356,21 @@ def nombrar(remoto: Remoto, direccion: str, hilo: str) -> str:
     return "" if codigo == 0 else (error.strip() or "la ventana de allá ya no es ese hilo")[-300:]
 
 
-def revisar(remoto: Remoto) -> list[tuple[bool, str]]:
-    """Lo que `telar doctor` dice de un remoto: (bien, qué) por cada cosa que mira."""
+def revisar(remoto: Remoto, sesion: str = "") -> list[tuple[bool, str]]:
+    """Lo que `telar doctor` dice de un remoto: (bien, qué) por cada cosa que mira. Con `sesion` (la del telar allá),
+    además si una shell de login de allá la ve: es lo que corren los guiones de aquí (`bash -lc`), y su tmux va al
+    socket que diga su `TMUX_TMPDIR` (allá, `telar tmux mudar-socket` lo deja en su ~/.profile)."""
     import shutil
 
     salida: list[tuple[bool, str]] = []
     local = "mosh" if remoto.transporte == "mosh" else "ssh"
     salida.append((shutil.which(local) is not None, f"{local} en esta máquina"))
     guion = "command -v tmux >/dev/null && echo tmux-si; tmux show -gv status 2>/dev/null; " + (
-        "command -v mosh-server >/dev/null && echo mosh-si" if remoto.transporte == "mosh" else "true")
-    orden = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", remoto.destino, guion]
+        "command -v mosh-server >/dev/null && echo mosh-si; " if remoto.transporte == "mosh" else "") + (
+        f"tmux has-session -t {shlex.quote('=' + sesion)} 2>/dev/null && echo sesion-si; "
+        'printf "tmpdir=%s\\n" "${TMUX_TMPDIR:-}"' if sesion else "true")
+    # con una shell de login, como los guiones que abren y miran los hilos de allá: el mismo TMUX_TMPDIR
+    orden = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", remoto.destino, shlex.join(["bash", "-lc", guion])]
     try:
         r = subprocess.run(orden, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -367,7 +385,44 @@ def revisar(remoto: Remoto) -> list[tuple[bool, str]]:
     if "on" in lineas:
         salida.append((False, "el tmux de allá muestra su barra: `set -g status off` y `set -g prefix None` "
                               "en su ~/.tmux.conf, para que no se vean dos barras ni se coma el prefijo"))
+    if sesion and "tmux-si" in lineas:
+        tmpdir = next((l.removeprefix("tmpdir=") for l in r.stdout.splitlines() if l.startswith("tmpdir=")), "")
+        donde = f"TMUX_TMPDIR={tmpdir}" if tmpdir else "sin TMUX_TMPDIR: el socket de /tmp"
+        if "sesion-si" in lineas:
+            salida.append((True, f"una shell de login allá ve la sesión «{sesion}» ({donde})"))
+        else:
+            salida.append((False, f"una shell de login allá no ve la sesión «{sesion}» ({donde}): los hilos de allá no "
+                                  "se abren ni se miran desde aquí. Si allá se mudó el socket de tmux, falta su "
+                                  "TMUX_TMPDIR en el ~/.profile de allá (telar doctor, allá, lo dice)"))
     return salida
+
+
+def argumentos_alla(config, remoto: Remoto, hilo: str, relativa: str = "") -> list[str]:
+    """Lo que el agente de `hilo` lleva en su línea de comando si allá es el de un residente (su modelo, su política y
+    los `argumentos` de la configuración DE ALLÁ, que aquí no se conocen): se le pregunta al telar de allá. [] si no es
+    el de ninguno, o si allá no hay telar que conteste y aquí tampoco se lo conoce como tal. Si aquí se sabe que es el de
+    un residente y allá no lo dicen, ErrorDeMux: abrirlo sin sus permisos dejaría sin regir lo que se le prohibió."""
+    from telar.agente import lanzar
+    from telar.mux import ErrorDeMux
+
+    orden = ["telar", "agentes", "argumentos", hilo, "--json"]
+    if relativa:
+        orden += ["--carpeta", ruta_remota(remoto, relativa)]
+    codigo, salida, error = _ssh(remoto, shlex.join(orden))
+    # la última línea: el perfil de la shell de allá puede imprimir lo suyo antes
+    try:
+        dicho = json.loads((salida.strip().splitlines() or [""])[-1])
+        argumentos = dicho["argumentos"]
+        if codigo == 0 and isinstance(argumentos, list) and all(isinstance(x, str) for x in argumentos):
+            return argumentos
+    except (ValueError, KeyError, TypeError):
+        pass
+    residente = lanzar.residente_de(config, hilo, Path(config.raiz) / relativa if relativa else None)
+    if residente is None:
+        return []
+    por_que = (error.strip().splitlines() or ["no contestó lo que se esperaba"])[-1][-300:]
+    raise ErrorDeMux(f"«{hilo}» es el agente {residente.nombre}, y no pude preguntarle a {remoto.destino} con qué "
+                     f"argumentos se abre ({por_que}): no lo abro sin ellos. ¿Tiene allá este telar o uno más nuevo?")
 
 
 def abrir(ctx, tel, nombre: str, remoto: Remoto, *, relativa: str = "", sesion: str = "",
@@ -387,6 +442,7 @@ def abrir(ctx, tel, nombre: str, remoto: Remoto, *, relativa: str = "", sesion: 
     palabras: list[str] | None = None
     lanz = None
     if ctx.config.agente.nombre:
+        suyos = argumentos_alla(ctx.config, remoto, nombre, relativa)
         agente = mod_agente.obtener(ctx.config.agente.nombre, ctx.config)
         if conversacion:
             palabras = agente.retomar(mod_agente.Conversacion(id=conversacion, hilo=nombre))
@@ -395,6 +451,7 @@ def abrir(ctx, tel, nombre: str, remoto: Remoto, *, relativa: str = "", sesion: 
         else:
             palabras, sid = agente.nuevo_con_id(aviso)
             lanz = lanzar.Lanzamiento(comando=[], carpeta=None, nueva=sid)
+        palabras = [*palabras, *suyos]  # después del mensaje: hay banderas que se tragan lo que sigue
     sesion = crear_alla(ctx.config, remoto, nombre, linea(carpeta_remota(ctx.config, remoto, relativa), palabras, nombre))
     # apenas nace allá, el nodo de aquí puede enterarse por el bus y traer su ventana (`traer`) antes que esta línea:
     # bajo el mismo candado, y si ya está, se usa esa (si no, quedaban dos ventanas iguales del mismo hilo)

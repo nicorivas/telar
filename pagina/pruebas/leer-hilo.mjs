@@ -48,6 +48,7 @@ class Nodo {
         for (const m of h.matchAll(/<button\b([^>]*)>(.*?)<\/button>/g)) {
             const b = new Nodo('button');
             for (const at of m[1].matchAll(/([\w-]+)="([^"]*)"/g)) {
+                (b.atributos ??= {})[at[1]] = at[2];
                 if (at[1] === 'class') b.className = at[2];
                 if (at[1].startsWith('data-')) b.dataset[at[1].slice(5)] = at[2];
             }
@@ -55,6 +56,7 @@ class Nodo {
             this.appendChild(b);
         }
     }
+    getAttribute(k) { return this.atributos?.[k] ?? null; }
     get firstElementChild() { return this.children[0] ?? null; }
     appendChild(n) { n.parentElement?.children.splice(n.parentElement.children.indexOf(n), 1); n.parentElement = this; this.children.push(n); return n; }
     append(...ns) { for (const n of ns) this.appendChild(typeof n === 'string' ? Object.assign(new Nodo('#texto'), { _texto: n }) : n); }
@@ -134,8 +136,8 @@ globalThis.fetch = async (url, init = {}) => {
     const cuerpo = init.body ? JSON.parse(init.body) : undefined;
     pedidos.push({ metodo: init.method ?? 'GET', ruta: u.pathname, cuerpo });
     const json = (d, status = 200) => ({ ok: status < 400, status, json: async () => d, text: async () => JSON.stringify(d) });
-    if (u.pathname === '/api/tareas/k') return json(LECTURA);
-    if (u.pathname === '/api/tareas/T84') return json(TAREA);
+    if (u.pathname === '/api/objetos/tarea:k/ficha') return json(LECTURA);
+    if (u.pathname === '/api/objetos/tarea:T84/ficha') return json(TAREA);
     if (u.pathname === '/api/skills') return json({ hilo: '', conversacion: '', remoto: false, skills: [] });
     if (u.pathname === '/api/actuar') return json({ destino: cuerpo.nombre || 'Faro', como: 'abierto', prompt: '…' });
     if (u.pathname === '/api/actuar/adonde') return json({ destino: 'Faro', como: 'hilo', maquina: '', carpeta: 'casa', nuevo: true, contexto: '[contexto: T84]', falta: '', titulo: 'Pedir las bolsas', propio: false });

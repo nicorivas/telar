@@ -2,11 +2,16 @@
 
     telar proyectos                        la lista: nombre, arquetipo, ruta, cuándo se tocó
     telar proyectos --json
-    telar proyectos abrir operacion/faro   un hilo vinculado a esa unidad, con el agente
+    telar mensaje proyecto:operacion/faro  un hilo vinculado a esa unidad, con el agente
                                            ya cargándola; si ya tiene hilo abierto, va a él
+                                           (`telar proyectos abrir` es un alias)
     telar proyectos estado operacion/club "en pausa"
                                            el estado de una iniciativa, en su ficha: uno del
                                            vocabulario de [iniciativas] (telar.iniciativas)
+    telar proyectos --migrar               pasar a los tipos de la pantalla (⚙ proyectos, telar.listas)
+                                           lo que decían los modos: qué haría, sin escribir
+    … --migrar --si                        hacerlo, con respaldo de la configuración, commitearlo
+                                           y subirlo; con --local, sin subir
 
 La lista de hilos muestra lo que está abierto; esta muestra de dónde se puede abrir algo.
 Es la pantalla «proyectos» del dashboard.
@@ -23,10 +28,11 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
-from telar import estado_propio, lectura, objetos
+from telar import estado_propio, lectura, listas, objetos
 from telar.agente import lanzar
 from telar.ordenes import _comun
 
@@ -166,9 +172,9 @@ def corto(estado: str, largo: int = 24) -> str:
     return texto if len(texto) <= largo else texto[: largo - 1].rstrip() + "…"
 
 
-def listar(ctx, tel, plazos: dict[str, dict] | None = None) -> list[dict]:
+def listar(ctx, tel, plazos: dict[str, dict] | None = None, solo=None) -> list[dict]:
     """Las unidades del perfil, en filas de `telar proyectos --json`. Con `plazos` (ruta → su plazo, de
-    telar.servicios.proyectos), cada una lleva el suyo (`plazo`, None si no tiene)."""
+    telar.servicios.proyectos), cada una lleva el suyo (`plazo`, None si no tiene). `solo`, las de esas rutas."""
     raiz = Path(ctx.config.raiz)
     unidades = lectura.indice(ctx.perfil, raiz)
     vinculos = tel.estado.vinculos()
@@ -177,6 +183,8 @@ def listar(ctx, tel, plazos: dict[str, dict] | None = None) -> list[dict]:
     internos = {x.casefold() for x in ctx.perfil.internos}
     salida = []
     for relativa, (arquetipo, documento) in unidades.items():
+        if solo is not None and relativa not in solo:
+            continue
         ficha = _comun.leer_ficha(documento, arquetipo, fuente)
         nombre = lectura.etiqueta(arquetipo.etiqueta, ficha, ctx.perfil.internos) or Path(relativa).name
         campos = (getattr(ficha, "secciones", {}) or {}).get("campos") or {}
@@ -206,6 +214,10 @@ def listar(ctx, tel, plazos: dict[str, dict] | None = None) -> list[dict]:
             **({"filas": filas} if (filas := filas_de(documento)) else {}),
             "arquetipo": arquetipo.nombre,
             **({"programa": True} if arquetipo.programa else {}),
+            # no va en la pantalla de proyectos (un programa, o `listar: false`: telar.perfil); sigue siendo un objeto
+            **({"fuera_de_listas": True} if arquetipo.fuera_de_listas else {}),
+            # su tipo en la pantalla de proyectos (telar.listas), si hay declarados; "", no se lista
+            **listas.de_la_fila(ctx.config, arquetipo, fm),
             "modificado": datetime.fromtimestamp(mtime, timezone.utc).isoformat() if mtime else None,
             "hilo": hilo,
             "vivo": bool(hilo) and hilo in tel.vivos,
@@ -220,7 +232,7 @@ def listar(ctx, tel, plazos: dict[str, dict] | None = None) -> list[dict]:
 
 def abrir(ctx, tel, relativa: str, *, texto: str = "", nuevo: bool = False) -> dict:
     """Ir al hilo de esa unidad o abrirle uno. Devuelve {hilo, ruta, mensaje, hecho}. Con `texto`, un hilo nuevo
-    arranca con eso en vez del mensaje de `[agente] proyecto` (telar actuar: lo que se le pide sobre la unidad); a
+    arranca con eso en vez del mensaje de `[agente] proyecto` (telar mensaje: lo que se le pide sobre la unidad); a
     uno que ya estaba no se le escribe aquí. Con `nuevo`, uno nuevo aunque ya tenga el suyo abierto (se numera)."""
     raiz = Path(ctx.config.raiz)
     unidades = lectura.indice(ctx.perfil, raiz)
@@ -259,12 +271,7 @@ def abrir(ctx, tel, relativa: str, *, texto: str = "", nuevo: bool = False) -> d
     carpeta_hilo = carpeta if carpeta.is_dir() else None
     lanz = None
     if ctx.config.agente.nombre:
-        palabras, sid = _agente(ctx).nuevo_con_id(texto)
-        lanz = lanzar.Lanzamiento(
-            comando=lanzar.envolver(palabras, nombre),
-            carpeta=lanzar.carpeta(ctx.config, carpeta_hilo),
-            nueva=sid,
-        )
+        lanz = lanzar.nuevo(ctx.config, nombre, carpeta_hilo, texto)
     if lanz is None:
         tel.mux.crear_tab(nombre, ruta=carpeta_hilo, foco=True)
     else:
@@ -279,12 +286,6 @@ def _ir(tel, nombre: str) -> None:
     hilo = next((h for h in tel.mux.hilos() if h.nombre == nombre), None)
     if hilo is not None:
         tel.mux.ir(hilo.id)
-
-
-def _agente(ctx):
-    from telar import agente as mod_agente
-
-    return mod_agente.obtener(ctx.config.agente.nombre, ctx.config)
 
 
 def _estado(ctx, o) -> int:
@@ -316,11 +317,18 @@ def main(argv: list[str], ctx) -> int:
     p.add_argument("ruta", nargs="?", default="", help="con abrir o estado: la unidad, relativa a la raíz")
     p.add_argument("estado", nargs="?", default="", help="con estado: uno del vocabulario de [iniciativas]")
     p.add_argument("--json", action="store_true", help="los datos, en una línea")
+    p.add_argument("--migrar", action="store_true", help="pasar a los tipos (⚙ proyectos) lo que decían los modos: lo muestra")
+    p.add_argument("--si", action="store_true", help="con --migrar: hacerlo")
+    p.add_argument("--local", action="store_true", help="con --migrar --si: commitear sin subir")
     o, codigo = _comun.parsear(p, argv)
     if o is None:
         return codigo
+    if o.migrar:
+        return _comun.queja("--migrar va solo") if o.verbo else _migrar(ctx, o)
+    if o.si or o.local:
+        return _comun.queja("--si y --local van con --migrar")
     if o.verbo == "abrir" and not o.ruta:
-        return _comun.queja("¿cuál? telar proyectos abrir <ruta relativa a la raíz>")
+        return _comun.queja("¿cuál? telar mensaje proyecto:<ruta relativa a la raíz>")
     if o.verbo == "estado":
         return _estado(ctx, o)
 
@@ -338,12 +346,14 @@ def main(argv: list[str], ctx) -> int:
             marca = "●" if x["vivo"] else "·" if x["hilo"] else " "
             print(f"{marca} {nombre:<{ancho}}  {fecha}  " + _comun.tenue(f"{x['arquetipo']} · {x['ruta']}"))
         programas = f" · {_comun.plural(len(r.programas), 'programa')} aparte" if r.programas else ""
-        print(_comun.tenue(f"{len(lista)} unidades{programas} · ● con hilo abierto · telar proyectos abrir <ruta>"))
+        print(_comun.tenue(f"{len(lista)} unidades{programas} · ● con hilo abierto · telar mensaje proyecto:<ruta>"))
         return 0
 
+    from telar.direcciones import direccion_de
     from telar.servicios import ErrorDeServicio
     from telar.servicios import atajos as servicio_atajos
 
+    _comun.alias("telar proyectos abrir", f"telar mensaje {shlex.quote(direccion_de('proyecto', o.ruta))}")
     try:
         r = servicio_atajos.abrir_unidad(ctx, o.ruta).model_dump(mode="json")
     except ErrorDeServicio as e:
@@ -354,3 +364,53 @@ def main(argv: list[str], ctx) -> int:
     if r["mensaje"]:
         print(_comun.tenue(f"  {r['mensaje']}"))
     return 0
+
+
+def _migrar(ctx, o) -> int:
+    """`--migrar`: los tipos que quedarían y las líneas que salen de los modos; con `--si`, hacerlo."""
+    from telar import columnas_raiz
+    from telar.config import ErrorDeConfig
+
+    cfg = ctx.config
+    if o.si and cfg.columnas_archivo is not None:
+        from telar import temas
+
+        atraso = temas.atrasado(cfg.columnas_archivo)
+        if atraso:
+            return _comun.queja(atraso)
+    try:
+        plan = listas.migrar(ctx, ver=not o.si)
+    except (ErrorDeConfig, OSError) as e:
+        return _comun.queja(f"no migré nada: {e}", 1)
+    res = None
+    if plan["escrito"] and not plan["ya"] and cfg.columnas_archivo is not None and plan["archivo"] == str(cfg.columnas_archivo):
+        res = columnas_raiz.subir(cfg.columnas_archivo, estado=Path(cfg.estado), empujar=not o.local)
+        plan["git"] = res.json() if res is not None else None
+    if o.json:
+        return _comun.escribir_json(plan)
+    if plan["ya"] and not plan["modos"]:
+        print("los tipos ya están declarados, y ningún modo los dice: no hay nada que migrar")
+        return 0
+    if plan["ya"]:
+        print(_comun.fuerte("los tipos ya están declarados: se quedan como están"))
+    else:
+        print(_comun.fuerte(f"{plan['archivo']}  ") + _comun.tenue(f"(según el modo «{plan['modo']}»)"))
+        print("\n" + listas.con_listas("", listas.leer({x["clave"]: {k: x[k] for k in ("nombre", "icono", "forma", "carpetas")}
+                                                        for x in plan["listas"]})))
+    if plan["sin_listar"]:
+        print(_comun.tenue(f"sin tipo (no se listan): {', '.join(plan['sin_listar'])}"))
+    for m, claves in plan["modos"].items():
+        print(f"  − [modos.{m}] {', '.join(claves)}  " + _comun.tenue(f"({plan['configuracion']})"))
+    for x in plan["avisos"]:
+        print(_comun.amarillo(f"  ! {x}"))
+    if plan["respaldo"]:
+        print(_comun.tenue(f"respaldo: {plan['respaldo']}"))
+    if not o.si:
+        print(_comun.tenue("nada escrito · telar proyectos --migrar --si lo hace"))
+        return 0
+    if not plan["escrito"] or plan["ya"] or plan["archivo"] != str(cfg.columnas_archivo or ""):
+        print("hecho")
+        return 0
+    from telar.ordenes.temas import _decir_git
+
+    return _decir_git(res, False, cfg.columnas_archivo, empujar=not o.local)

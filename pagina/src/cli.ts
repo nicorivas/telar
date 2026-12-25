@@ -10,7 +10,9 @@
 // ahí se lee como opcional, para que una versión más nueva de telar no tire la vista.
 
 import { esAbsoluta, unir } from './rutas';
+import type { Operando } from './componentes/operando';
 import type { Hecho, Pendiente } from './web/alcance';
+import * as cambiosNumerados from './web/cambios';
 import type { RepoAlla, RepoPendiente } from './web/mudanza-texto';
 
 /** Lo que devuelve una orden que no tiene JSON propio: si salió bien, y su salida o su error. */
@@ -18,8 +20,34 @@ export interface Salida { ok: boolean; codigo: number; out: string; err: string 
 
 /** Una respuesta de la API: los datos, o el motivo por el que no llegaron (y, con el motivo, lo demás que
  *  traiga la respuesta: la salida de lo que falló). */
-/** Lo que respondió la API: los datos, o el error (con el código HTTP en `estado`, si llegó a responder). */
-export interface Respuesta<T> { datos?: T; error?: string; cuerpo?: Record<string, unknown>; estado?: number }
+/** Lo que respondió la API: los datos, o el error (con el código HTTP en `estado`, si llegó a responder). `numeros`: hasta
+ *  dónde iba cada colección al leer (web/cambios.ts), en las lecturas que lo dicen. */
+/** `sinRespuesta`: telar no respondió (la red, o se pasó de tiempo), que no es lo mismo que responder con un error. */
+export interface Respuesta<T> { datos?: T; error?: string; cuerpo?: Record<string, unknown>; estado?: number; numeros?: cambiosNumerados.Numeros; sinRespuesta?: 'tiempo' | 'red' }
+
+/** Por qué no se pudo una lectura que nadie acaba de pedir, para la pantalla que la muestra: lo que dijo telar. Vacío si se
+ *  leyó, y si telar no respondió: eso lo dice la franja de avisos, una vez (web/vigia.ts, web/tarda.ts). Lo que responde a
+ *  algo que la persona acaba de hacer (guardar, mandar, abrir) usa `error`, que lo dice siempre. */
+export const motivo = (r: Respuesta<unknown>, si = 'telar no contestó'): string =>
+    r.datos !== undefined || r.sinRespuesta ? '' : r.error ?? si;
+
+/** cada cuánto insiste una lectura que telar no respondió */
+export const REINTENTO = 10000;
+
+/** Una lectura que insiste sola: si telar no responde, otra vez a los REINTENTO ms mientras `sigue()` (la pantalla que la
+ *  pidió se ve todavía). Así «leyendo…» es cierto aunque no se diga el error. Lo que llega, cada vez, a `recibir`. Espera
+ *  solo la primera. */
+export async function insistir<T>(leer: () => Promise<Respuesta<T>>, sigue: () => boolean, recibir: (r: Respuesta<T>) => void | Promise<void>): Promise<void> {
+    const r = await leer();
+    if (r.sinRespuesta) setTimeout(() => { if (sigue()) void insistir(leer, sigue, recibir); }, REINTENTO);
+    await recibir(r);
+}
+
+type AlLeer = (ruta: string, sinRespuesta?: 'tiempo' | 'red') => void;
+const alLeer = new Set<AlLeer>();
+/** Saber cómo le fue a cada lectura (GET): su ruta, sin lo de después de «?», y si telar no respondió. Devuelve cómo dejar
+ *  de escuchar. */
+export function alLeerse(f: AlLeer): () => void { alLeer.add(f); return () => { alLeer.delete(f); }; }
 
 // ───────────────────────── la API (`telar serve`) ─────────────────────────
 
@@ -44,17 +72,18 @@ async function aServe<T>(metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', ru
 
 // ── lo pesado no tapa lo esencial ──
 //
-// El navegador abre como mucho seis conexiones a la página (HTTP/1.1), y una ya es de los avisos (`/eventos`). Al
+// El navegador abre como mucho seis conexiones a la página (HTTP/1.1), entre todas sus pestañas; los avisos
+// (`/eventos`) van por un WebSocket, que no cuenta ahí (web/eventos.ts). Al
 // abrirla salían juntos el día, las esperas, los bloques, los proyectos…, que tardan segundos cada uno: la lista de
 // hilos y la configuración esperaban en la cola del navegador detrás de ellos, y la barra decía «leyendo los hilos…»
 // (26-nov-2026: 2,4 s en la cola para un pedido que el servidor contestaba en 0,4). Lo pesado va de a PESADAS a la vez
 // (los demás esperan su turno, en orden): siempre quedan conexiones para lo que la página necesita para dibujarse.
 
-/** cuántos pedidos pesados van a la vez: con los avisos, quedan dos conexiones libres para lo demás */
+/** cuántos pedidos pesados van a la vez en una pestaña: quedan tres conexiones libres para lo demás */
 export const PESADAS = 3;
 /** las rutas que tardan (consultan proveedores, otras máquinas o leen el repositorio entero): la ruta sin lo de después
  *  de «?». Lo que se pide con un clic (el detalle de un ítem, la ficha de una tarea) no entra: va al tiro */
-const PESADA = /^\/(hoy|proyectos|pendientes|esperas|periodicos|fechas|ventanas|agentes|tipos\/tarea|personas|alojamiento|notas|modulos\/catalogo|bloques\/[^/]+|resultados\/[^/]+(\/visto)?|secciones\/[^/]+|apps\/[^/]+|configurar\/[^/]+|equipo\/bandeja)$/;
+const PESADA = /^\/(hoy|proyectos|pendientes|esperas|periodicos|fechas|ventanas|agentes|objetos\/[a-z][\w-]*:|personas|alojamiento|notas|modulos\/catalogo|bloques\/[^/]+|resultados\/[^/]+(\/visto)?|secciones\/[^/]+|apps\/[^/]+|configurar\/[^/]+|equipo\/bandeja)$/;
 export const esPesada = (ruta: string): boolean => PESADA.test(ruta.split('?')[0]);
 let pesadasEnCurso = 0;
 const esperanTurno: (() => void)[] = [];
@@ -72,12 +101,18 @@ async function pedir<T>(metodo: string, ruta: string, timeout: number, cuerpo?: 
             body: cuerpo === undefined ? undefined : formulario ? cuerpo : JSON.stringify(cuerpo),
         });
     } catch (e) {
-        return { error: `la API no respondió: ${(e as Error).message}` };
+        const sinRespuesta = (e as Error).name === 'TimeoutError' ? 'tiempo' : 'red';
+        if (metodo === 'GET') for (const f of alLeer) f(ruta.split('?')[0], sinRespuesta);
+        return { error: `la API no respondió: ${(e as Error).message}`, sinRespuesta };
     }
+    if (metodo === 'GET') for (const f of alLeer) f(ruta.split('?')[0]);
     let json: unknown;
     try { json = await r.json(); } catch { json = undefined; }
     const detalle = (json as { detail?: unknown } | undefined)?.detail;
-    if (r.ok && json !== undefined) return { datos: json as T };
+    // hasta dónde iba cada colección (web/cambios.ts): quien muestra lo leído lo guarda, y lo que la página hizo ya cuenta
+    const numeros = cambiosNumerados.deCabecera(r.headers?.get('X-Telar-Cambios'));
+    cambiosNumerados.ver(numeros);
+    if (r.ok && json !== undefined) return { datos: json as T, ...(numeros ? { numeros } : {}) };
     if (r.status === 404 && detalle === 'Not Found') return { error: faltaEnLaApi(`${metodo} ${ruta.split('?')[0]}`) };
     return { error: typeof detalle === 'string' ? detalle : `la API respondió ${r.status}`, estado: r.status,
         ...(json && typeof json === 'object' ? { cuerpo: json as Record<string, unknown> } : {}) };
@@ -117,6 +152,9 @@ export interface JsonHilo {
     /** quién lo abrió, si no fue la persona: el hilo (o el periódico) que lo abrió, y su agente y su ícono si era de uno */
     abierto_por?: { por: string; agente?: string; icono?: string; cuando?: string } | null;
     vinculado: boolean; ruta: string; relativa: string; arquetipo: string;
+    /** su carpeta para mostrarla (telar `ruta_legible`): la relativa a la raíz, la raíz o la ruta con «~»; nunca «.» ni
+     *  «..»; "" si no se sabe (un telar de antes no la manda) */
+    lugar?: string;
     prioridad: number | null; atencion: string; visto: string | null; tiempo: number;
     /** desde cuándo está en ese semáforo: lo último que hizo su agente */
     atencion_desde?: string | null;
@@ -145,15 +183,24 @@ export interface JsonHilo {
     alcanzable?: boolean;
     /** desde cuándo está fuera de línea su máquina (ISO), con `alcanzable: false` */
     fuera_de_linea_desde?: string;
-    /** cuántos próximos prompts le guardó la persona (telar.borradores, web/borradores.ts): la fila lo dice, tenue */
+    /** cuántas notas tiene a la vista y cuántas de un hilo o un agente no vio la persona (telar.notas_hilo,
+     *  web/notas-hilo.ts): la pestaña y la fila lo dicen */
+    notas?: number;
+    notas_nuevas?: number;
+    /** lo mismo que `notas`, con su nombre de antes (un telar más viejo dice solo esto) */
     borradores?: number;
     /** la parte de la vida a la que pertenece (`[mundos]`): por sus etiquetas, su carpeta, su agente o su padre; "" sin
      *  clasificar. Sin `[mundos]` no viene */
     mundo?: string;
+    /** si telar está operando su terminal por su cuenta (telar.rotacion: un /relevo, una rotación de residente): qué, en qué
+     *  paso y desde cuándo (componentes/operando.ts); null si no. Mientras, su barra lo dice en vez de sus botones */
+    operando?: Operando | null;
 }
 
 export interface JsonHilos {
     sesion: string; viva: boolean; raiz: string; multiplexor: string;
+    /** tmux está y no se lo ve (telar.mux.base.Ciego): por qué; "" si se lo ve */
+    ciego?: string;
     aviso: string; orden: string; hilos: JsonHilo[];
     /** los pids de las terminales que muestran la sesión (vacío si no se sabe) */
     clientes?: number[];
@@ -171,26 +218,55 @@ export interface JsonFichaOrden {
  *  ella) o si el calendario no dice quién es ella. */
 export type RespuestaInvitacion = '' | 'aceptada' | 'rechazada' | 'tentativa' | 'sin_responder';
 
-/** Una fila de `telar pendientes` y de `telar hoy`: un pendiente de un documento, o lo que
+/** `por`: «sesión en 3 días»; `fecha`, su id en `telar fechas`; `dia` y `titulo`, los del evento. */
+export interface JsonSube { por: string; fecha: string; dia: string; titulo: string }
+
+/** Una fila de `telar hoy` (y de `pendientesRepo`): una tarea que es una casilla de un documento, o lo que
  *  aportó un proveedor, ya enrutado al hilo donde se trabaja. `ref` es con lo que se agarra
  *  (`faro:2`, o la referencia estable del proveedor). */
 export interface JsonFila {
     texto: string; hecho: boolean; en_curso: boolean; id: string; origen: string;
     ref: string; hilo: string; ruta: string; proveedor: string;
-    /** su dirección (`tarea:T84`, `pendiente:c-1a2b3c`), si la tiene: la de su entidad (`telar objeto`) */
+    /** su dirección (`tarea:T84`; una casilla, `tarea:c-1a2b3c`), si la tiene: la de su entidad (`telar objeto`) */
     direccion?: string;
     cuando: string | null; url: string;
     /** lo último que dejó un agente que la trabajó solo: «preparado 2026-09-25» */
     avance?: string;
-    /** su proveedor da ficha (`telar tarea`): un clic la abre en vez de ir al hilo */
+    /** de una tarea de la persona, por qué no la hace un agente: la categoría y su detalle («pago · la patente») */
+    impedimento?: string;
+    /** la decisión que espera (`pregunta:…`); vacío si ninguna */
+    decision?: string;
+    /** su proveedor da ficha (`tarea`, abajo): un clic la abre en vez de ir al hilo */
     ficha?: boolean;
-    /** a qué parte de la vida pertenece («trabajo», «personal»): las listas filtran por aquí */
-    area?: string;
-    /** su mundo de `[mundos]` (por su área, su proyecto o la carpeta de su documento); "" sin clasificar; sin `[mundos]`,
-     *  no viene. Con un mundo puesto, la página muestra lo suyo y lo sin clasificar (web/mundo.ts) */
+    /** su mundo de `[mundos]` (el que dice la tarea, el de su proyecto o el de la carpeta de su documento); "" sin
+     *  clasificar; sin `[mundos]`, no viene o viene "". Las listas filtran por él, y con un mundo puesto, la página muestra lo suyo y lo sin clasificar (web/mundo.ts) */
     mundo?: string;
-    /** quién la hace, si no es la persona; vacío es suya */
+    /** si es de la persona de esta máquina («mías»): tiene un impedimento que le toca, o espera una decisión suya
+     *  (telar.mias). Una casilla no lo trae: no lo es */
+    mia?: boolean;
+    /** el día (AAAA-MM-DD) desde el que pide atención, si lo dice (el `desde` de la tarea): hasta entonces va en `proximas` */
+    aparece?: string;
+    /** de una próxima, si será de la persona el día que aparezca: hasta ese día no lo es (`mia`) */
+    sera_mia?: boolean;
+    /** se cerró por deducción y nadie lo ha confirmado: cómo quedó, su línea de cierre y qué día. Va en `cierres`, hecha */
+    cierre?: { como: string; razon: string; fecha: string };
+    /** quién puede moverla hoy, si se sabe: «agente», «persona» (la de aquí u otra: `mia`), «tercero» o «nadie» */
+    quien_la_tiene?: string;
+    /** de qué nace, si no es de lo de siempre: «cadencia», del ritmo de su proyecto (`clase` es la del ítem) */
+    clase_tarea?: string;
+    /** por qué su `prioridad` subió sola (telar.se_acerca), si subió: el evento del que cuelga se acerca. Su archivo dice P2 */
+    sube?: JsonSube;
+    /** los ids de las fechas que prepara (telar.cobertura): los que nombra una de cadencia */
+    prepara?: string[];
+    /** quién la hace; vacío, no lo dice. En una casilla de un documento: lo que dice su línea o, si no
+     *  dice, el `responsable:` de su documento (`dueno_de`) */
     dueno?: string;
+    /** de una casilla de un documento, de dónde salió `dueno`: «linea», «documento» (lo heredó del `responsable:` de su
+     *  documento: la página lo muestra tenue) o «» */
+    dueno_de?: string;
+    /** de una casilla de un documento, por qué no cumple el formato («no dice de quién es», «copia la tarea T620»); «» si
+     *  lo cumple. Un telar de antes no lo manda (dia.ts, `fueraDe`) */
+    fuera_de_formato?: string;
     /** cuánto toma: «rapida» (media hora o menos) o «larga» (horas o días); vacío sin decir */
     tamano?: string;
     /** el color de la palabra de `avance` (verde, rojo…) */
@@ -203,7 +279,7 @@ export interface JsonFila {
     respuesta?: RespuestaInvitacion;
     /** «evento» o «tarea», si la trajo un proveedor */
     clase?: string;
-    /** el proveedor la destaca (la más alta prioridad, o con estrella): va siempre en «esta semana» */
+    /** el proveedor la destaca (la más alta prioridad, o con estrella); hoy ninguna vista la lee */
     destacada?: boolean;
     /** la persona la marcó con estrella */
     estrella?: boolean;
@@ -225,14 +301,14 @@ export interface JsonFila {
     ultimo?: { fecha: string; tipo: string; texto: string };
 }
 
-/** Lo que dejó una skill un día (`telar resultado <clave> [día]`), leído de la máquina donde vive. */
+/** Lo que dejó una skill un día (`telar vista <clave> [día]`), leído de la máquina donde vive. */
 export interface JsonResultado {
     ok: boolean; error?: string; aviso?: string; desde?: string;
     clave: string; nombre: string; dia: string; dias: string[];
     formato: 'json' | 'md' | ''; contenido: unknown;
     /** el nombre del archivo que se leyó (`estrategia-2026-11-16.md`), si había */
     archivo?: string;
-    /** si la máquina donde vive atiende comentarios sobre un día (`[resultados.<clave>] comentar`) */
+    /** si la máquina donde vive atiende comentarios sobre un día (`[vistas.<clave>] comentar`) */
     comentable?: boolean;
 }
 export async function resultado(clave: string, dia = ''): Promise<Respuesta<JsonResultado>> {
@@ -242,11 +318,23 @@ export async function resultado(clave: string, dia = ''): Promise<Respuesta<Json
 /** Una pasada de un resultado que se llena varias veces al día (`pasadas = "pulso"`, telar.pasadas: docs/contratos.md).
  *  Lo que no nombra el esquema viene igual (`[k: string]: unknown`). Cada cosa trae su `mundo`, el que resolvió telar
  *  (el de su tarea, si tiene dirección; si no, el que dijo el agente; "" sin clasificar). Lo que cambió (las tareas y los
- *  borradores) trae su causa (`JsonCausa`); lo que te espera y las vencidas sin propuesta vienen y no se muestran. */
+ *  borradores) trae su causa (`JsonCausa`); lo que te espera y las vencidas sin propuesta vienen y no se muestran.
+ *  Una con `modo` «suelto» es algo que un agente anotó aparte (`telar hecho`): solo `quien` y sus `hechos`. */
 export interface JsonPasada {
-    /** la hora local en que empezó, «2026-11-18T13:00»: única en el día, y su día */
-    id: string; termino?: string; modo?: 'dia' | 'noche' | string; pedida?: boolean; seco?: boolean;
-    /** con `resumenes`, neutro (las cuentas); sin él (las de antes), puede nombrar lo de cualquier mundo */
+    /** la hora local en que empezó, «2026-11-18T13:00»: única en el día, y su día (la suelta, la hora en que llegó) */
+    id: string; termino?: string; modo?: 'dia' | 'noche' | 'suelto' | string; pedida?: boolean; seco?: boolean;
+    /** quién lo hizo: `hilo:Faro`, `agente:<clave>`, `periodico:<nombre>` o `persona`; una pasada entera puede no decirlo */
+    quien?: string;
+    /** por dónde va en el registro: cuándo llegó, o su id si no se sabe. «Visto hasta esa» es por esto */
+    llego?: string;
+    /** lo hecho que no es una tarea ni un borrador */
+    hechos?: JsonHecho[];
+    /** las decisiones que planteó mientras corría, cada una como está ahora */
+    decisiones?: JsonDecisionPasada[];
+    /** el barrido de tareas vencidas, en números: cuántas revisó, cuántas cerró (van en `tareas.cerradas`) y cuántas siguen vivas */
+    barrido?: { revisadas: number; cerradas: number; vivas: number };
+    /** la prosa de antes: solo se muestra en la que no trae `decisiones`, `hechos` ni `barrido`. Con `resumenes`, neutro
+     *  (las cuentas); sin él, puede nombrar lo de cualquier mundo */
     resumen?: string;
     /** el resumen de cada mundo: se muestran los de los mundos que se ven */
     resumenes?: Record<string, string>;
@@ -255,27 +343,43 @@ export interface JsonPasada {
     tareas?: { nuevas?: JsonTareaPasada[]; avanzadas?: JsonTareaPasada[]; cerradas?: JsonTareaPasada[] };
     te_esperan?: { id: string; pide: string; linea: string; peso: number; vence: string; mundo?: string }[];
     /** su `enlace` es el del borrador; el de su causa no va */
-    borradores?: ({ para: string; asunto: string; enlace: string; tarea: string; mundo?: string } & Omit<JsonCausa, 'enlace'>)[];
+    borradores?: ({ para: string; asunto: string; enlace: string; tarea: string } & Omit<JsonCambioPasada, 'enlace'>)[];
     /** las tareas vencidas que nadie ha propuesto cerrar ni mover, por su dirección (`tarea:T405`): pulso solo las nombra */
     vencidas_sin_propuesta?: string[];
     /** el mundo de cada vencida sin propuesta, por su tarea */
     mundos_vencidas?: Record<string, string>;
     /** los mundos de sus cosas ("" lo sin clasificar; [""] si no trae ninguna) */
     mundos?: string[];
-    /** los de lo que cambió (tareas y borradores); [] si no cambió nada */
+    /** los de lo que cambió (decisiones, tareas, borradores y hechos); [] si no cambió nada */
     mundos_cambios?: string[];
     /** los mundos en que tiene algo sin ver ("" lo sin clasificar): con un mundo puesto se ve si trae de ese o "" */
     sin_ver_en?: string[];
     [k: string]: unknown;
 }
+/** Una decisión que planteó una pasada, leída de su archivo al mostrarla (telar.pasadas_decisiones). `espera`: todavía se
+ *  puede contestar; si no, `cierre` dice cómo terminó. La que telar no encuentra trae solo su `id`. */
+export interface JsonDecisionPasada {
+    /** su dirección (`pregunta:<repo>/<id>`) */
+    id: string; titulo?: string; motivos?: { id: string; texto: string }[];
+    tarea?: string; tarea_titulo?: string; de?: string; vence?: string; espera?: boolean;
+    /** `alta`, `media` o `baja`: con la que se planteó */
+    urgencia?: string;
+    cierre?: Pick<JsonCerrada, 'como' | 'por' | 'de_ella' | 'cuando' | 'dicho'>;
+    mundo?: string;
+}
 /** Lo que causó un cambio: `por` («correo de Beto Soto», «minuta del 17-nov»), la clave de su `fuente` (su ícono) y
  *  su `enlace` (una dirección o una web). Una pasada de antes de la causa no lo trae. */
 export interface JsonCausa { por?: string; fuente?: string; enlace?: string }
+/** Lo que lleva un cambio, además de su causa: cómo se deshace, si se puede, y su lugar en la pasada (`hechos[0]`,
+ *  `tareas.nuevas[2]`), con el que se pide que se deshaga. */
+export interface JsonCambioPasada extends JsonCausa { deshacer?: string; cosa?: string; mundo?: string }
+/** Algo hecho: sobre qué (una dirección) y qué, en una línea. */
+export interface JsonHecho extends JsonCambioPasada { id: string; linea: string }
 /** Una tarea en una pasada: su dirección (o lo que el agente puso, si todavía no existe), su línea, su causa y, si se cerró,
  *  cómo. */
-export interface JsonTareaPasada extends JsonCausa { id: string; linea: string; como?: string; mundo?: string }
-/** Hasta cuál vio: su id, su día y cuándo se marcó. */
-export interface JsonMarcaVisto { id?: string; dia?: string; cuando?: string }
+export interface JsonTareaPasada extends JsonCambioPasada { id: string; linea: string; como?: string }
+/** Hasta cuál vio: su id, su día, cuándo se marcó y por dónde va esa en el registro (`llego`). */
+export interface JsonMarcaVisto { id?: string; dia?: string; cuando?: string; hasta?: string }
 /** Las pasadas con algo sin ver en algún mundo, la más nueva primero (hasta 40; `total`, cuántas son; `con_cambios`, cuántas
  *  cambiaron algo; `por_mundo`, cuántas con cambios se ven con cada mundo puesto), y hasta cuál vio con ambos (`visto`) y
  *  con cada mundo (`vistos`). */
@@ -283,18 +387,45 @@ export interface JsonSinVer {
     ok: boolean; error?: string; desde?: string; clave?: string; nombre?: string; esquema?: string;
     visto?: JsonMarcaVisto; vistos?: Record<string, JsonMarcaVisto>; total?: number; con_cambios?: number; por_mundo?: Record<string, number>;
     pasadas?: JsonPasada[];
+    /** si ya hay dónde guardar lo que la persona dice de lo hecho: sin eso, sus botones no salen */
+    feedback?: boolean;
 }
 export interface JsonVisto {
     ok: boolean; error?: string; visto?: JsonMarcaVisto; vistos?: Record<string, JsonMarcaVisto>; movio?: boolean; mundo?: string;
 }
-/** Las pasadas sin ver de un resultado, leídas donde viven (`telar resultado <clave> --sin-ver`). */
+/** Las pasadas sin ver de un resultado, leídas donde viven (`telar vista <clave> --sin-ver`). */
 export async function pasadasSinVer(clave: string): Promise<Respuesta<JsonSinVer>> {
     return await deServe<JsonSinVer>(`/resultados/${encodeURIComponent(clave)}/visto`, 20000);
 }
-/** Marcarlas vistas hasta `id` (vacío: hasta la más nueva), donde viven (`telar resultado <clave> --visto`): con `mundo`,
+/** Las pasadas de un día (AAAA-MM-DD), vistas o no, la más nueva primero, cada una como en `JsonSinVer` (`sin_ver_en`
+ *  vacío: ya vista en todos sus mundos); `dias`, los que hay, el más nuevo primero. */
+export interface JsonDelDia {
+    ok: boolean; error?: string; desde?: string; clave?: string; nombre?: string; esquema?: string;
+    dia?: string; dias?: string[]; visto?: JsonMarcaVisto; vistos?: Record<string, JsonMarcaVisto>;
+    pasadas?: JsonPasada[]; feedback?: boolean;
+}
+/** Las pasadas de un día (vacío: el último que hay), donde viven: para volver a ver las que ya se vieron. No marca nada. */
+export async function pasadasDelDia(clave: string, dia = ''): Promise<Respuesta<JsonDelDia>> {
+    return await deServe<JsonDelDia>(`/resultados/${encodeURIComponent(clave)}/pasadas${dia ? `?dia=${encodeURIComponent(dia)}` : ''}`, 20000);
+}
+/** Marcarlas vistas hasta `id` (vacío: hasta la más nueva), donde viven (`telar vista <clave> --visto`): con `mundo`,
  *  lo de ese mundo y lo sin clasificar; sin él (ambos), todo. */
 export async function marcarVisto(clave: string, id: string, mundo = ''): Promise<Respuesta<JsonVisto>> {
     return await aServe<JsonVisto>('POST', `/resultados/${encodeURIComponent(clave)}/visto`, 20000, mundo ? { id, mundo } : { id });
+}
+
+/** Pedirle a quien hizo algo que lo deshaga: un mensaje de la persona a su hilo o su agente. `cosa`, su lugar en la pasada
+ *  `id`. `sin_despertar` y `en_cola`, si no lo va a leer ahora. */
+export interface JsonPedido { quien?: string; para?: string; id?: string; estado?: string; motivo?: string; sin_despertar?: string; en_cola?: string }
+export async function deshacerHecho(clave: string, id: string, cosa: string): Promise<Respuesta<JsonPedido>> {
+    return await aServe<JsonPedido>('POST', `/resultados/${encodeURIComponent(clave)}/deshacer`, 60000, { id, cosa });
+}
+/** Dónde quedó lo que dijo: la dirección del documento de criterios (vacío: no quedó), si quedó en la historia de la tarea y
+ *  si le llegó el aviso a quien lo hizo; `nota`, lo que no se pudo. */
+export interface JsonFeedback { feedback?: string; criterios?: string; historia?: boolean; aviso?: boolean; nota?: string }
+/** Lo que la persona dice de algo hecho: un juicio (`debiste-preguntar`, `no-hacia-falta`), con sus palabras, o los dos. */
+export async function feedbackHecho(clave: string, id: string, cosa: string, juicio: string, texto = ''): Promise<Respuesta<JsonFeedback>> {
+    return await aServe<JsonFeedback>('POST', `/resultados/${encodeURIComponent(clave)}/feedback`, 20000, { id, cosa, juicio, texto });
 }
 
 /** Un mensaje que escribe la persona desde otra parte (el panel) a un hilo de cualquier máquina, por
@@ -332,19 +463,22 @@ export interface JsonHoy {
     agenda: JsonFila[] | null;
     atencion: JsonHilo[];
     pendientes: JsonFila[];
+    /** las que todavía no toca mostrar (`aparece`); un telar de antes no las manda */
+    proximas?: JsonFila[];
+    /** las que se cerraron por deducción y nadie ha confirmado (`cierre`); un telar de antes no las manda */
+    cierres?: JsonFila[];
     tiempo: { total: number; hilos: Record<string, number> };
     proveedores: { declarados: string[]; fallas: string[] };
 }
 
-/** `telar reunion`: un hilo con el agente preparando esa reunión (o ir a él, si ya existe). */
-/** Un proyecto del que podría ser una reunión, con por qué (`telar reunion --preguntar`). */
+/** Un proyecto del que podría ser una reunión, con por qué (`POST /reunion` con `preguntar`). */
 export interface JsonCandidato { ruta: string; nombre: string; puntaje: number; motivos: string[] }
 
 export interface JsonReunion {
     hilo: string; proyecto: string; mensaje: string; hecho: string;
     candidatos?: JsonCandidato[]; gestion?: string; destino?: string; recordado?: boolean;
 }
-/** Preparar o hacer la minuta de una reunión (`telar reunion`). Con `preguntar`, si no se sabe de qué
+/** Preparar o hacer la minuta de una reunión (telar.servicios.reuniones). Con `preguntar`, si no se sabe de qué
  *  proyecto es, no hace nada y devuelve los candidatos (`hecho: "preguntar"`); `proyecto` es la elección. */
 export const reunion = (titulo: string, hora: string, enlace = '', evento = '',
     opciones: { asistentes?: string[]; proyecto?: string; preguntar?: boolean; donde?: boolean } = {}) =>
@@ -367,6 +501,10 @@ export function entradaSubida(hilo: string, maquina: string, archivo: File): Pro
 /** Una unidad del perfil, tenga hilo o no (`telar proyectos --json`). */
 export interface JsonProyecto {
     ruta: string; nombre: string; arquetipo: string; modificado: string | null; hilo: string; vivo: boolean;
+    /** la clave de su tipo en la pantalla de proyectos, con tipos declarados ("" si no se lista); sin ellos, no viene */
+    lista?: string;
+    /** la del tipo de su carpeta, si ella dice otro en su documento */
+    lista_carpeta?: string;
     /** su mundo de `[mundos]`, por su carpeta; "" sin clasificar; sin `[mundos]`, no viene */
     mundo?: string;
     /** el cliente, si el nombre lo lleva adelante («Cliente · título»); "" si no */
@@ -400,6 +538,13 @@ export interface JsonProyecto {
     /** lo que viene (de `telar fechas`, lo primero desde hoy que no está hecho ni cancelado): su próxima reunión (un día de
      *  su cronograma) y su próxima clase (una sesión de un calendario de cursos); sin venir si no tiene nada */
     proximos?: { reunion?: JsonProximo; clase?: JsonProximo };
+    /** lo que pasó y nadie cerró (telar.sin_cerrar), lo más reciente primero; sin venir si no hay */
+    sin_cerrar?: JsonSinCerrar[];
+    /** los hitos de los próximos 14 días (telar.cobertura), en orden; sin venir si no hay */
+    vienen?: JsonViene[];
+    /** si es la ficha de un producto (de un arquetipo que `.telar/productos.yaml` declara), su tipo de producto, como lo
+     *  llama esa declaración («servicios»); sin venir si no lo es */
+    producto?: string;
     /** su dirección de objeto (`proyecto:<ruta>`) */
     direccion?: string;
     /** si su arquetipo tiene campos que se cambian (telar.campos): la versión de su documento, lo que dice cada campo y
@@ -410,6 +555,13 @@ export interface JsonProyecto {
 /** Algo que viene en una unidad: su día (AAAA-MM-DD), su hora («10:30» o ""), su título y quién (el relator de una
  *  clase). */
 export interface JsonProximo { inicio: string; hora: string; titulo: string; responsable: string }
+
+/** Una fecha que pasó sin un hecho que la cierre: sus días, qué es («sesion»), dónde se cierra (`archivo:línea`, o el
+ *  identificador de su fuente) y su enlace afuera, si tiene. */
+export interface JsonSinCerrar { inicio: string; fin: string; titulo: string; clase: string; fuente: string; enlace: string }
+/** Un hito, una sesión, una entrega o un evento que viene: su `id` en `telar fechas`, y la dirección de la tarea que lo prepara
+ *  (`tarea`; "" si ninguna de las que ve esa máquina). */
+export interface JsonViene { id: string; inicio: string; hora: string; titulo: string; clase: string; fuente: string; enlace: string; tarea: string }
 
 /** El estado propio de una unidad: lo escrito (`valor`, `nombre`), su clase (preparacion, curso, pausa, terminada…),
  *  desde cuándo y por qué; si calza con lo que dice su fuente, quién es (`fuente`: «el PMO») y qué dice. */
@@ -456,10 +608,35 @@ export interface JsonVocabulario {
 /** Las unidades, y `areas`: el orden en que se muestran las áreas (`areas` del perfil); `fallas`, las fuentes de
  *  fechas que no contestaron al buscar los plazos; `iniciativas`, el vocabulario de sus estados. */
 export type JsonProyectos = { raiz: string; proyectos: JsonProyecto[]; areas?: string[]; fallas?: string[]; iniciativas?: JsonVocabulario;
+    /** los tipos de la pantalla, en el orden de sus pestañas (⚙ proyectos, telar.listas); vacío, los dice el modo (web/listas.ts) */
+    listas?: JsonLista[];
     /** los campos que se cambian en las unidades de cada arquetipo (telar.campos): arquetipo → {campo: su declaración} */
     campos?: Record<string, Record<string, JsonEditable>>;
     /** los programas (telar.programas): juntan proyectos y no son uno, así que no van en `proyectos` */
     programas?: JsonPrograma[] };
+/** Un tipo de la pantalla de proyectos: su clave (la que escribe una unidad que es la excepción), su nombre, su ícono y cómo
+ *  se muestra. */
+export interface JsonLista { clave: string; nombre: string; icono: string; forma: 'proyectos' | 'negocios' | 'iniciativas' | 'productos' }
+/** Un repositorio de un producto (telar.repositorios): su nombre, su carpeta en la raíz si está aquí (`montado`), su página
+ *  (`remoto`, ya como URL) y por dónde se abre. */
+export interface JsonRepositorio { nombre: string; ruta: string; montado: boolean; remoto: string; abre: '' | 'carpeta' | 'remoto' }
+/** Una unidad que usa un producto: lo nombra en el campo `campo` de su ficha; `tareas`, las abiertas de su carpeta (sin
+ *  venir si no se pudieron contar). */
+export interface JsonUsaProducto { ruta: string; direccion: string; nombre: string; campo: string; tareas?: number }
+/** Una idea del backlog de un producto (`telar productos --json`). */
+export interface JsonIdeaProducto { id: string; direccion: string; producto: string; titulo: string; estado: string; campos: Record<string, string>;
+    /** su archivo, relativo a la raíz */
+    archivo?: string;
+    tareas: { id: string; titulo: string; estado: string; direccion: string }[] }
+/** Un producto: su ficha (una unidad, `proyecto:<ruta>`), su tipo, lo que muestra su declaración (`campos`), sus ideas, sus
+ *  repositorios y lo que lo usa, por arquetipo. */
+export interface JsonProducto { ruta: string; direccion: string; repo: string; arquetipo: string; tipo: string; titulo: string;
+    campos: Record<string, string>; ideas: JsonIdeaProducto[]; repositorios: JsonRepositorio[]; apuntan: Record<string, JsonUsaProducto[]> }
+/** Los productos y sus declaraciones (`GET /productos`): de cada una, los estados de sus ideas en su orden. */
+export interface JsonProductos { declaraciones: { repo: string; arquetipo: string; nombre: string; campos: Record<string, string>;
+    ideas: { estados: string[]; backlog: string[]; tablero: string[] } }[]; productos: JsonProducto[]; fallas: string[] }
+/** Lo que se vende (`telar productos --json`): para las columnas y el detalle de la lista de productos. */
+export const productos = (): Promise<Respuesta<JsonProductos>> => deServe<JsonProductos>('/productos', 30000);
 /** Un programa: su ruta, su dirección, lo que escribe un proyecto que es suyo (`clave`, el nombre de su carpeta) y su nombre. */
 export interface JsonPrograma { ruta: string; direccion: string; clave: string; nombre: string; arquetipo: string }
 export async function proyectos(): Promise<Respuesta<JsonProyectos>> {
@@ -467,14 +644,41 @@ export async function proyectos(): Promise<Respuesta<JsonProyectos>> {
     if (r.datos) recordar('proyectos', r.datos);
     return r;
 }
+/** Solo esas unidades (`proyecto:<ruta>`), como van en la lista entera: la que no viene ya no está. */
+export const proyectosSolo = async (direcciones: string[]): Promise<Respuesta<JsonProyectos>> =>
+    await deServe<JsonProyectos>(`/proyectos?${new URLSearchParams(direcciones.map(d => ['solo', d]))}`, 30000);
 /** Los proyectos que se leyeron antes de recargar esta pestaña (`recordar`), para mostrarlos mientras se leen de nuevo. */
 export const proyectosRecordados = (): JsonProyectos | undefined => recordado<JsonProyectos>('proyectos')?.valor;
 
 
-/** Los pendientes de los documentos de todas las unidades, tengan hilo o no (sin proveedores: rápido). */
-export const pendientesRepo = async () => await deServe<{ pendientes: JsonFila[] }>('/pendientes?repo=true', 30000);
+/** Las casillas de los documentos de todas las unidades, tengan hilo o no (`telar objeto tarea: --lugar casilla`, sin las
+ *  que tienen su archivo: rápido), como filas del día. */
+export async function pendientesRepo(): Promise<Respuesta<{ pendientes: JsonFila[] }>> {
+    const r = await deServe<{ objetos: JsonObjeto[] }>('/objetos/tarea:?lugar=casilla', 30000);
+    return r.datos ? { ...r, datos: { pendientes: (r.datos.objetos ?? []).map(filaDeCasilla) } } : { ...r, datos: undefined };
+}
 
-/** `telar proyectos abrir`: un hilo vinculado a esa unidad con el agente cargándola, o ir al que ya hay. */
+/** La fila de una casilla, de su objeto. `direccion`, solo si tiene id: la de su lugar vale para el minuto siguiente. */
+export function filaDeCasilla(o: JsonObjeto): JsonFila {
+    const c = o.campos ?? {};
+    const dice = (k: string) => String(c[k] ?? '');
+    const hilo = o.enlaces?.find(x => x.startsWith('hilo:'))?.slice('hilo:'.length) ?? '';
+    return {
+        texto: o.titulo, hecho: o.estado === 'hecha', en_curso: !!c.en_curso, id: '', origen: dice('documento'), ref: dice('ref'),
+        hilo: decodeURIComponent(hilo), ruta: dice('proyecto'), proveedor: '', direccion: c.por_lugar ? '' : o.direccion,
+        cuando: c.vence ? `${dice('vence')}T00:00` : null, url: '', dueno: dice('dueno'), dueno_de: dice('dueno_de'),
+        fuera_de_formato: dice('fuera_de_formato'), ...(c.mundo === undefined ? {} : { mundo: dice('mundo') }),
+    };
+}
+
+/** Si una dirección es la de una casilla de un documento, y no la de una tarea con su archivo: `tarea:c-1a2b3c`, la de su
+ *  lugar (`tarea:faro:2`) o una de antes (`pendiente:…`). Como `telar.direcciones.es_casilla`. */
+export const esCasilla = (direccion: string): boolean => /^(pendiente:|tarea:(c-[0-9a-f]{6}(@|$)|[^@]*:))/.test(direccion);
+
+/** La dirección de una tarea por su id o su `ref`, escapada como la escribe telar (telar.direcciones.direccion_de). */
+const direccionTarea = (id: string): string => `tarea:${encodeURIComponent(id).replace(/%3A/gi, ':').replace(/%2F/gi, '/')}`;
+
+/** `telar mensaje proyecto:…`: un hilo vinculado a esa unidad con el agente cargándola, o ir al que ya hay. */
 export const abrirProyecto = async (ruta: string) =>
     await aServe<{ hilo: string; ruta: string; mensaje: string; hecho: string }>('POST', '/proyectos/abrir', 30000, { ruta });
 
@@ -493,13 +697,13 @@ export interface JsonAgenteConfig {
 /** Un atajo del dashboard que abre un hilo con el agente haciendo algo (`[atajos.m]`). `tecla` es su clave: ya no se aprieta. */
 export interface JsonAtajo { tecla: string; nombre: string; mensaje: string; descripcion: string; en?: string }
 
-/** Una sección del día que llena un comando (`[bloques.<clave>]`). */
+/** Una sección del día que llena un comando (`[vistas.<clave>]`). */
 /** `en`: "" es una pestaña propia del dashboard; «plan», arriba del plan. `tecla`: se acepta y no se usa. */
 /** `en`: arriba de otra pestaña («plan»); `dentro`: una subpestaña de una de las fijas («proyectos») */
 /** `atajo`: el de teclado que abre su pestaña («⌥W»: web/atajos-pestanas.ts), solo si vale; "" ninguno. */
 export interface JsonBloque { clave: string; nombre: string; color: string; tecla?: string; dentro?: string; atajo?: string }
 
-/** `telar bloque <clave> --item <id>`: el detalle de un ítem (el cuerpo de un correo), al abrirlo. */
+/** `telar vista <clave> --item <id>`: el detalle de un ítem (el cuerpo de un correo), al abrirlo. */
 export async function bloqueItem(clave: string, id: string): Promise<Respuesta<{ texto: string }>> {
     return await deServe<{ texto: string }>(`/bloques/${encodeURIComponent(clave)}/items/${encodeURIComponent(id)}`, 70000);
 }
@@ -542,6 +746,15 @@ export interface JsonVentana {
     acciones: JsonAccionVentana[];
     /** el botón que hace ⎋ (o un clic fuera); null: ninguno, ⎋ solo la cierra */
     escape: number | null;
+    /** lo que pide decidir, en la forma común (docs/modulos.md, «Sus ventanas»): también espera en la bandeja, como
+     *  `ventana:<módulo>/<id>`, y se contesta con `contestar` (aquí o allá) */
+    decision?: JsonDecisionVentana | null;
+}
+/** Lo que una ventana pide decidir: la pregunta, sus opciones (cada una corre lo suyo en el módulo), la recomendada, si se
+ *  contesta también con texto (`libre`), lo que destraba y hasta cuándo sirve. */
+export interface JsonDecisionVentana {
+    pregunta: string; opciones: { id: string; texto: string; nota: string }[]; recomendada: string;
+    destraba: string; vence: string; sobre: string; libre: { campo: string } | null;
 }
 export interface JsonSilencio { a_mano: boolean; desde: string }
 export interface JsonVentanas {
@@ -570,7 +783,7 @@ export async function conceder(modulo: string, orden: string, decision: 'concedi
     return await aServe<unknown>('POST', '/permisos', 15000, { modulo, orden, decision });
 }
 
-/** `telar bloque <clave>`: la página que imprime su comando. */
+/** `telar vista <clave>`: la página que imprime su comando. */
 /** La pantalla de configuración de un módulo (`[configurar]`): una página, casi siempre un lienzo. */
 export async function configurarModulo(nombre: string): Promise<Respuesta<JsonPagina>> {
     return await deServe<JsonPagina>(`/configurar/${encodeURIComponent(nombre)}`, 90000);
@@ -593,6 +806,10 @@ export type JsonConfig = {
     /** las columnas elegidas de cada lista del dashboard (`[dashboard.columnas]`: `proyectos`, `proyectos_tabla`); la
      *  que no viene, la de fábrica */
     columnas?: Record<string, string[]>;
+    /** por qué campo se agrupa cada una de esas listas (`[dashboard.agrupar]`: `campo:<clave>`, `mundo` o `nada`) */
+    agrupar?: Record<string, string>;
+    /** los filtros de la barra de cada una (`[dashboard.filtros]`); la que no viene, los que parten la lista */
+    filtros?: Record<string, string[]>;
     /** los módulos instalados (`[modulos]`) y lo que aporta cada uno */
     modulos?: { nombre: string; carpeta: string; descripcion: string; aporta: string[]; configurar?: boolean;
         /** sus tipos de objeto que también se buscan en ⌘K (`[objetos.<tipo>] buscador`) */
@@ -602,7 +819,9 @@ export type JsonConfig = {
     pestanas?: JsonPestana[];
     /** el agente que recibe lo que no tiene proyecto (`[agentes] sin_proyecto`); vacío si no hay */
     agente_general?: { clave?: string; nombre?: string };
-    /** quién es la persona de esta máquina: una tarea sin dueño es suya */
+    /** a quién se le pide la entrada de una decisión en el registro (`[decisiones] registrar`) y cuándo conviene; {} sin él */
+    registrar?: { a?: string; ayuda?: string };
+    /** quién es la persona de esta máquina, y cómo más la nombran */
     persona?: string; persona_nombres?: string[];
     /** la carpeta del estado de telar en esta máquina */
     estado?: string;
@@ -663,11 +882,11 @@ export function recordado<T>(clave: string): { en: number; valor: T } | undefine
     } catch { return undefined; }
 }
 
-/** `telar encargar <agente> "…"`: pedirle algo a un agente residente, viva donde viva. */
+/** `telar mensaje <agente> "…" --modo encargo`: pedirle algo a un agente residente, viva donde viva. */
 export const encargar = async (agente: string, texto: string) =>
     await aServe<{ hilo?: string; estado?: string; id?: string }>('POST', '/encargos', 30000, { agente, texto });
 
-/** Un grupo propio en la lista de hilos (`[secciones.x]`). `hilos`: nombres exactos, o
+/** Un grupo propio en la lista de hilos (`[vistas.x]`). `hilos`: nombres exactos, o
  *  prefijos si terminan en `*`. `home`: si declara una página. */
 /** `grupo: 'agentes'` es un agente residente: va bajo la cabecera «Agentes», con su home armado por telar. */
 export interface JsonSeccion {
@@ -696,7 +915,7 @@ export function enSeccion(s: JsonSeccion, hilo: string): boolean {
     return s.hilos.some(p => p.endsWith('*') ? hilo.startsWith(p.slice(0, -1)) : hilo === p);
 }
 
-/** Lo que se abre en el panel y no es un hilo (`[apps.x]`): su página la da `telar app <clave>`.
+/** Lo que se abre en el panel y no es un hilo (`[vistas.x]`): su página la da `telar vista <clave>`.
  *  `url`, si la app es una página servida: el panel la deja entrar en su CSP. */
 export interface JsonApp { clave: string; nombre: string; descripcion?: string; fuente: 'pagina' | 'archivo' | 'url'; url?: string }
 
@@ -722,16 +941,21 @@ export interface JsonPaginaItem {
      *  página no puede mover otra pestaña, así que el enlace se abre en una nueva */
     reusar?: string;
 }
-/** Un botón de una página (la ficha de una tarea): lo corre `telar tarea --accion N`. */
+/** Un botón de una página (la ficha de una tarea): lo corre `accionTarea`, por su número. */
 export interface JsonAccionPagina {
     nombre: string; tipo?: 'comando' | 'hilo' | 'abrir'; comando?: string[]; enlace?: string;
     /** pide un texto antes de correr (reemplaza `{texto}`); `confirmar` pregunta primero */
     pide?: string; principal?: boolean; confirmar?: boolean;
+    /** con `confirmar`: la pregunta trae un campo que se puede dejar vacío, y esto dice para qué (la razón al cerrar una
+     *  tarea); lo escrito va en `{texto}`, como lo de `pide` */
+    opcional?: string;
     /** qué es, para quien la corre sin abrir la ficha: `hecha` es el ✓ de la lista de tareas, `fecha`
      *  cambia la fecha, `dueno` quién la hace */
     rol?: string;
     /** con `rol: dueno`, las personas para elegir */
     opciones?: string[];
+    /** con `rol: mundo`, el de ahora (el subtítulo de la ficha no lo dice) */
+    valor?: string;
     /** después del comando, un hilo nuevo con el agente y este mensaje (`nombre_hilo`); con `al_hilo`,
      *  el mensaje va al hilo donde se trabaja la tarea (el de su proyecto, o el del agente de lo sin proyecto) */
     mensaje?: string; nombre_hilo?: string; al_hilo?: boolean;
@@ -791,31 +1015,44 @@ export const configPestanas = async (valor: string) =>
 /** Guardar las columnas de una lista del dashboard (`proyectos`, `proyectos_tabla`), en su orden; null, las de fábrica. */
 export const configColumnas = async (lista: string, columnas: string[] | null) =>
     await aServe<{ columnas: Record<string, string[]> }>('PUT', '/config/columnas', 20000, { lista, columnas });
-/** La ficha de una tarea (`telar tarea`) y correr una de sus acciones, por su número. */
+/** Guardar por qué campo se agrupa una de esas listas (`campo:<clave>`, `mundo` o `nada`); null, como siempre. */
+export const configAgrupar = async (lista: string, por: string | null) =>
+    await aServe<{ agrupar: Record<string, string> }>('PUT', '/config/agrupar', 20000, { lista, por });
+/** Guardar los filtros de la barra de una de esas listas (`campo:<clave>`, `mundo`, `cerrados`…), en su orden; null, los de siempre. */
+export const configFiltros = async (lista: string, filtros: string[] | null) =>
+    await aServe<{ filtros: Record<string, string[]> }>('PUT', '/config/filtros', 20000, { lista, filtros });
+/** La ficha de una tarea, la que arma su proveedor (`telar objeto tarea:<id> ficha`). */
 export async function tarea(id: string, proveedor: string): Promise<Respuesta<JsonPagina>> {
-    return await deServe<JsonPagina>(`/tareas/${encodeURIComponent(id)}?proveedor=${encodeURIComponent(proveedor)}`, 40000);
+    return await deServe<JsonPagina>(`/objetos/${enRuta(direccionTarea(id))}/ficha?proveedor=${encodeURIComponent(proveedor)}`, 40000);
+}
+/** Lo que devuelve una acción de la ficha. */
+export interface JsonAccionHecha { tipo: string; hecho: string; enlace?: string; salida?: string; hilo?: string }
+/** Correr una acción de la ficha (`accion`, su número, o `rol`): es la acción `ficha` de la tarea. */
+async function enLaFicha(id: string, params: Record<string, unknown>, version = ''): Promise<Respuesta<JsonAccionHecha>> {
+    const r = await aServe<{ resultado: JsonAccionHecha }>('POST', `/objetos/${enRuta(direccionTarea(id))}/acciones/ficha`, 40000,
+        { params, ...(version ? { version } : {}) });
+    return { ...r, datos: r.datos?.resultado };
 }
 /** Correr la acción de una tarea por su `rol` (hecha…): un solo viaje, sin leer la ficha antes. */
-export async function accionPorRol(id: string, proveedor: string, rol: string, texto = ''): Promise<Respuesta<{ tipo: string; hecho: string; salida?: string; hilo?: string }>> {
-    return await aServe<{ tipo: string; hecho: string; salida?: string; hilo?: string }>('POST', `/tareas/${encodeURIComponent(id)}/accion`, 40000, { proveedor, rol, ...(texto ? { texto } : {}) });
+export async function accionPorRol(id: string, proveedor: string, rol: string, texto = ''): Promise<Respuesta<JsonAccionHecha>> {
+    return await enLaFicha(id, { proveedor, rol, ...(texto ? { texto } : {}) });
 }
 /** Correr la acción `n` de la ficha de una tarea; `version`, la de la ficha que se miraba (si cambió, no se hace). Una
  *  que lleva su mensaje a un hilo (`al_hilo`) va al de la tarea; a otro, por la instrucción (web/instruccion.ts). */
-export async function accionTarea(id: string, proveedor: string, n: number, texto = '', version = '', conexiones?: string): Promise<Respuesta<{ tipo: string; hecho: string; enlace?: string; salida?: string; hilo?: string }>> {
-    return await aServe<{ tipo: string; hecho: string; enlace?: string; salida?: string; hilo?: string }>('POST', `/tareas/${encodeURIComponent(id)}/accion`, 40000,
-        { proveedor, n, texto, ...(version ? { version } : {}), ...(conexiones !== undefined ? { conexiones: JSON.parse(conexiones) as unknown } : {}) });
+export async function accionTarea(id: string, proveedor: string, n: number, texto = '', version = '', conexiones?: string): Promise<Respuesta<JsonAccionHecha>> {
+    return await enLaFicha(id, { proveedor, accion: n, texto, ...(conexiones !== undefined ? { conexiones: JSON.parse(conexiones) as unknown } : {}) }, version);
 }
 
-/** Una línea de la historia de una tarea (`telar tipo tarea ver --json`): cuándo, de qué clase (creada, nota, avance,
+/** Una línea de la historia de una tarea (`telar objeto tarea:<id> --json`): cuándo, de qué clase (creada, nota, avance,
  *  respuesta, mover, edita…) y lo que dice. */
 export interface JsonCambio { fecha: string; hora?: string; tipo: string; texto: string }
 
-/** Una tarea entera, como la da `GET /tipos/tarea/<id>` (telar.tipos.tarea): el contexto, la historia, de dónde salió y
+/** Una tarea entera (telar.tipos.tarea), de su objeto (`tareaDe`): el contexto, la historia, de dónde salió y
  *  dónde se trabaja, con qué se conecta y su proyecto. Lo que falta, no viene o viene vacío. */
 export interface JsonTarea {
     id: string; titulo: string; estado: string; direccion?: string; version?: string;
     prioridad?: number; vence?: string; tamano?: string; dueno?: string; espera?: string; avance?: string;
-    proyecto?: string; area?: string; etiquetas?: string[]; origen?: string; trabajo?: string; creada?: string;
+    proyecto?: string; mundo?: string; etiquetas?: string[]; origen?: string; trabajo?: string; creada?: string;
     /** de qué se trata y en qué va: un párrafo, o vacío */
     contexto?: string;
     /** «- `bloquea` [T276](T276.md) · por qué», tal cual en su archivo */
@@ -825,12 +1062,17 @@ export interface JsonTarea {
 
 /** Una tarea entera por su número (sin `tarea:` ni `@máquina`), aquí o en la máquina que las escribe. */
 export async function tareaEntera(id: string): Promise<Respuesta<JsonTarea>> {
-    return await deServe<JsonTarea>(`/tipos/tarea/${encodeURIComponent(id)}`, 20000);
+    const r = await objeto(direccionTarea(id));
+    return { ...r, datos: r.datos && tareaDe(r.datos) };
 }
+/** La tarea que muestra un objeto: sus campos, con su id, su título, su estado y su versión. */
+export const tareaDe = (o: JsonObjeto): JsonTarea =>
+    ({ ...o.campos, id: o.id, titulo: o.titulo, estado: o.estado ?? '', direccion: o.direccion, version: o.version });
 
-/** Las tareas abiertas de un proyecto (su ruta), enteras. */
-export async function tareasDeProyecto(ruta: string): Promise<Respuesta<{ tareas: JsonTarea[]; fallas?: Record<string, string> }>> {
-    return await deServe<{ tareas: JsonTarea[]; fallas?: Record<string, string> }>(`/tipos/tarea?proyecto=${encodeURIComponent(ruta)}`, 30000);
+/** Las tareas abiertas de un proyecto (su ruta) que tienen su archivo, sin su contexto ni su historia. */
+export async function tareasDeProyecto(ruta: string): Promise<Respuesta<{ tareas: JsonTarea[]; fallas?: string[] }>> {
+    const r = await deServe<{ objetos: JsonObjeto[]; fallas?: string[] }>(`/objetos/tarea:?lugar=archivo&proyecto=${encodeURIComponent(ruta)}`, 30000);
+    return { ...r, datos: r.datos && { tareas: r.datos.objetos.map(tareaDe), fallas: r.datos.fallas } };
 }
 
 /** Un objeto de telar por su dirección (`tipo:id[@máquina]`, GET /objetos/<dirección>): lo que muestra la vista
@@ -842,6 +1084,8 @@ export interface JsonObjeto {
         /** los valores de un parámetro para elegir en vez de escribir (los productos, los estados) */
         opciones?: Record<string, { valor: string; nombre: string }[]> }[];
     version?: string; maquina?: string;
+    /** lo que este no tiene y otros de su tipo sí, y por qué: `{historia: 'sin historia: es una casilla'}` */
+    sin?: Record<string, string>;
     /** los campos que se cambian donde se ven (telar.campos) */
     editables?: Record<string, JsonEditable>;
 }
@@ -850,10 +1094,10 @@ export interface JsonObjeto {
 const enRuta = (direccion: string) => encodeURIComponent(direccion).replace(/%3A/gi, ':').replace(/%2F/gi, '/').replace(/%40/g, '@');
 
 /** Algo que espera una decisión de la persona (`telar esperas --json`, docs/contratos.md): un permiso o una pregunta de
- *  un hilo, el `avance` de una tarea, un mensaje retenido, lo que declare un módulo. */
+ *  un hilo, una decisión, el `avance` de una tarea, lo que declare un módulo. */
 export interface JsonEspera {
     direccion: string; tipo: string;
-    /** `permiso`, `pregunta`, `avance:<marca>`, `retenido` o la de un módulo */
+    /** `permiso`, `pregunta`, `decide`, `avance:<marca>` o la de un módulo */
     clase: string;
     /** fecha y hora (`2026-11-17T09:30:00`) o solo la fecha; vacío si no se sabe */
     desde: string;
@@ -867,6 +1111,62 @@ export interface JsonEspera {
     /** el agente residente del que es (el de su hilo, el que pregunta, el de la carpeta de su proyecto si declara su
      *  mundo); "" o sin él, de ninguno. Lo de uno que pide esconderse no se nombra fuera de su mundo (web/mundo.ts, `deAgenteAjeno`) */
     agente?: string;
+    /** hasta cuándo la persona la dejó para después («ahora no»: `paraDespues`), en la versión que trae; "" o sin él, no */
+    despues?: string;
+    // ── la forma común de una decisión (docs/contratos.md, «telar esperas --json»): opcional, porque lo que se recordó
+    //    de antes de que existiera no la trae ──
+    /** sus opciones cerradas, en su orden: lo que se manda es su `id` (`contestar`) */
+    opciones?: JsonOpcion[];
+    /** la que recomienda quien pregunta (el `id` de una de `opciones`); "" si ninguna */
+    recomendada?: string;
+    /** si se contesta también con texto propio */
+    libre?: boolean;
+    /** qué sigue cuando se contesta, en una frase */
+    destraba?: string;
+    /** hasta cuándo sirve contestar: una fecha o fecha y hora; "" si no vence */
+    vence?: string;
+    /** de qué trata: la dirección del objeto que se decide (una tarea, un proyecto, un hilo), para que su vista la encuentre */
+    sobre?: string;
+    /** false: no se contesta fuera de su lugar (el permiso del motor, en su terminal) */
+    contestable?: boolean;
+    /** qué le pide a la persona: `decidir` (elegir) o `hacer` (algo que solo ella puede); sin él (un telar de antes), se
+     *  deduce de su forma (vistas/dashboard/urgencia.ts, `viaDe`) */
+    via?: string;
+}
+/** Una opción de una decisión: lo que se manda (`id`), cómo se llama, lo que hará elegirla (la acción que corre) y, de una
+ *  decisión del núcleo, qué cambia con ella y si no se deshace. */
+export interface JsonOpcion { id: string; texto: string; nota?: string; cambia?: string; irreversible?: boolean }
+/** Lo que quedó al contestar una decisión (`POST /objetos/<dirección>/contestar`): lo que pasó en una línea, a quién le
+ *  llega y lo que dio su fuente. */
+export interface JsonContestado { direccion: string; opcion: string; texto: string; dice: string; a: string; resultado: Record<string, unknown> }
+/** Lo que se manda al contestar: una opción (su id), texto propio, o las dos; la versión que se leyó; de una pregunta en
+ *  vivo con varias, una respuesta por pregunta (y el id de esa pregunta); y si se pide su entrada en el registro. */
+export interface Contestacion { opcion?: string; texto?: string; version?: string; respuestas?: Record<string, string>; pregunta?: string;
+    /** pedir además que se cree su entrada en el registro, a quien diga `[decisiones] registrar` (solo una `pregunta:`) */
+    registrar?: boolean;
+    /** de una decisión: la versión de cada entregable de su material que la persona tenía a la vista; 409 si alguno cambió */
+    vistos?: Record<string, string> }
+/** Lo que se entrega de un material (telar.decisiones.entregable): sus campos y su versión; sin `campos`, solo se abre. */
+export interface JsonEntregable {
+    direccion: string; titulo: string; campos: { clave: string; nombre: string; valor: string; largo: boolean }[]; version: string;
+    /** por qué no se edita aquí; "" si se edita */
+    solo_lectura: string; url: string; nota: string;
+}
+/** Lo que se ve y se corrige de un material de una decisión (`GET /decisiones/material`): puede venir de otra máquina, o de afuera. */
+export async function entregable(decision: string, material: string): Promise<Respuesta<JsonEntregable>> {
+    return await deServe<JsonEntregable>(`/decisiones/material?${new URLSearchParams({ decision, material })}`, 40000);
+}
+/** Lo que quedó al corregirlo: el material con su dirección y su versión de ahora, y la versión de la decisión. */
+export interface JsonEditado { material: { direccion: string; version: string }; version: string; dice: string; nota?: string }
+/** Guardar lo corregido de un material (la acción `editar` de su decisión), sobre la versión que se abrió: 409 si cambió. */
+export async function editarMaterial(decision: string, version: string, material: string, campos: Record<string, string>, versionMaterial: string): Promise<Respuesta<JsonEditado>> {
+    const r = await aServe<{ resultado?: JsonEditado }>('POST', `/objetos/${enRuta(decision)}/acciones/editar`, 60000,
+        { params: { material, campos, version_material: versionMaterial }, version });
+    return { ...r, datos: r.datos?.resultado };
+}
+/** Contestar una decisión, venga de donde venga (`telar contestar`): el único verbo. 409 si ya no espera o cambió. */
+export async function contestar(direccion: string, c: Contestacion): Promise<Respuesta<JsonContestado>> {
+    return await aServe<JsonContestado>('POST', `/objetos/${enRuta(direccion)}/contestar`, 40000, c);
 }
 /** Una tarea que la persona contestó y que espera al agente (`telar esperas --json`, `contestadas`): su última
  *  `[respuesta]` vino después de la última marca del agente, y no tiene un `avance` pendiente. */
@@ -895,14 +1195,18 @@ export interface JsonEsperas {
 export interface JsonAvisoArchivo {
     clave: string; maquina: string; nivel: 'aviso' | 'mal'; linea: string; fecha: string; informe: string;
     sugerencias: number | null; problemas?: string[] | null; visto?: boolean;
+    /** uno de telar mismo que se ve en todas las máquinas (`tmux`, telar.ceguera): la misma clave puede venir de
+     *  varias, y se distingue (y se da por visto) con su `maquina` */
+    propio?: boolean;
 }
 /** `GET /avisos`: los avisos de los archivos declarados, de esta máquina y de las otras. */
 export const avisosDeArchivos = async () =>
     await deServe<{ avisos: JsonAvisoArchivo[]; fallas: Record<string, string> }>('/avisos', 30000);
 /** `POST /avisos/visto`: dar por visto el aviso de una fuente, como se vio (su nivel y sus problemas), en la máquina
- *  donde vive su archivo. */
-export const avisoVisto = async (clave: string, nivel: string, problemas: string[] | null | undefined) =>
-    await aServe<{ ok: boolean; error?: string }>('POST', '/avisos/visto', 20000, { clave, nivel, problemas: problemas ?? null });
+ *  donde vive su archivo. Uno de telar mismo (`propio`) va con su `maquina`. */
+export const avisoVisto = async (clave: string, nivel: string, problemas: string[] | null | undefined, maquina = '') =>
+    await aServe<{ ok: boolean; error?: string }>('POST', '/avisos/visto', 20000,
+        { clave, nivel, problemas: problemas ?? null, ...(maquina ? { maquina } : {}) });
 
 // ── los campos editables (telar.campos, docs/propuestas/campos-editables.md) ──
 
@@ -924,10 +1228,13 @@ export interface JsonEditable {
     /** de una persona: cuál de los valores es quien mira («tú») */
     yo?: string;
     min?: number; max?: number; entero?: boolean; unidad?: string; largo?: number;
+    /** de una lista: sus valores son los que ya se usan, y se puede escribir uno nuevo (el área) */
+    abierta?: boolean;
     /** de una referencia: los arquetipos a que apunta (sin esto, los programas) */
     a?: string[];
-    /** su columna en la lista de proyectos se ve de fábrica, antes del nombre (un código) */
-    columna?: 'antes';
+    /** su columna se ve de fábrica: antes del nombre (un código, en la lista y la tabla de proyectos) o después de él (en
+     *  toda vista que la tenga) */
+    columna?: 'antes' | 'despues';
     solo_lectura?: string;
 }
 /** Lo que quedó al cambiar un campo (`POST /objetos/<dirección>/campos/<campo>`). */
@@ -941,6 +1248,8 @@ export interface JsonCambiado {
     /** en cuántos segundos va el commit */
     espera: number;
     archivo: string;
+    /** lo último que dijo la orden que corre al cambiarlo (`al_cambiar`), si la tiene (null si no la tiene) */
+    orden?: string | null;
 }
 /** Cambiar un campo de un objeto con la versión que se leyó. Un 409 trae en `cuerpo` lo que dice ahora (`valor`), la
  *  `version` y `quien`; un 422 de una lista, sus `valores`. */
@@ -957,12 +1266,15 @@ export const subidaVista = async (archivo: string) =>
 /** Un commit en la lista de un repositorio que no está al día: su hash corto, cuándo (ISO), quién y su título. */
 export interface JsonCommitRepo { commit: string; cuando: string; autor: string; titulo: string }
 /** Un repositorio con su rama de arriba (telar.repos_al_dia): cuántos atrás y cuántos sin subir, los títulos de unos
- *  cuantos, de cuándo es lo último de arriba y cómo le fue al último fetch. `maquina` "" es esta. */
+ *  cuantos, de cuándo es lo último de arriba y cómo le fue al último fetch. `maquina` "" es esta. De uno que se trae
+ *  solo (`[al_dia] traer`): lo último que trajo, y por qué no pudo, mientras siga así (sin ellos, un telar de antes). */
 export interface JsonRepoAlDia {
     nombre: string; ruta: string; maquina: string; rama: string; arriba: string;
     estado: 'al-dia' | 'atras' | 'sin-subir' | 'divergido' | 'sin-arriba';
     atras: number; sin_subir: number; faltan: JsonCommitRepo[]; propios: JsonCommitRepo[];
     arriba_cuando: string; arriba_commit: string; revisado: string; intento: string; falla: string;
+    traido_solo?: { cuando: string; llegaron: number; desde: string; hasta: string } | null;
+    intento_solo?: { cuando: string; estado: string; detalle: string; arriba: string } | null;
 }
 export interface JsonReposAlDia { repos: JsonRepoAlDia[]; sincronizar: { tecla: string; nombre: string } | null; fallas: Record<string, string>; cada: number }
 /** `GET /repos/al-dia`: cómo está cada repositorio con el de arriba. `revisar`: además, que traiga lo de arriba de los
@@ -978,6 +1290,20 @@ export const reposTraer = async (repo: string, maquina = '') =>
 export async function esperas(tipos: string[] = []): Promise<Respuesta<JsonEsperas>> {
     return await deServe<JsonEsperas>(`/esperas${tipos.length ? `?${tipos.map(t => `tipo=${encodeURIComponent(t)}`).join('&')}` : ''}`, 30000);
 }
+
+/** Una decisión de la persona que ya no espera (`GET /decisiones/cerradas`): cómo terminó, quién la cerró («hilo:Faro») y
+ *  si fue ella, y lo que se eligió o por qué se retiró. */
+export interface JsonCerrada {
+    direccion: string; titulo: string; tarea: string; de: string; como: 'contestada' | 'anotada' | 'retirada' | 'vencida'; por: string; de_ella: boolean; cuando: string; dicho: string;
+}
+export interface JsonCerradas { cerradas: JsonCerrada[]; dias: number; fallas: string[] }
+/** Las que se cerraron en los últimos `dias` (siete), la más reciente primero. */
+export const decisionesCerradas = async (dias?: number) => await deServe<JsonCerradas>(`/decisiones/cerradas${dias === undefined ? '' : `?dias=${dias}`}`, 30000);
+/** Lo que un módulo tiene para mirar y no es una decisión (`GET /decisiones/franjas`): cuántas, qué son y la pestaña que
+ *  abre (`bloque:<clave>` o la clave de una de fábrica; "" ninguna). */
+export interface JsonFranja { clave: string; nombre: string; modulo: string; cuantas: number; texto: string; pestana: string }
+export interface JsonFranjas { franjas: JsonFranja[]; fallas: Record<string, string> }
+export const decisionesFranjas = async () => await deServe<JsonFranjas>('/decisiones/franjas', 40000);
 
 /** Una cosa que calza en una búsqueda sobre todo junto (`telar buscar`): su dirección (o lo que la agarra), su título,
  *  dónde vive, cuándo, su estado, si ya pasó y su mundo. */
@@ -1022,25 +1348,19 @@ export async function prepararBusqueda(): Promise<Respuesta<{ leyendo: string[] 
     return await aServe<{ leyendo: string[] }>('POST', '/buscar/preparar', 5000);
 }
 
-/** Lo que dice telar al contestar la pregunta en vivo de un hilo: si el agente la tomó, o si ya la habían contestado en
- *  su terminal (`por: "terminal"`). */
-export interface JsonRespondido { ok?: boolean; tomada?: boolean; por?: string }
-
-/** Contestar la pregunta en vivo de un hilo (`POST /hilos/responder`): `respuestas` es {pregunta: respuesta}. */
-export async function responderPregunta(hilo: string, maquina: string, id: string, respuestas: Record<string, string>): Promise<Respuesta<JsonRespondido>> {
-    return await aServe<JsonRespondido>('POST', '/hilos/responder', 30000, { hilo, maquina, id, respuestas });
-}
 
 export async function objeto(direccion: string): Promise<Respuesta<JsonObjeto>> {
     return await deServe<JsonObjeto>(`/objetos/${enRuta(direccion)}`, 20000);
 }
 
-/** Correr una acción de un objeto con sus parámetros, sobre la versión que se está mirando (si cambió, 409). */
-/** Una tarea nueva (`telar tipo tarea crear`): `titulo` y lo que acepta su `nueva` (vence, proyecto, tamano…). */
+/** Una tarea nueva, con su archivo (`telar objeto tarea: crear`): `titulo` y lo que acepta su `nueva` (vence, proyecto,
+ *  tamano…). Desde una pantalla, `crearTarea` de web/tarea-nueva.ts, que pregunta lo que el repositorio exija. */
 export async function crearTarea(params: Record<string, string>): Promise<Respuesta<{ id: string; titulo: string }>> {
-    return await aServe<{ id: string; titulo: string }>('POST', '/tipos/tarea', 40000, { params });
+    const r = await accionObjeto('tarea:', 'crear', params);
+    return { ...r, datos: r.datos?.objeto ?? undefined };
 }
 
+/** Correr una acción de un objeto con sus parámetros, sobre la versión que se está mirando (si cambió, 409). */
 export async function accionObjeto(direccion: string, accion: string, params: Record<string, string>, version = ''): Promise<Respuesta<{ objeto?: JsonObjeto | null; resultado?: unknown }>> {
     return await aServe<{ objeto?: JsonObjeto | null; resultado?: unknown }>('POST', `/objetos/${enRuta(direccion)}/acciones/${encodeURIComponent(accion)}`,
         40000, { params, ...(version ? { version } : {}) });
@@ -1051,7 +1371,10 @@ export interface JsonPeriodico {
     nombre: string; cuando: string; tipo: 'comando' | 'mensaje'; comando: string; mensaje: string; hilo: string;
     max_abiertos: number; argumentos: string[]; carpeta: string; descripcion: string; activo: boolean;
     proxima: string;
-    ultima: { inicio?: string; fin?: string; codigo?: number; resultado?: string; corriendo?: boolean; hilo?: string };
+    /** corre al cambiar algo («cambio:tareas»), con su horario o sin él (`cuando` vacío); cuáles de esos cambios, y su freno:
+     *  segundos entre dos corridas y cuántas en una hora. Un telar de antes no los da. */
+    al?: string; que?: string[]; direccion?: string[]; quien?: string[]; pausa?: number; por_hora?: number;
+    ultima: { inicio?: string; fin?: string; codigo?: number; resultado?: string; corriendo?: boolean; hilo?: string; por?: string };
     /** el módulo que lo trae, o si lo declara un `[disparadores.x]`: no se cambia desde aquí, sino allá */
     modulo?: string; disparador?: boolean;
     /** el agente residente al que se le encarga (con `mensaje`); vacío, un hilo nuevo cada vez */
@@ -1072,6 +1395,8 @@ export interface JsonCorrida {
     resultado?: string; hilo?: string;
     /** fuera de su horario: alguien lo corrió a mano */
     manual?: boolean;
+    /** fuera de su horario: corrió por este cambio («tarea:T84 completar, persona») */
+    por?: string;
 }
 /** Un agente residente de la máquina de los periódicos: a quién se le puede encargar uno. */
 export interface JsonAgentePer { clave: string; nombre: string; carpeta: string; icono: string }
@@ -1103,7 +1428,7 @@ export interface JsonConversacion {
 
 export const conversacion = async (id: string) => await deServe<JsonConversacion>(`/conversaciones/${encodeURIComponent(id)}`, 20000);
 
-/** `telar atajo <tecla>`: un hilo nuevo con el agente y el mensaje de ese atajo. */
+/** `telar mensaje --guardado <clave>`: un hilo nuevo con el agente y el mensaje de ese atajo. */
 export const atajo = async (tecla: string) =>
     await aServe<{ hilo: string; mensaje: string }>('POST', `/atajos/${encodeURIComponent(tecla)}`, 30000);
 
@@ -1124,11 +1449,6 @@ export const elegirCalendario = (valor: string) => ajusteConfig('calendario', va
 async function ajusteConfig(ajuste: string, valor: string): Promise<Salida> {
     const r = await aServe<{ archivo: string }>('PUT', `/config/${ajuste}`, 20000, { valor });
     return r.error ? { ok: false, codigo: 1, out: '', err: r.error } : { ok: true, codigo: 0, out: r.datos?.archivo ?? '', err: '' };
-}
-
-/** Lo que devuelve `telar pendiente <ref> --json`: adónde fue y qué se le escribió. */
-export interface JsonPendienteIdo {
-    ref: string; texto: string; destino: string; creado?: boolean; enviado?: boolean;
 }
 
 /** Las rutas absolutas, que es lo único que sirve para abrir un archivo desde aquí.
@@ -1157,6 +1477,34 @@ export async function hilos(conFicha: boolean, orden: string): Promise<Respuesta
 export const ficha = async (hilo: string) => await deServe<JsonFichaOrden>(`/ficha?hilo=${encodeURIComponent(hilo)}`, 30000);
 
 /** Sin `local`, se consulta a los proveedores declarados y puede tardar lo que tarden. */
+/** Lo que cambió en una colección después de un número (`GET /cambios`, docs/contratos.md «Los cambios»). */
+export interface JsonCambios {
+    coleccion: string; maquina?: string; serie: string; desde: number; hasta: number;
+    /** no se puede decir qué falta (`motivo`): releer la colección entera, una vez */
+    todo: boolean; motivo?: string;
+    cambios: { n: number; direccion?: string; que?: string; quien?: string; cuando?: string }[];
+    /** cómo quedaron las filas del día de lo que cambió: la que cambió y no está, ya no es del día */
+    filas?: JsonFila[] | null;
+    /** todas las casillas de documentos del día, si cambió alguna; si no, null */
+    casillas?: JsonFila[] | null;
+}
+/** Lo que cambió desde `leido`. `clave`: `tareas`, o `tareas@puerto` lo que numeró otra máquina. */
+async function cambiadas(clave: string, leido: cambiosNumerados.Numero | undefined, mas: Record<string, string> = {}): Promise<Respuesta<JsonCambios>> {
+    const [coleccion, maquina] = clave.split('@');
+    const q = new URLSearchParams({ coleccion, desde: String(leido?.n ?? 0), ...(leido ? { serie: leido.serie } : {}),
+        ...(maquina ? { maquina } : {}), ...mas });
+    return await deServe<JsonCambios>(`/cambios?${q.toString()}`, 60000);
+}
+cambiosNumerados.preguntarCon(async (clave, leido) => (await cambiadas(clave, leido)).datos);
+/** Lo mismo, con las filas del día de las tareas que cambiaron. */
+export const tareasCambiadas = (clave: string, leido: cambiosNumerados.Numero | undefined, dia: string): Promise<Respuesta<JsonCambios>> =>
+    cambiadas(clave, leido, { con: 'filas', ...(dia ? { dia } : {}) });
+/** Hasta dónde va cada colección ahora, por si un aviso se perdió (la página estuvo oculta, o el laptop durmió). */
+export async function numerosDeAhora(): Promise<void> {
+    const r = await deServe<{ numeros: cambiosNumerados.Numeros }>('/cambios', 15000);
+    cambiosNumerados.ver(r.datos?.numeros);
+}
+
 export async function hoy(local: boolean, dia = ''): Promise<Respuesta<JsonHoy>> {
     const q = new URLSearchParams({ ...(local ? { local: 'true' } : {}), ...(dia ? { dia } : {}) }).toString();
     return await deServe<JsonHoy>(`/hoy${q ? `?${q}` : ''}`, local ? 20000 : 60000);
@@ -1191,7 +1539,7 @@ type JsonSkills = { hilo: string; conversacion: string; remoto: boolean; skills:
 export const skills = async (hilo: string, carpeta = '') => await deServe<JsonSkills>(
     `/skills?hilo=${encodeURIComponent(hilo)}${carpeta ? `&carpeta=${encodeURIComponent(carpeta)}` : ''}`, 30000);
 
-/** Una instrucción (`telar actuar`, docs/propuestas/instruccion.md): lo que se le pide a un hilo o a un agente, con el
+/** Una instrucción (`POST /actuar`, docs/propuestas/instruccion.md): lo que se le pide a un hilo o a un agente, con el
  *  contexto de una entidad. `a` vacío es su hilo; `nuevo`, uno nuevo para ella; sin `direccion` ni `fila`, solo lo
  *  pedido, a quien diga `a`. `fila`: la de un pendiente que la pantalla ya tiene (ahorra buscarlo). */
 export interface PedidoInstruccion {
@@ -1211,7 +1559,7 @@ export interface JsonActuado { destino: string; como: string; prompt: string; ma
 export async function actuar(p: PedidoInstruccion): Promise<Respuesta<JsonActuado>> {
     return await aServe<JsonActuado>('POST', '/actuar', 90000, p);
 }
-/** Adónde iría una instrucción sobre una entidad sin elegir a quién (su hilo), y su contexto (`telar actuar --donde`).
+/** Adónde iría una instrucción sobre una entidad sin elegir a quién (su hilo), y su contexto (`telar mensaje … --donde`).
  *  `como`: hilo, dormido (se retoma), abrir (no tiene: se le abre uno), agente (se le encarga) o bus (en otra máquina);
  *  vacío, con `falta`, si no tiene hilo propio. */
 export interface JsonAdonde {
@@ -1262,18 +1610,23 @@ export async function compartir(a: string, url: string, texto: string, titulo: s
 export interface JsonMensajeBus {
     id: string; de: string; para: string; tipo: string; texto: string; creado: string;
     persona?: string; saltos?: number; estado?: 'enviado' | 'retenido' | 'descartado'; motivo?: string;
+    /** su cadena (telar.cadenas): cuál es, quién la empezó y cuántos mensajes lleva; un telar de antes no la dice */
+    cadena?: { id: string; empezo: string; n: number };
+    /** si se retuvo: qué freno la cortó, y si la conversación siguió después (solo al pedir los retenidos) */
+    corte?: 'bucle' | 'presupuesto' | 'hora'; retomada?: boolean;
     /** si se descartó: cuándo y quién */
     descartado?: string; descartado_por?: string;
 }
 /** Los últimos mensajes entre hilos, de todas las máquinas. Sin bus, error (y la pestaña no los muestra). */
 export const mensajesBus = async (n = 60) => await deServe<{ mensajes: JsonMensajeBus[] }>(`/mensajes?n=${n}`, 30000);
-/** `telar mensaje --soltar <id>`: la persona deja pasar un mensaje retenido. */
-export const soltarMensaje = async (id: string) =>
-    await aServe<{ id: string; para: string }>('POST', `/mensajes/${encodeURIComponent(id)}/soltar`, 30000);
-/** `telar mensaje --descartar <id>`: la persona decide que un mensaje retenido no sale. Queda como descartado en el
- *  registro, y a quien lo mandó le llega un aviso (`aviso`, su id; `sin_aviso`, por qué no salió). */
-export const descartarMensaje = async (id: string) =>
-    await aServe<{ id: string; para: string; de: string; aviso?: string; sin_aviso?: string }>('POST', `/mensajes/${encodeURIComponent(id)}/descartar`, 30000);
+/** Los que un freno retuvo y nadie soltó ni descartó. */
+export const mensajesRetenidos = async () => await deServe<{ mensajes: JsonMensajeBus[] }>('/mensajes?retenidos=true', 30000);
+/** «ahora no» (`POST /esperas/despues`): sacar una espera de Táctica hasta mañana a primera hora, o hasta que cambie (otra
+ *  versión), sin contestar nada; con `quitar`, que vuelva ya («volver a táctica»). Se guarda donde vive la espera. */
+export const paraDespues = async (direccion: string, version: string, maquina = '', quitar = false) =>
+    await aServe<{ ok: boolean; hasta?: string; quitadas?: number; desde?: string }>('POST', '/esperas/despues', 20000,
+        { direccion, version, maquina, quitar });
+
 
 /** Un módulo instalado (`GET /modulos`): activo o apagado, su carpeta y de dónde vino. */
 export interface JsonModuloInstalado {
@@ -1317,7 +1670,10 @@ export interface JsonEncargoCorto { id: string; estado: string; texto: string; d
 /** Un agente en la vista de agentes (`GET /agentes`): su definición y su estado donde vive. */
 export interface JsonEstadoAgente {
     agente: JsonAgente; maquina: string; aqui: boolean; vivo: boolean; atencion: string;
-    conversacion: { id: string; peso: number; tope: number } | null; rotacion: string;
+    conversacion: { id: string; peso: number; tope: number } | null;
+    /** si está rotando su conversación: lo mismo que el `operando` de su hilo (componentes/operando.ts); `rotacion`, la
+     *  fase de adentro, con su nombre de antes (un telar viejo dice solo eso) */
+    operando?: Operando | null; rotacion: string;
     relevo: { cuando: string } | null; encargos: JsonEncargoCorto[]; sin_noticias?: boolean;
     /** su máquina respondió sin él: su carpeta está solo en esta. El texto dice dónde debería vivir y qué hacer */
     solo_aqui?: string;
@@ -1360,28 +1716,41 @@ export interface JsonFichaAgente {
     encargos?: JsonEncargoCorto[];
     relevo: { texto: string; ruta: string; cuando: string } | null;
     conversacion: { id: string; peso: number; tope: number } | null;
+    /** si está rotando su conversación (componentes/operando.ts); `rotacion`, la fase con su nombre de antes */
+    operando?: Operando | null;
     rotacion: string;
 }
 export const fichaAgente = async (hilo: string, maquina = '') =>
     await deServe<JsonFichaAgente>(`/agentes/del-hilo?hilo=${encodeURIComponent(hilo)}${maquina ? `&maquina=${encodeURIComponent(maquina)}` : ''}`, 15000);
 
-/** Un borrador: un próximo prompt que la persona le guardó a un hilo (`GET /hilos/borradores`, docs/contratos.md «telar hilo
- *  borradores»). `al_terminar`: «escribir» o «enviar» si sale solo cuando su agente termine el turno. */
-export interface JsonBorrador { id: string; texto: string; creado?: string; cambiado?: string; al_terminar?: string }
-/** Los de un hilo, en orden, y si su agente está en lo suyo ahora («trabajando», «espera» o ""). */
-export interface JsonBorradores { hilo: string; maquina?: string; borradores: JsonBorrador[]; ocupado?: string }
-/** Lo que pasó al mandarlo: «escrito», «enviado» o «en espera». */
+/** Una nota del hilo (`GET /hilos/notas`, docs/contratos.md «telar notas»): algo que conviene recordar de su conversación.
+ *  `autor`: `persona`, `hilo:<nombre>` o `agente:<clave>`; `nueva`: la dejó un hilo o un agente y la persona no la ha visto;
+ *  `al_terminar`: «escribir» o «enviar» si sale como prompt cuando su agente termine el turno; `mandada`: cuándo se mandó
+ *  como prompt la última vez ("" si nunca), y `como`. */
+export interface JsonNotaHilo {
+    id: string; texto: string; autor?: string; creado?: string; editado?: string; nueva?: boolean; al_terminar?: string;
+    mandada?: string; como?: string;
+}
+/** Las de un hilo, en el orden en que se crearon (las mandadas también), y si su agente está en lo suyo ahora
+ *  («trabajando», «espera» o ""). */
+export interface JsonNotasHilo { hilo: string; maquina?: string; notas: JsonNotaHilo[]; ocupado?: string }
+/** Lo que pasó al mandarla: «escrito», «enviado» o «en espera». */
 export interface JsonMandado { hilo: string; id: string; como: string; al_terminar?: string; maquina?: string }
 
 const conMaquina = (maquina: string) => maquina ? `&maquina=${encodeURIComponent(maquina)}` : '';
-export const borradores = (hilo: string, maquina = '') =>
-    deServe<JsonBorradores>(`/hilos/borradores?hilo=${encodeURIComponent(hilo)}${conMaquina(maquina)}`, 30000);
-export const guardarBorrador = (hilo: string, maquina: string, texto: string, id = '') =>
-    aServe<JsonBorrador>('POST', '/hilos/borradores', 30000, { hilo, maquina, texto, id });
-export const borrarBorrador = (hilo: string, maquina: string, id: string) =>
-    aServe<JsonBorrador>('DELETE', `/hilos/borradores?hilo=${encodeURIComponent(hilo)}&id=${encodeURIComponent(id)}${conMaquina(maquina)}`, 30000);
-export const mandarBorrador = (hilo: string, maquina: string, id: string, o: { enviar?: boolean; esperar?: boolean; no_esperar?: boolean }) =>
-    aServe<JsonMandado & JsonBorrador>('POST', '/hilos/borradores/mandar', 60000, { hilo, maquina, id, ...o });
+export const notasHilo = (hilo: string, maquina = '') =>
+    deServe<JsonNotasHilo>(`/hilos/notas?hilo=${encodeURIComponent(hilo)}${conMaquina(maquina)}`, 30000);
+export const crearNotaHilo = (hilo: string, maquina: string, texto: string) =>
+    aServe<JsonNotaHilo>('POST', '/hilos/notas', 30000, { hilo, maquina, texto });
+export const editarNotaHilo = (hilo: string, maquina: string, id: string, texto: string) =>
+    aServe<JsonNotaHilo>('PATCH', '/hilos/notas', 30000, { hilo, maquina, id, texto });
+export const borrarNotaHilo = (hilo: string, maquina: string, id: string) =>
+    aServe<JsonNotaHilo>('DELETE', `/hilos/notas?hilo=${encodeURIComponent(hilo)}&id=${encodeURIComponent(id)}${conMaquina(maquina)}`, 30000);
+export const mandarNotaHilo = (hilo: string, maquina: string, id: string, o: { enviar?: boolean; esperar?: boolean; no_esperar?: boolean }) =>
+    aServe<JsonMandado & JsonNotaHilo>('POST', '/hilos/notas/mandar', 60000, { hilo, maquina, id, ...o });
+/** La persona las vio: las de un hilo o un agente dejan de ser nuevas. */
+export const verNotasHilo = (hilo: string, maquina = '') =>
+    aServe<{ hilo: string; vistas: number }>('POST', '/hilos/notas/vistas', 30000, { hilo, maquina });
 
 /** Los códigos que nombra un hilo (`GET /codigos`, docs/contratos.md «telar codigos»): los que define su carpeta y
  *  salen de su archivo (`codigos`, por clase), y los que nombra su conversación (`conversacion`, el último primero). */
@@ -1428,6 +1797,8 @@ export interface JsonItemCarga {
     vias?: string[];
     /** no está en la conversación como texto: se dedujo de lo medido */
     deducido?: boolean;
+    /** dónde está su texto en la conversación, las últimas veces que entró: se pide con `cargaPieza` */
+    piezas?: string[];
 }
 export interface JsonGrupoCarga { clave: string; nombre: string; para: string; cuantos: number; tokens: number }
 export interface JsonCarga {
@@ -1438,6 +1809,15 @@ export interface JsonCarga {
 }
 export const carga = async (hilo: string, maquina = '') =>
     await deServe<JsonCarga>(`/contexto?hilo=${encodeURIComponent(hilo)}${maquina ? `&maquina=${encodeURIComponent(maquina)}` : ''}`, 30000);
+
+/** El texto de una cosa del contexto (`GET /contexto/pieza`): lo que el modelo vio, de a trozos con tope; `falta`, lo
+ *  que queda después de este trozo (se pide con `desde`). */
+export interface JsonPiezaCarga {
+    hilo: string; maquina: string; conversacion: string; texto: string; caracteres: number; desde: number; falta: number; partes: number;
+}
+export const cargaPieza = async (hilo: string, maquina: string, conversacion: string, piezas: string[], desde = 0) =>
+    await deServe<JsonPiezaCarga>(`/contexto/pieza?hilo=${encodeURIComponent(hilo)}&conversacion=${encodeURIComponent(conversacion)}`
+        + `&pieza=${encodeURIComponent(piezas.join(','))}${desde ? `&desde=${desde}` : ''}${maquina ? `&maquina=${encodeURIComponent(maquina)}` : ''}`, 30000);
 
 /** La versión de telar (`GET /version`): la que corre, la última en PyPI y si un clic la instala (`puede`: solo
  *  una instalación de `uv tool`); `a_mano`, qué hacer si no; `progreso`, la actualización en curso o la última. */
@@ -1463,7 +1843,7 @@ export interface JsonDirectorio {
     personas: { persona: string; maquinas: { maquina: string; publicado: string; visto: string; al_dia: boolean; hilos: JsonHiloColega[] }[] }[];
 }
 export const directorio = async () => await deServe<JsonDirectorio>('/directorio', 20000);
-/** Un mensaje a la casilla de un hilo de otra persona (`telar correo enviar persona+hilo@…`). */
+/** Un mensaje a la casilla de un hilo de otra persona (`telar mensaje persona+hilo@… -s "asunto"`). */
 export const escribirColega = async (persona: string, hilo: string, texto: string) =>
     await aServe<{ id: string; persona: string; hilo: string }>('POST', '/directorio/escribir', 40000, { persona, hilo, texto });
 
@@ -1579,8 +1959,9 @@ export type ViveMundo = 'raiz' | 'maquina' | '';
 /** Dónde se pisan dos horarios (telar.horario.choques): los mundos, el día (0 domingo) y los minutos. */
 export interface JsonChoque { mundos: string[]; dia: number; desde: number; hasta: number }
 export interface JsonMundos {
-    mundos: (JsonMundo & { color_propio: string; horario_vive?: ViveMundo })[]; fuera: string; tintas: string[]; agentes: JsonAgenteMundo[];
-    /** de dónde sale `fuera`; el archivo de la raíz ("" sin raíz), por qué no se lee y lo suyo que esta máquina no aplica (un
+    /** `vive`, dónde existe; `pisa`, los campos que esta máquina dice distintos de la raíz; `solo_aqui`, lo que esta agrega */
+    mundos: (JsonMundo & { color_propio: string; vive?: ViveMundo; pisa?: CampoMundo[]; solo_aqui?: { rutas?: string[]; etiquetas?: string[] } })[]; fuera: string; tintas: string[]; agentes: JsonAgenteMundo[];
+    /** de dónde sale `fuera`; el archivo de la raíz ("" sin raíz), por qué no se lee y lo que no calza con esta máquina (un
      *  telar de antes no los manda) */
     fuera_vive?: ViveMundo;
     raiz?: string;
@@ -1600,7 +1981,7 @@ export const mundos = async () => await deServe<JsonMundos>('/mundos', 15000);
  *  componentes/arte.ts, `leerArteTexto`); `carpeta`, dónde se buscan ("" sin raíz); `errores`, los que no se leyeron. */
 export interface JsonArtes { carpeta: string; artes: { nombre: string; texto: string }[]; errores?: Record<string, string> }
 export const artesDeLaRaiz = async () => await deServe<JsonArtes>('/arte', 10000);
-/** Cambiar solo esos campos de `[mundos.<nombre>]`: lo demás queda como estaba (el horario, en la raíz). 422 con el porqué si
+/** Cambiar solo esos campos de un mundo, en la raíz (una ruta absoluta, en esta máquina): lo demás queda como estaba. 422 con el porqué si
  *  un área, una ruta o una etiqueta ya es de otro mundo, o si el horario no se entiende o se pisa con el de otro. */
 export const ajustarMundo = async (nombre: string, valores: Partial<Record<CampoMundo, string | string[] | null>>) =>
     await aServe<JsonMundos & { ok: boolean }>('PATCH', `/mundos/${encodeURIComponent(nombre)}`, 15000, { valores });
@@ -1613,9 +1994,79 @@ export const fueraMundos = async (fuera: string) =>
 /** Un mundo nuevo, vacío, después del último. */
 export const crearMundo = async (nombre: string) =>
     await aServe<JsonMundos & { ok: boolean }>('PUT', `/mundos/${encodeURIComponent(nombre)}`, 15000, {});
-/** Quitar `[mundos.<nombre>]` (y `fuera`, si era él): lo suyo queda sin clasificar. */
+/** Renombrar un mundo. `pasaron`: los agentes y las tareas de esta máquina que decían el de antes, ya con el nuevo; `en`, la
+ *  máquina donde viven las tareas, si no es esta (se leen igual: allá, `telar mundos migrar-tareas`). */
+export const renombrarMundo = async (nombre: string, nuevo: string) =>
+    await aServe<JsonMundos & { ok: boolean; pasaron?: { agentes: string[]; tareas: number; en: string; fallas: Record<string, string> } }>(
+        'POST', `/mundos/${encodeURIComponent(nombre)}/nombre`, 60000, { nombre: nuevo });
+/** Una carpeta de la raíz y su mundo (telar.mundos_carpetas). `por`: «suya» la nombra ese mundo, «heredada» la nombra en una de
+ *  más arriba (`de`), «agente» lo dice su agente.toml, "" ninguno. `dentro`: las rutas de otro mundo que tiene; `unidades`: cuántas
+ *  hay de cada mundo ("" las de ninguno); `tiene`: si hay carpetas adentro. */
+export interface JsonCarpetaMundo {
+    ruta: string; nombre: string; mundo: string; por: '' | 'suya' | 'heredada' | 'agente'; de: string;
+    dentro: { ruta: string; mundo: string }[]; unidades: Record<string, number>; tiene: boolean;
+}
+/** Las carpetas de cada `en` ("" las de arriba), y las rutas de un mundo que no son una carpeta de la raíz: absolutas (`fuera`), el
+ *  comienzo de un nombre (`prefijo`) o que no están en esta máquina (`falta`). */
+export interface JsonCarpetasMundo { carpetas: Record<string, JsonCarpetaMundo[]>; sueltas: { ruta: string; mundo: string; que: 'fuera' | 'prefijo' | 'falta' }[] }
+export const carpetasMundo = async (en: readonly string[]) =>
+    await deServe<JsonCarpetasMundo>(`/mundos/carpetas?${en.map(x => `en=${encodeURIComponent(x)}`).join('&')}`, 15000);
+/** Esa carpeta pasa a ser de ese mundo ("": de ninguno propio, queda como la de arriba). */
+export const asignarCarpeta = async (ruta: string, mundo: string) =>
+    await aServe<JsonMundos & { ok: boolean }>('POST', '/mundos/carpetas', 15000, { ruta, mundo });
+/** Quitar un mundo (y `fuera`, si era él): lo suyo queda con el de la carpeta de arriba, o sin mundo. */
 export const borrarMundo = async (nombre: string) =>
     await aServe<JsonMundos & { ok: boolean }>('DELETE', `/mundos/${encodeURIComponent(nombre)}`, 15000, {});
+
+/** Una carpeta que puede ir en un tipo: la ruta de su arquetipo, de qué repositorio es ("" el de la raíz), cuántas unidades
+ *  tiene, en cuál va ("" en ninguno) y cuántas de ellas dicen otro en su documento. */
+export interface JsonCarpetaLista { ruta: string; repo: string; nombre: string; descripcion: string; unidades: number; excepciones: number; lista: string }
+/** Lo que muestra ⚙ proyectos (`GET /listas`, telar.listas). `declaradas`: false si son los que dicen los modos (el primer cambio
+ *  los escribe). `perdidas`: carpetas que un tipo nombra y ya no declara ningún perfil. `archivo`: dónde se escriben. */
+export interface JsonListas {
+    listas: (JsonLista & { carpetas: string[]; unidades: number })[]; declaradas: boolean; carpetas: JsonCarpetaLista[];
+    perdidas: { ruta: string; lista: string }[]; archivo: string; vive: 'raiz' | 'maquina';
+}
+export type CambioListas = Promise<Respuesta<JsonListas & { ok: boolean; clave?: string }>>;
+export const listas = async () => await deServe<JsonListas>('/listas', 15000);
+export const crearLista = (nombre: string): CambioListas => aServe('POST', '/listas', 15000, { nombre });
+/** Cambiar algo de un tipo: su nombre, su ícono, su forma, o el lugar de su pestaña (0, la primera). */
+export const cambiarLista = (clave: string, que: { nombre?: string; icono?: string; forma?: string; lugar?: number }): CambioListas =>
+    aServe('PATCH', `/listas/${encodeURIComponent(clave)}`, 15000, que);
+export const borrarLista = (clave: string): CambioListas => aServe('DELETE', `/listas/${encodeURIComponent(clave)}`, 15000, {});
+/** Un campo que declara un arquetipo (`GET /campos`, telar.perfil_campos): `de`, de dónde sale; `fijo`, por qué no se cambia
+ *  desde aquí (lo manda otra fuente, o no lo dice el perfil). Sin `vacio`, es obligatorio. `fuente`, si sus valores salen de
+ *  una lista de un YAML del repositorio (telar.vocabularios): de cuál, su `version` (la que va al cambiarlos), si `se_cambia`
+ *  desde aquí, los que este campo deja afuera (`excepto`) y, si no se lee, por qué. Uno de sus `valores`
+ *  puede ser `fijo` (por qué, o true): no se quita ni se renombra. */
+export interface JsonFuente { de: string; lista: string; excepto?: string[]; archivo: string; version: string; se_cambia: boolean; error?: string }
+export interface JsonCampoDeclarado extends JsonEditable { clave: string; valores?: (JsonValorCampo & { fijo?: string | true })[]; fuente?: JsonFuente; de: 'campos' | 'local' | 'areas' | 'iniciativas'; fijo?: string; manda?: string; desde?: string }
+/** Una carpeta que reconoce un perfil: su arquetipo, su `ruta` desde la raíz, cuántas unidades tiene, en qué tipo de la
+ *  pantalla de proyectos va ("" en ninguno) y sus campos. `estado_propio`, `plazo_propio`: si los declara. */
+export interface JsonCarpetaCampos {
+    arquetipo: string; ruta: string; descripcion: string; unidades: number; lista: string; programa: boolean;
+    estado_propio: boolean; plazo_propio: boolean; campos: JsonCampoDeclarado[];
+}
+/** El perfil de un repositorio: `repo` "" es el de la raíz; `archivo`, su `.telar/perfil.yaml` ("" si no tiene); `version`, la
+ *  que va al cambiarlo; `sube`, si un cambio suyo sube solo. */
+export interface JsonCamposDeRepo { repo: string; nombre: string; archivo: string; version: string; sube: boolean; carpetas: JsonCarpetaCampos[] }
+export const camposDeclarados = async () => await deServe<{ repositorios: JsonCamposDeRepo[] }>('/campos', 15000);
+/** Una declaración, con las claves de docs/perfil.md («Los campos que se cambian»); null (o vacía) la quita. */
+export type Declaracion = Record<string, unknown>;
+interface PedidoDeclarar { repo: string; arquetipo: string; campo: string; version: string }
+/** Lo que pasó con un perfil: `aviso` dice en qué repositorio quedó y si sube; `escritas`, al quitar un campo, cuántas unidades
+ *  lo dicen en su documento (que no se toca). En seco, sin `repositorios`. */
+export interface JsonDeclarado { ok: boolean; cambio: boolean; aviso: string; diff: string; version: string; escritas?: number; repositorios?: JsonCamposDeRepo[] }
+/** Declarar un campo nuevo; `como`, el arquetipo del mismo repositorio de donde se copia. 409 si el perfil cambió desde
+ *  `version` o ya lo tiene. */
+export const declararCampo = async (p: PedidoDeclarar & { declaracion: Declaracion; como?: string }) => await aServe<JsonDeclarado>('POST', '/campos', 20000, p);
+/** Cambiar unas claves de su declaración. 403 si lo manda otra fuente. Los `valores` que salen de un archivo van solos, con la
+ *  versión de ese archivo; `renombra`, el de antes → el de ahora. */
+export const cambiarDeclaracion = async (p: PedidoDeclarar & { declaracion: Declaracion; renombra?: Record<string, string> }) => await aServe<JsonDeclarado>('PATCH', '/campos', 20000, p);
+/** Quitarlo del perfil. `seco`: solo decir qué pasaría. */
+export const quitarCampo = async (p: PedidoDeclarar & { seco?: boolean }) => await aServe<JsonDeclarado>('POST', '/campos/quitar', 20000, p);
+/** Poner una carpeta en un tipo (y sacarla del que la tenía), o en ninguno (""). */
+export const ponerCarpeta = (ruta: string, lista: string): CambioListas => aServe('PUT', '/listas/carpetas', 15000, { ruta, lista });
 
 /** Lo que muestra ⚙ temas (`GET /temas`): cada tema que se puede elegir (los de fábrica y los propios), con sus colores
  *  propios (`propios`), de qué tema de fábrica parte uno propio (`base`) y si es de fábrica; y los colores que se pueden
@@ -1712,22 +2163,28 @@ export const mudanza = (hilo: string, maquina = '') =>
 export const traer = (hilo: string, maquina: string, si = false, a = '', subir = false) =>
     aServe<JsonLlevado>('POST', '/hilo/traer', 120000, { hilo, maquina, si, ...(a ? { a } : {}), ...(subir ? { subir } : {}) });
 
-/** Lleva un pendiente al hilo donde se trabaja y se lo deja escrito al agente, sin enviar:
- *  apretar Enter le toca a la persona, y esa decisión no se automatiza desde una barra. */
-/** `proveedor`, si se sabe, evita preguntarles a todos (el calendario se baja entero): de 5 s a menos de 1. */
-/** `fila`: la de `telar pendientes` que ya se tiene (foco): telar no la vuelve a buscar (unos 2 s menos). */
-export const pendiente = async (ref: string, nuevo = false, proveedor = '', texto = '', enviar = false, fila?: JsonFila) =>
-    await aServe<JsonPendienteIdo>('POST', '/pendiente/llevar', 90000, { ref, nuevo, proveedor, texto, enviar, ...(fila ? { fila } : {}) });
+/** Lleva una tarea al hilo donde se trabaja y se lo deja escrito al agente, sin enviar (`telar mensaje tarea:X
+ *  --escribir`): apretar Enter le toca a la persona, y esa decisión no se automatiza desde una barra.
+ *  `fila`: la que ya se tiene (foco), entera, y telar no la vuelve a buscar (unos 2 s menos). Sin ella, su `ref` y su
+ *  `proveedor`, que evita preguntarles a todos (el calendario se baja entero): de 5 s a menos de 1. */
+export const llevarTarea = async (ref: string, nuevo = false, proveedor = '', fila?: JsonFila) =>
+    await actuar({ direccion: '', fila: fila ?? { ref, proveedor }, nuevo, escribir: true });
 
-/** Una casilla en su documento: `--hecho`, `--responsable NOMBRE` o `--linea`. `esperado` es el texto
- *  que se vio: si el documento cambió y ya no dice eso, telar no toca nada. */
-export interface JsonVineta { ref: string; archivo: string; relativa: string; linea: number; hecho: string }
-export async function vineta(ref: string, esperado: string, opciones: string[]): Promise<Respuesta<JsonVineta>> {
-    const i = opciones.indexOf('--responsable');
-    const cuerpo = { ref, esperado, hecho: opciones.includes('--hecho'), linea: opciones.includes('--linea'),
-        ...(i >= 0 ? { responsable: opciones[i + 1] ?? '' } : {}) };
-    return await aServe<JsonVineta>('POST', '/pendiente/casilla', 60000, cuerpo);
+/** Dónde quedó una casilla después de cambiarla: su documento, su línea y lo que se hizo. */
+export interface JsonCasilla { ref: string; archivo: string; relativa: string; linea: number; hecho: string }
+/** Una acción de una casilla (`completar`, `asignar`) en su documento, por su `ref`. `esperado` es el texto que se vio: si
+ *  el documento cambió y ya no dice eso, telar no toca nada. */
+async function enLaCasilla(ref: string, accion: string, params: Record<string, string>): Promise<Respuesta<JsonCasilla>> {
+    const r = await accionObjeto(direccionTarea(ref), accion, params);
+    return { ...r, datos: r.datos?.resultado as JsonCasilla | undefined };
 }
+/** El documento de una casilla (relativo a la raíz), para abrirlo donde está. */
+export async function documentoDeCasilla(ref: string): Promise<Respuesta<string>> {
+    const r = await objeto(direccionTarea(ref));
+    return { ...r, datos: String(r.datos?.campos?.documento ?? '') || undefined };
+}
+export const completarCasilla = async (ref: string, esperado: string) => await enLaCasilla(ref, 'completar', { esperado });
+export const asignarCasilla = async (ref: string, esperado: string, persona: string) => await enLaCasilla(ref, 'asignar', { esperado, persona });
 
 export async function tejer(sumar = false): Promise<Salida> {
     const r = await aServe<{ codigo: number; salida: string; error: string }>('POST', '/tejer', sumar ? 60000 : 20000, { sumar });

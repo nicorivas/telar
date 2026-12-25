@@ -11,8 +11,16 @@
 // La misma conversación se dibuja también sin su caja (`sinCaja`), en el panel de «conversar sobre esto» del pie de lo
 // elegido (web/conversar.ts): ahí lo escrito sale por la barra de mensaje, que avisa con `enviado` para que se vea tenue
 // hasta que llegue; lo que el agente pregunta con opciones se contesta igual, en el pie de la conversación.
+//
+// Lo que respondió el agente se comenta aquí como en la lectura (web/respuestas.ts, con la capa de web/comentarios.ts):
+// cada respuesta (lo que escribió después de su última herramienta, con sus mensajes juntos) se dibuja con las líneas de
+// su fuente (web/fuente.ts) y es un trozo de la capa, con el id de la suya. Se selecciona un tramo, «comentar» junto a la
+// selección (o c, fuera de la caja), y la caja aparece en la hoja «comentarios» de la barra del hilo; en el texto quedan
+// las marcas y los números. Lo que escribió la persona y lo que el agente dijo entre herramientas no se comentan. Las
+// respuestas llegan enteras (`enteras`), y mientras hay algo seleccionado en los turnos, lo releído no se redibuja (se
+// perdería la selección). Un aviso del arnés que entró como mensaje de la persona (`arnes`) se ve como una línea tenue,
+// no como suyo. Sin caja (el panel de «conversar sobre esto») no se comenta.
 
-import MarkdownIt from 'markdown-it';
 import { modelo } from '../modelo';
 import { C, I } from './iconos';
 import { circulo, type Circulo } from '../componentes/circulo';
@@ -26,10 +34,15 @@ import * as recarga from './recarga';
 import * as cli from '../cli';
 import { fueraDe, panelFuera } from './alcance';
 import { abreAlEscribir } from './dormidos';
+import { enterEnvia } from './mensaje-campo';
+import * as fuente from './fuente';
+import * as respuestas from './respuestas';
+import type { Trozo } from './comentarios';
+import { maquinaDeLectura, teclaParaLaVista } from './vistas-hilo';
 
-interface Mensaje { quien: string; texto?: string; hora?: string; pregunta?: Pregunta }
+interface Mensaje { quien: string; id?: string; texto?: string; hora?: string; arnes?: boolean; pregunta?: Pregunta }
 /** Lo que da `/api/hilos/leer` (docs/contratos.md, «telar hilo leer»). */
-export interface Leido { error?: string; fuente?: string; texto?: string; turnos?: Mensaje[][]; total_turnos?: number; recortado?: boolean }
+export interface Leido { error?: string; fuente?: string; conversacion?: string; texto?: string; turnos?: Mensaje[][]; total_turnos?: number; recortado?: boolean }
 
 /** Cómo se monta: la vista de un hilo (de fábrica), o sin caja dentro de otra cosa (el panel de web/conversar.ts). */
 export interface OpcionesConversacion {
@@ -46,8 +59,6 @@ export interface OpcionesConversacion {
  *  hasta que aparece, y se relee seguido un rato. */
 export interface VistaConversacion extends Vista { enviado(texto: string): void }
 
-/** el markdown del agente (el HTML que traiga se escapa) */
-const md = new MarkdownIt({ html: false, linkify: true });
 
 /** lo que de la API de dictado del navegador se usa */
 interface DictadoEvento { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }
@@ -61,8 +72,8 @@ const QUIEN: Record<string, string> = { usuario: 'tú', agente: 'agente', herram
 
 /** De quién es un mensaje, como un círculo leve en la ranura de su izquierda (gramática visual: el color de un círculo
  *  dice de quién es). La persona, en el acento; el agente, en el de los agentes; lo que llegó de otro hilo o agente por el
- *  bus, la figura «viene de afuera» (un satélite). El nombre queda en su ayuda. */
-const MARCA: Record<string, Circulo> = { usuario: { tam: 'chico' }, agente: { tam: 'chico' }, bus: { figura: 'satelite' }, espera: { tam: 'chico', lleno: 0 } };
+ *  bus, en el tono remoto («de otra parte»). El nombre queda en su ayuda. */
+const MARCA: Record<string, Circulo> = { usuario: { tam: 'chico' }, agente: { tam: 'chico' }, bus: { tam: 'chico' }, espera: { tam: 'chico', lleno: 0 } };
 function marca(clase: 'usuario' | 'agente' | 'bus' | 'espera', ayuda: string): HTMLElement {
     const m = el('span', `marca ${clase}`);
     m.innerHTML = circulo(MARCA[clase]);
@@ -259,6 +270,19 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
     };
 
     atenderClics(turnos, { hilo, maquina });
+    // las respuestas que se comentan, como trozos de la capa (web/respuestas.ts): sin caja (un panel), no se registran
+    let trozos: Trozo[] = [];
+    let conversacion = '';
+    const comenta = !sinCaja;
+    if (comenta) respuestas.registrar(hilo, maquina ?? '', {
+        vista: 'conv',
+        texto: () => (trozos.length ? { visor: raiz, cuerpo: turnos, contenido: turnos, fuente: '', md: true, trozos } : null),
+        conversacion: () => conversacion,
+        visible: () => !raiz.hidden && raiz.isConnected,
+        comenta: () => !raiz.hidden && raiz.isConnected && !document.body.classList.contains('angosto') && !!conversacion && trozos.length > 0,
+    });
+    /** si hay algo seleccionado en los turnos: lo releído espera, que redibujar se lleva la selección */
+    const seleccionando = () => { const sel = getSelection(); return !!sel && !sel.isCollapsed && !!sel.anchorNode && turnos.contains(sel.anchorNode); };
     const abajo = () => turnos.scrollHeight - turnos.scrollTop - turnos.clientHeight < 40;
     let ultimo = '', leido = false;
     let apagarVoz: () => void = () => { /* lo pone el modo de voz, si lo hay */ };
@@ -295,7 +319,10 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         }
         const firma = JSON.stringify(d);
         if (firma === ultimo) return;
+        if (comenta && seleccionando()) return;
         ultimo = firma;
+        trozos = [];
+        conversacion = d.conversacion ?? '';
         const seguir = abajo() || !leido;
         turnos.textContent = '';
         if (d.error) {
@@ -326,14 +353,34 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
             const trabajando = ultimoMsj?.quien === 'herramienta' && !ultimoMsj.pregunta ? ultimoMsj : null;
             for (const turno of turnosD) {
                 const t = el('section', 'turno');
+                // su respuesta (lo que se comenta): el primero de sus mensajes la lleva entera, con las líneas de su fuente;
+                // los demás ya van en ella
+                const fin = respuestas.finales(turno);
+                const conId = comenta && conversacion && fin[0]?.id ? fin : [];
                 for (const m of turno) {
                     if (m.pregunta && m.pregunta.estado !== 'pendiente') { t.append(...registro(m.pregunta, marca)); continue; }
                     if (m.quien === 'herramienta') continue;
+                    if (conId.includes(m) && m !== conId[0]) continue;
+                    // un aviso del arnés que entró como mensaje de la persona: tenue, en una línea, como un paso
+                    if (m.arnes) {
+                        const f = el('div', 'msj herramienta aviso');
+                        f.append(el('span', 'marca', '·'), el('div', 'cuerpo', (m.texto ?? '').split('\n')[0]));
+                        t.appendChild(f);
+                        continue;
+                    }
                     const bus = m.quien === 'usuario' ? delBus(m.texto ?? '') : null;
                     const f = el('div', `msj ${bus ? 'bus' : m.quien}`);
                     f.appendChild(marca(bus ? 'bus' : m.quien === 'agente' ? 'agente' : 'usuario', bus ?? QUIEN[m.quien] ?? m.quien));
                     const cuerpo = el('div', m.quien === 'agente' ? 'cuerpo md' : 'cuerpo', m.quien === 'agente' ? undefined : m.texto ?? '');
-                    if (m.quien === 'agente') cuerpo.innerHTML = md.render(m.texto ?? '');
+                    // lo que dijo entre herramientas no es su respuesta: más tenue
+                    if (m.quien === 'agente' && !fin.includes(m)) f.classList.add('proceso');
+                    if (m === conId[0]) {
+                        const texto = respuestas.textoDeFinales(conId);
+                        cuerpo.innerHTML = fuente.dibujar(texto, { saltos: true });
+                        cuerpo.classList.add('respuesta');
+                        cuerpo.dataset.respuesta = m.id!;
+                        trozos.push({ clave: m.id!, contenido: cuerpo, fuente: texto });
+                    } else if (m.quien === 'agente') cuerpo.innerHTML = fuente.dibujar(m.texto ?? '', { saltos: true, sinLineas: true });
                     else if (!bus) {
                         // lo que telar le agregó (el contexto, el encuadre), plegado: el mensaje es lo que se escribió
                         const { dicho, contexto } = separarContexto(m.texto ?? '');
@@ -363,14 +410,20 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         enlazar(turnos, true, hilo);
         leido = true;
         if (seguir || pendiente) turnos.scrollTop = turnos.scrollHeight;
+        // la capa de los comentarios toma las respuestas dibujadas, con sus marcas
+        if (comenta) respuestas.avisar(hilo, maquina ?? '');
     };
 
-    let leyendo = false, pronto = 0;
+    let leyendo = false, pronto = 0, leidaDe = '';
+    // la supo tarde (llegó la lista de hilos): se relee al tiro, de la buena
+    const alCambiar = modelo.cambio.event(() => { if (maquinaDeLectura({ hilo, maquina }) !== leidaDe) void leer(); });
     const leer = async () => {
         if (leyendo) return;
         leyendo = true;
         try {
-            const r = await fetch(`/api/hilos/leer?hilo=${encodeURIComponent(hilo)}&ultimos=${o.ultimos ?? 8}${maquina ? `&maquina=${encodeURIComponent(maquina)}` : ''}`, { cache: 'no-store' });
+            // con la máquina, en cuanto se sabe (de uno de allá montado antes de llegar la lista: al llegar, `alCambiar`)
+            const de = leidaDe = maquinaDeLectura({ hilo, maquina });
+            const r = await fetch(`/api/hilos/leer?hilo=${encodeURIComponent(hilo)}&ultimos=${o.ultimos ?? 8}${comenta ? '&enteras=true' : ''}${de ? `&maquina=${encodeURIComponent(de)}` : ''}`, { cache: 'no-store' });
             const d = await r.json() as Leido & { detail?: string };
             pintar(r.ok ? d : { error: d.detail || `la API respondió ${r.status}` });
         } catch { /* sin conexión: se reintenta en la vuelta */ }
@@ -423,9 +476,10 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         if (c.readyState === 1) c.send(JSON.stringify({ d })); else cola.push(d);
         pronto = Date.now() + 20000;
     };
-    // ⏎ envía; ⇧⏎ es una línea nueva (y mientras se compone una letra con acento, ⏎ es de la composición)
+    // ⏎ envía; ⇧⏎ es una línea nueva (y mientras se compone una letra con acento, ⏎ es de la composición). Con el teclado
+    // de la pantalla, ⏎ es una línea nueva y se envía con el ícono (web/mensaje-campo.ts)
     texto.addEventListener('keydown', e => {
-        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+        if (enterEnvia(e)) { e.preventDefault(); form.requestSubmit(); }
     });
     form.addEventListener('submit', async e => {
         e.preventDefault();
@@ -614,7 +668,8 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
             if (activo) { apagar(); ui.estado('manos libres apagado'); return; }
             // lo que ya estaba dicho no se lee: solo lo que venga
             try {
-                const r = await fetch(`/api/hilos/leer?hilo=${encodeURIComponent(hilo)}&ultimos=2${maquina ? `&maquina=${encodeURIComponent(maquina)}` : ''}`, { cache: 'no-store' });
+                const de = maquinaDeLectura({ hilo, maquina });
+                const r = await fetch(`/api/hilos/leer?hilo=${encodeURIComponent(hilo)}&ultimos=2${de ? `&maquina=${encodeURIComponent(de)}` : ''}`, { cache: 'no-store' });
                 leidoFirma = ultimaDelAgente(await r.json() as Leido);
             } catch { leidoFirma = ''; }
             activo = true; vozActiva = true; candidata = leidoFirma;
@@ -631,8 +686,15 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         apagarVoz = apagar;
     }
 
+    // c, fuera de la caja, con algo seleccionado en una respuesta: comentarlo (como en la lectura)
+    const tecla = (e: KeyboardEvent) => {
+        if (!comenta || e.key !== 'c' || e.shiftKey || !teclaParaLaVista(e, raiz)) return;
+        if (respuestas.comentarSeleccion()) { e.preventDefault(); e.stopPropagation(); }
+    };
+    window.addEventListener('keydown', tecla);
+
     return {
-        mostrada: () => void leer(),
+        mostrada: () => { if (comenta) respuestas.avisar(hilo, maquina ?? ''); void leer(); },
         enviado: (t: string) => {
             pendiente = { texto: t, desde: Date.now() };
             decir('enviando', 'enviando…');
@@ -642,8 +704,10 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
             setTimeout(() => void leer(), 1500);
         },
         cerrar: () => {
-            clearTimeout(espera); document.removeEventListener('visibilitychange', refrescar); window.removeEventListener('online', refrescar);
+            clearTimeout(espera); alCambiar.dispose(); document.removeEventListener('visibilitychange', refrescar); window.removeEventListener('online', refrescar);
             apagarVoz(); ws?.close(); ws = null; escrito.soltar(); soltarUso();
+            window.removeEventListener('keydown', tecla);
+            if (comenta) respuestas.registrar(hilo, maquina ?? '', null, 'conv');
         },
     };
 }

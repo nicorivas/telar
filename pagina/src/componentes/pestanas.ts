@@ -45,7 +45,7 @@ export interface Pestana {
     cuenta?: number | string;
     /** la cuenta pide atención (lo que te espera): en el de cuidado */
     cuentaAtencion?: boolean;
-    /** algo nuevo en ella: un punto en la esquina, en este tono (`exito`, `atencion`, `acento`, `peligro`, `termino`) */
+    /** algo nuevo en ella: un punto en la esquina, en este tono (`exito`, `atencion`, `acento`, `peligro`, `termino`, `agente`) */
     nuevo?: string;
     /** lo que dice el globo (además del nombre) */
     ayuda?: string;

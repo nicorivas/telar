@@ -16,6 +16,7 @@ from unittest import mock
 from comun import Prueba  # noqa: E402  (pone src/ en el camino)
 
 from telar import modulos
+from telar import cambios
 from telar.servicios import ErrorDeServicio
 from telar.servicios import ventanas as servicio
 
@@ -223,7 +224,7 @@ class LosBotones(Base):
         servicio.listar(ctx)
         r = servicio.accion(ctx, "avisos", "hecho", {"por": "15m"})
         self.assertEqual(r, {"hecho": {"por": "15m"}})
-        self.assertTrue((self.estado / "ventanas" / "cambio").exists(), "/eventos lo ve: las otras pestañas preguntan de nuevo")
+        self.assertEqual(cambios.ultimo(self.estado, "ventanas").n, 1, "/eventos lo dice: las otras pestañas preguntan de nuevo")
         self.assertEqual(servicio._cache, {}, "lo leído ya no vale")
         with self.assertRaises(ErrorDeServicio) as e:
             servicio.accion(ctx, "avisos", "suelta", {})

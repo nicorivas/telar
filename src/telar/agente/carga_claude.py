@@ -18,12 +18,18 @@ versiones de Claude Code: un tipo que no se conoce va a «Claude Code», con su 
     invoked_skills           las skills usadas, que se vuelven a adjuntar al compactar
     file, compact_file_reference, edited_text_file   archivos que se vuelven a adjuntar (o que cambiaron afuera)
     queued_command           un mensaje que llegó mientras trabajaba: de otra sesión (`origin.kind` peer) o no
+    prompt_snapshot          las instrucciones de sistema de Claude Code (`systemPrompt`), en las versiones que lo guardan
 
 Y en los mensajes: los `tool_use` de Read, Grep y Glob, y los de Bash que solo leen archivos (`cat`, `head`, `tail`,
 `sed -n`, `nl`, con filtros detrás de un `|`), cada uno con el tamaño de su resultado; la skill que se carga (el
 mensaje `isMeta` que empieza con «Base directory for this skill:»); los mensajes de otros hilos que entrega la casilla
 de telar (por un hook); el uso de tokens de cada pedido (`message.usage`); y los registros `system` que marcan una
 compactación (`compact_boundary`). Lo de un subagente (`isSidechain`) no es de este contexto.
+
+Cada cosa lleva además dónde está su texto (`piezas`): el byte donde empieza su registro en el `.jsonl` y, si el
+registro trae varias cosas, cuál (`PARTES`). `texto_de` saca de un registro el texto de una parte: lo que el modelo
+vio, no el archivo como está hoy. Los esquemas de las herramientas no están en la conversación: de eso solo se sabe lo
+que pesa.
 """
 
 from __future__ import annotations
@@ -65,6 +71,108 @@ PIDIO = "las llamadas a herramientas"
 OTROS = "avisos y lo demás"
 
 _BASE_SKILL = re.compile(r"Base directory for this skill:\s*(\S+)")
+
+#: las partes de un registro (lo que va después del punto en una pieza, `<byte>.<parte>`); sin parte, el registro
+#: entero: de un adjunto, lo que el modelo vio (`rendered`); de un mensaje, su texto
+PARTES = {
+    "c<i>": "el contenido número i de un mensaje: un texto, una llamada a una herramienta o lo que devolvió",
+    "f<i>": "el archivo número i de las instrucciones (un CLAUDE.md, el índice de la memoria)",
+    "b<i>": "las instrucciones del MCP número i",
+    "k<i>": "la skill número i de las que se vuelven a adjuntar al compactar",
+    "t<servidor>": "los nombres de las herramientas a pedido de un servidor MCP (sin servidor, las de Claude Code)",
+    "s": "las instrucciones de sistema de Claude Code",
+}
+
+
+def _plano(contenido) -> str:
+    """El texto de un contenido de mensaje o de resultado de herramienta, como lo vio el modelo (una imagen, dicha)."""
+    if isinstance(contenido, str):
+        return contenido
+    partes: list[str] = []
+    for x in contenido if isinstance(contenido, list) else []:
+        if not isinstance(x, dict):
+            continue
+        t = x.get("type")
+        if t == "text":
+            partes.append(str(x.get("text", "")))
+        elif t == "image":
+            partes.append("[una imagen]")
+        elif t == "tool_reference":
+            partes.append(f"[la herramienta {x.get('tool_name', '')}]")
+        elif t == "tool_use":
+            entrada = json.dumps(x.get("input") or {}, ensure_ascii=False, indent=1)
+            partes.append(f"{x.get('name', '')} {entrada}")
+        elif t == "tool_result":
+            partes.append(_plano(x.get("content")))
+        elif t != "thinking":
+            partes.append(json.dumps(x, ensure_ascii=False))
+    return "\n".join(partes)
+
+
+def _rendido(d: dict) -> str:
+    r = d.get("rendered")
+    if isinstance(r, list):
+        return "\n".join(str(x.get("content", "")) for x in r if isinstance(x, dict))
+    return r if isinstance(r, str) else ""
+
+
+def _de_lista(lista, i: str, campo: str = "") -> str | None:
+    try:
+        x = (lista or [])[int(i)]
+    except (ValueError, IndexError, TypeError):
+        return None
+    return str(x.get(campo, "")) if campo and isinstance(x, dict) else str(x)
+
+
+def texto_de(d: dict, parte: str = "") -> str | None:
+    """El texto que el modelo vio de un registro (o de una de sus `PARTES`); None si no es una parte que tenga."""
+    if not isinstance(d, dict):
+        return None
+    m = d.get("message") if isinstance(d.get("message"), dict) else {}
+    a = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
+    letra, resto = parte[:1], parte[1:]
+    if letra == "c":
+        x = _de_lista(m.get("content") if isinstance(m.get("content"), list) else [], resto) if resto.isdigit() else None
+        if x is None:
+            return None
+        return _plano([m["content"][int(resto)]])
+    if d.get("type") == "attachment":
+        if letra == "f":
+            return _de_lista(a.get("files"), resto, "content")
+        if letra == "b":
+            return _de_lista(a.get("addedBlocks"), resto)
+        if letra == "k":
+            return _de_lista(a.get("skills"), resto, "content")
+        if letra == "t":
+            nombres = [str(x) for x in a.get("addedNames") or []]
+            lineas = [str(x) for x in a.get("addedLines") or []]
+            if len(lineas) != len(nombres):
+                lineas = nombres
+            return "\n".join(linea for nombre, linea in zip(nombres, lineas) if _de_servidor(nombre) == resto)
+        if letra == "s":
+            return "\n".join(str(x) for x in a.get("systemPrompt") or [])
+        if parte:
+            return None
+        texto = _rendido(d)
+        if texto:
+            return texto
+        if a.get("type") == "hook_additional_context":
+            c = a.get("content")
+            return "\n".join(str(x) for x in c) if isinstance(c, list) else str(c or "")
+        if a.get("type") == "hook_blocking_error":
+            e = a.get("blockingError")
+            return str(e.get("blockingError", "")) if isinstance(e, dict) else str(e or "")
+        return str(a.get("content") or "")
+    if parte:
+        return None
+    if d.get("type") in ("user", "assistant"):
+        return _plano(m.get("content"))
+    return None
+
+
+def _de_servidor(nombre: str) -> str:
+    """El servidor MCP de una herramienta (`mcp__<servidor>__…`), o "" si es de Claude Code."""
+    return nombre.split("__")[1] if nombre.startswith("mcp__") and nombre.count("__") >= 2 else ""
 
 
 def _texto(contenido) -> tuple[int, int]:
@@ -222,6 +330,9 @@ class LectorClaude:
     """Lee los registros de una conversación, uno por uno y en orden, y anota en su `Carga`. Puede seguir leyendo
     cuando la conversación crece: lo que espera (una herramienta sin resultado todavía) queda pendiente."""
 
+    #: el texto de una pieza (telar.conversacion.pieza)
+    texto_de = staticmethod(texto_de)
+
     def __init__(self) -> None:
         self.carga = Carga()
         #: id de tool_use → lo que se anota cuando llegue su resultado
@@ -231,6 +342,14 @@ class LectorClaude:
         #: los «Stop hook feedback» ya contados: el adjunto que los repite no se cuenta dos veces
         self.stop_vistos: set[str] = set()
         self.empezo = False
+        #: el byte donde empieza el registro que se está leyendo (lo pone quien lee el archivo); sin él, sin piezas
+        self.posicion = -1
+
+    def _p(self, parte: str = "") -> str:
+        """La pieza del registro de ahora (o de una de sus partes): `<byte>` o `<byte>.<parte>`."""
+        if self.posicion < 0:
+            return ""
+        return f"{self.posicion}.{parte}" if parte else str(self.posicion)
 
     def saltar(self, linea: bytes) -> bool:
         return linea.startswith(SIN_LEER)
@@ -268,15 +387,15 @@ class LectorClaude:
             if entrada:
                 self.ultimo_mensaje = m.get("id") or ""
                 self.carga.uso(entrada, hora, str(m.get("model") or ""))
-        for x in m.get("content") or []:
+        for i, x in enumerate(m.get("content") or []):
             if not isinstance(x, dict):
                 continue
             if x.get("type") == "text":
-                self.carga.dijo(len(str(x.get("text", ""))), RESPONDIO, hora)
+                self.carga.dijo(len(str(x.get("text", ""))), RESPONDIO, hora, self._p(f"c{i}"))
             elif x.get("type") == "tool_use":
                 entrada = x.get("input") if isinstance(x.get("input"), dict) else {}
                 nombre = str(x.get("name", ""))
-                self.carga.dijo(len(json.dumps(entrada, ensure_ascii=False)), PIDIO, hora)
+                self.carga.dijo(len(json.dumps(entrada, ensure_ascii=False)), PIDIO, hora, self._p(f"c{i}"))
                 if x.get("id"):
                     lo = self._que_lee(nombre, entrada, str(d.get("cwd") or ""))
                     self.pendientes[str(x["id"])] = lo if lo is not None else ("", [], nombre)
@@ -303,7 +422,7 @@ class LectorClaude:
         contenido = m.get("content") if isinstance(m, dict) else None
         if d.get("isCompactSummary"):
             chars, _ = _texto(contenido)
-            self.carga.agregar("conversacion", "resumen", "el resumen de la compactación", chars, hora)
+            self.carga.agregar("conversacion", "resumen", "el resumen de la compactación", chars, hora, pieza=self._p())
             return
         if isinstance(contenido, str) or (d.get("isMeta") and isinstance(contenido, list)):
             texto = contenido if isinstance(contenido, str) else " ".join(
@@ -312,29 +431,31 @@ class LectorClaude:
             return
         if not isinstance(contenido, list):
             return
-        for x in contenido:
+        for i, x in enumerate(contenido):
             if not isinstance(x, dict):
                 continue
+            p = self._p(f"c{i}")
             if x.get("type") == "tool_result":
                 chars, fijos = _texto(x.get("content"))
                 lo = self.pendientes.pop(str(x.get("tool_use_id", "")), None) or ("", [], "")
                 clase, cosas, via = lo
                 if not cosas or x.get("is_error") or clase == "skill-pedida":
-                    self.carga.dijo(chars + fijos * 3, f"lo que devolvió {via}" if via else "lo que devolvieron las herramientas", hora)
+                    self.carga.dijo(chars + fijos * 3, f"lo que devolvió {via}" if via else "lo que devolvieron las herramientas", hora, p)
                     continue
                 if fijos and clase == "archivo":
                     clase, fijos = "imagen", _imagen(d.get("toolUseResult"))
                 grupo = "leido"
                 for nombre, ruta in cosas:
                     self.carga.agregar(grupo, clase, nombre, chars // len(cosas), hora, ruta=ruta,
-                                       fijos=fijos // len(cosas), via=via)
+                                       fijos=fijos // len(cosas), via=via, pieza=p)
             elif x.get("type") == "text":
-                self.carga.dijo(len(str(x.get("text", ""))), OTROS, hora)
+                self.carga.dijo(len(str(x.get("text", ""))), OTROS, hora, p)
 
     def _texto_de_usuario(self, d: dict, texto: str, hora: str, contenido) -> None:
         from telar import casilla
 
         chars, _ = _texto(contenido)
+        p = self._p()
         if not self.empezo and not d.get("isMeta"):
             self.empezo = True
             if "<command-name>/clear</command-name>" in texto:
@@ -344,33 +465,33 @@ class LectorClaude:
             dir_skill = base.group(1)
             nombre = os.path.basename(dir_skill.rstrip("/"))
             self.carga.agregar("leido", "skill", nombre, chars, hora, ruta=str(Path(dir_skill) / "SKILL.md"),
-                               via="Skill" if d.get("sourceToolUseID") else "/" + nombre, clave=f"skill:{nombre}")
+                               via="Skill" if d.get("sourceToolUseID") else "/" + nombre, clave=f"skill:{nombre}", pieza=p)
             return
         if d.get("isMeta") and texto.startswith("Stop hook feedback"):
             self.stop_vistos.add(str(d.get("uuid") or ""))
-            self._de_hook(texto, chars, hora, "Stop")
+            self._de_hook(texto, chars, hora, "Stop", p)
             return
         if d.get("isMeta") and texto.startswith("Another Claude session"):
-            self.carga.agregar("hilos", "sesion", "otra sesión de Claude Code", chars, hora)
+            self.carga.agregar("hilos", "sesion", "otra sesión de Claude Code", chars, hora, pieza=p)
             return
         de = casilla.de_entrega(texto)
         if de == "hilos":
-            self.carga.agregar("hilos", "mensaje", "la casilla de telar", chars, hora)
+            self.carga.agregar("hilos", "mensaje", "la casilla de telar", chars, hora, pieza=p)
             return
-        self.carga.dijo(chars, OTROS if d.get("isMeta") else ESCRIBIO, hora)
+        self.carga.dijo(chars, OTROS if d.get("isMeta") else ESCRIBIO, hora, p)
 
-    def _de_hook(self, texto: str, chars: int, hora: str, nombre: str) -> None:
+    def _de_hook(self, texto: str, chars: int, hora: str, nombre: str, pieza: str = "") -> None:
         """Lo que agregó un hook a mitad de la conversación: de otros hilos si es la casilla de telar; de la persona,
         a la conversación; lo demás se repite."""
         from telar import casilla
 
         de = casilla.de_entrega(texto)
         if de == "hilos":
-            self.carga.agregar("hilos", "mensaje", "la casilla de telar", chars, hora)
+            self.carga.agregar("hilos", "mensaje", "la casilla de telar", chars, hora, pieza=pieza)
         elif de == "persona":
-            self.carga.dijo(chars, ESCRIBIO, hora)
+            self.carga.dijo(chars, ESCRIBIO, hora, pieza)
         else:
-            self.carga.agregar("repetido", "hook", nombre, chars, hora)
+            self.carga.agregar("repetido", "hook", nombre, chars, hora, pieza=pieza)
 
     def _adjunto(self, d: dict, hora: str) -> None:
         a = d.get("attachment") or {}
@@ -378,16 +499,24 @@ class LectorClaude:
             return
         t = str(a.get("type") or "")
         n = _renderizado(d)
-        agregar = self.carga.agregar
-        if t == "instructions":
+        p = self._p()
+
+        def agregar(*args, **kw):
+            self.carga.agregar(*args, **{"pieza": p, **kw})
+
+        if t == "prompt_snapshot":
+            if a.get("systemPrompt"):
+                self.carga.pieza_claude = self._p("s")
+        elif t == "instructions":
             archivos = [f for f in a.get("files") or [] if isinstance(f, dict)]
             largos = [len(str(f.get("content", ""))) for f in archivos]
             suma = sum(largos) or 1
-            for f, largo in zip(archivos, largos):
+            for i, (f, largo) in enumerate(zip(archivos, largos)):
                 tipo = str(f.get("type") or "")
                 ruta = str(f.get("path") or "")
                 clase = "memoria" if tipo == "AutoMem" else "claude_md"
-                agregar("inicio", clase, ruta or tipo, round(n * largo / suma) if n else largo, hora, ruta=ruta)
+                agregar("inicio", clase, ruta or tipo, round(n * largo / suma) if n else largo, hora, ruta=ruta,
+                        pieza=self._p(f"f{i}"))
         elif t == "nested_memory":
             ruta = str(a.get("path") or "")
             agregar("carpetas", "claude_md", ruta or str(a.get("displayPath") or ""), n, hora, ruta=ruta)
@@ -402,9 +531,10 @@ class LectorClaude:
             bloques = [len(str(x)) for x in a.get("addedBlocks") or []]
             if nombres and len(bloques) == len(nombres):
                 suma = sum(bloques) or 1
-                for nombre, largo in zip(nombres, bloques):
+                for i, (nombre, largo) in enumerate(zip(nombres, bloques)):
                     clave = f"mcp:{_servidor(nombre)}"
-                    agregar("inicio", "mcp", f"el MCP {nombre}", round(n * largo / suma), hora, clave=clave, via="sus instrucciones")
+                    agregar("inicio", "mcp", f"el MCP {nombre}", round(n * largo / suma), hora, clave=clave, via="sus instrucciones",
+                            pieza=self._p(f"b{i}"))
                     self.carga.renombrar("inicio", "mcp", clave, f"el MCP {nombre}")
             elif n:
                 agregar("inicio", "mcp", "instrucciones de los MCP", n, hora, clave="mcp:", via="sus instrucciones")
@@ -432,21 +562,21 @@ class LectorClaude:
             if str(a.get("hookEvent") or "").startswith("SessionStart"):
                 agregar("inicio", "hook", nombre, n or len(texto), hora, clave=f"hook:{nombre}")
             else:
-                self._de_hook(texto, n or len(texto), hora, nombre)
+                self._de_hook(texto, n or len(texto), hora, nombre, p)
         elif t == "hook_blocking_error":
             if str(d.get("parentUuid") or "") in self.stop_vistos:
                 return  # el mismo que el «Stop hook feedback» de recién
             e = a.get("blockingError")
             texto = str(e.get("blockingError", "")) if isinstance(e, dict) else str(e or "")
-            self._de_hook(texto, n or len(texto), hora, str(a.get("hookName") or "hook"))
+            self._de_hook(texto, n or len(texto), hora, str(a.get("hookName") or "hook"), p)
         elif t == "invoked_skills":
             skills = [s for s in a.get("skills") or [] if isinstance(s, dict)]
             largos = [len(str(s.get("content", ""))) for s in skills]
             suma = sum(largos) or 1
-            for s, largo in zip(skills, largos):
+            for i, (s, largo) in enumerate(zip(skills, largos)):
                 nombre = str(s.get("name") or "")
                 agregar("leido", "skill", nombre, round(n * largo / suma) if n else largo, hora,
-                        ruta=str(s.get("path") or ""), via="al compactar", clave=f"skill:{nombre}")
+                        ruta=str(s.get("path") or ""), via="al compactar", clave=f"skill:{nombre}", pieza=self._p(f"k{i}"))
         elif t in ("file", "compact_file_reference", "edited_text_file"):
             ruta = str(a.get("filename") or a.get("displayPath") or "")
             via = {"file": "adjunto", "compact_file_reference": "al compactar", "edited_text_file": "cambió afuera"}[t]
@@ -456,9 +586,9 @@ class LectorClaude:
             if origen == "peer":
                 agregar("hilos", "sesion", "otra sesión de Claude Code", n, hora)
             elif a.get("commandMode") == "prompt":
-                self.carga.dijo(n, ESCRIBIO, hora)
+                self.carga.dijo(n, ESCRIBIO, hora, p)
             else:
-                self.carga.dijo(n, "los avisos de tareas de fondo", hora)
+                self.carga.dijo(n, "los avisos de tareas de fondo", hora, p)
         elif n:
             agregar("claude", "aviso", AVISOS.get(t, t), n, hora, clave=f"aviso:{t}")
 
@@ -468,13 +598,14 @@ class LectorClaude:
         lineas = [len(str(x)) for x in a.get("addedLines") or []]
         if not nombres or not n:
             if n:
-                self.carga.agregar("claude", "herramientas", "los nombres de sus herramientas a pedido", n, hora, clave="herr:")
+                self.carga.agregar("claude", "herramientas", "los nombres de sus herramientas a pedido", n, hora, clave="herr:",
+                                   pieza=self._p())
             return
         if len(lineas) != len(nombres):
             lineas = [len(x) for x in nombres]
         por: dict[str, int] = {}
         for nombre, largo in zip(nombres, lineas):
-            servidor = nombre.split("__")[1] if nombre.startswith("mcp__") and nombre.count("__") >= 2 else ""
+            servidor = _de_servidor(nombre)
             por[servidor] = por.get(servidor, 0) + largo
         suma = sum(por.values()) or 1
         for servidor, largo in por.items():
@@ -482,6 +613,7 @@ class LectorClaude:
             if servidor:
                 # con las instrucciones del mismo servidor, en una sola cosa: lo que ese MCP le cuesta a todo hilo
                 self.carga.agregar("inicio", "mcp", f"el MCP {servidor}", parte, hora, clave=f"mcp:{_servidor(servidor)}",
-                                   via="los nombres de sus herramientas")
+                                   via="los nombres de sus herramientas", pieza=self._p(f"t{servidor}"))
             else:
-                self.carga.agregar("claude", "herramientas", "los nombres de sus herramientas a pedido", parte, hora, clave="herr:")
+                self.carga.agregar("claude", "herramientas", "los nombres de sus herramientas a pedido", parte, hora, clave="herr:",
+                                   pieza=self._p("t"))

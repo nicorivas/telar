@@ -13,7 +13,7 @@ export const ENSAYOS: Record<string, () => Promise<string | undefined>> = {
     descartar: () => ui.aviso('¿Descartar «faro»? Está vivo: se cierra su ventana, sale del archivo y telar lo olvida (su conversación queda en disco).',
         'Descartar', { destruye: true }),
     traer: () => ui.aviso(`La conversación de «faro» viaja, los archivos no. En servidor hay trabajo que aquí no va a estar:\n${LARGA}`, 'Traer igual'),
-    permiso: () => ui.aviso('El módulo «whatsapp» pide leer tus chats.', 'Permitir siempre', 'Solo esta vez', 'No',
+    permiso: () => ui.aviso('El módulo «whatsapp» pide leer tus chats.', 'Dejarlo', 'Solo esta vez', 'No dejarlo',
         { detalle: 'Lo que telar le concede queda anotado; se revoca con: telar modulos permisos whatsapp --quitar leer', foco: 'cancelar' }),
 };
 

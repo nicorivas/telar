@@ -8,6 +8,8 @@ escribe (POST, PUT, PATCH, DELETE) tiene que venir de una página de aquí: un s
 
     GET  /                  la página (se arma pantalla por pantalla: docs/arquitectura.md)
     GET  /compartir         la misma página, abierta en «compartir» (lo que el teléfono le comparte a la app)
+    GET  /ver?ruta=<ruta>   la misma página con solo el visor de ese archivo, a todo el ancho (`telar abrir`): un .html
+                            dibujado o un .md, con sus comentarios; «máquina:ruta» para uno de otra máquina
     GET  /pestana/<nombre>/ la misma página con solo esa pestaña del dashboard: una app aparte para instalar en el
                             teléfono, con su manifiesto y su ícono (`…/manifest.webmanifest`, `…/icono.png`, sin llave:
                             el del módulo de la pestaña, o el de telar)
@@ -142,7 +144,7 @@ def _cache(ruta: str) -> str:
 
 #: lo que, al cambiar, recarga la página en modo desarrollo (lo rehace `npm run navegador:watch`)
 VIGILADOS = ("app.js", "marco.css", "indice.html", "componentes.js", "componentes.html", "lienzo-componentes.js",
-             "lienzo-componentes.css")
+             "lienzo-componentes.css", "editor.js", "comentar-html.js")
 
 #: lo que carga la página (indice.html y lo que pide): si cambia, una página que ya estaba abierta es de antes
 PAGINA = ("indice.html", "app.js", "marco.css")
@@ -187,69 +189,69 @@ async def _cambios():
             yield ": latido\n\n"
 
 
-#: Lo que no cuenta como cambio para la página: lo que el nodo reescribe cada tanto aunque nada cambie (los vivos, lo de
-#: otras personas, el directorio del bus). Los candados (`*.lock`, `.candado`, y todo lo oculto) y los registros tampoco,
-#: salvo el del foco.
-QUIETOS = frozenset({"vivos", "ajenos.json", "deseado.json", "directorio-bus.json"})
+async def _avisos(config):
+    """El número nuevo de cada colección que cambia (telar.cambios), apenas cambia: `tareas:812:9f2c41ab`, y
+    `tareas@puerto:40:…` lo que numeró otra máquina. La página sabe hasta dónde leyó de cada una, y pide lo que le falta con
+    `GET /cambios?desde=`. Al conectarse van los de todas: lo que cambió mientras no había conexión (telar se reinició, el
+    laptop durmió) no se pierde. Se mira cada medio segundo, que es leer la hora de un archivo por colección. Cada 15 s sin
+    nada, "": un latido. Mientras dure, telar.vigilancia numera también lo que nadie escribe (una ventana de tmux que se
+    cierra sola)."""
+    import asyncio
 
+    from telar import cambios, vigilancia
 
-def _firma_carpeta(carpeta: Path) -> tuple:
-    """Los archivos de una carpeta del estado que le importan a la página, con su hora de escritura."""
-    try:
-        with os.scandir(carpeta) as entradas:
-            return tuple(sorted(
-                (e.name, e.stat().st_mtime_ns) for e in entradas
-                if e.is_file() and e.name not in QUIETOS and not e.name.startswith(".") and not e.name.endswith(".lock")
-                and (not e.name.endswith(".log") or e.name == "foco.log")))
-    except OSError:
-        return ()
+    antes: dict = {}
+    quieto = 0.0
+    with vigilancia.mirando():
+        while not APAGANDO:
+            ahora = cambios.numeros(config)
+            for coleccion, marca in ahora.items():
+                if marca != antes.get(coleccion):
+                    quieto = 0.0
+                    yield f"{coleccion}:{marca}"
+            antes = ahora
+            if quieto >= 15:
+                quieto = 0.0
+                yield ""
+            await asyncio.sleep(0.5)
+            quieto += 0.5
 
 
 async def _eventos(config):
-    """Lo que la página tiene que volver a leer, apenas cambia: «hilos» (el estado de telar: la atención de un hilo,
-    lo visto, una prioridad, un archivado, el foco), «espejos» (llegó la foto de otra máquina, o cambió lo que espera
-    en cola para una que está fuera de línea: telar.alcance), «ventanas» (un botón de la ventana de un módulo, o el «no
-    molestar»: telar.servicios.ventanas; las otras pestañas vuelven a preguntar qué ventanas esperan) o «campos» (cambió
-    lo que no subió de un campo cambiado desde la página, telar.campos.subidas) o «repos» (llegó lo de arriba de un
-    repositorio, o se trajo: telar.repos_al_dia). Así la barra se pone al día al tiro, sin
-    esperar su sondeo, que queda de respaldo para lo que no pasa por el estado (una ventana de tmux que se cae sola). Se
-    mira cada medio segundo: es leer la hora de unos cuantos archivos. Un latido cada 15 s."""
-    import asyncio
+    """Los avisos por `GET /eventos` (SSE). Cada uno ocupa una de las seis conexiones HTTP/1.1 del navegador: la página
+    usa el WebSocket (`_eventos_ws`), y esto queda para una que se abrió con un telar de antes, hasta que se recargue."""
+    from contextlib import aclosing
 
-    estado = Path(config.estado)
-    espejos, cola, ventanas, campos = estado / "espejos", estado / "cola", estado / "ventanas", estado / "campos"
-    repos = estado / "repos"
-
-    def firma() -> tuple:
-        return (_firma_carpeta(estado), _firma_carpeta(espejos) + _firma_carpeta(cola), _firma_carpeta(ventanas),
-                _firma_carpeta(campos), _firma_carpeta(repos))
-
-    antes = firma()
-    quieto = 0.0
     yield "retry: 3000\n\n"
-    while not APAGANDO:
-        await asyncio.sleep(0.5)
-        quieto += 0.5
-        ahora = firma()
-        if ahora[0] != antes[0]:
-            quieto = 0.0
-            yield "data: hilos\n\n"
-        if ahora[1] != antes[1]:
-            quieto = 0.0
-            yield "data: espejos\n\n"
-        if ahora[2] != antes[2]:
-            quieto = 0.0
-            yield "data: ventanas\n\n"
-        if ahora[3] != antes[3]:
-            quieto = 0.0
-            yield "data: campos\n\n"
-        if ahora[4] != antes[4]:
-            quieto = 0.0
-            yield "data: repos\n\n"
-        antes = ahora
-        if quieto >= 15:
-            quieto = 0.0
-            yield ": latido\n\n"
+    async with aclosing(_avisos(config)) as avisos:
+        async for aviso in avisos:
+            yield f"data: {aviso}\n\n" if aviso else ": latido\n\n"
+
+
+async def _eventos_ws(ws: WebSocket, config) -> None:
+    """Los avisos por el WebSocket `/eventos` (ya aceptado), uno por mensaje, hasta que la página se vaya o telar se
+    apague. Un WebSocket no cuenta entre las seis conexiones HTTP/1.1 que un navegador abre a la misma dirección: con
+    seis pestañas oyendo por SSE, ningún otro pedido salía (21-dic-2026)."""
+    from contextlib import aclosing
+
+    import anyio
+    from starlette.websockets import WebSocketDisconnect
+
+    async with anyio.create_task_group() as juntas:
+        async def mandar() -> None:
+            # que la página se vaya mientras se le manda no es una falla
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError):
+                async with aclosing(_avisos(config)) as avisos:
+                    async for aviso in avisos:
+                        if aviso:  # el latido no hace falta: uvicorn le pregunta a la conexión si sigue viva
+                            await ws.send_text(aviso)
+                await ws.close(code=1012)  # telar se reinicia: la página vuelve sola
+            juntas.cancel_scope.cancel()
+
+        juntas.start_soon(mandar)
+        while (await ws.receive())["type"] != "websocket.disconnect":
+            pass
+        juntas.cancel_scope.cancel()
 
 
 def _token_del_bus(config) -> str:
@@ -315,8 +317,9 @@ def crear(api_app, clave: str | None = None, dev: bool = False, config=None, pue
     async def con_llave(request: Request, siguiente):
         ruta = request.url.path
         if ruta in LIBRES or ruta == "/unirse" or ruta.startswith("/unirse/") or ruta.startswith("/api/terminal/fondo/") \
-                or PESTANA_LIBRE.fullmatch(ruta):
-            # (el fondo de la terminal que es un módulo: sus archivos, pedidos desde un iframe aislado, sin cookie)
+                or ruta.startswith("/api/archivos/carpeta/") or PESTANA_LIBRE.fullmatch(ruta):
+            # (el fondo de la terminal que es un módulo: sus archivos, pedidos desde un iframe aislado, sin cookie; y
+            # lo que carga un .html dibujado, que lo autoriza el boleto de su dirección: telar.api, `/archivos/carpeta`)
             # la puerta para pedir entrar al bus (telar.unirse) no lleva llave: se cuida sola
             return await siguiente(request)
         dada = request.query_params.get("k", "")
@@ -395,6 +398,10 @@ def crear(api_app, clave: str | None = None, dev: bool = False, config=None, pue
             return JSONResponse({"detail": "esta máquina no tiene las cuentas del bus"}, status_code=404)
         if not unirse.de_tailscale(ip):
             return JSONResponse({"detail": "solo desde la red de Tailscale"}, status_code=403)
+        if await asyncio.to_thread(unirse.de_esta_maquina, ip):
+            return JSONResponse({"detail": "por aquí el pedido llega desde el servidor mismo, y no se sabe de quién es: pide "
+                                           "entrar desde tu máquina, por su dirección con puerto (http://<servidor>:8780)"},
+                                status_code=403)
         tope_unirse = tope_unirse or unirse.Tope()
         if not tope_unirse.pasa(ip):
             return JSONResponse({"detail": "demasiados pedidos desde esta máquina: prueba en una hora"}, status_code=429)
@@ -568,7 +575,10 @@ def crear(api_app, clave: str | None = None, dev: bool = False, config=None, pue
 
     @app.get("/")
     @app.get("/compartir")
+    @app.get("/ver")
     def pagina():
+        # /ver?ruta=<ruta>: la misma página, con solo el visor de ese archivo (a todo el ancho, en su propia pestaña del
+        # navegador: lo que abre `telar abrir`); app.js mira la dirección
         # /compartir es la misma página: app.js mira la dirección y abre «compartir» con lo que llegó
         return indice()
 
@@ -583,14 +593,21 @@ def crear(api_app, clave: str | None = None, dev: bool = False, config=None, pue
 
     # una pestaña del dashboard como app aparte: la misma página, que al ver la dirección se queda en esa pestaña (sin
     # la cabecera ni la lista de hilos), con un manifiesto propio. En el teléfono se instala junto a telar, con el
-    # nombre de la pestaña y el ícono de su módulo. La dirección vale con el nombre del módulo o con el de su pestaña
-    # (/pestana/registro/ y /pestana/decisiones/), y la app se llama como la pestaña se ve
-    def _modulo_de(nombre: str):
-        return next((m for m in getattr(config, "modulos", ()) or ()
-                     if m.pestana and nombre in (m.nombre, m.pestana.get("nombre"))), None)
+    # nombre de la pestaña y el ícono de su módulo. La dirección vale con el nombre del módulo o con el de su pestaña, y la
+    # app se llama como la pestaña se ve. Un nombre que también es el de una de fábrica (/pestana/decisiones/) es la de
+    # fábrica; la del módulo, por el nombre del módulo
+    def _de_modulo(nombre: str):
+        """(el módulo, su pestaña) de ese nombre; (None, None) si no es de un módulo."""
+        from telar import modos as mod_modos
+
+        if nombre in {*mod_modos.NOMBRES_FIJAS, *mod_modos.NOMBRES_FIJAS.values()}:
+            return None, None
+        return next(((m, x.cosa) for m in getattr(config, "modulos", ()) or () for x in m.vistas
+                     if x.vista.aparece == "pestana" and x.cosa is not None and nombre in (x.cosa.clave, x.cosa.nombre)),
+                    (None, None))
 
     def _icono_de(nombre: str) -> Path | None:
-        m = _modulo_de(nombre)
+        m, _ = _de_modulo(nombre)
         return Path(m.icono) if m and m.icono and Path(m.icono).is_file() else None
 
     @app.get("/pestana/{nombre}")
@@ -606,8 +623,8 @@ def crear(api_app, clave: str | None = None, dev: bool = False, config=None, pue
         base = f"/pestana/{quote(nombre)}/"
         propio = _icono_de(nombre)
         lado = _lado_png(propio) if propio else 0
-        m = _modulo_de(nombre)
-        visible = (m.pestana.get("nombre") or nombre) if m else nombre
+        _, pestana = _de_modulo(nombre)
+        visible = pestana.nombre if pestana is not None else nombre
         iconos = ([{"src": f"{base}icono.png", "sizes": f"{lado}x{lado}", "type": "image/png", "purpose": "any"},
                    {"src": f"{base}icono.png", "sizes": f"{lado}x{lado}", "type": "image/png", "purpose": "maskable"}]
                   if lado else json.loads((CARPETA / "app" / "manifest.webmanifest").read_text(encoding="utf-8"))["icons"])
@@ -626,15 +643,18 @@ def crear(api_app, clave: str | None = None, dev: bool = False, config=None, pue
     for ruta, tipo in APP.items():
         app.add_api_route(ruta, _de_la_app(ruta, tipo), methods=["GET"], include_in_schema=False)
 
+    def de_la_pagina(ws: WebSocket) -> bool:
+        """Si un WebSocket lo abrió la página: con la llave, y desde este origen. Un WebSocket escribe en un hilo, así que
+        el `Origin` es obligatorio (un navegador siempre lo manda)."""
+        origen = ws.headers.get("origin", "")
+        return ((puerta or secrets.compare_digest(ws.cookies.get(COOKIE, ""), clave)) and bool(origen)
+                and urlsplit(origen).netloc == ws.headers.get("host", ""))
+
     @app.websocket("/pty")
     async def terminal(ws: WebSocket, hilo: str = "", cols: int = 100, rows: int = 30, maquina: str = ""):
-        # el middleware de arriba no ve los WebSocket: la llave y el origen se miran aquí. Un WebSocket
-        # escribe en un hilo, así que el `Origin` es obligatorio (un navegador siempre lo manda). Otra
-        # máquina de la persona (su página, reenviando) entra con el token del bus, que un navegador no
-        # puede poner en un WebSocket
-        origen = ws.headers.get("origin", "")
-        navegador = ((puerta or secrets.compare_digest(ws.cookies.get(COOKIE, ""), clave)) and bool(origen)
-                     and urlsplit(origen).netloc == ws.headers.get("host", ""))
+        # el middleware de arriba no ve los WebSocket: la llave y el origen se miran aquí. Otra máquina de la persona (su
+        # página, reenviando) entra con el token del bus, que un navegador no puede poner en un WebSocket
+        navegador = de_la_pagina(ws)
         otra_maquina = bool(token) and secrets.compare_digest(ws.headers.get("authorization", ""), f"Bearer {token}")
         if not (navegador or otra_maquina) or not hilo:
             await ws.close(code=1008)
@@ -683,6 +703,15 @@ def crear(api_app, clave: str | None = None, dev: bool = False, config=None, pue
             return PlainTextResponse("telar: sin configuración no hay qué avisar", status_code=404)
         return StreamingResponse(_eventos(config), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    @app.websocket("/eventos")
+    async def eventos_ws(ws: WebSocket):
+        """Los mismos avisos, por un WebSocket (`_eventos_ws`): lo que usa la página."""
+        if config is None or not de_la_pagina(ws):
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        await _eventos_ws(ws, config)
 
     if dev:
         @app.get("/dev/cambios")

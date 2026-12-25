@@ -1,5 +1,9 @@
 # Lo que espera a la persona
 
+**Desde diciembre de 2026** la pregunta del repositorio es del núcleo (`telar decisiones`), cuelga siempre de una tarea y
+reemplazó al `avance`: [../arquitectura.md](../arquitectura.md), «Lo que espera a la persona, junto». Lo de abajo es como se
+pensó antes.
+
 Estado: **pasos 1 y 2 hechos** (17-nov-2026). El 1, la bandeja de solo lectura: el contrato (`esperando` en cada tipo
 de objeto, `[objetos.X] esperando` en un módulo), `telar esperas`, `GET /esperas` y la pestaña «te esperan» del
 dashboard, con el número de lo que pregunta en su fila de la barra. El 2, contestar desde ahí: una sola ventana
@@ -7,7 +11,9 @@ dashboard, con el número de lo que pregunta en su fila de la barra. El 2, conte
 módulo (clase `decide`, con su grupo «decisiones que te piden»); dos clics, conversarlo con quien preguntó, y el 409
 que relee. La pregunta del repositorio (el 3) salió como módulo, `telar-preguntas`. Lo construido se describe en
 [../arquitectura.md](../arquitectura.md), «Lo que espera a la persona, junto», y en [../contratos.md](../contratos.md),
-«telar esperas --json». Los pasos 4 (firmas) y 5 (teléfono) siguen por decidir. Los **mundos** (abajo) tienen hecho el contrato y la CLI; la página, en diseño. La poda de lo repetido («La poda que va
+«telar esperas --json». La pestaña «te esperan» se sacó el 3-dic-2026: lo que espera se ve y se contesta en táctica
+([orden-por-modos.md](orden-por-modos.md), paso 2); la bandeja (`telar esperas`, `GET /esperas`) sigue. Los pasos 4
+(firmas) y 5 (teléfono) siguen por decidir. Los **mundos** (abajo) tienen hecho el contrato y la CLI; la página, en diseño. La poda de lo repetido («La poda que va
 con eso»), hecha el 17-nov.
 
 Responde a una pregunta de diseño: cómo le pide un agente a
@@ -248,12 +254,12 @@ que falta no es otra bandeja: es poder mirar una parte de la vida a la vez.
 
 **La idea.** Cada espera y cada tarea dice a qué **mundo** pertenece (trabajo, personal…), y la bandeja se agrupa y se
 filtra por él. telar es público: los mundos no van escritos en el código, los declara la configuración
-(`[mundos]`, en [../configuracion.md](../configuracion.md)), con dos llaves que ya existen en los datos: el `area` de una
-tarea y la carpeta de lo que vive en el repositorio. El mundo se deriva de eso, nunca del título:
+(`[mundos]`, en [../configuracion.md](../configuracion.md)), con dos llaves que ya existen en los datos: el mundo que
+dice una tarea (antes, su `area`) y la carpeta de lo que vive en el repositorio. El mundo se deriva de eso, nunca del título:
 
 | qué | de dónde sale su mundo |
 |---|---|
-| una tarea | su `area`; si su área no es de ningún mundo, la carpeta de su `proyecto` |
+| una tarea | el que dice (`mundo:`); si no dice, la carpeta de su `proyecto` |
 | una casilla de un documento, un proyecto | la carpeta de su documento |
 | un hilo, su permiso o su pregunta en vivo | la carpeta de su proyecto; si no calza, la de su agente residente; si tampoco, el hilo del que cuelga |
 | un mensaje retenido | el hilo al que iba |
@@ -282,6 +288,6 @@ lleva el mismo filtro.
 - [primitivas.md](primitivas.md): objetos, mensajes con modos y permisos. Esto es lo que la persona ve de todos ellos.
 - [mensajes-con-modos.md](mensajes-con-modos.md): el Encargo, de donde salen el ciclo y los verbos.
 - [permisos.md](permisos.md): `permiso:<hilo>`, la primera solicitud que espera a la persona.
-- [componentes.md](componentes.md): `ventana()`, la base de la ventana para contestar.
+- [El sistema de diseño](../diseno.md): `ventana()`, la base de la ventana para contestar.
 - [../perfil.md](../perfil.md): por qué el perfil no admite claves nuevas sin romperse.
 - [../configuracion.md](../configuracion.md), «`[mundos]`»: cómo se declaran los mundos y de dónde sale el de cada cosa.

@@ -321,5 +321,44 @@ class LaCarpetaTelarEnDoctor(Prueba):
             self.assertIn("git rm --cached .telar/local.yaml", r["arreglo"])
 
 
+
+class PerfilConClavesNuevas(_ConRaiz):
+    """Un perfil con una clave que este telar no conoce carga igual; doctor lo dice como aviso, y `telar perfil` también."""
+
+    def setUp(self):
+        super().setUp()
+        (self.equipo / ".telar").mkdir(parents=True, exist_ok=True)
+        (self.equipo / ".telar" / "perfil.yaml").write_text(
+            "version: 1\nnombre: equipo\narquetipos:\n  proyecto:\n    ruta: \"*/\"\n    vitrina: true\n", encoding="utf-8")
+
+    def contexto(self) -> Contexto:
+        # el perfil del contexto es el de todos los repositorios (perfil.cargar_todos), leído al pedirlo
+        return self.ctx(Repo(nombre="equipo", ruta=self.equipo))
+
+    def test_doctor_lo_dice_como_aviso(self):
+        avisos = [r for r in doctor._perfil(self.contexto()) if r["estado"] == doctor.AVISO]
+        self.assertEqual(len(avisos), 1, avisos)
+        self.assertIn("equipo: arquetipos.proyecto", avisos[0]["dice"])
+        self.assertIn("vitrina", avisos[0]["dice"])
+        self.assertTrue(avisos[0]["arreglo"])
+
+    def test_telar_perfil_lo_dice(self):
+        import json
+
+        from telar.ordenes import perfil as orden_perfil
+
+        ctx = self.contexto()
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            self.assertEqual(orden_perfil.main(["--json"], ctx), 0)
+        datos = json.loads(salida.getvalue())
+        self.assertEqual(len(datos["avisos"]), 1)
+        self.assertIn("vitrina", datos["avisos"][0])
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            self.assertEqual(orden_perfil.main([], ctx), 0)
+        self.assertIn("aviso: equipo: arquetipos.proyecto", salida.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,14 +1,19 @@
-// Los bloques del día (`[bloques.<clave>]`): lo que imprime el comando de cada uno (`telar bloque`), en su pestaña
+// Los bloques del día (`[vistas.<clave>]`): lo que imprime el comando de cada uno (`telar vista`), en su pestaña
 // (el correo de hoy) o como subpestaña de una fija (`dentro`, el Gantt). Un ítem se abre a la derecha de la
 // lista, con su cuerpo y las tareas que nacieron de él: la lista sigue a la vista y otro clic cambia el que se lee
 // (en una pantalla angosta, solo, en vez de la lista).
+//
+// La pestaña de un módulo con lienzo tiene el pie de lo elegido (pie-elegido.ts), como proyectos y «tareas», con la barra
+// de mensaje (web/mensaje.ts) sobre lo que el lienzo dice que tiene elegido (`window.lienzo.pedir("elegido", {direccion,
+// titulo})`; null lo suelta): escribirle a su hilo, a otro o a uno nuevo, con su contexto. Sin nada elegido, sin pie.
 
 import { barraBuscar } from '../../componentes/buscador';
+import type { Elegido } from './pedidos-locales';
 import * as ui from '../../web/ui';
 import * as avisos from '../../web/avisos';
 import * as cli from '../../cli';
 import { esc } from '../../estilo';
-import { cuerpo, pendientes } from './dia';
+import { cuerpo, todasDe } from './dia';
 import { mdSimple } from './pagina';
 import { type Accion, type EnBarra, type Pantalla, type Tablero, abrirEnlace, pestanaDeSeccion } from './pantalla';
 import type { AccionDePantalla } from '../../componentes/pantalla';
@@ -22,7 +27,7 @@ export class PantallaBloques implements Pantalla {
     /** los bloques declarados (`telar config`, los pone el núcleo), y lo último que mostró cada uno */
     declarados: cli.JsonBloque[] = [];
     private readonly leidos = new Map<string, { pagina?: cli.JsonPagina; error: string; hora: number }>();
-    /** el bloque (`[bloques.x]`) que muestra la pestaña 'bloque' */
+    /** el bloque (`[vistas.x]`) que muestra la pestaña 'bloque' */
     private sel = '';
     /** el detalle de los ítems abiertos (el cuerpo de un correo), por «<bloque>:<id>»; y cuáles se ven enteros */
     private readonly cuerpos = new Map<string, { texto?: string; error?: string }>();
@@ -37,6 +42,8 @@ export class PantallaBloques implements Pantalla {
     private pintado = '';
     /** el aviso de cada bloque que lo da (`aviso` de su página), y el que manda su lienzo mientras se ve (`ponerAviso`) */
     private readonly avisos = new Map<string, string>();
+    /** lo que el lienzo de cada bloque dice que tiene elegido (`ponerElegido`): lo que su pie tiene de contexto */
+    private readonly elegidos = new Map<string, Elegido>();
 
     readonly acciones: Record<string, Accion> = {
         'bloque': v => v && this.abrir(v),
@@ -70,7 +77,7 @@ export class PantallaBloques implements Pantalla {
     /** La pestaña fija de la que el bloque que se ve es subpestaña (`dentro`), o "". */
     dentroDelAbierto(): string { return this.declarados.find(b => b.clave === this.sel)?.dentro ?? ''; }
 
-    /** Un bloque (`[bloques.x]`) en su pestaña: lo que imprime su comando, con sus atajos. */
+    /** Un bloque (`[vistas.x]`) en su pestaña: lo que imprime su comando, con sus atajos. */
     pintar(): void {
         this.t.teclas.clear();
         const b = this.declarados.find(x => x.clave === this.sel);
@@ -84,12 +91,32 @@ export class PantallaBloques implements Pantalla {
                 '</div><aside class="detalle">', ...this.htmlItem(b, item, this.item!, true), '</aside></div>'], this.barraDe(b));
             return;
         }
-        // un bloque con lienzo no se repinta si no cambió: el refresco de cada minuto rehace el
-        // iframe (el gráfico parpadea y pierde el mouse). Sin lienzo, sí, para que el reloj avance
-        const firma = `${this.sel}:${leido?.hora ?? 0}`;
+        // un bloque con lienzo no se repinta si no cambió lo que dibuja (no la hora en que se leyó): repintarlo rehace
+        // el iframe, y la pestaña pierde el scroll, el foco y lo que se hacía en ella. Sin lienzo, sí, para que el reloj
+        // avance. ↻ (o r) borra la firma (leer(true)): eso lo pide la persona
+        const firma = `${this.sel}:${JSON.stringify(leido?.pagina ?? null)}`;
         if (leido?.pagina?.bloques.some(x => x.lienzo) && firma === this.pintado) return;
         this.pintado = firma;
         this.t.pintar(b ? this.html(b) : ['<div class="vacio">ese bloque ya no está en la configuración</div>'], b ? this.barraDe(b) : {});
+    }
+
+    /** Lo que el lienzo de un bloque dice que tiene elegido (null: nada): su pie, con la barra de mensaje sobre eso. Si
+     *  se ve, se cambia solo el pie (el lienzo no se repinta: perdería lo que se hace en él). Por qué no, o undefined. */
+    ponerElegido(clave: string, e: Elegido | null): string | undefined {
+        if (!this.declarados.some(b => b.clave === clave)) return `no hay una pestaña «${clave}»`;
+        const antes = this.elegidos.get(clave);
+        if (antes?.direccion === e?.direccion && antes?.titulo === e?.titulo) return undefined;
+        if (e) this.elegidos.set(clave, e); else this.elegidos.delete(clave);
+        if (this.t.pantalla === 'bloque' && this.sel === clave) this.t.parcial('bloque-pie', this.pieDe(clave));
+        return undefined;
+    }
+
+    /** El pie de la pestaña de un bloque: la barra de mensaje sobre lo elegido en su lienzo; "" sin nada elegido. La
+     *  barra la da el tablero (`pieDeMensaje`): este archivo no carga la de mensaje, que necesita el navegador al cargarse
+     *  (y pruebas/lienzo-quieto.mjs lo corre en Node). */
+    private pieDe(clave: string): string {
+        const e = this.elegidos.get(clave);
+        return e ? this.t.pieDeMensaje?.(e.direccion, e.titulo || e.direccion) ?? '' : '';
     }
 
     /** El aviso de un bloque («3 chats sin leer»): un punto en su fila del dashboard; "" si no hay. */
@@ -139,7 +166,7 @@ export class PantallaBloques implements Pantalla {
         }
         this.sel = clave;
         this.pintar();
-        await this.leer();
+        await this.leer(false, clave);
     }
 
     /** Lo que un bloque pone en la barra de su pestaña (componentes/pantalla.ts): su nombre y su tinta, y sus acciones,
@@ -188,7 +215,7 @@ export class PantallaBloques implements Pantalla {
             // ¿sigue pendiente? Lo dice la lista de tareas de ahora (el estado que trae el ítem
             // puede ser de antes); sin ella todavía, el estado del ítem
             const d = this.t.dia();
-            const vivas = d ? new Set(pendientes(d).filter(q => !this.t.tareas.decididas.has(q.fila.id || q.ref))
+            const vivas = d ? new Set(todasDe(d).filter(q => !this.t.tareas.decididas.has(q.fila.id || q.ref))
                 .map(q => `${q.fila.proveedor}:${q.fila.id || q.ref}`)) : undefined;
             const pendiente = (t: { proveedor: string; id: string; estado?: string }) =>
                 vivas ? vivas.has(`${t.proveedor}:${t.id}`) : !/^(hecha|cerrada|descartada|cancelada)$/.test(t.estado ?? '');
@@ -233,26 +260,38 @@ export class PantallaBloques implements Pantalla {
                 if (abierta) idx.slice(1).forEach(k => h.push(fila(items[k], k, { hijo: true })));
             }
             if (solo && items.length && !mostrados) h.push('<div class="vacio">ningún correo con tareas pendientes</div>');
+            // con lienzo, el pie de lo que tiene elegido (vacío hasta que lo diga): se cambia solo, sin repintar el lienzo
+            if (otros && (leido.pagina?.bloques ?? []).some(x => x.lienzo)) h.push(`<div id="bloque-pie">${this.pieDe(b.clave)}</div>`);
         }
         h.push('</section>');
         return h;
     }
 
-    /** Pide lo que muestra cada bloque. Sin `forzar`, solo los que tienen más de 5 minutos. */
-    async leer(forzar = false): Promise<void> {
+    /** Pide lo que muestra cada bloque. Sin `forzar`, solo los que tienen más de 5 minutos, y no el que se ve con
+     *  lienzo, salvo al abrirlo (`abriendo`, su clave). */
+    async leer(forzar = false, abriendo = ''): Promise<void> {
         const ahora = Date.now();
         await Promise.all(this.declarados.map(async b => {
             const antes = this.leidos.get(b.clave);
             if (!forzar && antes && ahora - antes.hora < 5 * 60 * 1000) return;
+            // el bloque con lienzo que se ve no se relee de fondo: su lienzo lo tiene al día y manda su aviso
+            // (window.lienzo.aviso), igual que en leerAvisos. Solo ↻ (o r) lo relee
+            if (!forzar && b.clave !== abriendo && this.seVeConLienzo(b.clave)) return;
             // una subpestaña (el Gantt) no se ve de paso: se pide cuando se abre
             if (b.dentro && !(this.t.pantalla === 'bloque' && this.sel === b.clave)) return;
             const r = await cli.bloque(b.clave);
             await this.t.paginas.precargar(r.datos?.bloques);
             this.leidos.set(b.clave, { pagina: r.datos, error: r.datos ? '' : (r.error ?? 'no contestó'), hora: Date.now() });
+            if (forzar && this.seVeConLienzo(b.clave)) this.pintado = '';
             this.avisar(b, r);
             if (r.datos?.aviso !== undefined) this.avisos.set(b.clave, r.datos.aviso);
             if (this.t.pantalla === 'bloque') this.t.render();
         }));
+    }
+
+    /** Si el bloque es el que se ve y lo que mostró trae un lienzo. */
+    private seVeConLienzo(clave: string): boolean {
+        return this.t.pantalla === 'bloque' && this.sel === clave && !!this.leidos.get(clave)?.pagina?.bloques.some(x => x.lienzo);
     }
 
     /** Un bloque que no se pudo leer, en la franja de avisos (web/avisos.ts): una fuente que falla. Sin respuesta de telar
@@ -295,11 +334,11 @@ export class PantallaBloques implements Pantalla {
         // las pendientes, con la misma fila que «tareas» (✓ ◉ ▶ ⋯, fecha, responsable): se responde en
         // Gmail y se vuelve aquí a cerrarla. Las que ya no están pendientes, en una línea, a su ficha
         const d = this.t.dia();
-        const vivas = (d ? pendientes(d) : []).filter(q => !this.t.tareas.decididas.has(q.fila.id || q.ref));
+        const vivas = (d ? todasDe(d) : []).filter(q => !this.t.tareas.decididas.has(q.fila.id || q.ref));
         h.push('<div class="tareas-sueltas">');
         for (const t of x.tareas ?? []) {
             const p = vivas.find(q => q.fila.proveedor === t.proveedor && (q.fila.id === t.id || q.ref === t.id));
-            if (p) { h.push(this.t.tareas.filaTarea(p, !!p.avance && !!p.fila.ficha, false)); continue; }
+            if (p) { h.push(this.t.tareas.filaTarea(p, !!p.avance && !!p.fila.ficha)); continue; }
             const valor = esc(JSON.stringify([t.proveedor, t.id, t.id]));
             h.push(`<div class="fila clic" data-accion="tarea" data-valor="${valor}" title="clic: su ficha">`
                 + `<span class="dim">${esc(t.id)}</span>&nbsp; <span class="dim">ya no está pendiente</span></div>`);

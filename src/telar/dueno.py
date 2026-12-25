@@ -238,7 +238,7 @@ def con_almacen(config, hacer):
             except Exception:  # noqa: BLE001
                 pass
 
-    viva = mod_bus._conexion_viva()
+    viva = mod_bus._conexion_viva("nodo")
     if viva is not None:
         nc, bucle = viva
         return asyncio.run_coroutine_threadsafe(con(nc), bucle).result(60)

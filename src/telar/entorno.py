@@ -53,7 +53,9 @@ ID_DE_SESION = re.compile(r"CLAUDE_\w*SESSION_(?:IDS?|UUID)")
 #: El hilo de telar de quien lo pidió. Cada agente recibe el suyo al arrancar (`telar.agente.lanzar.envolver`); heredado,
 #: un panel suelto o el comando de un periódico se cree ese otro hilo: firma sus mensajes con su nombre, y `telar ir`
 #: desde ahí no mueve el foco (lo toma por un agente).
-DEL_HILO = ("TELAR_HILO",)
+#: Igual con quién firma lo que se escribe (`telar.cambios.VARIABLE`): es del comando de un periódico o de un pedido de
+#: otra máquina, no de un panel que se abra desde ahí.
+DEL_HILO = ("TELAR_HILO", "TELAR_CAMBIO_QUIEN")
 
 #: Lo que Claude Code pone en el entorno de sus comandos con un valor fijo: con ese valor es suyo (y el `git commit` de
 #: la persona en ese panel abortaba sin abrir el editor); con otro, es de la persona y pasa.

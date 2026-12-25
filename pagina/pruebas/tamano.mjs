@@ -58,13 +58,13 @@ let fichaT10 = null, respuestaT10 = null;
 globalThis.fetch = async (url, init = {}) => {
     pedidos.push({ url: String(url), metodo: init.method ?? 'GET', cuerpo: init.body ? JSON.parse(init.body) : undefined });
     const u = String(url);
-    if (u.startsWith('/api/tareas/T10/accion')) {
-        const r = respuestaT10 ?? { status: 200, j: { tipo: 'comando', hecho: 'editar' } };
+    if (u === '/api/objetos/tarea:T10/acciones/ficha') {
+        const r = respuestaT10 ?? { status: 200, j: { accion: 'ficha', resultado: { tipo: 'comando', hecho: 'editar' } } };
         respuestaT10 = null;
         return { ok: r.status < 400, status: r.status, json: async () => r.j, text: async () => JSON.stringify(r.j) };
     }
-    if (u.startsWith('/api/tareas/T10')) return { ok: true, status: 200, json: async () => fichaT10, text: async () => JSON.stringify(fichaT10) };
-    const j = u.startsWith('/api/tareas/T9/accion') ? { tipo: 'comando', hecho: 'editar' } : { detail: 'no está en la prueba' };
+    if (u.startsWith('/api/objetos/tarea:T10/ficha')) return { ok: true, status: 200, json: async () => fichaT10, text: async () => JSON.stringify(fichaT10) };
+    const j = u === '/api/objetos/tarea:T9/acciones/ficha' ? { accion: 'ficha', resultado: { tipo: 'comando', hecho: 'editar' } } : { detail: 'no está en la prueba' };
     return { ok: !j.detail, status: j.detail ? 404 : 200, json: async () => j, text: async () => JSON.stringify(j) };
 };
 
@@ -83,7 +83,8 @@ const ficha = subtitulo => ({ titulo: 'T9 · Regar las plantas de juguete', subt
     assert.match(m.opciones[0].description, /media hora o menos/);
     assert.match(m.o.titulo, /Regar las plantas/);
     assert.equal(r.texto, 'rapida');
-    assert.deepEqual(pedidos.at(-1), { url: '/api/tareas/T9/accion', metodo: 'POST', cuerpo: { proveedor: 'propio', n: 1, texto: 'rapida', version: 'v3' } },
+    assert.deepEqual(pedidos.at(-1), { url: '/api/objetos/tarea:T9/acciones/ficha', metodo: 'POST',
+        cuerpo: { params: { proveedor: 'propio', accion: 1, texto: 'rapida' }, version: 'v3' } },
         'la acción de su ficha, por su número, con lo elegido y la versión que se miraba');
 }
 
@@ -130,6 +131,20 @@ const ficha = subtitulo => ({ titulo: 'T9 · Regar las plantas de juguete', subt
     assert.deepEqual(Object.keys(solo.editables), ['estado']);
 }
 
+// 4b. el mundo: lo ofrece solo con `[mundos]` (la acción viene), con el de ahora, que dice la acción y no el subtítulo; de
+//     la lista de los declarados, o ninguno («none»: el de su carpeta)
+{
+    const MUNDO = { nombre: 'mundo…', accion: 'editar', pide: 'a qué mundo', rol: 'mundo', opciones: ['trabajo', 'personal'], valor: 'personal' };
+    const { editables: e, roles } = T.camposDeFicha({ titulo: 'x', bloques: [], acciones: [{ nombre: 'nota', pide: 'la nota' }, MUNDO], subtitulo: 'activa · P2 · trabajo' });
+    assert.deepEqual([e.mundo.valor, e.mundo.valores, e.mundo.vacio, roles.mundo], ['personal', [{ valor: 'trabajo' }, { valor: 'personal' }], 'el de su carpeta', 1]);
+    elegir = 'trabajo';
+    const p = { ...ficha('activa · P2 · trabajo'), acciones: [{ nombre: 'nota', pide: 'la nota' }, MUNDO] };
+    assert.equal((await T.correrAccion('T9', 'propio', p, 1)).texto, 'trabajo');
+    assert.deepEqual(menus.at(-1).opciones.map(x => [x.valor, !!x.marcada]), [['trabajo', false], ['personal', true], ['none', false]]);
+    elegir = 'el de su carpeta';
+    assert.equal((await T.correrAccion('T9', 'propio', p, 1)).texto, 'none');
+}
+
 // 5. la ficha con sus campos (PantallaTareas, web/campos.ts): se dibujan bajo el subtítulo; guardar corre la acción de su
 //    rol con lo elegido y la versión de la ficha, y relee la ficha; quitar a quién espera es «none»; si la tarea cambió
 //    desde que se leyó, el choque de la casa, con lo que dice ahora
@@ -153,13 +168,13 @@ const ficha = subtitulo => ({ titulo: 'T9 · Regar las plantas de juguete', subt
     // guardar la prioridad: su acción, con lo elegido y la versión de la ficha; después, la ficha releída
     fichaT10 = conSub('espera · P0 · espera a Ana · huerto', 'v2');
     await T.WC.guardar('tarea:T10', 'prioridad', 'P0', 'fila');
-    const accion = pedidos.filter(p => p.url.startsWith('/api/tareas/T10/accion')).at(-1);
-    assert.deepEqual(accion.cuerpo, { proveedor: 'tareas', n: 2, texto: 'P0', version: 'v1' });
+    const accion = pedidos.filter(p => p.url === '/api/objetos/tarea:T10/acciones/ficha').at(-1);
+    assert.deepEqual(accion.cuerpo, { params: { proveedor: 'tareas', accion: 2, texto: 'P0' }, version: 'v1' });
     assert.match(pintado.h, /cambiado · <a data-accion="campo-deshacer"/, 'la línea de cambio, con deshacer');
     // quitar a quién espera: «none»
     fichaT10 = conSub('activa · P0 · huerto', 'v3');
     await T.WC.guardar('tarea:T10', 'espera', '', 'fila');
-    assert.deepEqual(pedidos.filter(p => p.url.startsWith('/api/tareas/T10/accion')).at(-1).cuerpo, { proveedor: 'tareas', n: 1, texto: 'none', version: 'v2' });
+    assert.deepEqual(pedidos.filter(p => p.url === '/api/objetos/tarea:T10/acciones/ficha').at(-1).cuerpo, { params: { proveedor: 'tareas', accion: 1, texto: 'none' }, version: 'v2' });
     // cambió mientras se miraba: no se pisa, y dice lo de ahora
     respuestaT10 = { status: 409, j: { detail: 'T10 cambió desde que se leyó (versión v3, ahora v4): reléela y decide' } };
     fichaT10 = conSub('activa · P3 · huerto', 'v4');

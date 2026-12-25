@@ -3,9 +3,10 @@
 // uno con su causa, una fuente que falló (sin clasificar), lo que te espera y vencidas sin propuesta (que no se muestran), y
 // su resumen neutro y el de cada mundo; una en seco de antes, de trabajo y sin `resumenes` (como las de antes: su resumen
 // se ve solo donde no hay nada de otro mundo); una que no cambió nada; y la de anoche, personal. Cada cosa con el mundo que
-// resolvió telar, y cada pasada con dónde tiene algo sin ver.
+// resolvió telar, y cada pasada con dónde tiene algo sin ver. Y los días de las anteriores (`diaDeMuestra`): hoy, con la de
+// recién sin ver y las demás vistas; ayer, con la de anoche (que es de ayer: su id) vista.
 
-import type { JsonPasada, JsonSinVer } from '../cli';
+import type { JsonDelDia, JsonPasada, JsonSinVer } from '../cli';
 import { hoyLocal } from './pulso';
 
 /** Las cuatro pasadas sin ver, la más nueva primero, como las da `GET /resultados/pulso/visto`. */
@@ -93,4 +94,86 @@ export function pasadasDeMuestra(ahora = Date.now()): JsonSinVer & { pasadas: Js
         ok: true, clave: 'pulso', nombre: 'pulso', esquema: 'pulso', visto: { id: `${ayer}T22:00`, dia: ayer }, vistos: {},
         total: pasadas.length, con_cambios: 3, por_mundo: { trabajo: 2, personal: 2 }, pasadas,
     };
+}
+
+/** Lo mismo, con lo que otros agentes anotaron suelto (`telar hecho`): Faro después de la pasada de las 15:00, Vigía antes
+ *  (y llegó antes que ella, que terminó 15:09), y un proceso periódico, al que no se le puede pedir nada. */
+export function loHechoDeMuestra(ahora = Date.now()): ReturnType<typeof pasadasDeMuestra> {
+    const m = pasadasDeMuestra(ahora);
+    const hoy = hoyLocal(ahora);
+    const suelta = (hora: string, quien: string, mundo: string, x: { id: string; linea: string; por: string; fuente?: string; enlace?: string; deshacer?: string }): JsonPasada => ({
+        id: `${hoy}T${hora}`, modo: 'suelto', quien, llego: `${hoy}T${hora}`, hechos: [{ ...x, mundo, cosa: 'hechos[0]' }],
+        mundos: [mundo], mundos_cambios: [mundo], sin_ver_en: [mundo],
+    });
+    const enteras = m.pasadas.map(p => ({ ...p, llego: p.termino }));
+    enteras[0] = { ...enteras[0], quien: 'agente:secretaria', tareas: { ...enteras[0].tareas,
+        nuevas: enteras[0].tareas?.nuevas?.map((t, i) => ({ ...t, cosa: `tareas.nuevas[${i}]`, deshacer: 'descartar la tarea T580' })) } };
+    const pasadas = [
+        suelta('15:12:40.120', 'hilo:Faro', 'trabajo', { id: 'evento:comite-18-nov', linea: 'Pasé el comité del jueves de las 10:00 a las 11:30',
+            por: 'correo de Inés', fuente: 'correo-trabajo', deshacer: 'volver el comité a las 10:00 y avisarle a Inés' }),
+        enteras[0],
+        suelta('14:40:05.870', 'hilo:Vigía', 'personal', { id: 'archivo:laptop:fotos/2019', linea: 'Moví las fotos de 2019 al disco de respaldo (21 GB)',
+            por: 'el disco estaba al 95 %', deshacer: 'mover de vuelta respaldo/fotos-2019 a fotos/2019' }),
+        ...enteras.slice(1),
+    ];
+    pasadas.splice(4, 0, suelta('13:20:00.004', 'periodico:respaldo', '', { id: 'archivo:servidor:respaldos', linea: 'Borré los respaldos de más de 90 días (8 GB)',
+        por: 'la limpieza del mes', deshacer: 'restaurarlos de la copia mensual' }));
+    return { ...m, total: pasadas.length, con_cambios: 6, por_mundo: { trabajo: 3, personal: 3 }, pasadas };
+}
+
+/** Lo de arriba y, primero, una pasada que se lee por sus partes, sin prosa: dos decisiones (una ya contestada), tareas de las
+ *  tres clases, el barrido, algo hecho que se puede deshacer y un borrador. Y una que solo barrió. Las decisiones son de las
+ *  de «Contestar» (muestras-contestar.ts). */
+export function porPartesDeMuestra(ahora = Date.now()): ReturnType<typeof pasadasDeMuestra> {
+    const m = loHechoDeMuestra(ahora);
+    const hoy = hoyLocal(ahora);
+    const partes: JsonPasada = {
+        id: `${hoy}T16:00`, termino: `${hoy}T16:12`, llego: `${hoy}T16:12`, modo: 'dia', quien: 'agente:secretaria',
+        decisiones: [
+            { id: 'pregunta:casa/2026-11-17-papel', titulo: '¿En qué papel va el catálogo?', motivos: [{ id: 'criterio', texto: 'requiere su criterio (propósito, prioridad o preferencia)' }],
+                tarea: 'tarea:T83', tarea_titulo: 'El catálogo de diciembre', de: 'agente:secretaria', vence: '', espera: false, mundo: 'trabajo',
+                cierre: { como: 'contestada', por: 'ana', de_ella: true, cuando: `${hoy}T16:20`, dicho: 'El papel de siempre' } },
+            { id: 'pregunta:casa/2026-11-14-donde-sale-la-resena', titulo: '¿Dónde sale la reseña de «El libro de la feria»?',
+                motivos: [{ id: 'terceros', texto: 'sale a otras personas' }, { id: 'criterio', texto: 'requiere su criterio (propósito, prioridad o preferencia)' }],
+                tarea: 'tarea:T80', tarea_titulo: 'El boletín de diciembre', de: 'agente:secretaria', vence: hoy, urgencia: 'alta', espera: true, mundo: 'trabajo' },
+        ],
+        tareas: {
+            nuevas: [{ id: 'tarea:T601', linea: 'Contestar la cotización de las bolsas', mundo: 'trabajo', por: 'correo de Carla Rojas', fuente: 'correo-trabajo',
+                enlace: 'https://mail.google.com/mail/u/0/#inbox/r-601', cosa: 'tareas.nuevas[0]' }],
+            avanzadas: [{ id: 'tarea:T80', linea: 'El boletín: la reseña quedó revisada y con sus dos fotos', mundo: 'trabajo', por: 'minuta del 17-nov', fuente: 'minutas',
+                enlace: 'archivo:trabajo/minutas/2026-11-17.md', cosa: 'tareas.avanzadas[0]' }],
+            cerradas: [
+                { id: 'tarea:T512', como: 'hecha', linea: 'El correo a Tomás', mundo: 'trabajo', por: 'salió el 16-nov', fuente: 'correo-trabajo', cosa: 'tareas.cerradas[0]' },
+                { id: 'tarea:T498', como: 'caduca', linea: 'Inscribirse en la feria', mundo: 'trabajo', por: 'inferida: la inscripción cerró el 10-nov', cosa: 'tareas.cerradas[1]' },
+            ],
+        },
+        barrido: { revisadas: 12, cerradas: 2, vivas: 10 },
+        hechos: [{ id: 'evento:taller-20-nov', linea: 'Pasé el taller del jueves a las 11:30', mundo: 'trabajo', por: 'correo de Inés', fuente: 'correo-trabajo',
+            deshacer: 'volver el taller a las 10:00', cosa: 'hechos[0]' }],
+        borradores: [{ para: 'Inés Soto', asunto: 'El programa del taller', enlace: '', tarea: 'tarea:T601', mundo: 'trabajo', por: 'correo de Inés', fuente: 'correo-trabajo', cosa: 'borradores[0]' }],
+        fuentes: [
+            { fuente: 'correo-trabajo', llegaron: 12, archivados: 7, mundo: 'trabajo' }, { fuente: 'whatsapp', llegaron: 3, archivados: 0, mundo: '' },
+            { fuente: 'minutas', llegaron: 0, archivados: 0, error: 'la carpeta de minutas no contestó', mundo: 'trabajo' },
+        ],
+        mundos: ['trabajo', ''], mundos_cambios: ['trabajo'], sin_ver_en: ['trabajo'],
+    };
+    const sinNada: JsonPasada = {
+        id: `${hoy}T15:30`, termino: `${hoy}T15:34`, llego: `${hoy}T15:34`, modo: 'dia', quien: 'agente:secretaria', decisiones: [], hechos: [], barrido: { revisadas: 4, cerradas: 0, vivas: 4 },
+        fuentes: [{ fuente: 'correo-trabajo', llegaron: 1, archivados: 1, mundo: 'trabajo' }, { fuente: 'whatsapp', llegaron: 0, archivados: 0, mundo: '' }],
+        tareas: { nuevas: [], avanzadas: [], cerradas: [] }, borradores: [], mundos: ['trabajo', ''], mundos_cambios: [], sin_ver_en: [''],
+    };
+    const pasadas = [partes, sinNada, ...m.pasadas];
+    return { ...m, total: pasadas.length, con_cambios: 7, por_mundo: { trabajo: 4, personal: 3 }, pasadas };
+}
+
+/** Las pasadas de un día como las da `GET /resultados/pulso/pasadas` (vacío: el último, hoy): hoy, las tres de hoy, la de
+ *  recién sin ver y las otras dos ya vistas; ayer, la de anoche, vista. Otro día, ninguna. */
+export function diaDeMuestra(dia = '', ahora = Date.now()): JsonDelDia {
+    const m = pasadasDeMuestra(ahora);
+    const hoy = hoyLocal(ahora);
+    const dias = [...new Set(m.pasadas.map(p => p.id.slice(0, 10)))].sort().reverse();
+    const de = dia || hoy;
+    const pasadas = m.pasadas.filter(p => p.id.startsWith(de))
+        .map((p, i) => (de === hoy && i === 0 ? p : { ...p, sin_ver_en: [] }));
+    return { ok: true, clave: 'pulso', nombre: 'pulso', esquema: 'pulso', dia: de, dias, visto: m.visto, vistos: {}, pasadas };
 }

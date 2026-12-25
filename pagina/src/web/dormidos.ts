@@ -7,7 +7,7 @@
 // ve (oculta, no muestra nada): lo que la página no muestra no se mira, aunque su terminal siga abierta. Si la página se
 // cierra, deja de decirlo, y en 90 s telar ya no lo cuenta.
 //
-// Mostrar un hilo dormido no lo despierta: se ve su modal (web/dormido.ts), con el campo para el primer mensaje, y lo
+// Mostrar un hilo dormido no lo despierta: se ve su modal (web/dormido.ts), y lo
 // despierta su ⏎ o su botón. El de otra máquina, igual, si su foto dice desde cuándo duerme (`sueno`): `dormidoAlla`
 // lo lee de las fotos que la página ya trae (`fotos`, que pone navegador/app.ts), y despertarlo va a su máquina.
 //

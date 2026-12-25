@@ -23,11 +23,11 @@ Un equipo se declara en el repositorio que comparte, en `.telar/equipo.yaml`:
 
 La **puerta** es `POST /unirse` en la página de la máquina del bus. Es lo único que telar recibe sin la llave de
 la página, y por eso pide tres cosas: que venga de la red de Tailscale (la página solo escucha ahí, y además se
-mira la dirección), que Tailscale diga quién es (`tailscale whois`: no se puede hacer pasar por otro), y no más
-de unos pocos pedidos por hora desde una misma dirección. Un pedido no da acceso: queda pendiente hasta que
-quien administra lo aprueba (`telar bus pedidos`, `telar bus aprobar <id>`, o ⚙ personas en la página: el
-dueño del bus o un admin, telar.personas), y recién ahí su hash entra a las
-cuentas del bus (telar.cuentas) y el bus se recarga. Mientras tanto, el nodo de la persona intenta conectarse
+mira la dirección), que Tailscale diga quién es (`tailscale whois`: no se puede hacer pasar por otro; un pedido
+que llega desde la máquina misma no se acepta, porque parecería el de quien administra), y no más de unos pocos
+pedidos por hora desde una misma dirección. Un pedido no da acceso: queda pendiente hasta que quien administra lo
+aprueba (`telar bus pedidos`, `telar bus aprobar <id>`, o ⚙ personas en la página: el dueño del bus o un admin,
+telar.personas), y recién ahí su hash entra a las cuentas del bus (telar.cuentas) y el bus se recarga. Mientras tanto, el nodo de la persona intenta conectarse
 y espera.
 """
 
@@ -313,6 +313,14 @@ def de_tailscale(ip: str) -> bool:
     except ValueError:
         return False
     return any(direccion in red for red in REDES_TAILSCALE)
+
+
+def de_esta_maquina(ip: str) -> bool:
+    """Si esa dirección es de esta misma máquina: la de un proceso de aquí o, con un `tailscale serve` delante de la página,
+    la de cualquiera que entre por él. `quien_es` diría que es quien administra: de ahí no se sabe quién pide."""
+    from telar import puerta
+
+    return ip in puerta.mis_direcciones()
 
 
 def quien_es(ip: str) -> dict:

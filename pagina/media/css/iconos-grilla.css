@@ -1,0 +1,32 @@
+/* Elegir un ícono (componentes/iconos-grilla.ts): una grilla de celdas iguales, cada una el ícono y su nombre, sin marcos. El
+   de ahora, en el acento con su fondo; al pasar el mouse, el fondo del hover, y con el teclado, la línea del foco. */
+/* la ventana: de su ancho aunque quede un solo ícono, y del mismo alto mientras se busca */
+.ventana.ventana-iconos-elegir {
+  inline-size: min(var(--ventana-ancho-ancha), 100vw - 2 * var(--ventana-margen));
+
+  .ventana-dialogo > & > .ventana-cuerpo { flex: none; block-size: min(calc(17 * var(--item-alto) * 1em), 60dvh); }
+}
+.iconos-grilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20ch, 1fr));
+}
+.iconos-celda {
+  display: flex;
+  align-items: center;
+  gap: 0 var(--h-1);
+  min-inline-size: 0;
+  min-block-size: calc(var(--item-alto) * 1em);
+  padding: 0 var(--item-pad-x);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  & > .i { flex: none; inline-size: 2ch; text-align: center; }
+  &.si { background: var(--item-fondo-activa); color: var(--acento); }
+  &:hover { background: var(--hover); }
+  &:focus-visible { outline: none; box-shadow: inset 0 -2px 0 var(--acento); }
+}
+.iconos-nombre { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

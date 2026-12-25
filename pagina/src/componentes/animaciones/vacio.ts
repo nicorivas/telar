@@ -3,8 +3,9 @@
 // lista sin nada: no dice «no hay», muestra un lugar tranquilo.
 
 import { fract, parametroLetras, registrarAnimacion, suave, type Herramientas, type Letras, type Tinta } from '../animacion';
+import { fondoDeCampo } from '../campo';
 import { ASPECTO } from './comun';
-import { COPOS, deRampa, ESTRELLAS, FONDOS, HOJAS, PUNTOS } from './iconos';
+import { COPOS, ESTRELLAS, HOJAS, PUNTOS } from './iconos';
 
 /** Las letras: las pelusas (de la más común a la más rara), el polvo del rayo y sus haces. */
 interface Juego { pelusas: readonly string[]; polvo: string; haz: string }
@@ -26,7 +27,7 @@ function rayo(cols: number, filas: number, t: number, fila: boolean, hay: boolea
     const ancho = fila ? 2.2 : Math.max(2, filas * .22 + 1);
     const corte = (x: number, y: number) => (x * ASPECTO - X0) * ca - y * sa;
     const luz = (x: number, y: number) => (hay ? 1 - suave(ancho * .4, ancho, Math.abs(corte(x + .5, y + .5))) : 0);
-    return { luz, X0, ca, sa, ancho };
+    return { luz, corte, X0, ca, sa, ancho };
 }
 
 /** Tres haces dentro del rayo, cada uno con su luz que va y viene a lo largo. */
@@ -56,26 +57,21 @@ registrarAnimacion('vacio', {
         tinta: { tipo: 'tinta', de: 'titulo', que: 'el color de la luz' },
         letras: parametroLetras('mezcla'),
     },
-    fondo: {
+    // la luz es un campo: más al medio del rayo, en haces que van y vienen, y se gasta hacia abajo
+    fondo: fondoDeCampo({
         que: 'la luz del rayo, más densa al medio, y sus haces',
-        fps: 3, mezcla: 'encima', velocidad: .6, luz: .5, juegos: ['puntos', 'circulos', 'anillos', 'estrellas'],
-        dibujar(g, t, p, h) {
-            if (!p.rayo) return;
-            const fila = h.escala === 'fila';
-            const { luz, X0, ca, sa, ancho } = rayo(g.cols, g.filas, t, fila, true);
-            const r = FONDOS[p.fondoletras] ?? FONDOS.puntos;
-            // la luz como un grabado de puntos sueltos: más al medio del rayo (donde hay más luz, más puntos y más
-            // llenos), y el polvo que la cruza la mueve un poco
-            for (let y = 0; y < g.filas; y++) for (let x = 0; x < g.cols; x++) {
-                const l = luz(x, y);
-                if (l < .2) continue;
-                const v = l * (.8 + .25 * h.ruido(x / 4, y / 3, t / 5));
-                if (h.hash(x, y, 41) > v * v * .7) continue;
-                g.poner(x, y, deRampa(r, v), v > .7 ? p.fondotinta : 'apagado', .3 + .6 * v);
-            }
-            if (!fila) haces(g, t, h, X0, ca, sa, ancho, '╲', p.fondotinta);
+        fps: 3, mezcla: 'encima', velocidad: .6, tinta: 'titulo', luz: .6, juegos: ['tramado', 'difusion', 'semitono', 'grabado', 'ascii', 'iconos'],
+        campo(t, p, h, caja) {
+            if (!p.rayo) return () => 0;
+            const { luz, corte, ancho } = rayo(caja.cols, caja.filas, t, h.escala === 'fila', true);
+            return (x, y) => {
+                const cx = x / ASPECTO + caja.cols / 2, cy = y + caja.alto / 2, l = luz(cx - .5, cy - .5);
+                if (l <= 0) return 0;
+                const haz = h.ruido(corte(cx, cy) / ancho * 3.2, cy / 40, t / 9);
+                return l * (.34 + .42 * haz) * (1.1 - .7 * cy / caja.alto);
+            };
         },
-    },
+    }),
     dibujar(g, t, p, h) {
         const fila = h.escala === 'fila';
         const J = JUEGOS[p.letras as Letras] ?? JUEGOS.mezcla;

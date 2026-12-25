@@ -39,7 +39,6 @@ class Fila(BaseModel):
     origen: str = ""
     cuando: str | None = None
     clase: str = ""
-    area: str = ""
     #: a qué parte de la vida pertenece (telar.mundos, `[mundos]`); "" si no calza en ninguna o no se declaran
     mundo: str = ""
 
@@ -80,6 +79,55 @@ class Hoy(BaseModel):
     tiempo: Tiempo
     proveedores: Proveedores
     del_repo: bool = False
+    #: las tareas que todavía no toca mostrar (`aparece`, su `desde`, es después de este día): no están en `pendientes`, y se
+    #: dan aparte para poder decir cuántas son y mostrarlas si se piden
+    proximas: list[Fila] = Field(default_factory=list)
+    #: las que se cerraron por deducción y nadie ha confirmado (`cierre`): ya no están pendientes; piden que alguien las mire
+    cierres: list[Fila] = Field(default_factory=list)
+
+
+def _casillas(ctx, tel) -> tuple[list[dict], bool]:
+    """Las casillas de los documentos, y si salen de todo el repositorio: sin ningún hilo vinculado, la pantalla que debería
+    mostrar el día salía vacía teniendo los documentos delante; se cae al repositorio y se dice que es eso."""
+    from telar.ordenes import pendientes as orden_pendientes
+
+    filas, del_repo = orden_pendientes.juntar(ctx, tel), False
+    if not filas:
+        filas = orden_pendientes.juntar(ctx, tel, repo=True)
+        del_repo = bool(filas)
+    filas.sort(key=lambda f: (not f["en_curso"], f["hilo"] or "~", f["ref"]))
+    return filas, del_repo
+
+
+def filas_de(ctx, direcciones, dia: dt.date | None = None) -> tuple[list[dict], list[dict] | None, str]:
+    """Cómo quedaron en el día unas tareas (`tarea:T84`): (las filas que siguen, las casillas, por qué no se pudo). La que
+    no está entre las filas ya no es del día (se hizo, se pospuso, se borró). Si una de ellas es una casilla, van las de
+    todos los documentos, que es lo que se lee de una vez; si no, None. Cada fila es igual a la de `hoy`; la que todavía no toca
+    mostrar viene con las demás, y se reconoce por su `aparece`; la que se cerró por deducción, por su `cierre`."""
+    from telar.direcciones import es_casilla
+    from telar.objetos import leer
+    from telar.ordenes import _comun
+    from telar.ordenes import pendientes as orden_pendientes
+    from telar.servicios import tipos as servicio_tipos
+
+    pedidas = set(direcciones)
+    de_documento = {d for d in pedidas if es_casilla(leer(d))}
+    tel = _comun.tejer(ctx)
+    casillas = _casillas(ctx, tel)[0] if de_documento else None
+    filas: list[dict] = []
+    if pedidas - de_documento:
+        from telar.proveedores.tareas import nombre_de
+
+        del_tipo = tuple({nombre_de(ctx.config), *(p.nombre for p in ctx.config.proveedores_activos()
+                                                   if p.opciones.get("tipo") == "tipo")})
+        externos, fallas = orden_pendientes.de_proveedores(ctx, tel, dia or dt.date.today(), solo=del_tipo, cierres=True)
+        if fallas:
+            return [], None, "; ".join(fallas)
+        filas = [f for f in externos if f.get("direccion") in pedidas]
+    juntas = [*filas, *(casillas or [])]
+    orden_pendientes.con_formato(juntas, servicio_tipos.ids(ctx))
+    orden_pendientes.con_mundo(ctx.config, juntas)
+    return filas, casillas, ""
 
 
 def hoy(ctx, dia: dt.date | None = None, local: bool = False) -> Hoy:
@@ -94,20 +142,13 @@ def hoy(ctx, dia: dt.date | None = None, local: bool = False) -> Hoy:
     llaman = [h for h in tel.hilos if h.atencion in LLAMAN]
     llaman.sort(key=lambda h: (LLAMAN.index(h.atencion), h.nombre))
 
-    filas = orden_pendientes.juntar(ctx, tel)
-    # sin ningún hilo vinculado, la pantalla que debería mostrar el día salía vacía teniendo los
-    # documentos delante: se cae al repositorio y se dice que es eso
-    del_repo = False
-    if not filas:
-        filas = orden_pendientes.juntar(ctx, tel, repo=True)
-        del_repo = bool(filas)
-    filas.sort(key=lambda f: (not f["en_curso"], f["hilo"] or "~", f["ref"]))
+    filas, del_repo = _casillas(ctx, tel)
 
     agenda: list[dict] | None = None
     fallas: list[str] = []
     declarados = [pr.nombre for pr in ctx.config.proveedores_activos()]
     if not local and declarados:
-        externos, fallas = orden_pendientes.de_proveedores(ctx, tel, dia)
+        externos, fallas = orden_pendientes.de_proveedores(ctx, tel, dia, cierres=True)
         # la agenda son los eventos, no todo lo que trae fecha: una tarea vence un día y no por eso
         # ocupa una hora
         def es_evento(e: dict) -> bool:
@@ -115,12 +156,21 @@ def hoy(ctx, dia: dt.date | None = None, local: bool = False) -> Hoy:
 
         agenda = sorted((e for e in externos if es_evento(e)), key=lambda e: e["cuando"] or "")
         filas += [e for e in externos if not es_evento(e)]
+    elif not local:
+        # sin ningún proveedor también hay tareas: las que viven junto a lo suyo
+        externos, fallas = orden_pendientes.de_proveedores(ctx, tel, dia, cierres=True)
+        filas += externos
+    # cada casilla dice si cumple el formato (`fuera_de_formato`): sin red, con los códigos de tareas que ya se sabían
+    from telar.servicios import tipos as servicio_tipos
+
+    orden_pendientes.con_formato(filas, servicio_tipos.ids(ctx, red=not local))
     orden_pendientes.con_mundo(ctx.config, filas)
-    orden_pendientes.con_area(filas)
-    # los eventos también dicen su mundo: el de su área (la del evento, o la que declara su proveedor)
+    # los eventos también dicen su mundo: el que dice el evento, o el que declara su proveedor
     if agenda:
         orden_pendientes.con_mundo(ctx.config, agenda)
 
+    cierres = [f for f in filas if f.get("cierre")]
+    filas, proximas = orden_pendientes.separar([f for f in filas if not f.get("cierre")], dia)
     tiempos = {h.nombre: round(h.tiempo, 1) for h in tel.hilos if h.tiempo}
     return Hoy(
         ahora=ahora.isoformat(timespec="seconds"),
@@ -131,6 +181,8 @@ def hoy(ctx, dia: dt.date | None = None, local: bool = False) -> Hoy:
         agenda=agenda,
         atencion=[_comun.json_hilo(h, tel, con_ficha=False) for h in llaman],
         pendientes=filas,
+        proximas=proximas,
+        cierres=cierres,
         tiempo=Tiempo(total=round(sum(tiempos.values()), 1), hilos=tiempos),
         proveedores=Proveedores(declarados=declarados, fallas=fallas),
         del_repo=del_repo,

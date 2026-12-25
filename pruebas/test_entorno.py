@@ -28,6 +28,7 @@ from telar import periodicos as mod_periodicos
 from telar.agente import lanzar
 from telar.config import Config
 from telar.mux import ErrorDeMux, tmux
+from telar.mux.base import SinSesion
 
 #: lo que una sesión de Claude Code le deja a lo que lanza (los valores, inventados)
 MARCAS = {
@@ -171,13 +172,14 @@ class _TmuxQueAnota(tmux.Tmux):
     def disponible(self) -> bool:
         return True
 
-    def _ok(self, *args: str) -> bool:
-        self.llamadas.append(list(args))
-        return self.viva_falsa
-
     def _tmux(self, *args: str, tolerante: bool = False, entorno=None, entrada=None) -> str:
         self.llamadas.append(list(args))
+        if args[0] == "has-session" and not self.viva_falsa:
+            raise SinSesion("no existe la sesión")
         return self.global_ if list(args[:2]) == ["show-environment", "-g"] else ""
+
+    def _un_solo_servidor(self) -> None:
+        pass  # sin preguntarle a la máquina por sus servidores: aquí no hay ninguno
 
     def borrados(self) -> list[list[str]]:
         return [ll for ll in self.llamadas if "set-environment" in ll]

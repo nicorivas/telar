@@ -21,7 +21,7 @@ import { tactica, barraTactica } from './tactica';
 import { BARRA, DIA_EJEMPLO, JORNADA_EJEMPLO } from './muestras';
 import { todo, barraTodo, type PropsTodo } from './todo';
 import {
-    EJEMPLO as MODOS, VARIANTES, SIN_CLASIFICAR, modo as modoDe, modosEnFila, mundoBoton, opcionesMundo, opcionesModo, decirMundo,
+    EJEMPLO as MODOS, VARIANTES, SIN_CLASIFICAR, modo as modoDe, modosEnFila, modoPuesto, mundoBoton, opcionesMundo, opcionesModo, decirMundo,
     decirTramo, tintaMundo, mundoAhora, leerTramo, cuando, type ClaveModo, type Variante, type MundoPuesto,
 } from './modos-mundos';
 import {
@@ -67,7 +67,7 @@ function diaDe(v: Vista): string {
 }
 
 const botones = (mas = '') => `<div class="cab-der">${mas}<a class="config i" title="apps">${I.apps}</a><a class="config i" title="máquinas">${I.maquinas}</a>`
-    + `<a class="config i" title="configuración">${I.config}</a></div>`;
+    + `<a class="config i" title="claro">${I.sol}</a><a class="config i" title="configuración">${I.config}</a></div>`;
 
 /** Dónde se está, a la izquierda de la cabecera (componentes/cabecera.ts): la máquina y lo que se mira (un hilo, o la
  *  pestaña). */
@@ -102,11 +102,12 @@ function cabecera(v: Vista, visto = ''): string {
     return `${abre}<div class="cab-izq">${volver}${donde(visto)}</div><div class="cab-jornada">${diaDe(v)}</div>${botones(marca(v))}</div></header>`;
 }
 
-/** La banda de la variante B, el segundo nivel de la cabecera: los modos a la izquierda y el mundo a la derecha (su
- *  nombre, hasta cuándo; un clic, su menú). Las mismas clases que la de la página. */
+/** La banda de la variante B, el segundo nivel de la cabecera: el modo puesto a la izquierda (desde el 3-dic-2026, solo
+ *  él y su ✕, que vuelve a todo; un clic, la ventana de modos) y el mundo a la derecha (su nombre; un clic, su menú). Las
+ *  mismas clases que la de la página. */
 function banda(v: Vista): string {
     const mundos = mundosDe(v);
-    return `<div class="cab-banda">${modosEnFila(MODOS, v.r.modo, { clase: 'banda-modos' })}`
+    return `<div class="cab-banda"><nav class="modos-fila banda-modos">${modoPuesto(modoDe(v.r.modo), { quitar: v.r.modo !== 'todo' })}</nav>`
         + `${mundos.length ? `<span class="banda-mundo">${mundoBoton(v.puesto, mundos, v.e.hora, 'banda-mundo-boton')}</span>` : ''}</div>`;
 }
 
@@ -138,7 +139,7 @@ function cuerpoEstrategia(v: Vista): string {
     const secciones: [string, string][] = [
         ['proyectos', 'cada uno con su fase, lo que no cuadra y lo que viene; las iniciativas, por programa'],
         ['tablero', 'el del módulo: los números de la semana, enteros'],
-        ['decisiones', 'la del módulo registro: las decisiones y las hipótesis por revisar'],
+        ['decisiones del registro', 'la del módulo registro: las que ya se tomaron y las hipótesis por revisar'],
     ];
     const mu = MUNDOS.find(x => x.clave === v.puesto.mundo);
     return barraPantalla({ nombre: 'proyectos', color: 'verde', ayuda: `${mu ? `${mu.nombre} · ` : ''}lo que se gestiona`,
@@ -252,14 +253,7 @@ function figura(r: Ruta, px: number, nombre: string): string {
 
 export function seccionControles(): string {
     const h = ['<section class="cat-modos">',
-        parrafo('<b>Elegida: B</b>, la banda bajo la cabecera (17-nov), y así está en la página. La página tiene dos ejes que se combinan (<code>docs/propuestas/orden-por-modos.md</code>, paso 2; '
-            + '<code>componentes/modos-mundos.ts</code>, <code>media/css/modos.css</code>). <b>El modo</b> es una actitud: táctica (decidir y hacer, la de '
-            + 'partida), estrategia (mirar con calma), foco (solo la terminal) y todo (ver y buscar todo, nunca la de partida). <b>El mundo</b> es una parte '
-            + 'de la vida (<code>[mundos]</code>): trabajo, personal o ambos; cambia solo con su horario y a mano, y filtra la página entera.'),
-        parrafo('Los modos se distinguen por su ícono, y el puesto va en violeta (como la vista que se ve en la barra de una pantalla): un modo es una '
-            + 'forma de mirar la página. El mundo se distingue por su color: su nombre va en él (la línea bajo la cabecera, la de siempre). Táctica lleva el único número '
-            + 'de la página (cuántas decisiones esperan) junto a su ícono cuando no es la que se ve. Los tres lugares que se miraron; con el día inventado, '
-            + 'martes 11:45, en táctica y en el mundo del trabajo (por su horario). Un clic en un modo o en el mundo, en «pantalla completa», los cambia.')];
+        parrafo('Los tres lugares que se miraron, con el día inventado: martes 11:45, en táctica y en el mundo del trabajo. En «pantalla completa», un clic en un modo o en el mundo lo cambia.')];
     for (const vv of VARIANTES) {
         const r: Ruta = { variante: vv.clave, modo: 'tactica', escena: 'trabajo', mas: '' };
         h.push(`<h3 class="cat-tac-h">${esc(vv.nombre)}${vv.clave === ELEGIDA ? ' <span class="cat-tac-reco">· la elegida</span>' : ''}</h3>`,
@@ -283,7 +277,7 @@ export function seccionControles(): string {
 /** Qué cambia cada modo: una fila por cosa que cambia. */
 const CAMBIA: [string, Record<ClaveModo, string>][] = [
     ['lo que se ve', { tactica: 'Táctica: Ahora, Decidir y Hacer (su prototipo)', estrategia: 'proyectos, la primera de sus pestañas', foco: 'la terminal del hilo que se mira, sola', todo: 'el buscador sobre todo junto y las fuentes, cada una entera a un clic' }],
-    ['DASHBOARD', { tactica: 'táctica · día', estrategia: 'proyectos · tablero · decisiones (las de los módulos, si están); los encargos van a AGENTES y la deuda a tareas', foco: '— (no hay barra)', todo: 'todo · te esperan · tareas · casillas · correo · mensajes · lecturas · calendario · proyectos · periódicos · los de los módulos' }],
+    ['DASHBOARD', { tactica: 'táctica · decisiones · día', estrategia: 'proyectos · tablero · decisiones del registro (las de los módulos, si están); los encargos van a AGENTES y la deuda a tareas', foco: '— (no hay barra)', todo: 'todo · táctica · decisiones · tareas · casillas · correo · mensajes · lecturas · calendario · proyectos · periódicos · los de los módulos' }],
     ['la barra de hilos', { tactica: 'abierta: AGENTES y HILOS del mundo', estrategia: 'abierta, con HILOS plegada: se mira, no se atiende', foco: 'oculta', todo: 'abierta, con el archivo abierto' }],
     ['la terminal', { tactica: 'la de [terminal]', estrategia: 'la de [terminal]', foco: '110 columnas, al centro, sin fondo', todo: 'la de [terminal]' }],
     ['los avisos', { tactica: 'todos', estrategia: 'urgentes', foco: 'urgentes', todo: 'todos' }],
@@ -324,12 +318,7 @@ export function seccionTodo(): string {
         ['tareas', 'una fuente entera', 'las tareas, todas: sin filtros ni topes, con la deuda y lo que no tiene fecha; lo hecho, al final y tenue. «‹» vuelve a Todo'],
     ];
     const h = ['<section class="cat-modos">',
-        parrafo('<b>Todo</b> (<code>componentes/todo.ts</code>; el paso 5 de la propuesta) es ver y buscar todo, sin filtros ni topes: todas las tareas, '
-            + 'todos los correos, todas las esperas, con un buscador sobre todo junto. Nunca es la vista de partida, pero siempre está a un paso: su ícono '
-            + 'en la banda bajo la cabecera, <kbd>⌥⇧4</kbd>, «ver todo» y «+N más» en Táctica, y <kbd>⌘K</kbd>, que va a una cosa (su última fila abre Todo con lo escrito).'),
-        parrafo('Con un mundo puesto, Todo cuenta lo de los otros en vez de esconderlo: la persona pidió poder ver todo y buscar sobre todo, y un resultado '
-            + 'que falta porque es de otro mundo se pierde sin que se note. Falta el buscador de verdad: una búsqueda en el servidor sobre todas las fuentes '
-            + '(o, de a poco, en la página sobre lo que ya lee).')];
+        parrafo('Con el día inventado y el mundo del trabajo puesto: lo de los otros mundos se cuenta, no se esconde.')];
     for (const [mas, nombre, nota] of estados) {
         const r: Ruta = { variante: ELEGIDA, modo: 'todo', escena: 'trabajo', mas };
         h.push(`<h3 class="cat-tac-h">${esc(nombre)}</h3>`, parrafo(esc(nota)),
@@ -361,9 +350,7 @@ function tablaHorario(): string {
 
 export function seccionMundo(): string {
     const h = ['<section class="cat-modos">',
-        parrafo('<b>El mundo</b> (<code>[mundos]</code>, ya en los datos: cada espera y cada tarea traen el suyo) filtra la página entera: la barra (hilos y '
-            + 'agentes), el número de Táctica, las listas y el día. Se ve en una palabra en su color; con ambos, la palabra va en el '
-            + 'color del texto. La línea bajo la cabecera es la de siempre, con o sin mundo. Las escenas, en la banda (la variante B), con el día inventado:')];
+        parrafo('El mundo filtra la página entera: los hilos, los agentes, las listas y el día. Las escenas, con el día inventado.')];
     for (const e of ESCENAS) {
         const r: Ruta = { variante: ELEGIDA, modo: 'tactica', escena: e.clave, mas: '' };
         h.push(`<h3 class="cat-tac-h">${esc(e.nombre)}</h3>`, parrafo(esc(e.nota).replace(/`([^`]+)`/g, '<code>$1</code>')),
@@ -373,13 +360,11 @@ export function seccionMundo(): string {
 fuera = "personal"                       # el mundo fuera de todo horario; sin esto, ambos
 
 [mundos.trabajo]
-areas = ["equipo", "cliente"]
 rutas = ["empresa/", "clientes/"]
 horario = "lun-vie 9:00-19:00"           # o una lista: ["lun-vie 9:00-13:00", "lun-vie 14:00-19:00"]
 color = "cian"                           # opcional: una tinta del tema; sin esto, una por orden
 
 [mundos.personal]
-areas = ["personal"]
 rutas = ["casa/"]`;
     h.push('<h3 class="cat-tac-h">el menú del mundo</h3>',
         parrafo('Un clic en el mundo lo abre (en «pantalla completa», de verdad; aquí: '
@@ -392,7 +377,7 @@ rutas = ["casa/"]`;
         `<pre class="modos-config">${esc(ejemplo)}</pre>`, tablaHorario(),
         parrafo(`Tramos que entiende: ${['lun-vie 9:00-19:00', 'sáb-dom', 'lun,mié,vie 8:30-12', '20:00-23:00', 'vie 22:00-2:00'].map(t => `«${esc(t)}» → ${esc(decirTramo(leerTramo(t)))}`).join(' · ')}.`),
         '<h3 class="cat-tac-h">lo sin clasificar</h3>',
-        parrafo('Lo que no calza en ningún mundo (ni por su área ni por su carpeta) <b>se ve en todos</b>, con su marca: esconderlo sería perder lo que '
+        parrafo('Lo que no calza en ningún mundo (ni lo dice, ni por su carpeta) <b>se ve en todos</b>, con su marca: esconderlo sería perder lo que '
             + 'espera sin que se note. El menú del mundo dice cuántas cosas hay así, y «editar los mundos…» lleva a declararlas. En la barra, el hilo sin '
             + 'clasificar de las muestras («Investigación sobre la memoria de los ríos del sur») se ve en trabajo y en personal.'),
         '</section>');
@@ -464,6 +449,18 @@ export function atender(el: HTMLElement): boolean {
         if (!r) { ctx.avisar(`pondría el modo ${modoDe(id).nombre}`); return true; }
         // de Todo se sale sin lo buscado; al volver a Todo, sin buscar
         ir({ modo: id as ClaveModo, mas: '' });
+        return true;
+    }
+    // la banda: el ✕ vuelve a todo; el modo puesto abre la ventana de modos de verdad, con los del ejemplo
+    if (accion === 'modos-todo') {
+        if (r) ir({ modo: 'todo', mas: '' }); else ctx.avisar('volvería a todo');
+        return true;
+    }
+    if (accion === 'modos-ventana') {
+        void import('../web/modos-ventana').then(async W => {
+            await W.abrir({ fuente: () => ({ lista: MODOS, activo: r?.modo ?? id, solo: null }), editar: () => ctx.avisar('iría a ⚙ modos'),
+                elegir: k => { if (r) ir({ modo: k as ClaveModo, mas: '' }); else ctx.avisar(`pondría el modo ${modoDe(k).nombre}`); } });
+        });
         return true;
     }
     if (accion === 'modos-menu') {

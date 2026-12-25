@@ -96,11 +96,19 @@ class Tarea:
     #: lo último que dejó un agente que la trabajó solo («preparado 2026-09-25»): el estado y
     #: la fecha. telar no lo interpreta; lo muestra.
     avance: str = ""
-    #: a qué parte de la vida pertenece («trabajo», «personal»): el dashboard filtra por aquí
+    #: por qué la tiene que hacer la persona y no un agente («pago · transferir desde su cuenta»); "" si no lo dice
+    impedimento: str = ""
+    #: la decisión de la persona que la tarea espera, por su dirección (`pregunta:casa/x`); "" si no espera una
+    decision: str = ""
+    #: a qué parte de la vida pertenece: uno de los mundos de `[mundos]` («trabajo», «personal»); "" si no lo dice
+    mundo: str = ""
+    #: la forma de antes del mundo: se lee, y telar.mundos la traduce
     area: str = ""
-    #: el color de la palabra de `avance` (azul, verde, rojo…); vacío, el de fábrica
-    #: quién la hace, si no es la persona («Carla»); vacío es suya. El dashboard filtra «mías / de otros».
+    #: quién la hace («Carla»); vacío, no lo dice. Si es de la persona lo dice telar.mias, no este campo
     dueno: str = ""
+    #: quién puede moverla ahora (`agente`, `persona`, `tercero`, `nadie`), si la tarea lo dice
+    quien_la_tiene: str = ""
+    #: el color de la palabra de `avance` (azul, verde, rojo…); vacío, el de fábrica
     color: str = ""
     #: cuánto toma: «rapida» (media hora o menos) o «larga» (horas o días); "" sin decir. «foco» las separa
     tamano: str = ""
@@ -113,6 +121,17 @@ class Tarea:
     de: str = ""
     #: de cuándo es (AAAA-MM-DD), si el proveedor lo dice: en una pestaña de lectura, lo más nuevo arriba
     fecha: str = ""
+    #: el día desde el que pide atención (AAAA-MM-DD), el `desde` de una tarea del tipo `tarea`: antes no sale en las listas de
+    #: trabajo, y se cuenta aparte. "": desde ya. (`desde`, aquí, es otra cosa)
+    aparece: str = ""
+    #: de qué nace, si no es de lo de siempre («cadencia»: del ritmo del proyecto); `clase` es la del ítem
+    clase_tarea: str = ""
+    #: los ids de las fechas que prepara (telar.cobertura): lo que nombra el `sobre` de una de cadencia
+    prepara: tuple[str, ...] = ()
+    #: los ids de las fechas con que sube su prioridad (telar.se_acerca); vacío si no nombra ninguna, o si la suya está escrita
+    sube_con: tuple[str, ...] = ()
+    #: si se cerró por deducción y nadie lo ha confirmado: (cómo quedó, su línea de cierre, qué día); () en las demás
+    cierre: tuple[str, str, str] = ()
     #: desde cuándo la tiene otro (AAAA-MM-DD[ HH:MM]): la línea de su historia que la puso a esperar o le dio dueño, o
     #: su creación. Solo en las que esperan a alguien o tienen dueño (la vista «esperando»); "" en las demás
     desde: str = ""
@@ -148,6 +167,10 @@ class Tarea:
                 "en_curso": self.en_curso,
                 "origen": self.origen,
                 "avance": self.avance,
+                "impedimento": self.impedimento,
+                "decision": self.decision,
+                "quien_la_tiene": self.quien_la_tiene,
+                "mundo": self.mundo,
                 "area": self.area,
                 "color": self.color,
                 "dueno": self.dueno,
@@ -156,6 +179,11 @@ class Tarea:
                 "estrella": self.estrella,
                 "de": self.de,
                 "fecha": self.fecha,
+                "aparece": self.aparece,
+                "clase_tarea": self.clase_tarea,
+                "prepara": list(self.prepara),
+                "sube_con": list(self.sube_con),
+                "cierre": {"como": self.cierre[0], "razon": self.cierre[1], "fecha": self.cierre[2]} if self.cierre else None,
                 "desde": self.desde,
                 "ultimo": ({"fecha": self.ultimo[0], "tipo": self.ultimo[1], "texto": self.ultimo[2]}
                            if self.ultimo else None),
@@ -596,10 +624,11 @@ class DeComando(_Base):
         [{"id": "T84", "texto": "Medir el alcance", "prioridad": "alta",
           "vence": "2026-06-30", "etiquetas": ["faro"], "enlace": "https://…",
           "espera": "@quien", "hecha": false, "en_curso": false,
-          "avance": "preparado 2026-09-25", "area": "trabajo",
+          "avance": "preparado 2026-09-25", "mundo": "trabajo",
           "de": "ana", "fecha": "2026-11-18"}]
 
-    De todo eso, solo `texto` es obligatorio. `prioridad`, `de` (quién la dejó) y `fecha` (de cuándo es) pueden venir
+    De todo eso, solo `texto` es obligatorio. `mundo` es uno de los declarados en `[mundos]` (el `area` de antes se sigue
+    leyendo, con las `areas` de cada mundo). `prioridad`, `de` (quién la dejó) y `fecha` (de cuándo es) pueden venir
     también dentro de `campos` (`{"campos": {"prioridad": "alta", "de": "ana"}}`); lo del nivel de la fila manda. Sin
     `fecha`, la de su id si empieza con una (`2026-11-18-algo`). Con ellos se ordena una pestaña de lectura (la de
     un feed: lo que se mandó la persona, después por prioridad, y lo más nuevo arriba).
@@ -628,7 +657,7 @@ class DeComando(_Base):
         if detalle is not None and (not isinstance(detalle, list) or not detalle
                                     or not all(isinstance(x, str) for x in detalle)):
             raise ErrorDeProveedor(f"proveedores.{cfg.nombre}.detalle: se esperaba una lista de palabras con {{id}}")
-        #: la ficha de una tarea (`telar tarea`): una página con acciones; ver docs/contratos.md
+        #: la ficha de una tarea (`telar objeto tarea:<id> ficha`): una página con acciones; ver docs/contratos.md
         self.detalle = tuple(detalle or ())
         self.alcance = f"corre `{' '.join(self.comando)}` y lee su JSON"
 
@@ -736,6 +765,7 @@ def _tarea_de_json(datos: object, origen: str, indice: int) -> Tarea:
         en_curso=bandera("en_curso"),
         origen=texto_de("origen") or origen,
         avance=texto_de("avance"),
+        mundo=texto_de("mundo"),
         area=texto_de("area"),
         color=texto_de("color"),
         dueno=texto_de("dueno"),
@@ -763,12 +793,15 @@ class DeTipo(_Base):
         gmail   = { personal = "yo@gmail.com", "*" = "yo@trabajo.com" }   # opcional
 
     Entran las que no están cerradas ni en «algún día». En la ficha, un origen `gmail:<id>` se abre como el
-    correo en Gmail, con la cuenta de su área (`gmail`, o `*` para las demás), y una ruta relativa como
+    correo en Gmail, con la cuenta de su mundo (`gmail`, o `*` para los demás), y una ruta relativa como
     archivo de la raíz (la del repositorio git de las tareas, o `raiz`).
     """
 
-    def __init__(self, cfg: ConfigProveedor) -> None:
+    def __init__(self, cfg: ConfigProveedor, config=None) -> None:
+        """`config`: la configuración entera, para los `[mundos]` de la ficha (a cuál se puede pasar una tarea y de cuál es
+        la que no lo dice). Sin ella, la ficha no ofrece cambiarlo."""
         self.nombre = cfg.nombre
+        self.config = config
         opciones = cfg.opciones
         carpeta = opciones.get("carpeta")
         if not isinstance(carpeta, str) or not carpeta.strip():
@@ -780,7 +813,7 @@ class DeTipo(_Base):
         self.detalle = tuple(detalle or ())
         gmail = opciones.get("gmail", {})
         if not isinstance(gmail, dict) or not all(isinstance(v, str) for v in gmail.values()):
-            raise ErrorDeProveedor(f"proveedores.{cfg.nombre}.gmail: se esperaba una tabla área → cuenta")
+            raise ErrorDeProveedor(f"proveedores.{cfg.nombre}.gmail: se esperaba una tabla mundo → cuenta")
         self.gmail = dict(gmail)
         # contra qué se resuelve una ruta relativa (un origen «proyectos/x/README.md»): `raiz`, o la raíz
         # del repositorio git donde viven las tareas
@@ -795,6 +828,8 @@ class DeTipo(_Base):
 
     # ── la ficha: la página de una tarea, con las acciones del tipo ──
 
+    #: si la ficha ofrece cambiarle el mundo: el archivo lo guarda
+    CON_MUNDO = True
     #: el color de la propuesta del agente, por su estado
     COLOR_PROPUESTA = {"preparado": "verde", "cerrar": "cian", "pregunta": "amarillo", "choca": "rojo"}
     #: un archivo nombrado en un texto, relativo a la raíz: lo que «abrir lo preparado» abre
@@ -811,10 +846,8 @@ class DeTipo(_Base):
         escribe en un hilo), `mensaje_procesar` y `mensaje_escribir` (qué recibe el hilo; `{id}`, `{direccion}`, `{texto}`),
         y `equipo` (a quién se puede asignar)."""
         from telar.tipos import tarea as tipo
-        from telar.tipos.indice import compartido
 
-        indice = compartido(self.carpeta, tipo.ARCHIVO)
-        t, version = indice.obtener(id)
+        t, version = self._una(id)
         agente = self._opcion("agente", "el agente")
         prop = _propuesta(t)
         partes = [t.estado, f"P{t.prioridad}"]
@@ -823,7 +856,13 @@ class DeTipo(_Base):
             partes.append({"rapida": "rápida"}.get(t.tamano, t.tamano))
         if t.vence:
             partes.append(f"vence {t.vence}")
-        if t.espera:
+        if t.por_aparecer(date.today()):
+            partes.append(f"se muestra desde el {t.desde}")
+        if t.clase != tipo.CLASES[0]:
+            partes.append(t.clase)
+        if t.decision_que_espera:
+            partes.append(f"espera {tipo.dice_espera(t.espera)}")
+        elif t.espera:
             partes.append(f"espera a {t.espera}")
         if t.dueno:
             partes.append(f"la hace {t.dueno}")
@@ -836,11 +875,24 @@ class DeTipo(_Base):
                      "choca": "chocó al subir"}.get(prop["estado"], prop["estado"])
             bloques.append({"titulo": f"{agente} · {verbo} · {prop['fecha']}", "texto": prop["texto"],
                             "destacado": True, "color": self.COLOR_PROPUESTA.get(prop["estado"], "azul")})
+        if t.decision_que_espera:
+            bloques.append({"titulo": "espera tu decisión", "destacado": True, "color": "amarillo",
+                            "items": [{"titulo": t.decision_que_espera, "enlace": t.decision_que_espera}]})
+        if t.impedimento:
+            categoria = tipo.categoria_impedimento(t.impedimento)
+            bloques.append({"titulo": f"la haces tú, por {tipo.IMPEDIMENTOS.get(categoria, 'un impedimento')}",
+                            "texto": t.impedimento, "destacado": True, "color": "naranja"})
+        if t.cierre_inferido:
+            cierre = t.ultimo_cierre
+            bloques.append({"titulo": f"cierre inferido · {cierre.fecha}", "destacado": True, "color": "amarillo",
+                            "texto": f"{cierre.texto}\n\nSe cerró por deducción, sin una fuente directa. Confírmalo o, si no es así, reábrela."})
+        if t.cierra_cuando:
+            bloques.append({"titulo": "se cierra cuando", "texto": t.cierra_cuando})
         if t.contexto:
             bloques.append({"texto": t.contexto})
-        enlaces = [{"titulo": f"{nombre}: {uri}", "enlace": self._enlace(uri, t.area)}
-                   for nombre, uri in (("origen", t.origen), ("trabajo", t.trabajo)) if uri]
-        archivo = self.carpeta / f"{id}.md"
+        enlaces = [{"titulo": f"{nombre}: {uri}", "enlace": self._enlace(uri, self._mundo(t), t.area)}
+                   for nombre, uri in (("origen", t.origen), ("trabajo", t.trabajo), *(("sobre", x) for x in t.sobre)) if uri]
+        archivo = self._archivo(id)
         try:
             relativa = str(archivo.relative_to(self.raiz))
         except ValueError:
@@ -859,8 +911,18 @@ class DeTipo(_Base):
                  "subtitulo": " · ".join(partes), "bloques": bloques,
                  "acciones": _recortar(self._acciones(t, prop, agente), 12), "version": version}, version)
 
+    def _una(self, id: str):
+        """(la tarea, su versión), de su carpeta."""
+        from telar.tipos import tarea as tipo
+        from telar.tipos.indice import compartido
+
+        return compartido(self.carpeta, tipo.ARCHIVO).obtener(id)
+
+    def _archivo(self, id: str) -> Path:
+        return self.carpeta / f"{id}.md"
+
     def _acciones(self, t, prop, agente: str) -> list[dict]:
-        from telar import objetos
+        from telar import mundos, objetos
         from telar.tipos import tarea as tipo
 
         procesar = self._opcion("mensaje_procesar")
@@ -898,13 +960,20 @@ class DeTipo(_Base):
             acciones.append({**accion("responder", "responder", texto="{texto}"), "pide": "tu respuesta", "principal": True})
         if not any(a.get("tipo") == "hilo" for a in acciones):
             acciones.append({"nombre": "trabajar en un hilo", "tipo": "hilo", "principal": not acciones})
+        if t.cierre_inferido:
+            acciones.append({**accion("✓ confirmar el cierre", "confirmar", nota="{texto}"), "confirmar": True, "rol": "confirmar",
+                             "opcional": "con qué se comprobó (opcional)"})
+            acciones.append(accion("reabrir", "reabrir"))
         if not cerrada:
             if escribir:
                 # queda anotado en la tarea, y va al hilo donde se trabaja
                 acciones.append({**accion(f"↩ escribirle a {escribir_a}", "anotar", texto=f"le escribí a {escribir_a} en un hilo: {{texto}}"),
                                  "pide": f"qué le dices a {escribir_a}", "mensaje": llenar(escribir), "al_hilo": True})
             acciones.append({**accion("nota", "anotar", texto="{texto}"), "pide": "la nota"})
-            acciones.append({**accion("nueva fecha…", "reagendar", fecha="{texto}"), "pide": "la nueva fecha (AAAA-MM-DD o +Nd)", "rol": "fecha"})
+            acciones.append({**accion("cuándo vence…", "reagendar", fecha="{texto}"), "pide": "cuándo vence (AAAA-MM-DD o +Nd; «none»: sin fecha)", "rol": "fecha"})
+            # `valor`: hasta cuándo está pospuesta ahora
+            acciones.append({**accion("posponer…", "posponer", fecha="{texto}"), "pide": "hasta qué día no se muestra (AAAA-MM-DD o "
+                             "+Nd; «none»: desde ya)", "rol": "desde", "valor": t.desde if t.por_aparecer(date.today()) else ""})
             acciones.append({**accion("esperar a…", "esperar", quien="{texto}"), "pide": "a quién («none»: deja de esperar)",
                              "rol": "espera", "opciones": self._personas()})
             acciones.append({**accion("prioridad…", "editar", prioridad="{texto}"), "pide": "la prioridad (P0 la más alta, P3)",
@@ -913,15 +982,22 @@ class DeTipo(_Base):
                              "rol": "dueno", "opciones": self._personas()})
             acciones.append({**accion("tamaño…", "editar", tamano="{texto}"), "pide": "rapida (media hora o menos) o larga (horas o días)",
                              "rol": "tamano", "opciones": list(tipo.TAMANOS)})
+            if self.CON_MUNDO and (hay := mundos.declarados(self.config)):
+                # `valor`: el de ahora (el que dice, o el de la carpeta de su proyecto), que el subtítulo no dice
+                acciones.append({**accion("mundo…", "editar", mundo="{texto}"), "pide": "a qué mundo pertenece («none»: el de "
+                                 "la carpeta de su proyecto)", "rol": "mundo", "opciones": list(hay), "valor": self._mundo(t)})
             for etiqueta, rol, si, no in (("estrella", "estrella", "★ quitar la estrella", "☆ marcar con estrella"),
                                           ("equipo", "equipo", "◉ dejar de compartir con el equipo", "○ compartir con el equipo")):
                 tiene = etiqueta in t.etiquetas
                 nuevas = [e for e in t.etiquetas if e != etiqueta] if tiene else [*t.etiquetas, etiqueta]
                 acciones.append({**accion(si if tiene else no, "editar", etiquetas=nuevas), "rol": rol})
-            acciones.append({**accion("✓ hecha", "completar"), "confirmar": True, "rol": "hecha"})
+            # la razón es opcional para la persona; un agente que corre una de estas la dice en `texto`
+            acciones.append({**accion("✓ hecha", "completar", nota="{texto}"), "confirmar": True, "rol": "hecha",
+                             "opcional": "cómo se sabe, o qué pasó (opcional)"})
             if procesar and not (prop and prop["estado"] == "cerrar"):
-                acciones.append(y_procesar(accion("✓ hecha y procesar ahora", "completar")))
-            acciones.append({**accion("descartar", "cerrar", como="descartada"), "confirmar": True, "rol": "descartar"})
+                acciones.append(y_procesar(accion("✓ hecha y procesar ahora", "completar", nota="{texto}")))
+            acciones.append({**accion("descartar", "cerrar", como="descartada", nota="{texto}"), "confirmar": True, "rol": "descartar",
+                             "opcional": "por qué no se hace (opcional)"})
         return acciones
 
     def _personas(self) -> list[str]:
@@ -936,11 +1012,17 @@ class DeTipo(_Base):
                 vistos.setdefault(t.dueno.casefold(), t.dueno)
         return sorted(vistos.values(), key=str.casefold)
 
-    def _enlace(self, uri: str, area: str) -> str:
+    def _mundo(self, t) -> str:
+        """El mundo de la tarea, con los `[mundos]` de la configuración; sin ella, el que dice su archivo."""
+        from telar import mundos
+
+        return mundos.de_tarea(self.config, t.mundo, t.proyecto, t.area) if self.config is not None else t.mundo
+
+    def _enlace(self, uri: str, mundo: str, area: str = "") -> str:
         if not uri:
             return ""
         if uri.startswith("gmail:"):
-            cuenta = self.gmail.get(area) or self.gmail.get("*") or "0"
+            cuenta = self.gmail.get(mundo) or self.gmail.get(area) or self.gmail.get("*") or "0"
             return f"https://mail.google.com/mail/?authuser={cuenta}#all/{uri[6:]}"
         if uri.startswith(("http://", "https://")):
             return uri
@@ -951,26 +1033,110 @@ class DeTipo(_Base):
         from telar.tipos import tarea as tipo
         from telar.tipos.indice import compartido
 
-        indice = compartido(self.carpeta, tipo.ARCHIVO)
-        salida = []
-        for t, _version in indice.consultar(lambda x: not x.cerrada_ya and x.estado != "algun-dia"):
-            etiquetas = tuple(e.lstrip("#").lower() for e in t.etiquetas)
-            salida.append(Tarea(
-                id=t.id, texto=t.titulo.strip() or t.id,
-                prioridad=_prioridad({0: "alta", 1: "alta", 2: "media", 3: "baja"}.get(t.prioridad), f"{t.id}.prioridad"),
-                nivel=t.prioridad if t.prioridad in (0, 1, 2, 3) else None,
-                vence=_fecha(t.vence or None, f"{t.id}.vence"),
-                etiquetas=etiquetas,
-                # en la lista, el enlace como está escrito (el de la ficha se abre: `_enlace`)
-                enlace=t.trabajo or t.origen,
-                espera=("@" + (t.espera or "alguien").lstrip("@")) if t.estado == "espera" else "",
-                origen=t.proyecto,
-                avance=t.avance, area=t.area, dueno=t.dueno, tamano=t.tamano,
-                estrella="estrella" in etiquetas,
-                destacada=t.prioridad == 0 or "estrella" in etiquetas,
-                **(de_otro(t) if t.estado == "espera" or t.dueno.strip() else {}),
-            ))
-        return salida
+        return [en_el_dia(t) for t, _version in compartido(self.carpeta, tipo.ARCHIVO).consultar(va_en_el_dia)]
+
+
+def va_en_el_dia(t) -> bool:
+    """Si una tarea del tipo `tarea` entra en el día: no está cerrada ni en «algún día». La que todavía no toca (`desde`) va con
+    su fecha (`aparece`), y quien arma la lista la pone aparte (telar.servicios.hoy). También la que se cerró por deducción y nadie ha
+    confirmado: va hecha, con su `cierre`, y solo sale donde se piden (telar.ordenes.pendientes, `de_proveedores`)."""
+    return t.cierre_inferido if t.cerrada_ya else t.estado != "algun-dia"
+
+
+def en_el_dia(t) -> Tarea:
+    """Una tarea del tipo `tarea` (telar.tipos.tarea) como la dan los proveedores."""
+    from telar.cobertura import que_prepara
+    from telar.se_acerca import que_nombra
+    from telar.tipos import tarea as tipo
+
+    etiquetas = tuple(e.lstrip("#").lower() for e in t.etiquetas)
+    return Tarea(
+        id=t.id, texto=t.titulo.strip() or t.id,
+        prioridad=_prioridad({0: "alta", 1: "alta", 2: "media", 3: "baja"}.get(t.prioridad), f"{t.id}.prioridad"),
+        nivel=t.prioridad if t.prioridad in (0, 1, 2, 3) else None,
+        vence=_fecha(t.vence or None, f"{t.id}.vence"),
+        etiquetas=etiquetas,
+        # en la lista, el enlace como está escrito (el de la ficha se abre: `_enlace`)
+        enlace=t.trabajo or t.origen,
+        espera=(tipo.dice_espera(t.espera) if t.decision_que_espera else "@" + (t.espera or "alguien").lstrip("@"))
+        if t.estado == "espera" else "",
+        impedimento=t.impedimento, decision=t.decision_que_espera,
+        origen=t.proyecto,
+        avance=t.avance, mundo=t.mundo, area=t.area, dueno=t.dueno, quien_la_tiene=t.quien_la_tiene, tamano=t.tamano,
+        aparece=t.desde, clase_tarea=t.clase if t.clase != tipo.CLASES[0] else "",
+        prepara=tuple(que_prepara(t)), sube_con=tuple(que_nombra(t)),
+        estrella="estrella" in etiquetas,
+        destacada=t.prioridad == 0 or "estrella" in etiquetas,
+        **({"hecha": True, "cierre": (t.estado, c.texto, t.cerrada or c.fecha)} if (c := t.ultimo_cierre) else {}),
+        **(de_otro(t) if t.estado == "espera" or t.dueno.strip() else {}),
+    )
+
+
+class DeCarpeta(DeTipo):
+    """Las tareas que viven junto a lo suyo (telar.tareas_de_carpeta): no se declaran como proveedor, porque las declara el
+    repositorio donde están, y salen en el día con las otras, bajo el nombre de las del tipo `tarea` (`nombre_de`). La ficha
+    y las acciones son las mismas, con lo que ese proveedor diga de la casa (`agente`, los mensajes, `equipo`); solo no
+    ofrece cambiarles el mundo, que sale de su carpeta."""
+
+    CON_MUNDO = False
+
+    def __init__(self, ctx, id: str = "") -> None:
+        from telar import tareas_de_carpeta as mod
+
+        self.ctx = ctx
+        self.lugar = (mod.buscar(ctx.config, id) or [None])[0] if id else None
+        suyo = _del_tipo(ctx.config)
+        opciones = {**(suyo.opciones if suyo else {}), "raiz": str(self.lugar.raiz if self.lugar else ctx.config.raiz),
+                    "carpeta": str(self.lugar.ruta if self.lugar else ctx.config.raiz)}
+        super().__init__(ConfigProveedor(nombre=nombre_de(ctx.config), opciones=opciones), ctx.config)
+
+    def _una(self, id: str):
+        from telar.servicios import tipos as servicio
+
+        t = servicio.obtener(self.ctx, id)
+        return t, t.version
+
+    def _personas(self) -> list[str]:
+        from telar import tareas_de_carpeta as mod
+
+        equipo = getattr(self, "_opciones", {}).get("equipo", [])
+        vistos = {p.casefold(): p for p in equipo if isinstance(p, str)}
+        for _, t, _version in mod.leer(self.ctx.config, todas=True)[0]:
+            if t.dueno:
+                vistos.setdefault(t.dueno.casefold(), t.dueno)
+        return sorted(vistos.values(), key=str.casefold)
+
+    def leidas(self) -> tuple[list[Item], list[str]]:
+        """(las del día, como ítems; por qué no se leyó alguna)."""
+        from telar.servicios import tipos as servicio
+
+        tareas, fallas = servicio.lista_de_carpetas(self.ctx, cual=va_en_el_dia)
+        items = []
+        for t in tareas:
+            try:
+                items.append(item := en_el_dia(t).item(proveedor=self.nombre))
+                item.datos["repo"] = t.repo
+            except ErrorDeProveedor as e:  # una fecha mal escrita a mano: se dice cuál, y salen las demás
+                fallas[t.archivo] = str(e)
+        return items, [f"{k}: {v}" for k, v in fallas.items()]
+
+    def activas(self, dia: date) -> list[Tarea]:
+        from telar.servicios import tipos as servicio
+
+        return [en_el_dia(t) for t in servicio.lista_de_carpetas(self.ctx, cual=va_en_el_dia)[0]]
+
+
+def _del_tipo(config) -> ConfigProveedor | None:
+    """El proveedor encendido de las tareas del tipo `tarea` (`tipo = "tipo"`), o None."""
+    return next((p for p in config.proveedores_activos() if p.opciones.get("tipo") == "tipo"), None)
+
+
+def nombre_de(config) -> str:
+    """Bajo qué proveedor salen las tareas que viven junto a lo suyo: el de las del tipo `tarea`, que son lo mismo; sin él,
+    «tareas», si no es el nombre de otro."""
+    if (suyo := _del_tipo(config)) is not None:
+        return suyo.nombre
+    return "tareas" if all(p.nombre != "tareas" for p in config.proveedores_activos()) else "tareas-de-carpeta"
 
 
 #: una línea `[edita]` que solo nombra los campos que cambió («proyecto, tamano»): no es algo que pasó

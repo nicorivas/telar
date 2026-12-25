@@ -39,13 +39,18 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
+import sys
+import time
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
 from telar import entorno as mod_entorno
 from telar.config import Config
 from telar.mux.base import (
+    Ciego,
     Direccion,
     ErrorDeMux,
     MultiplexorBase,
@@ -57,7 +62,8 @@ from telar.mux.base import (
     comprobar_direccion,
 )
 
-__all__ = ["Tmux", "construir"]
+__all__ = ["Tmux", "construir", "correr", "fijar_carpeta", "hay_sesion", "orden_tmux", "ruta_socket", "servidores",
+           "un_solo_servidor"]
 
 #: un nombre de buffer distinto para cada texto que se pega: dos pegados a la vez no se pisan
 _BUFFERS = itertools.count(1)
@@ -138,6 +144,338 @@ GANCHOS_FOCO = ("session-window-changed", "client-session-changed", "client-atta
 
 #: Una ruta que se puede poner entre comillas simples en la orden de un gancho sin citarla de nuevo.
 RUTA_CITABLE = re.compile(r"[A-Za-z0-9_./~+-]+")
+
+
+# ── vivo, muerto o no lo veo ─────────────────────────────────────────────────
+#
+# tmux habla con su servidor por un socket, de fábrica un archivo en /tmp (`/tmp/tmux-<uid>/default`; ver «el socket»). Si el archivo no está, el
+# cliente dice «error connecting to <ruta> (No such file or directory)»; si está y nadie escucha, «no server running on
+# <ruta>». Lo primero era «muerto» para telar, y no siempre lo es: la limpieza de /tmp (macOS, `tmp_cleaner`: lo que
+# lleva tres días sin tocarse; systemd-tmpfiles, treinta) se lleva el archivo con el servidor vivo y todas sus ventanas
+# adentro. Conectarse no le cambia la fecha, así que un servidor de semanas cae. Entonces telar veía «no hay ventanas»:
+# olvidaba lo que sabía de cada una y, al abrir un hilo, levantaba un segundo servidor en la misma ruta, que dejaba al
+# primero aislado.
+#
+# Ahora son tres respuestas. Si no pudo conectarse, se busca el servidor de tmux de esta persona que sigue atado a esa
+# ruta (el núcleo guarda la dirección aunque el archivo no esté: /proc/net/unix en Linux, lsof en macOS). Ninguno: está
+# muerto, como siempre (`SinSesion`). Uno: se le manda SIGUSR1, que es como tmux pide que vuelva a crear su socket
+# (server.c), y se reintenta una vez. Si no alcanza, o hay más de uno, o no se pudo saber: `Ciego`, y nadie crea ni
+# borra nada.
+
+#: cuánto se espera (segundos) a que el servidor rehaga su socket después del SIGUSR1
+ESPERA_SOCKET = 2.0
+
+#: lo que tmux dice cuando no pudo conectarse a su servidor, con la ruta del socket. Un tmux muy viejo no la dice
+#: («failed to connect to server»)
+_NO_CONECTA = ("no server running on ", "error connecting to ")
+
+
+def _sin_conexion(stderr: str) -> str | None:
+    """La ruta del socket si tmux no pudo conectarse a su servidor ("" si no la dijo); None si fue otra queja."""
+    for renglon in reversed((stderr or "").splitlines()):
+        r = renglon.strip()
+        if r.startswith(_NO_CONECTA[0]):
+            return r[len(_NO_CONECTA[0]):].strip()
+        if r.startswith(_NO_CONECTA[1]):
+            resto = r[len(_NO_CONECTA[1]):]
+            ruta, parentesis, _ = resto.rpartition(" (")  # «… (No such file or directory)»
+            return (ruta if parentesis else resto).strip()
+        if "failed to connect" in r.lower():
+            return ""
+    return None
+
+
+# ── el socket: el de siempre, o uno propio ───────────────────────────────────
+#
+# De fábrica, telar le pregunta a `tmux` a secas, y tmux decide el socket con su regla: el de `$TMUX` adentro de tmux, si
+# no `<$TMUX_TMPDIR o /tmp>/tmux-<uid>/default`. En /tmp lo borra la limpieza (macOS, tres días sin tocarse; systemd-
+# tmpfiles, treinta), con el servidor vivo. `[tmux] carpeta` en la configuración lo saca de ahí: es el `TMUX_TMPDIR` de
+# telar, y desde ese momento cada llamada a tmux de este proceso va con `-S <carpeta>/tmux-<uid>/default` (aunque `$TMUX`
+# diga otro: el de un panel de antes del cambio), y lo que este proceso lance hereda `TMUX_TMPDIR`. Lo fija `cli.main`
+# al cargar la configuración (`fijar_carpeta`), una vez por proceso: un proceso no cambia de socket a mitad de camino (un
+# `telar serve` que relee su configuración sigue en el suyo hasta que se reinicia). Sin la clave, nada cambia: no hay -S
+# y manda la regla de tmux. La mudanza de un socket al otro, con el reinicio de tmux, es `telar tmux mudar-socket`
+# (telar.socket_propio).
+
+#: la carpeta propia de fábrica (la que propone `telar tmux mudar-socket`): fuera de /tmp, en el estado de la persona
+CARPETA_PROPIA = "~/.local/state/telar/tmux"
+
+#: el socket que este proceso usa por decisión de telar (None: el de la regla de tmux) y la carpeta de donde salió
+_fijo: Path | None = None
+_carpeta_fija: str = ""
+_fijado = False
+
+
+def socket_de(carpeta: str | Path) -> Path:
+    """El socket que tmux usaría con `TMUX_TMPDIR=<carpeta>`: `<carpeta, resuelta>/tmux-<uid>/default`."""
+    return Path(os.path.realpath(os.path.expanduser(str(carpeta)))) / f"tmux-{os.getuid()}" / "default"
+
+
+def socket_por_defecto() -> Path:
+    """El socket de un `tmux` a secas desde este proceso, sin lo que telar haya fijado: el de `$TMUX` si está puesto
+    (adentro de tmux), si no `<$TMUX_TMPDIR o /tmp, resuelta>/tmux-<uid>/default`. Es la regla de tmux (tmux.c,
+    `make_label`)."""
+    dentro = os.environ.get("TMUX", "")
+    if dentro and not dentro.startswith(","):
+        return Path(dentro.split(",")[0])
+    base = os.environ.get("TMUX_TMPDIR") or ""
+    if not base or not os.path.isdir(base):
+        base = "/tmp"
+    return Path(os.path.realpath(base)) / f"tmux-{os.getuid()}" / "default"
+
+
+def socket_de_siempre() -> Path:
+    """El de /tmp, el que tmux usa sin `TMUX` ni `TMUX_TMPDIR`: el que se deja al mudarse a uno propio."""
+    return Path(os.path.realpath("/tmp")) / f"tmux-{os.getuid()}" / "default"
+
+
+def ruta_socket() -> Path:
+    """El socket con que habla tmux desde este proceso: el que fijó telar (`[tmux] carpeta`), o el de la regla de tmux
+    (`socket_por_defecto`)."""
+    return _fijo if _fijo is not None else socket_por_defecto()
+
+
+def carpeta_fija() -> str:
+    """La carpeta propia de este proceso (`[tmux] carpeta`, resuelta), o "" si manda la regla de tmux."""
+    return _carpeta_fija
+
+
+def fijar_carpeta(carpeta: str | None, *, forzar: bool = False) -> None:
+    """Lo que dice `[tmux] carpeta` (vacío o None: nada) para el resto de este proceso: el socket va con -S y el entorno
+    lleva `TMUX_TMPDIR`, para lo que se lance. La primera vez manda; las siguientes no cambian nada salvo con `forzar`
+    (la mudanza, que pasa de un socket al otro a propósito, y las pruebas). Deja hecha la carpeta del socket (0700, como
+    la haría tmux, que con -S no la hace)."""
+    global _fijo, _carpeta_fija, _fijado
+    if _fijado and not forzar:
+        return
+    _fijado = True
+    if not carpeta:
+        _fijo, _carpeta_fija = None, ""
+        return
+    base = os.path.realpath(os.path.expanduser(str(carpeta)))
+    _fijo, _carpeta_fija = socket_de(base), base
+    os.environ["TMUX_TMPDIR"] = base
+    try:
+        _fijo.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        Path(base).chmod(0o700)
+    except OSError:
+        pass  # sin poder hacerla, tmux lo dice al levantar el servidor
+
+
+def fijar_socket(socket: str | Path | None) -> None:
+    """Un socket explícito para el resto de este proceso (None: el de la regla), sin tocar el entorno: lo usa la mudanza
+    para mirar y matar el servidor viejo por su ruta."""
+    global _fijo, _carpeta_fija, _fijado
+    _fijado = True
+    _fijo, _carpeta_fija = (Path(socket), "") if socket else (None, "")
+
+
+def soltar() -> None:
+    """Vuelve a la regla de tmux y deja que la próxima `fijar_carpeta` mande (las pruebas)."""
+    global _fijo, _carpeta_fija, _fijado
+    _fijo, _carpeta_fija, _fijado = None, "", False
+
+
+def argumentos_socket() -> list[str]:
+    """`["-S", <socket>]` si telar fijó uno; [] si manda la regla de tmux (y nada cambia)."""
+    return ["-S", str(_fijo)] if _fijo is not None else []
+
+
+def orden_tmux(*args: str) -> list[str]:
+    """La orden de tmux que corre `args` con el socket de este proceso: `tmux [-S <socket>] <args>`. Para quien llama a
+    tmux sin pasar por `correr` (un `execvp`, una orden que no necesita lo de «no lo veo»)."""
+    return [PROGRAMA, *argumentos_socket(), *args]
+
+
+def _formas(ruta: str | Path) -> set[str]:
+    """La ruta tal cual y con su carpeta resuelta (en macOS /tmp es /private/tmp): el núcleo la guarda como se ató."""
+    ruta = str(ruta)
+    carpeta, _, nombre = ruta.rpartition("/")
+    return {ruta, f"{os.path.realpath(carpeta or '/')}/{nombre}"}
+
+
+def misma_ruta(a: str | Path, b: str | Path) -> bool:
+    """¿Son el mismo socket? Con la carpeta resuelta (en macOS /tmp es /private/tmp)."""
+    return bool(_formas(a) & _formas(b))
+
+
+def _servidores_proc(rutas: set[str]) -> list[int] | None:
+    """Linux: los sockets atados a `rutas` (/proc/net/unix, que sigue diciendo la ruta aunque el archivo no esté) y los
+    procesos tmux de esta persona que los tienen abiertos (/proc/<pid>/fd). None si /proc no se deja leer."""
+    try:
+        tabla = Path("/proc/net/unix").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    inodos = set()
+    for renglon in tabla.splitlines()[1:]:
+        partes = renglon.split(None, 7)
+        if len(partes) == 8 and partes[7].strip() in rutas:
+            inodos.add(f"socket:[{partes[6]}]")
+    if not inodos:
+        return []
+    yo, pids = os.getuid(), []
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            if d.stat().st_uid != yo or not (d / "comm").read_text().startswith("tmux"):
+                continue
+            if any(os.readlink(fd) in inodos for fd in (d / "fd").iterdir()):
+                pids.append(int(d.name))
+        except OSError:  # se fue mientras se miraba, o no es nuestro
+            continue
+    return sorted(pids)
+
+
+def _servidores_lsof(rutas: set[str]) -> list[int] | None:
+    """macOS (y lo que no tenga /proc): los procesos tmux de esta persona con un socket atado a `rutas`, en una sola
+    pregunta a lsof (`-c tmux -u <uid>`, unos 40 ms). lsof dice la ruta del que escucha aunque el archivo ya no esté; un
+    cliente sale como «->0x…». None si no se pudo preguntar."""
+    lsof = shutil.which("lsof") or ("/usr/sbin/lsof" if os.path.exists("/usr/sbin/lsof") else "")
+    if not lsof:
+        return None
+    try:
+        # sin nada que calce, lsof sale con 1 y no dice nada: eso es «ninguno», no una falla
+        r = subprocess.run([lsof, "-a", "-U", "-u", str(os.getuid()), "-c", "tmux", "-F", "pn"], capture_output=True,
+                           text=True, timeout=10, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    pids, pid = set(), 0
+    for renglon in r.stdout.splitlines():
+        if renglon.startswith("p") and renglon[1:].isdigit():
+            pid = int(renglon[1:])
+        elif renglon.startswith("n") and renglon[1:].strip() in rutas and pid:
+            pids.add(pid)
+    return sorted(pids)
+
+
+def servidores(ruta: str | Path) -> list[int] | None:
+    """Los pids de los servidores de tmux de esta persona atados al socket `ruta`, esté o no su archivo. None si no se
+    pudo saber. Solo los de este usuario (uid) y solo los de esa ruta: los de otro `-L`/`-S`, o de otra persona en la
+    misma máquina, no salen."""
+    rutas = _formas(ruta)
+    if Path("/proc/net/unix").exists():
+        return _servidores_proc(rutas)
+    return _servidores_lsof(rutas)
+
+
+def _hay_procesos_tmux() -> bool:
+    """¿Corre algún tmux de esta persona? Para cuando no se pudo saber de quién es la ruta: ante la duda, ciego."""
+    try:
+        r = subprocess.run(["ps", "-axo", "uid=,comm="], capture_output=True, text=True, timeout=10,
+                           encoding="utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return False
+    yo = str(os.getuid())
+    return any(len(p := x.split(None, 1)) == 2 and p[0] == yo and Path(p[1].strip()).name.startswith("tmux")
+               for x in r.stdout.splitlines())
+
+
+def _escucha(ruta: str) -> bool:
+    """¿Alguien atiende en ese socket? Con el archivo viejo de un servidor muerto (lo deja `kill-server`), el archivo está
+    y nadie atiende: mirar que exista no basta."""
+    import socket
+
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.5)
+            s.connect(ruta)
+        return True
+    except OSError:
+        return False
+
+
+def registrar(texto: str) -> None:
+    """Una línea al registro de quien corre esto, con la hora, como las del nodo: en `telar serve` va a su archivo de
+    registro; en la terminal, a la salida de errores."""
+    print(f"{datetime.now():%Y-%m-%d %H:%M:%S} tmux: {texto}", file=sys.stderr, flush=True)
+
+
+def _correr_tmux(args: Sequence[str], entorno: dict | None, entrada: str | None, tope: float):
+    return subprocess.run(
+        orden_tmux(*args),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",  # lo que capturan los paneles es de otros programas: un byte suelto no la tumba
+        timeout=tope,
+        env=entorno,
+        input=entrada,
+    )
+
+
+def correr(args: Sequence[str], *, entorno: dict | None = None, entrada: str | None = None,
+           tope: float = TIEMPO_LIMITE) -> subprocess.CompletedProcess:
+    """`tmux <args>`, distinguiendo vivo, muerto y «no lo veo». Si no pudo conectarse y el servidor de esa ruta sigue
+    vivo sin su socket, se lo pide de vuelta (SIGUSR1) y reintenta una vez. Devuelve lo que contestó tmux (también si
+    falló: muerto, o cualquier otra queja); levanta `Ciego` si hay un servidor ahí y no se lo pudo ver. Las excepciones
+    de `subprocess` (tmux que no está, un tope) suben tal cual."""
+    hecho = _correr_tmux(args, entorno, entrada, tope)
+    if hecho.returncode == 0:
+        return hecho
+    dicha = _sin_conexion(hecho.stderr)
+    if dicha is None:
+        return hecho
+    ruta = dicha or str(ruta_socket())
+    pids = servidores(ruta)
+    if pids == []:
+        return hecho  # muerto: nadie atado a esa ruta
+    pedido = " ".join(args)
+    if pids is None:
+        if not _hay_procesos_tmux():
+            return hecho
+        raise Ciego(f"no veo tmux: no contesta en {ruta} y no pude saber si su servidor sigue vivo; no creo ni borro "
+                    f"nada hasta verlo (al hacer «tmux {pedido}»)")
+    if len(pids) > 1:
+        raise Ciego(f"no veo tmux: hay {len(pids)} servidores atados a {ruta} (pids {', '.join(map(str, pids))}) y "
+                    f"ninguno contesta; no adivino cuál es (al hacer «tmux {pedido}»)")
+    pid = pids[0]
+    try:
+        os.kill(pid, signal.SIGUSR1)
+    except OSError as e:
+        raise Ciego(f"no veo tmux: su servidor (pid {pid}) sigue vivo sin su socket {ruta}, y no pude pedírselo de "
+                    f"vuelta: {e} (al hacer «tmux {pedido}»)") from e
+    limite = time.monotonic() + ESPERA_SOCKET
+    while time.monotonic() < limite and not _escucha(ruta):
+        time.sleep(0.05)
+    hecho = _correr_tmux(args, entorno, entrada, tope)
+    if hecho.returncode == 0 or _sin_conexion(hecho.stderr) is None:
+        registrar(f"el socket {ruta} no estaba y el servidor (pid {pid}) seguía vivo: se lo pedí de vuelta (SIGUSR1) "
+                  "y lo veo de nuevo")
+        return hecho
+    registrar(f"el socket {ruta} no está y el servidor (pid {pid}) sigue vivo; le pedí que lo rehiciera (SIGUSR1) y "
+              "sigo sin verlo")
+    raise Ciego(f"no veo tmux: su servidor (pid {pid}) sigue vivo y su socket {ruta} no está; pedírselo de vuelta "
+                f"(SIGUSR1) no bastó. No creo ni borro nada hasta verlo (al hacer «tmux {pedido}»)")
+
+
+def un_solo_servidor(sesion: str) -> None:
+    """Antes de concluir que la sesión no está (y crearla): si hay más de un servidor atado al socket de siempre, el que
+    contesta no es el de los hilos. Uno quedó sin su socket y otro se levantó en su lugar mientras no se lo veía (un
+    `tmux` a secas en una terminal); crear la sesión en el nuevo dejaría los hilos repartidos en dos: `Ciego`. Solo se
+    mira cuando la respuesta es «no está», que es raro: no le cuesta nada a la lectura de siempre."""
+    ruta = ruta_socket()
+    pids = servidores(ruta)
+    if pids and len(pids) > 1:
+        raise Ciego(f"no veo tmux: hay {len(pids)} servidores atados a {ruta} (pids {', '.join(map(str, pids))}) y el "
+                    f"que contesta no tiene la sesión «{sesion}»: uno quedó sin su socket y otro se levantó en su lugar. "
+                    "No creo nada hasta que quede uno")
+
+
+def hay_sesion(sesion: str) -> bool:
+    """¿Existe la sesión `sesion` en el servidor de tmux de siempre? Falso si no está (o no hay servidor); levanta
+    `Ciego` si hay un servidor y no se lo ve, o si hay dos (`un_solo_servidor`): ahí «no» no es la respuesta, y lo que
+    viene después de un «no» es levantar una sesión. Lo usa quien abre ventanas sin pasar por `Tmux`
+    (`telar.movil.crear`); `Tmux.viva` pregunta lo mismo."""
+    if shutil.which(PROGRAMA) is None:
+        return False
+    try:
+        if correr(["has-session", "-t", f"={sesion}"]).returncode == 0:
+            return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+    un_solo_servidor(sesion)
+    return False
 
 
 def ejecutable_telar() -> str:
@@ -289,16 +627,9 @@ class Tmux(MultiplexorBase):
         if entorno is None and args and args[0] in ABREN:
             entorno = entorno_para_abrir()
         try:
-            hecho = subprocess.run(
-                [PROGRAMA, *args],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",  # lo que capturan los paneles es de otros programas: un byte suelto no la tumba
-                timeout=TIEMPO_LIMITE,
-                env=entorno,
-                input=entrada,
-            )
+            # vivo, muerto o no lo veo (`correr`): sin verlo levanta `Ciego`, también con `tolerante`, que es para lo
+            # que puede no estar, no para no saber si está
+            hecho = correr(args, entorno=entorno, entrada=entrada)
         except FileNotFoundError as e:
             raise SinPrograma("tmux no está instalado, o no está en el PATH") from e
         except subprocess.TimeoutExpired as e:
@@ -330,21 +661,6 @@ class Tmux(MultiplexorBase):
         if "can't find" in dijo or "not found" in dijo or "no such" in dijo:
             return NoExiste(f"tmux no encontró lo que se le nombró: {detalle} (al hacer «tmux {pedido}»)")
         return ErrorDeMux(f"tmux falló: {detalle} (al hacer «tmux {pedido}»)")
-
-    def _ok(self, *args: str) -> bool:
-        """¿Salió bien? Para las preguntas de sí o no, que no deben levantar excepción."""
-        try:
-            hecho = subprocess.run(
-                [PROGRAMA, *args],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",  # lo que capturan los paneles es de otros programas: un byte suelto no la tumba
-                timeout=TIEMPO_LIMITE,
-            )
-        except (OSError, subprocess.SubprocessError):
-            return False
-        return hecho.returncode == 0
 
     def _listar(self, *args: str) -> str:
         """Una consulta que, si la sesión todavía no existe, devuelve vacío en vez de quejarse."""
@@ -441,7 +757,19 @@ class Tmux(MultiplexorBase):
     def viva(self) -> bool:
         if not self.disponible():
             return False
-        return self._ok("has-session", "-t", f"={self.sesion}")
+        try:
+            self._tmux("has-session", "-t", f"={self.sesion}")
+        except Ciego:
+            raise  # sin ver al servidor, «no» no es la respuesta: lo que viene después de un «no» es levantar uno
+        except SinSesion:
+            self._un_solo_servidor()  # el que contesta puede no ser el de los hilos
+            return False  # muerto, o sin esa sesión: como siempre
+        except ErrorDeMux:
+            return False  # que no contesta: como siempre
+        return True
+
+    def _un_solo_servidor(self) -> None:
+        un_solo_servidor(self.sesion)
 
     def version(self) -> str:
         # «tmux 3.7c» → «3.7c»; con -V no hace falta servidor ni sesión

@@ -4,7 +4,7 @@ Un **objeto** es cualquier cosa con dirección, tipo y estado: una tarea, un hil
 que traiga un módulo (un correo, un evento). Su **dirección** tiene una sola forma:
 
     tipo:id[@máquina]       tarea:T366 · hilo:Telar · proyecto:proyectos/faro · archivo:telar:docs/x.md
-                            pendiente:c-1a2b3c · encargo:e-1a2b3c4d · permiso:Faro
+                            tarea:c-1a2b3c · encargo:e-1a2b3c4d · permiso:Faro
 
 `@máquina` va solo cuando importa (un hilo o un objeto de un módulo que vive en otra máquina); el `id` es
 lo que el tipo entiende, y puede llevar `:` (un archivo es `máquina:ruta`). Lo que en un id rompería la
@@ -13,10 +13,11 @@ para que `@` no se lea como la máquina y un texto la encuentre entera. Con una 
 decir «revisa `tarea:T366`» y cualquiera sabe abrirlo: `telar objeto tarea:T366`, `GET /objetos/tarea:T366`.
 
 Cada tipo sabe **ver** un objeto (lo que es, en campos) y le ofrece **acciones** con sus parámetros. Los de
-fábrica son tarea (telar.tipos.tarea, sobre sus archivos), hilo, proyecto (las unidades del perfil), archivo,
-pendiente (una casilla de un documento, telar.vinetas), agente (un residente, con lo que declara su agente.toml),
+fábrica son tarea (en uno de sus dos lugares: su archivo, telar.tipos.tarea, o una casilla de un documento,
+telar.vinetas), hilo, proyecto (las unidades del perfil), archivo, agente (un residente, con lo que declara su agente.toml),
 encargo (un pedido con estado y resultado, telar.encargo), permiso (lo que un hilo espera de la persona, solo
-lectura), idea (de un producto), mensaje (uno entre hilos, del registro del bus, solo lectura) y comentario (un hilo de
+lectura), pregunta (una decisión de la persona que cuelga de una tarea, telar.decisiones: `pregunta:<repo>/<id>`), idea
+(de un producto), mensaje (uno entre hilos, del registro del bus, solo lectura) y comentario (un hilo de
 comentarios sobre un archivo, telar.comentarios: `comentario:docs/x.md#h1`).
 Un módulo agrega los suyos en su `modulo.toml`:
 
@@ -30,8 +31,10 @@ Un módulo agrega los suyos en su `modulo.toml`:
 y su `ver` devuelve un objeto JSON con los campos de `Objeto` que tenga (titulo, estado, resumen, campos,
 enlaces, acciones); telar pone la dirección, el tipo y el id.
 
-**Los de un tipo.** Un tipo que sabe listar los suyos lo hace con `Tipo.listar` (`telar objeto <tipo> --listar`,
-`GET /objetos/<tipo>`): de fábrica, tarea (las abiertas), hilo (los de esta máquina), proyecto y agente; los demás
+**La colección.** Un tipo solo, sin id (`tarea:`), es la colección de los suyos: `telar objeto tarea:`, `GET
+/objetos/tarea:`. El que sabe listarlos lo hace con `Tipo.listar`, y dice por qué se filtra (`Tipo.filtros`: `--mundo`,
+`--proyecto`…); crear uno es una acción de la colección (`Tipo.en_coleccion`: `telar objeto tarea: crear`). De fábrica
+listan tarea (las abiertas, de los dos lugares), hilo (los de esta máquina), proyecto y agente; los demás
 dicen que no listan (404) y se abren de a uno, por su dirección. Un módulo lo declara con `listar = "<orden>"`: una
 consulta que recibe `{"tipo": …}` (así una orden sirve a varios tipos) y da `{"objetos": [{id, titulo, estado,
 resumen, campos, enlaces, acciones, version}], "fallas"?: [texto]}`, cada uno como lo da su `ver`. Cada tipo de un
@@ -39,8 +42,8 @@ módulo que lista es además una fuente de `telar buscar` (telar.servicios.busca
 nombre.
 
 **Lo que espera a la persona.** Cada tipo sabe además decir cuáles de los suyos esperan una decisión de la persona
-(`Tipo.esperando`, una `Espera` por objeto): el permiso o la pregunta de un hilo, el `avance` de una tarea, un
-mensaje retenido. `telar esperas` (telar.servicios.esperas) los junta en una sola lista. Un módulo lo declara con
+(`Tipo.esperando`, una `Espera` por objeto): una decisión (`pregunta:`), el permiso o la pregunta en vivo de un hilo, y
+las tareas que quedaron con una propuesta de antes (`avance`). `telar esperas` (telar.servicios.esperas) los junta en una sola lista. Un módulo lo declara con
 `esperando = "<orden>"` en su `[objetos.X]`: una consulta que recibe `{}` y da `{"esperas": [{id, clase, desde,
 titulo, resumen, enlaces, campos}]}` (docs/propuestas/lo-que-espera-a-la-persona.md).
 
@@ -52,6 +55,8 @@ una `Contestada` por tarea; la regla, `contestada`). `telar esperas` las trae ap
 from __future__ import annotations
 
 import inspect
+import logging
+import os
 import re
 from urllib.parse import unquote
 
@@ -59,7 +64,27 @@ from pydantic import BaseModel, Field
 
 # la forma de una dirección vive aparte, sin pydantic, para quien solo la escribe (el contexto de un gancho)
 from telar.direcciones import _DIRECCION, _ESCAPAR, Direccion, _escapar, direccion_de  # noqa: F401
+from telar.direcciones import CASILLA_ANTES, es_casilla
 from telar.servicios import ErrorDeServicio
+
+#: lo que telar anota cuando quien llama dijo otro `por` que el que fija (docs/contratos.md, «telar contestar»)
+log = logging.getLogger("telar.contestar")
+
+
+def quien_contesta() -> str:
+    """Quién contesta una decisión que corre este proceso: el hilo cuyo agente lo corre (`hilo:<X>`, por
+    `TELAR_HILO`), o la persona. La página no pregunta esto: contesta la persona (lo dice la API)."""
+    hilo = os.environ.get("TELAR_HILO", "").strip()
+    return f"hilo:{hilo}" if hilo else "persona"
+
+
+def fijar_por(params: dict, por: str, donde: str) -> dict:
+    """`params` con el `por` que fija telar, pisando el que trajeran: quién contesta no lo dice quien llama. Si traían
+    otro, una línea en el registro (`donde`: qué se contestaba)."""
+    dicho = params.get("por")
+    if dicho not in (None, "") and str(dicho) != por:
+        log.warning("%s: los parámetros decían por=%s; contesta %s", donde, dicho, por)
+    return {**params, "por": por}
 
 
 class Accion(BaseModel):
@@ -82,6 +107,9 @@ class Objeto(BaseModel):
     #: las direcciones de otros objetos con que se relaciona (su proyecto, su hilo, su origen)
     enlaces: list[str] = Field(default_factory=list)
     acciones: list[Accion] = Field(default_factory=list)
+    #: lo que este objeto no tiene y otros de su tipo sí, y por qué: {"historia": "sin historia: es una casilla"}. Se dice
+    #: en vez de dejar el campo fuera, que se lee como vacío
+    sin: dict[str, str] = Field(default_factory=dict)
     #: la versión que se leyó: una acción con ella no se hace si el objeto cambió
     version: str = ""
     maquina: str = ""
@@ -89,6 +117,9 @@ class Objeto(BaseModel):
     #: sus valores ya resueltos, su `valor` de ahora y, si no se cambia aquí, `solo_lectura` con el porqué. Se cambian
     #: con `cambiar` (`telar objeto <dirección> campo <campo> <valor>`, `POST /objetos/<dirección>/campos/<campo>`)
     editables: dict[str, dict] = Field(default_factory=dict)
+    #: lo que se entrega de él (un correo, un texto), para verlo y corregirlo donde se decide: {campos: [{clave, nombre,
+    #: valor, largo}], solo_lectura?, url?, nota?} (telar.decisiones.entregable). Lo da el `ver` de un módulo
+    entregable: dict = Field(default_factory=dict)
 
 
 class Cambiado(BaseModel):
@@ -110,15 +141,20 @@ class Cambiado(BaseModel):
     archivo: str = ""
     #: sin ventana de deshacer (la CLI): cómo terminó el commit (commiteado, subido, choque…)
     commit: str = ""
+    #: lo último que dijo la orden que corre al cambiarlo (`al_cambiar` de su declaración), si la tiene
+    orden: str | None = None
 
 
 class Objetos(BaseModel):
-    """Los objetos de un tipo (`telar objeto <tipo> --listar`, `GET /objetos/<tipo>`), cada uno como lo da `ver`."""
+    """La colección de un tipo (`telar objeto <tipo>:`, `GET /objetos/<tipo>:`), cada uno como lo da `ver` (una tarea, sin
+    su contexto, su historia ni sus acciones: se leen al abrirla)."""
 
     tipo: str
     objetos: list[Objeto] = Field(default_factory=list)
     #: lo que no se pudo leer (un archivo roto, un objeto sin la forma): se dice, no se calla
     fallas: list[str] = Field(default_factory=list)
+    #: tareas: cuántas no van en `objetos` porque todavía no toca mostrarlas (su `desde` es un día que no llega)
+    proximas: int = 0
 
 
 class Hecho(BaseModel):
@@ -128,15 +164,33 @@ class Hecho(BaseModel):
     resultado: dict = Field(default_factory=dict)
 
 
+class Opcion(BaseModel):
+    """Una opción cerrada de una decisión: lo que se manda al contestarla (`id`: `telar contestar <dirección> <id>`) y
+    cómo se llama; `nota`, lo que hará elegirla, en una línea; `cambia`, qué cambia en el mundo si se elige, y si eso
+    no se puede deshacer (`irreversible`)."""
+
+    id: str
+    texto: str = ""
+    nota: str = ""
+    cambia: str = ""
+    irreversible: bool = False
+
+
 class Espera(BaseModel):
-    """Un objeto que espera una decisión de la persona, como lo da `Tipo.esperando` (docs/contratos.md, «telar
-    esperas --json»). Es lo justo para mostrarlo en una lista: el objeto entero se abre por su dirección."""
+    """Una decisión: un objeto que espera a la persona, como lo da `Tipo.esperando` (docs/contratos.md, «telar
+    esperas --json»). Tiene una sola forma, venga de donde venga: la pregunta (`titulo`, `resumen`), sus `opciones` con la
+    `recomendada`, lo que `destraba` y hasta cuándo sirve (`vence`), y de qué trata (`sobre`). Se contesta con un solo
+    verbo, `contestar` (telar.objetos.contestar). Es lo justo para mostrarla en cualquier vista: el objeto entero se abre
+    por su dirección."""
 
     direccion: str
     tipo: str
     #: de qué clase de espera es: `permiso`, `pregunta`, `avance:<marca>` (`avance:pregunta`, `avance:cerrar`…),
-    #: `retenido`, o la que diga el tipo de un módulo
+    #: `decide` (una decisión sobre una tarea), o la que diga el tipo de un módulo
     clase: str
+    #: qué le toca a la persona: `decidir` (elegir algo, para que un trabajo siga) o `hacer` (un trabajo que solo ella
+    #: puede hacer: una tarea que un agente le dejó preparada, como se escribía antes). Las dos vías que hay
+    via: str = "decidir"
     #: desde cuándo espera: fecha y hora de esta máquina (`2026-11-17T09:30:00`), o solo la fecha si no se sabe la hora
     desde: str = ""
     titulo: str = ""
@@ -153,10 +207,121 @@ class Espera(BaseModel):
     #: vive, si declara su mundo (telar.mundos, `Clasificador.agente_de_espera`). Con `[mundos]`, la pone quien las junta;
     #: la página no nombra lo de un agente de otro mundo que el puesto, ni en el modo todo
     agente: str = ""
+    #: hasta cuándo la persona la dejó para después («ahora no» en Táctica, telar.despues), en la versión que trae: ISO
+    #: con zona; "" si no. La pone quien las junta; la página no la muestra en sus vías hasta entonces
+    despues: str = ""
+    # ── la forma común de una decisión (docs/propuestas/primitivas-revision.md, paso 1) ──
+    #: las opciones cerradas, en su orden; [] si se contesta solo con texto, o no se contesta fuera de su lugar
+    opciones: list[Opcion] = Field(default_factory=list)
+    #: la que recomienda quien pregunta: el `id` de una de `opciones`; "" si no recomienda
+    recomendada: str = ""
+    #: si se contesta también con texto propio (`telar contestar <dirección> --texto …`)
+    libre: bool = False
+    #: qué sigue cuando se contesta, en una frase («el agente manda la propuesta», «el módulo cambia la fecha»)
+    destraba: str = ""
+    #: hasta cuándo sirve contestar: una fecha (`2026-12-20`) o fecha y hora de esta máquina; "" si no vence
+    vence: str = ""
+    #: de qué trata: la dirección del objeto que se decide (una tarea, un proyecto, un hilo), para que su vista la
+    #: encuentre. Si trata de sí misma (el avance de una tarea), su propia dirección. Nunca vacía: la pone quien las junta
+    sobre: str = ""
+    #: si se contesta con `contestar` fuera de su lugar; False: solo donde vive (el permiso del motor, en la terminal)
+    contestable: bool = True
 
 
 #: el largo del resumen de una espera: lo que cabe en una o dos líneas de una lista
 TOPE_RESUMEN = 300
+
+
+class Contestado(BaseModel):
+    """Lo que quedó al contestar una decisión (`telar contestar`, `POST /objetos/<dirección>/contestar`): con qué se
+    contestó, lo que pasó en una línea y a quién le llega (quien preguntó, o quien sigue), si se sabe."""
+
+    direccion: str
+    opcion: str = ""
+    texto: str = ""
+    dice: str = ""
+    #: la dirección de quien preguntó o sigue (`hilo:Faro`, `agente:gestion`); "" si no se sabe
+    a: str = ""
+    #: lo que dio la fuente al contestar, tal cual
+    resultado: dict = Field(default_factory=dict)
+
+
+#: lo que declara un agente al principio de su propuesta, como `clave=valor` separados por « · » (los mismos de
+#: pagina/src/vistas/dashboard/urgencia.ts, CAMPOS, más `destraba` y `vence`, que lee la forma común)
+DECLARABLES = ("pide", "peso", "espera", "dura", "opciones", "artefacto", "destraba", "vence")
+
+
+def declarado(texto: str) -> tuple[dict[str, str], str]:
+    """Lo declarado al principio de una propuesta (`pide=decidir · opciones=a | b* · destraba=… · ¿…?`) y el texto que
+    queda: los `clave=valor` de DECLARABLES, hasta el primero que no lo es."""
+    partes = (texto or "").strip().split(" · ")
+    salida: dict[str, str] = {}
+    i = 0
+    for i, parte in enumerate(partes):  # noqa: B007 - el índice donde termina lo declarado
+        m = re.fullmatch(r"(\w+)=(.*)", parte.strip(), re.DOTALL)
+        if not m or m.group(1) not in DECLARABLES:
+            break
+        salida[m.group(1)] = m.group(2).strip()
+    else:
+        i = len(partes)
+    return salida, " · ".join(partes[i:]).strip()
+
+
+def opciones_declaradas(valor: str) -> tuple[list[Opcion], str]:
+    """`a | b* | c` → las opciones (ids 1, 2, 3: su lugar) y la recomendada (la del `*`)."""
+    salida, recomendada = [], ""
+    for x in (y.strip() for y in (valor or "").split(" | ")):
+        if not x:
+            continue
+        marcada = x.endswith("*")
+        x = x[:-1].strip() if marcada else x
+        if x:
+            salida.append(Opcion(id=str(len(salida) + 1), texto=x))
+            recomendada = salida[-1].id if marcada and not recomendada else recomendada
+    return salida, recomendada
+
+
+def via_de(valor) -> str:
+    """La vía de una espera, `decidir` o `hacer`, de como se diga: también las cuatro de antes (aprobar y cerrar son
+    decidir; hacer-tu es hacer)."""
+    return "hacer" if str(valor or "").strip().lower() in ("hacer", "hacer-tu") else "decidir"
+
+
+def forma_comun(e: "Espera") -> "Espera":
+    """La espera con su forma común completa, venga de donde venga: `sobre` nunca vacío (la suya, si no dice otra), la
+    recomendada solo si es una de sus opciones, `vence` como fecha o fecha y hora de esta máquina, y `destraba` en una
+    línea. Lo usa quien las junta (telar.servicios.esperas) y `contestar`."""
+    e.sobre = e.sobre or e.direccion
+    ids = {o.id for o in e.opciones}
+    if e.opciones and e.recomendada not in ids:
+        e.recomendada = ""
+    e.vence = momento(e.vence)
+    e.destraba = _corto(e.destraba, 200)
+    return e
+
+
+def _la_opcion(e: "Espera", opcion: str) -> Opcion | None:
+    """La opción de una espera por su id o por su texto (sin importar mayúsculas); None si no es ninguna."""
+    o = (opcion or "").strip()
+    return next((x for x in e.opciones if x.id == o), None) or next(
+        (x for x in e.opciones if x.texto.casefold() == o.casefold()), None)
+
+
+def _pedir_opcion(e: "Espera", opcion: str, texto: str) -> Opcion | None:
+    """Revisa lo que se manda contra la espera: una de sus opciones, o texto si lo acepta. 422 si no sirve."""
+    if not opcion and not texto.strip():
+        cuales = " | ".join(f"{o.id}: {o.texto}" for o in e.opciones)
+        raise ErrorDeServicio(f"¿qué le contestas a «{e.direccion}»? " + (f"una opción ({cuales})" if cuales else "")
+                              + (" o --texto …" if e.libre else ""), 422)
+    if not opcion:
+        if not e.libre:
+            raise ErrorDeServicio(f"«{e.direccion}» no se contesta con texto: elige una opción", 422)
+        return None
+    o = _la_opcion(e, opcion)
+    if o is None:
+        cuales = ", ".join(x.id for x in e.opciones) or "ninguna (contéstala con --texto)"
+        raise ErrorDeServicio(f"«{opcion}» no es una opción de «{e.direccion}»: {cuales}", 422)
+    return o
 
 
 #: la nota con que el agente cierra el ciclo de una respuesta: «apliqué: …» (con o sin tilde, en cualquier caja)
@@ -200,7 +365,7 @@ class Contestada(BaseModel):
 #: lo que deja el agente en la historia de una tarea al pasar por ella: después de una respuesta, cualquiera de estas
 #: dice que ya la vio (la nota «apliqué: …» cierra el ciclo). Lo demás (`edita`, `mover`, `espera`) puede ser de
 #: cualquiera: no cuenta para ninguno de los dos lados
-MARCAS_DEL_AGENTE = frozenset({"avance", "nota", "cierre", "secuela"})
+MARCAS_DEL_AGENTE = frozenset({"avance", "nota", "cierre", "secuela", "decision", "pasada"})
 
 #: el aviso al agente para que la atienda ya, al inicio de una respuesta (`prompt:`, componentes/contestar.ts)
 _PROMPT = re.compile(r"^\s*prompt\s*:", re.IGNORECASE)
@@ -273,7 +438,7 @@ def leer(texto: str) -> Direccion:
 
 def buscar(ctx, texto: str) -> list[Direccion]:
     """Las direcciones de tipos conocidos que aparecen en un texto, en orden y sin repetir."""
-    conocidos = set(tipos(ctx))
+    conocidos = {*tipos(ctx), CASILLA_ANTES}
     vistas, salida = set(), []
     for m in _DIRECCION.finditer(texto):
         d = Direccion(m.group("tipo"), unquote(m.group("id")), m.group("maquina") or "")
@@ -300,64 +465,313 @@ class Tipo:
         pueden leer, levanta (ErrorDeServicio): quien junta las de todos los tipos lo anota y sigue con los demás."""
         return []
 
+    def contestar(self, ctx, d: Direccion, opcion: str = "", texto: str = "", version: str = "",
+                  extra: dict | None = None) -> Contestado:
+        """Contesta la decisión que es ese objeto: con una de sus opciones (su id o su texto) o con texto propio, sobre
+        la versión que se leyó (si cambió, 409). `extra`: lo propio de una fuente (las respuestas de una pregunta en vivo
+        con varias preguntas) y `por`, quién contesta (`persona`, o `hilo:<X>` si lo corre un agente). El tipo que no
+        tiene decisiones lo dice (404)."""
+        raise ErrorDeServicio(f"«{d}» no es una decisión: no se contesta (telar esperas dice cuáles hay)", 404)
+
     @property
     def lista(self) -> bool:
         """Si sabe listar los suyos (`listar`)."""
         return type(self).listar is not Tipo.listar
 
-    def listar(self, ctx) -> Objetos:
+    #: por qué se puede filtrar su lista: los nombres de los parámetros de `listar` (objetos.listar rechaza los demás)
+    filtros: tuple[str, ...] = ()
+
+    def listar(self, ctx, **filtros) -> Objetos:
         """Todos los suyos, cada uno como lo da `ver`. El que no sabe, lo dice (404): los suyos se abren de a uno."""
         raise ErrorDeServicio(f"«{self.nombre}» no lista los suyos: se abren de a uno, por su dirección "
                               f"({self.nombre}:<id>)", 404)
+
+    def en_coleccion(self, ctx, accion: str, params: dict) -> Hecho:
+        """Una acción sobre la colección y no sobre uno (`crear`). El tipo que no tiene, lo dice (404)."""
+        raise ErrorDeServicio(f"«{self.nombre}:» no tiene la acción «{accion}»: es la colección, y una acción va con la "
+                              f"dirección de uno ({self.nombre}:<id>)", 404)
 
     def cambiar(self, ctx, d: Direccion, campo: str, valor, version: str = "", *, diferido: bool = True) -> Cambiado:
         """Cambia uno de sus `editables` (telar.campos). El tipo que no tiene, lo dice (404)."""
         raise ErrorDeServicio(f"«{d.tipo}» no tiene campos que se cambien", 404)
 
+    def entregable(self, ctx, d: Direccion):
+        """Lo que se entrega de él, para verlo y corregirlo en la ventana de la decisión que lo lleva de material
+        (telar.decisiones.entregable.Entregable). None si es solo algo que se abre."""
+        return None
+
+    def editar(self, ctx, d: Direccion, campos: dict, version: str, por: str):
+        """Guarda lo que la persona corrigió de su entregable, sobre la versión que abrió (409 si cambió), y da la dirección y
+        la versión de ahora (entregable.Editado). El que no sabe, lo dice (403)."""
+        raise ErrorDeServicio(f"«{d}» no se edita desde aquí", 403)
+
 
 def _params_de(fn) -> dict[str, str]:
-    """Los parámetros de una acción del tipo tarea, sin el objeto ni el reloj: nombre → "" o su defecto."""
+    """Los parámetros de una acción del tipo tarea, sin el objeto ni lo que pone telar: nombre → "" o su defecto."""
     salida = {}
     for i, (nombre, p) in enumerate(inspect.signature(fn).parameters.items()):
-        if i == 0 or nombre == "reloj" or p.kind in (p.VAR_KEYWORD, p.VAR_POSITIONAL):
+        # los que van solo por su nombre (`*, reloj`, `es_agente`) los pone telar, no quien pide la acción
+        if i == 0 or p.kind in (p.VAR_KEYWORD, p.VAR_POSITIONAL, p.KEYWORD_ONLY):
             continue
         # el valor por defecto tal cual (sin las comillas de repr): la página lo pone en el campo
         salida[nombre] = "" if p.default in (p.empty, None) else str(p.default)
     return salida
 
 
-class Tarea(Tipo):
-    nombre = "tarea"
-    descripcion = "una tarea (telar tipo tarea): sus campos, su historia y sus acciones"
+class _Casilla:
+    """El otro lugar de una tarea: una casilla de un documento («- [ ] …», la sección `pendientes` del perfil).
+    `tarea:c-1a2b3c` es la que tiene ese id (telar.vinetas se lo pone la primera vez que la escribe) y no cambia con el
+    documento; `tarea:faro:2` la nombra por su lugar (su `ref`), que sirve para el minuto siguiente. Lo que se le hace
+    no toca nada fuera del documento.
 
-    def _objeto(self, t, con_productos: list | None = None) -> Objeto:
+    No es un tipo: es cómo `Tarea` ve y cambia las que viven ahí. Lo que una casilla no guarda lo dice (`SIN`, en el
+    campo `sin` del objeto), y lo que no se le puede hacer, también (`no_hace`)."""
+
+    #: lo que una casilla no tiene y una tarea con su archivo sí, como lo dice el objeto
+    SIN = {"historia": "sin historia: es una casilla", "contexto": "sin contexto: es una casilla",
+           "conexiones": "sin conexiones: es una casilla", "avance": "sin propuesta de un agente: es una casilla"}
+    #: acción que necesita algo que la casilla no tiene → qué
+    PIDE = {"anotar": "historia", "secuela": "historia", "conectar": "conexiones", "proponer": "avance",
+            "responder": "avance", "contestar": "avance", "pasar": "contexto"}
+    #: cómo se llamaban sus acciones cuando era un tipo aparte, y el parámetro que cambió de nombre
+    ANTES = {"hecho": "completar", "responsable": "asignar"}
+
+    def _fila(self, ctx, d: Direccion):
+        from telar.ordenes import _comun, pendiente
+        from telar.servicios import tipos as servicio
+
+        if d.maquina:
+            from telar import bus as mod_bus
+
+            if d.maquina != mod_bus.maquina(ctx.config):
+                raise ErrorDeServicio(f"una casilla se abre en la máquina de su documento: aquí no es {d.maquina}", 404)
+        tel = _comun.tejer(ctx)
+        # dos documentos con el mismo id son un 409, no la primera que aparezca
+        fila = pendiente._buscar(ctx, tel, str(d._replace(maquina="")))
+        if fila is None:
+            raise ErrorDeServicio(f"no hay ninguna casilla «{d.id}» en los documentos (`telar objeto tarea: --lugar casilla` "
+                                  "las lista con su dirección)", 404)
+        from telar.ordenes.pendientes import con_formato, con_mundo
+
+        return tel, con_mundo(ctx.config, con_formato([fila], servicio.ids(ctx, red=False)))[0]
+
+    @staticmethod
+    def _version(fila: dict) -> str:
+        import hashlib
+
+        huella = "\0".join([fila["texto"], str(fila["hecho"]), str(fila["en_curso"]), fila.get("dueno", "")])
+        return hashlib.sha1(huella.encode()).hexdigest()[:12]
+
+    def objeto(self, tel, fila: dict, *, entero: bool = True, config=None) -> Objeto:
+        """La casilla de una fila (telar.ordenes.pendientes.juntar), con los nombres de campo de toda tarea. `entero`:
+        además en qué línea está y sus acciones (leer su documento de nuevo, que en una lista no se hace). `config`: para
+        saber si en la carpeta de su documento las tareas van en archivos, y ofrecer pasarla a uno (`a_archivo`)."""
+        from telar import vinetas
+        from telar.ordenes import _comun
+        from telar.ordenes.pendiente import id_casilla, lugar_casilla
+
+        ident = id_casilla(fila)
+        unidad = tel.unidades.get(fila.get("ruta", ""))
+        documento, linea = _comun.ruta_relativa(unidad[1], tel.raiz) if unidad is not None else "", 0
+        if unidad is not None and entero:
+            try:
+                linea = vinetas.linea(unidad[1], fila["texto"], id=ident, **lugar_casilla(fila))
+            except (vinetas.ErrorDeVineta, OSError):
+                linea = 0  # el documento cambió, o un mismo id dos veces: no se adivina
+        # `por_lugar`: no tiene id, y su dirección es su lugar en el documento (sirve para el minuto siguiente)
+        campos = {k: v for k, v in (("lugar", "casilla"), ("proyecto", fila.get("ruta", "")),
+                                    ("documento", documento), ("linea", linea),
+                                    ("en_curso", fila["en_curso"]), ("vence", (fila.get("cuando") or "")[:10]),
+                                    ("dueno", fila.get("dueno", "")), ("dueno_de", fila.get("dueno_de", "")),
+                                    ("mundo", fila.get("mundo", "")),
+                                    ("fuera_de_formato", fila.get("fuera_de_formato", "")), ("ref", fila["ref"]),
+                                    ("por_lugar", not ident)) if v not in ("", 0, None, False)}
+        enlaces = ([direccion_de("proyecto", fila["ruta"])] if fila.get("ruta") else []) \
+            + ([direccion_de("hilo", fila["hilo"])] if fila.get("hilo") else [])
+        acciones = [] if fila["hecho"] or not entero else [
+            Accion(nombre="completar", descripcion="marcarla hecha en su documento ([ ] → [x])"),
+            Accion(nombre="asignar", descripcion="quién la hace (@owner); vacío, nadie en particular", params={"persona": ""}),
+        ]
+        copia = str(fila.get("fuera_de_formato") or "").startswith("copia")
+        if acciones and copia:
+            acciones.append(Accion(nombre="unir", params={"con": ""},
+                                   descripcion="copia una tarea: lo que dice va a la historia de esa, y la casilla sale (o "
+                                               "queda una línea que la nombra)"))
+        if entero and config is not None and unidad is not None and not copia:
+            from pathlib import Path
+
+            from telar import casilla_a_archivo, tareas_de_carpeta
+
+            if tareas_de_carpeta.lugar_de(config, Path(unidad[1]).parent)[0] is not None:
+                acciones.append(Accion(nombre="a_archivo", params=dict(casilla_a_archivo.PARAMETROS),
+                                       descripcion="pasarla a su archivo, junto a lo suyo: con historia, y con quién la tiene"))
+        direccion = fila["direccion"] or direccion_de("tarea", fila["ref"])
+        return Objeto(direccion=direccion, tipo="tarea", id=leer(direccion).id, titulo=fila["texto"],
+                      estado="hecha" if fila["hecho"] else "activa", campos=campos, enlaces=enlaces, acciones=acciones,
+                      version=self._version(fila), sin=dict(self.SIN))
+
+    def ver(self, ctx, d: Direccion) -> Objeto:
+        return self.objeto(*self._fila(ctx, d), config=ctx.config)
+
+    def no_hace(self, accion: str) -> ErrorDeServicio:
+        """Por qué una casilla no tiene esa acción: porque le falta lo que la acción escribe, o porque no existe."""
         from telar.tipos import tarea as tipo
 
-        campos = {k: v for k, v in t.model_dump(mode="json").items()
-                  if k not in ("id", "direccion", "titulo", "estado", "historia", "version", "duplicadas", "contexto")
-                  and v not in ("", [], None, False)}
+        if accion in self.PIDE:
+            return ErrorDeServicio(f"«{accion}» no se puede aquí: {self.SIN[self.PIDE[accion]]}", 409)
+        if accion in (*tipo.ACCIONES, "unir", "al_backlog", "borrar", "ficha", "mover"):
+            return ErrorDeServicio(f"«{accion}» no se puede aquí: es una casilla, y lo que no es completar ni asignar se "
+                                   "cambia en su documento", 409)
+        return ErrorDeServicio(f"una casilla no tiene la acción «{accion}»: completar, asignar, a_archivo o unir", 404)
+
+    def hacer(self, ctx, d: Direccion, accion: str, params: dict, version: str = "") -> Hecho:
+        """`completar` o `asignar`, en su documento, o `a_archivo`, que la saca de él (telar.casilla_a_archivo); `unir`, la
+        que copia una tarea, a esa tarea (telar.casilla_copia).
+        `esperado`, además: el texto que se vio; si la casilla ya no dice eso, 409 (la página lo manda con una que no tiene
+        id, que pudo cambiar de lugar)."""
+        from telar.ordenes import pendiente
+
+        que = self.ANTES.get(accion, accion)
+        if que == "a_archivo":
+            return self._a_archivo(ctx, d, dict(params), version)
+        if que == "unir":
+            return self._unir(ctx, d, dict(params), version)
+        if que not in ("completar", "asignar"):
+            raise self.no_hace(accion)
+        params = dict(params)
+        esperado = str(params.pop("esperado", "") or "")
+        persona = params.pop("persona", params.pop("nombre", None)) if que == "asignar" else None
+        if que == "asignar" and persona is None:
+            raise ErrorDeServicio("asignar: ¿a quién? params {\"persona\": …} (vacío, a nadie en particular)", 422)
+        if str(params.pop("nota", "") or "").strip():
+            raise ErrorDeServicio(f"la nota no queda en ninguna parte ({self.SIN['historia']}): complétala sin nota", 409)
+        if params:
+            raise ErrorDeServicio(f"«{accion}» de una casilla no lleva {', '.join(sorted(params))}", 422)
+        tel, fila = self._fila(ctx, d)
+        if version and version != self._version(fila):
+            raise ErrorDeServicio(f"«{d}» cambió desde que se leyó: vuelve a mirarla", 409)
+        if fila["hecho"]:
+            raise ErrorDeServicio(f"«{d}» ya está hecha", 409)
+        if que == "completar":
+            from telar import casilla_copia
+
+            casilla_copia.antes_de_completar(ctx, fila)
+        datos, _ = pendiente.en_su_documento(ctx, fila["ref"], hecho=que == "completar", esperado=esperado, fila=fila,
+                                             **({"responsable": str(persona or "")} if que == "asignar" else {}))
+        # después de escribirla tiene id: se la vuelve a leer por él (el lugar pudo cambiar de dueño)
+        try:
+            objeto = self.ver(ctx, leer(datos["direccion"]) if datos.get("direccion") else d)
+        except ErrorDeServicio:
+            objeto = None
+        return Hecho(direccion=str(d), accion=accion, objeto=objeto, resultado=datos)
+
+    def _a_archivo(self, ctx, d: Direccion, params: dict, version: str) -> Hecho:
+        """El objeto que da es la tarea nueva, con su dirección: la casilla ya no está."""
+        from telar import casilla_a_archivo
+
+        esperado = str(params.pop("esperado", "") or "").strip()
+        tel, fila = self._fila(ctx, d)
+        if (version and version != self._version(fila)) or (esperado and esperado != fila["texto"]):
+            raise ErrorDeServicio(f"«{d}» cambió desde que se leyó: vuelve a mirarla", 409)
+        from telar import casilla_copia
+
+        casilla_copia.no_a_archivo(ctx, fila)
+        datos = casilla_a_archivo.convertir(ctx, tel, fila, params)
+        return Hecho(direccion=str(d), accion="a_archivo", objeto=ver(ctx, datos["direccion"]), resultado=datos)
+
+    def _unir(self, ctx, d: Direccion, params: dict, version: str) -> Hecho:
+        """El objeto que da es la tarea a la que se unió: la casilla ya no está."""
+        from telar import casilla_copia
+
+        tel, fila = self._fila(ctx, d)
+        if version and version != self._version(fila):
+            raise ErrorDeServicio(f"«{d}» cambió desde que se leyó: vuelve a mirarla", 409)
+        datos = casilla_copia.unir(ctx, tel, fila, params)
+        Tarea._reciente = {}
+        return Hecho(direccion=str(d), accion="unir", objeto=ver(ctx, datos["direccion"]), resultado=datos)
+
+
+class Tarea(Tipo):
+    """Una tarea, en uno de sus dos lugares: su archivo (`tarea:T84`, telar.tipos.tarea) o una casilla de un documento
+    (`tarea:c-1a2b3c`, `_Casilla`). Son un solo tipo: los mismos campos, el mismo verbo para lo mismo y una sola lista.
+    Lo que un lugar no tiene lo dice (`Objeto.sin`)."""
+
+    nombre = "tarea"
+    descripcion = "una tarea, en su archivo o en una casilla de un documento: sus campos, su historia y sus acciones"
+    filtros = ("lugar", "todas", "mundos", "proyecto", "area", "dueno", "vence_hasta", "hilo", "fuera_de_formato",
+               "sin_marca", "enteras", "impedimento", "inferidas", "mias", "proximas")
+    casilla = _Casilla()
+
+    def _objeto(self, t, con_productos: list | None = None, *, entero: bool = True, acciones: bool = True,
+                mover: bool = False) -> Objeto:
+        """La tarea de un archivo. `entero`: además el contexto, la historia y sus acciones (en la lista no van: son lo
+        más de lo que pesa cada una, y se leen al abrirla). `acciones=False`: entera, sin sus acciones, que son las
+        mismas en todas (la lista con `enteras`). `mover`: si esta máquina tiene carpetas de tareas adonde mudarla."""
+        from telar.tipos import tarea as tipo
+
+        # `area`, la forma de antes de su mundo, no es un campo: `mundo` ya la trae traducida
+        fuera = ("id", "direccion", "titulo", "estado", "version", "area", *(() if entero else ("historia", "duplicadas", "contexto")))
+        campos = {"lugar": "archivo", **{k: v for k, v in t.model_dump(mode="json").items()
+                                         # un 0 se dice: es la prioridad P0 (y `0 in (False,)` da cierto)
+                                         if k not in fuera and v is not False and v not in ("", [], None)
+                                         # la clase de siempre no se dice, como en su archivo
+                                         and (k, v) != ("clase", tipo.CLASES[0])}}
         enlaces = [direccion_de("proyecto", t.proyecto)] if t.proyecto else []
-        acciones = [Accion(nombre=n, descripcion=(fn.__doc__ or "").strip().split("\n")[0], params=_params_de(fn))
-                    for n, fn in tipo.ACCIONES.items()]
-        if t.estado not in tipo.TERMINALES:
-            acciones.append(Accion(nombre="unir", params={"con": ""},
-                                   descripcion="es la misma que otra: se le une (su texto pasa a esa, y esta se descarta)"))
-        if con_productos and t.estado not in tipo.TERMINALES:
+        suyas = []
+        if entero and acciones:
+            suyas = [Accion(nombre=n, descripcion=(fn.__doc__ or "").strip().split("\n")[0], params=_params_de(fn))
+                     for n, fn in tipo.ACCIONES.items()]
+            if t.estado not in tipo.TERMINALES:
+                suyas.append(Accion(nombre="unir", params={"con": ""},
+                                    descripcion="es la misma que otra: se le une (su texto pasa a esa, y esta se descarta)"))
+            if mover:
+                from telar.servicios.exigir import CAMPOS, TAMBIEN
+
+                suyas.append(Accion(nombre="mover", params={"a": "", "motivo": "", **dict.fromkeys((*CAMPOS, *TAMBIEN), "")},
+                                    descripcion="mudarla a otra carpeta de tareas (a: la carpeta): lleva el prefijo de allá, y "
+                                                "su id de antes la sigue nombrando"))
+        if suyas and con_productos and t.estado not in tipo.TERMINALES:
             # una tarea que en realidad es una idea de un producto (telar.productos)
-            acciones.append(Accion(nombre="al_backlog", params={"producto": ""}, opciones={"producto": con_productos},
+            suyas.append(Accion(nombre="al_backlog", params={"producto": ""}, opciones={"producto": con_productos},
                                    descripcion="llevarla al backlog de un producto: nace una idea con su texto y la tarea se descarta"))
         return Objeto(direccion=direccion_de("tarea", t.id), tipo="tarea", id=t.id, titulo=t.titulo, estado=t.estado,
                       resumen=" ".join(t.contexto.split())[:400], campos=campos, enlaces=enlaces,
-                      acciones=acciones, version=getattr(t, "version", ""))
+                      acciones=suyas, version=getattr(t, "version", ""))
 
     def ver(self, ctx, d):
         from telar.servicios import tipos as servicio
 
-        return self._objeto(servicio.obtener(ctx, d.id, "tarea"), _hay_productos(ctx))
+        if es_casilla(d):
+            return self.casilla.ver(ctx, d)
+        return self._entera(ctx, servicio.obtener(ctx, d.id, "tarea"))
+
+    def _entera(self, ctx, t) -> Objeto:
+        from telar import tareas_de_carpeta
+
+        from telar.servicios import tipos as servicio
+
+        servicio.con_mia(ctx, t)
+        return self._objeto(t, _hay_productos(ctx), mover=bool(tareas_de_carpeta.declaraciones(ctx.config)[0]))
 
     def hacer(self, ctx, d, accion, params, version=""):
         from telar.servicios import tipos as servicio
 
+        # el id de otra fuente (`proveedor`) puede tener la forma que sea, también la de una casilla: es de ella
+        if es_casilla(d) and not (accion == "ficha" and params.get("proveedor")):
+            return self.casilla.hacer(ctx, d, accion, params, version)
+        if accion == "borrar":
+            # no va en la lista de acciones (la página dibuja un botón por cada una): se pide por su nombre
+            hecho = servicio.borrar(ctx, d.id, version=version or None, clave="tarea")
+            Tarea._reciente = {}
+            return Hecho(direccion=str(d), accion=accion, resultado=hecho.model_dump(mode="json"))
+        if accion == "ficha":
+            return self._ficha(ctx, d, dict(params), version)
+        if accion == "mover":
+            t = servicio.mover(ctx, d.id, dict(params), version=version or None)
+            Tarea._reciente = {}
+            return Hecho(direccion=str(d), accion=accion, objeto=self._entera(ctx, t),
+                         resultado={"id": t.id, "direccion": t.direccion, "aviso": t.aviso,
+                                    "texto": f"{d.id} es ahora {t.direccion}" if t.id != d.id else f"{d.id} se mudó"})
         if accion == "al_backlog":
             from telar import productos
 
@@ -370,56 +784,238 @@ class Tarea(Tipo):
         t = servicio.aplicar(ctx, d.id, accion, params, version=version or None, clave="tarea")
         # lo que la bandeja leyó de otra máquina ya no es: la próxima lectura va a buscarlo (quien contestó relee al tiro)
         Tarea._reciente = {}
-        return Hecho(direccion=str(d), accion=accion, objeto=self._objeto(t, _hay_productos(ctx)))
+        return Hecho(direccion=str(d), accion=accion, objeto=self._entera(ctx, t))
 
-    def listar(self, ctx):
-        """Las abiertas (`telar tipo tarea lista`); las que no se leyeron, en `fallas`."""
+    def _ficha(self, ctx, d, params: dict, version: str) -> Hecho:
+        """La ficha que arma el proveedor de la tarea (telar.servicios.tareas: una página con acciones) y, con `accion`
+        (su número) o `rol`, correr una de ellas. `proveedor`, si no es `tareas`: una fuente con `detalle` propio."""
+        from telar.servicios import tareas as servicio
+
+        proveedor = str(params.pop("proveedor", "") or "tareas")
+        if set(params) - {"accion", "rol", "texto", "hilo", "conexiones"}:
+            raise ErrorDeServicio("ficha lleva proveedor y, para correr una de sus acciones, accion o rol, y texto, hilo "
+                                  "y conexiones", 422)
+        if params.get("accion") is None and not params.get("rol"):
+            if params:
+                raise ErrorDeServicio("ficha: ¿cuál acción? su número (accion) o su rol", 422)
+            pagina = servicio.ficha(ctx, d.id, proveedor)
+            return Hecho(direccion=str(d), accion="ficha", resultado=pagina.model_dump(mode="json", exclude_unset=True))
+        n, conexiones = params.get("accion"), params.get("conexiones")
+        if n is not None and (isinstance(n, bool) or not str(n).isdigit()):
+            raise ErrorDeServicio(f"ficha: accion es el número de una de sus acciones (desde 0), no «{n}»", 422)
+        if conexiones is not None and not isinstance(conexiones, list):
+            raise ErrorDeServicio("ficha: conexiones es una lista", 422)
+        r = servicio.accion(ctx, d.id, proveedor, n=int(n) if n is not None else None, rol=str(params.get("rol") or ""),
+                            texto=str(params.get("texto") or ""), version=version or None,
+                            hilo=str(params.get("hilo") or ""), conexiones=conexiones)
+        Tarea._reciente = {}
+        return Hecho(direccion=str(d), accion="ficha", resultado=r.model_dump(mode="json"))
+
+    def en_coleccion(self, ctx, accion, params):
+        """`crear`: una tarea nueva, con su archivo (`titulo`, y lo que acepta telar.tipos.tarea.nueva). El número lo da
+        la máquina que las escribe. Una casilla se escribe en su documento."""
         from telar.servicios import tipos as servicio
 
-        r = servicio.lista(ctx, "tarea")
-        productos = _hay_productos(ctx)
-        return Objetos(tipo=self.nombre, objetos=[self._objeto(t, productos) for t in r.tareas],
-                       fallas=[f"{k}: {v}" for k, v in r.fallas.items()])
+        if accion != "crear":
+            return super().en_coleccion(ctx, accion, params)
+        t = servicio.crear(ctx, params, clave="tarea")
+        Tarea._reciente = {}
+        return Hecho(direccion=t.direccion, accion=accion, objeto=self._objeto(t, _hay_productos(ctx)))
+
+    def listar(self, ctx, *, lugar: str = "", todas: bool = False, mundos: tuple[str, ...] = (), proyecto: str = "",
+               area: str = "", dueno: str | None = None, vence_hasta: str = "", hilo: str = "",
+               fuera_de_formato: bool = False, sin_marca: bool = False, enteras: bool = False, impedimento: str = "",
+               inferidas: bool = False, mias: bool = False, proximas: bool = False):
+        """Las abiertas de los dos lugares juntas, las que vencen primero arriba (`todas`: también las cerradas). Cada
+        una sin su contexto, su historia ni sus acciones; con `enteras`, con los mismos campos que al abrirla (`ver`),
+        y solo sin sus acciones: una casilla sale igual, porque no guarda ni contexto ni historia (`sin` lo dice).
+        El lugar que no se pudo leer va en `fallas` y el otro sale
+        igual; si se pidió solo ese (`lugar`), es el error.
+
+        `area` es el filtro de antes: se traduce a su mundo (telar.mundos.filtro_de_antes).
+
+        `impedimento`: las que tiene que hacer la persona, por lo que se lo impide a un agente (telar.tipos.tarea,
+        IMPEDIMENTOS; `*`, cualquiera). Con `todas`, también las que ya hizo: de ahí sale qué automatizar. Solo las de
+        archivo: una casilla no lo guarda.
+
+        `inferidas`: las que se cerraron sin una fuente directa (su [cierre] empieza por «inferida:»), para comprobarlas y
+        reabrir la que no era. Son cerradas, sin pedir `todas`, y de archivo: una casilla no guarda cómo se cerró.
+
+        `mias`: las de la persona de la instalación, lo que la página llama «mías» (telar.mias): con un impedimento que le toca,
+        o esperando una decisión suya. Son de archivo: una casilla no lo es nunca.
+
+        La que tiene un `desde` que no llega no va: `Objetos.proximas` dice cuántas son. `proximas`: solo esas. Con `todas` van
+        con las demás. Una casilla no lo guarda.
+
+        `hilo`: las de su carpeta (las casillas de su documento, y las de archivo con ese `proyecto`). `fuera_de_formato` y
+        `sin_marca` son de las casillas (telar.ordenes.pendientes): con ellos, solo esas. Con `lugar="archivo"`,
+        `fuera_de_formato` da las de archivo que dicen quién las tiene y no calzan con lo demás que dicen
+        (telar.tipos.validar)."""
+        if lugar not in ("", "archivo", "casilla"):
+            raise ErrorDeServicio(f"lugar «{lugar}»: es archivo o casilla", 422)
+        if sin_marca and lugar == "archivo":
+            raise ErrorDeServicio("sin marca es de las casillas: una tarea con su archivo dice su dueño en un campo", 422)
+        if (fuera_de_formato or sin_marca) and not lugar:
+            lugar = "casilla"
+        if impedimento:
+            if lugar == "casilla":
+                raise ErrorDeServicio("el impedimento es de una tarea con su archivo: una casilla no lo guarda", 422)
+            lugar = "archivo"
+        if inferidas:
+            if lugar == "casilla":
+                raise ErrorDeServicio("un cierre inferido es de una tarea con su archivo: una casilla no guarda cómo se cerró", 422)
+            lugar = "archivo"
+        if mias:
+            if lugar == "casilla":
+                raise ErrorDeServicio("una casilla no es de «mías»: no guarda un impedimento ni espera una decisión", 422)
+            lugar = "archivo"
+        from telar import mundos as mod_mundos
+
+        mundos = mod_mundos.filtro_de_antes(ctx.config, area, mundos)
+        comun = dict(todas=todas, mundos=mundos, proyecto=proyecto, dueno=dueno, vence_hasta=vence_hasta)
+        leidas, fallas = [], []
+        lugares = {"archivo": lambda: self._de_archivo(ctx, hilo=hilo, enteras=enteras, impedimento=impedimento, inferidas=inferidas, mias=mias,
+                                                       fuera_de_formato=fuera_de_formato, **comun),
+                   "casilla": lambda: self._casillas(ctx, hilo=hilo, fuera_de_formato=fuera_de_formato,
+                                                     sin_marca=sin_marca, **comun)}
+        for nombre, leerlas in lugares.items():
+            if lugar not in ("", nombre):
+                continue
+            if nombre == "archivo" and not lugar and not _con_archivo(ctx):
+                continue  # esta máquina no dice dónde viven ([tipos.tarea]): no tiene, que no es una falla
+            try:
+                r, f = leerlas()
+            except ErrorDeServicio as e:
+                # lo que se pidió mal (un mundo o un hilo que no existe) es un error; lo que no se pudo leer, una falla
+                if lugar or e.codigo != 502:
+                    raise
+                fallas.append(f"{nombre}: {e}")
+                continue
+            leidas += r
+            fallas += f
+        leidas.sort(key=lambda o: (o.campos.get("vence") or "9999", o.campos.get("prioridad", 2)))
+        from datetime import date
+
+        from telar.tipos.tarea import es_despues
+
+        def espera(o: Objeto) -> bool:
+            return es_despues(o.campos.get("desde") or "", date.today())
+
+        if proximas:
+            return Objetos(tipo=self.nombre, objetos=sorted(filter(espera, leidas), key=lambda o: o.campos["desde"]), fallas=fallas)
+        tocan = leidas if todas else [o for o in leidas if not espera(o)]
+        return Objetos(tipo=self.nombre, objetos=tocan, fallas=fallas, proximas=len(leidas) - len(tocan))
+
+    def _de_archivo(self, ctx, *, hilo: str, proyecto: str, enteras: bool = False, fuera_de_formato: bool = False,
+                    **filtros) -> tuple[list[Objeto], list[str]]:
+        from telar.servicios import tipos as servicio
+
+        if hilo:
+            carpeta = _carpeta_de_hilo(ctx, hilo)
+            if not carpeta or (proyecto and proyecto != carpeta):
+                return [], []
+            proyecto = carpeta
+        r = servicio.lista(ctx, "tarea", proyecto=proyecto, **filtros)
+        return ([self._objeto(t, entero=enteras, acciones=False) for t in r.tareas if not fuera_de_formato or t.fuera_de_formato],
+                [f"{k}: {v}" for k, v in r.fallas.items()])
+
+    def _casillas(self, ctx, *, todas, mundos, proyecto, dueno, vence_hasta, hilo, fuera_de_formato,
+                  sin_marca) -> tuple[list[Objeto], list[str]]:
+        from telar.servicios import pendientes as servicio
+
+        tel, filas, fallas = servicio.leer(ctx, repo=True, hechos=todas, mundos=mundos, hilo=hilo,
+                                           fuera_de_formato=fuera_de_formato, sin_marca=sin_marca)
+        return [self.casilla.objeto(tel, f, entero=False) for f in filas
+                if (not proyecto or f["ruta"] == proyecto)
+                and (dueno is None or f["dueno"] == dueno)
+                and (not vence_hasta or f["cuando"] and f["cuando"][:10] <= vence_hasta)], fallas
 
     def esperando(self, ctx):
-        """Las tareas abiertas con un `avance` sin contestar: lo que un agente dejó para que la persona decida
-        (`proponer`: preparado, cerrar, pregunta o choca). Solo se leen: nada de aquí toca el `avance`."""
-        from telar import mundos
-        from telar.servicios import tipos as servicio
-
-        declarado = next((t for t in getattr(ctx.config, "tipos", ()) if getattr(t, "clave", "") == "tarea"), None)
-        if declarado is None:
+        """Las tareas abiertas con un `avance` sin contestar: la forma de antes de pedirle algo a la persona (preparado,
+        cerrar, pregunta o choca). Ya no se escribe, pero lo escrito se lee y se contesta igual; cada una va a su `via`:
+        «preparado, falta que hagas…» es algo que hacer, y lo demás, decidir."""
+        if not _con_archivo(ctx):
             return []  # esta máquina no tiene tareas ([tipos.tarea]): no es una falla
-        r = self._lista_reciente(ctx, declarado)
-        salida = []
-        for t in r.tareas:
-            if not t.avance:
-                continue
-            marca, _, fecha = t.avance.partition(" ")
-            clase, _, como = marca.partition(":")
-            # el texto de la propuesta es la última línea [avance] de su historia: «pregunta: ¿la cierro?»
-            linea = next((c for c in reversed(t.historia) if c.tipo == "avance"), None)
-            texto = (linea.texto if linea else "").strip()
-            if texto.startswith(f"{marca}:"):
-                texto = texto[len(marca) + 1:].strip()
-            desde = fecha.strip() or (linea.fecha if linea else "")
-            if linea and linea.hora and linea.fecha == desde:
-                desde = f"{desde}T{linea.hora}:00"
-            # `texto`, la propuesta entera (el resumen se corta), y `version`: para contestarla desde la bandeja;
-            # `aplique`, lo que hizo el agente con la respuesta anterior (su nota «apliqué: …»), si la dejó
-            campos = {k: v for k, v in (("avance", t.avance), ("como", como), ("prioridad", t.prioridad), ("vence", t.vence),
-                                         ("dueno", t.dueno), ("texto", texto), ("version", getattr(t, "version", "")),
-                                         ("aplique", aplicado(t.historia)))
-                      if v not in ("", None)}
-            salida.append(Espera(direccion=direccion_de("tarea", t.id), tipo="tarea", clase=f"avance:{clase}",
-                                 desde=momento(desde), titulo=t.titulo, resumen=_corto(texto), campos=campos,
-                                 enlaces=[direccion_de("proyecto", t.proyecto)] if t.proyecto else [],
-                                 mundo=mundos.de_tarea(ctx.config, t.area, t.proyecto)))
+        r = self._lista_reciente(ctx)
+        salida = [self._espera(ctx, t) for t in r.tareas if t.avance]
         if r.fallas:
             # un archivo que no se leyó puede ser una tarea que espera: se dice, no se calla
             raise Incompletas(salida, f"{len(r.fallas)} archivos de tareas no se leyeron: "
                                    + "; ".join(f"{k}: {v}" for k, v in list(r.fallas.items())[:3]))
         return salida
+
+    #: lo que se contesta con las opciones de fábrica de una propuesta, según lo que pide (`pide=`): lo que queda en su
+    #: historia (los mismos textos que pagina/src/componentes/contestar.ts, APROBAR y HECHO)
+    DE_FABRICA = {"aprobar": ("enviarlo", "aprobado: envíalo"), "hecho": ("hecho: ya lo hice", "hecho: ya lo hice")}
+
+    def _espera(self, ctx, t) -> Espera:
+        """La propuesta de una tarea (su `avance`) como decisión, en la forma común: la pregunta es lo que propone, las
+        opciones las que declaró (`opciones=a | b*`) o las de su clase (cerrarla así, enviarlo, hecho), y siempre se
+        contesta también con texto."""
+        from telar import mundos
+
+        marca, _, fecha = t.avance.partition(" ")
+        clase, _, como = marca.partition(":")
+        # el texto de la propuesta es la última línea [avance] de su historia: «pregunta: ¿la cierro?»
+        linea = next((c for c in reversed(t.historia) if c.tipo == "avance"), None)
+        texto = (linea.texto if linea else "").strip()
+        if texto.startswith(f"{marca}:"):
+            texto = texto[len(marca) + 1:].strip()
+        desde = fecha.strip() or (linea.fecha if linea else "")
+        if linea and linea.hora and linea.fecha == desde:
+            desde = f"{desde}T{linea.hora}:00"
+        dicho, _ = declarado(texto)
+        opciones, recomendada = opciones_declaradas(dicho.get("opciones", ""))
+        destraba = dicho.get("destraba", "")
+        if clase == "cerrar":
+            opciones, recomendada = [Opcion(id="cerrar", texto=f"cerrarla: {como}" if como else "cerrarla",
+                                            nota="como lo propone")], "cerrar"
+            destraba = destraba or f"la tarea queda {como or 'cerrada'}"
+        elif not opciones and dicho.get("pide") == "aprobar":
+            opciones, recomendada = [Opcion(id="aprobar", texto=self.DE_FABRICA["aprobar"][0])], "aprobar"
+        elif not opciones and dicho.get("pide") == "hacer-tu":
+            opciones = [Opcion(id="hecho", texto=self.DE_FABRICA["hecho"][0])]
+        # `texto`, la propuesta entera (el resumen se corta), y `version`: para contestarla desde la bandeja;
+        # `aplique`, lo que hizo el agente con la respuesta anterior (su nota «apliqué: …»), si la dejó
+        campos = {k: v for k, v in (("avance", t.avance), ("como", como), ("prioridad", t.prioridad), ("vence", t.vence),
+                                     ("dueno", t.dueno), ("texto", texto), ("version", getattr(t, "version", "")),
+                                     ("aplique", aplicado(t.historia)))
+                  if v not in ("", None)}
+        direccion = direccion_de("tarea", t.id)
+        # lo preparado es para que la persona haga algo, salvo que diga que es para decidir o aprobar
+        pide = dicho.get("pide", "")
+        hacer = via_de(pide) == "hacer" or (clase == "preparado" and pide not in ("decidir", "aprobar", "cerrar"))
+        return forma_comun(Espera(direccion=direccion, tipo="tarea", clase=f"avance:{clase}", via="hacer" if hacer else "decidir",
+                                  desde=momento(desde), titulo=t.titulo, resumen=_corto(texto), campos=campos,
+                                  enlaces=[direccion_de("proyecto", t.proyecto)] if t.proyecto else [],
+                                  mundo=mundos.de_tarea(ctx.config, t.mundo, t.proyecto, t.area), opciones=opciones,
+                                  recomendada=recomendada, libre=True, destraba=destraba,
+                                  vence=dicho.get("vence", ""), sobre=direccion))
+
+    def contestar(self, ctx, d, opcion="", texto="", version="", extra=None):
+        """La propuesta de una tarea (una casilla no tiene: 409). «cerrar» la cierra como propone (lo escrito va de nota); otra opción o lo escrito
+        queda como su `[respuesta]` y la propuesta deja de estar pendiente. El agente la lee en su próxima pasada."""
+        from telar.servicios import tipos as servicio
+
+        if es_casilla(d):
+            raise self.casilla.no_hace("contestar")
+        t = servicio.obtener(ctx, d.id, "tarea")
+        if not t.avance:
+            raise ErrorDeServicio(f"«{d}» no tiene una propuesta pendiente: no espera nada (ya la contestaron, o no la hubo)", 409)
+        e = self._espera(ctx, t)
+        o = _pedir_opcion(e, opcion, texto)
+        if o is not None and o.id == "cerrar":
+            como = str(e.campos.get("como") or "hecha")
+            servicio.aplicar(ctx, d.id, "cerrar", {"como": como, "nota": texto.strip()}, version=version or None, clave="tarea")
+            dice = f"cerrada: {como}"
+        else:
+            dicho = self.DE_FABRICA.get(o.id, ("", ""))[1] if o is not None else ""
+            respuesta = dicho or (o.texto if o is not None else "")
+            respuesta = f"{respuesta}: {texto.strip()}" if respuesta and texto.strip() else (respuesta or texto.strip())
+            servicio.aplicar(ctx, d.id, "responder", {"texto": respuesta}, version=version or None, clave="tarea")
+            dice = "respondida: le llega al agente en la historia de la tarea"
+        Tarea._reciente = {}
+        return Contestado(direccion=str(d), opcion=o.id if o is not None else "", texto=texto, dice=dice)
 
     def contestadas(self, ctx) -> list[Contestada]:
         """Las tareas que la persona contestó y por las que el agente todavía no pasa (`contestada`), de la que se
@@ -427,30 +1023,30 @@ class Tarea(Tipo):
         poco: `_lista_reciente`). Lo que no se leyó ya lo dice `esperando`."""
         from telar import mundos
 
-        declarado = next((t for t in getattr(ctx.config, "tipos", ()) if getattr(t, "clave", "") == "tarea"), None)
-        if declarado is None:
+        if not _con_archivo(ctx):
             return []
         salida = []
-        for t in self._lista_reciente(ctx, declarado).tareas:
+        for t in self._lista_reciente(ctx).tareas:
             c = contestada(t)
             if c is not None:
-                c.mundo = mundos.de_tarea(ctx.config, t.area, t.proyecto)
+                c.mundo = mundos.de_tarea(ctx.config, t.mundo, t.proyecto, t.area)
                 salida.append(c)
         return sorted(salida, key=lambda c: (c.cuando, c.direccion))
 
 
     #: las tareas de otra máquina, leídas hace menos de esto (segundos), no se vuelven a pedir para la bandeja: allá
-    #: cada pedido corre `telar tipo tarea lista` entero (unos 2,5 s desde el laptop), y el número de la barra pregunta
+    #: cada pedido lee la lista entera (unos 2,5 s desde el laptop), y el número de la barra pregunta
     #: seguido. Las de aquí salen del índice en memoria, siempre al día
     RECIENTE = 30.0
     _reciente: dict = {}
 
-    def _lista_reciente(self, ctx, declarado):
+    def _lista_reciente(self, ctx):
         import time
 
         from telar.servicios import tipos as servicio
 
-        if not servicio._alla(ctx, declarado):
+        declarado = servicio._declarado(ctx)
+        if declarado is None or not servicio._alla(ctx, declarado):
             return servicio.lista(ctx, "tarea")
         clave = (declarado.en, id(ctx.config))
         hora, r = self._reciente.get(clave, (0.0, None))
@@ -458,6 +1054,24 @@ class Tarea(Tipo):
             r = servicio.lista(ctx, "tarea")
             Tarea._reciente = {clave: (time.monotonic(), r)}
         return r
+
+
+def _con_archivo(ctx) -> bool:
+    """Si esta máquina tiene tareas con archivo (telar.servicios.tipos.hay)."""
+    from telar.servicios import tipos
+
+    return tipos.hay(ctx)
+
+
+def _carpeta_de_hilo(ctx, hilo: str) -> str:
+    """La carpeta de un hilo (relativa a la raíz), "" si no tiene. 404 si no hay ese hilo."""
+    from telar.ordenes import _comun
+
+    tel = _comun.tejer(ctx, con_ficha=False)
+    encontrado, problema = _comun.resolver(tel, hilo)
+    if encontrado is None:
+        raise ErrorDeServicio(problema, 404)
+    return _comun.ruta_relativa(encontrado.ruta, tel.raiz) if encontrado.ruta else ""
 
 
 class Incompletas(ErrorDeServicio):
@@ -476,6 +1090,128 @@ def _hay_productos(ctx) -> list:
         return productos.opciones(ctx)
     except Exception:  # noqa: BLE001 - sin productos, la tarea va sin esa acción
         return []
+
+
+class Pregunta(Tipo):
+    """Una decisión: una elección que solo la persona puede hacer, para que un trabajo siga (telar.decisiones). Cuelga de
+    una tarea (`sobre`) y trae el contexto entero. Su dirección es la de siempre, `pregunta:<repo>/<id>` (`decision:` es
+    de quien lleva el registro de las ya tomadas: las «decisiones del registro»)."""
+
+    nombre = "pregunta"
+    plural = "decisiones"
+    descripcion = "una decisión de la persona sobre una tarea: qué pasa, qué cambia con cada opción, la recomendada y el material"
+    filtros = ("todas",)
+
+    @staticmethod
+    def _quien(ctx) -> str:
+        """Quién mira o contesta, desde este proceso: `hilo:<X>`, o el nombre de la persona."""
+        from telar.decisiones import repos
+
+        por = quien_contesta()
+        return por if por.startswith("hilo:") else repos.yo(ctx.config)
+
+    @staticmethod
+    def _una(ctx, d: Direccion):
+        from telar.decisiones import vista
+
+        return vista.buscar(vista.todas(ctx.config), d.id)
+
+    def _objeto(self, ctx, x, quien: str = "") -> Objeto:
+        from datetime import date
+
+        from telar.decisiones import vista
+
+        o = vista.objeto(x, date.today(), quien or self._quien(ctx))
+        return Objeto(direccion=x.direccion, tipo=self.nombre, **o)
+
+    def ver(self, ctx, d):
+        return self._objeto(ctx, self._una(ctx, d))
+
+    def listar(self, ctx, *, todas: bool = False):
+        """Las abiertas, lo urgente primero (`todas`: también las contestadas, las retiradas y las que vencieron)."""
+        from telar.decisiones import vista
+
+        fallas: list = []
+        lista = [x for x in vista.ordenar(vista.todas(ctx.config, fallas)) if todas or x.p.estado == "abierta"]
+        quien = self._quien(ctx)
+        return Objetos(tipo=self.nombre, objetos=[self._objeto(ctx, x, quien) for x in lista], fallas=fallas)
+
+    def en_coleccion(self, ctx, accion, params):
+        """`crear`: plantear una (telar.decisiones.acciones.nueva). 422, con todo lo que falta, si no cuelga de una tarea
+        o no trae el contexto."""
+        from pathlib import Path
+
+        from telar.decisiones import acciones
+
+        if accion != "crear":
+            return super().en_coleccion(ctx, accion, params)
+        p = dict(params)
+        por = quien_contesta()
+        if carpeta := p.pop("carpeta", ""):
+            p["carpeta"] = Path(str(carpeta)).expanduser()
+        p.setdefault("asunto", "")
+        p["de"] = str(p.get("de") or (por if por.startswith("hilo:") else ""))
+        p["opciones"] = p.get("opciones") or []
+        if raras := set(p) - {k for k in inspect.signature(acciones.nueva).parameters if k not in ("ctx", "hoy", "commit")}:
+            raise ErrorDeServicio(f"crear no lleva {', '.join(sorted(raras))}", 422)
+        if isinstance(p.get("material"), str):
+            p["material"] = [x.strip() for x in p["material"].split(",") if x.strip()]
+        if not isinstance(p["opciones"], list):
+            raise ErrorDeServicio("opciones es una lista: [\"a: texto | qué cambia\", …]", 422)
+        r = acciones.nueva(ctx, **p)
+        return Hecho(direccion=r["direccion"], accion=accion, objeto=self.ver(ctx, leer(r["direccion"])), resultado=r)
+
+    def hacer(self, ctx, d, accion, params, version=""):
+        """`retirar`, de quien la planteó o de la persona; `replantear`, de quien la planteó; `anotar`, de un agente, con lo
+        que la persona le dijo; `feedback` y `editar` (su material), de la persona. `por` lo fija `objetos.hacer`."""
+        from telar.decisiones import acciones, repos
+
+        p = dict(params)
+        por = str(p.pop("por", "") or quien_contesta())
+        if accion == "responder":  # el nombre de antes de contestar
+            c = self.contestar(ctx, d, str(p.get("opcion") or ""), str(p.get("texto") or ""), version, {"por": por})
+            return Hecho(direccion=str(d), accion=accion, objeto=self.ver(ctx, d), resultado=c.model_dump(mode="json"))
+        lleva = {"retirar": ("motivo",), "replantear": ("vence", "dias", "motivo"), "feedback": ("que", "texto"),
+                 "anotar": ("opcion", "cita"), "editar": ("material", "campos", "version_material")}.get(accion)
+        if lleva is None:
+            raise ErrorDeServicio(f"una decisión no tiene la acción «{accion}»: contestar, editar, anotar, retirar, replantear "
+                                  "o feedback", 404)
+        if raras := set(p) - set(lleva):
+            raise ErrorDeServicio(f"{accion} no lleva {', '.join(sorted(raras))}: {', '.join(lleva)}", 422)
+        p = {k: v if k == "campos" else str(v or "") for k, v in p.items()}
+        # la persona, con su nombre; el feedback y anotar miran si es ella, no cómo se llama
+        quien = repos.yo(ctx.config) or por if por == "persona" and accion in ("retirar", "replantear") else por
+        r = getattr(acciones, accion)(ctx, self._una(ctx, d), **p, version=version, por=quien)
+        return Hecho(direccion=str(d), accion=accion, objeto=self.ver(ctx, d), resultado=r)
+
+    def esperando(self, ctx):
+        """Las abiertas y sin vencer que contesta la persona, con su contexto."""
+        from datetime import date
+
+        from telar.decisiones import repos, vista
+
+        fallas: list = []
+        # la bandeja es de la persona, la lea quien la lea
+        crudas = vista.esperando(vista.todas(ctx.config, fallas), date.today(), repos.yo(ctx.config))
+        salida = [forma_comun(Espera(**{**e, "desde": momento(e["desde"]), "resumen": _corto(e["resumen"]),
+                                        "direccion": direccion_de(self.nombre, e.pop("id")), "tipo": self.nombre}))
+                  for e in crudas]
+        if fallas:
+            raise Incompletas(salida, "; ".join(fallas[:3]) + (f" (y {len(fallas) - 3} más)" if len(fallas) > 3 else ""))
+        return salida
+
+    def contestar(self, ctx, d, opcion="", texto="", version="", extra=None):
+        from telar.decisiones import acciones
+
+        r = acciones.contestar(ctx, self._una(ctx, d), opcion, texto, version, str((extra or {}).get("por") or quien_contesta()),
+                               registrar=(extra or {}).get("registrar") is True, vistos=(extra or {}).get("vistos"))
+        return Contestado(direccion=r["direccion"], opcion=r["opcion"], texto=texto,
+                          dice=r["dice"], a=_direccion_de_destino(r["a"]), resultado=r)
+
+
+def _direccion_de_destino(a: str) -> str:
+    """A quién le llega, como dirección: `hilo:Faro` tal cual, y el nombre solo de un agente, `agente:gestion`."""
+    return a if not a or ":" in a else direccion_de("agente", a)
 
 
 class Idea(Tipo):
@@ -524,7 +1260,8 @@ class Idea(Tipo):
             if accion == "mover":
                 i = productos.cambiar(ctx, str(d), {"estado": str(params.get("estado") or "")}, version=version or None)
             elif accion == "tarea":
-                i = productos.nueva_tarea(ctx, str(d), str(params.get("titulo") or ""), vence=str(params.get("vence") or ""))
+                mas = {k: v for k, v in params.items() if k not in ("titulo", "vence")}
+                i = productos.nueva_tarea(ctx, str(d), str(params.get("titulo") or ""), vence=str(params.get("vence") or ""), mas=mas)
             elif accion == "anotar":
                 producto, id = productos.partir(str(d))
                 decl = productos._declaracion_de(ctx, producto)
@@ -534,7 +1271,7 @@ class Idea(Tipo):
             else:
                 raise ErrorDeServicio(f"una idea no tiene la acción «{accion}»: mover, tarea, anotar", 404)
         except productos.ErrorDeProductos as e:
-            raise ErrorDeServicio(str(e), e.codigo) from e
+            raise ErrorDeServicio(str(e), e.codigo, e.datos) from e
         return Hecho(direccion=str(d), accion=accion, objeto=self._objeto(ctx, i),
                      resultado={"tarea": i["tarea"]} if i.get("tarea") else {})
 
@@ -593,8 +1330,8 @@ class Hilo(Tipo):
         return Objeto(direccion=direccion_de("hilo", j["nombre"], maquina), tipo="hilo", id=j["nombre"], titulo=j["nombre"],
                       estado=str(j.get("atencion", "")), campos=campos, enlaces=enlaces, maquina=maquina,
                       acciones=[Accion(nombre="mensaje", descripcion="escribirle (llega a su casilla, viva donde viva); "
-                                       "modo: aviso (no lo despierta), pedido o encargo (con plazo, si se quiere)",
-                                       params={"texto": "", "modo": "'pedido'", "plazo": "''"}),
+                                       "modo, siempre: aviso (no lo despierta), pedido o encargo (con plazo, si se quiere)",
+                                       params={"texto": "", "modo": "''", "plazo": "''"}),
                                 Accion(nombre="leer", descripcion="lo último que pasó en su conversación",
                                        params={"ultimos": "5"})])
 
@@ -606,7 +1343,8 @@ class Hilo(Tipo):
             if not texto:
                 raise ErrorDeServicio("mensaje: ¿qué le dices? params {\"texto\": …}", 422)
             # la dirección entera: con @máquina, se comprueba que esa máquina lo tenga (telar.ordenes.mensaje)
-            r = mensajes.enviar(ctx, str(d) if d.maquina else d.id, texto, modo=str(params.get("modo") or "pedido"), plazo=str(params.get("plazo") or ""))
+            r = mensajes.enviar(ctx, str(d) if d.maquina else d.id, texto, modo=str(params.get("modo") or ""),
+                                plazo=str(params.get("plazo") or ""))
             return Hecho(direccion=str(d), accion=accion, resultado=r.model_dump(mode="json"))
         if accion == "leer":
             from telar.servicios import historias
@@ -652,7 +1390,30 @@ class Proyecto(Tipo):
             or next((x for x in lista if x.get("nombre") == d.id), None)
         if p is None:
             raise ErrorDeServicio(f"el perfil no tiene una unidad «{d.id}» (telar proyectos)", 404)
-        return self._con_campos(ctx, self._objeto(p, ruta))
+        return self._con_relaciones(ctx, self._con_campos(ctx, self._objeto(p, ruta)))
+
+    @staticmethod
+    def _con_relaciones(ctx, o: Objeto) -> Objeto:
+        """Con lo que solo se pide de uno, no en la lista: en `campos`, `apuntan`, las unidades que la nombran en un campo
+        `referencia`, por arquetipo (telar.programas.apuntan), y `repositorios`, los repositorios de código que declara
+        su documento (telar.repositorios), con `repositorios_fallas` si algo de su declaración no se entiende. Cada uno,
+        solo si tiene; si no se pueden leer, va sin ellos."""
+        from pathlib import Path
+
+        from telar import lectura, programas, repositorios
+
+        try:
+            unidades, cache = lectura.indice(ctx.perfil, Path(ctx.config.raiz)), {}
+            if apuntan := programas.apuntan(ctx, unidades, cache).get(o.id):
+                o.campos["apuntan"] = apuntan
+            repos, malos = repositorios.de(ctx, o.id, unidades, cache)
+            if repos:
+                o.campos["repositorios"] = repos
+            if malos:
+                o.campos["repositorios_fallas"] = malos
+        except Exception:  # noqa: BLE001 - sin sus relaciones, se ve igual
+            pass
+        return o
 
     def listar(self, ctx):
         """Las unidades del perfil, como `telar proyectos`."""
@@ -708,97 +1469,15 @@ class Archivo(Tipo):
                       titulo=titulo, resumen=lede[:400], campos={"ruta": a.ruta, "mtime": a.mtime, "recortado": a.recortado},
                       maquina=a.maquina)
 
+    def entregable(self, ctx, d):
+        from telar.decisiones import entregable
 
-class Pendiente(Tipo):
-    """Una casilla de un documento («- [ ] …», la sección `pendientes` del perfil). `pendiente:c-1a2b3c` es la
-    que tiene ese id (telar.vinetas se lo pone la primera vez que la escribe) y no cambia con el documento;
-    `pendiente:faro:2` la nombra por su lugar (`ref` de `telar pendientes`), que sirve para el minuto siguiente.
-    Sus acciones son las de `telar pendiente --hecho/--responsable`, y no tocan nada fuera del documento."""
+        return entregable.de_archivo(ctx, str(d), d.id, d.maquina)
 
-    nombre = "pendiente"
-    descripcion = "una casilla de un documento («- [ ] …»): su texto, dónde está y quién la hace; marcarla hecha o cambiar quién"
+    def editar(self, ctx, d, campos, version, por):
+        from telar.decisiones import entregable
 
-    def _fila(self, ctx, d: Direccion):
-        from telar.ordenes import _comun, pendiente, pendientes
-
-        if d.maquina:
-            from telar import bus as mod_bus
-
-            if d.maquina != mod_bus.maquina(ctx.config):
-                raise ErrorDeServicio(f"una casilla se abre en la máquina de su documento: aquí no es {d.maquina}", 404)
-        tel = _comun.tejer(ctx)
-        filas = pendientes.juntar(ctx, tel, repo=True, hechos=True)
-        # por el id primero (dos documentos con el mismo id son un 409, no la primera que aparezca), y si no,
-        # por su lugar
-        fila = pendiente.por_direccion(filas, direccion_de("pendiente", d.id)) \
-            or next((f for f in filas if f["ref"] == d.id), None)
-        if fila is None:
-            raise ErrorDeServicio(f"no hay ninguna casilla «{d.id}» en los documentos (`telar pendientes --repo --json` "
-                                  "las lista con su ref y su dirección)", 404)
-        return tel, fila
-
-    @staticmethod
-    def _version(fila: dict) -> str:
-        import hashlib
-
-        huella = "\0".join([fila["texto"], str(fila["hecho"]), str(fila["en_curso"]), fila.get("dueno", "")])
-        return hashlib.sha1(huella.encode()).hexdigest()[:12]
-
-    def _objeto(self, tel, fila: dict) -> Objeto:
-        from telar import vinetas
-        from telar.ordenes import _comun
-        from telar.ordenes.pendiente import id_casilla, lugar_casilla
-
-        ident = id_casilla(fila)
-        unidad = tel.unidades.get(fila.get("ruta", ""))
-        documento, linea = "", 0
-        if unidad is not None:
-            documento = _comun.ruta_relativa(unidad[1], tel.raiz)
-            try:
-                linea = vinetas.linea(unidad[1], fila["texto"], id=ident, **lugar_casilla(fila))
-            except (vinetas.ErrorDeVineta, OSError):
-                linea = 0  # el documento cambió, o un mismo id dos veces: no se adivina
-        estado = "hecha" if fila["hecho"] else "en curso" if fila["en_curso"] else "abierta"
-        campos = {k: v for k, v in (("texto", fila["texto"]), ("documento", documento), ("linea", linea),
-                                     ("responsable", fila.get("dueno", "")), ("ref", fila["ref"]),
-                                     ("vence", (fila.get("cuando") or "")[:10])) if v not in ("", 0)}
-        enlaces = ([direccion_de("proyecto", fila["ruta"])] if fila.get("ruta") else []) \
-            + ([direccion_de("hilo", fila["hilo"])] if fila.get("hilo") else [])
-        acciones = [] if fila["hecho"] else [
-            Accion(nombre="hecho", descripcion="marcarla hecha en su documento ([ ] → [x])"),
-            Accion(nombre="responsable", descripcion="decir quién la hace (@owner); vacío o «none» lo quita",
-                   params={"nombre": ""}),
-        ]
-        return Objeto(direccion=fila["direccion"] or direccion_de("pendiente", fila["ref"]), tipo="pendiente",
-                      id=ident or fila["ref"], titulo=fila["texto"], estado=estado, campos=campos, enlaces=enlaces,
-                      acciones=acciones, version=self._version(fila))
-
-    def ver(self, ctx, d):
-        tel, fila = self._fila(ctx, d)
-        return self._objeto(tel, fila)
-
-    def hacer(self, ctx, d, accion, params, version=""):
-        from telar.ordenes import pendiente
-
-        if accion not in ("hecho", "responsable"):
-            raise ErrorDeServicio(f"una casilla no tiene la acción «{accion}»: hecho o responsable", 404)
-        if accion == "responsable" and "nombre" not in params:
-            raise ErrorDeServicio("responsable: ¿quién? params {\"nombre\": …} (vacío lo quita)", 422)
-        tel, fila = self._fila(ctx, d)
-        if version and version != self._version(fila):
-            raise ErrorDeServicio(f"«{d}» cambió desde que se leyó: vuelve a mirarla", 409)
-        if fila["hecho"]:
-            raise ErrorDeServicio(f"«{d}» ya está hecha", 409)
-        if accion == "hecho":
-            datos, _ = pendiente.en_su_documento(ctx, fila["ref"], hecho=True, fila=fila)
-        else:
-            datos, _ = pendiente.en_su_documento(ctx, fila["ref"], responsable=str(params["nombre"] or ""), fila=fila)
-        # después de escribirla tiene id: se la vuelve a leer por él (el lugar pudo cambiar de dueño)
-        try:
-            objeto = self.ver(ctx, leer(datos["direccion"]) if datos.get("direccion") else d)
-        except ErrorDeServicio:
-            objeto = None
-        return Hecho(direccion=str(d), accion=accion, objeto=objeto, resultado=datos)
+        return entregable.editar_archivo(ctx, str(d), d.id, d.maquina, campos, version)
 
 
 class Permiso(Tipo):
@@ -831,7 +1510,49 @@ class Permiso(Tipo):
                       enlaces=_enlaces_hilo(j, maquina), version=desde, maquina=maquina)
 
     def hacer(self, ctx, d, accion, params, version=""):
-        raise ErrorDeServicio(f"«{d}» todavía no se contesta desde aquí: en su hilo (telar ir {d.id})", 404)
+        raise ErrorDeServicio(f"«{d}» no tiene acciones: si es una pregunta en vivo, telar contestar {d}; un permiso del "
+                              f"motor, en su hilo (telar ir {d.id})", 404)
+
+    def contestar(self, ctx, d, opcion="", texto="", version="", extra=None):
+        """La pregunta en vivo de un hilo (su agente preguntó con opciones): se le entrega a su diálogo, como desde la
+        vista conversación. Con una pregunta, `opcion` o `texto`; con varias, `extra["respuestas"]` ({pregunta:
+        respuesta}). El permiso del motor no se contesta aquí: es de la terminal (docs/propuestas/permisos.md)."""
+        from telar.servicios import historias
+
+        extra = extra or {}
+        respuestas = extra.get("respuestas") if isinstance(extra.get("respuestas"), dict) else None
+        pid = str(extra.get("pregunta") or "")
+        if d.maquina and respuestas and pid:
+            # de otra máquina no se sabe qué pregunta (su foto no lo dice): quien la vio en el hilo trae su id
+            r = historias.responder(ctx, d.id, pid, {str(k): str(v) for k, v in respuestas.items()}, maquina=d.maquina)
+            return self._contestado(d, "", "", r.model_dump())
+        if d.maquina:
+            raise ErrorDeServicio(f"«{d}» es de otra máquina: contéstala con sus respuestas y el id de su pregunta "
+                                  f"(extra: respuestas, pregunta), o en su hilo (telar ir {d.id})", 409)
+        _, _, preguntas, pid = _lo_que_pide(ctx.config, d.id)
+        if not preguntas:
+            raise ErrorDeServicio(f"«{d}» es un permiso del motor (o no dice qué pide): se contesta en su terminal, "
+                                  f"telar ir {d.id}", 409)
+        if respuestas is None:
+            if len(preguntas) > 1:
+                raise ErrorDeServicio(f"«{d}» trae {len(preguntas)} preguntas: contéstalas juntas, una respuesta por "
+                                      "pregunta (extra: respuestas)", 422)
+            e = self._espera({"nombre": d.id, "atencion_desde": ""}, "", "", "pregunta", preguntas, pid)
+            o = _pedir_opcion(e, opcion, texto)
+            respuestas = {preguntas[0].get("pregunta", ""): o.texto if o is not None else texto.strip()}
+        r = historias.responder(ctx, d.id, pid, {str(k): str(v) for k, v in respuestas.items()})
+        return self._contestado(d, opcion, texto, r.model_dump())
+
+    @staticmethod
+    def _contestado(d, opcion: str, texto: str, r: dict) -> Contestado:
+        if r.get("por") == "terminal":
+            dice = "ya la habían contestado en la terminal"
+        elif not r.get("tomada"):
+            dice = "quedó en camino: el agente todavía no la toma (si sigue abierta, vuelve a contestarla)"
+        else:
+            dice = "respondida: el agente sigue"
+        return Contestado(direccion=str(d), opcion=opcion, texto=texto, dice=dice,
+                          a=direccion_de("hilo", d.id, d.maquina), resultado=r)
 
     def esperando(self, ctx):
         """Los hilos vivos cuyo agente espera a la persona: los de aquí, con lo que pide y la pregunta en vivo si la
@@ -863,11 +1584,19 @@ class Permiso(Tipo):
         nombre = j["nombre"]
         # `pregunta`: el id de la pregunta en vivo, para contestarla desde la bandeja (POST /hilos/responder)
         campos = {k: v for k, v in (("hilo", nombre), ("pide", pide), ("preguntas", preguntas), ("pregunta", pid)) if v}
-        return Espera(direccion=direccion_de("permiso", nombre, maquina), tipo="permiso",
-                      clase="pregunta" if clase == "pregunta" else "permiso", desde=momento(j.get("atencion_desde")),
-                      titulo=_titulo_espera(nombre, pide, clase, preguntas),
-                      resumen=_corto(_opciones(preguntas) if preguntas else pide), enlaces=_enlaces_hilo(j, maquina),
-                      maquina=maquina, campos=campos)
+        # en la forma común, las opciones de la primera pregunta (con varias, se contestan juntas: `campos.preguntas`)
+        primera = (preguntas[0].get("opciones") or []) if preguntas else []
+        opciones = [Opcion(id=str(o.get("etiqueta", "")), texto=str(o.get("etiqueta", "")), nota=_corto(o.get("descripcion", ""), 200))
+                    for o in primera if isinstance(o, dict) and o.get("etiqueta")]
+        return forma_comun(Espera(
+            direccion=direccion_de("permiso", nombre, maquina), tipo="permiso",
+            clase="pregunta" if clase == "pregunta" else "permiso", desde=momento(j.get("atencion_desde")),
+            titulo=_titulo_espera(nombre, pide, clase, preguntas),
+            resumen=_corto(_opciones(preguntas) if preguntas else pide), enlaces=_enlaces_hilo(j, maquina),
+            maquina=maquina, campos=campos, opciones=opciones, libre=bool(preguntas),
+            destraba=f"el agente de «{nombre}» sigue con su turno", sobre=direccion_de("hilo", nombre, maquina),
+            # el permiso del motor (y lo que no dice qué pide) se contesta en su terminal
+            contestable=bool(preguntas)))
 
 
 def _lo_que_pide(config, hilo: str) -> tuple[str, str, list, str]:
@@ -914,10 +1643,10 @@ def _enlaces_hilo(j: dict, maquina: str) -> list[str]:
 
 
 class Mensaje(Tipo):
-    """Un mensaje entre hilos, del registro del bus (telar.bus.registro): `mensaje:<id>`, de solo lectura. Lo que
-    espera a la persona son los retenidos (el freno de cadenas, `telar mensaje --retenidos`): salen cuando ella los
-    suelta (`telar mensaje --soltar <id>`) o dejan de esperar cuando los descarta (`--descartar <id>`), que todavía no se
-    hace desde aquí."""
+    """Un mensaje entre hilos, del registro del bus (telar.bus.registro): `mensaje:<id>`, de solo lectura. Uno
+    retenido (un freno cortó su cadena: telar.cadenas) no espera a la persona: es un mecanismo, no una decisión suya. Le
+    aparece como aviso en la franja, y si quiere hace algo: `telar contestar mensaje:<id> soltar` (reanuda la cadena: sale)
+    o `descartar` (no sale, y a quien lo mandó le llega un aviso)."""
 
     nombre = "mensaje"
     descripcion = "un mensaje entre hilos (telar mensaje): de quién, para quién, su texto y si salió o quedó retenido; solo lectura"
@@ -944,28 +1673,54 @@ class Mensaje(Tipo):
         if m is None:
             raise ErrorDeServicio(f"no hay un mensaje {d.id} entre los últimos {self.REGISTRO} del registro", 404)
         retenido = any(x.get("id") == d.id for x in retenidos(lista))
-        campos = {k: m[k] for k in ("de", "para", "modo", "creado", "saltos", "motivo", "encargo", "plazo",
+        campos = {k: m[k] for k in ("de", "para", "modo", "creado", "saltos", "motivo", "corte", "encargo", "plazo",
                                     "descartado", "descartado_por") if m.get(k) not in (None, "")}
         if retenido:
-            campos["soltar"] = f"telar mensaje --soltar {d.id}"
-            campos["descartar"] = f"telar mensaje --descartar {d.id}"
+            campos["soltar"] = f"telar contestar mensaje:{d.id} soltar"
+            campos["descartar"] = f"telar contestar mensaje:{d.id} descartar"
         elif m.get("estado") != "descartado":
             campos.pop("motivo", None)  # se soltó: el motivo era el de la retención
+            campos.pop("corte", None)
         return Objeto(direccion=direccion_de("mensaje", d.id), tipo="mensaje", id=d.id, titulo=self._titulo(m),
                       estado="retenido" if retenido else str(m.get("estado") or "enviado"),
                       resumen=_corto(m.get("texto", ""), 400), campos=campos, enlaces=self._enlaces(m))
 
-    def esperando(self, ctx):
-        from telar import bus as mod_bus
-        from telar.ordenes.mensaje import retenidos
+    def _espera(self, m: dict) -> Espera:
+        """Lo que se contesta de un retenido, en la forma de siempre (`contestar`); no va en `telar esperas`."""
+        para = str(m.get("para") or "?")
+        return forma_comun(Espera(
+            direccion=direccion_de("mensaje", m["id"]), tipo="mensaje", clase="retenido",
+            desde=momento(m.get("creado")), titulo=self._titulo(m), resumen=_corto(m.get("texto", "")),
+            enlaces=self._enlaces(m),
+            campos={k: m[k] for k in ("de", "para", "motivo", "modo", "encargo", "texto") if m.get(k)},
+            opciones=[Opcion(id="soltar", texto="soltarlo", nota=f"le llega a «{para}»"),
+                      Opcion(id="descartar", texto="descartarlo", nota=f"no sale; a «{m.get('de') or '?'}» le llega un aviso")],
+            destraba=f"soltarlo se lo entrega a «{para}»"))
 
-        if not mod_bus.hay_bus(ctx.config):
-            return []
-        return [Espera(direccion=direccion_de("mensaje", m["id"]), tipo="mensaje", clase="retenido",
-                       desde=momento(m.get("creado")), titulo=self._titulo(m), resumen=_corto(m.get("texto", "")),
-                       enlaces=self._enlaces(m),
-                       campos={k: m[k] for k in ("de", "para", "motivo", "modo", "encargo", "texto") if m.get(k)})
-                for m in retenidos(self._registro(ctx)) if m.get("id")]
+    def contestar(self, ctx, d, opcion="", texto="", version="", extra=None):
+        """Un retenido: `soltar` lo manda, `descartar` lo deja en el registro sin salir (y avisa a quien lo mandó). Lo
+        decide la persona: si contesta un agente (`por`), 403."""
+        from telar.ordenes.mensaje import retenidos
+        from telar.servicios import mensajes
+
+        por = str((extra or {}).get("por") or "")
+        mensajes.solo_la_persona(d.id, por)
+        m = next((x for x in retenidos(self._registro(ctx)) if x.get("id") == d.id), None)
+        if m is None:
+            raise ErrorDeServicio(f"«{d}» ya no está retenido (se soltó o se descartó), o no está entre los últimos "
+                                  f"{self.REGISTRO} del registro", 409)
+        o = _pedir_opcion(self._espera(m), opcion, texto)
+        if o.id == "soltar":
+            r = mensajes.soltar(ctx, d.id, por=por).model_dump()
+            return Contestado(direccion=str(d), opcion=o.id, dice=f"soltado: va a «{m.get('para', '')}»",
+                              a=direccion_de("hilo", str(m.get("para", ""))), resultado=r)
+        from telar import bus as mod_bus
+
+        # así queda anotado quién lo descartó
+        quien = f"{mod_bus.persona(ctx.config)}@{mod_bus.maquina(ctx.config)}" if mod_bus.hay_bus(ctx.config) else ""
+        r = mensajes.descartar(ctx, d.id, quien=quien, por=por).model_dump()
+        return Contestado(direccion=str(d), opcion=o.id, dice="descartado: no sale",
+                          a=direccion_de("hilo", str(m.get("de", ""))), resultado=r)
 
     @staticmethod
     def _titulo(m: dict) -> str:
@@ -984,9 +1739,11 @@ class DeModulo(Tipo):
     """Un tipo que trae un módulo: `ver` y sus acciones son consultas suyas (telar.servicios.modulos)."""
 
     def __init__(self, modulo: str, nombre: str, ver: str, acciones: tuple, descripcion: str, esperando: str = "",
-                 listar: str = "", plural: str = "", campos: tuple = ()):
+                 listar: str = "", plural: str = "", campos: tuple = (), editar: str = ""):
         self.modulo, self.nombre, self._ver, self._acciones, self.descripcion = modulo, nombre, ver, acciones, descripcion
         self._esperando, self._listar = esperando, listar
+        #: la consulta que guarda lo que la persona corrige de su entregable (`editar` en su [objetos.X])
+        self._editar = editar
         #: los campos que declara su manifiesto ([objetos.X.campos.Y], telar.campos.Campo)
         self._campos = tuple(campos)
         #: cómo se llaman los suyos juntos, en una lista (`plural` en su [objetos.X]); sin él, el tipo
@@ -996,10 +1753,10 @@ class DeModulo(Tipo):
     def lista(self) -> bool:
         return bool(self._listar)
 
-    def _consultar(self, ctx, verbo, params, maquina):
+    def _consultar(self, ctx, verbo, params, maquina, por=""):
         from telar.servicios import modulos
 
-        return modulos.consultar(ctx, self.modulo, verbo, params, maquina)
+        return modulos.consultar(ctx, self.modulo, verbo, params, maquina, por=por)
 
     def ver(self, ctx, d):
         r = self._consultar(ctx, self._ver, {"id": d.id}, d.maquina)
@@ -1011,6 +1768,27 @@ class DeModulo(Tipo):
 
             o.editables = mod_campos.de_modulo(ctx, self._campos, o.campos)
         return o
+
+    def entregable(self, ctx, d):
+        """Lo que su `ver` da en `entregable`, con la versión del objeto."""
+        from telar.decisiones import entregable
+
+        o = self.ver(ctx, d)
+        return entregable.de_modulo(str(d), o.titulo, o.version, o.entregable, edita=bool(self._editar))
+
+    def editar(self, ctx, d, campos, version, por):
+        """Su consulta `editar` ([objetos.X] editar = "<orden>"): recibe {id, campos, version, por} y da {id?, version, nota?}:
+        el id de ahora, si al editarlo cambió. El `por` lo fija telar, y es siempre `persona`; sin la versión de ahora, no se
+        sabría qué se aprobó (502)."""
+        from telar.decisiones import entregable
+
+        if not self._editar:
+            raise ErrorDeServicio(f"«{self.nombre}» (del módulo {self.modulo}) no dice cómo se edita", 403)
+        r = self._consultar(ctx, self._editar, {"id": d.id, "campos": campos, "version": version}, d.maquina, por=por)
+        if not str(r.get("version") or ""):
+            raise ErrorDeServicio(f"{self.modulo} {self._editar}: no dio la versión nueva", 502)
+        return entregable.Editado(direccion=direccion_de(self.nombre, str(r.get("id") or d.id), d.maquina),
+                                  version=str(r["version"]), nota=str(r.get("nota") or "")[:300])
 
     def cambiar(self, ctx, d, campo, valor, version="", *, diferido=True):
         """Su consulta `escribir` ([objetos.X.campos.Y]): recibe {id, campo, valor, version} y da lo escrito: {valor?,
@@ -1073,8 +1851,10 @@ class DeModulo(Tipo):
 
     def esperando(self, ctx):
         """Su consulta `esperando` ([objetos.X] esperando = "<orden>"): recibe {} y da {"esperas": [{id, clase,
-        desde, titulo, resumen, enlaces, campos}]}. telar pone la dirección y el tipo; sin `clase`, la del tipo. Lo
-        que no tiene id se deja fuera; si la respuesta no tiene esa forma, es una falla del módulo."""
+        desde, titulo, resumen, enlaces, campos, opciones, recomendada, libre, destraba, vence, sobre}]}. telar pone la
+        dirección y el tipo; sin `clase`, la del tipo. Lo de la forma común (`opciones`, `recomendada`, `vence`) se toma
+        de `campos` si no viene arriba, como lo daba el módulo de preguntas. Lo que no tiene id se deja fuera; si la
+        respuesta no tiene esa forma, es una falla del módulo."""
         if not self._esperando:
             return []
         r = self._consultar(ctx, self._esperando, {}, "")
@@ -1087,16 +1867,65 @@ class DeModulo(Tipo):
                 continue
             enlaces = [str(x) for x in e.get("enlaces") or [] if isinstance(x, str)] \
                 if isinstance(e.get("enlaces"), list) else []
-            salida.append(Espera(direccion=direccion_de(self.nombre, str(e["id"]).strip()), tipo=self.nombre,
-                                 clase=_corto(e.get("clase") or self.nombre, 40), desde=momento(e.get("desde")),
-                                 titulo=_corto(e.get("titulo") or "", 200), resumen=_corto(e.get("resumen") or ""),
-                                 enlaces=enlaces[:10], campos=e["campos"] if isinstance(e.get("campos"), dict) else {}))
+            campos = e["campos"] if isinstance(e.get("campos"), dict) else {}
+            salida.append(forma_comun(Espera(
+                direccion=direccion_de(self.nombre, str(e["id"]).strip()), tipo=self.nombre,
+                clase=_corto(e.get("clase") or self.nombre, 40), desde=momento(e.get("desde")),
+                titulo=_corto(e.get("titulo") or "", 200), resumen=_corto(e.get("resumen") or ""),
+                # el mundo, si el módulo lo dice (arriba o en sus `campos`); si no, lo pone quien las junta
+                mundo=_corto(str(e.get("mundo") or campos.get("mundo") or ""), 60),
+                enlaces=enlaces[:10], campos=campos, **comun_de_modulo(e, campos))))
         return salida
+
+    def contestar(self, ctx, d, opcion="", texto="", version="", extra=None):
+        """Su acción `contestar` (recibe {id, opcion, texto, version, por, …}); si no la declara, `responder`, como la
+        pregunta del repositorio de antes (recibe {id, opcion, texto, version}). Sin ninguna de las dos, no se contesta
+        desde aquí (404). `por` dice quién contesta: `persona`, o `hilo:<X>` si lo corre un agente; lo que sale al mundo
+        (un borrador) se niega si no es la persona."""
+        extra = dict(extra or {})
+        por = str(extra.get("por") or "")
+        if "contestar" in self._acciones:
+            verbo, params = "contestar", {**extra, "id": d.id, "opcion": opcion, "texto": texto, "version": version}
+        elif "responder" in self._acciones:
+            verbo, params = "responder", {"id": d.id, **({"opcion": opcion} if opcion else {"texto": texto}),
+                                           **({"version": version} if version else {})}
+        else:
+            raise ErrorDeServicio(f"«{self.nombre}» (del módulo {self.modulo}) no declara cómo se contesta: su acción "
+                                  "«contestar»", 404)
+        if not opcion and not texto.strip():
+            raise ErrorDeServicio(f"¿qué le contestas a «{d}»? una opción, o --texto …", 422)
+        # el `por` va aparte: por el bus viaja fuera de los parámetros, y el nodo de allá lo pone (servicios.modulos)
+        r = self._consultar(ctx, verbo, params, d.maquina, por=por if verbo == "contestar" else "")
+        r = r if isinstance(r, dict) else {"resultado": r}
+        return Contestado(direccion=str(d), opcion=opcion, texto=texto,
+                          dice=str(r.get("dice") or r.get("texto") or "contestada: le llega a quien preguntó")[:300],
+                          a=str(r.get("a") or ""), resultado=r)
+
+
+def comun_de_modulo(e: dict, campos: dict) -> dict:
+    """Lo de la forma común que trae la espera de un módulo: arriba, o (lo de antes) en sus `campos`."""
+    def de(clave):
+        v = e.get(clave)
+        return v if v not in (None, "", []) else campos.get(clave)
+
+    opciones = []
+    for o in de("opciones") or []:
+        if isinstance(o, dict) and str(o.get("id") or "").strip():
+            opciones.append(Opcion(id=str(o["id"]).strip(), texto=_corto(o.get("texto") or o["id"], 200),
+                                   nota=_corto(o.get("nota") or o.get("accion") or "", 200)))
+    recomendada = str(de("recomendada") or "") or next(
+        (str(o.get("id")) for o in de("opciones") or [] if isinstance(o, dict) and o.get("recomendada") is True), "")
+    libre = de("libre")
+    return {"opciones": opciones, "recomendada": recomendada,
+            # sin decirlo, se contesta con texto si no trae opciones (o si es de las de antes, que lo aceptaban)
+            "libre": libre if isinstance(libre, bool) else True,
+            "destraba": str(de("destraba") or ""), "vence": str(de("vence") or ""), "sobre": str(e.get("sobre") or ""),
+            "via": via_de(e.get("via"))}
 
 
 class Agente(Tipo):
     """Un agente residente (telar.agentes): `agente:<carpeta>`, o su nombre. Lo que ve es lo que declara su
-    agente.toml (o lo de siempre, sin él); su acción es encargarle algo, como `telar encargar`."""
+    agente.toml (o lo de siempre, sin él); su acción es encargarle algo, como `telar mensaje <agente> … --modo encargo`."""
 
     nombre = "agente"
     descripcion = "un agente residente: para qué es, su modelo, sus hilos; encargarle algo"
@@ -1138,7 +1967,7 @@ class Agente(Tipo):
         # a uno que está solo aquí (vive en otra máquina, donde no está su carpeta) no se le ofrece encargar: el encargo
         # quedaría en su casilla sin que nadie lo abra (telar.servicios.encargos lo niega)
         acciones = [] if a.clave in (solos or {}) else [
-            Accion(nombre="encargar", descripcion="pedirle algo, en su hilo de siempre (telar encargar)", params={"texto": ""})]
+            Accion(nombre="encargar", descripcion="pedirle algo, en su hilo de siempre, y saber cómo terminó (telar mensaje --modo encargo)", params={"texto": ""})]
         return Objeto(direccion=j["direccion"], tipo="agente", id=a.clave, titulo=a.nombre,
                       estado="residente" if a.residente else "no residente", resumen=a.para, campos=campos,
                       enlaces=[direccion_de("hilo", a.nombre)], acciones=acciones)
@@ -1311,8 +2140,154 @@ class Comentario(Tipo):
         return Hecho(direccion=str(d), accion=accion, objeto=self._objeto(d, c, hilo))
 
 
-DE_FABRICA = (Tarea(), Hilo(), Proyecto(), Archivo(), Pendiente(), Agente(), Encargo(), Permiso(), Idea(), Mensaje(),
-              Comentario())
+class Concesion(Tipo):
+    """Lo que un módulo pidió hacer por su página y la persona todavía no contestó (telar.concesiones, «lo pedido»):
+    `concesion:<módulo>/<orden>`. Es una decisión: dejarlo (`concedido`) o no (`negado`). Su diálogo en la página sigue
+    saliendo cuando el módulo pide; si se cierra sin contestar, la decisión sigue aquí."""
+
+    nombre = "concesion"
+    descripcion = "lo que un módulo pidió hacer por su página (una orden de telar) y espera que lo dejes o no"
+
+    OPCIONES = (Opcion(id="concedido", texto="dejarlo", nota="lo hace ahora y las próximas veces, sin preguntar"),
+                Opcion(id="negado", texto="no dejarlo", nota="no lo hace; no se vuelve a preguntar"))
+
+    @staticmethod
+    def _partir(d: Direccion) -> tuple[str, str]:
+        modulo, _, orden = d.id.partition("/")
+        if not modulo or not orden:
+            raise ErrorDeServicio(f"«{d}» no es una concesión: se escribe concesion:<módulo>/<orden>", 422)
+        return modulo, orden
+
+    def _espera(self, modulo: str, orden: str, p: dict) -> Espera:
+        descripcion = str(p.get("descripcion") or orden)
+        origen = str(p.get("origen") or "")
+        return forma_comun(Espera(
+            direccion=direccion_de("concesion", f"{modulo}/{orden}"), tipo="concesion", clase="concesion",
+            desde=momento(p.get("desde")), titulo=f"«{modulo}» pide {descripcion}",
+            resumen=_corto(f"el módulo «{modulo}» quiere correr «{orden}» desde su página"),
+            enlaces=[origen] if origen else [], campos={"modulo": modulo, "orden": orden, "origen": origen},
+            opciones=list(self.OPCIONES),
+            destraba=f"la página de «{modulo}» hace lo que pidió (o deja de pedirlo)"))
+
+    def ver(self, ctx, d):
+        from telar import concesiones
+
+        modulo, orden = self._partir(d)
+        p = concesiones.pedidas(ctx.config).get(modulo, {}).get(orden)
+        decision = concesiones.decision(ctx.config, modulo, orden)
+        if p is None:
+            if not decision:
+                raise ErrorDeServicio(f"«{modulo}» no ha pedido «{orden}»", 404)
+            return Objeto(direccion=str(d), tipo=self.nombre, id=d.id, titulo=f"«{modulo}» · {orden}", estado=decision,
+                          campos={"modulo": modulo, "orden": orden, "decision": decision,
+                                  "quitar": f"telar modulos permisos {modulo} --quitar {orden}"})
+        e = self._espera(modulo, orden, p)
+        return Objeto(direccion=str(d), tipo=self.nombre, id=d.id, titulo=e.titulo, estado="pendiente",
+                      resumen=e.resumen, campos=e.campos, enlaces=e.enlaces,
+                      acciones=[Accion(nombre="contestar", descripcion="dejarlo o no", params={"opcion": ""},
+                                       opciones={"opcion": [{"valor": o.id, "nombre": o.texto} for o in self.OPCIONES]})])
+
+    def esperando(self, ctx):
+        from telar import concesiones
+
+        instalados = {m.nombre for m in getattr(ctx.config, "modulos", ())}
+        if not instalados or not getattr(ctx.config, "estado", None):
+            return []  # sin módulos, nadie pide nada
+        return [self._espera(modulo, orden, p)
+                for modulo, ordenes in concesiones.pedidas(ctx.config).items() if modulo in instalados
+                for orden, p in ordenes.items() if isinstance(p, dict) and not concesiones.decision(ctx.config, modulo, orden)]
+
+    def contestar(self, ctx, d, opcion="", texto="", version="", extra=None):
+        from telar import concesiones
+        from telar.servicios import lienzos
+
+        modulo, orden = self._partir(d)
+        p = concesiones.pedidas(ctx.config).get(modulo, {}).get(orden)
+        if p is None:
+            raise ErrorDeServicio(f"«{d}» no espera nada: «{modulo}» no pidió «{orden}», o ya se contestó", 409)
+        o = _pedir_opcion(self._espera(modulo, orden, p), opcion, "")
+        lienzos.conceder(ctx, modulo, orden, o.id)
+        return Contestado(direccion=str(d), opcion=o.id,
+                          dice=f"«{modulo}» {'puede' if o.id == 'concedido' else 'no puede'} {orden} desde su página")
+
+
+class Ventana(Tipo):
+    """Una ventana de un módulo que pide decidir (`decision` en lo que da su consulta de `[ventanas]`, telar.servicios
+    .ventanas): `ventana:<módulo>/<id>`. Sale en la página como siempre (su ventana), y además es una decisión de la
+    bandeja: sus opciones son botones suyos, y contestarla corre el de la opción elegida."""
+
+    nombre = "ventana"
+    descripcion = "una ventana de un módulo que pide decidir algo: su pregunta y sus opciones"
+
+    @staticmethod
+    def _partir(d: Direccion) -> tuple[str, str]:
+        modulo, _, ident = d.id.partition("/")
+        if not modulo or not ident:
+            raise ErrorDeServicio(f"«{d}» no es una ventana: se escribe ventana:<módulo>/<id>", 422)
+        return modulo, ident
+
+    @staticmethod
+    def _espera(v: dict) -> Espera:
+        dec = v["decision"]
+        return forma_comun(Espera(
+            direccion=direccion_de("ventana", f"{v['modulo']}/{v['id']}"), tipo="ventana", clase="ventana",
+            desde=momento(v.get("desde")), titulo=_corto(dec.get("pregunta") or v.get("titulo") or "", 200),
+            resumen=_corto(v.get("ayuda") or (v.get("lineas") or [{}])[-1].get("texto", "")),
+            mundo=str(v.get("mundo") or ""), campos={"modulo": v["modulo"], "ventana": v["id"], "titulo": v.get("titulo", "")},
+            opciones=[Opcion(id=o["id"], texto=o["texto"], nota=o.get("nota", "")) for o in dec["opciones"]],
+            recomendada=dec.get("recomendada", ""), libre=dec.get("libre") is not None,
+            destraba=dec.get("destraba", ""), vence=dec.get("vence", ""), sobre=dec.get("sobre", "")))
+
+    def _buscar(self, ctx, d) -> dict:
+        from telar.servicios import ventanas
+
+        modulo, ident = self._partir(d)
+        v = next((x for x in ventanas.decisiones(ctx, releer=True)[0] if x["modulo"] == modulo and x["id"] == ident), None)
+        if v is None:
+            raise ErrorDeServicio(f"«{d}» no espera nada: el módulo ya no la pide (se contestó, o pasó)", 404)
+        return v
+
+    def ver(self, ctx, d):
+        v = self._buscar(ctx, d)
+        e = self._espera(v)
+        return Objeto(direccion=str(d), tipo=self.nombre, id=d.id, titulo=e.titulo, estado="pendiente",
+                      resumen=e.resumen, campos=e.campos, version=str(v.get("version") or ""),
+                      acciones=[Accion(nombre="contestar", descripcion="una de sus opciones", params={"opcion": ""},
+                                       opciones={"opcion": [{"valor": o.id, "nombre": o.texto} for o in e.opciones]})])
+
+    def esperando(self, ctx):
+        from telar.servicios import ventanas
+
+        lista, fallas = ventanas.decisiones(ctx)
+        salida = [self._espera(v) for v in lista]
+        if fallas:
+            raise Incompletas(salida, "; ".join(fallas))
+        return salida
+
+    def contestar(self, ctx, d, opcion="", texto="", version="", extra=None):
+        from telar.servicios import ventanas
+
+        v = self._buscar(ctx, d)
+        if version and version != str(v.get("version") or ""):
+            raise ErrorDeServicio(f"«{d}» cambió desde que se leyó: vuelve a mirarla", 409)
+        dec = v["decision"]
+        o = _pedir_opcion(self._espera(v), opcion, texto)
+        llamada = next(x for x in dec["opciones"] if x["id"] == o.id)["llamada"] if o is not None else dec["libre"]
+        params = dict(llamada["params"])
+        if texto.strip():
+            # lo escrito va donde lo pide su caja de texto (`libre`), también junto a una opción
+            params[llamada.get("campo") or (dec.get("libre") or {}).get("campo") or "texto"] = texto.strip()
+        # la llamada es del módulo, y su `por` (si trae uno) no cuenta: va el que fijó telar contestar
+        por = str((extra or {}).get("por") or quien_contesta())
+        params["por"] = por
+        r = ventanas.accion(ctx, v["modulo"], llamada["verbo"], params, por=por)
+        return Contestado(direccion=str(d), opcion=o.id if o is not None else "", texto=texto,
+                          dice=str((r or {}).get("dice") or "contestada: se lo dije al módulo") if isinstance(r, dict)
+                          else "contestada: se lo dije al módulo", resultado=r if isinstance(r, dict) else {})
+
+
+DE_FABRICA = (Tarea(), Pregunta(), Hilo(), Proyecto(), Archivo(), Agente(), Encargo(), Permiso(), Idea(), Mensaje(),
+              Comentario(), Concesion(), Ventana())
 
 
 def tipos(ctx) -> dict[str, Tipo]:
@@ -1321,15 +2296,17 @@ def tipos(ctx) -> dict[str, Tipo]:
     salida = {t.nombre: t for t in DE_FABRICA}
     for m in getattr(ctx.config, "modulos", ()):
         for nombre, o in getattr(m, "objetos", {}).items():
-            if nombre not in salida:
+            # `pendiente` sigue nombrando una casilla (`_tipo`): un módulo no se queda con ese nombre
+            if nombre not in salida and nombre != CASILLA_ANTES:
                 salida[nombre] = DeModulo(m.nombre, nombre, o["ver"], tuple(o.get("acciones", ())), o.get("descripcion", ""),
                                           o.get("esperando", ""), o.get("listar", ""), o.get("plural", ""),
-                                          tuple(o.get("campos", ())))
+                                          tuple(o.get("campos", ())), o.get("editar", ""))
     return salida
 
 
 def _tipo(ctx, d: Direccion) -> Tipo:
-    t = tipos(ctx).get(d.tipo)
+    # `pendiente:c-1a2b3c` es como se llamaba una casilla, que hoy es una tarea (quien la recibe avisa: `vigente`)
+    t = tipos(ctx).get("tarea" if d.tipo == CASILLA_ANTES else d.tipo)
     if t is None:
         raise ErrorDeServicio(f"no hay un tipo «{d.tipo}»: {', '.join(sorted(tipos(ctx)))}", 404)
     return t
@@ -1350,20 +2327,90 @@ def es_tipo(texto: str) -> str:
     return m.group("tipo") if m else ""
 
 
-def listar(ctx, tipo: str) -> Objetos:
-    """Los objetos de un tipo (`decision`, o `decision:`). 404 si no hay ese tipo o si no lista los suyos."""
+def _tipo_solo(ctx, tipo: str) -> Tipo:
     nombre = es_tipo(tipo)
     if not nombre:
-        raise ErrorDeServicio(f"«{tipo}» no es un tipo: se escribe solo, como tarea (telar objeto --tipos dice cuáles hay)", 422)
+        raise ErrorDeServicio(f"«{tipo}» no es un tipo: se escribe solo, como tarea: (telar objeto --tipos dice cuáles hay)", 422)
     t = tipos(ctx).get(nombre)
     if t is None:
         raise ErrorDeServicio(f"no hay un tipo «{nombre}»: {', '.join(sorted(tipos(ctx)))}", 404)
-    return t.listar(ctx)
+    return t
 
 
-def hacer(ctx, direccion: str, accion: str, params: dict | None = None, version: str = "") -> Hecho:
+def listar(ctx, tipo: str, *, limite: int = 0, **filtros) -> Objetos:
+    """La colección: los objetos de un tipo (`decision`, o `decision:`). 404 si no hay ese tipo o si no lista los suyos.
+    `filtros`: los que el tipo entiende (`Tipo.filtros`); los que vienen vacíos no cuentan, y uno que no entiende es un
+    422, no una lista sin filtrar. `limite`: a lo más cuántos."""
+    t = _tipo_solo(ctx, tipo)
+    pedidos = {k: v for k, v in filtros.items() if v not in ("", None, False, ()) or (k == "dueno" and v == "")}
+    if t.lista and (raros := sorted(set(pedidos) - set(t.filtros))):
+        sabe = f"filtra por {', '.join(t.filtros)}" if t.filtros else "no filtra"
+        raise ErrorDeServicio(f"«{t.nombre}:» no filtra por {', '.join(raros)}: {sabe}", 422)
+    r = t.listar(ctx, **pedidos)
+    return r.model_copy(update={"objetos": r.objetos[:limite]}) if limite > 0 else r
+
+
+def hacer(ctx, direccion: str, accion: str, params: dict | None = None, version: str = "", *,
+          por: str | None = None) -> Hecho:
+    """Una acción sobre un objeto. `contestar` es la de toda decisión: va a `contestar`, con `por` (sin él, el de este
+    proceso: `quien_contesta`); el `por` de `params` no cuenta."""
+    if es_tipo(direccion):
+        return _tipo_solo(ctx, direccion).en_coleccion(ctx, accion, dict(params or {}))
     d = leer(direccion)
-    return _tipo(ctx, d).hacer(ctx, d, accion, params or {}, version)
+    if accion == "contestar":
+        # el verbo común de toda decisión (`contestar`), también como acción de un objeto
+        p = dict(params or {})
+        c = contestar(ctx, direccion, str(p.pop("opcion", "") or ""), str(p.pop("texto", "") or ""), version, p, por=por)
+        return Hecho(direccion=c.direccion, accion=accion, resultado=c.model_dump(mode="json"))
+    params = params or {}
+    if d.tipo == "pregunta":
+        # quién comenta una decisión, o la contesta con el nombre de antes, tampoco lo dice quien llama
+        params = fijar_por(params, por or quien_contesta(), f"{accion} {direccion}")
+    return _tipo(ctx, d).hacer(ctx, d, accion, params, version)
+
+
+def contestar(ctx, direccion: str, opcion: str = "", texto: str = "", version: str = "",
+              extra: dict | None = None, *, por: str | None = None) -> Contestado:
+    """Contesta una decisión, venga de donde venga (docs/contratos.md, «telar contestar»): el único verbo. Reemplaza a
+    `responder` (una tarea, una pregunta del repositorio), a `soltar` (un retenido) y a la respuesta en vivo, que quedan
+    como alias. Quién contesta (`por`) lo fija quien la corre: la API, `persona`; sin decirlo, el de este proceso
+    (`quien_contesta`: `hilo:<X>` si lo corre un agente). El `por` que traiga `extra` se pisa, nunca se toma."""
+    d = leer(direccion)
+    extra = fijar_por(dict(extra or {}), por or quien_contesta(), f"contestar {direccion}")
+    if extra.get("registrar") and d.tipo != Pregunta.nombre:
+        raise ErrorDeServicio(f"solo se registra una decisión sobre una tarea (pregunta:…), no «{direccion}»", 422)
+    return _tipo(ctx, d).contestar(ctx, d, opcion, texto, version, extra)
+
+
+def area_de_antes(direccion: str, accion: str, params: dict) -> bool:
+    """Si lo que se pide es crear o editar una tarea con el `area` de antes, que hoy es su `mundo`: se traduce igual
+    (telar.mundos.params_de_tarea), y quien lo recibió avisa."""
+    d, _, _ = direccion.partition(":")
+    return d == "tarea" and accion in ("crear", "editar") and bool(params.get("area")) and "mundo" not in params
+
+
+def desde_de_antes(direccion: str, accion: str, params: dict) -> bool:
+    """Si se crea una tarea diciendo en `desde` de dónde salió, que hoy es `salio_de`: vale igual (telar.tipos.tarea.nueva), y
+    quien lo recibió avisa."""
+    from telar.tipos.tarea import desde_de_antes as es
+
+    return direccion.partition(":")[0] == "tarea" and accion == "crear" and es(str(params.get("desde") or ""))
+
+
+def entregable(ctx, direccion: str):
+    """Lo que se ve y se corrige de un objeto en la ventana de una decisión (telar.decisiones.entregable.Entregable); None si
+    el suyo es solo algo que se abre."""
+    d = leer(direccion)
+    return _tipo(ctx, d).entregable(ctx, d)
+
+
+def editar(ctx, direccion: str, campos: dict, version: str, *, por: str):
+    """Guarda lo que la persona corrigió de un entregable (telar.decisiones.acciones.editar, que es quien lo pide: siempre
+    desde una decisión que lo lleva de material). 403 si no es la persona."""
+    if por != "persona":
+        raise ErrorDeServicio(f"«{direccion}» lo corrige la persona, no un agente ({por})", 403)
+    d = leer(direccion)
+    return _tipo(ctx, d).editar(ctx, d, campos, version, por)
 
 
 def cambiar(ctx, direccion: str, campo: str, valor, version: str = "", *, diferido: bool = True) -> Cambiado:

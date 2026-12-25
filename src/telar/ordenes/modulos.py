@@ -12,6 +12,7 @@
     telar modulos nuevo <nombre> [--carpeta C] arma la carpeta de un módulo nuevo, para escribirlo
     telar modulos revisar [carpeta]            lo que le falta para publicarlo (y `--catalogo F`: revisar un catálogo)
     telar modulos publicar [carpeta] --version vX.Y [--catalogo oficial|<repo>] [--seco]   al catálogo, con un PR
+    telar modulos contexto <nombre>            lo que les explica a los agentes, entero ([contexto] de su modulo.toml)
     telar modulos permisos [nombre] [--quitar [orden]]   lo que su página pidió y se le concedió o negó; olvidarlo
 
 Escribir, probar, publicar y mantener un módulo, con su criterio: la skill /modulos (`telar agente instalar`).
@@ -37,7 +38,7 @@ from telar.salida import visible
 
 AYUDA = "Los módulos (una carpeta con modulo.toml): la lista, e instalarlos desde un repositorio."
 VERBOS = ("instalar", "actualizar", "quitar", "adoptar", "activar", "desactivar", "catalogo", "nuevo", "revisar",
-          "publicar", "permisos")
+          "publicar", "permisos", "contexto")
 
 
 def main(argv: list[str], ctx) -> int:
@@ -67,6 +68,8 @@ def main(argv: list[str], ctx) -> int:
             print(f"    {visible(m.descripcion)}")
         print(_comun.tenue("    aporta: " + (", ".join(m.aporta) or "nada")))
         print(_comun.tenue("    pide: " + "; ".join(m.pide)))
+        if m.de_antes:
+            print(_comun.amarillo(f"    ! {m.aviso_de_antes}: telar vista --migrar {m.nombre}"))
     for n in apagados:
         print(f"{n}  " + _comun.tenue(f"apagado · {instalados[n].get('carpeta', '')} · telar modulos activar {n}"))
     return 0
@@ -114,6 +117,8 @@ def _verbo(verbo: str, argv: list[str], ctx) -> int:
         return modulos_publicar.main(verbo, argv, ctx)
     if verbo == "permisos":
         return _permisos(argv, ctx)
+    if verbo == "contexto":
+        return _contexto(argv, ctx)
     p = _comun.analizador(f"modulos {verbo}", AYUDA)
     if verbo == "instalar":
         p.add_argument("fuente", help="su nombre en un catálogo, o un repositorio git (URL o carpeta) con un modulo.toml")
@@ -141,6 +146,7 @@ def _verbo(verbo: str, argv: list[str], ctx) -> int:
             return 0
         if verbo == "instalar":
             del_catalogo = None
+            se_lee = getattr(ctx.config, "vistas_antes", "leer") == "leer"
             if mod_modulos.NOMBRE.fullmatch(o.fuente) and not o.enlazar and not Path(o.fuente).expanduser().exists():
                 from telar import __version__, catalogo
 
@@ -155,10 +161,10 @@ def _verbo(verbo: str, argv: list[str], ctx) -> int:
                     return 1
             if del_catalogo is not None:
                 m, anotar = mod_modulos.preparar(del_catalogo.fuente, nombre=o.nombre or del_catalogo.nombre,
-                                                 ref=del_catalogo.version)
+                                                 ref=del_catalogo.version, antes=se_lee)
                 anotar["catalogo"] = del_catalogo.catalogo
             else:
-                m, anotar = mod_modulos.preparar(o.fuente, nombre=o.nombre, enlazar=o.enlazar)
+                m, anotar = mod_modulos.preparar(o.fuente, nombre=o.nombre, enlazar=o.enlazar, antes=se_lee)
             # lo escribe el módulo y se lee antes del sí: sus caracteres de control a la vista (telar.salida.visible)
             print(f"{m.nombre}" + (f" — {visible(m.descripcion)}" if m.descripcion else ""))
             print(_comun.tenue(f"    de {anotar['fuente']} @ {anotar.get('ref') or anotar.get('version') or '?'}"))
@@ -170,6 +176,9 @@ def _verbo(verbo: str, argv: list[str], ctx) -> int:
                 print("    al instalarse corre: " + visible(" ".join(m.instalar)))
             print("    pide: " + "; ".join(m.pide))
             print(_comun.tenue("    (telar todavía no lo hace cumplir: corre con tus permisos, lo declare o no)"))
+            if m.de_antes:
+                print(_comun.amarillo(f"    {m.aviso_de_antes}: " + ("telar la sigue leyendo" if se_lee else
+                                      'con [vistas] antes = "no", telar no la lee')))
             if not _si(f"¿instalar {m.nombre}?", o.si):
                 if anotar.get("provisorio"):
                     import shutil
@@ -205,6 +214,25 @@ def _verbo(verbo: str, argv: list[str], ctx) -> int:
     except mod_modulos.ErrorDeModulo as e:
         print(f"telar: {e}", file=sys.stderr)
         return 1
+
+
+def _contexto(argv: list[str], ctx) -> int:
+    """`telar modulos contexto <módulo>`: su `[contexto]` entero, para el agente que al arrancar recibió solo su línea."""
+    from telar import modulos as mod_modulos
+
+    p = _comun.analizador("modulos contexto", "Lo que un módulo les explica a los agentes, entero.")
+    p.add_argument("nombre")
+    o, codigo = _comun.parsear(p, argv)
+    if o is None:
+        return codigo
+    m = mod_modulos.buscar(ctx.config, o.nombre)
+    if m is None:
+        hay = ", ".join(x.nombre for x in ctx.config.modulos) or "ninguno"
+        return _comun.queja(f"no hay un módulo «{o.nombre}» encendido (hay: {hay})")
+    if not m.contexto:
+        return _comun.queja(f"«{m.nombre}» no les explica nada a los agentes (sin [contexto] en su modulo.toml)", 1)
+    print(visible(m.contexto))
+    return 0
 
 
 def _permisos(argv: list[str], ctx) -> int:

@@ -5,7 +5,7 @@
 // cambian dónde se pone y cuánto ocupa (el CSS), no lo que lleva. `paleta` es la ventana con campo y una lista de filas (ítems):
 // ⌘K, «elegir» y el menú ⋯ son ese mismo patrón con CSS distinto. Cómo se ve: media/css/ventana.css, sobre los tokens --ventana-….
 // Abrirla de verdad (el <dialog>, el foco, ⎋, el clic fuera) es `abrirVentana`, en web/ventana.ts. La usa la de contestar lo que te
-// espera (componentes/contestar.ts); las que ya existían se migran aparte (docs/propuestas/componentes.md, «Las ventanas»).
+// espera (componentes/contestar.ts) y todas las demás, salvo la instrucción (docs/propuestas/componentes.md).
 
 import { esc } from '../estilo';
 import { item, type Item } from './item';

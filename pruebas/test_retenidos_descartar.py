@@ -20,7 +20,7 @@ from unittest import mock
 from comun import HAY_FASTAPI, Prueba  # noqa: E402  (pone src/ en el camino)
 
 from telar import bus as mod_bus
-from telar import casilla
+from telar import cadenas, casilla
 from telar import config as mod_config
 from telar import encargo
 from telar import objetos
@@ -96,11 +96,11 @@ class Descartar(ConRegistro):
         self.assertIn("Decía: ¿seguimos con la vitrina?", aviso["texto"])
         # no alarga el turno en que está (solo avisos: esperan al próximo); entra con el próximo, como aviso de telar, y
         # no corta su cadena: el freno sigue donde estaba
-        casilla.anotar_cadena(self.config, "Molino", casilla.TOPE_SALTOS)
+        cadenas.recibir(self.config, "Molino", [{"id": "x", "de": "Faro", "cadena": {"id": "c1", "empezo": "Faro", "n": 9}}])
         self.assertEqual(casilla.para_gancho(self.config, "Molino", "Stop"), "")
         d = json.loads(casilla.para_gancho(self.config, "Molino", "UserPromptSubmit"))
         self.assertIn("[aviso de telar", d["hookSpecificOutput"]["additionalContext"])
-        self.assertEqual(casilla.cadena(self.config, "Molino"), casilla.TOPE_SALTOS)
+        self.assertEqual(cadenas.siguiente(self.config, "Molino", "Viento")["n"], 10)
 
     def test_un_texto_largo_va_cortado_en_el_aviso(self):
         self.lista.append(retenido("m3", texto="palabra " * 100))
@@ -109,10 +109,9 @@ class Descartar(ConRegistro):
         self.assertTrue(aviso["texto"].endswith("…"))
         self.assertLess(len(aviso["texto"].split("Decía: ", 1)[1]), 201)
 
-    def test_ya_no_esta_en_esperas_ni_entre_los_retenidos(self):
-        self.assertEqual([e.direccion for e in objetos.Mensaje().esperando(self.ctx)], ["mensaje:m1", "mensaje:m2"])
+    def test_ya_no_esta_entre_los_retenidos(self):
+        self.assertEqual([m["id"] for m in servicio.registro(self.ctx, retenidos=True).mensajes], ["m1", "m2"])
         mensaje.descartar(self.ctx, "m1")
-        self.assertEqual([e.direccion for e in objetos.Mensaje().esperando(self.ctx)], ["mensaje:m2"])
         self.assertEqual([m["id"] for m in servicio.registro(self.ctx, retenidos=True).mensajes], ["m2"])
         # el objeto sigue: descartado, con quién y cuándo, y el motivo por el que se retuvo
         o = objetos.ver(self.ctx, "mensaje:m1")
@@ -123,7 +122,7 @@ class Descartar(ConRegistro):
         # mientras está retenido, dice cómo soltarlo y cómo descartarlo
         o = objetos.ver(self.ctx, "mensaje:m2")
         self.assertEqual((o.campos["soltar"], o.campos["descartar"]),
-                         ("telar mensaje --soltar m2", "telar mensaje --descartar m2"))
+                         ("telar contestar mensaje:m2 soltar", "telar contestar mensaje:m2 descartar"))
 
     def test_uno_que_no_existe_o_ya_se_resolvio_da_error(self):
         for mid in ("nadie", "m1"):
@@ -200,6 +199,22 @@ class LaOrden(ConRegistro):
         codigo, salida, _ = self._cli("mensaje", "--registro", "10")
         self.assertIn("✕ Molino → Faro", salida)
 
+    def test_un_agente_no_suelta_ni_descarta(self):
+        """El permiso que instala telar cubre `telar mensaje …`, así que su motor no le pregunta a nadie: lo niega telar.
+        Vale para el agente de un hilo y para una sesión del motor que no es de ninguno."""
+        from telar.agente.claude_code import PERMISOS
+
+        self.assertIn("Bash(telar mensaje:*)", PERMISOS)
+        self.assertFalse([p for p in PERMISOS if "contestar" in p or "soltar" in p or "descartar" in p])
+        for entorno in ({"TELAR_HILO": "Molino"}, {"CLAUDECODE": "1"}):
+            for opcion in ("--soltar", "--descartar"):
+                with self.subTest((entorno, opcion)), mock.patch.dict(os.environ, entorno):
+                    codigo, _, error = self._cli("mensaje", opcion, "m1")
+                    self.assertNotEqual(codigo, 0)
+                    self.assertIn("lo suelta o lo descarta tu persona", error)
+        # sigue retenido: la persona, en su terminal, lo decide
+        self.assertEqual(self._cli("mensaje", "--descartar", "m1")[0], 0)
+
     def test_la_ayuda_lo_ofrece(self):
         codigo, salida, error = self._cli("mensaje", "--help")
         self.assertEqual(codigo, 0)
@@ -257,6 +272,11 @@ class LaApi(ConRegistro):
         api.app.dependency_overrides[api.contexto] = lambda: self.ctx
         self.addCleanup(api.app.dependency_overrides.clear)
         self.c = TestClient(api.app)
+
+    def test_la_pagina_es_la_persona_aunque_telar_serve_corra_en_un_hilo(self):
+        with mock.patch.dict(os.environ, {"TELAR_HILO": "Molino", "CLAUDECODE": "1"}):
+            self.assertEqual(self.c.post("/mensajes/m1/descartar").status_code, 200)
+            self.assertEqual(self.c.post("/mensajes/m2/soltar").status_code, 200)
 
     def test_post_descartar(self):
         r = self.c.post("/mensajes/m1/descartar")

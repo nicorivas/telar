@@ -10,31 +10,40 @@
 // (`nombre`, NOMBRE): las que van antes de él se ven antes del nombre (el código de cada uno, alineado); sin él, el
 // nombre va primero. De fábrica, antes del nombre van los campos que su declaración pone ahí (`columna: antes`). El nombre se lleva lo que sobra; cada columna
 // mide lo de su valor más largo (el de la declaración de un campo, el de su vocabulario o el más largo que hay, con un
-// tope) y lo que no cabe se corta con «…», entero en su globo. Una celda que se cambia (el estado, quién lo lleva, el
-// plazo, un campo declarado) sigue siendo un campo (web/campos.ts), con el mismo editor, y su ancho lleva además el lugar
-// de su marca.
+// tope) y lo que no cabe se corta con «…», entero en su globo.
+//
+// **Qué se cambia en su celda**: toda columna cuyo valor sale del documento de la unidad y es un campo (telar.campos): los
+// que declara su perfil (el estado, quién lo lleva, el plazo, cualquier otro; sus `areas` son el campo `area`) y, en una
+// iniciativa, los de su ficha. Todas son la misma columna (`columnaCampo`). Es el mismo campo del detalle (web/campos.ts), con el mismo editor, y su ancho
+// lleva además el lugar de su marca; vacía, dice qué falta («sin área»). Las demás (lo que dice el gestor de proyectos,
+// el calendario, el CRM, o lo que telar cuenta) solo se leen, y su globo dice de dónde salen (`origen`).
 //
 // Puro: no lee la página ni el estado. Lo usan proyectos.ts (las filas) y su prueba (`npm run prueba:proyectos`).
 
 import * as cli from '../../cli';
 import * as CE from '../../componentes/campo-editable';
 import { type ColumnaEncabezado, encabezado } from '../../componentes/encabezado';
+import { tintaMundo } from '../../componentes/modos-mundos';
 import { esc, haceCorto } from '../../estilo';
 import { I } from '../../web/iconos';
-import { type Seccion, NOMBRE_SECCION, aManoDesde, cuandoDe, desacuerdo, diaCorto, hoyIso, porQue, seccionDe } from './plazo-proyecto';
+import * as mundo from '../../web/mundo';
+import { type Seccion, NOMBRE_SECCION, aManoDesde, cuandoDe, desacuerdo, diaCorto, dicePasadas, hoyIso, porQue, seccionDe } from './plazo-proyecto';
 
-/** Dónde se ve una columna: la lista de proyectos (dos columnas, con el detalle), su tabla extendida (a lo ancho), o
- *  la lista de otra subvista: los negocios (comercial) y las iniciativas (interno), que se ven como la lista. */
-export type VistaColumnas = 'lista' | 'tabla' | 'comercial' | 'interno';
+/** Dónde se ve una columna: la lista de proyectos (dos columnas, con el detalle), su tabla extendida (a lo ancho), la
+ *  lista de otra subvista: los negocios (comercial) y las iniciativas (interno), que se ven como la lista; o los productos,
+ *  en su lista y en su tabla (productos-lista.ts). */
+export type VistaColumnas = 'lista' | 'tabla' | 'comercial' | 'interno' | 'productos' | 'productos-tabla';
 
 /** La clave con que se guarda cada vista en `[dashboard.columnas]`. */
-export const LISTA_DE: Record<VistaColumnas, string> = { lista: 'proyectos', tabla: 'proyectos_tabla', comercial: 'comercial', interno: 'interno' };
+export const LISTA_DE: Record<VistaColumnas, string> = { lista: 'proyectos', tabla: 'proyectos_tabla', comercial: 'comercial', interno: 'interno',
+    productos: 'productos', 'productos-tabla': 'productos_tabla' };
 
 /** Cómo se nombra cada vista en el menú «columnas» («columnas de la lista»). */
-export const NOMBRE_VISTA: Record<VistaColumnas, string> = { lista: 'de la lista', tabla: 'de la tabla', comercial: 'de los negocios', interno: 'de las iniciativas' };
+export const NOMBRE_VISTA: Record<VistaColumnas, string> = { lista: 'de la lista', tabla: 'de la tabla', comercial: 'de los negocios', interno: 'de las iniciativas',
+    productos: 'de los productos', 'productos-tabla': 'de la tabla de productos' };
 
-/** Si una vista es a lo ancho (la tabla extendida): las demás se ven como la lista, cada celda de su ancho. */
-const aLoAncho = (v: VistaColumnas): boolean => v === 'tabla';
+/** Si una vista es a lo ancho (una tabla extendida): las demás se ven como la lista, cada celda de su ancho. */
+export const aLoAncho = (v: VistaColumnas): boolean => v === 'tabla' || v === 'productos-tabla';
 
 /** Lo que una columna necesita de una fila: el proyecto, su sección, y lo que ya se leyó de él (proyectos.ts, `deFila`). */
 export interface FilaColumnas {
@@ -87,12 +96,32 @@ export interface Columna<F extends FilaColumnas = FilaColumnas> {
     solo?: VistaColumnas;
     /** de fábrica se ve, antes del nombre (un campo que su declaración pone ahí: `columna: antes`), en los proyectos */
     antes?: boolean;
+    /** de fábrica se ve, después del nombre y de las de siempre (`columna: despues`), en toda vista que la tenga */
+    despues?: boolean;
     /** su celda trae su propio envoltorio, con su clase y su ancho de siempre (proyectos.css): las de una subvista que ya
      *  estaban antes de poder elegirlas (en comercial, cuándo se tocó; en interno, quién la lleva y su plazo), que así se
      *  ven igual */
     propia?: boolean;
     celda: (f: F, c: CeldasFila, vista: VistaColumnas, antes?: boolean) => Celda;
+    /** de dónde sale lo de una celda que no se cambia aquí («lo dice el PMO: se cambia allá»): la última línea de su globo */
+    origen?: (f: F) => string;
+    /** cómo se llamaba antes en `[dashboard.columnas]`: lo elegido entonces sigue valiendo */
+    antesEra?: string;
 }
+
+/** El campo que tenía su columna antes de ser un campo: se guarda como `area` (y `campo:area` también vale). */
+const AREA = 'area';
+/** El campo que, si un perfil lo declara, se ve en la columna de la etapa del plazo: es la misma pregunta. */
+const ETAPA = 'etapa';
+
+/** Quién dice el plazo de una unidad (y con él su etapa, su inicio, su avance y lo que no cuadra): «el PMO», o el nombre
+ *  de su fuente. */
+const quienDice = (p: cli.JsonProyecto): string => p.estado_fuente?.quien || p.plazo?.fuente || 'su fuente de fechas';
+/** El origen de lo que sale del plazo de una unidad. */
+const deSuPlazo = (f: FilaColumnas): string => (!f.p.plazo ? 'sin plazo: lo dice su fuente de fechas (telar fechas)'
+    : f.p.plazo.fuente === 'a mano' ? 'su plazo está escrito a mano: ninguna otra fuente lo dice' : `lo dice ${quienDice(f.p)}: se cambia allá`);
+/** El de lo que dice su documento y su perfil no declara como campo. */
+export const SIN_DECLARAR = 'su perfil no lo declara como campo: se cambia en su documento';
 
 /** El lugar del nombre entre las elegidas: lo que va antes de él se ve antes del nombre. No es una columna. */
 export const NOMBRE = 'nombre';
@@ -104,6 +133,8 @@ export const DE_FABRICA: Record<VistaColumnas, readonly string[]> = {
     tabla: ['estado', 'responsable', 'etapa', 'inicio', 'plazo', 'proximo', 'area', 'aviso', 'pendientes'],
     comercial: ['tocado', 'pendientes'],
     interno: ['plazo', 'dueno', 'pendientes'],
+    productos: ['campo:estado', 'usan', 'ideas', 'pendientes'],
+    'productos-tabla': ['tipo-producto', 'campo:estado', 'campo:responsable', 'usan', 'ideas', 'repositorios', 'pendientes'],
 };
 
 /** Lo que leen las columnas de un proyecto (o de un negocio, o de una iniciativa), de lo que ya se sabe de él: su
@@ -138,6 +169,13 @@ export function camposDeclarados(lista: readonly cli.JsonProyecto[], decl: Recor
     return [...vistos.values()];
 }
 
+/** Los campos que declara su arquetipo y que son suyos: si dos perfiles llaman igual a un arquetipo, la declaración trae los
+ *  de los dos, y cada unidad dice los suyos (`valores`). */
+export const camposSuyos = (p: cli.JsonProyecto, decl: Record<string, Record<string, cli.JsonEditable>>): Record<string, cli.JsonEditable> => {
+    const todos = decl[p.arquetipo] ?? {}, v = p.valores;
+    return v ? Object.fromEntries(Object.entries(todos).filter(([k]) => k in v)) : todos;
+};
+
 /** El catálogo de columnas para unos proyectos (los de la lista: de ellos salen los anchos de lo que no tiene un
  *  vocabulario, y los campos que declaran sus arquetipos), en el orden en que las ofrece el menú. */
 export function catalogo(lista: readonly cli.JsonProyecto[], decl: Record<string, Record<string, cli.JsonEditable>> = {}): Columna[] {
@@ -149,31 +187,32 @@ export function catalogo(lista: readonly cli.JsonProyecto[], decl: Record<string
         { clave: 'estado', nombre: 'estado', ayuda: 'el estado efectivo: a mano, por su plazo o por su documento', clase: 'estado-p', orden: 'estado',
           ancho: Math.max(largo(Object.values(NOMBRE_SECCION), 6, 14), Math.min(anchoDecl('estado'), 16)), marca: declaran('estado'),
           celda: (f, c) => ({ html: c.estado?.(f.p, NOMBRE_SECCION[f.sec]) || esc(NOMBRE_SECCION[f.sec]), titulo: f.porQue.ayuda,
-              clases: f.porQue.supuesto ? ['tenue'] : [] }) },
+              clases: f.porQue.supuesto ? ['tenue'] : [] }), origen: f => (f.p.plazo ? deSuPlazo(f) : SIN_DECLARAR) },
         { clave: 'responsable', nombre: 'responsable', ayuda: 'quién lo lleva, si su perfil lo declara', clase: 'resp-p', icono: I.persona,
           ancho: Math.min(Math.max(8, ...personas.map(anchoDecl)), 20), marca: personas.length > 0,
-          celda: (f, c) => ({ html: c.responsable?.(f.p) || '' }) },
-        { clave: 'etapa', nombre: 'etapa', ayuda: 'la etapa que dice su plazo, en palabras', clase: 'etapa', orden: 'fase', icono: I.etapa,
-          ancho: largo(lista.map(p => p.plazo?.etapa ?? ''), 5, 16), celda: f => ({ html: esc(f.p.plazo?.etapa ?? '') }) },
+          celda: (f, c) => ({ html: c.responsable?.(f.p) || '' }), origen: () => SIN_DECLARAR },
+        columnaEtapa(lista, decl),
         { clave: 'inicio', nombre: 'inicio', ayuda: 'cuándo partió (o parte)', clase: 'inicio-p', ancho: 6, icono: I.fecha,
-          celda: f => ({ html: f.p.plazo ? esc(diaCorto(f.p.plazo.inicio)) : '' }) },
+          celda: f => ({ html: f.p.plazo ? esc(diaCorto(f.p.plazo.inicio)) : '' }), origen: deSuPlazo },
         columnaPlazo(declaran('plazo')),
         ...columnasProximo(lista),
-        { clave: 'area', nombre: 'área', ayuda: 'el área que declara su documento', clase: 'area-p',
-          ancho: largo(lista.map(p => p.area ?? ''), 4, 16), celda: f => ({ html: esc(f.p.area ?? '') }) },
-        { clave: 'aviso', nombre: 'aviso', ayuda: 'lo que no cuadra, según su fuente', clase: 'aviso-p', solo: 'tabla', icono: I.alerta,
-          ancho: largo(lista.map(p => p.plazo?.aviso ?? ''), 5, 28),
+        columnaArea(lista, decl),
+        { clave: 'aviso', nombre: 'aviso', ayuda: 'lo que no cuadra: según su fuente, o lo que pasó sin que nadie lo cerrara', clase: 'aviso-p', solo: 'tabla', icono: I.alerta,
+          ancho: largo(lista.flatMap(p => [p.plazo?.aviso ?? '', dicePasadas(p)]), 5, 28),
           celda: f => ({
               html: (f.avisoX ? `<span class="tono-atencion">${esc(f.avisoX)}</span>` : '')
                   // el desacuerdo con su fuente: tenue, en una línea, con lo que ella dice (entero, en su globo)
-                  + (f.otro ? `<span class="desacuerdo-p tono-tenue" title="${esc(f.otro)}"><span class="i">${I.desacuerdo}</span> ${esc(f.p.estado_propio?.dice || f.otro)}</span>` : ''),
-              titulo: [f.avisoX, f.otro].filter(Boolean).join('\n'),
-          }) },
+                  + (f.otro ? `<span class="desacuerdo-p tono-tenue" title="${esc(f.otro)}"><span class="i">${I.desacuerdo}</span> ${esc(f.p.estado_propio?.dice || f.otro)}</span>` : '')
+                  // lo que pasó sin que nadie lo cerrara: tenue, que casi todos tienen algo; cuáles, en su detalle
+                  + (dicePasadas(f.p) ? `<span class="pasadas-p tono-tenue">${f.avisoX || f.otro ? ' · ' : ''}${esc(dicePasadas(f.p))}</span>` : ''),
+              titulo: [f.avisoX, f.otro, dicePasadas(f.p)].filter(Boolean).join('\n'),
+          }), origen: f => (f.avisoX || f.otro ? 'sale de comparar su documento con su fuente'
+              : dicePasadas(f.p) ? 'lo dicen sus fechas (telar fechas): cada una se cierra donde vive' : 'nada que no cuadre') },
         { clave: 'pendientes', nombre: 'tareas', ayuda: 'cuántos pendientes: sus tareas y las casillas de su documento', clase: 'tareas-p', orden: 'pend', ancho: 3, icono: I.lista,
           celda: f => ({ html: f.pend ? String(f.pend) : '', titulo: 'pendientes: sus tareas y las casillas de su documento' }) },
         { clave: 'avance', nombre: 'avance', ayuda: 'cuánto avanzó, según su fuente', clase: 'avance-p', ancho: 4,
-          celda: f => ({ html: typeof f.p.plazo?.avance === 'number' ? `${Math.round(f.p.plazo.avance * 100)}%` : '' }) },
-        ...comunes(lista, decl),
+          celda: f => ({ html: typeof f.p.plazo?.avance === 'number' ? `${Math.round(f.p.plazo.avance * 100)}%` : '' }), origen: deSuPlazo },
+        ...comunes(lista, decl, [ETAPA]).filter(c => c.clave !== AREA),
     ];
     return cols;
 }
@@ -229,6 +268,8 @@ export function columnasProximo(lista: readonly cli.JsonProyecto[]): Columna[] {
         clave, nombre, ayuda, clase: `${clave}-p`, orden: clave, icono: ICONO_PROXIMO[clave],
         ancho: largo(lista.map(p => textoProximo(proximoDe(p, clave), hoy).texto), 6, 22),
         celda: f => { const t = textoProximo(proximoDe(f.p, clave), hoy); return { html: esc(t.texto), titulo: t.ayuda }; },
+        origen: () => (clave === 'clase' ? 'lo dice su calendario de cursos (telar fechas)' : clave === 'reunion' ? 'lo dice su cronograma (telar fechas)'
+            : 'lo dice su cronograma o su calendario de cursos (telar fechas)'),
     });
     return [
         col('proximo', 'próximo', 'lo que viene: en una capacitación, la próxima clase y quién la dicta; si no, la próxima reunión'),
@@ -237,55 +278,113 @@ export function columnasProximo(lista: readonly cli.JsonProyecto[]): Columna[] {
     ];
 }
 
-/** El plazo: el fin, lo que venció o cuándo parte. En la lista se lee como siempre (un clic en la fila la elige); se
- *  cambia en la tabla y en el detalle. `marca`: algún arquetipo de la lista lo declara (su celda lleva su lugar). */
+/** El plazo: el fin, lo que venció o cuándo parte. Se cambia en su celda, en toda vista, si su perfil lo declara y no lo
+ *  manda otra fuente. `marca`: algún arquetipo de la lista lo declara (su celda lleva su lugar). */
 export const columnaPlazo = (marca: boolean): Columna => ({
     clave: 'plazo', nombre: 'plazo', ayuda: 'el fin, lo que venció o cuándo parte', clase: 'cuando-p', orden: 'plazo', ancho: 13, marca, icono: I.fecha,
-    celda: (f, c, v) => ({ html: (v === 'tabla' && c.plazo?.(f.p, f.cuando.texto)) || esc(f.cuando.texto), titulo: f.cuando.ayuda,
+    celda: (f, c) => ({ html: c.plazo?.(f.p, f.cuando.texto) || esc(f.cuando.texto), titulo: f.cuando.ayuda,
         clases: f.cuando.vencido ? ['tono-atencion'] : [] }),
+    origen: f => f.p.bloqueados?.plazo || (f.p.plazo ? deSuPlazo(f) : SIN_DECLARAR),
 });
 
 /** El ícono obvio de un campo declarado, por su tipo: el mismo de su editor (componentes/campo-editable.ts). */
 const ICONO_TIPO: Partial<Record<CE.Campo['tipo'], string>> = { persona: I.persona, fecha: I.fecha };
 
-/** Las columnas que tiene toda subvista: cuándo se tocó, su hilo, su arquetipo y cada campo que declara su perfil (menos
+/** La columna de un campo declarado, cualquiera: se cambia en su celda, con el editor del detalle. Su ancho, el de lo que
+ *  puede decir; en un texto o una lista abierta, que no tienen un vocabulario, el de lo más largo que dicen. */
+function columnaCampo(lista: readonly cli.JsonProyecto[], decl: Record<string, Record<string, cli.JsonEditable>>, k: string, c: CE.Campo, e: cli.JsonEditable): Columna {
+    const suyas = lista.map(p => decl[p.arquetipo]?.[k]).filter((x): x is cli.JsonEditable => !!x);
+    const dicen = lista.map(p => p.valores?.[k] ?? '');
+    return {
+        clave: `campo:${k}`, nombre: c.nombre, ayuda: `el campo «${c.nombre}» de su perfil: se cambia aquí`, clase: `campo-p campo-${k.replace(/[^a-z0-9_-]/gi, '')}`,
+        // una persona o una fecha tienen su ícono obvio; lo demás, si no cabe, se corta
+        ...ICONO_TIPO[c.tipo] ? { icono: ICONO_TIPO[c.tipo] } : {},
+        ancho: c.tipo === 'texto' ? largo(dicen, 3, 24) : c.abierta ? largo([...dicen, ...suyas.map(x => x.vacio ?? '')], 4, 16)
+            : Math.min(Math.max(0, ...suyas.map(x => CE.anchoColumna(CE.desdeEditable(k, x)))), 24), marca: true,
+        ...e.columna === 'antes' ? { antes: true } : e.columna === 'despues' ? { despues: true } : {},
+        celda: (f, cs, _v, antes) => ({ html: (antes ? cs.campo?.(f.p, k, '') : cs.campo?.(f.p, k)) || '' }),
+        origen: f => (f.p.bloqueados?.[k] ?? (camposSuyos(f.p, decl)[k] ? '' : `su perfil no declara «${c.nombre}»`)),
+    };
+}
+
+/** La columna de un campo que declara alguno de sus arquetipos, por su clave (también el estado, que en los proyectos es una
+ *  columna propia: en los productos es la de su campo); undefined si ninguno lo declara. */
+export function columnaDeCampo(lista: readonly cli.JsonProyecto[], decl: Record<string, Record<string, cli.JsonEditable>>, k: string): Columna | undefined {
+    const e = lista.map(p => decl[p.arquetipo]?.[k]).find((x): x is cli.JsonEditable => !!x);
+    return e ? columnaCampo(lista, decl, k, CE.desdeEditable(k, e), e) : undefined;
+}
+
+/** La del área: la de su campo (las `areas` de un perfil, o el que él declare), con la clave y la clase de siempre. Donde
+ *  ningún perfil lo tiene, se lee lo que dice el documento. */
+function columnaArea(lista: readonly cli.JsonProyecto[], decl: Record<string, Record<string, cli.JsonEditable>>): Columna {
+    const suya = camposDeclarados(lista, decl).find(([k]) => k === AREA);
+    const c: Columna = suya ? columnaCampo(lista, decl, ...suya) : { clave: AREA, nombre: 'área', ayuda: 'el área que dice su documento', clase: '',
+        ancho: largo(lista.map(p => p.area ?? ''), 4, 16), celda: () => ({ html: '' }) };
+    return { ...c, clave: AREA, antesEra: `campo:${AREA}`, clase: 'area-p', celda: (f, cs, v, antes) => ({ html: c.celda(f, cs, v, antes).html || esc(f.p.area ?? '') }),
+        origen: f => f.p.bloqueados?.[AREA] ?? SIN_DECLARAR };
+}
+
+/** La de la etapa: la que dice su plazo o, en la unidad cuyo perfil declara un campo `etapa`, ese campo, que se cambia en su celda. */
+function columnaEtapa(lista: readonly cli.JsonProyecto[], decl: Record<string, Record<string, cli.JsonEditable>>): Columna {
+    const ancho = largo(lista.map(p => p.plazo?.etapa ?? ''), 5, 16), deFuente = (f: FilaColumnas): string => esc(f.p.plazo?.etapa ?? '');
+    const c: Columna = { clave: ETAPA, nombre: 'etapa', ayuda: 'la etapa que dice su plazo, en palabras', clase: 'etapa', orden: 'fase', icono: I.etapa, ancho,
+        celda: f => ({ html: deFuente(f) }), origen: deSuPlazo };
+    const suya = camposDeclarados(lista, decl).find(([k]) => k === ETAPA);
+    if (!suya) return c;
+    const campo = columnaCampo(lista, decl, ...suya), laTiene = (f: FilaColumnas): boolean => !!camposSuyos(f.p, decl)[ETAPA];
+    return { ...c, ayuda: 'la etapa: la de su campo, que se cambia aquí, o la que dice su plazo', antesEra: `campo:${ETAPA}`, marca: true, ancho: Math.max(ancho, campo.ancho),
+        // se ordena por el avance del plazo: sin ninguno, no hay por qué
+        ...lista.some(p => typeof p.plazo?.avance === 'number') ? {} : { orden: undefined },
+        ...campo.antes ? { antes: true } : {}, ...campo.despues ? { despues: true } : {},
+        celda: (f, cs, v, antes) => (laTiene(f) ? campo.celda(f, cs, v, antes) : { html: deFuente(f) }),
+        origen: f => (laTiene(f) ? campo.origen?.(f) ?? '' : deSuPlazo(f)) };
+}
+
+/** El mundo de cada una, en su color. */
+function columnaMundo(lista: readonly cli.JsonProyecto[]): Columna {
+    const de = (p: cli.JsonProyecto) => mundo.declarados().find(m => m.clave === p.mundo);
+    return { clave: 'mundo', nombre: 'mundo', ayuda: 'de qué parte de la vida es, por su carpeta (⚙ mundos)', clase: 'mundo-p',
+        ancho: largo(lista.map(p => de(p)?.nombre ?? p.mundo ?? ''), 5, 14),
+        celda: f => ({ html: f.p.mundo ? `<span class="mundo-nombre"${tintaMundo(de(f.p))}>${esc(de(f.p)?.nombre ?? f.p.mundo)}</span>` : '' }),
+        origen: f => (f.p.mundo ? 'lo dice su carpeta: se cambia en ⚙ mundos' : 'su carpeta no es de ningún mundo: se ve en todos (⚙ mundos)') };
+}
+
+/** Las columnas que tiene toda subvista: cuándo se tocó, su hilo, su arquetipo, su mundo y cada campo que declara su perfil (menos
  *  los de `sin`: los que la subvista ya muestra a su modo). */
 export function comunes(lista: readonly cli.JsonProyecto[], decl: Record<string, Record<string, cli.JsonEditable>> = {},
     sin: readonly string[] = []): Columna[] {
-    const anchoDecl = (k: string) => Math.max(0, ...lista.map(p => decl[p.arquetipo]?.[k]).filter((e): e is cli.JsonEditable => !!e)
-        .map(e => CE.anchoColumna(CE.desdeEditable(k, e))));
     return [
         { clave: 'tocado', nombre: 'tocado', ayuda: 'cuándo se tocó su carpeta', clase: 'tocado-p', ancho: 4, icono: I.reloj,
-          celda: f => ({ html: esc(haceCorto(f.p.modificado)), titulo: f.p.modificado ? `modificado ${f.p.modificado.slice(0, 16).replace('T', ' ')}` : '' }) },
+          celda: f => ({ html: esc(haceCorto(f.p.modificado)), titulo: f.p.modificado ? `modificado ${f.p.modificado.slice(0, 16).replace('T', ' ')}` : '' }),
+          origen: () => 'lo dicen los archivos de su carpeta' },
         { clave: 'hilo', nombre: 'hilo', ayuda: 'su hilo, tenue si duerme', clase: 'hilo-p', icono: I.terminal, ancho: largo(lista.map(p => p.hilo ?? ''), 4, 24),
-          celda: f => ({ html: esc(f.p.hilo ?? ''), titulo: f.p.hilo ? `hilo: ${f.p.hilo}${f.p.vivo ? '' : ' (dormido)'}` : '', clases: f.p.vivo ? [] : ['tenue'] }) },
-        { clave: 'tipo', nombre: 'tipo', ayuda: 'su arquetipo, el del perfil', clase: 'tipo-p', ancho: largo(lista.map(p => p.arquetipo), 4, 16),
-          celda: f => ({ html: esc(f.p.arquetipo) }) },
+          celda: f => ({ html: esc(f.p.hilo ?? ''), titulo: f.p.hilo ? `hilo: ${f.p.hilo}${f.p.vivo ? '' : ' (dormido)'}` : '', clases: f.p.vivo ? [] : ['tenue'] }),
+          origen: f => (f.p.hilo ? 'el hilo vinculado a su carpeta' : 'sin un hilo vinculado a su carpeta') },
+        { clave: 'tipo', nombre: 'arquetipo', ayuda: 'qué es, según el perfil', clase: 'tipo-p', ancho: largo(lista.map(p => p.arquetipo), 9, 16),
+          celda: f => ({ html: esc(f.p.arquetipo) }), origen: () => 'lo dice el perfil, por dónde está su carpeta' },
+        // de qué mundo es, en su color: solo si alguna es de uno. Sale de su carpeta, así que no se cambia aquí
+        ...lista.some(p => p.mundo) ? [columnaMundo(lista)] : [],
+        columnaArea(lista, decl),
         // cada campo que declara el perfil (telar.campos), con su nombre, y que se cambia aquí como en el detalle
-        // un texto, del ancho de lo más largo que dice (un código), no del que podría tener
-        ...camposDeclarados(lista, decl).filter(([k]) => !sin.includes(k)).map(([k, c, e]): Columna => ({
-            clave: `campo:${k}`, nombre: c.nombre, ayuda: `el campo «${c.nombre}» de su perfil: se cambia aquí`, clase: `campo-p campo-${k.replace(/[^a-z0-9_-]/gi, '')}`,
-            // una persona o una fecha tienen su ícono obvio; lo demás, si no cabe, se corta
-            ...ICONO_TIPO[c.tipo] ? { icono: ICONO_TIPO[c.tipo] } : {},
-            ancho: c.tipo === 'texto' ? largo(lista.map(p => p.valores?.[k] ?? ''), 3, 24) : Math.min(anchoDecl(k), 24), marca: true,
-            ...e.columna === 'antes' ? { antes: true } : {},
-            celda: (f, cs, _v, antes) => ({ html: (antes ? cs.campo?.(f.p, k, '') : cs.campo?.(f.p, k)) || '' }),
-        })),
+        ...camposDeclarados(lista, decl).filter(([k]) => k !== AREA && !sin.includes(k)).map(([k, c, e]) => columnaCampo(lista, decl, k, c, e)),
     ];
 }
 
 /** Las de fábrica de una vista, con el lugar del nombre: antes, los campos que su declaración pone ahí; después, las de
- *  siempre. */
-export const deFabrica = <F extends FilaColumnas>(cat: readonly Columna<F>[], vista: VistaColumnas): string[] =>
+ *  siempre y, al final, los campos que su declaración pone después del nombre (`columna: despues`). */
+export const deFabrica = <F extends FilaColumnas>(cat: readonly Columna<F>[], vista: VistaColumnas): string[] => {
+    const siempre = DE_FABRICA[vista].filter(k => cat.some(c => c.clave === k));
     // en comercial e interno, nada antes del nombre: de fábrica se ven como antes de poder elegirlas
-    [...cat.filter(c => c.antes && (vista === 'lista' || vista === 'tabla') && (!c.solo || c.solo === vista)).map(c => c.clave), NOMBRE,
-        ...DE_FABRICA[vista].filter(k => cat.some(c => c.clave === k))];
+    return [...cat.filter(c => c.antes && (vista === 'lista' || aLoAncho(vista)) && (!c.solo || c.solo === vista)).map(c => c.clave), NOMBRE,
+        ...siempre, ...cat.filter(c => c.despues && !siempre.includes(c.clave) && (!c.solo || c.solo === vista)).map(c => c.clave)];
+};
 
 /** Lo que se ve en una vista, en orden y con el lugar del nombre (`NOMBRE`): las guardadas (`elegidas`, sin las que este
  *  catálogo no tiene: un campo que ya nadie declara; sin el nombre, va primero), o las de fábrica si no hay. */
 export function ordenDe<F extends FilaColumnas>(cat: readonly Columna<F>[], vista: VistaColumnas, elegidas?: readonly string[]): string[] {
     const hay = new Set(cat.filter(c => !c.solo || c.solo === vista).map(c => c.clave));
-    const xs = (elegidas ?? deFabrica(cat, vista)).filter((k, i, todas) => (k === NOMBRE ? todas.indexOf(k) === i : hay.has(k)));
+    const ahora = new Map(cat.filter(c => c.antesEra && !hay.has(c.antesEra)).map(c => [c.antesEra!, c.clave]));
+    const xs = [...new Set((elegidas ?? deFabrica(cat, vista)).map(k => ahora.get(k) ?? k))].filter((k, i, todas) => (k === NOMBRE ? todas.indexOf(k) === i : hay.has(k)));
     return xs.includes(NOMBRE) ? xs : [NOMBRE, ...xs];
 }
 
@@ -307,14 +406,14 @@ export function columnasDe<F extends FilaColumnas>(cat: readonly Columna<F>[], v
 /** Las que se ofrecen en una vista (el menú «columnas»). */
 export const ofrecidas = <F extends FilaColumnas>(cat: readonly Columna<F>[], vista: VistaColumnas): Columna<F>[] => cat.filter(c => !c.solo || c.solo === vista);
 
-/** Si sus celdas llevan el lugar de la marca (gira, ✓, ⚠) en una vista: las que se cambian, menos el plazo en la lista
- *  (se cambia en la tabla y en el detalle). */
-const conMarca = <F extends FilaColumnas>(c: Columna<F>, vista: VistaColumnas): boolean => !!c.marca && (vista === 'tabla' || c.clave !== 'plazo');
+/** Lo que dice el globo de una celda que no se cambia: lo suyo (o su texto entero) y de dónde sale. */
+export const globoDe = <F extends FilaColumnas>(c: Columna<F>, f: F, x: Celda): string =>
+    [x.titulo ?? texto(x.html), c.origen?.(f) ?? ''].filter(Boolean).join('\n');
 
-/** El ancho de una columna en una vista, para el CSS: el de su valor más largo (su nombre no cuenta: el encabezado no la
+/** El ancho de una columna, para el CSS: el de su valor más largo (su nombre no cuenta: el encabezado no la
  *  ensancha), con el lugar de la marca si sus celdas se cambian. */
-export function anchoCss<F extends FilaColumnas>(c: Columna<F>, vista: VistaColumnas): string {
-    return conMarca(c, vista) ? `calc(${c.ancho}ch + var(--celda-marca))` : `${c.ancho}ch`;
+export function anchoCss<F extends FilaColumnas>(c: Columna<F>): string {
+    return c.marca ? `calc(${c.ancho}ch + var(--celda-marca))` : `${c.ancho}ch`;
 }
 
 /** Las clases de las celdas de una columna en una vista (sin su tinta, que es de cada valor): las de su encabezado
@@ -323,30 +422,40 @@ export function anchoCss<F extends FilaColumnas>(c: Columna<F>, vista: VistaColu
 export function clasesColumna<F extends FilaColumnas>(c: Columna<F>, vista: VistaColumnas, antes = false): string[] {
     // (con `marca`, la suya lleva el lugar de la marca: `con-celda`, proyectos.css)
     if (c.propia && !aLoAncho(vista)) return [c.clase, ...c.marca ? ['con-celda'] : []];
-    // en la lista angosta, todas ceden antes que el plazo (proyectos.css): `cede`; las de antes del nombre no ceden: se
-    // leen con él
-    return ['col-p', c.clase, ...antes ? ['antes-p'] : [], ...!aLoAncho(vista) && c.clave !== 'plazo' && !antes ? ['cede'] : []];
+    // en el teléfono, donde la lista no corre de lado, todas ceden antes que el plazo (proyectos.css): `cede`; las de antes
+    // del nombre no ceden: se leen con él
+    return ['col-p', c.clase, ...antes ? ['antes-p'] : [], ...antes && aLoAncho(vista) ? ['tabla-antes'] : [], ...!aLoAncho(vista) && c.clave !== 'plazo' && !antes ? ['cede'] : []];
 }
 
 /** Una celda de una columna en una fila: su clase de siempre, su tinta y su globo (sin uno propio, su texto entero: se
- *  corta con «…» si no cabe). En la lista, con su ancho (la tabla lo pone en su grilla). */
-export function celda<F extends FilaColumnas>(c: Columna<F>, f: F, cs: CeldasFila, vista: VistaColumnas, antes = false): string {
+ *  corta con «…» si no cabe). En la lista, con su ancho (la tabla lo pone en su grilla). `previas`: en la tabla, las que van
+ *  antes de una de antes del nombre, que dicen desde dónde queda fija al correr. */
+export function celda<F extends FilaColumnas>(c: Columna<F>, f: F, cs: CeldasFila, vista: VistaColumnas, antes = false, previas: readonly Columna<F>[] = []): string {
     const x = c.celda(f, cs, vista, antes);
     // una que trae su envoltorio de siempre (su clase y su ancho, proyectos.css), tal cual: se ve como antes
     if (c.propia && !aLoAncho(vista)) return x.html;
     // una celda que se cambia trae su globo (qué es y cómo se cambia): el de la columna no la tapa
-    const titulo = /class="celda\b/.test(x.html) ? '' : x.titulo ?? texto(x.html);
+    const titulo = /class="celda\b/.test(x.html) ? '' : globoDe(c, f, x);
     const clases = [...clasesColumna(c, vista, antes), ...x.clases ?? []].join(' ');
-    return `<span class="${clases}" data-col="${esc(c.clave)}"${!aLoAncho(vista) ? ` style="width: ${anchoCss(c, vista)}"` : ''}`
+    const estilo = !aLoAncho(vista) ? `width: ${anchoCss(c)}` : antes ? `--tabla-previas: ${anchoAntes(previas, vista)}` : '';
+    return `<span class="${clases}" data-col="${esc(c.clave)}"${estilo ? ` style="${estilo}"` : ''}`
         + `${titulo ? ` title="${esc(titulo)}"` : ''}>${x.html}</span>`;
 }
 
 /** La grilla de la tabla: la fase y el nombre, que se lleva lo que sobra, las columnas y el ⋯. Cada columna mide lo de
  *  su valor más largo que hay, con el tope de su ancho (`fit-content`): con todas a su ancho posible, una tabla de diez
- *  columnas no cabía en un laptop y el nombre quedaba en tres líneas. Lo que pasa del tope se corta con «…». */
+ *  columnas no cabía en un laptop y el nombre quedaba en tres líneas. Lo que pasa del tope se corta con «…». Las de antes
+ *  del nombre, de su ancho justo: quedan fijas con él al correr, y hay que saber cuánto miden. */
 export const grillaTabla = (cols: readonly Columna[], antes: readonly Columna[] = []): string =>
-    ['calc(var(--item-pad-x) + var(--item-ranura))', ...antes.map(c => `fit-content(${anchoCss(c, 'tabla')})`), 'minmax(24ch, 1fr)',
-        ...cols.map(c => `fit-content(${anchoCss(c, 'tabla')})`), 'calc(var(--item-ranura) + var(--item-pad-x))'].join(' ');
+    ['calc(var(--item-pad-x) + var(--item-ranura))', ...antes.map(anchoCss), 'minmax(var(--tabla-nombre), 1fr)',
+        ...cols.map(c => `fit-content(${anchoCss(c)})`), 'calc(var(--item-ranura) + var(--item-pad-x))'].join(' ');
+
+/** Lo que miden juntas las columnas de antes del nombre, para el marco de la lista (`--tabla-antes`, componentes/tabla.ts):
+ *  quedan fijas con él. `''` si no hay. */
+export const estiloAntes = <F extends FilaColumnas>(antes: readonly Columna<F>[], vista: VistaColumnas = 'lista'): string =>
+    (antes.length ? `--tabla-antes: ${anchoAntes(antes, vista)}` : '');
+const anchoAntes = <F extends FilaColumnas>(antes: readonly Columna<F>[], vista: VistaColumnas): string =>
+    (antes.length ? `calc(${antes.map(c => `${anchoCss(c)} + var(${aLoAncho(vista) ? '--entre-celdas' : '--item-hueco'})`).join(' + ')})` : '0ch');
 
 /** Lo que pide el encabezado de una lista: sus columnas (las de antes del nombre y las de después), el nombre de la
  *  columna del nombre, cuántas ranuras tienen sus filas al inicio y, donde ordena, lo que ordena cada una. */
@@ -373,20 +482,21 @@ export function encabezadoColumnas<F extends FilaColumnas>(p: PropsEncabezadoCol
     const ordenDe = p.ordenDe ?? ((c: Columna<F>) => c.orden);
     const como = p.comoOrdena;
     const ordena = (k: string | undefined) => (k && como?.[k] ? k : undefined);
-    const col = (c: Columna<F>, antes = false): ColumnaEncabezado => ({
+    const col = (c: Columna<F>, antes = false, previas: readonly Columna<F>[] = []): ColumnaEncabezado => ({
         clave: c.clave, nombre: c.nombre, ayuda: c.ayuda, ...c.icono ? { icono: c.icono } : {},
         // lo que cabe: su ancho y, si lo lleva, el lugar de la marca (una celda cuadrada: dos letras)
-        letras: c.ancho + (conMarca(c, p.vista) || (c.propia && c.clase === 'plazo-i') ? 2 : 0),
+        letras: c.ancho + (c.marca || (c.propia && c.clase === 'plazo-i') ? 2 : 0),
         clases: clasesColumna(c, p.vista, antes),
-        ...!aLoAncho(p.vista) && !(c.propia) ? { ancho: anchoCss(c, p.vista) } : {},
+        ...!aLoAncho(p.vista) && !(c.propia) ? { ancho: anchoCss(c) } : {},
+        ...aLoAncho(p.vista) && antes ? { previas: anchoAntes(previas, p.vista) } : {},
         ...ordena(ordenDe(c)) ? { orden: ordena(ordenDe(c)) } : {},
     });
-    const titulo: ColumnaEncabezado = { clave: NOMBRE, nombre: p.titulo.nombre, ayuda: p.titulo.ayuda, clases: aLoAncho(p.vista) ? ['que'] : [],
+    const titulo: ColumnaEncabezado = { clave: NOMBRE, nombre: p.titulo.nombre, ayuda: p.titulo.ayuda, clases: aLoAncho(p.vista) ? ['que', 'tabla-nombre'] : [],
         ...ordena(p.titulo.orden) ? { orden: ordena(p.titulo.orden) } : {} };
     const orden = como ? { grupo: 'p', activa: '', ayuda: como } : undefined;
     return aLoAncho(p.vista)
-        ? encabezado({ forma: 'grilla', titulo, antes: p.antes.map(c => col(c, true)), columnas: p.despues.map(c => col(c)), ...orden ? { orden } : {},
-            inicio: '<span class="at"></span>', fin: '<span class="menu-col"></span>', clases: ['proy-cols'] })
+        ? encabezado({ forma: 'grilla', titulo, antes: p.antes.map((c, i) => col(c, true, p.antes.slice(0, i))), columnas: p.despues.map(c => col(c)), ...orden ? { orden } : {},
+            inicio: '<span class="at tabla-marca"></span>', fin: '<span class="menu-col tabla-menu"></span>', clases: ['proy-cols', 'tabla-fila'] })
         : encabezado({ forma: 'item', titulo, antes: p.antes.map(c => col(c, true)), envoltorioAntes: 'proy-antes', columnas: p.despues.map(c => col(c)),
             ranuras: p.ranuras ?? 0, ...orden ? { orden } : {}, clases: ['proy-enc'] });
 }

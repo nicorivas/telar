@@ -1,5 +1,5 @@
 // Lo que varias pantallas preguntan de una unidad del perfil (`telar proyectos`): de cuál es una carpeta y cómo se la
-// nombra en corto. Puro, sin la página: lo usan proyectos.ts, tareas.ts, foco.ts y tactica.ts (y su prueba).
+// nombra en corto. Puro, sin la página: lo usan proyectos.ts, tareas.ts, lista-tareas.ts y tactica.ts (y su prueba).
 
 /** Lo que hace falta de una unidad para nombrarla. */
 export interface UnidadConNombre { ruta: string; nombre: string; cliente?: string; interno?: boolean }

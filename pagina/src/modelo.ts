@@ -14,6 +14,7 @@
 // ninguna, y se nota si queda vieja porque el documento se relee al tocarlo.
 
 import * as cli from './cli';
+import type { Numeros } from './web/cambios';
 import * as ui from './web/ui';
 
 /** Cada cuánto se traen los hilos con su ficha (lo caro: leer los documentos). */
@@ -42,10 +43,15 @@ export class Modelo {
     /** el nombre de la máquina que sirve esta página (`/api/salud`), para saber si un hilo vive en otra */
     aqui = '';
     viva = false;
+    /** hasta qué número de los hilos sabe la lista (web/cambios.ts); undefined: todavía no se lee */
+    numeros?: Numeros;
     /** los pids de los clientes del multiplexor: qué terminales muestran la sesión */
     clientes: number[] = [];
     /** por qué no hay multiplexor, si no lo hay: lo dice telar, no lo adivinamos */
     aviso = '';
+    /** tmux está y telar no lo ve (telar.mux.base.Ciego): por qué. No es una sesión que falte: tejerla de nuevo sería un
+     *  segundo tmux. Lo dice su aviso de archivo (`tmux`, web/avisos-archivos.ts) */
+    ciego = '';
     /** el error de la última lectura, si la CLI no contestó */
     error = '';
     /** desde cuándo fallan las lecturas (0: la última salió bien) */
@@ -59,7 +65,7 @@ export class Modelo {
     hilos: cli.JsonHilo[] = [];
     /** las secciones de la configuración; se releen con el ritmo lento */
     secciones: cli.JsonSeccion[] = [];
-    /** las apps de la configuración (`[apps]`), en su orden */
+    /** las apps de la configuración (las vistas con `aparece = "apps"`), en su orden */
     apps: cli.JsonApp[] = [];
     /** los tipos de objeto de los módulos que también se buscan en ⌘K (`[objetos.<tipo>] buscador`: los chats de whatsapp) */
     buscables: { tipo: string; plural: string }[] = [];
@@ -183,10 +189,11 @@ export class Modelo {
                 this.anunciar(['error', this.error, this.caido()]);
                 return;
             }
+            this.numeros = r.numeros ?? {};
             this.error = ''; this.errorEstado = 0; this.fallaDesde = 0; this.leido = true; this.leidoA = Date.now();
             const d = r.datos;
             this.sesion = d.sesion; this.multiplexor = d.multiplexor; this.raiz = d.raiz;
-            this.viva = d.viva; this.aviso = d.aviso; this.clientes = d.clientes ?? [];
+            this.viva = d.viva; this.aviso = d.aviso; this.ciego = d.ciego ?? ''; this.clientes = d.clientes ?? [];
             if (c?.datos) {
                 this.secciones = c.datos.secciones ?? [];
                 this.apps = c.datos.apps ?? [];

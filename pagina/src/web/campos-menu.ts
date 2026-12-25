@@ -1,6 +1,6 @@
 // El editor de un campo que se elige en un menú (una lista, una persona o una fecha; web/campos.ts): el menú de la casa
 // junto al valor, con su filtro y sus teclas, la de ahora con ✓ y el menú abierto en ella; en una persona, lo escrito
-// que no es ninguna se ofrece escrito a mano («otra persona»); en una fecha, lo escrito se lee como fecha. Aparte de
+// que no es ninguna se ofrece escrito a mano («otra persona»), y en una lista abierta (el área), como un valor nuevo; en una fecha, lo escrito se lee como fecha. Aparte de
 // web/campos.ts para que el lienzo de un módulo no lo cargue: allá se lo pide a la página (`editar`,
 // vistas/dashboard/pedidos-locales.ts), que lo abre con esto.
 
@@ -13,11 +13,12 @@ export async function elegirValor(c: CE.Campo, valor: string, junto: Element | {
     const { abrirVentana } = await import('./ventana');
     const fecha = c.tipo === 'fecha', persona = c.tipo === 'persona';
     const ayuda = fecha ? '3 dic, 3/12, vie, +2d, +1s o 2026-12-03 · ⏎ esa · ⎋ cerrar'
-        : persona ? 'busca, o escribe otra · ⏎ esa · ⎋ cerrar' : '↑ ↓ elegir · ⏎ esa · ⎋ cerrar';
+        : persona ? 'busca, o escribe otra · ⏎ esa · ⎋ cerrar' : c.abierta ? 'busca, o escribe un valor nuevo · ⏎ ese · ⎋ cerrar' : '↑ ↓ elegir · ⏎ esa · ⎋ cerrar';
     const norm = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     const opciones = (q: string): { opciones: CE.OpcionEditor[]; problema?: string } => {
         if (fecha) return CE.opcionesFecha(c, valor, q);
         if (persona) return { opciones: CE.opcionesPersona(c, valor, q, { yo }) };
+        if (c.abierta) return CE.opcionesAbierta(c, valor, q);
         const todas = CE.opcionesEditor(c, valor);
         return { opciones: q ? todas.filter(x => !x.separador && norm(`${x.label} ${x.description ?? ''}`).includes(norm(q))) : todas };
     };

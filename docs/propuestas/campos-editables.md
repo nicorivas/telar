@@ -24,7 +24,7 @@ La página ya cambia valores en catorce lugares. La tabla está entera, con dón
 |---|---|---|---|
 | estado de una iniciativa (`iniciativas.ts`, `proyectos.ts` `cambiarEstado`) | clic en el círculo → ui.menu junto a él (no cicla); la de ahora dice «ahora» | `POST /proyectos/estado` → `estado:` y `estado_desde:` de la ficha, sin versión ni commit | no |
 | prioridad, fecha, responsable, espera y tamaño de una tarea (`tareas.ts` `elegirPorRol`) | clic en el subtítulo de la ficha, o su tecla → ui.elegir **al centro**; «← ahora» | `POST /tareas/<id>/accion` con versión (409) → su archivo; commit y subida aparte | no |
-| fecha y tamaño en foco (`foco.ts`, `casillas.ts`) | casilla o arrastre; rápidas +1, viernes, lunes | la acción de la tarea | no |
+| fecha y tamaño en «tareas» (`lista-tareas.ts`, `casillas.ts`) | casilla o arrastre; rápidas +1, viernes, lunes | la acción de la tarea | no |
 | estrella y hecha de una tarea (`fila-tarea.ts`) | un clic alterna; ✓ sin confirmar en la fila, con confirmar en la ficha | la acción de la tarea | «reabrir», en su ficha |
 | casilla de un README | ⋯ → confirma; el ✓ de la fila, no | `POST /pendiente/casilla`, sin commit | no |
 | prioridad, etiquetas y nombre de un hilo (`web/ordenes.ts`) | ui.menu («la que tiene»), ui.campo | `POST /hilo/<verbo>` | la prioridad vuelve sola si falla: la única optimista |
@@ -376,6 +376,13 @@ prueba, `npm run prueba:campos`. Ningún dato real se lee ni se escribe: las ini
    prioridad de un hilo, los modos, las apps, un filtro plegado, un modo de ⚙, el color y «fuera de horario» de un
    mundo, un filtro plegado de un lienzo) pasan a `marcada`. Las palabras en fila de ⚙ se quedan como están.
 
+6. **Toda columna que sale del documento** (hecha): las `areas` de un perfil son un campo declarado más (telar.campos,
+   `de_areas`), y la próxima decisión y el peso, los de la ficha de una iniciativa; una lista `abierta` ofrece lo que ya se usa y deja
+   escribir uno nuevo, ofrecido aparte; el plazo se cambia también desde la lista y los negocios; un texto o un número se
+   escribe en su celda (la línea y lo que no sirve, al pie); y una columna que no se cambia dice en su globo de dónde
+   sale (columnas-proyecto.ts, `origen`), con su clic como el de la fila. La tabla de cuáles:
+   [configuracion.md](../configuracion.md), «`[dashboard.columnas]`».
+
 ## Lo que decidió la persona (26-nov-2026)
 
 1. **El círculo abre el menú**, no cicla: regla para todo estado con círculo.
@@ -414,7 +421,7 @@ prueba, `npm run prueba:campos`. Ningún dato real se lee ni se escribe: las ini
 
 ## Conexiones
 
-- [Los componentes](componentes.md) — la librería en la que entra el campo editable: el ítem, ui.menu, el buscador, los
+- [El sistema de diseño](../diseno.md) — el orden en el que entra el campo editable: el ítem, ui.menu, el buscador, los
   botones, los tokens.
 - [La auditoría de proyectos](auditoria-proyectos.md) — la pantalla donde primero se usaría.
 - [Productos](productos.md) — las ideas, que ya declaran estados y opciones, y su lienzo.

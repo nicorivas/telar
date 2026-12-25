@@ -18,6 +18,10 @@
 //    se ve (y nada si no se ve ninguno).
 // 5. El CSS (media/css/mundos.css): sin colores fijos ni esquinas redondeadas, sus tokens en tokens.css, «reducir
 //    movimiento» sin animación, y en el marco de la página (scripts/navegador.mjs).
+// 6. La ventana de modos, su hermana (componentes/modos-ventana.ts, web/modos-ventana.ts; la elección que comparten,
+//    componentes/eleccion.ts y web/eleccion.ts): qué hace cada modo en una línea (de sus ajustes), las filas en el orden
+//    de la banda y solo las del mundo, el pie; viva, el foco en la de ahora, ↑ ↓, los números, ⏎, un clic, e, ⎋ y ⌥M que
+//    abre y cierra; y su CSS (una columna, el violeta de un modo, la pantalla entera en el teléfono).
 // Corre en Node: npm run prueba:mundos-ventana
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -171,12 +175,15 @@ writeFileSync(entrada, [
     `export * as MV from ${de('componentes/mundos-ventana.ts')};`,
     `export * as W from ${de('web/mundos-ventana.ts')};`,
     `export * as mundo from ${de('web/mundo.ts')};`,
+    `export * as MO from ${de('componentes/modos-ventana.ts')};`,
+    `export * as WM from ${de('web/modos-ventana.ts')};`,
+    `export * as MM from ${de('componentes/modos-mundos.ts')};`,
     `export { mundoBoton } from ${de('componentes/modos-mundos.ts')};`,
     `export { I } from ${de('web/iconos.ts')};`,
 ].join('\n'));
 const salida = path.join(dir, 'mundos-ventana.cjs');
 await build({ entryPoints: [entrada], bundle: true, platform: 'node', format: 'cjs', outfile: salida, logLevel: 'warning' });
-const { A, MV, W, mundo, mundoBoton, I } = require(salida);
+const { A, MV, W, mundo, mundoBoton, I, MO, WM, MM } = require(salida);
 
 // ── 1. el contrato del arte ──
 {
@@ -721,6 +728,120 @@ mundo.recibir({ mundos: [
     const tokens = css('tokens');
     for (const t of new Set(c.match(/--mundos-[a-z-]+/g))) assert.ok(tokens.includes(`${t}:`), `${t}, en tokens.css`);
     assert.match(readFileSync(path.join(aqui, '..', 'scripts', 'navegador.mjs'), 'utf8'), /'boton', 'mundos',/, 'en el marco de la página');
+}
+
+// ── 6. la ventana de modos ──
+{
+    // qué hace cada modo, en una línea: los de fábrica, lo suyo; uno propio, de sus ajustes
+    assert.equal(MO.queHace({ clave: 'foco', de_fabrica: true, valores: {} }), 'solo la terminal');
+    assert.equal(MO.queHace({ clave: 'todo', de_fabrica: true, valores: { filas: 'tactica' } }), 'ver y buscar todo, sin filtros ni topes', 'uno de fábrica, aunque la configuración lo toque');
+    assert.equal(MO.queHace({ clave: 'tactica', valores: { filas: 'tactica, revisar, calendario', avisos: 'todos' } }), 'pestañas: táctica, tareas, calendario');
+    assert.equal(MO.queHace({ clave: 'e', valores: { filas: 'bloque:tablero, pestana:leer, proyectos', avisos: 'urgentes' } }), 'pestañas: tablero, leer, proyectos · avisos urgentes');
+    assert.equal(MO.queHace({ clave: 'b', valores: { filas: 'tactica', etiquetas: 'oficina,clientes', mundo: 'trabajo' } }, 'táctica'),
+        'pestañas: táctica · hilos de oficina, clientes · pone trabajo · sobre táctica');
+    assert.equal(MO.queHace({ clave: 'x', valores: { filas: '*' } }), 'todas las pestañas');
+    assert.equal(MO.queHace({ clave: 'f', valores: { barra: 'oculta', cabecera: 'oculta', filas: 'tactica' } }, 'foco'), 'solo la terminal · sobre foco');
+    // las filas: en el orden de la banda, numeradas desde 1, con su ⌥⇧ y la de ahora; solo las del mundo (y la puesta)
+    const L = [{ clave: 'tactica', nombre: 'táctica', icono: 't', que: 'pestañas: táctica', tecla: '1' },
+        { clave: 'foco', nombre: 'foco', icono: 'f', que: 'solo la terminal', fabrica: true, tecla: '2' },
+        { clave: 'todo', nombre: 'todo', icono: 'x', que: 'ver todo', fabrica: true, tecla: '3' },
+        { clave: 'entradas', nombre: 'entradas', icono: 'b', que: 'sobre táctica', tecla: '4' }];
+    const ts = MO.tarjetasDeModos(L, 'foco');
+    assert.deepEqual(ts.map(t => [t.clave, t.tecla, t.atajo, t.puesto]),
+        [['tactica', '1', '1', false], ['foco', '2', '2', true], ['todo', '3', '3', false], ['entradas', '4', '4', false]]);
+    assert.deepEqual(MO.tarjetasDeModos(L, 'entradas', { solo: ['todo', 'foco'], orden: ['todo', 'foco'] }).map(t => [t.clave, t.tecla]),
+        [['foco', '1'], ['todo', '2'], ['entradas', '3']], 'solo los del mundo, y la puesta siempre; los números, seguidos');
+    const h = MO.ventanaModos(ts);
+    assert.match(h, /<div class="mt-grilla cols-1" style="--mt-cols: 1" role="group" aria-label="modos">/, 'una columna, la grilla de mundos');
+    assert.match(h, /class="mt-tarjeta mv-tarjeta puesto" data-modo="foco" data-indice="1" aria-pressed="true"/);
+    assert.match(h, /<span class="mt-tecla">2<\/span><span class="i mv-icono">f<\/span><span class="mt-nombre">foco<\/span><span class="mt-ahora">/, 'número, ícono, nombre y ahora');
+    assert.match(h, /<span class="mv-que">solo la terminal<\/span>/, 'y qué hace');
+    assert.match(h, /title="foco \(el de ahora\)\nsolo la terminal\nclic o 2: ponerlo · ⌥⇧2, sin abrir esto"/);
+    assert.match(h, /↑ ↓ recorrer · 1–4 elegir · ⏎ poner/, 'una columna: ↑ ↓');
+    assert.match(h, /data-accion="editar"[^>]*data-tecla="e"/);
+    assert.match(h, /data-accion="no"[^>]*data-tecla="⎋"/);
+    assert.match(h, new RegExp(`<span class="i mt-planeta">${I.modo}</span>`), 'el ícono de los modos junto al título');
+    assert.doesNotMatch(h, /data-arte/, 'sin arte');
+}
+{
+    // viva: con unos de mentira, el foco en la de ahora; ↓ ↑ de a una, los números, ⏎, un clic, e y ⎋
+    const L = [{ clave: 'tactica', nombre: 'táctica', icono: 't', que: 'a', tecla: '1' },
+        { clave: 'foco', nombre: 'foco', icono: 'f', que: 'b', fabrica: true, tecla: '2' },
+        { clave: 'todo', nombre: 'todo', icono: 'x', que: 'c', fabrica: true, tecla: '3' }];
+    const puestos = [];
+    const om = { fuente: () => ({ lista: L, activo: 'tactica', solo: null }), elegir: k => puestos.push(k), editar: () => puestos.push('editar') };
+    let r = WM.abrir(om);
+    let ts = abierta().querySelectorAll('.mv-tarjeta');
+    assert.ok(WM.estaAbierta());
+    assert.equal(ts.length, 3);
+    assert.equal(documento.activeElement, ts[0], 'el foco parte en la de ahora');
+    tecla('ArrowDown');
+    assert.equal(documento.activeElement, ts[1], '↓ a la siguiente');
+    tecla('ArrowUp');
+    tecla('ArrowUp');
+    assert.equal(documento.activeElement, ts[2], '↑ desde la primera, a la última');
+    tecla('ArrowRight');
+    assert.equal(documento.activeElement, ts[0], '→ también de a una');
+    tecla('Enter', { repeat: true });
+    assert.ok(abierta(), 'un ⏎ sostenido no elige');
+    ts[1].focus();
+    tecla('Enter');
+    assert.equal(await contesta(r), 'modo:foco');
+    assert.deepEqual(puestos.splice(0), ['foco'], '⏎ pone la del foco');
+    assert.ok(!WM.estaAbierta(), 'y se cierra');
+    r = WM.abrir(om);
+    tecla('3');
+    assert.equal(await contesta(r), 'modo:todo');
+    assert.deepEqual(puestos.splice(0), ['todo'], 'su número la pone al tiro');
+    r = WM.abrir(om);
+    tecla('4');
+    assert.ok(abierta(), 'un número que no hay, nada');
+    abierta().querySelectorAll('.mv-tarjeta')[1].querySelector('.mt-nombre').click();
+    assert.equal(await contesta(r), 'modo:foco');
+    assert.deepEqual(puestos.splice(0), ['foco'], 'un clic la pone');
+    r = WM.abrir(om);
+    tecla('e');
+    assert.equal(await contesta(r), 'editar');
+    assert.deepEqual(puestos.splice(0), ['editar'], 'e lleva a ⚙ modos');
+    r = WM.abrir(om);
+    tecla('Escape');
+    assert.equal(await contesta(r), undefined, '⎋ la cierra');
+    assert.deepEqual(puestos, [], 'sin elegir nada');
+    // ⌥M la abre y, abierta, la cierra; ⌥⇧M (el siguiente), ⌘M (los mundos) y ⌥⌘M no son suyas
+    WM.montar(om);
+    const m = extra => disparar(ventana, { type: 'keydown', key: 'µ', code: 'KeyM', ...extra });
+    m({ altKey: true, shiftKey: true });
+    assert.ok(!WM.estaAbierta(), '⌥⇧M no: es el modo siguiente');
+    m({ altKey: true, metaKey: true });
+    assert.ok(!WM.estaAbierta(), '⌥⌘M no');
+    const e = m({ altKey: true });
+    assert.ok(e.defaultPrevented, 'se la quita a la terminal');
+    assert.ok(WM.estaAbierta(), '⌥M la abre');
+    assert.equal(abierta().querySelectorAll('.mv-tarjeta').length, 3);
+    m({ altKey: true, repeat: true });
+    assert.ok(WM.estaAbierta(), 'sostenida, no la cierra');
+    m({ altKey: true });
+    await new Promise(ok => setTimeout(ok, 0));
+    assert.ok(!WM.estaAbierta(), '⌥M otra vez la cierra');
+    assert.deepEqual(puestos, []);
+    // sin fuente: los modos de web/modos.ts (sin la API, los de fábrica) con lo que dicen sus ajustes
+    assert.deepEqual(WM.deLaLista().map(x => [x.clave, x.que, x.tecla]), [['todo', 'ver y buscar todo, sin filtros ni topes', '1'], ['foco', 'solo la terminal', '2']]);
+    r = WM.abrir({ elegir: k => puestos.push(k) });
+    assert.deepEqual(abierta().querySelectorAll('.mv-tarjeta').map(t => t.dataset.modo), ['todo', 'foco']);
+    tecla('Escape');
+    await contesta(r);
+}
+{
+    // el CSS: una columna, sin colores fijos, el violeta de un modo (su token), el teléfono a pantalla y del alto táctil
+    const c = css('mundos');
+    assert.match(c, /\.ventana\.ventana-modos \{[^]*?width: min\(var\(--modos-ventana-ancho\), 100vw - 2 \* var\(--ventana-margen\)\);/);
+    assert.match(c, /\.mv-tarjeta \{\n  --c: var\(--modos-c\);/, 'el color de un modo');
+    assert.match(c, /&\.puesto :is\(\.mt-nombre, \.mv-icono\) \{ color: var\(--c\); \}/, 'la de ahora, en él');
+    assert.match(c, /\.angosto dialog\.ventana-dialogo\.ventana-modos-dialogo \{[^}]*width: 100vw;[^}]*height: 100dvh;/, 'en el teléfono, la pantalla entera');
+    assert.match(c, /\.angosto \.ventana-modos \{[^]*?min-block-size: var\(--tactil\);/, 'cada fila, del alto táctil');
+    const tokens = css('tokens');
+    for (const t of new Set(c.match(/--modos-[a-z-]+/g))) assert.ok(tokens.includes(`${t}:`), `${t}, en tokens.css`);
+    assert.match(tokens, /--modos-c: var\(--pantalla-vista-si\);/, 'el violeta del modo puesto en la banda');
 }
 
 console.log('prueba:mundos-ventana ok');

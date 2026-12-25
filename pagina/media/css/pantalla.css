@@ -49,6 +49,46 @@
 
 .pantalla-lleno { flex: 1; }
 
+/* las dos filas de debajo de la barra (`pestanas` y `fila`), donde la pantalla muestra varias clases de cosas: las
+   pestañas (pestanas.css) y la fila de lo que se ve, del mismo alto que la barra, cada una con su línea abajo. Van en el
+   fondo de la pantalla, no en el de la barra: la barra dice dónde se está, y debajo se elige qué se mira. Con el fondo
+   puesto (no transparente): van pegadas arriba, encima de lo que corre. En la fila, las vistas desde el margen de la
+   izquierda y las acciones hasta el de la derecha: lo que se elige, lejos de lo que abre un menú */
+.pantalla-pestanas { background: var(--bg); }
+.pantalla-fila {
+  display: flex;
+  align-items: baseline;
+  box-sizing: border-box;
+  height: var(--pantalla-barra-alto);
+  min-width: 0;
+  padding: var(--barra-pad-y) var(--pantalla-margen);
+  overflow: hidden;
+  border-bottom: var(--borde);
+  background: var(--bg);
+  white-space: nowrap;
+
+  & a { text-decoration: none; }
+}
+
+/* en curso (componentes/operando.ts): telar opera la terminal del hilo. A la izquierda, lo que hace, en el color del
+   texto (no es un botón ni un título), cortado con «…» si no cabe (entero, en el globo); en lo que queda, la animación
+   en fila, con una celda de aire entre los dos. Sin botones: la barra mide lo mismo y no salta al terminar */
+.pantalla-curso {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--pantalla-curso);
+  cursor: default;
+}
+.pantalla-curso-animacion {
+  flex: 1 1 0;
+  align-self: center;
+  min-width: calc(var(--item-alto) * 3em);
+  margin-inline-start: calc(var(--item-alto) * 1em);
+  overflow: hidden;
+}
+
 /* un botón de la barra: tenue, y al pasar encima, del color de lo que hace (--pantalla-tono) o del texto. Los de
    solo un ícono, cada uno en su celda cuadrada (la gramática visual: la grilla), todos iguales, y entre dos, un
    cuadrado vacío; los de palabra miden lo que su palabra */
@@ -86,6 +126,11 @@
    margen de la pantalla y el último botón termina en el otro (los dos, con su blanco hasta el borde). La barra los
    estira a su alto entero. Los que no caben van a su «⋯» (web/juntar.ts: `.fuera`) */
 .angosto .pantalla-barra { align-items: stretch; gap: 0; padding-block: 0; }
+/* la fila de lo que se ve: su primer botón desde el borde de la izquierda y el último hasta el de la derecha, con su ícono
+   en el margen */
+.angosto .pantalla-fila { align-items: stretch; gap: 0; padding: 0; }
+.angosto .pantalla-fila > .pantalla-vistas > .pantalla-boton:first-child { inline-size: auto; min-inline-size: var(--tactil); justify-content: flex-start; padding-inline-start: var(--pantalla-margen); }
+.angosto .pantalla-fila > .pantalla-acciones > .pantalla-boton:last-child { inline-size: auto; min-inline-size: var(--tactil); justify-content: flex-end; padding-inline-end: var(--pantalla-margen); }
 .angosto .pantalla-barra > .pantalla-nombre { align-self: center; }
 .angosto :is(.pantalla-vistas, .pantalla-acciones) { align-items: stretch; }
 .angosto .pantalla-boton { display: inline-flex; align-items: center; justify-content: center; }
@@ -119,6 +164,18 @@
   &:is(.familia, .juntar-mas, .pantalla-vistas + .pantalla-acciones > :nth-child(1 of :not(.fuera))) { inline-size: calc(var(--celda-junta) + var(--hueco-cuarto) + var(--celda-borde)); }
 }
 .pantalla-barra .pantalla-boton.fuera { display: none; }
+/* en curso, en el teléfono: el texto al medio del alto táctil y, si no cabe en una línea, en dos (lo que espera va al
+   final: cortarlo con «…» lo perdía); la animación, al medio y hasta el margen de la derecha */
+.angosto .pantalla-barra.en-curso > .pantalla-curso {
+  align-self: center;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  flex: 1 1 auto;
+  -webkit-line-clamp: 2;
+  line-height: 1.25;
+  white-space: normal;
+}
+.angosto .pantalla-barra.en-curso > .pantalla-curso-animacion { flex: 0 0 22%; min-width: 0; align-self: center; margin-inline-end: var(--pantalla-margen); }
 
 /* junta con la banda de los modos (modos.css, `body.banda-junta`): sin su título, que ya dice la cabecera de la página, y
    sus botones entre los dos lados de la banda (lo que mide cada uno, --banda-izq y --banda-der), apartados de cada uno

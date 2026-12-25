@@ -75,10 +75,20 @@ def marca_nueva() -> str:
 
 
 def _tmux(*args: str, tolerante: bool = False) -> str:
+    """`tmux <args>` y su salida. Como lo de `telar.mux.tmux` (`correr`): si el servidor está y no se lo ve (su socket no
+    está), se lo pide de vuelta, y si no alcanza levanta RuntimeError, también con `tolerante` (que es para lo que puede
+    no estar, no para no saber si está)."""
+    from telar.mux import ErrorDeMux
+    from telar.mux import tmux as mod_tmux
+
     # sin las marcas de quien pide (`telar.entorno`): si el servidor de tmux no está, `crear` lo levanta, y el servidor
     # le da su entorno a cada panel que se abra después
-    r = subprocess.run(["tmux", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       env=mod_entorno.sin_marcas(os.environ))
+    try:
+        r = mod_tmux.correr(args, entorno=mod_entorno.sin_marcas(os.environ), tope=30)
+    except ErrorDeMux as e:
+        raise RuntimeError(str(e)) from e
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"tmux no contestó al hacer «tmux {' '.join(args)}»") from e
     if r.returncode != 0 and not tolerante:
         raise RuntimeError(r.stderr.strip() or f"tmux {args[0]} salió con {r.returncode}")
     return r.stdout
@@ -151,7 +161,14 @@ def ordenes_ventana(principal: str, nombre: str, carpeta: str, palabras: list[st
 def crear(nombre: str, carpeta: str, palabras: list[str] | None, principal: str) -> HiloMovil:
     """Abre un hilo nuevo en esta máquina: una ventana de la sesión del telar (`principal`), que otra
     máquina mira con una sesión agrupada. Si la sesión no existe, nace con esa ventana."""
-    viva = subprocess.run(["tmux", "has-session", "-t", f"={principal}"], capture_output=True).returncode == 0
+    from telar.mux import ErrorDeMux
+    from telar.mux import tmux as mod_tmux
+
+    try:
+        # sin ver al servidor (su socket no está) no se abre nada: una sesión nueva sería un segundo servidor
+        viva = mod_tmux.hay_sesion(principal)
+    except ErrorDeMux as e:
+        raise RuntimeError(str(e)) from e
     ventana = _tmux(*ordenes_ventana(principal, nombre, carpeta, palabras, viva=viva)).strip()
     marca = marca_nueva()
     _tmux("set-option", "-w", "-t", ventana, OPCION_ID, marca)
@@ -197,7 +214,9 @@ def rasgos_con_enlaces(version: str) -> list[str]:
 def version_tmux() -> str:
     """Lo que dice `tmux -V` («tmux 3.8»), o '' si no contesta."""
     try:
-        return subprocess.run(["tmux", "-V"], capture_output=True, text=True, timeout=5).stdout.strip()
+        from telar.mux import tmux as mod_tmux
+
+        return subprocess.run(mod_tmux.orden_tmux("-V"), capture_output=True, text=True, timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
 

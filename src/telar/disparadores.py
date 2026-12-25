@@ -1,32 +1,28 @@
-"""Disparadores: lo que corre un comando o manda un mensaje solo, por un reloj, una tecla o un cambio.
+"""Los `[disparadores]` de la configuración: la forma de antes de un periódico y de un atajo, que se sigue leyendo.
 
-Se declaran en la configuración, uno por tabla (docs/propuestas/disparadores.md):
-
-    [disparadores.resumen]             # un reloj: lo de periodicos.toml
+    [disparadores.resumen]             # un reloj → un periódico con `cuando`
     cuando = "30 8 * * 1-5"
     comando = "~/bin/resumen --corto"
 
-    [disparadores.correo]              # una tecla del dashboard: lo de [atajos]
-    tecla = "m"
-    mensaje = "/correo"
-    hilo = "⚑ correo"                  # el nombre del hilo (en [atajos], `nombre`)
-    aparece = "correo"                 # dónde se muestra la tecla (en [atajos], `en`)
-
-    [disparadores.tablero]             # al cambiar: cuando alguna máquina anuncia `telar cambio tareas`
+    [disparadores.tablero]             # un cambio → un periódico con `al`
     al = "cambio:tareas"
     comando = "~/bin/tablero --rehacer"
 
-El reloj y la tecla se traducen al leer a lo de hoy, que se sigue leyendo: un reloj es un proceso más de
-`telar periodicos` (`telar.periodicos.completo`), y una tecla, un `[atajos.<tecla>]` (`telar.config`). El
-cambio lo despacha el nodo de la máquina donde corren los periódicos (`Despacho`): cuando llega su tema,
-corre igual que un periódico (`telar.periodicos.correr`), con freno para las ráfagas y para el que se
-dispara a sí mismo.
+    [disparadores.correo]              # una tecla → un [atajos.m]
+    tecla = "m"
+    mensaje = "/correo"
+    hilo = "⚑ correo"                  # el nombre del hilo (en [atajos], `nombre`)
+    aparece = "correo"                 # dónde se muestra (en [atajos], `en`)
+
+Aquí solo se lee y se traduce: los de reloj y de cambio son un proceso más de `telar periodicos`
+(`telar.periodicos.completo`), y los de tecla, un `[atajos.<tecla>]` (`telar.config`). `telar doctor` escribe el que
+reemplaza a cada uno (`de_hoy`). Esta forma no gana nada nuevo: los filtros y el freno de «al cambiar» son del periódico
+(telar.al_cambiar). Por qué se retiró, en docs/propuestas/primitivas-revision.md, paso 6.
 """
 
 from __future__ import annotations
 
 import re
-from collections import deque
 from dataclasses import dataclass
 
 #: el nombre va en el crontab y en `<estado>/periodicos/<nombre>.json`, como el de un periódico
@@ -37,16 +33,12 @@ TEMA = re.compile(r"^[a-z0-9-]{1,40}$")
 CUANDO = {"cuando": "reloj", "tecla": "tecla", "al": "cambio"}
 #: lo que acepta cada una, además de su clave de cuándo
 _CLAVES = {
-    "reloj": {"comando", "mensaje", "agente", "hilo", "max_abiertos", "argumentos", "carpeta", "descripcion", "activo"},
-    "cambio": {"comando", "mensaje", "agente", "hilo", "max_abiertos", "argumentos", "carpeta", "descripcion", "activo"},
+    "reloj": {"comando", "mensaje", "agente", "hilo", "max_abiertos", "efimero", "argumentos", "carpeta", "descripcion",
+              "activo"},
+    "cambio": {"comando", "mensaje", "agente", "hilo", "max_abiertos", "efimero", "argumentos", "carpeta", "descripcion",
+               "activo"},
     "tecla": {"mensaje", "agente", "hilo", "descripcion", "aparece", "activo"},
 }
-
-#: el freno de «al cambiar» (docs/propuestas/disparadores.md, «El freno»): segundos entre dos corridas del
-#: mismo disparador, cuántas puede haber en una hora y cuántos corren a la vez en todo el nodo
-PAUSA = 30.0
-TOPE_POR_HORA = 12
-A_LA_VEZ = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +53,8 @@ class Disparador:
     agente: str = ""
     hilo: str = ""
     max_abiertos: int = 1
+    #: el hilo que abre se cierra solo, archivado, cuando terminó su trabajo (telar.efimeros): reloj y cambio
+    efimero: bool = False
     argumentos: tuple[str, ...] = ()
     carpeta: str = ""
     descripcion: str = ""
@@ -74,15 +68,15 @@ class Disparador:
 
     @property
     def tema(self) -> str:
-        """El tema de `telar cambio` que espera uno de cambio; "" los demás."""
+        """La colección que espera uno de cambio; "" los demás."""
         return self.al.split(":", 1)[1] if self.al.startswith("cambio:") else ""
 
     def proceso(self):
-        """El de reloj o el de cambio como un proceso de `telar periodicos`: así corre y anota igual."""
+        """El de reloj o el de cambio, como el periódico que es."""
         from telar.periodicos import Proceso
 
-        return Proceso(nombre=self.nombre, cuando=self.cuando, comando=self.comando, mensaje=self.mensaje,
-                       agente=self.agente, hilo=self.hilo, max_abiertos=self.max_abiertos,
+        return Proceso(nombre=self.nombre, cuando=self.cuando, al=self.al, comando=self.comando, mensaje=self.mensaje,
+                       agente=self.agente, hilo=self.hilo, max_abiertos=self.max_abiertos, efimero=self.efimero,
                        argumentos=self.argumentos, carpeta=self.carpeta, descripcion=self.descripcion,
                        activo=self.activo, disparador=True)
 
@@ -126,9 +120,9 @@ def uno(nombre: str, cuerpo: object) -> Disparador:
             if not isinstance(valor, list) or not all(isinstance(x, str) for x in valor):
                 raise _error(f"{donde}.argumentos: se esperaba una lista de textos, llegó {valor!r}")
             valor = tuple(valor)
-        elif clave == "activo":
+        elif clave in ("activo", "efimero"):
             if not isinstance(valor, bool):
-                raise _error(f"{donde}.activo: true o false, llegó {valor!r}")
+                raise _error(f"{donde}.{clave}: true o false, llegó {valor!r}")
         elif not isinstance(valor, str):
             raise _error(f"{donde}.{clave}: se esperaba un texto, llegó {valor!r}")
         else:
@@ -157,6 +151,8 @@ def uno(nombre: str, cuerpo: object) -> Disparador:
             raise _error(f"{donde}: lleva comando o mensaje, uno de los dos")
         if d.agente and not d.mensaje.strip():
             raise _error(f"{donde}.agente: va con mensaje (lo que se le encarga)")
+        if d.efimero and (d.agente or not d.mensaje.strip()):
+            raise _error(f"{donde}.efimero: es de los que abren un hilo nuevo (con mensaje y sin agente)")
         if "\n" in d.comando:
             raise _error(f"{donde}.comando: va en una línea")
     return d
@@ -176,122 +172,14 @@ def leer(tabla: object) -> tuple[Disparador, ...]:
     return salida
 
 
-def como_disparador(atajo) -> dict:
-    """El `[disparadores.x]` que reemplaza a un `[atajos.<tecla>]` ya leído: lo que sugiere `telar doctor`."""
-    d: dict = {"tecla": atajo.tecla, "mensaje": atajo.mensaje, "hilo": atajo.nombre}
-    if atajo.descripcion:
-        d["descripcion"] = atajo.descripcion
-    if atajo.agente:
-        d["agente"] = atajo.agente
-    if atajo.en != "hoy":
-        d["aparece"] = atajo.en
-    return d
+def de_hoy(d: Disparador) -> str:
+    """El que reemplaza a un `[disparadores.x]`, en TOML para copiar: uno de periodicos.toml, o un `[atajos.<tecla>]` de la
+    configuración. Leído de vuelta, da lo mismo. Es lo que sugiere `telar doctor`."""
+    from dataclasses import replace
 
-
-def nombre_para(atajo, ocupados) -> str:
-    """Un nombre de disparador para un atajo: el de su hilo en minúsculas, sin lo que no va en el nombre."""
-    import unicodedata
-
-    base = unicodedata.normalize("NFKD", atajo.nombre).encode("ascii", "ignore").decode().lower()
-    base = re.sub(r"[^a-z0-9_-]+", "-", base).strip("-_")[:40] or f"tecla-{ord(atajo.tecla):x}"
-    nombre, n = base, 2
-    while nombre in ocupados:
-        nombre, n = f"{base}-{n}", n + 1
-    return nombre
-
-
-# ── dónde corren ────────────────────────────────────────────────────────────────
-
-def corren_aqui(config, maquina: str = "") -> bool:
-    """Si los de reloj y los de cambio corren en esta máquina: la de los periódicos (`[periodicos] en`), o esta
-    si no dice (docs/propuestas/disparadores.md, decisión 2)."""
-    en = getattr(config, "periodicos_en", "")
-    if en in ("", "aqui"):
-        return True
-    if not maquina:
-        from telar import bus as mod_bus
-
-        maquina = mod_bus.maquina(config)
-    return en == maquina
-
-
-def de_cambio(config, maquina: str = "") -> list[Disparador]:
-    """Los de cambio activos que despacha el nodo de esta máquina."""
-    if not corren_aqui(config, maquina):
-        return []
     from telar import periodicos
+    from telar.config import _valor_toml, clave_toml
 
-    # el que se llama como un periódico queda fuera (telar.periodicos.choques; lo dice `telar doctor`)
-    chocan = {nombre for nombre, _ in periodicos.choques_aqui(config)}
-    return [d for d in getattr(config, "disparadores", ()) if d.tipo == "cambio" and d.activo and d.nombre not in chocan]
-
-
-def correr(ctx, d: Disparador) -> dict:
-    """Corre uno de reloj o de cambio una vez, como un periódico. Devuelve lo anotado."""
-    from telar import periodicos
-
-    return periodicos.correr(ctx, d.proceso())
-
-
-# ── el despacho de «al cambiar» ─────────────────────────────────────────────────
-
-class Despacho:
-    """Qué disparadores de cambio corren y cuándo, con el freno (docs/propuestas/disparadores.md). No corre
-    nada: dice cuáles salen ahora (`llego`, `listos`) y se entera de cuándo terminan (`termino`). Así se
-    prueba sin bus ni procesos; el nodo es quien los corre. `ahora` es un reloj que no salta (segundos)."""
-
-    def __init__(self, disparadores, *, pausa: float = PAUSA, tope: int = TOPE_POR_HORA, a_la_vez: int = A_LA_VEZ):
-        self.por_nombre = {d.nombre: d for d in disparadores}
-        self.pausa, self.tope, self.a_la_vez = pausa, tope, a_la_vez
-        #: los que esperan correr, en el orden en que llegó su cambio (un dict como conjunto ordenado)
-        self.pendientes: dict[str, None] = {}
-        self.corriendo: set[str] = set()
-        self.ultima: dict[str, float] = {}
-        self.corridas: dict[str, deque] = {}
-        #: los frenados por el tope, ya anotados: no se repite la línea en cada cambio
-        self.frenados: set[str] = set()
-        #: lo que el nodo tiene que anotar en su registro (lo vacía quien lo lee)
-        self.avisos: list[str] = []
-
-    def __bool__(self) -> bool:
-        return bool(self.por_nombre)
-
-    def temas(self) -> set[str]:
-        return {d.tema for d in self.por_nombre.values()}
-
-    def llego(self, tema: str, ahora: float) -> list[Disparador]:
-        """Llegó un cambio de `tema`: los que lo esperan quedan pendientes (uno por disparador, aunque lleguen
-        diez), y sale lo que puede salir ya."""
-        for d in self.por_nombre.values():
-            if d.tema == tema:
-                self.pendientes[d.nombre] = None
-        return self.listos(ahora)
-
-    def listos(self, ahora: float) -> list[Disparador]:
-        """Los pendientes que salen ahora, ya marcados como corriendo: los que no corren, ya cumplieron su pausa
-        y no pasaron su tope, mientras haya lugar en el nodo."""
-        salen = []
-        for nombre in list(self.pendientes):
-            if len(self.corriendo) >= self.a_la_vez:
-                break
-            if nombre in self.corriendo or ahora - self.ultima.get(nombre, float("-inf")) < self.pausa:
-                continue
-            hechas = self.corridas.setdefault(nombre, deque())
-            while hechas and ahora - hechas[0] >= 3600:
-                hechas.popleft()
-            if len(hechas) >= self.tope:
-                if nombre not in self.frenados:
-                    self.frenados.add(nombre)
-                    self.avisos.append(f"disparador «{nombre}»: {self.tope} corridas en una hora, ¿se dispara a sí"
-                                       f" mismo? lo que llegue espera a que se cumpla la hora")
-                continue
-            self.frenados.discard(nombre)
-            del self.pendientes[nombre]
-            self.corriendo.add(nombre)
-            self.ultima[nombre] = ahora
-            hechas.append(ahora)
-            salen.append(self.por_nombre[nombre])
-        return salen
-
-    def termino(self, nombre: str) -> None:
-        self.corriendo.discard(nombre)
+    if d.tipo != "tecla":
+        return "\n".join(periodicos.tabla(replace(d.proceso(), disparador=False)))
+    return "\n".join([f"[atajos.{clave_toml(d.tecla)}]", *(f"{k} = {_valor_toml(v)}" for k, v in d.atajo().items())])

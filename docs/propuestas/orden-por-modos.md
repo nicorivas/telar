@@ -102,6 +102,25 @@ preguntas.
      primero y lo de los otros al final. «ver todo» de táctica lleva a ese modo. «ahora», el foco de tareas y «te
      esperan» ya no son la entrada: siguen en DASHBOARD en el modo todo, y a un clic desde táctica. En ⌘K, la última
      fila («buscar … en todo») lleva lo escrito al modo todo.
+   - **«te esperan» se va** (decidido el 3-dic-2026, con la persona: «está todo en táctica, no necesito más que lo que
+     sale ahí»). Se sacó la pestaña y su vista, con el número de su fila en la barra. Lo que solo vivía ahí y hacía
+     falta para operar se movió a táctica: soltar o descartar un mensaje retenido (un clic en su línea del pie, o en su
+     aviso de la franja, los recorre en «Contestar»), y ver todas las cuentas de una vía («+N cuentas más» las despliega
+     ahí mismo). Lo que era solo para mirar (los grupos por clase, el buscador y los filtros, descartar todos los
+     retenidos de una vez) se fue: Todo busca en lo que espera, y `telar esperas` lo lista. Una configuración que todavía
+     la nombra (`esperas` en `[dashboard] orden` u `ocultas`, o en las `filas` de un modo) se lee igual, no cuenta, y
+     `telar doctor` lo avisa (`telar.config.PESTANAS_RETIRADAS`).
+   - **«ahora» se va** (decidido el 3-dic-2026, con la persona: «la vista "ahora" parece ya estar cubierta completamente
+     por táctica»). Se sacó la pestaña y su vista. Lo que solo mostraba ella se despliega en Ahora de táctica, con un clic
+     en su cabecera o en su ficha (Tab y ⏎ también), y la página recuerda si quedó desplegada: lo que viene (en lo libre),
+     prepararla y entrar, la ficha entera del plan, con quién y dónde, el foco, la última preparación y lo que la minuta
+     anterior dejó para la próxima, las tareas que el plan pone en el bloque, y el proyecto con su Estado y sus
+     pendientes. Lo que era para recorrer el día (‹ › entre bloques, fijar uno, ver otro momento u otro día) se fue: eso
+     es el calendario. Lo que «ahora» sumaba en una reserva y en el cierre (lo urgente, las propuestas de los agentes)
+     ya está en Hacer y en las vías. Su dirección (`pestana:ahora`, una recarga que la miraba) lleva a táctica con Ahora
+     desplegada; una configuración que todavía la nombra (`ahora` en `[dashboard] orden` u `ocultas`, en las `filas` de
+     un modo, un bloque con `dentro = "ahora"`) se lee igual, no cuenta (el bloque se deja fuera), y `telar doctor` lo
+     avisa. Foco sigue, por decidir.
 3. **Táctica**. Pide prototipo. Absorbe «ahora», foco de tareas y «te esperan»: Decidir con lotes y tope, Hacer con
    tope, el número único y la línea del día.
    - **Prototipo** (17-nov): `/componentes#tactica`, con datos inventados; tres disposiciones (en columna, lado a lado,
@@ -115,7 +134,8 @@ preguntas.
      arma cada mañana) y los que junta telar de lo suelto, con la misma clase y el mismo origen (los
      retenidos, todos juntos: los retuvo el mismo freno).
    - **En la página** (17-nov): la pestaña «táctica», primera en DASHBOARD, con lo de verdad (`vistas/dashboard/tactica.ts`),
-     sin reemplazar todavía a «ahora», foco ni «te esperan»: eso, y que sea la vista de partida, es del paso 2. Para
+     sin reemplazar todavía a «ahora», foco ni «te esperan»: eso, y que sea la vista de partida, es del paso 2 (que el
+     3-dic decidió «te esperan» y «ahora»: se fueron). Para
      mirarla con un día de mentira, sin contestar nada: `window.telar.ensayoTactica('libre')` en la consola de la página.
    - **Tras probarla** (17-nov): a la persona le aportó poco: mezclaba lo largo con lo corto, todo decía «venció hace Nd»
      en el mismo rojo, el orden era solo por fecha (lo sin fecha, lo gerencial, quedaba abajo), las etiquetas eran el
@@ -124,7 +144,8 @@ preguntas.
      (decididos con la persona el 17-nov, y en la página):
      - **Tres vías** en vez de Decidir, cada una con su tecla, que la recorre en «Contestar»: **decidir** (1: las opciones
        cerradas a la vista, la recomendada marcada), **aprobar** (2: lo que el agente dejó hecho, y enviar, editar o
-       descartar) y **cerrar** (3: lo ya pasado, con su prueba). La vía la declara el agente (`pide=`); lo que no la trae va
+       descartar; desde el 3-dic-2026, «ahora no» en vez de descartar: no cierra la tarea ni le contesta al agente, solo la
+       saca de táctica hasta mañana) y **cerrar** (3: lo ya pasado, con su prueba). La vía la declara el agente (`pide=`); lo que no la trae va
        a **sin clasificar**, al final, sin adivinarla por su clase (un «preparado» suele terminar en una pregunta). Solo lo
        que ya dice qué es por su forma tiene vía sin declararla: un cierre propuesto, y una pregunta del módulo con sus
        opciones.
@@ -135,7 +156,7 @@ preguntas.
        círculo de la fila, con su porqué en el globo), con la más pesada de cada cuenta a la vista y las demás al
        desplegar. Cada fila dice **lo que hay que decidir** (lo que el agente dice que falta), no el título.
      - **Sin rojo**: el color solo para una fecha dura y una persona que espera hoy. Los mensajes retenidos entre hilos
-       salen (una línea al pie, a «te esperan»); los hilos detenidos van arriba, en vivo.
+       salen (una línea al pie; desde el 3-dic, un clic los recorre en «Contestar»); los hilos detenidos van arriba, en vivo.
      - Debajo, **lo contestado** y lo que hizo el agente con eso: su nota «apliqué: …», que `telar esperas` trae en la
        tarea (`aplique`) cuando vuelve a esperar.
      - En «Contestar» de una tarea, plegado, **para el agente**: una nota para esta tarea (para la próxima revisión o
@@ -181,4 +202,4 @@ preguntas.
 - [lo-que-espera-a-la-persona.md](lo-que-espera-a-la-persona.md): la bandeja, las preguntas y los mundos. Decidir se
   arma con eso.
 - [modos.md](modos.md): los modos de hoy, que este orden reemplaza.
-- [componentes.md](componentes.md): las piezas con que se dibuja todo esto.
+- [El sistema de diseño](../diseno.md): las piezas con que se dibuja todo esto.

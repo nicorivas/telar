@@ -56,9 +56,14 @@ def lista(ctx, *, proyecto: str = "", desde: date | None = None, hasta: date | N
     fallas = [*los_mapas.fallas, *fallas]  # los mapas mal escritos, y los documentos que nombran uno que no hay
     # lo propio de cada unidad (telar.estado_propio): el plazo que dice la persona manda sobre el fin de su fuente, y el
     # de una terminada o descartada a mano no avisa que venció. Antes de filtrar: el fin cambia
-    from telar import estado_propio
+    from telar import cobertura, estado_propio, sin_cerrar
 
     todas = estado_propio.aplicar_a_fechas([f.a_json() for f in leidas.fechas], unidades)
+    # y lo que pasó sin que nadie lo cerrara (telar.sin_cerrar)
+    todas = sin_cerrar.marcar(todas, cierran=sin_cerrar.tareas_que_cierran(ctx.config),
+                              terminadas=sin_cerrar.terminadas(todas, unidades))
+    # y la tarea que prepara cada hito, si hay una (telar.cobertura)
+    todas = cobertura.marcar(todas, cobertura.tareas_que_preparan(ctx.config))
     elegidas = _filtrar(todas, proyecto=proyecto, desde=desde, hasta=hasta)
     saltadas = leidas.saltadas
     if proyecto.strip("/"):
@@ -89,10 +94,15 @@ def _de_tareas(ctx, unidades: set[str], fallas: list[str]):
     leidas = mod_fechas.Leidas()
     activos = [p for p in ctx.config.proveedores_activos()
                if proveedores.clase(p) == "tareas" and not p.opciones.get("pestana")]
-    if not activos:
-        return leidas
-    items, caidas = alla.consultar(ctx.config, activos, _date.today())
+    from telar.proveedores.tareas import DeCarpeta, nombre_de
+
+    items, caidas = alla.consultar(ctx.config, activos, _date.today()) if activos else ([], [])
     fallas.extend(caidas)
+    # y las que viven junto a lo suyo, que declara su repositorio y no un proveedor (telar.tareas_de_carpeta)
+    propias, caidas = DeCarpeta(ctx).leidas()
+    fallas.extend(caidas)
+    dadas = {(i.proveedor, i.id) for i in items}
+    items = [*items, *(i for i in propias if (i.proveedor, i.id) not in dadas)]
     for item in items:
         if item.clase != "tarea" or item.cuando is None or (item.datos or {}).get("hecha"):
             continue
@@ -100,7 +110,8 @@ def _de_tareas(ctx, unidades: set[str], fallas: list[str]):
         carpeta = _carpeta_de(str((item.datos or {}).get("origen") or ""))
         ident = f"{item.proveedor}:{item.id}" if item.id else f"{item.proveedor}:{item.titulo[:24]}"
         con_ficha = next((p for p in activos if p.nombre == item.proveedor), None)
-        movible = bool(con_ficha and (con_ficha.opciones.get("detalle") or con_ficha.opciones.get("tipo") == "tipo"))
+        movible = item.proveedor == nombre_de(ctx.config) or bool(
+            con_ficha and (con_ficha.opciones.get("detalle") or con_ficha.opciones.get("tipo") == "tipo"))
         leidas.fechas.append(mod_fechas.Fecha(
             id=ident, titulo=item.titulo, inicio=dia, fin=dia, clase="tarea", editable=("inicio",) if movible else (),
             bloqueo="" if movible else f"su proveedor de tareas («{item.proveedor}») no tiene una acción para cambiar la fecha",
@@ -153,6 +164,25 @@ def probar(ctx, archivo: str) -> Prueba:
 
 
 
+def _es_de_carpeta(config, proveedor: str, id: str) -> bool:
+    """Si es una tarea que vive junto a lo suyo, en una máquina que no tiene proveedor de tareas."""
+    from telar import tareas_de_carpeta
+    from telar.proveedores.tareas import nombre_de
+
+    return proveedor == nombre_de(config) and bool(tareas_de_carpeta.buscar(config, id))
+
+
+def _se_movio(config, id: str) -> None:
+    """Numera el cambio de una fecha, y el de las tareas abiertas que la nombran: su prioridad puede salir de ella
+    (telar.se_acerca)."""
+    from telar import cambios, objetos, se_acerca, sin_cerrar
+
+    cambios.anotar(config, "fechas", f"fecha:{id}", "mover")
+    suben = [t.id for t in sin_cerrar.tareas_de_aqui(config) if id in se_acerca.que_nombra(t)]
+    if suben:
+        cambios.anotar_varios(config, "tareas", [(objetos.direccion_de("tarea", x), "mover") for x in suben])
+
+
 def escribir(ctx, id: str, *, inicio: date | None = None, fin: date | None = None, version: str = "") -> Fecha:
     """Cambia una fecha donde vive (docs/propuestas/fechas.md, «Editarlas donde viven»): la celda de su documento, la
     tarea de su proveedor (su acción de `rol: fecha`), o el programa de su fuente (`escribir`). Lo que no se puede
@@ -171,12 +201,13 @@ def escribir(ctx, id: str, *, inicio: date | None = None, fin: date | None = Non
         if re.match(r"^[^:#]+\.(md|markdown)(:\d+|#f-[0-9a-z]+)$", id):
             f = mod_fechas.escribir_en_documento(raiz, id, inicio=inicio, fin=fin, version=version,
                                                  mapas=mapas.cargar(ctx.config), unidades=unidades)
+            _se_movio(ctx.config, id)
             return Fecha(**f.a_json())
         _comun.asegurar_proveedores(ctx.config)
         # una tarea: «proveedor:id», con su acción de fecha
         proveedor, _, tarea = id.partition(":")
         cfg = ctx.config.proveedores.get(proveedor)
-        if cfg is not None and proveedores.clase(cfg) == "tareas":
+        if (proveedores.clase(cfg) == "tareas" if cfg is not None else _es_de_carpeta(ctx.config, proveedor, tarea)):
             if fin not in (None, inicio):
                 raise ErrorDeServicio(f"{id}: una tarea vence un día; se mueve con --inicio", 422)
             from telar.servicios import tareas as servicio_tareas
@@ -198,7 +229,9 @@ def escribir(ctx, id: str, *, inicio: date | None = None, fin: date | None = Non
                 continue
             cambio = {"id": id, "version": version or actual.version,
                       **({"inicio": inicio.isoformat()} if inicio else {}), **({"fin": fin.isoformat()} if fin else {})}
-            return Fecha(**fuente.cambiar(raiz, unidades, cambio).a_json())
+            quedo = Fecha(**fuente.cambiar(raiz, unidades, cambio).a_json())
+            _se_movio(ctx.config, id)
+            return quedo
     except mod_fechas.ErrorDeFecha as e:
         raise ErrorDeServicio(str(e), e.codigo) from None
     except proveedores.ErrorDeProveedor as e:

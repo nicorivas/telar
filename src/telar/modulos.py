@@ -13,13 +13,23 @@ El manifiesto (`<carpeta>/modulo.toml`):
     descripcion = "la temperatura del mar en Niño 3.4"
     icono = "icono.png"            # opcional: PNG cuadrado (512 px), el de su pestaña instalada como app (abajo)
 
-    [pestana]                      # una pestaña del dashboard: un bloque (`[bloques]`)
+    [vistas.pestana]               # una pestaña del dashboard, llamada como el módulo (una vista: telar.vistas)
+    aparece = "pestana"
     nombre = "niño 3.4"
     comando = ["bin/nino34", "pagina"]
-    dentro = "plan"                # opcional: una subpestaña de una fija (ahora, tareas, proyectos, plan, calendario)
+    dentro = "proyectos"           # opcional: una subpestaña de una fija (tareas, proyectos, calendario)
 
-    [app]                          # algo que se abre en el panel (`[apps]`): pagina, archivo o url
+    [vistas.apps]                  # algo que se abre en el panel: comando, archivo o url
+    aparece = "apps"
     archivo = "dist/app.html"
+
+    [vistas.dia]                   # lo que su periódico deja por día
+    aparece = "dia"
+    carpeta = "~/.local/state/nino34"
+
+    [vistas.mareas]                # otra más, con nombre propio: se llama `nino34-mareas`
+    aparece = "pestana"
+    comando = ["bin/nino34", "mareas"]
 
     [configurar]                   # su pantalla de configuración, en ⚙ módulos: un comando que imprime una página
     comando = ["bin/nino34", "configurar"]
@@ -27,9 +37,6 @@ El manifiesto (`<carpeta>/modulo.toml`):
     [periodicos.bajar]             # corre donde viven los periódicos (`telar periodicos`)
     cuando = "30 7,15 * * *"
     comando = "bin/nino34 bajar"
-
-    [resultado]                    # lo que el periódico deja por día (`[resultados]`)
-    carpeta = "~/.local/state/nino34"
 
     [ordenes.medir]                # una orden propia: `telar nino34 medir …`
     descripcion = "la temperatura de hoy"
@@ -39,7 +46,8 @@ El manifiesto (`<carpeta>/modulo.toml`):
     [instalar]                     # lo que corre al instalarlo y al actualizarlo, en su carpeta
     comando = ["python3", "-m", "venv", ".venv"]
 
-    [contexto]                     # lo que el agente de cada hilo sabe del módulo al arrancar
+    [contexto]                     # lo que se le explica entero, al arrancar, al agente que lo necesita (a los demás,
+                                   # una línea: su descripción y `telar modulos contexto nino34`)
     texto = "La temperatura del mar: `telar nino34 medir`."
 
     [fechas]                       # una fuente de fechas (telar fechas): un programa que las imprime en JSON
@@ -53,7 +61,7 @@ El manifiesto (`<carpeta>/modulo.toml`):
     ver = "medir"                  # recibe {"id": …} y da el objeto
     acciones = []                  # otras consultas: reciben {"id": …, …parámetros}
     esperando = "alertas"          # opcional: recibe {} y da las suyas que esperan a la persona (telar esperas)
-    listar = "mediciones"          # opcional: recibe {"tipo": …} y da todas las suyas (telar objeto medicion --listar,
+    listar = "mediciones"          # opcional: recibe {"tipo": …} y da todas las suyas (telar objeto medicion:,
                                    # y son una fuente de telar buscar)
     plural = "mediciones"          # opcional: cómo se llaman juntas, en una lista (la fuente de telar buscar)
     buscador = true                # opcional, con `listar`: también se buscan en ⌘K de la página, en su grupo
@@ -68,11 +76,15 @@ El manifiesto (`<carpeta>/modulo.toml`):
     red = ["psl.noaa.gov"]         # los sitios a los que se conecta (true: cualquiera; false: ninguno)
     ordenes = ["mensaje"]          # las órdenes de telar que corre (`telar mensaje`)
 
-Las rutas relativas son de la carpeta del módulo, y sus periódicos corren en ella. Todo lo que
-aporta toma el nombre del módulo: la pestaña es el bloque `nino34`, el resultado `nino34`, y un
-periódico `nino34-bajar` (o `nino34` si se llama como el módulo). El resultado se lee donde corren
-los periódicos (`[periodicos] en`). telar los junta con lo declarado a mano al leer la
-configuración; el resto de telar no distingue de dónde vino cada pieza.
+Las rutas relativas son de la carpeta del módulo, y sus periódicos corren en ella. Todo lo que aporta toma el nombre
+del módulo: la vista principal de un lugar, la que lleva ese lugar de clave (`[vistas.pestana]`, `[vistas.apps]`,
+`[vistas.hilos]`, `[vistas.dia]`), se llama `nino34`; otra, `nino34-mareas`; y un periódico, `nino34-bajar` (o `nino34` si
+se llama como el módulo). Lo que deja por día se lee donde corren los periódicos (`[periodicos] en`). telar los junta con
+lo declarado a mano al leer la configuración; el resto de telar no distingue de dónde vino cada pieza.
+
+**La forma de antes.** `[pestana]`, `[app]` (con `pagina` en vez de `comando`) y `[resultado]` eran las vistas de un
+módulo. Se siguen leyendo, traducidas (`_vistas`), y avisan en `telar doctor` y en `telar modulos`; `telar vista --migrar
+<módulo>` las reescribe. Con `[vistas] antes = "no"` en la configuración, ya no se leen.
 
 **Órdenes.** Cada `[ordenes.<verbo>]` es `telar <modulo> <verbo> [args…]`: corre su `comando` con los
 argumentos detrás, en la carpeta donde está quien la llama, con la entrada y la salida de la terminal.
@@ -87,7 +99,7 @@ comandos que imprimen sus páginas (el de su pestaña, también con `--item`, el
 llega tal cual a quien la pidió (409: cambió desde que se leyó); lo demás es una falla del módulo (502). Un módulo es
 un programa aparte: si se cae, telar sigue.
 
-**Su configuración.** `[configurar]` es un comando que imprime una página, como el de `[pestana]` (casi siempre un
+**Su configuración.** `[configurar]` es un comando que imprime una página, como el de una pestaña (casi siempre un
 lienzo): telar la muestra en ⚙ módulos (su «configurar») y desde el ⚙ del título de su pestaña. Su lienzo cambia lo
 del módulo con sus propias consultas (`window.lienzo.pedir("consulta")`, sin pedir permiso): lo que se configura
 vive donde el módulo lo guarde, no en la configuración de telar.
@@ -129,12 +141,19 @@ from telar.salida import visible
 
 MANIFIESTO = "modulo.toml"
 NOMBRE = re.compile(r"[a-z0-9][a-z0-9_-]*")
-_RAIZ = {"nombre", "descripcion", "icono", "pestana", "configurar", "app", "periodicos", "resultado", "ordenes", "instalar", "contexto",
-         "requiere", "objetos", "permisos", "fondo", "fechas", "ventanas"}
+_RAIZ = {"nombre", "descripcion", "icono", "vistas", "configurar", "periodicos", "ordenes", "instalar", "contexto",
+         "requiere", "objetos", "permisos", "fondo", "fechas", "ventanas",
+         "pestana", "app", "resultado"}  # las tres de la forma de antes de una vista (telar.vistas)
 #: lo que entiende `[permisos]`; una clave que no está aquí se muestra como no entendida, no se calla
 PERMISOS = ("leer", "escribir", "red", "ordenes")
-TOPE_CONTEXTO = 600  # caracteres: entra en cada sesión de cada hilo
+TOPE_CONTEXTO = 600  # caracteres: entra en cada sesión de los agentes que lo reciben entero
+#: lo más que corre una consulta de un módulo aquí (segundos): la de la página (`/lienzo/pedir`, `GET /modulos/…`), la
+#: de una orden. La página espera 60: lo de adentro vence antes que lo de afuera (docs/contratos.md, «Los topes»)
 ESPERA_CONSULTA = 30
+#: lo que se espera por el bus una consulta a otra máquina (segundos, todo incluido): menos que `ESPERA_CONSULTA`, para
+#: que la consulta de un módulo de aquí que le pregunta a la de otra máquina (con `?maquina=`) sepa cómo terminó antes
+#: de que se le acabe la suya. Allá corre hasta este plazo, menos lo que tarda la respuesta en volver
+ESPERA_CONSULTA_OTRA = 25
 
 
 class ErrorDeModulo(ValueError):
@@ -173,16 +192,18 @@ class Modulo:
     nombre: str
     carpeta: Path
     descripcion: str = ""
-    pestana: dict = field(default_factory=dict)
-    app: dict = field(default_factory=dict)
+    #: sus vistas (`[vistas.<clave>]`, telar.vistas.Leida), ya con la clave que les toca en telar (`_vistas`)
+    vistas: tuple = ()
+    #: las secciones que declara en la forma de antes («pestana», «app», «resultado»): se leen como una vista, y avisan
+    de_antes: tuple[str, ...] = ()
     #: nombre del proceso (ya con el del módulo) → su tabla
     periodicos: dict = field(default_factory=dict)
-    resultado: dict = field(default_factory=dict)
     #: verbo → {comando, descripcion, consulta}
     ordenes: dict = field(default_factory=dict)
     #: lo que corre al instalarlo y al actualizarlo
     instalar: tuple = ()
-    #: lo que el agente de cada hilo sabe del módulo al arrancar (`[contexto] texto`)
+    #: lo que se les explica a los agentes (`[contexto] texto`): entero al arrancar a quien lo pide, y a los demás
+    #: `contexto_corto` (telar.ordenes.agente)
     contexto: str = ""
     #: los programas que tiene que haber en el PATH (`[requiere] programas`)
     requiere: tuple = ()
@@ -206,6 +227,25 @@ class Modulo:
     #: que las da y las que pueden correr sus botones; vacío si no trae
     ventanas: dict = field(default_factory=dict)
 
+    @property
+    def contexto_corto(self) -> str:
+        """La línea para el agente que no recibe su `contexto` entero: qué es y cómo leerlo. Si el texto entero no es más
+        largo que esa línea, va el texto: dice más y ocupa lo mismo o menos."""
+        que = " ".join(self.descripcion.split()).rstrip(".")
+        linea = (f"Módulo {self.nombre}" + (f": {que}" if que else "")
+                 + f". Cómo se usa: `telar modulos contexto {self.nombre}`.")
+        return self.contexto if len(self.contexto) <= len(linea) else linea
+
+    @property
+    def aviso_de_antes(self) -> str:
+        """Lo que se le dice a quien lo tiene o lo escribe si su `modulo.toml` usa la forma de antes; "" si no."""
+        return (f"declara {', '.join(f'[{s}]' for s in self.de_antes)}, la forma de antes de una vista (ahora, [vistas])"
+                if self.de_antes else "")
+
+    def claves_en(self, aparece: str) -> list[str]:
+        """Las claves de sus vistas en ese lugar («pestana», «apps», «hilos», «dia» o «decisiones»)."""
+        return [x.vista.clave for x in self.vistas if x.vista.aparece == aparece and x.cosa is not None]
+
     def faltan(self) -> list[str]:
         """Los programas de `[requiere]` que esta máquina no tiene."""
         import shutil
@@ -215,9 +255,13 @@ class Modulo:
     @property
     def aporta(self) -> list[str]:
         """Lo que trae, en palabras: «pestaña», «app», «periódico nino34», «resultado», «orden medir»."""
-        return ([*(["pestaña"] if self.pestana else []), *(["configuración"] if self.configurar else []),
-                 *(["app"] if self.app else []),
-                 *[f"periódico {n}" for n in self.periodicos], *(["resultado"] if self.resultado else []),
+        def vistas(aparece: str, palabra: str) -> list[str]:
+            return [palabra + ("" if c == self.nombre else f" {c}") for c in self.claves_en(aparece)]
+
+        return ([*vistas("pestana", "pestaña"), *(["configuración"] if self.configurar else []),
+                 *vistas("apps", "app"), *vistas("hilos", "grupo de hilos"),
+                 *[f"periódico {n}" for n in self.periodicos], *vistas("dia", "resultado"),
+                 *vistas("decisiones", "línea en decisiones"),
                  *[f"orden {v}" + (" (consulta)" if o.get("consulta") else "") for v, o in self.ordenes.items()],
                  *[f"objetos {t}:" for t in self.objetos],
                  *(["contexto del agente"] if self.contexto else []), *(["fondo de la terminal"] if self.fondo else []),
@@ -304,14 +348,83 @@ def _comando(carpeta: Path, comando: list[str]) -> list[str]:
     return [primero, *comando[1:]]
 
 
-def leer(nombre: str, carpeta: Path) -> Modulo:
-    """El módulo de esa carpeta, con sus rutas ya resueltas."""
+def _rutas_de_vista(carpeta: Path, cuerpo: object) -> object:
+    """El cuerpo de una vista con sus rutas de la carpeta del módulo: la de su comando (`pagina` en la forma de antes), su
+    archivo, su memoria y su carpeta (una con ~ queda como se escribió: es de la máquina donde vive)."""
+    if not isinstance(cuerpo, dict):
+        return cuerpo
+    c = dict(cuerpo)
+    for campo in ("comando", "pagina"):
+        if isinstance(c.get(campo), list) and c[campo] and all(isinstance(x, str) for x in c[campo]):
+            c[campo] = _comando(carpeta, c[campo])
+    for campo in ("archivo", "memoria"):
+        if isinstance(c.get(campo), str) and c[campo]:
+            c[campo] = _ruta(carpeta, c[campo])
+    if isinstance(c.get("carpeta"), str) and c["carpeta"] and not c["carpeta"].startswith("~"):
+        c["carpeta"] = _ruta(carpeta, c["carpeta"])
+    return c
+
+
+def _vistas(nombre: str, carpeta: Path, datos: dict, descripcion: str, antes: bool) -> tuple[tuple, tuple[str, ...]]:
+    """Sus vistas (`[vistas.<clave>]`), leídas, y las secciones que están en la forma de antes (`[pestana]`, `[app]`,
+    `[resultado]`), que con `antes` se leen como la vista que las reemplaza.
+
+    Cómo se llama cada una en telar: la principal de un lugar lleva de clave el lugar (`[vistas.pestana]`,
+    `[vistas.apps]`, `[vistas.hilos]`, `[vistas.dia]`, `[vistas.decisiones]`) y se llama como el módulo; otra cualquiera, `<módulo>-<clave>`, como
+    un periódico. Así el manifiesto no repite el nombre del módulo, que quien lo instala puede cambiar."""
+    from dataclasses import replace
+
+    from telar import vistas as mod_vistas
+    from telar.config import ErrorDeConfig
+
+    viejas = tuple(s for s in mod_vistas.DE_ANTES_DEL_MODULO if datos.get(s))
+    lugares = mod_vistas.LUGARES
+    leidas, seccion = [], ""
+    try:
+        for seccion in viejas if antes else ():
+            leidas.append(mod_vistas.leer_de_antes(mod_vistas.DE_ANTES_DEL_MODULO[seccion], nombre,
+                                                   _rutas_de_vista(carpeta, datos[seccion]), seccion))
+        for clave, cuerpo in datos.get("vistas", {}).items():
+            seccion = donde = f"vistas.{clave}"
+            if not isinstance(cuerpo, dict):
+                raise ErrorDeConfig(f"{donde}: se esperaba una tabla, llegó {cuerpo!r}")
+            aparece = mod_vistas.lugar(cuerpo, donde)
+            if clave in lugares and clave != aparece:
+                raise ErrorDeConfig(f"{donde}: la clave dice «{clave}» y aparece en «{aparece}»; la principal de un lugar lleva"
+                                    f" su nombre ([vistas.{aparece}]), y otra, uno propio")
+            if clave not in lugares and not NOMBRE.fullmatch(clave):
+                raise ErrorDeConfig(f"{donde}: la clave va en minúsculas, sin espacios")
+            if clave == nombre:
+                raise ErrorDeConfig(f"{donde}: la que se llama como el módulo lleva de clave su lugar: [vistas.{aparece}]")
+            leidas.append(mod_vistas.leer(nombre if clave in lugares else f"{nombre}-{clave}",
+                                          _rutas_de_vista(carpeta, cuerpo), donde))
+            v = leidas[-1].vista
+            otra = next((x.vista for x in leidas[:-1] if (x.vista.clave, x.vista.aparece) == (v.clave, v.aparece)), None)
+            if otra is not None:
+                raise ErrorDeConfig(f"{donde}: ya está declarada como [{otra.donde}], la forma de antes: deja una sola")
+    except ErrorDeConfig as e:
+        raise ErrorDeModulo(f"{nombre}: la [{seccion}] de su {MANIFIESTO} no vale: {e}") from None
+    salida = []
+    for x in leidas:
+        cosa = x.cosa
+        if cosa is not None and x.vista.aparece == "apps" and not cosa.descripcion:
+            cosa = replace(cosa, descripcion=descripcion)
+        if cosa is not None and x.vista.aparece == "dia" and not cosa.nombre:
+            cosa = replace(cosa, nombre=x.vista.clave)
+        salida.append(replace(x, vista=replace(x.vista, modulo=nombre), cosa=cosa))
+    return tuple(salida), viejas
+
+
+def leer(nombre: str, carpeta: Path, *, antes: bool = True, texto: str | None = None) -> Modulo:
+    """El módulo de esa carpeta, con sus rutas ya resueltas. Sin `antes`, lo que declara en la forma de antes de una vista
+    (`[pestana]`, `[app]`, `[resultado]`) no se lee: solo queda anotado en `de_antes`. `texto`: lo que
+    diría su `modulo.toml`, si todavía no se escribe (`telar vista --migrar`)."""
     if not NOMBRE.fullmatch(nombre):
         raise ErrorDeModulo(f"«{nombre}»: el nombre de un módulo va en minúsculas, sin espacios")
     carpeta = carpeta.expanduser().resolve()
     archivo = carpeta / MANIFIESTO
     try:
-        datos = tomllib.loads(archivo.read_text(encoding="utf-8"))
+        datos = tomllib.loads(archivo.read_text(encoding="utf-8") if texto is None else texto)
     except FileNotFoundError:
         raise ErrorDeModulo(f"{nombre}: no hay {archivo}") from None
     except (OSError, tomllib.TOMLDecodeError) as e:
@@ -319,36 +432,16 @@ def leer(nombre: str, carpeta: Path) -> Modulo:
     sobra = set(datos) - _RAIZ
     if sobra:
         raise ErrorDeModulo(f"{nombre}: {MANIFIESTO} no conoce «{sorted(sobra)[0]}»")
-    for clave in ("pestana", "configurar", "app", "periodicos", "resultado", "ordenes", "instalar", "contexto", "requiere", "objetos",
-                  "permisos", "fondo", "fechas", "ventanas"):
+    for clave in ("vistas", "pestana", "app", "resultado", "configurar", "periodicos", "ordenes", "instalar", "contexto",
+                  "requiere", "objetos", "permisos", "fondo", "fechas", "ventanas"):
         if not isinstance(datos.get(clave, {}), dict):
             raise ErrorDeModulo(f"{nombre}: [{clave}] tiene que ser una tabla")
-
-    pestana = dict(datos.get("pestana", {}))
-    if pestana:
-        if not isinstance(pestana.get("comando"), list) or not pestana["comando"]:
-            raise ErrorDeModulo(f"{nombre}: [pestana] comando: se esperaba una lista de palabras")
-        pestana["comando"] = _comando(carpeta, pestana["comando"])
-        pestana.setdefault("nombre", nombre)
-
-    app = dict(datos.get("app", {}))
-    if app:
-        if isinstance(app.get("pagina"), list) and app["pagina"]:
-            app["pagina"] = _comando(carpeta, app["pagina"])
-        for campo in ("archivo", "memoria"):
-            if isinstance(app.get(campo), str) and app[campo]:
-                app[campo] = _ruta(carpeta, app[campo])
-        app.setdefault("nombre", nombre)
 
     periodicos = {}
     for sub, cuerpo in datos.get("periodicos", {}).items():
         if not isinstance(cuerpo, dict):
             raise ErrorDeModulo(f"{nombre}: [periodicos.{sub}] tiene que ser una tabla")
         periodicos[nombre if sub == nombre else f"{nombre}-{sub}"] = dict(cuerpo)
-
-    resultado = dict(datos.get("resultado", {}))
-    if resultado and isinstance(resultado.get("carpeta"), str):
-        resultado["carpeta"] = _ruta(carpeta, resultado["carpeta"]) if not resultado["carpeta"].startswith("~") else resultado["carpeta"]
 
     ordenes = {}
     for verbo, cuerpo in datos.get("ordenes", {}).items():
@@ -373,7 +466,7 @@ def leer(nombre: str, carpeta: Path) -> Modulo:
         raise ErrorDeModulo(f"{nombre}: [contexto] texto: se esperaba un texto")
     contexto = " ".join(contexto.split())
     if len(contexto) > TOPE_CONTEXTO:
-        raise ErrorDeModulo(f"{nombre}: [contexto] texto: hasta {TOPE_CONTEXTO} caracteres (entra en cada sesión)")
+        raise ErrorDeModulo(f"{nombre}: [contexto] texto: hasta {TOPE_CONTEXTO} caracteres")
 
     requiere = datos.get("requiere", {}).get("programas", [])
     if not isinstance(requiere, list) or not all(isinstance(x, str) and x.strip() for x in requiere):
@@ -387,9 +480,14 @@ def leer(nombre: str, carpeta: Path) -> Modulo:
         if not isinstance(acciones, list) or not all(isinstance(a, str) for a in acciones):
             raise ErrorDeModulo(f"{nombre}: [objetos.{tipo}] acciones: una lista de órdenes del módulo")
         # `esperando`, opcional: la consulta que da los suyos que esperan a la persona (telar.objetos, «Lo que espera»);
-        # `listar`, opcional: la que da todos los suyos (telar objeto <tipo> --listar)
+        # `listar`, opcional: la que da todos los suyos (telar objeto <tipo>:)
         esperando, listar = cuerpo.get("esperando"), cuerpo.get("listar")
-        for verbo in [cuerpo.get("ver"), *acciones, *(v for v in (esperando, listar) if v is not None)]:
+        # `editar`, opcional: la que guarda lo que la persona corrige de su `entregable` en la ventana de una decisión
+        # (telar.decisiones.entregable). No es una de sus `acciones`: solo la persona
+        editar = cuerpo.get("editar")
+        if editar is not None and editar in acciones:
+            raise ErrorDeModulo(f"{nombre}: [objetos.{tipo}] editar: «{editar}» es de la persona, no va entre sus acciones")
+        for verbo in [cuerpo.get("ver"), *acciones, *(v for v in (esperando, listar, editar) if v is not None)]:
             if not isinstance(verbo, str) or verbo not in ordenes or not ordenes[verbo]["consulta"]:
                 raise ErrorDeModulo(f"{nombre}: [objetos.{tipo}]: «{verbo}» tiene que ser una de sus [ordenes] con consulta = true")
         # `plural`, opcional: cómo se llaman los suyos juntos en una lista (su fuente en telar buscar); sin él, el tipo
@@ -414,6 +512,7 @@ def leer(nombre: str, carpeta: Path) -> Modulo:
                                     "de sus [ordenes] con consulta = true")
         objetos[tipo] = {"ver": cuerpo["ver"], "acciones": tuple(acciones), "descripcion": str(cuerpo.get("descripcion", "")),
                          **({"esperando": esperando} if esperando else {}), **({"listar": listar} if listar else {}),
+                         **({"editar": editar} if editar else {}),
                          **({"plural": " ".join(plural.split())} if plural.strip() else {}),
                          **({"buscador": True} if buscador else {}), **({"campos": campos_} if campos_ else {})}
 
@@ -469,8 +568,9 @@ def leer(nombre: str, carpeta: Path) -> Modulo:
                 raise ErrorDeModulo(f"{nombre}: [ventanas]: «{verbo}» tiene que ser una de sus [ordenes] con consulta = true")
         ventanas = {"consulta": ventanas["consulta"], "acciones": tuple(dict.fromkeys(acciones))}
 
-    return Modulo(nombre=nombre, carpeta=carpeta, descripcion=descripcion.strip(), pestana=pestana, app=app, fondo=fondo,
-                  periodicos=periodicos, resultado=resultado, ordenes=ordenes,
+    vistas, de_antes = _vistas(nombre, carpeta, datos, descripcion.strip(), antes)
+    return Modulo(nombre=nombre, carpeta=carpeta, descripcion=descripcion.strip(), vistas=vistas, de_antes=de_antes, fondo=fondo,
+                  periodicos=periodicos, ordenes=ordenes,
                   instalar=tuple(_comando(carpeta, instalar["comando"])) if instalar else (), contexto=contexto,
                   requiere=tuple(x.strip() for x in requiere), objetos=objetos,
                   permisos=_permisos(nombre, datos.get("permisos")), fechas=fechas,
@@ -512,12 +612,17 @@ def buscar(config, nombre: str) -> Modulo | None:
     return next((m for m in getattr(config, "modulos", ()) if m.nombre == nombre), None)
 
 
-def entorno_de(config, nombre: str, parte: str) -> dict | None:
-    """El entorno con que corre la página que aporta un módulo: su pestaña (`parte` «pestana», el bloque que lleva su
-    nombre) o su app («app»). None si esa pestaña o esa app no es de un módulo (se declaró a mano): corre con el de telar.
-    Un nombre declarado a mano y por un módulo a la vez es un error de la configuración, así que el nombre basta."""
-    m = buscar(config, nombre)
-    return entorno(config, m) if m is not None and getattr(m, parte, None) else None
+def vista_de(config, clave: str, aparece: str) -> Modulo | None:
+    """El módulo que trae la vista `clave` en ese lugar (`aparece`); None si no es de un módulo (se declaró a mano). Un
+    nombre declarado a mano y por un módulo a la vez es un error de la configuración, así que basta."""
+    return next((m for m in getattr(config, "modulos", ()) if clave in m.claves_en(aparece)), None)
+
+
+def entorno_de(config, clave: str, aparece: str) -> dict | None:
+    """El entorno con que corre la página de una vista de un módulo (su pestaña, su app). None si no es de un módulo:
+    corre con el de telar."""
+    m = vista_de(config, clave, aparece)
+    return entorno(config, m) if m is not None else None
 
 
 def correr_orden(config, m: Modulo, argv: list[str]) -> int:
@@ -538,8 +643,9 @@ def correr_orden(config, m: Modulo, argv: list[str]) -> int:
         raise ErrorDeModulo(f"{m.nombre} {argv[0]}: {e}") from None
 
 
-def consultar(config, nombre: str, verbo: str, params: dict) -> dict:
-    """Una orden `consulta` de un módulo de aquí: los parámetros por la entrada, un objeto JSON de vuelta."""
+def consultar(config, nombre: str, verbo: str, params: dict, *, espera: float = ESPERA_CONSULTA) -> dict:
+    """Una orden `consulta` de un módulo de aquí: los parámetros por la entrada, un objeto JSON de vuelta. `espera`:
+    lo más que corre (segundos); pasado eso se corta."""
     m = buscar(config, nombre)
     if m is None:
         raise ErrorDeModulo(f"aquí no está instalado el módulo «{nombre}»")
@@ -550,9 +656,9 @@ def consultar(config, nombre: str, verbo: str, params: dict) -> dict:
 
     try:
         r = subprocess.run(o["comando"], input=json.dumps(params, ensure_ascii=False), capture_output=True, text=True,
-                           cwd=m.carpeta, env={**entorno(config, m), "TELAR_CONSULTA": "1"}, timeout=ESPERA_CONSULTA)
+                           cwd=m.carpeta, env={**entorno(config, m), "TELAR_CONSULTA": "1"}, timeout=espera)
     except subprocess.TimeoutExpired:
-        raise ErrorDeModulo(f"{nombre} {verbo}: no respondió en {ESPERA_CONSULTA} s") from None
+        raise ErrorDeModulo(f"{nombre} {verbo}: no respondió en {espera:.0f} s") from None
     except OSError as e:
         raise ErrorDeModulo(f"{nombre} {verbo}: {e}") from None
     if r.returncode != 0:
@@ -684,10 +790,10 @@ def _bajar_ref(origen: str, destino: Path, ref: str) -> None:
         raise ErrorDeModulo(f"{origen} no tiene «{ref}» (ni etiqueta, ni rama, ni commit)")
 
 
-def preparar(fuente: str, *, nombre: str = "", enlazar: bool = False, ref: str = "") -> tuple[Modulo, dict]:
+def preparar(fuente: str, *, nombre: str = "", enlazar: bool = False, ref: str = "", antes: bool = True) -> tuple[Modulo, dict]:
     """Baja (o ubica, con `enlazar`) el módulo y lee su manifiesto, sin anotarlo todavía: lo que se va a
     instalar, para mostrarlo antes. Devuelve el módulo y lo que se anotaría. `ref`: en esa etiqueta o commit
-    (la de un catálogo), no en la rama de siempre."""
+    (la de un catálogo), no en la rama de siempre. `antes`: como en `leer`."""
     from datetime import date
 
     local = Path(fuente).expanduser()
@@ -697,7 +803,7 @@ def preparar(fuente: str, *, nombre: str = "", enlazar: bool = False, ref: str =
         carpeta = local.resolve()
         nombre = nombre or _manifiesto_nombre(carpeta) or _nombre_de_fuente(str(carpeta))
         version = _git(carpeta, "rev-parse", "--short", "HEAD").stdout.strip()
-        return leer(nombre, carpeta), {"carpeta": str(carpeta), "fuente": _fuente_de(carpeta), "version": version,
+        return leer(nombre, carpeta, antes=antes), {"carpeta": str(carpeta), "fuente": _fuente_de(carpeta), "version": version,
                                        "instalado": date.today().isoformat(), "enlazado": True}
     origen = str(local.resolve()) if local.is_dir() else fuente
     provisorio = _datos() / f".bajando-{os.getpid()}"
@@ -714,7 +820,7 @@ def preparar(fuente: str, *, nombre: str = "", enlazar: bool = False, ref: str =
             raise ErrorDeModulo(f"git clone {origen}: {(r.stderr or r.stdout).strip()[-300:]}")
     nombre = nombre or _manifiesto_nombre(provisorio) or _nombre_de_fuente(origen)
     try:
-        m = leer(nombre, provisorio)
+        m = leer(nombre, provisorio, antes=antes)
     except ErrorDeModulo:
         import shutil
 

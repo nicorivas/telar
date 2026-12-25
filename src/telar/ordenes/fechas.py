@@ -9,7 +9,8 @@
 Salen de las tablas `## Cronograma` de los documentos de las unidades, de los documentos que nombran los
 `.telar/fechas.yaml` (con su mapa, que traduce su formato), y de los proveedores con `como = "fechas"` (otros
 documentos, o un programa que las imprime). Las filas que parecían una fecha y no se
-entendieron se dicen al final, con su archivo y su línea.
+entendieron se dicen al final, con su archivo y su línea. Una que ya pasó sin que nadie la cerrara dice «pasado sin
+cerrar» en vez de su estado (telar.sin_cerrar): se cierra donde vive, no aquí.
 """
 
 from __future__ import annotations
@@ -17,6 +18,9 @@ from __future__ import annotations
 from datetime import date
 
 from telar.ordenes import _comun
+
+#: cómo se dice una que pasó sin que nadie la cerrara (telar.sin_cerrar), en vez de su estado
+SIN_CERRAR = "pasado sin cerrar"
 
 AYUDA = "Lo que tiene día (actividades, hitos, sesiones), venga de donde venga."
 
@@ -56,8 +60,11 @@ def main(argv: list[str], ctx) -> int:
     for f in filas:
         cuando = f["inicio"] if f["inicio"] == f["fin"] else f"{f['inicio']} → {f['fin']}"
         quien = f" · {f['responsable']}" if f["responsable"] else ""
-        print(f"{cuando:<25} {f['titulo']}{quien}  " + _comun.tenue(f"{f['clase']} · {f['estado']} · {f['proyecto']}"))
-    print(_comun.tenue(f"{len(filas)} fechas"))
+        como = SIN_CERRAR if f["sin_cerrar"] else f"la cerró {f['cerrada_por']}" if f.get("cerrada_por") else f["estado"]
+        prepara = f" · la prepara {f['preparada_por']}" if f.get("preparada_por") else ""
+        print(f"{cuando:<25} {f['titulo']}{quien}  " + _comun.tenue(f"{f['clase']} · {como}{prepara} · {f['proyecto']}"))
+    n = sum(1 for f in filas if f["sin_cerrar"])
+    print(_comun.tenue(f"{len(filas)} fechas" + (f", {n} {'pasada' if n == 1 else 'pasadas'} sin cerrar" if n else "")))
     for s in r.saltadas:
         print(_comun.tenue(f"  saltada · {s}"))
     for falla in r.fallas:

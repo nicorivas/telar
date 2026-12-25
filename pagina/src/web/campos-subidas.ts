@@ -5,11 +5,12 @@
 // arriba · ver». Ver abre el archivo en el visor.
 //
 // `avisosDeSubidas` arma los avisos sin DOM ni red (lo prueba `npm run prueba:campos`); `vigilar` los lee
-// (GET /campos/subidas) al cargar, con cada aviso «campos» de `/eventos` y cada cinco minutos, si la página se ve.
+// (GET /campos/subidas) al cargar, con cada aviso «campos» de `/eventos` (web/cambios.ts), si la página se ve.
 
 import * as cli from '../cli';
 import * as avisos from './avisos';
 import { I } from './iconos';
+import * as cambios from './cambios';
 import * as ui from './ui';
 
 const QUE: Record<string, string> = {
@@ -37,13 +38,16 @@ export function avisosDeSubidas(lista: readonly cli.JsonSubidaCampo[], abrir: (r
 }
 
 let leyendo: Promise<void> | null = null;
+let leido: cambios.Numeros | undefined;
 
 /** Leerlos ahora. Sin respuesta de telar, lo que se sabía sigue (lo dice el aviso de la conexión). */
 export function leer(): Promise<void> {
     leyendo ??= (async () => {
         try {
             const r = await cli.subidasDeCampos();
-            if (r.datos) avisos.soloEstos('campos:', avisosDeSubidas(r.datos.subidas ?? [], ruta => void ui.abrirArchivo(ruta), marcar));
+            if (!r.datos) return;
+            leido = r.numeros ?? {};
+            avisos.soloEstos('campos:', avisosDeSubidas(r.datos.subidas ?? [], ruta => void ui.abrirArchivo(ruta), marcar));
         } finally { leyendo = null; }
     })();
     return leyendo;
@@ -56,8 +60,8 @@ async function marcar(archivo: string): Promise<void> {
     void leer();
 }
 
-/** Al cargar, y cada cinco minutos mientras la página se vea (el aviso «campos» de `/eventos` lo trae al tiro). */
+/** Al cargar, y cuando cambian («campos», en `/eventos`). */
 export function vigilar(): void {
     void leer();
-    setInterval(() => { if (!document.hidden) void leer(); }, 5 * 60 * 1000);
+    cambios.seguir({ coleccion: 'campos', leido: () => leido, leer });
 }

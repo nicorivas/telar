@@ -1,5 +1,5 @@
 // Los componentes de telar en el lienzo de un módulo: las pestañas, el buscador y los filtros de la página, para que la
-// pestaña de un módulo (un iframe aislado y sin red: docs/contratos.md, «telar seccion») se vea y se maneje como las de
+// pestaña de un módulo (un iframe aislado y sin red: docs/contratos.md, «Una página») se vea y se maneje como las de
 // telar sin copiarlos. Es el mismo código de la página (componentes/*.ts arman el HTML, web/pestanas-fila.ts y
 // web/buscadores.ts lo hacen andar), empaquetado aparte (scripts/navegador.mjs → src/telar/web/lienzo-componentes.js) y
 // con sus estilos (→ lienzo-componentes.css). Un lienzo que declara `"componentes": true` los recibe en línea, antes de su
@@ -34,6 +34,13 @@
 //                   repintar: () => pintar() }, { avisar: t => … })
 //   caja.innerHTML = C.campos.detalle('idea:servicios/taller/I01', ['estado', 'responsable'])
 //   pie.innerHTML = C.campos.linea('celda')
+//
+// Y la barra de mensaje (desde la versión 5; lienzo/mensaje.ts): la de la casa para escribir, sin destino (el lienzo ya
+// sabe adónde manda lo escrito), con lo que hace sola (crecer, ⏎ envía y ⇧⏎ es una línea nueva, enviar con su ícono, el
+// alto táctil en el teléfono); lo escrito le llega al lienzo en el evento `mensaje-enviar`:
+//
+//   pie.innerHTML = C.mensaje({ llave: 'chat', placeholder: 'escribir…' })
+//   document.addEventListener('mensaje-enviar', e => mandar(e.detail.texto))   // y después: C.mensajeAjustar(campo)
 
 import { pestanas, pestana } from '../componentes/pestanas';
 import { buscador, barraBuscar } from '../componentes/buscador';
@@ -45,10 +52,12 @@ import { atender as atenderBuscadores } from '../web/buscadores';
 import { unir } from '../rutas';
 import * as CE from '../componentes/campo-editable';
 import * as WC from '../web/campos';
+import { mensaje, ajustar as ajustarMensaje, atender as atenderMensajes } from './mensaje';
 
 /** La versión de lo que se entrega: sube cuando cambia lo que un lienzo puede pedir (no el aspecto). 3: los campos; 4: el
- *  orden. */
-export const VERSION = 4;
+ *  orden; 5: la barra de mensaje; 6: `elegido` (el pie de lo elegido bajo la pestaña de un módulo) y `enlace` (abrir una
+ *  dirección web en otra pestaña), que la página atiende sola (vistas/dashboard/pedidos-locales.ts). */
+export const VERSION = 6;
 
 /** Una opción del menú de la casa, como la pide el lienzo (vistas/dashboard/pedidos-locales.ts, `opciones`). */
 interface Opcion { nombre: string; ayuda?: string; icono?: string; color?: string; apagada?: boolean; marcada?: boolean }
@@ -145,6 +154,7 @@ export function atender(doc: Document = document): void {
     });
     atenderPestanas(doc);
     atenderBuscadores(doc);
+    atenderMensajes(doc);
     doc.addEventListener('click', e => {
         const t = e.target as Element | null;
         // el clic que da `abrirPlegado` en una opción (las de un plegado no reciben el mouse) es del lienzo
@@ -217,6 +227,9 @@ export const componentes = {
     iconos: I,
     /** los campos editables (versión 3): ver arriba */
     campos,
+    /** la barra de mensaje (versión 5), sin destino: lo escrito llega en el evento `mensaje-enviar`; `mensajeAjustar`, el
+     *  alto y enviar encendido después de cambiar lo escrito a mano */
+    mensaje, mensajeAjustar: ajustarMensaje,
 };
 
 // al cargarse en el lienzo (el iframe): queda en window.lienzo.componentes y se pone a andar

@@ -10,8 +10,9 @@
 import { esc } from '../estilo';
 import type { PropsVentana } from './ventana';
 import { boton, pieBotones, type Boton } from './boton';
-import type { JsonAccionVentana, JsonBorradorVentana, JsonLineaVentana, JsonVentana } from '../cli';
+import type { JsonAccionVentana, JsonBorradorVentana, JsonDecisionVentana, JsonLineaVentana, JsonVentana } from '../cli';
 import { I } from '../web/iconos';
+import { queda } from './decision';
 
 /** Lo que se respondió desde la ventana y en qué va: enviándose, hecho, o lo que falló. */
 export interface Envio { texto: string; estado: 'enviando' | 'hecho' | 'falla'; error?: string }
@@ -109,7 +110,7 @@ function simboloDe(a: Pick<JsonAccionVentana, 'icono' | 'corto'>): Pick<Boton, '
 export function botonesDelPie(v: JsonVentana, o: OpcionesVentanaModulo = {}): Boton[] {
     const apagado = o.ocupada ? { estado: 'deshabilitado' as const } : {};
     const b: Boton[] = [];
-    if (v.responder) b.push({ texto: 'enviar', simbolo: I.enviar, tecla: '⌘⏎', color: 'verde', datos: { vm: 'responder' },
+    if (v.responder || v.decision?.libre) b.push({ texto: 'enviar', simbolo: I.enviar, tecla: '⌘⏎', color: 'verde', datos: { vm: 'responder' },
         ayuda: 'enviar: responder con lo escrito (⌘⏎)', ...apagado });
     v.acciones.forEach((a, i) => {
         if (a.en !== 'pie') return;
@@ -141,18 +142,36 @@ export function juntoHtml(v: Pick<JsonVentana, 'nuevos'>, o: Pick<OpcionesVentan
         + (o.quieta ? `<span class="vm-quieta i" title="clic para responder: no te quita el teclado" aria-label="no te quita el teclado: un clic para responder">${I.sinTeclado}</span>` : '');
 }
 
+/** Lo que pide decidir la ventana, en la forma común de una decisión (componentes/decision.ts): la pregunta, una fila por
+ *  opción (la recomendada, marcada; lo que hará, tenue) que la contesta de un clic (`data-vm="opcion:<id>"`: web/ventanas.ts,
+ *  con `contestar`), lo que destraba y cuánto le queda. Si se contesta también con texto, va en la caja de responder. */
+export function decisionHtml(d: JsonDecisionVentana | null | undefined, o: Pick<OpcionesVentanaModulo, 'ocupada' | 'ahora'> = {}): string {
+    if (!d) return '';
+    const q = queda(d.vence, o.ahora ?? Date.now());
+    const pie = [d.destraba ? `<span title="al contestarla: ${esc(d.destraba)}"><span class="i">${I.adelante}</span> destraba: ${esc(d.destraba)}</span>` : '',
+        q ? `<span class="${q.tono ? `vm-${q.tono}` : ''}" title="${esc(q.ayuda ?? '')}"><span class="i">${I.reloj}</span> ${esc(q.texto ?? '')}</span>` : '']
+        .filter(Boolean).join('');
+    const filas = d.opciones.map(x => `<a class="vm-opcion" role="button" data-vm="opcion:${esc(x.id)}"${o.ocupada ? ' aria-disabled="true"' : ''}`
+        + ` title="contestar: «${esc(x.texto)}»"><span class="i">${I.vacio}</span><span class="vm-otexto">${esc(x.texto)}`
+        + `${x.id === d.recomendada ? ` <span class="vm-rec"><span class="i">${I.estrella}</span> recomendada</span>` : ''}`
+        + `${x.nota ? `<span class="vm-onota">${esc(x.nota)}</span>` : ''}</span></a>`).join('');
+    return `<div class="vm-decision">${d.pregunta ? `<div class="vm-pregunta">${esc(d.pregunta)}</div>` : ''}`
+        + `${pie ? `<div class="vm-dpie">${pie}</div>` : ''}${filas ? `<div class="vm-opciones">${filas}</div>` : ''}</div>`;
+}
+
 /** Lo que va en la ventana (`ventana()` de componentes/ventana.ts). */
 export function propsVentanaModulo(v: JsonVentana, o: OpcionesVentanaModulo = {}): PropsVentana {
     const ahora = o.ahora ?? Date.now();
     const herramientas = v.acciones.map((a, i) => (a.en === 'cabecera' ? herramienta(a, i, !!o.ocupada) : '')).join('');
-    const r = v.responder;
+    // la caja: la de responder del módulo o, si su decisión se contesta con texto, esa
+    const r = v.responder ?? (v.decision?.libre ? { placeholder: 'otra respuesta…', largo: 4000 } : null);
     const caja = r ? `<div class="vm-responder"><textarea class="vm-caja" rows="2" maxlength="${r.largo}" placeholder="${esc(r.placeholder || 'responder…')}"`
         + ` spellcheck="true"${o.ocupada ? ' disabled' : ''}></textarea></div>` : '';
     return {
         lugar: 'centrada', clase: 'ventana-modulo', titulo: v.titulo,
         iconos: `<span class="i vm-icono" title="de foco">${FOCO}</span>${v.icono ? `<span class="i vm-tipo">${ICONO[v.icono] ?? ''}</span>` : ''}`,
         ...(v.ayuda ? { ayuda: v.ayuda } : {}), junto: juntoHtml(v, o), herramientas: herramientas ? `<span class="vm-herramientas">${herramientas}</span>` : undefined,
-        cuerpo: `<div class="vm-lineas">${lineasHtml(v, ahora)}${envioHtml(o.envio)}</div>${borradoresHtml(v.borradores, o)}${caja}`
+        cuerpo: `<div class="vm-lineas">${lineasHtml(v, ahora)}${envioHtml(o.envio)}</div>${decisionHtml(v.decision, { ...o, ahora })}${borradoresHtml(v.borradores, o)}${caja}`
             + `<div class="vm-falla"${o.falla ? '' : ' hidden'}>${esc(o.falla ?? '')}</div>`,
         pie: pieBotones(botonesDelPie(v, o)),
     };

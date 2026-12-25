@@ -6,6 +6,7 @@ Todo sobre repositorios de juguete con su origen desnudo: nada de lo de verdad s
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -170,6 +171,9 @@ class Traer(ConRepos):
         rad.revisar_ya(c, forzar=True)
         r = rad.traer(c, "equipo")
         self.assertEqual((r["ok"], r["estado"], r["llegaron"]), (True, "traido", 2), r)
+        # lo que llegó se numera sin decir qué: quien muestre las tareas o los hilos los relee enteros
+        from telar import cambios
+        self.assertEqual({x: [k["direccion"] for k in cambios.ultimos(c, x)] for x in ("tareas", "hilos")}, {"tareas": [""], "hilos": [""]})
         self.assertEqual(sh(self.aqui, "rev-parse", "HEAD"), sh(self.alla, "rev-parse", "HEAD"))
         self.assertEqual((self.aqui / "a.md").read_text(), "a medias\n")
         self.assertEqual(self.del_equipo(c)["estado"], "al-dia")
@@ -196,6 +200,27 @@ class Traer(ConRepos):
         r = rad.traer(c, "equipo")
         self.assertEqual((r["estado"], r["archivos"]), ("pisaria", ["nuevo.md"]), r)
         self.assertEqual((self.aqui / "nuevo.md").read_text(), "mío\n")
+
+    def test_un_archivo_que_git_ignora_tampoco_se_pisa(self):
+        # sin --no-overwrite-ignore, git lo reemplaza con el de arriba y sale con 0
+        (self.aqui / ".git" / "info" / "exclude").write_text("llave.env\n")
+        (self.aqui / "llave.env").write_text("mía\n")
+        self.subir_alla(1, "llave.env")
+        c = self.config()
+        rad.revisar_ya(c, forzar=True)
+        r = rad.traer(c, "equipo")
+        self.assertEqual((r["ok"], r["estado"], r["archivos"]), (False, "pisaria", ["llave.env"]), r)
+        self.assertEqual((self.aqui / "llave.env").read_text(), "mía\n")
+
+    def test_con_autostash_en_git_tampoco_aparta(self):
+        sh(self.aqui, "config", "merge.autostash", "true")
+        self.subir_alla(1, "a.md")
+        (self.aqui / "a.md").write_text("a medias\n")
+        c = self.config()
+        rad.revisar_ya(c, forzar=True)
+        self.assertEqual(rad.traer(c, "equipo")["estado"], "pisaria")
+        self.assertEqual((self.aqui / "a.md").read_text(), "a medias\n")
+        self.assertEqual(sh(self.aqui, "stash", "list"), "")
 
     def test_divergido_no_toca_nada_y_ofrece_sincronizar(self):
         self.subir_alla(2)
@@ -234,6 +259,194 @@ class Traer(ConRepos):
         self.assertEqual((r["ok"], r["estado"]), (False, "fallo"))
 
 
+class TraerSolo(ConRepos):
+    """`[al_dia] traer`: lo del botón, después de cada fetch y sin que nadie lo pida."""
+
+    def setUp(self):
+        super().setUp()
+        self.escribir_config('\n[al_dia]\ntraer = ["equipo"]\n')
+
+    def vuelta(self) -> dict:
+        rad.revisar_ya(self.config(), forzar=True)
+        return self.del_equipo()
+
+    def registro(self) -> list[dict]:
+        f = self.estado / rad.REGISTRO
+        return [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+
+    def cabeza(self, carpeta=None) -> str:
+        return sh(carpeta or self.aqui, "rev-parse", "HEAD").strip()
+
+    def test_apagado_de_fabrica_no_trae(self):
+        self.escribir_config()
+        self.subir_alla(1)
+        self.assertEqual(self.vuelta()["estado"], "atras")
+        self.assertEqual(self.registro(), [])
+
+    def test_solo_atras_avanza_y_queda_dicho(self):
+        self.vuelta()
+        self.subir_alla(2)
+        (self.aqui / "a.md").write_text("a medias\n")
+        with mock.patch("telar.alla.olvidar") as olvidar:
+            d = self.vuelta()
+        olvidar.assert_called()
+        self.assertEqual((d["estado"], d["traido_solo"]["llegaron"], d["intento_solo"]), ("al-dia", 2, None))
+        self.assertEqual(self.cabeza(), self.cabeza(self.alla))
+        self.assertEqual((self.aqui / "a.md").read_text(), "a medias\n", "lo sin commitear queda")
+        [linea] = self.registro()
+        self.assertEqual((linea["repo"], linea["estado"], linea["llegaron"]), ("equipo", "traido", 2))
+        self.assertTrue(self.cabeza().startswith(linea["hasta"]))
+        from telar import cambios
+        self.assertEqual([c["quien"] for c in cambios.ultimos(self.config(), "tareas")], ["telar"], "la página se relee")
+        # la vuelta siguiente, sin nada nuevo: lo que trajo sigue dicho y no se repite
+        self.assertEqual(self.vuelta()["traido_solo"], d["traido_solo"])
+        self.assertEqual(len(self.registro()), 1)
+
+    def test_llega_la_configuracion_de_la_raiz(self):
+        sh(self.raiz, "remote", "add", "origin", str(self.origen))
+        sh(self.raiz, "fetch", "-q"), sh(self.raiz, "checkout", "-q", "-B", "main", "origin/main")
+        self.escribir_config('\n[al_dia]\ntraer = "raiz"\n')
+        self.subir_alla(1)
+        self.assertEqual(self.vuelta()["estado"], "atras", "el equipo no se declaró")
+        self.assertEqual(self.cabeza(self.raiz), self.cabeza(self.alla))
+
+    def test_divergido_no_toca_nada_y_no_se_repite(self):
+        self.subir_alla(1)
+        commit(self.aqui, "c.md", "aquí\n", "aquí")
+        antes = self.cabeza()
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]["estado"]), ("divergido", "divergido"))
+        from telar import cambios
+        n = cambios.ultimo(self.config(), "repos").n
+        self.assertEqual(self.vuelta()["intento_solo"], d["intento_solo"], "con su hora de entonces")
+        self.assertEqual(cambios.ultimo(self.config(), "repos").n, n, "nada cambió: la página no se entera de nuevo")
+        self.assertEqual((len(self.registro()), self.cabeza(), sh(self.aqui, "stash", "list")), (1, antes, ""))
+
+    def test_lo_que_se_pisaria_se_dice_y_al_soltarlo_llega(self):
+        self.subir_alla(1, "a.md")
+        (self.aqui / "a.md").write_text("a medias\n")
+        sh(self.aqui, "config", "merge.autostash", "true")  # ni así se aparta
+        antes = self.cabeza()
+        for _ in range(2):
+            d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]["estado"]), ("atras", "pisaria"))
+        self.assertIn("a.md", d["intento_solo"]["detalle"])
+        self.assertEqual((self.cabeza(), (self.aqui / "a.md").read_text()), (antes, "a medias\n"))
+        self.assertEqual(sh(self.aqui, "stash", "list"), "")
+        self.assertEqual(len(self.registro()), 1)
+        sh(self.aqui, "checkout", "--", "a.md")
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]), ("al-dia", None))
+        self.assertEqual([l["estado"] for l in self.registro()], ["pisaria", "traido"])
+
+    def test_un_archivo_ignorado_tampoco_se_pisa(self):
+        (self.aqui / ".git" / "info" / "exclude").write_text("llave.env\n")
+        (self.aqui / "llave.env").write_text("mía\n")
+        self.subir_alla(1, "llave.env")
+        self.assertEqual(self.vuelta()["intento_solo"]["estado"], "pisaria")
+        self.assertEqual((self.aqui / "llave.env").read_text(), "mía\n")
+
+    def test_el_fetch_que_falla_no_trae_lo_que_ya_se_sabia(self):
+        self.subir_alla(1)
+        sh(self.aqui, "fetch", "-q")
+        sh(self.aqui, "remote", "set-url", "origin", str(self.base / "no-esta.git"))
+        d = self.vuelta()
+        self.assertTrue(d["falla"])
+        self.assertEqual((d["estado"], self.registro()), ("atras", []))
+
+    def test_a_medias_de_algo_no_se_toca(self):
+        self.subir_alla(1)
+        antes = self.cabeza()
+        for marca, que in (("MERGE_HEAD", "un merge"), ("CHERRY_PICK_HEAD", "un cherry-pick"), ("REVERT_HEAD", "un revert")):
+            with self.subTest(marca=marca):
+                (self.aqui / ".git" / marca).write_text(antes + "\n")
+                d = self.vuelta()
+                self.assertEqual(d["intento_solo"]["estado"], "a-medias")
+                self.assertIn(que, d["intento_solo"]["detalle"])
+                (self.aqui / ".git" / marca).unlink()
+        (self.aqui / ".git" / "rebase-apply").mkdir()  # un `git am` deja la rama puesta
+        self.assertIn("un rebase", self.vuelta()["intento_solo"]["detalle"])
+        self.assertEqual(self.cabeza(), antes)
+        (self.aqui / ".git" / "rebase-apply").rmdir()
+        self.assertEqual(self.vuelta()["estado"], "al-dia")
+
+    def test_un_rebase_de_verdad_a_medias(self):
+        commit(self.aqui, "a.md", "aquí\n", "aquí")
+        self.subir_alla(1, "a.md")
+        sh(self.aqui, "fetch", "-q")
+        r = subprocess.run(["git", "-C", str(self.aqui), "rebase", "origin/main"], capture_output=True)
+        self.assertNotEqual(r.returncode, 0, "choca")
+        antes = (self.cabeza(), sh(self.aqui, "status", "--porcelain"))
+        self.vuelta()
+        self.assertEqual((self.cabeza(), sh(self.aqui, "status", "--porcelain")), antes)
+        self.assertEqual(self.registro(), [])
+
+    def test_sin_rama_de_arriba(self):
+        sh(self.aqui, "branch", "--unset-upstream")
+        self.subir_alla(1)
+        antes = self.cabeza()
+        self.assertEqual(self.vuelta()["estado"], "sin-arriba")
+        self.assertEqual((self.cabeza(), self.registro()), (antes, []))
+
+    def test_con_el_candado_tomado_queda_para_la_siguiente(self):
+        import fcntl
+
+        self.subir_alla(1)
+        real = rad._traer_solo
+
+        def con_otro(config, repo):  # otro toma el candado entre el fetch y el merge
+            with open(self.aqui / ".git" / "telar-subir.lock", "w") as f:
+                fcntl.flock(f, fcntl.LOCK_EX)
+                return real(config, repo)
+
+        with mock.patch.object(rad, "_traer_solo", side_effect=con_otro):
+            d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"], self.registro()), ("atras", None, []))
+        self.assertEqual(self.vuelta()["estado"], "al-dia")
+
+    def test_cuales(self):
+        for traer, nombres, perdidos in (('"todos"', {"casa", "equipo"}, []), ('"raiz"', {"casa"}, []),
+                                         ('["raiz", "equipo"]', {"casa", "equipo"}, []), ('["otro"]', set(), ["otro"]),
+                                         ('"no"', set(), [])):
+            with self.subTest(traer=traer):
+                self.escribir_config(f"\n[al_dia]\ntraer = {traer}\n")
+                solos, faltan = rad.se_traen_solos(self.config())
+                self.assertEqual(({r.name for r in solos}, faltan), (nombres, perdidos))
+
+    def test_el_registro_es_corto(self):
+        with mock.patch.object(rad, "LINEAS", 3):
+            for i in range(5):
+                rad._registrar(self.config(), {"i": i})
+        self.assertEqual([l["i"] for l in self.registro()], [2, 3, 4])
+
+    def test_doctor(self):
+        from types import SimpleNamespace
+
+        from telar.ordenes import doctor
+
+        def dice():
+            return [(r["estado"], r["dice"]) for r in doctor._traer_solos(SimpleNamespace(config=self.config()))]
+
+        self.assertEqual(dice(), [(doctor.OK, "equipo: todavía no ha traído nada")])
+        self.subir_alla(2)
+        self.vuelta()
+        [(estado, texto)] = dice()
+        self.assertEqual(estado, doctor.OK)
+        self.assertIn("2 commits", texto)
+        self.subir_alla(1, "a.md")
+        (self.aqui / "a.md").write_text("a medias\n")
+        self.vuelta()
+        [(estado, texto)] = dice()
+        self.assertEqual(estado, doctor.AVISO)
+        self.assertIn("a.md", texto)
+        self.escribir_config('\n[al_dia]\ntraer = ["otro", "raiz"]\n')
+        self.assertEqual([e for e, _ in dice()], [doctor.AVISO, doctor.AVISO], "un nombre perdido, y la raíz sin rama de arriba")
+        self.escribir_config('\n[al_dia]\ncada = "no"\ntraer = "todos"\n')
+        self.assertIn("apagado", dice()[0][1])
+        self.escribir_config()
+        self.assertEqual(dice(), [])
+
+
 class LaConfiguracion(Prueba):
     def test_al_dia(self):
         base = Path(tempfile.mkdtemp())
@@ -246,7 +459,10 @@ class LaConfiguracion(Prueba):
         self.assertEqual(rad.estado(cfg.Config()), [])
         ruta.write_text('[al_dia]\ntope = 5\n')
         self.assertEqual(cfg.cargar(ruta).al_dia.cada, cfg.AL_DIA_CADA, "declararla lo enciende, cada 5 min")
-        for malo in ('[al_dia]\notra = 1\n', '[al_dia]\ntope = 0\n', '[al_dia]\ncada = "pronto"\n', '[al_dia]\nsincronizar = 1\n'):
+        self.assertEqual(cfg.cargar(ruta).al_dia.traer, (), "traer solo viene apagado")
+        ruta.write_text('[al_dia]\ntraer = ["raiz", "equipo", "raiz"]\n')
+        self.assertEqual(cfg.cargar(ruta).al_dia.traer, ("raiz", "equipo"))
+        for malo in ('[al_dia]\ntraer = true\n', '[al_dia]\ntraer = [1]\n', '[al_dia]\notra = 1\n', '[al_dia]\ntope = 0\n', '[al_dia]\ncada = "pronto"\n', '[al_dia]\nsincronizar = 1\n'):
             ruta.write_text(malo)
             with self.subTest(malo=malo), self.assertRaises(cfg.ErrorDeConfig):
                 cfg.cargar(ruta)

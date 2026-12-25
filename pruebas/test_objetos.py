@@ -50,8 +50,10 @@ class LosTiposDeFabrica(Prueba):
     def test_un_archivo(self):
         o = objetos.ver(self.ctx, "archivo:nota.md")
         self.assertEqual((o.titulo, o.resumen, o.tipo), ("Una nota", "Lo que dice, en una línea.", "archivo"))
+        # lo secreto no se abre (fuera de la raíz, lo demás sí: el visor lee lo que la persona pide)
+        (self.raiz / ".env").write_text("CLAVE=x\n")
         with self.assertRaises(ErrorDeServicio) as e:
-            objetos.ver(self.ctx, "archivo:/etc/passwd")
+            objetos.ver(self.ctx, "archivo:.env")
         self.assertEqual(e.exception.codigo, 403)
 
     def test_una_tarea_y_su_accion(self):
@@ -159,10 +161,11 @@ class LosTiposDeFabrica(Prueba):
                                          servicio.TareaConVersion(id="T10", titulo="Escribir", estado="activa", version="def")],
                                  fallas={"T11.md": "no se lee"})
         with mock.patch.object(servicio, "lista", return_value=tareas):
-            r = objetos.listar(self.ctx, "tarea")
+            r = objetos.listar(self.ctx, "tarea", lugar="archivo")
         self.assertEqual([(o.direccion, o.titulo, o.version) for o in r.objetos],
                          [("tarea:T9", "Llamar a Ana", "abc"), ("tarea:T10", "Escribir", "def")])
-        self.assertIn("completar", [a.nombre for a in r.objetos[0].acciones])
+        # en la lista, sin lo que pesa (sus acciones, su historia): se lee al abrir una
+        self.assertEqual((r.objetos[0].acciones, "historia" in r.objetos[0].campos), ([], False))
         self.assertEqual(r.fallas, ["T11.md: no se lee"])
         agente = SimpleNamespace(clave="faro", nombre="Faro", residente=True, para="cuida el faro")
         with mock.patch.object(mod_agentes, "descubrir", return_value=[agente]), \
@@ -171,6 +174,10 @@ class LosTiposDeFabrica(Prueba):
             r = objetos.listar(self.ctx, "agente:")
             self.assertEqual(r.objetos[0], objetos.ver(self.ctx, "agente:faro"))
         self.assertEqual((r.objetos[0].direccion, r.objetos[0].campos), ("agente:faro", {"modelo": "opus"}))
+        # un filtro que el tipo no entiende es un error, no una lista sin filtrar
+        with self.assertRaises(ErrorDeServicio) as e:
+            objetos.listar(self.ctx, "agente:", mundos=("trabajo",))
+        self.assertEqual(e.exception.codigo, 422)
         # los que no saben listar lo dicen, y un tipo que no hay, también
         for tipo, codigo in (("archivo", 404), ("permiso", 404), ("correo", 404), ("Tarea", 422), ("tarea:T9", 422)):
             with self.assertRaises(ErrorDeServicio) as e:
@@ -318,22 +325,30 @@ class UnTipoDeModulo(Prueba):
         ctx = SimpleNamespace(config=SimpleNamespace(raiz=Path(self.tmp.name), modulos=(m,), repos=(), bus=None, origen=None))
         salida = io.StringIO()
         with redirect_stdout(salida):
-            self.assertEqual(objeto.main(["correo", "--listar", "--json"], ctx), 0)
+            self.assertEqual(objeto.main(["correo:", "--json"], ctx), 0)
         d = json.loads(salida.getvalue())
         self.assertEqual([o["direccion"] for o in d["objetos"]], ["correo:1a2b", "correo:3c4d"])
         salida = io.StringIO()
         with redirect_stdout(salida):
-            self.assertEqual(objeto.main(["--listar", "correo:"], ctx), 0)
+            self.assertEqual(objeto.main(["correo", "--limite", "1"], ctx), 0)
         self.assertIn("correo:1a2b  sin leer  el correo 1a2b", salida.getvalue())
+        self.assertNotIn("correo:3c4d", salida.getvalue())
+        # `--listar`, como se pedía antes: lo mismo, y avisa
+        salida = io.StringIO()
+        with redirect_stdout(salida), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertEqual(objeto.main(["--listar", "correo"], ctx), 0)
+        self.assertIn("correo:3c4d", salida.getvalue())
+        self.assertIn("es ahora «telar objeto correo:»", err.getvalue())
         salida = io.StringIO()
         with redirect_stdout(salida):
             self.assertEqual(objeto.main(["--tipos", "--json"], ctx), 0)
         tipos = {t["tipo"]: t for t in json.loads(salida.getvalue())["tipos"]}
         self.assertEqual((tipos["correo"]["listar"], tipos["tarea"]["listar"], tipos["archivo"]["listar"]), (True, True, False))
-        # un tipo sin --listar no es un objeto: lo dice, y cómo listarlo
+        # una acción va con la dirección de uno, y los filtros, con la colección
         with redirect_stdout(io.StringIO()), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            self.assertNotEqual(objeto.main(["correo"], ctx), 0)
-        self.assertIn("--listar", err.getvalue())
+            self.assertNotEqual(objeto.main(["correo:", "archivar"], ctx), 0)
+            self.assertNotEqual(objeto.main(["correo:1a2b", "--todas"], ctx), 0)
+        self.assertIn("correo:<id>", err.getvalue())
 
     def test_un_modulo_no_pisa_un_tipo_de_fabrica(self):
         (self.carpeta / "modulo.toml").write_text(MANIFIESTO.replace("[objetos.correo]", "[objetos.tarea]"))
@@ -374,7 +389,7 @@ class LaApi(Prueba):
             tareas = servicio.Tareas(tareas=[servicio.TareaConVersion(id="T9", titulo="Llamar a Ana", estado="activa", version="abc")])
             with mock.patch.object(servicio, "lista", return_value=tareas):
                 for ruta in ("/objetos/tarea", "/objetos/tarea:"):
-                    r = c.get(ruta)
+                    r = c.get(ruta, params={"lugar": "archivo"})
                     self.assertEqual(r.status_code, 200, ruta)
                     self.assertEqual((r.json()["tipo"], [o["direccion"] for o in r.json()["objetos"]], r.json()["fallas"]),
                                      ("tarea", ["tarea:T9"], []))

@@ -73,7 +73,7 @@ export function fueraDe(clave: string | undefined): cli.FueraDeSuMundo {
 
 /** Si es de un agente residente (`agente`: su hilo o un hijo suyo, lo que espera de él, lo que vive en su carpeta si su
  *  agente.toml declara su mundo) que pide esconderse fuera de su mundo (`fuera_de_su_mundo = "esconder"`), con otro
- *  mundo puesto: eso no se nombra en ninguna parte (⌘K, Todo, «te esperan», Táctica, la instrucción, la franja), tampoco
+ *  mundo puesto: eso no se nombra en ninguna parte (⌘K, Todo, Táctica, la instrucción, la franja), tampoco
  *  en el modo todo, donde lo demás de otro mundo va al final. Solo ⚙ (modos, mundos) lo nombra, para configurarlo. El
  *  caso: el Jardín (personal) con el trabajo puesto y la pantalla compartida. Con al-final o ver, lo suyo va como
  *  lo demás, por su mundo. */
@@ -201,10 +201,15 @@ export function recibirDetalle(d: cli.JsonMundos): void {
 
 /** Leer lo que dice cada mundo (`GET /mundos`). Devuelve el error, o "". */
 export async function leerDetalle(): Promise<string> {
+    const r = await leer();
+    return r.datos ? '' : r.error ?? 'no se pudo';
+}
+
+/** Lo mismo, con la respuesta entera (cli.insistir, cli.motivo). */
+export async function leer(): Promise<cli.Respuesta<cli.JsonMundos>> {
     const r = await cli.mundos();
-    if (!r.datos) return r.error ?? 'no se pudo';
-    recibirDetalle(r.datos);
-    return '';
+    if (r.datos) recibirDetalle(r.datos);
+    return r;
 }
 
 /** Lo que devuelve una escritura: si salió, se toma y ""; si no, el porqué, y se vuelve a leer lo que dice el archivo
@@ -225,7 +230,17 @@ export const ponerFueraDeSuMundo = (clave: string, valor: cli.FueraDeSuMundo) =>
 export const ponerFuera = (valor: string) => escrito(cli.fueraMundos(valor));
 /** Un mundo nuevo, vacío. */
 export const crear = (nombre: string) => escrito(cli.crearMundo(nombre));
-/** Quitar un mundo de la configuración. */
+/** Renombrar un mundo: si era el puesto a mano, sigue puesto. Devuelve el error, o lo que pasó al nombre nuevo. */
+export async function renombrar(nombre: string, nuevo: string): Promise<{ error: string; pasaron?: { agentes: string[]; tareas: number; en: string; fallas: Record<string, string> } }> {
+    const r = await cli.renombrarMundo(nombre, nuevo);
+    if (!r.datos) { void leerDetalle(); return { error: r.error ?? 'no se pudo' }; }
+    if (aMano?.mundo === nombre) { aMano = { ...aMano, mundo: nuevo }; guardarLocal(aMano); }
+    recibirDetalle(r.datos);
+    return { error: '', pasaron: r.datos.pasaron };
+}
+/** Una carpeta de la raíz pasa a ser de ese mundo ("": de ninguno propio). */
+export const asignar = (ruta: string, mundo: string) => escrito(cli.asignarCarpeta(ruta, mundo));
+/** Quitar un mundo. */
 export const borrar = (nombre: string) => escrito(cli.borrarMundo(nombre));
 
 /** Arrancar: leer los mundos y mirar el reloj (cada medio minuto: el horario cambia al minuto). */

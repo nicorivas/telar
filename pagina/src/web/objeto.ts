@@ -28,8 +28,14 @@ const vueltas = new WeakMap<HTMLElement, Vuelta | null>();
 /** El objeto que muestra cada vista, para correr sus acciones. */
 const mostrados = new WeakMap<HTMLElement, cli.JsonObjeto>();
 
-/** Un valor de un campo, como texto: una lista con comas, un objeto como JSON, y las direcciones como enlaces. */
+/** Una línea de una historia (cli.JsonCambio): cuándo, de qué clase y lo que dice. */
+const esCambio = (v: unknown): v is cli.JsonCambio => v !== null && typeof v === 'object' && 'fecha' in v && 'texto' in v;
+const renglon = (c: cli.JsonCambio): string => `${esc(`${c.fecha} ${c.hora ?? ''}`.trim())} · ${esc(c.tipo)} · ${esc(c.texto)}`;
+
+/** Un valor de un campo, como texto: una lista con comas, una historia en renglones, un objeto como JSON, y las
+ *  direcciones como enlaces. */
 function valor(v: unknown): string {
+    if (Array.isArray(v) && v.length && v.every(esCambio)) return v.map(renglon).join('<br>');
     if (Array.isArray(v)) return v.map(valor).join(', ');
     if (v !== null && typeof v === 'object') return esc(JSON.stringify(v));
     return esc(String(v));
@@ -43,6 +49,8 @@ function html(o: cli.JsonObjeto, vuelta: Vuelta | null | undefined, markdown: (t
         + `<div class="donde">${donde} · <code>${esc(o.direccion)}</code></div>`
         + (o.resumen ? `<div class="resumen md">${markdown(o.resumen)}</div>` : '')
         + (campos.length ? `<dl class="campos">${campos.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${valor(v)}</dd>`).join('')}</dl>` : '')
+        // lo que no tiene y otros de su tipo sí (la historia de una casilla): se dice, que un campo que falta se lee vacío
+        + (Object.keys(o.sin ?? {}).length ? `<p class="nada">${Object.values(o.sin ?? {}).map(esc).join(' · ')}</p>` : '')
         + (o.enlaces?.length ? `<h2>enlaces</h2><ul class="enlaces">${o.enlaces.map(d =>
             `<li><a data-direccion="${esc(d)}" title="abrir ${esc(d)}">${esc(d)}</a></li>`).join('')}</ul>` : '')
         + (o.acciones?.length ? `<h2>acciones</h2><div class="acciones">${o.acciones.map(a =>

@@ -505,7 +505,10 @@ class AgenteBase(ABC):
         """La conversación entera, para leerla: `[{quien, hora, texto}]`, en orden.
 
         `quien` es "usuario", "agente" o "herramienta"; una herramienta es una línea que
-        dice cuál y sobre qué, no su salida. None si el agente no sabe leer las suyas.
+        dice cuál y sobre qué, no su salida. Lo que el agente guarda como de la persona y ella no
+        escribió (un aviso del arnés) no va como suyo: si abre un turno, va de "usuario" con
+        `"arnes": True` (telar.agente.claude_code._de_la_persona). None si el agente no sabe leer
+        las suyas.
         """
         return None
 
@@ -580,6 +583,12 @@ class AgenteBase(ABC):
     def ganchos(self) -> tuple[Gancho, ...]:
         """Qué eventos nativos hay que enganchar para que telar se entere de todo."""
         return ()
+
+    def con_el_mensaje(self) -> bool:
+        """¿Le llega al agente lo que telar agrega al mensaje de la persona (el gancho de la casilla al escribirle: en
+        Claude Code, `UserPromptSubmit`)? Con eso le llegan los comentarios sobre sus respuestas (telar.respuestas); sin
+        eso, los lee con `telar hilo comentarios --leer`. Quien no lo tenga, False."""
+        return False
 
     # ── instalarse en la configuración del agente ───────────────────────────────
 

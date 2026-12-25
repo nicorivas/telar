@@ -23,7 +23,7 @@ class Skills(BaseModel):
 
 def skills(ctx, hilo: str = "", carpeta: str = "") -> Skills:
     """Las del agente del hilo; o, con `carpeta` (relativa a la raíz) y sin hilo, las que tendría un hilo nuevo ahí
-    (telar actuar: el hilo de un proyecto que todavía no está abierto)."""
+    (telar mensaje: el hilo de un proyecto que todavía no está abierto)."""
     from telar.agente import ErrorDeAgente
     from telar.ordenes import _comun
     from telar.ordenes.agente import _construir

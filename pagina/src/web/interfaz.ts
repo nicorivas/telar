@@ -20,13 +20,21 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, clase = '', texto?: s
 
 let avisos: HTMLElement | undefined;
 
-/** Un aviso abajo a la derecha, que se va solo. */
-export function avisar(texto: string, nivel: Nivel = 'info', ms = 6000): void {
-    // el modo puesto dice cuáles (web/modos.ts, `data-avisos` en body): todos, urgentes (no los «info») o ninguno
+/** Un aviso abajo a la derecha, que se va solo. Con `boton`, lleva uno que hace algo mientras se ve (deshacer lo que
+ *  se acaba de hacer: «volver a abrir»); al apretarlo, el aviso se va. */
+export function avisar(texto: string, nivel: Nivel = 'info', ms = 6000, boton?: { texto: string; hacer: () => void }): void {
+    // el modo puesto dice cuáles (web/modos.ts, `data-avisos` en body): todos, urgentes (no los «info») o ninguno. Uno con
+    // botón responde a lo que la persona acaba de hacer: sale también con «urgentes»
     const cuales = document.body.dataset.avisos;
-    if (cuales === 'ninguno' || (cuales === 'urgentes' && nivel === 'info')) return;
+    if (cuales === 'ninguno' || (cuales === 'urgentes' && nivel === 'info' && !boton)) return;
     if (!avisos?.isConnected) { avisos = el('div', 'web-avisos'); document.body.appendChild(avisos); }
     const a = el('div', `web-aviso ${nivel}`, texto);
+    if (boton) {
+        const b = el('button', 'web-aviso-boton', boton.texto);
+        b.type = 'button';
+        b.addEventListener('click', () => { a.remove(); boton.hacer(); });
+        a.append(' ', b);
+    }
     avisos.appendChild(a);
     setTimeout(() => a.remove(), ms);
 }
@@ -169,11 +177,13 @@ export function elegir(opciones: OpcionMenu[], o: { titulo?: string; placeholder
  *  (`show`, no `showModal`); mientras está, las teclas del dashboard callan (miran `dialog[open]`). Las filas son
  *  `item()`: el ícono (o la señal) en la ranura, la descripción como sufijo tenue; el color de lo que hace (`--c`) tiñe
  *  ranura y título. Se cierra al elegir, con ⎋, con un clic afuera o si la página pierde el foco. El índice de la
- *  opción elegida, o undefined. */
-export function menu(opciones: OpcionMenu[], donde: { x: number; y: number } | Element, o: { titulo?: string; placeholder?: string } = {}): Promise<number | undefined> {
+ *  opción elegida, o undefined. Con `alternar` se eligen varias: elegir una no lo cierra; la prende o la suelta quien lo
+ *  abrió, que devuelve las opciones como quedaron (en el mismo orden), y el menú las muestra. */
+export function menu(opciones: OpcionMenu[], donde: { x: number; y: number } | Element,
+    o: { titulo?: string; placeholder?: string; alternar?: (i: number) => OpcionMenu[] } = {}): Promise<number | undefined> {
     return abrirVentana<number>({
         lugar: 'junto', titulo: o.titulo, clase: 'ventana-menu',
-        campo: barraBuscar({ placeholder: o.placeholder || 'acciones', ayuda: '↑ ↓ elegir · ⏎ esa · ⎋ cerrar' }),
+        campo: barraBuscar({ placeholder: o.placeholder || 'acciones', ayuda: o.alternar ? '↑ ↓ elegir · ⏎ la suma o la suelta · ⎋ cerrar' : '↑ ↓ elegir · ⏎ esa · ⎋ cerrar' }),
         cuerpo: '<div class="ventana-lista m-lista"></div>',
     }, {
         junto: donde, foco: 'input.buscar', clase: 'ventana-menu',
@@ -202,24 +212,32 @@ export function menu(opciones: OpcionMenu[], donde: { x: number; y: number } | E
                         activa: k === sel, apagada: op.apagada, datos: { k: String(k) },
                         // la apagada dice por qué al pasar el mouse, entera (en la fila se corta)
                         ...(op.apagada && op.description ? { ayuda: op.description } : {}),
-                        ...(op.marcada ? { meta: { icono: I.hecha, tono: 'acento', ayuda: 'la de ahora' } } : {}),
+                        ...(op.marcada ? { meta: { icono: I.hecha, tono: 'acento', ayuda: o.alternar ? 'elegida' : 'la de ahora' } } : {}),
                     }) + '</div>';
                 });
                 sel = Math.min(sel, Math.max(0, vis.length - 1));
                 lista.innerHTML = html || '<div class="ventana-vacia">nada calza</div>';
                 marcar(true);
             };
+            /** Elegir la fila `k` de las que se ven: responde o, si se eligen varias, la alterna y sigue abierto. */
+            const elegirFila = (k: number) => {
+                if (vis[k] === undefined || opciones[vis[k]].apagada) return;
+                if (!o.alternar) { responder(vis[k]); return; }
+                sel = k;
+                opciones = o.alternar(vis[k]);
+                pintar();
+            };
             filtro.addEventListener('input', () => { sel = 0; pintar(); });
             // las teclas no siguen a la página (el dashboard tiene atajos de una letra); ⎋ la cierra aquí mismo
             filtro.addEventListener('keydown', e => {
                 if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, vis.length - 1); marcar(true); }
                 if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); marcar(true); }
-                if (e.key === 'Enter') { e.preventDefault(); if (vis[sel] !== undefined && !opciones[vis[sel]].apagada) responder(vis[sel]); }
+                if (e.key === 'Enter') { e.preventDefault(); elegirFila(sel); }
                 if (e.key === 'Escape') { e.preventDefault(); responder(undefined); }
                 e.stopPropagation();
             });
             const fila = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.item[data-k]');
-            lista.addEventListener('click', e => { const f = fila(e); if (f && !opciones[vis[Number(f.dataset.k)]]?.apagada) responder(vis[Number(f.dataset.k)]); });
+            lista.addEventListener('click', e => { const f = fila(e); if (f) elegirFila(Number(f.dataset.k)); });
             lista.addEventListener('mousemove', e => { const f = fila(e); if (f && Number(f.dataset.k) !== sel) { sel = Number(f.dataset.k); marcar(); } });
             // si la página pierde el foco (otra ventana, otra pestaña), se cierra
             const alPerderElFoco = () => responder(undefined);
@@ -242,6 +260,15 @@ export interface OpcionesPreguntar {
      *  navegador solo deja hacer en un gesto (copiar al portapapeles en Safari, web/portapapeles.ts) va aquí, no después
      *  del `await` */
     enElClic?: (boton: string) => void;
+    /** un campo de una línea debajo del texto, que se puede dejar vacío (la razón al cerrar una tarea). No se lleva el foco:
+     *  confirmar sin escribir es lo mismo que sin él. ⏎ en el campo pasa al primer botón, y otro ⏎ lo aprieta */
+    opcional?: CampoOpcional;
+}
+
+export interface CampoOpcional {
+    placeholder: string;
+    /** lo que decía al apretar un botón, sin los espacios de los lados («» si no se escribió nada) */
+    escrito: (texto: string) => void;
 }
 
 /** Los botones de un aviso, con la tecla de cada uno: lo que destruye, ⌘⌫; si hay una sola acción, ⏎ (o ⌘⏎, si el foco
@@ -263,14 +290,25 @@ export function botonesDeAviso(botones: string[], o: OpcionesPreguntar = {}): Bo
  *  primero; con `destruye` o `foco: 'cancelar'`, en «cancelar»: lo que destruye, para que un ⏎ distraído sea no hacerlo. */
 export function preguntar(texto: string, botones: string[], o: OpcionesPreguntar = {}): Promise<string | undefined> {
     const enCancelar = !!o.destruye || o.foco === 'cancelar' || !botones.length;
-    return abrirVentana<string>({ cuerpo: `<p>${esc(texto)}</p>`, pie: pieBotones(botonesDeAviso(botones, o)), clase: 'ventana-texto' }, {
+    const nombre = esc(o.opcional?.placeholder ?? '');
+    const campo = o.opcional ? `<input class="opcional" type="text" value="" placeholder="${nombre}" aria-label="${nombre}">` : '';
+    return abrirVentana<string>({ cuerpo: `<p>${esc(texto)}</p>${campo}`, pie: pieBotones(botonesDeAviso(botones, o)), clase: 'ventana-texto' }, {
         foco: enCancelar ? '[data-accion="no"]' : '[data-accion="b0"]',
-        montar: o.enElClic ? d => {
+        montar: o.enElClic || o.opcional ? d => {
+            const escrito = d.querySelector<HTMLInputElement>('input.opcional');
             // en captura: antes de que la ventana lo atienda y se cierre (web/ventana.ts)
             d.addEventListener('click', e => {
                 const a = (e.target as HTMLElement).closest<HTMLElement>('[data-accion^="b"]');
-                if (a && d.contains(a)) o.enElClic!(botones[Number(a.dataset.accion!.slice(1))]);
+                if (!a || !d.contains(a)) return;
+                o.opcional?.escrito((escrito?.value ?? '').trim());
+                o.enElClic?.(botones[Number(a.dataset.accion!.slice(1))]);
             }, true);
+            escrito?.addEventListener('keydown', e => {
+                if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.isComposing) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (!e.repeat) d.querySelector<HTMLElement>('[data-accion="b0"]')?.focus();
+            });
         } : undefined,
     }).then(r => (r && r !== 'no' ? botones[Number(r.slice(1))] : undefined));
 }

@@ -1,15 +1,15 @@
-"""Lo que deja una skill por día, para verlo en el dashboard (`[resultados.<clave>]`).
+"""Lo que deja una skill por día, para verlo en el dashboard (`[vistas.<clave>]`).
 
 Una skill que corre sola (el plan del día, la preparación de las reuniones) escribe un
 `AAAA-MM-DD.json` (o `.md`) por día en una carpeta. telar no sabe qué hay adentro: lo entrega tal
 cual y quien lo muestra decide cómo.
 
-    [resultados.plan]
+    [vistas.plan]
     carpeta = "~/notas/planes"
     en = "telar"           # la máquina que corre la skill; "" es esta
     comentar = ["~/bin/plan-comentario"]   # opcional, donde vive: atiende un comentario sobre un día
 
-    [resultados.estrategia]
+    [vistas.estrategia]
     carpeta = "~/notas/planes"
     prefijo = "estrategia-"   # sus archivos son estrategia-AAAA-MM-DD.md, en la misma carpeta que el plan
 
@@ -19,8 +19,7 @@ Con `en` y bus, se le pide a esa máquina (su nodo lee su propia carpeta): la si
 máquinas es frágil, y el resultado vive donde se escribió. Si esa máquina no responde, o no hay
 bus, se lee la carpeta de aquí, y se dice.
 
-La forma nueva es `[vistas.<clave>]` con las mismas claves (`aparece = "dia"`, docs/propuestas/vistas.md);
-la configuración la traduce a esta al leerla.
+Es una vista que aparece en un día (`aparece = "dia"`, que aquí se puede callar: telar.vistas).
 """
 
 from __future__ import annotations
@@ -47,7 +46,7 @@ def local(config, clave: str, dia: str = "") -> dict:
     """El resultado de un día leído de la carpeta de esta máquina. Siempre `{"ok": …}`."""
     r = declarado(config, clave)
     if r is None:
-        return {"ok": False, "error": f"no hay un resultado «{clave}» en [resultados]"}
+        return {"ok": False, "error": f"no hay un resultado «{clave}» en [vistas]"}
     if not r.carpeta:
         return {"ok": False, "error": f"«{clave}» no tiene carpeta en esta máquina"}
     carpeta = Path(r.carpeta).expanduser()
@@ -80,7 +79,7 @@ def leer(config, clave: str, dia: str = "") -> dict:
 
     r = declarado(config, clave)
     if r is None:
-        return {"ok": False, "error": f"no hay un resultado «{clave}» en [resultados]"}
+        return {"ok": False, "error": f"no hay un resultado «{clave}» en [vistas]"}
     if r.en and mod_bus.hay_bus(config) and r.en != mod_bus.maquina(config):
         alla = mod_bus.pedir(config, r.en, "resultado", {"clave": clave, "dia": dia}, espera=15)
         if alla.get("ok"):
@@ -101,9 +100,9 @@ def comentar_local(config, clave: str, dia: str, texto: str) -> dict:
     (un hilo, normalmente). Siempre `{"ok": …}`."""
     r = declarado(config, clave)
     if r is None:
-        return {"ok": False, "error": f"no hay un resultado «{clave}» en [resultados]"}
+        return {"ok": False, "error": f"no hay un resultado «{clave}» en [vistas]"}
     if not r.comentar:
-        return {"ok": False, "error": f"«{clave}» no recibe comentarios en esta máquina ([resultados.{clave}] comentar)"}
+        return {"ok": False, "error": f"«{clave}» no recibe comentarios en esta máquina ([vistas.{clave}] comentar)"}
     texto = (texto or "").strip()
     if not DIA.fullmatch(dia or ""):
         return {"ok": False, "error": f"«{(dia or '')[:12]}» no es un día (AAAA-MM-DD)"}
@@ -133,7 +132,7 @@ def comentar(config, clave: str, dia: str, texto: str) -> dict:
 
     r = declarado(config, clave)
     if r is None:
-        return {"ok": False, "error": f"no hay un resultado «{clave}» en [resultados]"}
+        return {"ok": False, "error": f"no hay un resultado «{clave}» en [vistas]"}
     if r.en and mod_bus.hay_bus(config) and r.en != mod_bus.maquina(config):
         return mod_bus.pedir(config, r.en, "resultado-comentar", {"clave": clave, "dia": dia, "texto": texto}, espera=70)
     return comentar_local(config, clave, dia, texto)

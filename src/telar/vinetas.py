@@ -8,7 +8,7 @@ si el documento sigue teniendo `de` casillas con ese texto. Si el documento camb
 cuántas lo dicen, o hay dos iguales y nadie dijo cuál, no se escribe nada y se dice.
 
 La primera vez que telar escribe una casilla le deja un id al final de la línea, `<!-- id: c-1a2b3c -->`
-(`nuevo_id`), y desde ahí se la busca por ese id: su dirección, `pendiente:c-1a2b3c` (telar.objetos), sigue
+(`nuevo_id`), y desde ahí se la busca por ese id: su dirección, `tarea:c-1a2b3c` (telar.objetos), sigue
 sirviendo aunque el documento cambie alrededor. Un id que ya está no se reescribe nunca, sea de telar o no.
 
 Se cambia una línea y nada más; el resto del archivo queda byte a byte como estaba (los finales de
@@ -32,6 +32,7 @@ import threading
 from pathlib import Path
 
 from telar import lectura
+from telar.direcciones import FORMA_CASILLA
 
 
 class ErrorDeVineta(Exception):
@@ -42,7 +43,7 @@ class ErrorDeVineta(Exception):
 #: `c` es de casilla, y la forma no se confunde con un id de tarea (`T84`: mayúscula y números, sin guion),
 #: así que un `<!-- id: … -->` dice de un vistazo si lo puso telar en una casilla o es el de una tarea. Seis
 #: cifras son 16 millones: dentro de un documento, `nuevo_id` evita las que ya están.
-FORMA_ID = re.compile(r"c-[0-9a-f]{6}")
+FORMA_ID = FORMA_CASILLA
 
 #: cualquier `<!-- id: … -->` del documento, cierre o no su línea: los que `nuevo_id` no repite
 _CUALQUIER_ID = re.compile(r"<!--\s*id:\s*([^\s<>]+?)\s*-->", re.I)
@@ -217,13 +218,17 @@ def _guardar(documento: Path, contenido: str) -> None:
 
 
 def escribir(documento: Path, cambio, *, texto: str = "", id: str = "", abierta: bool = True,
-             estable: bool = True, cual: int = 0, de: int = 0) -> tuple[int, str]:
+             estable: bool = True, cual: int = 0, de: int = 0, anota=None, que: str = "") -> tuple[int, str]:
     """Aplica `cambio` (línea → línea) a una casilla de `documento` y lo guarda. (número de línea desde 1,
     id de la casilla, o "" si no tiene).
 
     Con `id`, la casilla es la que tiene ese id, y si se da `texto` tiene que seguir diciendo eso; sin `id`,
     la única con ese `texto` (o la `cual`-ésima de `de`, `buscar`). Con `estable`, una casilla sin id que se cambia recibe uno (`nuevo_id`), en la
-    misma escritura. Si el cambio no cambia nada, no se escribe (ni se pone el id)."""
+    misma escritura. Si el cambio no cambia nada, no se escribe (ni se pone el id).
+
+    `anota(id, qué)` se llama después de escribir, para numerar el cambio (telar.cambios), con `que`: la acción como la
+    llama el tipo («completar», igual que una tarea con su archivo), o el nombre de `cambio` si no se dice. Quien escribe una casilla desde
+    telar la pasa (pruebas/test_cambios_enganches.py)."""
     documento = documento.resolve()  # un enlace se escribe en su destino, no se reemplaza por un archivo
     with _ESCRIBIENDO:
         contenido = _leer(documento)
@@ -244,12 +249,16 @@ def escribir(documento: Path, cambio, *, texto: str = "", id: str = "", abierta:
                 ident = id_de(nueva)  # "" si no se pudo poner (un comentario abierto)
             lineas[i] = nueva + resto
             _guardar(documento, "".join(lineas))
+            if anota is not None:
+                from telar.cambios import nombre_de
+
+                anota(ident, que or nombre_de(cambio))
     return i + 1, ident
 
 
-def cambiar(documento: Path, texto: str, cambio, *, abierta: bool = True) -> int:
+def cambiar(documento: Path, texto: str, cambio, *, abierta: bool = True, anota=None) -> int:
     """Como `escribir`, por el texto y sin ponerle id: el número de línea (desde 1)."""
-    return escribir(documento, cambio, texto=texto, abierta=abierta, estable=False)[0]
+    return escribir(documento, cambio, texto=texto, abierta=abierta, estable=False, anota=anota)[0]
 
 
 def linea(documento: Path, texto: str, *, id: str = "", cual: int = 0, de: int = 0) -> int:

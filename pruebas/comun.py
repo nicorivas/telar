@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import atexit
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -111,12 +112,16 @@ def aislar_sesion() -> Path:
         (casa / ".gitconfig").write_text(gitconfig, encoding="utf-8")
     os.environ["HOME"] = str(casa)
     os.environ[MARCA] = str(SESION)
+    # Lo que hacen las pruebas lo hace la persona, salvo la que diga otra cosa: sin terminal (pytest, el CI), telar lo tomaría
+    # por un agente y le exigiría la razón de cada cierre (telar.cambios.es_persona)
+    os.environ["TELAR_CAMBIO_QUIEN"] = "persona"
     # Las de la sesión de Claude Code y de otro multiplexor, con la lista de telar (que es la que se mantiene al día).
     # Se importa después de lo de arriba: nada de telar alcanza a leer el entorno de la persona.
     from telar import entorno
     for clave in [k for k in os.environ if k in entorno.QUITAR or entorno.ID_DE_SESION.fullmatch(k)]:
         del os.environ[clave]
     aislar_maquina()
+    aislar_servicios()
     return SESION
 
 
@@ -139,6 +144,103 @@ def aislar_maquina() -> None:
     puerta.ALOJADOS = m / "etc" / "alojados.d"
     puerta.SOCKETS = m / "run"
     persona.DIRECTORIO = m / "etc" / "personas.d"
+
+
+#: Los programas que cambian o consultan servicios, el reloj o la sesión de la máquina. Ninguna prueba los corre de
+#: verdad: la que llega a uno lleva su doble (un parche de quien lo llama, o uno suyo antes en el `PATH`).
+REALES = ("systemctl", "systemd-run", "loginctl", "launchctl", "crontab")
+
+
+def aislar_servicios() -> None:
+    """Que ninguna prueba alcance los servicios de la máquina. La suite corre en el servidor con la cuenta que tiene
+    ahí el bus y telar serve: el `systemctl --user reload telar-bus` de cambiar un rol, sin doble en 79 pruebas,
+    recargó el bus de verdad en cada corrida y cortó los mensajes de todos los hilos (16-dic-2026). Son tres capas; lo
+    que cae en las dos primeras queda en `intentos()` y hace fallar a la prueba (`_revisar_cada_prueba`):
+
+    - antes de todo en el `PATH`, un doble de cada uno de `REALES` que no hace nada y sale con error;
+    - el que una prueba corra por su ruta o con otro `PATH` se corta antes de lanzarlo (`_vigilar`);
+    - `XDG_RUNTIME_DIR` y el bus de D-Bus no son los de la persona: ni lo que se lance sin pasar por Python, con el
+      `PATH` de una shell de entrada, encuentra su systemd."""
+    sesion = SESION or aislar_sesion()
+    dobles = sesion / "dobles"
+    dobles.mkdir(exist_ok=True)
+    registro = shlex.quote(str(sesion / "intentos"))
+    for nombre in REALES:
+        doble = dobles / nombre
+        doble.write_text(f"""#!/bin/sh
+printf '%s\\n' "{nombre} $* · ${{PYTEST_CURRENT_TEST:-}}" >> {registro}
+echo "{nombre}: en las pruebas no se corre de verdad" >&2
+exit 97
+""", encoding="utf-8")
+        doble.chmod(0o755)
+    camino = [c for c in os.environ.get("PATH", os.defpath).split(os.pathsep) if Path(c).name != "dobles"]
+    os.environ["PATH"] = os.pathsep.join([str(dobles), *camino])
+    (sesion / "run").mkdir(mode=0o700, exist_ok=True)
+    os.environ["XDG_RUNTIME_DIR"] = str(sesion / "run")
+    os.environ.pop("DBUS_SESSION_BUS_ADDRESS", None)
+    if not getattr(sys, "_telar_vigilado", False):  # uno por proceso: un gancho de auditoría no se quita
+        sys._telar_vigilado = True
+        sys.addaudithook(_vigilar)
+
+
+def _vigilar(evento: str, datos: tuple) -> None:
+    """Corta el lanzamiento de uno de `REALES` que no sea un doble: los dobles viven en carpetas temporales."""
+    if evento not in ("subprocess.Popen", "os.posix_spawn", "os.exec"):
+        return
+    if evento == "subprocess.Popen":
+        programa, args, _, entorno = datos
+    else:
+        programa, args, entorno = datos
+    programa = os.fsdecode(programa)
+    if Path(programa).name not in REALES:
+        return
+    donde = programa if os.sep in programa else shutil.which(programa, path=(entorno or os.environ).get("PATH"))
+    if donde is None or _es_temporal(Path(donde)):
+        return
+    orden = args if isinstance(args, (str, bytes)) else " ".join(os.fsdecode(a) for a in args)
+    with open(SESION / "intentos", "a", encoding="utf-8") as f:
+        f.write(f"{os.fsdecode(orden)} · {os.environ.get('PYTEST_CURRENT_TEST', '')}\n")
+    raise PermissionError(f"{programa}: en las pruebas no se corre de verdad")
+
+
+def _es_temporal(ruta: Path) -> bool:
+    ruta = ruta.resolve()
+    return any(ruta.is_relative_to(Path(t).resolve()) for t in (SESION, tempfile.gettempdir(), "/tmp"))
+
+
+def intentos() -> list[str]:
+    """Lo que las pruebas de este proceso quisieron correr de `REALES` desde la última vez que se preguntó."""
+    try:
+        registro = SESION / "intentos"
+        lineas = registro.read_text(encoding="utf-8").splitlines()
+        registro.unlink()
+    except FileNotFoundError:
+        return []
+    return lineas
+
+
+def reproche(quiso: list[str]) -> str:
+    return "quiso correr servicios de verdad; ponle un doble a quien los llama:\n  " + "\n  ".join(quiso)
+
+
+def _revisar_cada_prueba() -> None:
+    """Toda prueba, herede o no de `Prueba` y la corra pytest o `unittest` (el CI), falla si quiso correr uno de
+    `REALES`. Se mira al final de su limpieza: lo primero que se agrega a `addCleanup` corre de último."""
+    correr = unittest.TestCase.run
+    if getattr(correr, "revisa_servicios", False):  # este archivo, importado con otro nombre
+        return
+
+    def run(self, result=None):
+        self.addCleanup(_ninguno, self)
+        return correr(self, result)
+
+    run.revisa_servicios = True
+    unittest.TestCase.run = run
+
+
+def _ninguno(prueba: unittest.TestCase) -> None:
+    if quiso := intentos():
+        prueba.fail(reproche(quiso))
 
 
 def _identidad_git() -> str:
@@ -248,6 +350,7 @@ def _quien_tiene(fd: int) -> str:
 
 
 aislar_sesion()
+_revisar_cada_prueba()
 
 
 try:
@@ -265,6 +368,7 @@ class Prueba(unittest.TestCase):
         entorno = {k: v for k, v in os.environ.items() if k.startswith("TELAR_")}
         for clave in entorno:
             del os.environ[clave]
+        os.environ["TELAR_CAMBIO_QUIEN"] = "persona"  # como en la sesión: la que hace de un agente pone su TELAR_HILO
         # Un HOME de verdad haría que `cargar()` leyera la config del que corre las
         # pruebas. Se apunta a una ruta que no existe y listo.
         hogar = os.environ.get("XDG_CONFIG_HOME")

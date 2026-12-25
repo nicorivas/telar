@@ -4,12 +4,30 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from comun import Prueba  # noqa: E402  (pone src/ en el camino)
 
 from telar import changelog
 
 DECL = changelog.declaracion("archivo: CHANGELOG.md\ncarpeta: changelog.d\n")
+RAIZ = Path(__file__).resolve().parents[1]
+
+
+class LosDeEsteRepositorio(Prueba):
+    def test_cada_fragmento_se_deja_fusionar(self):
+        """Los de `changelog.d/`, con el lector y la declaración que usa `telar hilo fusionar`: uno mal formado se ve antes."""
+        decl = changelog.declaracion((RAIZ / changelog.DECLARACION).read_text(encoding="utf-8"))
+        errores = []
+        for archivo in sorted((RAIZ / decl["carpeta"]).iterdir()):
+            ruta = archivo.relative_to(RAIZ).as_posix()
+            if changelog.es_fragmento(ruta, decl):
+                try:
+                    changelog.leer_fragmento(archivo.read_text(encoding="utf-8"), ruta, decl)
+                except changelog.ErrorDeChangelog as e:
+                    errores += e.errores
+        if errores:
+            self.fail("telar hilo fusionar rechazaría estos fragmentos:\n" + "\n".join(errores))
 
 
 class LaDeclaracion(Prueba):

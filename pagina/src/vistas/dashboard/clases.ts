@@ -1,8 +1,7 @@
 // De qué es cada cosa del calendario, para dibujarla y para contar las horas. Su tipo: una cita (con otras
 // personas, que no se mueve sola), un bloque propio (tiempo que la persona se reservó para algo, y que puede mover)
 // o la rutina (el almuerzo, un traslado, el cierre del día). Y su clase: la que dice el plan del día, o la que se
-// deduce del título. Lo usan el calendario (el día y la semana, en plan.ts y semana.ts) y «ahora» (también el
-// bloque que toca, `bloqueActual`).
+// deduce del título. Lo usan el calendario (el día y la semana, en plan.ts y semana.ts) y táctica (su Ahora y su Hacer).
 
 import { normalizar } from '../../estilo';
 import type { EventoCal } from './eventos';
@@ -79,16 +78,4 @@ export function cruces(vs: Visto[]): Map<string, { titulo: string; cita: boolean
         m.set(a.e.id, [...(m.get(a.e.id) ?? []), { titulo: b.e.titulo, cita: b.tipo === 'cita' }]);
     }
     return m;
-}
-
-/** El bloque que toca, para «ahora» (ahora.ts): el que contiene la hora; si no hay, el próximo; si el día terminó, el
- *  último. Entre dos que se pisan, el que empezó más tarde (la reunión que corta un bloque propio). Una cita que la
- *  persona rechazó no es en lo que está (sigue en el calendario, y se puede elegir ahí): durante ella toca lo que haya
- *  debajo, o lo que viene. -1 si no hay nada que tocar. */
-export function bloqueActual(evs: EventoCal[], ahora: number): number {
-    const vale = evs.map((e, i) => [e, i] as const).filter(([e]) => !queEs(e).rechazada);
-    const en = vale.filter(([e]) => e.inicio <= ahora && ahora < e.fin);
-    if (en.length) return en.sort((a, b) => b[0].inicio - a[0].inicio)[0][1];
-    const proximo = vale.find(([e]) => e.inicio > ahora);
-    return proximo ? proximo[1] : vale.length ? vale[vale.length - 1][1] : -1;
 }

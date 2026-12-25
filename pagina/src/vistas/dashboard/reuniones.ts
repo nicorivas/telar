@@ -1,11 +1,11 @@
-// Preparar una reunión desde el dashboard («ahora», el calendario): un hilo con el agente de su proyecto. Si no se
-// sabe de qué proyecto es, se pregunta, y la elección se recuerda para la serie (`telar reunion`).
+// Preparar una reunión desde el dashboard (táctica, el calendario): un hilo con el agente de su proyecto. Si no se
+// sabe de qué proyecto es, se pregunta, y la elección se recuerda para la serie (`POST /reunion`).
 
 import * as ui from '../../web/ui';
 import type { Opcion } from '../../web/ui';
 import * as cli from '../../cli';
 import { modelo } from '../../modelo';
-import { esServicio } from './proyectos';
+import { esProducto } from './proyectos';
 
 /** Un hilo con el agente preparando la reunión, y el teclado ahí. Lo que se le dice
  *  al agente lo decide `[agente] reunion` en la configuración de telar, no la página. */
@@ -29,7 +29,7 @@ export async function prepararReunion(titulo: string, hora: string, enlace: stri
 
 /** De qué proyecto es una reunión que no se pudo deducir: los sugeridos con su porqué, Gestión
  *  siempre, un proyecto nuevo con su nombre, y todos los proyectos para buscar. La elección se
- *  recuerda para la serie (`telar reunion --proyecto`). */
+ *  recuerda para la serie (`proyecto`). */
 async function elegirProyecto(titulo: string, hora: string, r: cli.JsonReunion): Promise<string | undefined> {
     type Item = Opcion & { valor?: string };
     const sep = (label: string): Item => ({ label, separador: true });
@@ -46,7 +46,7 @@ async function elegirProyecto(titulo: string, hora: string, r: cli.JsonReunion):
     if (todos.datos) {
         items.push(sep('todos los proyectos'));
         const vistos = new Set(sugeridos.map(c => c.ruta));
-        const lista = [...todos.datos.proyectos].filter(x => !vistos.has(x.ruta) && !esServicio(x))
+        const lista = [...todos.datos.proyectos].filter(x => !vistos.has(x.ruta) && !esProducto(x))
             .sort((a, b) => (b.modificado ?? '').localeCompare(a.modificado ?? ''));
         for (const x of lista) items.push({ label: x.nombre, description: `${x.ruta} · ${x.arquetipo}`, valor: x.ruta });
     }

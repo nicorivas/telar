@@ -53,11 +53,7 @@ const ESTADOS: { nombre: string; nota: string; html: () => string }[] = [
 /** «estados»: la ventana en cada estado, en cada tema elegido; «probar» la abre de verdad, con estos mundos de mentira. */
 export function seccionEstados<C>(columnas: C[], celda: Celda<C>, nombreColumna: (c: C) => string): string {
     const h = ['<section class="cat-mundos">',
-        '<p class="dim">Para cambiar de mundo (<code>componentes/mundos-ventana.ts</code>, <code>media/css/mundos.css</code>; lo vivo, '
-        + '<code>web/mundos-ventana.ts</code>): la abren ⌘M, un clic en el mundo de la banda y «cambiar de mundo» en ⌘K. Una tarjeta por mundo y '
-        + 'ambos al final: arriba su arte (<a href="#mundos/artes">los artes</a>), abajo su nombre en su color, su horario y si es el de ahora. '
-        + 'Las líneas van de borde a borde; ninguna esquina redondeada; lo que distingue cada una es su color y su dibujo. Teclas: ← → ↑ ↓, 1…n, '
-        + '⏎, h (volver al horario), e (editar), ⎋. Con «reducir movimiento», el arte quieto. En el teléfono, una bajo otra.</p>',
+        '<p class="dim">La abren ⌘M, un clic en el mundo de la banda y «cambiar de mundo» en ⌘K. Con el mouse encima, el dibujo se acelera. En el teléfono, una tarjeta bajo otra.</p>',
         '<p><a data-probar-mundos>probar</a><span class="dim"> · </span><a data-probar-mundos="diez">probar con diez</a>'
         + '<span class="dim"> · la abre de verdad con estos mundos de mentira: no pone ninguno, dice qué haría</span></p>'];
     for (const e of ESTADOS) {

@@ -20,7 +20,8 @@
 // una vez (el efecto de hover del arte, componentes/arte.ts). Hasta cuatro, en una fila; más, de a tres en filas hacia
 // abajo, y la ventana se desplaza (media/css/mundos.css). En el teléfono, una bajo otra.
 //
-// Da HTML; lo vivo (abrirla, las teclas, animar el arte, elegir) es web/mundos-ventana.ts. El catálogo la muestra en
+// Da HTML; lo vivo (abrirla, las teclas, animar el arte, elegir) es web/mundos-ventana.ts. La grilla, los números y el pie
+// son los de toda ventana de elegir uno (componentes/eleccion.ts), también la de modos. El catálogo la muestra en
 // /componentes#mundos, con los artes y un lugar para probar uno nuevo.
 
 import { esc } from '../estilo';
@@ -30,6 +31,9 @@ import { circulo } from './circulo';
 import { cuando, decirTramo, type Mundo, type MundoPuesto } from './modos-mundos';
 import { arte, arteDeMundo, cuadro, efectoDe } from './arte';
 import { ventana, type PropsVentana } from './ventana';
+import { columnas, grilla, teclasEleccion } from './eleccion';
+
+export { columnas };
 
 /** Lo que dice una tarjeta. */
 export interface TarjetaMundo {
@@ -49,10 +53,6 @@ export interface TarjetaMundo {
     /** el número que lo elige (1, 2… 10, 11) */
     tecla?: string;
 }
-
-/** Cuántas columnas: hasta cuatro tarjetas, todas en una fila; más, de a tres, en filas hacia abajo (la última de una
- *  fila corta se estira hasta el borde). Las que no caben a la vista se desplazan. */
-export const columnas = (n: number): number => (n <= 4 ? Math.max(1, n) : 3);
 
 /** Las tarjetas: cada mundo, en su orden, y ambos al final. */
 export function tarjetasDeMundos(p: MundoPuesto, mundos: readonly Mundo[], ahora: Date, fuera = ''): TarjetaMundo[] {
@@ -98,12 +98,7 @@ export function tarjetaMundo(m: TarjetaMundo, o: { indice?: number; estado?: 'ho
  *  fila queda corta, su última tarjeta se estira hasta el borde (`span-N`: así las líneas llegan siempre de borde a
  *  borde). */
 export function grillaMundos(ts: readonly TarjetaMundo[], o: { estados?: Record<number, 'hover' | 'foco'>; t?: number } = {}): string {
-    const cols = columnas(ts.length);
-    const sobra = ts.length % cols;
-    return `<div class="mt-grilla cols-${cols}" style="--mt-cols: ${cols}" role="group" aria-label="mundos">`
-        + ts.map((m, i) => tarjetaMundo(m, { indice: i, estado: o.estados?.[i], t: o.t,
-            span: sobra && i === ts.length - 1 ? cols - sobra + 1 : undefined })).join('')
-        + '</div>';
+    return grilla(ts.length, (i, span) => tarjetaMundo(ts[i], { indice: i, estado: o.estados?.[i], t: o.t, span }), { nombre: 'mundos' });
 }
 
 /** Los botones del pie: volver al horario (apagado si ya rige), editar los mundos y cerrar. */
@@ -118,8 +113,7 @@ export function botonesMundos(aMano: boolean): Boton[] {
 
 /** Lo que lleva la ventana (para `abrirVentana`, web/ventana.ts): el título con el planeta, la grilla y el pie. */
 export function propsVentanaMundos(ts: readonly TarjetaMundo[], o: { aMano: boolean; estados?: Record<number, 'hover' | 'foco'>; t?: number }): PropsVentana {
-    const n = ts.length;
-    const teclas = `<span class="mt-teclas">${n > columnas(n) ? '← → ↑ ↓' : '← →'} recorrer · ${n > 1 ? `1–${n}` : '1'} elegir · ⏎ poner</span>`;
+    const teclas = teclasEleccion(ts.length);
     return {
         titulo: 'mundos', iconos: `<span class="i mt-planeta">${I.planeta}</span>`, clase: 'ventana-mundos',
         ayuda: 'lo que se ve en la página; elegido a mano, dura hasta el próximo cambio del horario',

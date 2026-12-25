@@ -51,28 +51,17 @@
 }
 .tac-par > .tac-bloque { margin-top: var(--e-3); }
 
-/* Decidir, por cuenta: cada cuenta es un grupo (su cabecera, un submenú, y sus decisiones), con un poco de aire entre
-   uno y otro */
-.tac-grupo + .tac-grupo { margin-top: var(--e-1); }
+/* una decisión en su línea (Decidir y la pestaña «decisiones»), como cualquier fila: se corta con «…» y entera va en el globo.
+   Lo del final (las marcas, quién la plantea, su porqué) va en el tono de la meta: el color, solo el del porqué */
+.tac-sep { color: var(--texto-apagado); }
 
-/* lo que hay que decidir se lee entero: hasta dos líneas antes de cortarse (lo demás, en el globo), juntas como las de
-   un párrafo aunque la fila sea alta (la densidad amplia del teléfono). La primera queda a la altura de la meta: el aire
-   que sobra de la fila, repartido arriba y abajo */
-.tac-decision .item-texto {
-  --tac-linea: min(var(--item-alto), 1.35);
+/* la pestaña «decisiones» (src/componentes/decisiones.ts): los bloques de Táctica, uno debajo del otro. Una cerrada ya no
+   pide nada: su título, tenue */
+.dec-cerrada .item-titulo { color: var(--texto-tenue); }
 
-  display: -webkit-box;
-  overflow: hidden;
-  margin-block: calc((var(--item-alto) - var(--tac-linea)) * .5em);
-  line-height: var(--tac-linea);
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-/* las vías (decidir, aprobar, hacer tú, cerrar, lo sin clasificar) van una debajo de la otra, cada una un bloque. Su
-   cabecera la recorre en «Contestar» (un clic, o su tecla, a la derecha); cuántas, tenue. Una vía vacía es solo su
-   cabecera, apagada */
+/* los bloques de la izquierda (en vivo, Decidir, para después, contestadas) van uno debajo del otro, cada uno un bloque. La
+   cabecera de Decidir las recorre en «Contestar» (un clic, o su tecla, a la derecha); cuántas, tenue. Vacío, su cabecera
+   apagada y una fila que lo dice */
 .tac-vias { min-width: 0; }
 .tac-via-cab[data-accion] { cursor: pointer; }
 .tac-via-cab[data-accion]:hover .tac-nombre { color: var(--acento); }
@@ -83,44 +72,32 @@
 }
 .tac-via.vacia .tac-nombre { color: var(--texto-tenue); }
 
-/* lo que va bajo una fila (sus opciones, lo que dejó hecho y qué hacer con eso, la prueba de un cierre): una línea más,
-   a la altura del texto de la fila (tras sus dos ranuras), tenue; lo que se aprieta, en el color de las acciones, y lo
-   recomendado, en el del texto */
-.tac-detalle {
+/* los hilos detenidos, en tarjetas de decisión (tarjeta.css): bajo la cabecera de en vivo, apartadas del borde de
+   la columna por el margen de la pantalla y entre sí por el aire de las tarjetas. «leer más»: lo de «Contestar» (su
+   resumen, su ficha: contestar.css), sin su margen (ya está dentro de la tarjeta), y la línea de dónde es, tenue */
+.tac-tarjetas {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--h-2);
-  padding: 0 var(--item-pad-x) 0 calc(var(--item-pad-x) + 2 * var(--item-ranura) + var(--item-texto-sangria));
-  color: var(--texto-tenue);
-  line-height: min(var(--item-alto), 1.6);
+  flex-direction: column;
+  gap: var(--tarjeta-aire);
+  padding: var(--tarjeta-aire) var(--pantalla-margen) 0;
 }
-.tac-accion {
-  color: var(--item-accion);
-  white-space: nowrap;
+/* donde caben, en dos columnas del ancho de «Contestar» (una tarjeta más ancha aleja el verbo de lo que dice) */
+.tac-vivo > .tac-tarjetas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--contestar-ancho)), 1fr));
+  column-gap: calc(2 * var(--pantalla-margen));
+  align-items: start;
+}
+.tac-tarjeta {
+  & .contestar-resumen,
+  & .contestar-ficha { padding-inline: 0; }
+  & .tac-leer-donde { margin: 0; color: var(--texto-tenue); }
+}
+.tac-enlace {
+  color: var(--acento);
   cursor: pointer;
 
-  &:hover { color: var(--acento); }
-}
-/* las opciones, una por línea (suelen ser frases): cada una se corta antes de pisar el borde; entera, en el globo */
-.tac-opciones {
-  flex-direction: column;
-  align-items: flex-start;
-
-  & .tac-accion {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  & .recomendada { color: var(--item-color); }
-}
-.tac-reco { color: var(--texto-apagado); }
-.tac-prueba {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  &:hover { text-decoration: underline; }
 }
 
 /* lo que contestaste y espera al agente: su cabecera como la de una vía, con la próxima pasada a la derecha (en su color
@@ -131,10 +108,14 @@
 .tac-pasada.tono-atencion { color: var(--atencion); }
 .tac-contestada .item-accion.tono-tenue { cursor: default; }
 
-/* lo que no cabe en el tope y lo que dice que no hay nada: tenue; «+N más» lleva a Todo */
+/* lo que no cabe en el tope y lo que dice que no hay nada: tenue; «+N más» lleva adonde están todas */
 .tac-mas .item-titulo { color: var(--texto-tenue); }
 .tac-mas:hover .item-titulo { color: var(--acento); }
 .tac-nada .item-titulo { color: var(--texto-tenue); }
+
+/* lo que dejaste para después («ahora no»): la línea, tenue como «+N más»; desplegada, cada una con cuándo vuelve y
+   «volver a táctica» siempre a la vista, en el color de lo que se aprieta */
+.tac-despues-fila .item-accion { color: var(--acento); }
 
 /* la ficha de ahora: una tarjeta (tarjeta.css), con sus acciones siempre a la vista: es una sola, y es la de ahora */
 .tac-ficha .tarjeta-acciones {
@@ -145,6 +126,84 @@
 /* sus datos se parten en líneas en vez de cortarse: son pocos, y cada uno dice algo */
 .tac-ficha .tarjeta-pie { flex-wrap: wrap; }
 .tac-ficha .tarjeta-dato { flex: none; }
+
+/* Ahora desplegada: su cabecera es un botón entero (se llega con Tab, se abre con ⏎ o un clic), con la flecha de plegar
+   delante, como la cabecera de una sección; se ve como la de los demás bloques. Lo demás del bloque va bajo la ficha,
+   donde empieza su título, en partes con el aire de las tarjetas de Decidir: cada una con su nombre tenue y lo que abre a
+   la derecha. Los documentos (la preparación, la minuta, el Estado) en la letra de siempre y con un alto tope: lo entero se
+   abre con «abrir». Las filas (las tareas, los pendientes del proyecto) son ítems: van de borde a borde, como en Hacer */
+.tac-ahora-cab {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: var(--item-cabecera-peso);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover .tac-nombre,
+  &:focus-visible .tac-nombre { color: var(--acento); }
+  &:focus-visible { outline: 1px solid var(--acento); outline-offset: -1px; }
+}
+.tac-flecha {
+  align-self: center;
+  color: var(--texto-tenue);
+}
+.tac-ficha[data-accion] { cursor: pointer; }
+.tac-ahora-mas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tarjeta-aire);
+  padding: var(--tarjeta-aire) var(--pantalla-margen) var(--e-1) calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria));
+
+  & p { margin: 0; }
+  & ul { margin: 0; padding-left: var(--h-2); }
+}
+.tac-parte-dim { color: var(--texto-tenue); }
+.tac-parte-cab {
+  display: flex;
+  gap: var(--h-1);
+  align-items: baseline;
+}
+.tac-parte-nombre { color: var(--texto-tenue); }
+.tac-parte-abrir {
+  margin-left: auto;
+  color: var(--acento);
+  cursor: pointer;
+
+  &:hover { text-decoration: underline; }
+}
+.tac-paso { color: var(--texto); }
+.tac-ahora-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--h-2);
+
+  & a { color: var(--acento); cursor: pointer; }
+  & a:hover { text-decoration: underline; }
+}
+.tac-doc {
+  max-height: 22lh;
+  overflow: auto;
+  white-space: normal;
+
+  & :is(h1, h2, h3, h4, h5) { margin: var(--e-1) 0 0; color: var(--texto); font-size: inherit; font-weight: normal; text-transform: none; }
+  & :is(h1, h2, h3, h4, h5):first-child { margin-top: 0; }
+  & :is(p, ul, ol, table, pre, blockquote) { margin: 0 0 var(--e-1); }
+  & > :last-child { margin-bottom: 0; }
+  & :is(b, strong) { color: var(--texto); font-weight: normal; }
+  & :is(ul, ol) { padding-left: var(--h-2); }
+  & pre { white-space: pre-wrap; }
+  & img { max-width: 100%; }
+  & table { display: block; overflow-x: auto; border-collapse: collapse; }
+  & :is(td, th) { padding: 0 var(--h-1); border: var(--borde); vertical-align: top; }
+  & blockquote { padding-left: var(--h-1); border-left: var(--borde); color: var(--texto-tenue); }
+}
+/* las filas de una parte, de borde a borde como en Hacer: salen del sangrado de lo desplegado */
+.tac-filas > .item {
+  margin-inline: calc(-1 * (var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria))) calc(-1 * var(--pantalla-margen));
+}
 
 /* Ahora en una franja: una fila (un ítem), con lo que se decide (o lo que cabe) tenue después del título */
 .tac-franja .tac-dice { color: var(--texto-tenue); }
@@ -171,6 +230,33 @@
 @container tactica (max-width: 64ch) {
   .tac-edad,
   .tac-quehacer .item-sufijo { display: none; }
+
+  /* una decisión: el título, en hasta dos líneas, y lo del final debajo, en la suya; juntas como las de un párrafo aunque la
+     fila sea alta (la densidad amplia del teléfono) */
+  .tac-decision,
+  .dec-cerrada {
+    --tac-linea: min(var(--item-alto), 1.35);
+
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-block: calc((var(--item-alto) - var(--tac-linea)) * .5em);
+    line-height: var(--tac-linea);
+
+    & .item-texto {
+      display: -webkit-box;
+      white-space: normal;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+
+    & .item-fin {
+      grid-column: 2;
+      margin-left: 0;
+      padding-left: var(--item-texto-sangria);
+    }
+
+    & .item-meta { white-space: normal; }
+  }
 }
 
 /* lado a lado, donde caben: Decidir más ancho (es lo que más filas tiene), Hacer a su derecha tras una línea; las dos

@@ -107,6 +107,247 @@
   padding-left: var(--item-hueco);
 }
 
+/* La de decisión (tarjeta.ts, arriba, por qué): el marco de una ventana, sin fondo ni sombra (no está encima de nada); sin
+   el hover ni el cursor de la tarjeta entera (lo que se aprieta son sus filas); la banda abajo, de borde a borde, y sin
+   aire bajo ella, como una ventana con su pie. El contexto, hasta --tarjeta-lineas; los datos del pie se parten en líneas
+   (son pocos, y cada uno dice algo); mientras se manda una fila, las demás esperan */
+.item.tarjeta.decision {
+  padding-bottom: 0;
+  border: var(--ventana-borde);
+  cursor: default;
+
+  &:hover,
+  &.hover { background: none; }
+
+  & .tarjeta-cuerpo {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--tarjeta-lineas);
+  }
+
+  & .tarjeta-pie {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  & .tarjeta-dato { flex: none; max-width: 100%; }
+  &.enviando .tarjeta-fila:not(.en-curso) { opacity: .7; }
+}
+
+/* «leer más»: una línea tenue donde empieza el título (como lo plegado de «Contestar»: ▸ plegado, ▾ abierto) y, abierto,
+   lo que se lee, con aire entre sus partes */
+.tarjeta-leer {
+  grid-column: 2 / -1;
+  min-width: 0;
+  margin-top: var(--tarjeta-pie-arriba);
+  padding-left: var(--item-texto-sangria);
+}
+/* un botón (se llega con Tab y se abre con ⏎), con la cara de un enlace tenue */
+.tarjeta-leer-boton {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texto-tenue);
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible { color: var(--texto); }
+}
+.tarjeta-leer-cuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e-2);
+  margin-top: var(--e-2);
+  overflow-wrap: anywhere;
+}
+
+/* lo que pasó al apretar una fila (no salió): sobre la banda, donde empieza el título */
+.tarjeta-filas-aviso {
+  grid-column: 2 / -1;
+  margin: var(--e-2) 0 0;
+  padding-left: var(--item-texto-sangria);
+
+  &.falla { color: var(--peligro); }
+  &.info { color: var(--texto-tenue); }
+}
+
+/* la banda (como el pie de una ventana, boton.css): el aire que la aparta (--boton-pie-aire), una línea de borde a borde y
+   una fila por acción, con una línea entre una y otra. Cada fila es un botón entero: su ranura (el aro de una opción, su
+   ícono, o el círculo que gira mientras se manda) en la columna de las del inicio, lo que dice donde empieza el título (la
+   nota debajo, tenue) y el verbo a la derecha, en el color de lo que hace. Se aprieta entera: el hover de una fila, y con
+   el foco (⏎ la aprieta) el color de lo que hace, tenue, como un botón del pie. La banda sale del relleno de la tarjeta con
+   la misma medida que lo pone (--item-pad-x, en la misma letra), y cada fila la llena por estirarse (la columna flex), sin
+   un ancho propio: con `width: 100%`, su relleno se sumaba al ancho donde la caja es content-box (el dashboard, dia.css) y
+   la fila se salía de la tarjeta por la derecha */
+.tarjeta-filas {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  margin: var(--boton-pie-aire) calc(-1 * var(--item-pad-x)) 0;
+  border-top: var(--borde);
+}
+.tarjeta-fila {
+  --c: var(--boton-accion);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  margin: 0;
+  padding: var(--boton-celda-y) var(--item-pad-x);
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  & + .tarjeta-fila { border-top: var(--borde); }
+  &.peligro { --c: var(--boton-peligro); }
+  &:not(:disabled):hover { background: var(--boton-hover); }
+  &:not(:disabled):focus { background: color-mix(in srgb, var(--c) var(--boton-foco), transparent); }
+  &:disabled { cursor: default; }
+}
+.tarjeta-fila-marca {
+  color: var(--texto-tenue);
+
+  & .circulo { margin-top: calc((1lh - var(--circulo-d, 1em)) / 2); }
+}
+.tarjeta-fila:not(:disabled):hover .tarjeta-fila-marca,
+.tarjeta-fila:not(:disabled):focus .tarjeta-fila-marca,
+.tarjeta-fila.en-curso .tarjeta-fila-marca { color: var(--c); }
+.tarjeta-fila-txt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-left: var(--item-texto-sangria);
+  overflow-wrap: anywhere;
+}
+.tarjeta-fila-nota { color: var(--texto-tenue); }
+.tarjeta-fila-firme { color: var(--peligro); white-space: nowrap; }
+.tarjeta-fila-rec {
+  color: var(--texto-tenue);
+  white-space: nowrap;
+
+  & .i { color: var(--atencion); }
+}
+.tarjeta-fila-verbo {
+  padding-left: var(--item-hueco);
+  color: var(--c);
+  white-space: nowrap;
+}
+.tarjeta-fila:disabled .tarjeta-fila-verbo { color: var(--boton-apagado); }
+
+/* la de otra respuesta, escrita ahí (tarjeta.ts, `filaCampo`): no es un botón, así que no se marca al pasar. El campo, sin
+   caja, con su línea abajo que toma el acento mientras se escribe (como la barra de mensaje, mensaje.css): crece con lo
+   escrito hasta --tarjeta-campo-lineas y después corre por dentro. A la derecha, abrirla en «Contestar» (tenue) y enviar
+   (en el acento con algo escrito), cada uno en una celda cuadrada */
+.tarjeta-fila.tarjeta-fila-campo {
+  cursor: text;
+
+  &:hover { background: transparent; }
+}
+.tarjeta-campo {
+  display: block;
+  width: 100%;
+  max-height: calc(var(--tarjeta-campo-lineas) * 1lh);
+  height: auto;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: 0 1px 0 var(--mensaje-campo-linea);
+  color: var(--texto);
+  font: inherit;
+  line-height: inherit;
+  resize: none;
+  overflow-y: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar { display: none; }
+  &::placeholder { color: var(--texto-tenue); }
+  &:focus { box-shadow: 0 1px 0 var(--mensaje-campo-foco); }
+  &:disabled { color: var(--texto-tenue); }
+}
+/* en el escritorio, los íconos van a su columna, arriba a la derecha (la fila no lleva nota: basta el placeholder) */
+.tarjeta-fila-campo {
+  & > .item-inicio { grid-row: 1; }
+  & > .tarjeta-fila-txt { grid-row: 1; grid-column: 2; }
+}
+.tarjeta-campo-pie { display: contents; }
+.tarjeta-campo-pie > .tarjeta-campo-fin { grid-row: 1; grid-column: 3; }
+.tarjeta-fila-campo:focus-within .tarjeta-fila-marca { color: var(--acento); }
+/* abrir y enviar, apartados con el hueco de la casa entre íconos de acción (el cuarto); enviar, con su ícono pegado a la
+   derecha de su celda: termina donde terminan los verbos de las filas de arriba */
+.tarjeta-campo-fin {
+  display: flex;
+  gap: var(--hueco-cuarto);
+  padding-left: var(--item-hueco);
+}
+.tarjeta-campo-abrir,
+.tarjeta-campo-enviar {
+  flex: none;
+  height: 1lh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--texto-tenue);
+  font: inherit;
+  line-height: inherit;
+  text-align: center;
+  cursor: pointer;
+  inline-size: calc(var(--item-alto) * 1em);
+
+  &:not(:disabled):hover,
+  &:focus { color: var(--texto); }
+  &:disabled { cursor: default; }
+}
+.tarjeta-campo-enviar { text-align: end; }
+.tarjeta-campo-enviar.listo:not(:disabled) { color: var(--acento); }
+
+/* en el teléfono: el campo, un blanco táctil (su línea, al medio de --tactil: el relleno completa lo que falta), y abrir y
+   enviar, cuadrados del mismo alto; al escribir, la fila sube sobre el teclado. Su alto no depende del box-sizing, que
+   cambia según dónde esté (border-box en la página, content-box en el dashboard): sin escribir, `auto` (una línea, rows=1,
+   más su relleno); al escribir, lo que mide web/tarjeta-campo.ts, que cuenta cuál rige */
+.angosto .tarjeta-campo { padding-block: calc((var(--tactil) - 1lh) / 2); }
+.angosto :is(.tarjeta-campo-abrir, .tarjeta-campo-enviar) {
+  height: var(--tactil);
+  inline-size: var(--tactil);
+}
+.angosto .tarjeta-fila.tarjeta-fila-campo { padding-block: var(--boton-celda-y); }
+/* y el campo, a todo el ancho de la columna del texto (hasta donde terminan los verbos); debajo, en una fila, los íconos
+   a la derecha, alineados con los verbos. El ícono de la ranura, a la altura de la primera línea del campo
+   (como el aro de las otras filas: el relleno táctil del campo la baja) */
+.angosto .tarjeta-fila-campo {
+  & > .tarjeta-fila-txt { grid-column: 2 / -1; }
+  & > .item-inicio { margin-top: calc((var(--tactil) - 1lh) / 2); }
+
+  & .tarjeta-campo-pie {
+    display: flex;
+    flex-wrap: wrap;
+    grid-row: 2;
+    grid-column: 2 / -1;
+    align-items: start;
+    column-gap: var(--hueco-cuarto);
+  }
+
+  & .tarjeta-campo-pie > .tarjeta-campo-fin {
+    margin-left: auto;
+    padding-left: 0;
+  }
+}
+
+/* en el teléfono, cada fila es un blanco táctil: una línea centrada en --tactil; las de más líneas, lo que pidan */
+.angosto .tarjeta-fila { padding-block: max(var(--boton-celda-y), (var(--tactil) - 1lh) / 2); }
+
 /* varias tarjetas: una debajo de otra, apartadas con aire (lo de la misma clase se separa con lo mínimo) */
 .lista-tarjetas {
   display: flex;

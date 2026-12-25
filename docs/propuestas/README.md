@@ -2,10 +2,11 @@
 
 Aquí está solo lo que falta hacer. Cómo es telar hoy está en [../arquitectura.md](../arquitectura.md);
 lo que ya cambió, en el CHANGELOG y en git. Cuando algo de una propuesta se construye, su diseño pasa a
-`arquitectura.md` (o a `configuracion.md`) y sale de aquí.
+`arquitectura.md` (o a `configuracion.md`) y sale de aquí. Lo que telar cree, y contra lo que se mide cada
+propuesta, está en [../principios.md](../principios.md).
 
-Para retomar el trabajo después de empezar de cero: lee `arquitectura.md`, después esta lista, y toma
-el primer paso sin hacer de la primera propuesta.
+Para retomar el trabajo después de empezar de cero: lee `principios.md` y `arquitectura.md`, después esta
+lista, y toma el primer paso sin hacer de la primera propuesta.
 
 ## El plan, en orden
 
@@ -15,17 +16,20 @@ el primer paso sin hacer de la primera propuesta.
 2. **[primitivas.md](primitivas.md)**: pocas piezas de las que se arma todo (objetos con dirección,
    mensajes con modos, el encargo, el lugar y los worktrees, vistas, disparadores, permisos), y
    `telar commit` en todas partes.
+   Su revisión, **[primitivas-revision.md](primitivas-revision.md)** (15-dic; decidido, rige): el inventario de cada
+   pieza contra el código y los principios, un núcleo de ocho (con la decisión y el cambio) y el orden para fundir.
    El paso 3, el agente como definición, tiene su diseño aparte:
    **[agente-como-definicion.md](agente-como-definicion.md)** (`agente.toml`: qué es, cómo convive con lo de
    hoy y las decisiones que faltan). Su primer paso está hecho.
    El paso 4, los mensajes con modos y el Encargo, también:
    **[mensajes-con-modos.md](mensajes-con-modos.md)** (aviso, pedido y encargo; el Encargo como
    objeto; cómo se funde `telar encargar`). Su primer paso está hecho.
+   El aviso de cierre de un encargo, que llega duplicado y como pedido: **[aviso-de-cierre.md](aviso-de-cierre.md)** (2-dic; nada decidido).
    El paso 6, las vistas, también: **[vistas.md](vistas.md)** (`[vistas]`: qué se muestra y dónde aparece, qué
-   tablas reemplaza y cómo conviven). Su primer paso está hecho.
+   tablas reemplaza y cómo conviven). Hecho, salvo retirar la forma de antes (16-dic).
    El paso 7, los disparadores y el estado deseado, también: **[disparadores.md](disparadores.md)**
    (`[disparadores]`: un reloj, una tecla o un cambio; qué reconciliaría el nodo y por qué por ahora solo avisa).
-   Su primer paso está hecho.
+   Cerrada el 16-dic por el paso 6 de primitivas-revision.md: son periódicos con `al`.
    El paso 8, los permisos, también: **[permisos.md](permisos.md)** (sujetos, la solicitud de permiso como objeto,
    `[permisos]` en el manifiesto de un módulo; quién contesta y qué se hace cumplir, por decidir). Su primer paso
    está hecho.
@@ -52,9 +56,9 @@ el primer paso sin hacer de la primera propuesta.
 10. **[codigos.md](codigos.md)**: los códigos que un hilo nombra (`H3`, `PEN-07`, `T84`) en una hoja al lado de su
    conversación, con lo que son, para buscarlos y ver su detalle, sin que nadie los declare. Hecho (el escáner, la
    hoja y los enlaces); quedan ideas para después.
-11. **[componentes.md](componentes.md)**: la librería de componentes de la página (buscador, orden, nuevo, sección,
-   ventana), con su jerarquía y el catálogo navegable por ella; se trabaja de noche, en una rama que se revisa de
-   día. Hechos el ítem, el círculo, los temas, las densidades y el catálogo.
+11. **[componentes.md](componentes.md)**: el taller de la librería de componentes: en qué va, qué sigue (las láminas que
+   faltan, el campo, la acción) y cómo se trabaja de noche, en una rama que se revisa de día. Lo que rige salió de
+   aquí: está en el catálogo y en [el sistema de diseño](../diseno.md).
    **[auditoria-proyectos.md](auditoria-proyectos.md)**: la pestaña «proyectos» medida contra esos principios (26-nov):
    seis faltas graves (el nombre que se pierde, nada de borde a borde, filas y cabeceras a mano, el detalle sin barra,
    el detalle en una columna, el divisor corto), las menores y el orden para arreglarlas. Nada decidido.
@@ -72,7 +76,7 @@ el primer paso sin hacer de la primera propuesta.
 12. **[lo-que-espera-a-la-persona.md](lo-que-espera-a-la-persona.md)**: una sola bandeja para lo que un agente le
    pide decidir a la persona (permisos, preguntas en vivo, propuestas en tareas, retenidos) y la pregunta que vive
    como archivo en el repositorio; qué está duplicado entre los avisos de hoy. Hecho el paso 1 (la bandeja de solo
-   lectura: `telar esperas` y la pestaña «te esperan»); lo demás, por decidir.
+   lectura: `telar esperas` y la pestaña «te esperan», que se sacó el 3-dic-2026: lo ve táctica); lo demás, por decidir.
 13. **[orden-por-modos.md](orden-por-modos.md)**: la página ordenada por lo que hace la persona, en dos ejes. Uno es
    el modo: Táctica (decidir y hacer), Estrategia (mirar con calma), Foco y Todo (ver y buscar todo). El otro es el
    mundo (trabajo, personal). Decidido en lo grande; se construye por pasos.
@@ -87,6 +91,11 @@ el primer paso sin hacer de la primera propuesta.
    que se hizo: un archivo por rutina, comprobadores por clase de prueba y una vista que calcula atrasada, toca hoy,
    esta semana, al día y sin prueba definida; a mano solo lo que no tiene prueba. Prototipo en `/componentes#rutinas`;
    nada construido.
+17. **[campos-y-aspectos.md](campos-y-aspectos.md)**: que las animaciones se parezcan a una referencia (22-dic): qué se
+   adoptó, qué quedó afuera y por qué. Construida, en el catálogo; falta decidir si alguna va a las vistas.
+18. **[tareas-por-proyecto.md](tareas-por-proyecto.md)**: tareas de archivo en la carpeta de cada proyecto, en un
+   repositorio que varias personas escriben con un editor, con quién la tiene, qué la cierra y un validador (23-dic).
+   Hecho: leerlas, escribirlas, validarlas, convertir una casilla, cerrar con razón, «mías» y exigir los campos al crear.
 
 ## Cómo se escribe una propuesta
 

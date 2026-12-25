@@ -71,6 +71,9 @@ def agregar_local(config, dia: str, evento: str, texto: str, *, de: str, titulo:
     tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, f)
+    from telar import cambios
+
+    cambios.anotar(config, "notas", f"nota:{dia}/{evento}", "agregar", por=de.strip())
     return {"ok": True, "dia": dia, "evento": evento, "nota": nota}
 
 

@@ -59,6 +59,24 @@ class LaLlave(Prueba):
         self.assertEqual(c.post("/api/algo", headers={"Origin": "https://ajeno.example"}).status_code, 403)
         self.assertEqual(c.post("/api/algo").status_code, 200)  # sin Origin (curl): manda la llave
 
+    def test_lo_que_carga_un_html_dibujado_pasa_sin_llave(self):
+        """El iframe aislado de un .html no lleva la cookie: lo de su carpeta lo autoriza el boleto de la dirección
+        (telar.api, `/archivos/carpeta`), y la llave nunca llega al iframe. Lo demás de /api/archivos sigue con llave."""
+        interna = FastAPI()
+
+        @interna.get("/archivos/carpeta/{boleto}/{resto:path}")
+        def carpeta(boleto: str, resto: str):
+            return {"boleto": boleto, "resto": resto}
+
+        @interna.get("/archivos/ver")
+        def ver():
+            return {"ok": True}
+
+        c = TestClient(api_web.crear(interna, clave="llave-de-prueba"), base_url="http://telar:8780")
+        self.assertEqual(c.get("/api/archivos/carpeta/b.f/assets/x.png").json(), {"boleto": "b.f", "resto": "assets/x.png"})
+        self.assertEqual(c.get("/api/archivos/ver").status_code, 403)
+        self.assertEqual(c.get("/api/archivos/carpetas").status_code, 403)
+
 
 class UnaPestanaComoApp(Prueba):
     """`/pestana/<nombre>/`: la página con solo esa pestaña, para instalarla aparte en el teléfono, con su manifiesto y el
@@ -83,11 +101,14 @@ class UnaPestanaComoApp(Prueba):
         import tempfile
         from pathlib import Path
 
+        from telar import modulos
+
         with tempfile.TemporaryDirectory() as d:
             png = Path(d) / "icono.png"
             # un PNG de 256 x 256: basta la cabecera para saber su lado
             png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + (256).to_bytes(4, "big") * 2 + b"\x08\x06\x00\x00\x00")
-            m = SimpleNamespace(nombre="chat", pestana={"nombre": "chats"}, icono=png)
+            m = modulos.leer("chat", Path(d), texto='icono = "icono.png"\n[vistas.pestana]\naparece = "pestana"\n'
+                                                    'nombre = "chats"\ncomando = ["x"]\n')
             c = self._con((m,))
             r = c.get("/pestana/chats/manifest.webmanifest")
             self.assertEqual(r.status_code, 200)
@@ -402,8 +423,8 @@ class LaTerminal(Prueba):
 
 
 class LosAvisos(Prueba):
-    """`/eventos`: la página se entera al tiro de que cambió algo de telar («hilos») o llegó la foto de otra máquina
-    («espejos»); lo que se reescribe solo cada tanto (los vivos, los candados) no avisa."""
+    """`/eventos`: la página se entera al tiro de que cambió una colección, y hasta qué número (telar.cambios); lo que telar
+    reescribe cada tanto sin que nada cambie no avisa."""
 
     def setUp(self):
         super().setUp()
@@ -413,39 +434,111 @@ class LosAvisos(Prueba):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.estado = Path(self.tmp.name)
-        (self.estado / "espejos").mkdir()
 
-    def test_lo_quieto_no_cuenta_y_lo_demas_si(self):
-        (self.estado / "vivos").write_text("{}")
-        (self.estado / "atencion.json.lock").write_text("")
-        (self.estado / "commits.log").write_text("x")
-        (self.estado / ".candado").write_text("")
-        self.assertEqual(api_web._firma_carpeta(self.estado), ())
-        (self.estado / "atencion.json").write_text("{}")
-        (self.estado / "foco.log").write_text("x")
-        self.assertEqual([n for n, _ in api_web._firma_carpeta(self.estado)], ["atencion.json", "foco.log"])
-
-    def test_avisa_hilos_y_espejos_cuando_cambian(self):
+    def leer(self, pasos):
+        """Corre `pasos(siguiente)` sobre los avisos; `siguiente()` da el próximo, sin la serie."""
         import asyncio
-        import os
 
-        async def leer():
+        async def todo():
             g = api_web._eventos(SimpleNamespace(estado=self.estado))
             self.assertTrue((await g.__anext__()).startswith("retry:"))
-            (self.estado / "atencion.json").write_text("{}")
-            self.assertEqual(await g.__anext__(), "data: hilos\n\n")
-            os.utime(self.estado / "vivos", None) if (self.estado / "vivos").exists() else None
-            (self.estado / "espejos" / "otra.json").write_text("{}")
-            self.assertEqual(await g.__anext__(), "data: espejos\n\n")
-            # un botón de la ventana de un módulo, o el «no molestar» (telar.servicios.ventanas): solo «ventanas»
-            (self.estado / "ventanas").mkdir()
-            (self.estado / "ventanas" / "cambio").write_text("1")
-            self.assertEqual(await g.__anext__(), "data: ventanas\n\n")
+
+            async def siguiente():
+                dato = (await g.__anext__()).removeprefix("data: ").strip()
+                return dato.rpartition(":")[0]
+
+            await pasos(siguiente)
             await g.aclose()
 
-        asyncio.run(asyncio.wait_for(leer(), 5))
+        asyncio.run(asyncio.wait_for(todo(), 10))
+
+    def test_avisa_el_numero_de_lo_que_cambia(self):
+        from telar import cambios
+
+        cambios.anotar(self.estado, "hilos", "hilo:Faro")
+
+        async def pasos(siguiente):
+            # al conectarse, hasta dónde va cada una
+            self.assertEqual(await siguiente(), "hilos:1")
+            cambios.anotar_varios(self.estado, "tareas", [("tarea:T1", "crear"), ("tarea:T2", "crear")])
+            self.assertEqual(await siguiente(), "tareas:2")
+            cambios.recibir(self.estado, "puerto", "tareas", "abc", [{"n": 1}])
+            self.assertEqual(await siguiente(), "tareas@puerto:1")
+            cambios.anotar(self.estado, "hilos", "hilo:Faro")
+            self.assertEqual(await siguiente(), "hilos:2")
+
+        self.leer(pasos)
+
+    def test_lo_que_se_reescribe_igual_no_avisa(self):
+        from telar import cambios
+        from telar import config as mod_config
+        from telar import estado as mod_estado
+
+        est = mod_estado.abrir(mod_config.Config(estado=self.estado))
+
+        async def pasos(siguiente):
+            est.guardar_ajenos({"Faro": {"maquina": "puerto"}})
+            est.guardar_ajenos({"Faro": {"maquina": "puerto"}})
+            (self.estado / "vivos").write_text("{}")
+            self.assertEqual(cambios.numeros(self.estado), {})
+            est.archivar("Molino")
+            hasta = cambios.ultimo(self.estado, "hilos").n
+            est.archivar("Molino")
+            self.assertEqual(await siguiente(), f"hilos:{hasta}", "archivar lo archivado no es un cambio")
+
+        self.leer(pasos)
+
+    def test_mientras_alguien_oye_se_vigila(self):
+        from telar import vigilancia
+
+        self.assertFalse(vigilancia.hay_quien_mire())
+        from telar import cambios
+
+        cambios.anotar(self.estado, "hilos")
+
+        async def pasos(siguiente):
+            await siguiente()
+            self.assertTrue(vigilancia.hay_quien_mire())
+
+        self.leer(pasos)
+        self.assertFalse(vigilancia.hay_quien_mire())
 
     def test_sin_configuracion_no_hay_avisos(self):
         c = _app()
         c.get("/?k=llave-de-prueba")
         self.assertEqual(c.get("/eventos").status_code, 404)
+
+    def _con_avisos(self, clave="llave-de-prueba"):
+        c = TestClient(api_web.crear(FastAPI(), clave="llave-de-prueba", config=SimpleNamespace(estado=self.estado)))
+        c.cookies.set(api_web.COOKIE, clave)
+        return c
+
+    def test_por_un_websocket_que_no_ocupa_las_conexiones_del_navegador(self):
+        from telar import cambios, vigilancia
+
+        cambios.anotar(self.estado, "hilos", "hilo:Faro")
+        with self._con_avisos() as c:
+            with c.websocket_connect("/eventos", headers={"origin": "http://testserver"}) as ws:
+                self.assertEqual(ws.receive_text().rpartition(":")[0], "hilos:1")
+                self.assertTrue(vigilancia.hay_quien_mire())
+                cambios.anotar(self.estado, "tareas", "tarea:T1")
+                self.assertEqual(ws.receive_text().rpartition(":")[0], "tareas:1")
+        self.assertFalse(vigilancia.hay_quien_mire(), "la página se fue: ya nadie mira")
+
+    def test_el_websocket_se_cierra_al_apagarse_telar(self):
+        from starlette.websockets import WebSocketDisconnect
+
+        with self._con_avisos() as c, c.websocket_connect("/eventos", headers={"origin": "http://testserver"}) as ws:
+            with mock.patch.object(api_web, "APAGANDO", True), self.assertRaises(WebSocketDisconnect) as e:
+                ws.receive_text()
+        self.assertEqual(e.exception.code, 1012)
+
+    def test_el_websocket_pide_la_llave_y_el_origen(self):
+        from starlette.websockets import WebSocketDisconnect
+
+        casos = [("otra", {"origin": "http://testserver"}), ("llave-de-prueba", {"origin": "https://ajeno.example"}),
+                 ("llave-de-prueba", {})]
+        for clave, cabeceras in casos:
+            with self.subTest(clave=clave, cabeceras=cabeceras), self.assertRaises(WebSocketDisconnect):
+                with self._con_avisos(clave).websocket_connect("/eventos", headers=cabeceras) as ws:
+                    ws.receive_text()

@@ -8,6 +8,9 @@
                                          <agentes>/_eliminados/ (no se borra nada)
     telar agentes eliminados             los que se pueden traer de vuelta
     telar agentes restaurar faro         traerlo de vuelta: su carpeta y lo que esta máquina tenía de él
+    telar agentes argumentos <hilo> [--carpeta C]   con qué argumentos corre su agente en esta máquina, si es el de
+                                         un residente (lo pregunta otra máquina antes de abrirlo aquí)
+    telar agentes liberar [--en X]       cerrar sesiones ociosas hasta caber bajo [agente] max_vivos
 
 Nuevo crea al agente donde viven los agentes (`[agentes] en`; en otra máquina, pidiéndoselo por el bus: si no
 responde, no crea nada) y commitea y sube su carpeta, para que llegue a las otras copias del repositorio.
@@ -27,6 +30,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from telar import agentes as mod_agentes
+from telar import bus as mod_bus
+from telar import encargos
 from telar.ordenes import _comun
 
 AYUDA = "Los agentes residentes y lo que declara cada uno en su agente.toml."
@@ -37,6 +42,10 @@ def main(argv: list[str], ctx) -> int:
         return _nuevo(argv[1:], ctx)
     if argv and argv[0] in ("eliminar", "restaurar", "eliminados"):
         return _eliminar(argv[0], argv[1:], ctx)
+    if argv and argv[0] == "liberar":
+        return _liberar(argv[1:], ctx)
+    if argv and argv[0] == "argumentos":
+        return _argumentos(argv[1:], ctx)
     p = _comun.analizador("agentes", AYUDA)
     p.epilog = __doc__
     p.add_argument("agente", nargs="?", default="", help="uno solo: su carpeta o su nombre")
@@ -78,6 +87,91 @@ def main(argv: list[str], ctx) -> int:
     return 0
 
 
+def _argumentos(argv: list[str], ctx) -> int:
+    """`telar agentes argumentos <hilo>`: lo que su agente lleva en la línea de comando aquí, si es el de un residente."""
+    import shlex
+
+    from telar import agente as mod_agente
+    from telar.agente import ErrorDeAgente, lanzar
+
+    p = _comun.analizador("agentes argumentos", "Con qué argumentos corre aquí el agente de un hilo, si es residente.")
+    p.add_argument("hilo")
+    p.add_argument("--carpeta", default="", help="la carpeta del hilo, si tiene (por defecto, se lo busca por su nombre)")
+    p.add_argument("--json", action="store_true", help="el resultado, en una línea")
+    o, codigo = _comun.parsear(p, argv)
+    if o is None:
+        return codigo
+    residente = lanzar.residente_de(ctx.config, o.hilo, Path(o.carpeta).expanduser() if o.carpeta else None)
+    try:
+        motor = mod_agente.obtener(ctx.config.agente.nombre, ctx.config) if ctx.config.agente.nombre else None
+    except ErrorDeAgente as e:
+        return _comun.queja(str(e))
+    argumentos = mod_agentes.argumentos_de(residente, motor) if residente is not None else []
+    if o.json:
+        return _comun.escribir_json({"hilo": o.hilo, "agente": residente.clave if residente else "", "argumentos": argumentos})
+    if residente is None:
+        print(_comun.tenue(f"«{o.hilo}» no es el hilo de un agente residente"))
+    else:
+        print(shlex.join(argumentos) or _comun.tenue("ninguno"))
+    return 0
+
+
+def _liberar(argv: list[str], ctx) -> int:
+    p = _comun.analizador("agentes liberar", "Cerrar sesiones ociosas hasta caber bajo [agente] max_vivos.")
+    p.add_argument("--en", default=None, metavar="REMOTO", help="en esa máquina de [remotos]; «aqui» para esta")
+    p.add_argument("--json", action="store_true", help="el resultado, en una línea")
+    o, codigo = _comun.parsear(p, argv)
+    return codigo if o is None else liberar(ctx, en=o.en, json=o.json)
+
+
+def _en(ctx, en: str | None, agente: str = "") -> str:
+    """La máquina donde se hace: la que se dijo, o la del agente (`[agentes.<carpeta>] en`, `[agentes] en`). "" si es
+    aquí, también si la que se nombra es esta: lo que otra máquina pide no rebota."""
+    if en is None:
+        propio = next((a for a in mod_agentes.descubrir(ctx.config) if agente and agente in (a.clave, a.nombre)), None)
+        en = (propio.en if propio and propio.en else "") or ctx.config.agentes_en
+    return "" if en in ("", "aqui") or en == mod_bus.maquina(ctx.config) else en
+
+
+def liberar(ctx, *, en: str | None = None, json: bool = False) -> int:
+    """`telar agentes liberar`: cerrar sesiones ociosas hasta caber bajo `[agente] max_vivos`, donde viven los agentes."""
+    if alla := _en(ctx, en):
+        from telar.ordenes.periodicos import en_otra
+
+        return en_otra(ctx, alla, "agentes", ["liberar", *(["--json"] if json else [])])
+    cerrados = encargos.liberar(ctx.config, 0)
+    if json:
+        return _comun.escribir_json({"cerrados": cerrados})
+    print(f"cerré {', '.join(cerrados)}" if cerrados else "nada que cerrar: caben bajo el tope (o no hay tope)")
+    return 0
+
+
+def sin_el_bus(ctx, quien: str, texto: str, *, en: str | None = None, json: bool = False) -> int:
+    """Un encargo a un agente sin pasar por el bus de esta máquina: aquí, o por ssh en la del agente, con la misma orden
+    (`telar mensaje … --modo encargo`), que allá usa su bus si contesta. Es lo que hace `telar mensaje` cuando el bus no
+    lo recibió."""
+    if alla := _en(ctx, en, quien):
+        from telar.ordenes.mensaje import remitente
+        from telar.ordenes.periodicos import en_otra
+
+        return en_otra(ctx, alla, "mensaje", [quien, texto, "--modo", "encargo", "--de", remitente(ctx),
+                                              *(["--json"] if json else [])], aqui=False)
+    todos = mod_agentes.descubrir(ctx.config)
+    agente = next((a for a in todos if quien in (a.clave, a.nombre)), None)
+    if agente is None:
+        hay = ", ".join(a.clave for a in todos) or "ninguno: [agentes] carpeta en la configuración"
+        return _comun.queja(f"no hay un agente «{quien}» (hay: {hay})")
+    try:
+        r = encargos.encargar(ctx, agente, texto)
+    except encargos.ErrorDeEncargo as e:
+        return _comun.queja(str(e))
+    if json:
+        return _comun.escribir_json(r)
+    print(f"{agente.nombre}: {r['estado']} · {r.get('direccion', '')}"
+          + (f" · cerré {', '.join(r['cerrados'])}" if r.get("cerrados") else ""))
+    return 0
+
+
 def _uno(a) -> None:
     print(_comun.fuerte(a.nombre) + _comun.tenue(f"  agente:{a.clave}  {a.carpeta}"))
     print(f"  definición   {a.definicion or _comun.tenue('sin agente.toml: lo de siempre')}")
@@ -87,6 +181,8 @@ def _uno(a) -> None:
     print(f"  modelo       {a.modelo or _comun.tenue('el de la configuración')}")
     print(f"  residente    {'sí' if a.residente else 'no: lo que le llega espera en su casilla'}")
     print(f"  hilos        {', '.join(a.hilos)}")
+    if a.contexto:
+        print(f"  contexto     {', '.join(a.contexto)} " + _comun.tenue("(de estos módulos, su texto entero al arrancar)"))
     if a.en:
         print(f"  vive en      {a.en}")
     if a.argumentos:
@@ -120,7 +216,7 @@ def _nuevo(argv: list[str], ctx) -> int:
     if r.get("configurado"):
         print(_comun.tenue(f"    [agentes] carpeta quedó en la configuración"))
     _decir_commit(r.get("commit"), "su carpeta")
-    print(_comun.tenue(f"    escribe en su CLAUDE.md qué hace; encárgale algo: telar encargar {r['clave']} \"…\""))
+    print(_comun.tenue(f"    escribe en su CLAUDE.md qué hace; encárgale algo: telar mensaje {r['clave']} \"…\" --modo encargo"))
     return 0
 
 

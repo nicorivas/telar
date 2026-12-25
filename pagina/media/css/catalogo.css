@@ -22,13 +22,13 @@ body.catalogo {
     background: var(--bg);
   }
 
-  .cat-controles { display: flex; flex-wrap: wrap; gap: 0 var(--h-1); align-items: baseline; }
+  .cat-controles { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--h-1); align-items: baseline; }
   .cat-controles > .dim:not(:first-child) { margin-left: var(--h-1); }
   .chip { padding: 0 var(--h-1); color: var(--texto-tenue); border: var(--borde); }
   .chip:hover { color: var(--texto); text-decoration: none; }
   .chip.si { color: var(--bg); background: var(--acento); border-color: var(--acento); }
 
-  /* la lista de componentes a la izquierda, en orden jerárquico, y la página del que se eligió */
+  /* la lista a la izquierda, por niveles (el nombre de un nivel lleva a su página), y la página que se eligió */
   .cat-cuerpo { display: flex; align-items: flex-start; }
   .cat-lista {
     position: sticky;
@@ -41,13 +41,13 @@ body.catalogo {
     overflow-y: auto;
     border-right: var(--borde);
   }
-  .cat-lista-grupo { margin-top: var(--e-2); padding: 0 var(--h-2); color: var(--titulo); cursor: default; }
   .cat-lista a { display: block; padding: 0 var(--h-2) 0 calc(var(--h-2) + 2ch); color: var(--texto); }
   .cat-lista a:hover { color: var(--acento); text-decoration: none; }
   .cat-lista a.si { color: var(--bg); background: var(--acento); }
-  .cat-lista a.falta { color: var(--texto-apagado); }
-  .cat-lista a.falta.si { color: var(--bg); }
   .cat-lista a.n2 { padding-left: calc(var(--h-2) + 4ch); }
+  .cat-lista a.cat-lista-raiz, .cat-lista a.cat-lista-grupo { padding-left: var(--h-2); }
+  .cat-lista a.cat-lista-grupo { margin-top: var(--e-2); }
+  .cat-lista a.cat-lista-grupo:not(.si) { color: var(--titulo); }
   .cat-cuerpo > main { flex: 1 1 auto; min-width: 0; }
 
   /* las pestañas de un componente (estados, anatomía): las de la página (componentes/pestanas.ts), con el aire de abajo */
@@ -56,6 +56,30 @@ body.catalogo {
 
   main { padding: 0 var(--h-2) 3lh; }
   h2 { margin: var(--e-3) 0 var(--e-1); font-size: 1em; color: var(--titulo); }
+
+  h3 { margin: var(--e-3) 0 var(--e-1); font-size: 1em; color: var(--titulo); }
+
+  /* la página de una cosa, de un nivel y del sistema entero: lo que dice, en una columna que se lee; de qué se hace y dónde se usa */
+  .cat-migas { margin: var(--e-2) 0 0; color: var(--texto-tenue); }
+  .cat-migas a { color: var(--texto-tenue); }
+  .cat-migas a:hover { color: var(--acento); }
+  .cat-migas + h2 { margin-top: var(--e-2); }
+  .cat-abre, .cat-pregunta, .cat-reglas { max-width: 76ch; }
+  .cat-abre { margin: 0 0 var(--e-2); }
+  .cat-pregunta { margin: 0 0 var(--e-2); color: var(--acento); }
+  .cat-reglas { margin: 0 0 var(--e-2); padding: 0; list-style: none; }
+  .cat-reglas li { position: relative; padding-left: 2ch; }
+  .cat-reglas li::before { position: absolute; left: 0; color: var(--texto-tenue); content: "·"; }
+  .cat-ficha, .cat-indice { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 var(--h-2); max-width: 120ch; margin: 0 0 var(--e-3); }
+  .cat-ficha dt { color: var(--texto-tenue); }
+  .cat-ficha dd, .cat-indice dd { margin: 0; }
+  .cat-indice { grid-template-columns: 26ch minmax(0, 1fr); margin-bottom: var(--e-2); }
+  .cat-indice dt.n2 { padding-left: 2ch; }
+  .cat-indice dd { color: var(--texto-tenue); }
+  .cat-puede { display: grid; grid-template-columns: repeat(auto-fit, minmax(36ch, 1fr)); gap: 0 var(--h-2); max-width: 120ch; }
+  .cat-nivel { max-width: 120ch; margin-top: var(--e-3); padding-top: var(--e-1); border-top: var(--borde); }
+  .cat-nivel > h3 { margin-top: 0; }
+  .cat-nivel > h3 .dim { font-weight: normal; }
   section > p { max-width: 100ch; margin: 0 0 var(--e-2); }
   code { color: var(--cian); }
 
@@ -65,7 +89,9 @@ body.catalogo {
   .cat-grupo { grid-column: 1 / -1; margin-top: var(--e-2); padding-top: var(--e-1); border-top: var(--borde); color: var(--titulo); }
   .cat-nombre { padding-right: var(--h-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
   .cat-nombre:hover { color: var(--acento); }
+  .cat-nombre.entero { align-self: start; white-space: normal; cursor: default; }
   /* contestar: cada ventana arriba de su celda, del ancho de la celda; «abrir» la abre de verdad */
+  .cat-filas .cat-grilla { align-items: start; row-gap: var(--e-1); }
   .cat-contestar .cat-grilla { align-items: start; row-gap: var(--e-2); }
   .cat-contestar .ventana.contestar { width: 100%; }
   /* vincular: igual, cada ventana arriba de su celda y de su ancho */
@@ -77,6 +103,10 @@ body.catalogo {
   .cat-mundos-fila { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: start; }
   .cat-mundos .muestra { padding: 0; }
   .cat-mundos .muestra > .ventana-mundos { max-width: 100%; }
+  /* la banda de los modos (catalogo-modos-ventana.ts): del ancho de un teléfono, con el aire de la cabecera que la
+     contiene en la página (su margen negativo lo deshace) */
+  .cat-banda-caja { inline-size: 390px; padding: 0 var(--h-1) var(--e-1); }
+  .angosto > .cat-banda-caja { padding: 0; }
   .cat-probar-fila { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--h-2); align-items: start; }
   .cat-probar-texto {
     box-sizing: border-box;
@@ -111,6 +141,10 @@ body.catalogo {
   .an-comparar-celda { display: flex; flex-direction: column; gap: 0; min-width: 0; }
   .an-comparar-celda .an-muestra-fila { border: var(--borde); border-bottom: 0; }
   .an-comparar-celda .an-panel { resize: none; }
+  /* los nueve aspectos de un campo, de a tres; y una figura que se gira arrastrándola (de lado: hacia abajo, se desplaza) */
+  .an-aspectos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .an-gira { cursor: grab; touch-action: pan-y; user-select: none; }
+  .an-gira:active { cursor: grabbing; }
   .an-panel {
     box-sizing: border-box;
     width: 100%;
@@ -201,14 +235,11 @@ body.catalogo {
   .muestra.token .color { flex: none; width: 3ch; height: 1lh; border: var(--borde); }
   .muestra.token .valor { overflow: hidden; color: var(--texto-tenue); text-overflow: ellipsis; white-space: nowrap; }
 
-  /* la anatomía: los bordes de cada sección del ítem, con los colores de la explicación de arriba */
-  .sec-inicio { color: var(--cian); }
-  .sec-texto { color: var(--magenta); }
-  .sec-fin { color: var(--amarillo); }
-  /* las de la tarjeta: cabecera, cuerpo y pie */
-  .sec-cabecera { color: var(--cian); }
-  .sec-cuerpo { color: var(--magenta); }
-  .sec-pie { color: var(--amarillo); }
+  /* las secciones de una lámina, por su orden; con «bordes», las del ítem y las de la tarjeta sobre las muestras */
+  .sec-1 { color: var(--cian); }
+  .sec-2 { color: var(--magenta); }
+  .sec-3 { color: var(--amarillo); }
+  .sec-4 { color: var(--verde); }
   .ver-anatomia .tarjeta-titulo { outline: 1px dashed color-mix(in srgb, var(--cian) 60%, transparent); outline-offset: -1px; }
   .ver-anatomia .tarjeta-acciones { outline: 1px dotted var(--cian); outline-offset: -1px; }
   .ver-anatomia .tarjeta-cuerpo { outline: 1px dashed var(--magenta); outline-offset: -1px; }
@@ -219,11 +250,11 @@ body.catalogo {
   .ver-anatomia .item-fin { outline: 1px dashed var(--amarillo); outline-offset: -1px; }
   .ver-anatomia .item-acciones { outline: 1px dotted var(--amarillo); outline-offset: -1px; }
 
-  /* la lámina (catalogo.ts, trazar): el ítem grande, con un corchete sobre cada sección y, abajo, una guía de cada
-     pieza a su rótulo. Las acciones que flotan al pasar el mouse aquí van en fila, al lado, para verlas */
+  /* la lámina (catalogo.ts, trazar): el dibujo grande, con un corchete sobre cada sección y, abajo, una guía de cada
+     pieza a su rótulo. Su ancho y su escala los dice la lámina (componentes/laminas/). Las acciones que flotan al pasar el mouse aquí van en fila, al lado, para verlas */
   .lamina-marco { overflow-x: auto; }
-  .lamina { position: relative; width: fit-content; padding: 2.2lh 3ch 0; }
-  .lamina-dibujo { width: 52ch; font-size: 1.5em; }
+  .lamina { position: relative; box-sizing: border-box; width: fit-content; min-width: 100%; padding: 2.2lh 3ch 0; }
+  .lamina-dibujo { width: 52ch; }
   /* el borde del ítem entero: dónde termina la fila */
   .lamina .item { cursor: default; box-shadow: 0 0 0 1px var(--linea); }
   .lamina .item-acciones { position: relative; right: auto; background: none; visibility: visible; clip-path: none; }
@@ -236,15 +267,93 @@ body.catalogo {
   .lamina-seccion.apilada { border: 1px solid currentcolor; border-right: 0; }
   .lamina-seccion.apilada > span { inset: -1px calc(100% + 1ch) auto auto; }
   .lamina-guia { width: 1ch; border-bottom: 1px solid currentcolor; border-left: 1px solid currentcolor; }
-  .lamina-rotulo { white-space: nowrap; }
+  .lamina-rotulo { text-wrap: pretty; }
   .lamina-rotulo code { color: var(--texto-tenue); }
-  .lamina-leyenda { display: grid; grid-template-columns: repeat(auto-fit, minmax(32ch, 1fr)); gap: var(--e-2) var(--h-2); max-width: 150ch; margin-top: var(--e-2); }
+  .lamina-leyenda { display: grid; grid-template-columns: repeat(auto-fit, minmax(32ch, 1fr)); gap: var(--e-2) var(--h-2); max-width: 150ch; margin: var(--e-2) 0 var(--e-3); }
   .lamina-leyenda p { margin: var(--e-1) 0 0; }
+  .lamina-leyenda ~ table { margin-bottom: var(--e-3); }
+
+  /* lo que se dibuja a mano en una lámina (lm-): los fundamentos, que no tienen un componente que los dibuje */
+  .lm-fila { display: flex; gap: 0 2ch; align-items: center; min-height: var(--entre-iconos); white-space: nowrap; }
+  .lm-grupo { display: inline-flex; gap: 0 1ch; align-items: center; }
+  .lm-grupo.iconos { gap: 0 var(--entre-iconos); }
+  .lm-ranura, .lm-celda { display: inline-grid; flex: none; place-items: center; box-sizing: border-box; min-width: var(--entre-iconos); height: var(--entre-iconos); }
+  .lm-ranura { box-shadow: inset 0 0 0 1px var(--linea); }
+  .lm-nombre { flex: 1 1 auto; }
+  .lm-icono { flex: none; padding: 0 1ch; }
+  .lm-elegida { background: var(--sel); }
+  .lamina-dibujo > .lm-elegida { padding-left: 1ch; }
+  .lm-dice, .lm-cambia, .lm-tinta { display: inline-flex; gap: 0 3ch; align-items: center; }
+  .lm-cambia, .lm-tinta { padding-left: 2ch; border-left: var(--borde); }
+  .lm-muestra { display: inline-block; width: 2ch; height: 1em; vertical-align: -.15em; }
+  .lm-sentido, .lm-pieza { padding-left: 2ch; border-left: var(--borde); }
+  .lm-cabecera { color: var(--titulo); font-weight: var(--item-cabecera-peso); text-transform: var(--item-cabecera-letras); }
+  .lm-cuadricula { background: repeating-linear-gradient(to right, var(--linea) 0 1px, transparent 1px 1ch); }
+  .lm-linea { display: flex; white-space: pre; }
+  .lm-linea .lm-nombre { flex: none; }
+  .lm-letra { background: color-mix(in srgb, var(--magenta) 30%, transparent); }
+  .lm-dato { margin-left: auto; color: var(--texto-tenue); }
+  .lm-regla { display: flex; align-items: center; height: var(--entre-iconos); box-shadow: 0 0 0 1px var(--linea); }
+  .lm-inicio, .lm-fin { display: inline-flex; align-items: center; }
+  .lm-medio { flex: 1 1 auto; padding: 0 1ch; }
+  .lm-margen { align-self: stretch; width: var(--item-pad-x); background: color-mix(in srgb, var(--cian) 30%, transparent); }
+  .lm-fin .lm-margen { background: color-mix(in srgb, var(--amarillo) 30%, transparent); }
+  .lm-regla .lm-celda, .lm-dos .lm-celda { box-shadow: inset 0 0 0 1px var(--linea); }
+  .lm-vacio { flex: none; align-self: stretch; width: var(--entre-iconos); background: repeating-linear-gradient(45deg, var(--linea) 0 1px, transparent 1px 5px); }
+  .lm-dos { display: inline-flex; align-items: center; }
+  .lm-quita { color: var(--peligro); }
+  .lm-espera { padding-left: calc(var(--entre-iconos) + 2ch); }
+  .lm-hilo { flex: 1 1 auto; height: 1lh; overflow: hidden; }
+  .lm-hoja { display: flex; flex-direction: column; gap: var(--e-2); padding-right: 2ch; border-right: 1px solid var(--linea); }
+  .lm-lineas > .lm-abajo { border-bottom: 1px solid var(--linea); }
+  .lm-lineas > .lm-arriba { border-top: 1px solid var(--linea); }
+  .lm-corta { flex: none; width: 1px; height: 1em; background: var(--linea); }
+  .lm-cuelga { margin-left: 2ch; padding-left: 1ch; border-left: 1px solid var(--linea); }
+  .lm-superficies > .lm-fila { padding: 0 1ch 0 5ch; }
+  .lm-superficies { display: flex; flex-direction: column; gap: var(--e-1); }
+  .lm-reservada { flex: none; width: var(--entre-iconos); height: var(--entre-iconos); border: 1px dashed var(--linea); box-sizing: border-box; }
+  .lm-marco { padding: 0 2ch; border: var(--borde); }
+  .lm-sigue { color: var(--texto); }
+  .lm-cursor { display: inline-block; width: 1ch; height: 1em; background: var(--acento); vertical-align: -.15em; }
+  .lamina .sin-aire .botonera { margin-top: 0; }
+  .lamina .encabezado .item-meta { display: flex; gap: 0 var(--item-hueco); }
+  .lm-par { display: grid; grid-template-columns: 3fr 5fr; gap: 0 5ch; align-items: start; }
+  .lm-par.mitades { grid-template-columns: 1fr 1fr; }
+  /* lo que en la página va encima de algo, aquí va en su lugar */
+  .lm-capa { --ventana-ancho: 54ch; position: relative; isolation: isolate; height: 13lh; }
+  .lamina .franja-lista, .lamina .ventana.pulso { position: static; width: 100%; max-width: none; }
+  .lamina .ventana { box-shadow: none; }
+  .lamina .lamina-entero > .ventana { width: 100%; max-width: none; }
+  /* los ítems de adentro de una ventana o de una hoja no son las piezas de su lámina */
+  .lamina :is(.ventana, .cat-carga) .item > * { outline: none; }
+  /* dónde se abre una ventana: una página chica y, en ella, la ventana */
+  .lm-lugares { display: flex; gap: 0 4ch; justify-content: center; padding-top: 1lh; }
+  .lm-lugar { display: grid; box-sizing: border-box; width: 12ch; height: 4lh; border: var(--borde); }
+  .lm-lugar::before { content: ""; place-self: center; width: 60%; height: 1.2lh; border: var(--ventana-borde); background: var(--ventana-fondo); }
+  .lm-lugar.arriba::before { place-self: start center; width: 80%; margin-top: .4lh; }
+  .lm-lugar.junto::before { place-self: end; width: 35%; margin: 0 1ch .6lh; }
+  /* la hoja de al lado, abierta y plegada: con el fondo de la barra de la derecha (marco.css, #lado) */
+  .lm-lados { display: flex; gap: 0 6ch; }
+  .lm-lado { flex: 1; border-left: var(--borde); background: var(--bg-barra); }
+  .lm-lado.plegada { flex: none; width: 5ch; text-align: center; }
+  .lm-lado .lado-pliegue { color: var(--dim); }
+  .lm-lado .lado-barra { box-sizing: border-box; height: var(--pantalla-barra-alto); padding-block: var(--barra-pad-y); border-bottom: var(--borde); }
+  .lm-lado .lado-notas-cuenta { display: block; margin-top: var(--e-1); color: var(--agente); }
+  .lm-lado .lado-notas-cuenta .i { display: block; }
+  .lm-lado .lado-vertical { margin: var(--e-1) auto 0; color: var(--dim); writing-mode: vertical-rl; }
+  /* lo que solo tiene estilo dentro del dashboard (`.v-dia`): mide lo que mide, no lo que sobra del panel */
+  .lamina .v-dia { container-type: inline-size; }
+
+  /* el plano de una vista (laminas/comun.ts, `plano`): sus conjuntos como rectángulos, con líneas que no se duplican */
+  .plano { display: grid; border: solid var(--linea); border-width: 1px 0 0 1px; }
+  .plano-caja { display: flex; flex-direction: column; gap: var(--e-1); min-width: 0; padding: var(--e-1) 1ch; border: solid var(--linea); border-width: 0 1px 1px 0; }
+  .plano-dice { overflow: hidden; color: var(--texto-tenue); text-overflow: ellipsis; white-space: nowrap; }
+  .plano-fila { height: .7lh; background: color-mix(in srgb, var(--texto) 8%, transparent); }
+  .plano-fila:last-child { width: 70%; }
 
   /* la gramática visual (fundamentos, componentes/gramatica.ts): cada concepto en una ficha, un rectángulo con su
      dibujo grande arriba; las muestras de lo recto y de dónde va un círculo en ello; y lo que telar deriva */
   .gr { max-width: 160ch; }
-  .gr h3 { margin: var(--e-3) 0 var(--e-1); font-size: 1em; color: var(--titulo); }
   .gr h3 + p { max-width: 100ch; margin: 0 0 var(--e-1); color: var(--texto-tenue); }
   .gr-intro { max-width: 100ch; margin: 0 0 var(--e-2); }
   .gr-dice { color: var(--acento); }
@@ -286,6 +395,7 @@ body.catalogo {
   .gr-linea > div { position: relative; padding-left: 1.5ch; }
   .gr-linea .gr-sobre { top: 50%; left: -.5px; }
   .gr-riel { display: inline-flex; align-items: center; box-sizing: border-box; width: 2.2em; height: 1em; padding: 0 .2em; border: 1px solid var(--texto-tenue); }
+  .gr-riel.medio { justify-content: center; }
   .gr-riel.si { justify-content: flex-end; }
 
   /* cómo se parte: una sección armada con las reglas, en cada tema */
@@ -521,6 +631,42 @@ body.catalogo {
   .cat-enc-grilla > * > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* el modal de un hilo dormido (catalogo-dormido.ts): sobre su animación, en un área del alto de una terminal chica */
   .cat-dormido { position: relative; height: 26lh; }
+  /* la hoja «contexto» (catalogo-carga.ts): con el fondo y el relleno de la barra de la derecha (#lado), que sus filas
+     y sus pestañas deshacen para ir de borde a borde */
+  .cat-carga { padding: var(--e-1) var(--h-2); background: var(--bg-barra); }
+  /* la hoja «comentarios» (catalogo-respuestas.ts): la hoja con el fondo de la barra de la derecha (#lado), y debajo la
+     respuesta como en la lectura, con la letra de la prosa */
+  .cat-com-hoja { background: var(--bg-barra); border-bottom: var(--borde); }
+  .cat-com-hoja .nada { margin: var(--e-2) var(--h-2); color: var(--texto-tenue); }
+  .cat-com-texto { padding: var(--e-2) var(--h-2); }
 }
 
 body.catalogo.cat-entera { min-height: 100vh; }
+
+/* #icono (componentes/catalogo-iconos.ts): la letra en columnas, cada dibujo en su celda, y los repetidos en una tabla */
+.cat-iconos-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(32ch, 1fr)); gap: 0 var(--h-2); }
+.cat-iconos-grilla > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-icono-celda { display: inline-block; width: 2ch; }
+.cat-iconos-tabla { border-collapse: collapse; }
+.cat-iconos-tabla td { padding: 0 var(--h-2) 0 0; vertical-align: baseline; }
+.cat-iconos-tabla td:nth-child(3) { white-space: nowrap; }
+
+/* #campo (componentes/catalogo-campo.ts): las tres formas de hoy, como muestras quietas */
+.cat-campos { row-gap: var(--e-2); }
+.cat-campo { margin: 0 var(--h-1); padding: 0 1ch; color: var(--texto); line-height: 1.5; }
+.cat-campo-abajo { padding: 0; border-bottom: 1px solid var(--linea); }
+.cat-campo-abajo.foco { border-bottom-color: var(--acento); }
+.cat-campo-caja { border: 1px solid var(--linea); }
+.cat-campo-caja.foco { border-color: var(--acento); }
+.cat-campo-izquierda { background: var(--bg-barra); box-shadow: inset 2px 0 0 var(--linea); }
+.cat-campo-izquierda.foco { box-shadow: inset 2px 0 0 var(--acento); }
+
+/* en el teléfono, sin lista: se navega por la miga de arriba y por los índices; la cabecera corre con la página */
+@media (width <= 700px) {
+  @scope (body.catalogo) {
+    .cat-cabecera { position: static; }
+    .cat-lista { display: none; }
+    .cat-indice, .cat-ficha { grid-template-columns: minmax(0, 1fr); }
+    .cat-indice dd, .cat-ficha dd { margin-bottom: var(--e-1); }
+  }
+}

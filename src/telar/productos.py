@@ -6,7 +6,9 @@
     productos.cambiar(ctx, "idea:servicios/ia/sprint/I01", {"estado": "priorizada"}, version="…")
 
 Nada de esto sabe de un equipo: cada repositorio declara en `.telar/productos.yaml` qué unidades de su perfil son
-productos (un arquetipo), qué se muestra de cada una y cómo son sus ideas. Una idea es un archivo markdown con
+productos (un arquetipo, o varios tipos con el suyo: los servicios, los productos de software), qué se muestra de cada
+una y cómo son sus ideas. Cada producto trae además sus repositorios (telar.repositorios) y lo que lo usa: las unidades
+que lo nombran en un campo `referencia` (telar.programas.apuntan). Una idea es un archivo markdown con
 frontmatter en la carpeta de su producto (`<producto>/backlog/I01.md`, el formato telar.tipos.registro), escrito
 con versión y candado (telar.tipos.carpeta). Lo usan `telar productos`, `GET /productos` y el lienzo de un módulo.
 """
@@ -32,9 +34,11 @@ estado, su valor y su esfuerzo, y abajo su historia. Las muestra y las mueve la 
 
 
 class ErrorDeProductos(Exception):
-    def __init__(self, mensaje: str, codigo: int = 422) -> None:
+    def __init__(self, mensaje: str, codigo: int = 422, datos: dict | None = None) -> None:
         super().__init__(mensaje)
         self.codigo = codigo
+        #: lo que acompaña al error en la respuesta, como en ErrorDeServicio
+        self.datos = dict(datos or {})
 
 
 class Ideas(BaseModel):
@@ -45,7 +49,9 @@ class Ideas(BaseModel):
     campos: list[str] = Field(default_factory=lambda: ["valor", "esfuerzo", "origen", "responsable"])
     #: los valores posibles de un campo (los demás son texto libre)
     opciones: dict[str, list[str]] = Field(default_factory=lambda: {"valor": list(NIVELES), "esfuerzo": list(NIVELES)})
-    #: el `area` de las tareas que nacen de una idea (la de las tareas de quien usa telar: "" es la de fábrica)
+    #: el mundo de las tareas que nacen de una idea, uno de `[mundos]`; "": el de la carpeta de su producto
+    mundo_tareas: str = ""
+    #: la forma de antes de `mundo_tareas`: se traduce como el `area` de una tarea (telar.mundos.params_de_tarea)
     area_tareas: str = ""
     #: `campos` escrito como mapa (campo → su forma, telar.campos): la declaración de cada uno, tal cual. Con él,
     #: `campos` queda con sus nombres (sin `estado`), `estados` sale de `campos.estado.valores` y `opciones` de los
@@ -100,8 +106,28 @@ def _lugares(config) -> list[tuple[str, Path]]:
     return lugares
 
 
+def _tipos(p) -> list[dict]:
+    """Los tipos de `productos:`: uno (un mapa, la forma de antes) o varios (una lista de mapas), cada uno con su
+    `arquetipo`. ValueError si no."""
+    tipos = [p] if isinstance(p, dict) else p if isinstance(p, list) and p else None
+    if tipos is None or not all(isinstance(t, dict) for t in tipos):
+        raise ValueError("se esperaba «productos:» con su «arquetipo», o una lista de tipos, cada uno con el suyo")
+    vistos: set[str] = set()
+    for n, t in enumerate(tipos):
+        donde = "productos" if isinstance(p, dict) else f"productos[{n}]"
+        if not t.get("arquetipo"):
+            raise ValueError(f"falta {donde}.arquetipo")
+        if not isinstance(t.get("campos") or {}, dict):
+            raise ValueError(f"{donde}.campos: se esperaba un mapa (campo: selector)")
+        if str(t["arquetipo"]) in vistos:
+            raise ValueError(f"{donde}: el arquetipo «{t['arquetipo']}» ya es de otro tipo")
+        vistos.add(str(t["arquetipo"]))
+    return tipos
+
+
 def declaraciones(config) -> tuple[list[Declaracion], list[str]]:
-    """Los `.telar/productos.yaml` de la raíz y de los repositorios de `[repos]`. (las declaraciones, las fallas)."""
+    """Los `.telar/productos.yaml` de la raíz y de los repositorios de `[repos]`: una declaración por cada tipo de
+    producto de cada uno, en su orden, todas con las mismas ideas. (las declaraciones, las fallas)."""
     salida, fallas = [], []
     for relativa, carpeta in _lugares(config):
         archivo = carpeta / ARCHIVO
@@ -110,21 +136,34 @@ def declaraciones(config) -> tuple[list[Declaracion], list[str]]:
         nombre = f"{relativa}/{ARCHIVO}" if relativa else str(ARCHIVO)
         try:
             datos = yaml.safe_load(archivo.read_text(encoding="utf-8")) or {}
-            if not isinstance(datos, dict) or not isinstance(datos.get("productos"), dict):
+            if not isinstance(datos, dict):
                 raise ValueError("se esperaba «productos:» con su «arquetipo»")
-            p = datos["productos"]
-            if not p.get("arquetipo"):
-                raise ValueError("falta productos.arquetipo")
-            d = Declaracion(repo=relativa, arquetipo=str(p["arquetipo"]), nombre=str(p.get("nombre") or "productos"),
-                            campos={str(k): str(v) for k, v in (p.get("campos") or {}).items()},
-                            ideas=Ideas(**(datos.get("ideas") or {})))
+            ideas = Ideas(**(datos.get("ideas") or {}))
             from telar import campos as mod_campos
 
-            mod_campos.de_ideas(d)  # que su declaración de campos se entienda (ErrorDeCampos es un ValueError)
-            salida.append(d)
+            de_este = []
+            for t in _tipos(datos.get("productos")):
+                d = Declaracion(repo=relativa, arquetipo=str(t["arquetipo"]), nombre=str(t.get("nombre") or "productos"),
+                                campos={str(k): str(v) for k, v in (t.get("campos") or {}).items()}, ideas=ideas)
+                mod_campos.de_ideas(d)  # que su declaración de campos se entienda (ErrorDeCampos es un ValueError)
+                de_este.append(d)
+            salida.extend(de_este)
         except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
             fallas.append(f"{nombre}: {e}")
     return salida, fallas
+
+
+def tipos_por_carpeta(ctx) -> dict[str, str]:
+    """La ruta de cada arquetipo que es un tipo de producto (`productos:` de un `.telar/productos.yaml`) → el nombre de ese
+    tipo («servicios», «productos»). Lo usan la pantalla de proyectos (cada unidad dice el suyo, `producto`) y las listas
+    que se derivan de los modos (telar.listas: van en «productos», y en ninguna otra)."""
+    decl = declaraciones(ctx.config)[0]
+    salida: dict[str, str] = {}
+    for a in ctx.perfil.arquetipos:
+        d = next((d for d in decl if a.nombre == d.arquetipo and a.ruta.startswith(f"{d.repo}/" if d.repo else "")), None)
+        if d is not None:
+            salida.setdefault(a.ruta, d.nombre)
+    return salida
 
 
 def _frontmatter(documento: Path) -> dict[str, str]:
@@ -160,10 +199,12 @@ def _campo(selector: str, *, ficha, documento: Path, partes: list[str]) -> str:
 
 
 def _carpeta(config, producto: str, d: Declaracion):
+    from telar import cambios
     from telar.tipos.carpeta import Carpeta
     from telar.tipos.registro import REGISTRO
 
-    return Carpeta(Path(config.raiz).expanduser() / producto / d.ideas.carpeta, REGISTRO)
+    return Carpeta(Path(config.raiz).expanduser() / producto / d.ideas.carpeta, REGISTRO,
+                   anota=cambios.anotador(config, "ideas", lambda id: f"idea:{producto}/{id}"))
 
 
 def _idea(producto: str, d: Declaracion, r, version: str) -> dict:
@@ -189,8 +230,9 @@ def _productos(ctx) -> tuple[list[tuple[Declaracion, str, object, Path]], list[D
 
 
 def listar(ctx) -> dict:
-    """Los productos de todas las declaraciones, cada uno con sus campos y sus ideas."""
-    from telar import lectura
+    """Los productos de todas las declaraciones, cada uno con su tipo, sus campos, sus ideas, sus repositorios y lo que
+    lo usa (las unidades que lo nombran en un campo `referencia`, telar.programas.apuntan)."""
+    from telar import lectura, programas, repositorios
     from telar.ordenes import _comun
     from telar.tipos.carpeta import NoExiste
 
@@ -200,6 +242,11 @@ def listar(ctx) -> dict:
     fuente = _comun.fuente_ficha(ctx.config)
     productos = []
     unidades, cache = lectura.indice(ctx.perfil, Path(ctx.config.raiz)), {}
+    try:
+        la_usan = programas.apuntan(ctx, unidades, cache) if encontrados else {}
+    except Exception as e:  # noqa: BLE001 - sin lo que los usa, los productos se ven igual
+        la_usan = {}
+        fallas.append(f"lo que usa cada producto: {type(e).__name__}: {e}")
     for d, ruta, arquetipo, documento in encontrados:
         ficha = _comun.leer_ficha(documento, arquetipo, fuente)
         partes = ruta[len(d.repo) + 1:].split("/") if d.repo else ruta.split("/")
@@ -213,15 +260,20 @@ def listar(ctx) -> dict:
                 fallas.append(f"{ruta}/{d.ideas.carpeta}/{id}.md: {e}")
         # lo que se cambia del producto mismo (su estado, quién lo lleva: los campos de su arquetipo, telar.campos)
         try:
-            editables, version = mod_campos.de_unidad(ctx, ruta, unidades=unidades, cache=cache)
+            editables, version = mod_campos.de_unidad(ctx, ruta, unidades=unidades, cache=cache, solo_suyos=True)
         except Exception as e:  # noqa: BLE001 - sin sus campos, el producto se ve igual
             editables, version = {}, ""
             fallas.append(f"{ruta}: sus campos: {e}")
+        repos, malos = repositorios.de(ctx, ruta, unidades, cache)
+        fallas.extend(f"{ruta}: {m}" for m in malos)
         productos.append({
             "ruta": ruta, "direccion": f"proyecto:{ruta}", "repo": d.repo,
+            # de qué tipo es: su arquetipo y cómo llama ese tipo su `productos.yaml`
+            "arquetipo": d.arquetipo, "tipo": d.nombre,
             "titulo": lectura.etiqueta(arquetipo.etiqueta, ficha, ctx.perfil.internos) or Path(ruta).name,
             "campos": {k: _campo(v, ficha=ficha, documento=documento, partes=partes) for k, v in d.campos.items()},
             "ideas": ideas, "editables": editables, "version": version,
+            "repositorios": repos, "apuntan": la_usan.get(ruta, {}),
         })
     productos.sort(key=lambda p: p["titulo"].casefold())
     _con_tareas(ctx, productos, fallas)
@@ -244,22 +296,33 @@ def _con_editables(ctx, d: Declaracion) -> dict:
 
 
 def _con_tareas(ctx, productos: list[dict], fallas: list[str]) -> None:
-    """Las tareas abiertas que nacieron de cada idea (las de `origen: idea:…`), en su idea. Sin tareas
-    (`[tipos.tarea]` no declarado, o su máquina no contesta), las ideas van sin ellas."""
+    """Las tareas abiertas que nacieron de cada idea (las de `origen: idea:…`), en su idea; y cuántas tiene abiertas cada
+    unidad que usa un producto (`tareas` en cada una de `apuntan`: las de su carpeta y las de más adentro). Sin tareas
+    (`[tipos.tarea]` no declarado, o su máquina no contesta), las ideas van sin ellas y lo que usa un producto sin cuenta."""
     ideas = {i["direccion"]: i for p in productos for i in p["ideas"]}
-    if not ideas or not any(t.clave == "tarea" for t in getattr(ctx.config, "tipos", ())):
-        return
+    usan = [u for p in productos for xs in p["apuntan"].values() for u in xs]
     from telar.servicios import ErrorDeServicio
     from telar.servicios import tipos as st
+
+    if not (ideas or usan) or not st.hay(ctx):
+        return
 
     try:
         tareas = st.lista(ctx, "tarea").tareas
     except (ErrorDeServicio, OSError) as e:
         fallas.append(f"las tareas de las ideas: {e}")
         return
+    # cuántas hay en cada carpeta, contando las de más adentro: la de un proyecto incluye las de sus subcarpetas
+    por_carpeta: dict[str, int] = {}
     for t in tareas:
         if t.origen in ideas:
             ideas[t.origen]["tareas"].append({"id": t.id, "titulo": t.titulo, "estado": t.estado, "direccion": f"tarea:{t.id}"})
+        partes = [x for x in (t.proyecto or "").strip("/").split("/") if x]
+        for n in range(1, len(partes) + 1):
+            carpeta = "/".join(partes[:n])
+            por_carpeta[carpeta] = por_carpeta.get(carpeta, 0) + 1
+    for u in usan:
+        u["tareas"] = por_carpeta.get(u["ruta"].strip("/"), 0)
 
 
 def opciones(ctx) -> list[dict[str, str]]:
@@ -384,10 +447,12 @@ def desde_tarea(ctx, tarea: str, producto: str, campos: dict[str, str] | None = 
     return {**idea, "tarea": t.id}
 
 
-def nueva_tarea(ctx, direccion: str, titulo: str = "", *, vence: str = "") -> dict:
+def nueva_tarea(ctx, direccion: str, titulo: str = "", *, vence: str = "", mas: dict | None = None) -> dict:
     """Una tarea operativa que nace de una idea (`proyecto`: su producto; `origen`: la idea). La idea la anota en su
-    historia y la muestra mientras siga abierta."""
-    from telar.servicios import ErrorDeServicio
+    historia y la muestra mientras siga abierta. `mas`: quién la tiene, qué la cierra y lo que pida esa fila
+    (telar.servicios.exigir.CAMPOS, y `estado`), que el repositorio del producto puede exigir, y los de TAMBIEN."""
+    from telar.servicios import ErrorDeServicio, exigir
+    from telar.objetos import quien_contesta
     from telar.servicios import tipos as st
     from telar.tipos import registro
 
@@ -395,12 +460,19 @@ def nueva_tarea(ctx, direccion: str, titulo: str = "", *, vence: str = "") -> di
     d = _declaracion_de(ctx, producto)
     i = ver(ctx, direccion)
     params = {"titulo": " ".join((titulo or i["titulo"]).split()), "proyecto": producto, "origen": i["direccion"],
-              "desde": f"la idea {i['direccion']}", **({"area": d.ideas.area_tareas} if d.ideas.area_tareas else {}),
+              "salio_de": f"la idea {i['direccion']}", **({"mundo": d.ideas.mundo_tareas} if d.ideas.mundo_tareas
+                                                          else {"area": d.ideas.area_tareas} if d.ideas.area_tareas else {}),
               **({"vence": vence} if vence else {})}
+    mas = {k: str(v).strip() for k, v in (mas or {}).items() if str(v or "").strip()}
+    if (raros := set(mas) - {*exigir.CAMPOS, *exigir.TAMBIEN, "estado"}):
+        raise ErrorDeProductos(f"tarea no lleva {', '.join(sorted(raros))}: lleva titulo, vence, {', '.join((*exigir.CAMPOS, *exigir.TAMBIEN))} y estado", 422)
+    pedido = {"titulo": params["titulo"], **({"vence": vence} if vence else {}), **mas}
+    if (por := quien_contesta()).startswith("hilo:") and mas.get("quien_la_tiene", "agente") == "agente" and not mas.get("impedimento"):
+        params["dueno"] = por.removeprefix("hilo:")  # la abre un agente: es suya
     try:
-        t = st.crear(ctx, params)
+        t = st.crear(ctx, {**params, **mas}, orden=f"telar objeto {i['direccion']} tarea", pedido=pedido)
     except ErrorDeServicio as e:
-        raise ErrorDeProductos(str(e), e.codigo) from e
+        raise ErrorDeProductos(str(e), e.codigo, e.datos) from e
     _carpeta(ctx.config, producto, d).aplicar(id, registro.anotar, f"tarea {t.id}: {t.titulo}")
     return {**ver(ctx, direccion), "tarea": t.id, "tareas": [{"id": t.id, "titulo": t.titulo, "estado": t.estado,
                                                               "direccion": f"tarea:{t.id}"}]}

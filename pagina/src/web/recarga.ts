@@ -57,7 +57,8 @@ export function enUso(f: () => boolean): () => void {
 const escribible = (e: Element | null): e is HTMLInputElement | HTMLTextAreaElement =>
     !!e && /^(INPUT|TEXTAREA)$/.test(e.tagName) && !(e as HTMLInputElement).readOnly && !['checkbox', 'radio', 'button', 'submit'].includes((e as HTMLInputElement).type);
 
-function ocupada(): boolean {
+/** Si hay algo a medio escribir, o una ventana abierta: lo que cambiar la página sola podría perder. */
+export function ocupada(): boolean {
     if (document.querySelector('dialog[open]')) return true;
     const a = document.activeElement;
     if (escribible(a) && a.dataset.guarda === undefined && a.value.trim()) return true;

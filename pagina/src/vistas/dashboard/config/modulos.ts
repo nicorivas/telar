@@ -1,15 +1,21 @@
-// Los módulos, en una página: arriba los disponibles que no tienes, abajo los instalados. Instalados: cada uno con lo que aporta, dónde está su carpeta, de dónde vino (su
-// repositorio y versión, el catálogo, o «a mano»/«enlazado»), lo que pide, y encenderlo, apagarlo, actualizarlo o
-// quitarlo. Disponibles: lo que hay en los catálogos (el oficial, el del equipo, otros), para buscar e instalar.
+// Los módulos, en una página: arriba los disponibles que no tienes, abajo los instalados. Cada uno es una fila; un clic en
+// ella abre lo demás. Instalados: su sí o no (encendido), y adentro lo que aporta, dónde está su carpeta, de dónde vino (su
+// repositorio y versión, el catálogo, o «a mano»/«enlazado») y lo que pide; actualizarlo o quitarlo, en su ⋯. Disponibles: lo que hay en los catálogos (el oficial, el del equipo, otros), para buscar e instalar.
 // Desde aquí se instala solo lo de un catálogo revisado o del equipo; uno sin revisar, desde la terminal. Un módulo
 // con pantalla de configuración (`[configurar]`) la abre aquí mismo, con «‹ módulos» de vuelta (`modulos:<nombre>`).
 
 import * as cli from '../../../cli';
+import { barraBuscar } from '../../../componentes/buscador';
+import { item, type Accion, type Pieza } from '../../../componentes/item';
+import { secciones } from '../../../componentes/seccion';
+import * as senales from '../../../componentes/senales';
+import { siNo } from '../../../componentes/si-no';
 import { esc } from '../../../estilo';
 import * as ui from '../../../web/ui';
-import type { FabricaSeccion } from './seccion';
-import { I } from '../../../web/iconos';
-import { barraBuscar } from '../../../componentes/buscador';
+import type { MensajeDia } from '../vista';
+import { grupo } from './grupos';
+import { falla, LEYENDO, nota, type FabricaSeccion } from './seccion';
+import { C, I } from '../../../web/iconos';
 
 const CONFIANZA: Record<string, [string, string]> = {
     oficial: ['revisado', 'del catálogo de telar: lo revisó quien mantiene telar'],
@@ -24,6 +30,8 @@ export const modulos: FabricaSeccion = ctx => {
     let buscar = '';
     let error = '';
     let trabajando = '';
+    /** los que se ven con su detalle: `<nombre>` de los instalados, `+<nombre>` de los por instalar */
+    const abiertos = new Set<string>();
     /** la configuración de un módulo que se ve (su página, con su lienzo), en vez de la lista; la firma de lo pintado:
      *  el refresco de cada minuto no rehace su lienzo */
     let conf: { nombre: string; pagina?: cli.JsonPagina; error?: string; hora?: number } | undefined;
@@ -46,23 +54,21 @@ export const modulos: FabricaSeccion = ctx => {
         confPintada = firma;
         const m = instalados?.find(x => x.nombre === c.nombre) ?? ctx.config()?.modulos?.find(x => x.nombre === c.nombre);
         const conPestana = !!m?.aporta.includes('pestaña');
-        const h = [`<div class="fila"><a data-accion="mod-volver">‹ módulos</a>&nbsp; <b>${esc(c.nombre)}</b> <span class="dim">configuración</span>`
-            + (conPestana ? `<span class="der"><a data-accion="bloque" data-valor="${esc(c.nombre)}" title="ir a su pestaña del dashboard">su pestaña ›</a></span>` : '')
-            + '</div>'];
-        if (c.pagina?.subtitulo) h.push(`<div class="fila dim">${esc(c.pagina.subtitulo)}</div>`);
-        if (!c.pagina && !c.error) h.push('<div class="fila dim">leyendo…</div>');
-        if (c.error) h.push(`<div class="fila falla">${esc(c.error)}</div>`);
-        if (c.pagina) h.push(...ctx.paginas.html(c.pagina.bloques, `config:${c.nombre}`));
-        ctx.pintar(h);
+        ctx.pintar([item({ titulo: c.nombre, inicio: [{ icono: I.atras }], accion: 'mod-volver', ayuda: 'volver a los módulos', sufijo: [{ texto: c.pagina?.subtitulo || 'configuración', tono: 'tenue' }],
+            fijas: conPestana ? [{ accion: 'bloque', icono: I.abrir, ayuda: 'ir a su pestaña del dashboard', datos: { valor: c.nombre } }] : [] }),
+        ...c.pagina || c.error ? falla(c.error ?? '') : [LEYENDO],
+        ...c.pagina ? ['<div class="config-pagina">', ...ctx.paginas.html(c.pagina.bloques, `config:${c.nombre}`), '</div>'] : []]);
     };
 
-    const leer = async (forzar = false) => {
+    /** `aMano`: lo pidió la persona, y lo que no se pudo se dice siempre (si no, que telar no responda lo dice la franja). */
+    const leer = async (forzar = false, aMano = forzar) => {
         const [a, b] = await Promise.all([cli.modulosInstalados(), cli.modulosCatalogo(forzar)]);
         instalados = a.datos?.modulos ?? instalados;
         disponibles = b.datos?.disponibles ?? disponibles;
         problemas = b.datos?.problemas ?? [];
-        error = a.datos ? '' : (a.error ?? 'no pude leer los módulos');
+        error = a.datos ? '' : aMano ? a.error ?? 'no pude leer los módulos' : cli.motivo(a, 'no pude leer los módulos');
         if (ctx.seVe('modulos') && !conf) seccion.pintar();
+        return a;
     };
 
     const hacer = async (accion: 'instalar' | 'actualizar' | 'activar' | 'desactivar' | 'quitar', nombre: string) => {
@@ -92,47 +98,60 @@ export const modulos: FabricaSeccion = ctx => {
     const origen = (m: cli.JsonModuloInstalado) => {
         if (m.a_mano) return 'a mano en la configuración';
         const de = m.catalogo ? `del catálogo ${m.catalogo}` : m.enlazado ? 'enlazado (una carpeta en desarrollo)' : 'suelto';
-        const repo = m.fuente ? (/^https?:\/\//.test(m.fuente) ? `<a href="${esc(m.fuente)}" target="_blank" rel="noopener">${esc(m.fuente)}</a>` : esc(m.fuente)) : '';
+        const repo = m.fuente ? enlace(m.fuente) : '';
         return `${esc(de)}${repo ? ` · ${repo}` : ''}${m.ref || m.version ? ` @ ${esc(m.ref || m.version)}` : ''}${m.instalado ? ` · desde ${esc(m.instalado)}` : ''}`;
     };
 
+    /** Lo que se sabe de un módulo y no cabe en su fila: una línea por cosa, las que tiene. */
+    const detalle = (lineas: [string, string][]) => nota(lineas.filter(([, v]) => v).map(([k, v]) => `${k ? `${esc(k)}: ` : ''}${v}`).join('<br>'));
+    const enlace = (url: string) => (/^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : esc(url));
+    const marcaDe = (confianza: string | undefined) => (confianza ? CONFIANZA[confianza] ?? [confianza, ''] : undefined);
+
     const filaInstalado = (m: cli.JsonModuloInstalado) => {
-        const ocupado = trabajando === m.nombre;
-        const acciones = ocupado ? '<span class="dim">…</span>' : [
-            m.configurar && m.activo ? `<a data-accion="mod-configurar" data-valor="${esc(m.nombre)}" title="su pantalla de configuración">${I.config} configurar</a>` : '',
-            m.a_mano ? '' : m.activo
-                ? `<a data-accion="mod-desactivar" data-valor="${esc(m.nombre)}" title="apagarlo sin desinstalarlo: no aporta nada hasta encenderlo">apagar</a>`
-                : `<a data-accion="mod-activar" data-valor="${esc(m.nombre)}" title="encenderlo de nuevo">encender</a>`,
-            m.a_mano || !m.activo ? '' : `<a data-accion="mod-actualizar" data-valor="${esc(m.nombre)}" title="${m.nueva ? `a la ${esc(m.nueva)} del catálogo` : 'traer lo último y correr su [instalar]'}">${m.nueva ? `actualizar a ${esc(m.nueva)}` : 'actualizar'}</a>`,
-            m.a_mano ? '' : `<a data-accion="mod-quitar" data-valor="${esc(m.nombre)}">quitar</a>`,
-        ].filter(Boolean).join(' · ');
-        const marca = m.confianza ? CONFIANZA[m.confianza] : undefined;
-        return `<div class="item-pag${m.activo ? '' : ' dim'}">`
-            + `<div class="fila"><b>${esc(m.nombre)}</b>${m.activo ? '' : '<span class="dim"> · apagado</span>'}`
-            + (marca ? `<span class="dim" title="${esc(marca[1])}"> · ${esc(marca[0])}</span>` : '')
-            + `<span class="der">${acciones}</span></div>`
-            + (m.descripcion ? `<div class="fila">${esc(m.descripcion)}</div>` : '')
-            + (m.aporta.length ? `<div class="fila dim">aporta: ${esc(m.aporta.join(', '))}</div>` : '')
-            + `<div class="fila dim">carpeta: ${esc(m.carpeta)}</div>`
-            + `<div class="fila dim">origen: ${origen(m)}</div>`
-            + (m.pide.length ? `<div class="fila dim">pide: ${esc(m.pide.join('; '))}</div>` : '')
-            + '</div>';
+        const abierto = abiertos.has(m.nombre), ocupado = trabajando === m.nombre;
+        const marca = marcaDe(m.confianza);
+        const fijas: Accion[] = ocupado ? [] : [
+            ...m.nueva && m.activo && !m.a_mano ? [{ accion: 'mod-actualizar', icono: I.actualizar, tono: 'atencion' as const, ayuda: `actualizar a la ${m.nueva} del catálogo`, datos: { valor: m.nombre } }] : [],
+            ...m.configurar && m.activo ? [{ accion: 'mod-configurar', icono: I.config, ayuda: 'su pantalla de configuración', datos: { valor: m.nombre } }] : [],
+        ];
+        // encendido o apagado, con su sí o no; el que se anotó a mano en la configuración se quita ahí: sin marca
+        return item({ ...ocupado ? { titulo: m.nombre, inicio: [senales.viaja('trabajando')] }
+            : m.a_mano ? { titulo: m.nombre, inicio: [null] }
+            : { tituloHtml: siNo({ si: m.activo, texto: m.nombre, accion: m.activo ? 'mod-desactivar' : 'mod-activar', valor: m.nombre,
+                ayuda: m.activo ? 'encendido · un clic lo apaga sin desinstalarlo' : 'apagado: no aporta nada · un clic lo enciende' }) },
+        sufijo: [{ texto: m.descripcion, tono: 'tenue' }], apagada: !m.activo, accion: 'mod-ver', datos: { valor: m.nombre }, ayuda: `${m.descripcion || m.nombre} · clic: ${abierto ? 'cerrar' : 'de dónde vino y qué aporta'}`,
+        ...marca && m.confianza === 'sin revisar' ? { aviso: { texto: marca[0], ayuda: marca[1], tono: 'atencion' as const } } : {},
+        meta: { texto: m.version }, fijas,
+        ...m.a_mano || ocupado ? {} : { menu: { accion: 'mod-menu', icono: I.menu, ayuda: `lo que se puede hacer con ${m.nombre}`, datos: { valor: m.nombre } } } })
+            + (abierto ? detalle([['', esc(m.descripcion)], ['aporta', esc(m.aporta.join(', '))], ['carpeta', esc(m.carpeta)],
+                ['origen', origen(m) + (marca && !m.a_mano ? ` · ${esc(marca[0])}` : '')], ['pide', esc(m.pide.join('; '))]]) : '');
     };
 
     const filaDisponible = (x: cli.JsonModuloDisponible) => {
-        const marca = CONFIANZA[x.confianza] ?? [x.confianza, ''];
-        const accion = x.instalado ? '<span class="dim">instalado</span>'
-            : !x.le_sirve ? `<span class="dim">pide telar ${esc(x.telar)}</span>`
-            : x.confianza === 'sin revisar' ? `<span class="dim" title="${esc(marca[1])}">telar modulos instalar ${esc(x.nombre)}</span>`
-            : trabajando === x.nombre ? '<span class="dim">instalando…</span>'
-            : `<a data-accion="mod-instalar" data-valor="${esc(x.nombre)}">instalar</a>`;
-        return '<div class="item-pag">'
-            + `<div class="fila"><b>${esc(x.nombre)}</b><span class="dim" title="${esc(marca[1])}"> · ${esc(marca[0])} · ${esc(x.version)}${x.autor ? ` · ${esc(x.autor)}` : ''}</span>`
-            + `<span class="der">${accion}</span></div>`
-            + `<div class="fila">${esc(x.descripcion)}</div>`
-            + (x.etiquetas.length ? `<div class="fila dim">${esc(x.etiquetas.join(', '))}</div>` : '')
-            + `<div class="fila dim"><a href="${esc(x.fuente)}" target="_blank" rel="noopener">${esc(x.fuente)}</a> · de ${esc(x.catalogo)}</div>`
-            + '</div>';
+        const abierto = abiertos.has(`+${x.nombre}`);
+        const marca = marcaDe(x.confianza) ?? ['', ''];
+        const sinRevisar = x.confianza === 'sin revisar';
+        // uno sin revisar se instala desde la terminal, viendo lo que corre: su detalle dice la orden
+        const aviso: Pieza | undefined = !x.le_sirve ? { texto: `pide telar ${x.telar}`, tono: 'tenue', ayuda: 'con el telar de esta máquina no anda' }
+            : sinRevisar ? { texto: marca[0], tono: 'atencion', ayuda: marca[1] } : undefined;
+        return item({ titulo: x.nombre, inicio: [trabajando === x.nombre ? senales.viaja('instalándolo') : null], sufijo: [{ texto: x.descripcion, tono: 'tenue' }],
+            accion: 'mod-ver', datos: { valor: `+${x.nombre}` }, ayuda: `${x.descripcion} · clic: ${abierto ? 'cerrar' : 'de quién es y dónde está'}`,
+            ...aviso ? { aviso } : {}, meta: { texto: x.version },
+            fijas: x.le_sirve && !sinRevisar && trabajando !== x.nombre ? [{ accion: 'mod-instalar', icono: I.traer, ayuda: `instalar ${x.nombre}: antes se dice qué pide`, datos: { valor: x.nombre } }] : [] })
+            + (abierto ? detalle([['', esc(x.descripcion)], ['de', esc([x.autor, marca[0], `catálogo ${x.catalogo}`].filter(Boolean).join(' · '))], ['etiquetas', esc(x.etiquetas.join(', '))],
+                ['está en', enlace(x.fuente)], ['se instala con', sinRevisar && x.le_sirve ? `<code>telar modulos instalar ${esc(x.nombre)}</code>` : '']]) : '');
+    };
+
+    /** El ⋯ de uno instalado. */
+    const menuDe = async (nombre: string, msg?: MensajeDia) => {
+        const m = instalados?.find(x => x.nombre === nombre);
+        if (!m) return;
+        const e = await ui.menu([
+            ...m.activo ? [{ label: m.nueva ? `actualizar a la ${m.nueva}` : 'actualizar', description: m.nueva ? 'la del catálogo' : 'traer lo último y correr su [instalar]', icono: I.actualizar, color: C.cambiar, como: 'actualizar' }] : [],
+            { label: 'quitarlo…', description: 'se desanota y se borra la carpeta que bajó telar', icono: I.descartar, color: C.quitar, como: 'quitar' },
+        ], msg?.donde, nombre);
+        if (e?.como === 'actualizar') await hacer('actualizar', nombre);
+        else if (e?.como === 'quitar') await quitar(nombre);
     };
 
     const seccion = {
@@ -143,7 +162,7 @@ export const modulos: FabricaSeccion = ctx => {
             if (sub) { void leer(); return abrirConf(sub); }
             conf = undefined;
             seccion.pintar();
-            return leer();
+            return cli.insistir(() => leer(), () => ctx.seVe('modulos') && !conf, () => undefined);
         },
         pintar(): void {
             if (conf) { pintarConf(conf); return; }
@@ -152,24 +171,17 @@ export const modulos: FabricaSeccion = ctx => {
             const t = buscar.trim().toLowerCase();
             const porInstalar = (disponibles ?? []).filter(x => !x.instalado);
             const lista = porInstalar.filter(x => !t || [x.nombre, x.descripcion, x.autor, ...x.etiquetas].join(' ').toLowerCase().includes(t));
-            const h = [`<div class="fila"><b>para instalar</b>${disponibles ? ` <span class="dim">${porInstalar.length}</span>` : ''}`
-                + `<span class="der"><a data-accion="mod-leer" title="volver a leer, y bajar los catálogos ahora">${I.releer} buscar ahora</a></span></div>`];
-            if (error) h.push(`<div class="fila falla">${esc(error)}</div>`);
-            if (porInstalar.length > 4 || buscar) {
-                h.push(barraBuscar({ id: 'buscar-mod', valor: buscar, placeholder: 'módulos para instalar', claseBarra: 'buscar-mod',
-                    ayuda: 'buscar por nombre, descripción o etiqueta' }));
-            }
-            if (!disponibles) h.push('<div class="fila dim">leyendo los catálogos…</div>');
-            else if (!lista.length) h.push(`<div class="fila dim">${t ? 'nada calza' : porInstalar.length < disponibles.length ? 'ya tienes todo lo de los catálogos' : 'los catálogos están vacíos'}</div>`);
-            for (const x of lista) h.push(filaDisponible(x));
-            for (const p of problemas) h.push(`<div class="fila dim">! ${esc(p)}</div>`);
-            h.push('<div class="fila dim">para escribir y publicar uno: <code>telar modulos nuevo</code>, y la skill /modulos</div>');
-            h.push('<div class="sep-pag"></div>');
-            h.push(`<div class="fila"><b>instalados</b>${instalados ? ` <span class="dim">${instalados.length}</span>` : ''}</div>`);
-            if (!instalados) h.push('<div class="fila dim">leyendo…</div>');
-            else if (!instalados.length) h.push('<div class="fila dim">ninguno todavía</div>');
-            for (const m of instalados ?? []) h.push(filaInstalado(m));
-            ctx.pintar(h);
+            const buscador = porInstalar.length > 4 || buscar ? barraBuscar({ id: 'buscar-mod', valor: buscar, placeholder: 'módulos para instalar',
+                ayuda: 'buscar por nombre, descripción o etiqueta' }) : '';
+            const vacio = () => nota(!disponibles ? 'leyendo los catálogos…' : t ? 'Nada calza.' : porInstalar.length < disponibles.length ? 'Ya tienes todo lo de los catálogos.' : 'Los catálogos están vacíos.');
+            ctx.pintar([...falla(error), secciones([
+                grupo({ clave: 'modulos:instalar', titulo: 'para instalar', cuenta: porInstalar.length, ayuda: 'los de los catálogos que no tienes',
+                    acciones: [{ accion: 'mod-leer', icono: I.releer, ayuda: 'volver a leer, y bajar los catálogos ahora' }],
+                    filas: () => buscador + (lista.map(filaDisponible).join('') || vacio()) + problemas.map(p => falla(p).join('')).join('')
+                        + nota('Para escribir y publicar uno: <code>telar modulos nuevo</code>, y la skill /modulos.') }),
+                grupo({ clave: 'modulos:instalados', titulo: 'instalados', cuenta: instalados?.length, ayuda: 'los que tienes, encendidos o apagados',
+                    filas: () => (!instalados ? LEYENDO : instalados.map(filaInstalado).join('') || nota('Ninguno todavía.')) }),
+            ])]);
             const campo = document.getElementById('buscar-mod') as HTMLInputElement | null;
             campo?.addEventListener('input', () => {
                 buscar = campo.value;
@@ -180,7 +192,7 @@ export const modulos: FabricaSeccion = ctx => {
                 if (nuevo && pos !== null) nuevo.setSelectionRange(pos, pos);
             });
         },
-        async accion(accion: string, valor: string): Promise<boolean> {
+        async accion(accion: string, valor: string, m?: MensajeDia): Promise<boolean> {
             switch (accion) {
                 case 'mod-leer': await leer(true); return true;
                 case 'mod-configurar': await abrirConf(valor); return true;
@@ -188,7 +200,8 @@ export const modulos: FabricaSeccion = ctx => {
                 case 'mod-activar': await hacer('activar', valor); return true;
                 case 'mod-desactivar': await hacer('desactivar', valor); return true;
                 case 'mod-actualizar': await hacer('actualizar', valor); return true;
-                case 'mod-quitar': await quitar(valor); return true;
+                case 'mod-menu': await menuDe(valor, m); return true;
+                case 'mod-ver': if (!abiertos.delete(valor)) abiertos.add(valor); seccion.pintar(); return true;
                 case 'mod-instalar': {
                     const x = disponibles?.find(y => y.nombre === valor);
                     if (x) await instalar(x);

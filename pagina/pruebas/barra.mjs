@@ -570,7 +570,7 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     modelo.hilos = hilos;
 }
 
-// ── 4e. dónde vive: el satélite solo si vive en otra máquina, y al pasar el mouse, en cuál ──
+// ── 4e. dónde vive: el punto tenue solo si vive en otra máquina, y al pasar el mouse, en cuál ──
 // El 25-nov la persona vio «Bitácora» marcado como si viviera en el servidor. En la página del laptop no lo lleva; en la del
 // servidor sí, porque allá vive en otra máquina (el laptop), y lo dice al pasar el mouse. Las dos páginas, aquí: la del
 // laptop con ventanas que miran al servidor, y la del servidor con los del laptop en su foto
@@ -582,7 +582,7 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
         const fila = html.slice(html.lastIndexOf('<div class="item', i), html.indexOf('<div class="item', i + 1));
         const ranuras = fila.slice(fila.indexOf('item-inicio')).split('item-ranura').slice(1, 4);
         const ultima = ranuras[2] ?? '';
-        return /tono-remoto/.test(ultima) ? (/title="([^"]*)"/.exec(ultima)?.[1] ?? 'sin ayuda') : '';
+        return /tono-tenue.*tam-punto/.test(ultima) ? (/title="([^"]*)"/.exec(ultima)?.[1] ?? 'sin ayuda') : '';
     };
     const pagina = (aqui, locales, otras) => {
         modelo.hilos = locales;
@@ -598,16 +598,16 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
         hilo('Aspas', { mundo: 'trabajo', maquina: 'laptop', padre: 'Cartero' }),
         hilo('Cartero', { mundo: 'trabajo', maquina: 'servidor', remoto: 'servidor' })],
     [{ nombre: 'servidor', en_linea: true, edad: 0, hilos: [{ nombre: 'Cartero', vivo: true, mundo: 'trabajo' }] }]);
-    assert.equal(lugar(enLaptop, 'data-hilo="Bitácora"'), '', 'en el laptop, Bitácora vive aquí: sin satélite');
+    assert.equal(lugar(enLaptop, 'data-hilo="Bitácora"'), '', 'en el laptop, Bitácora vive aquí: sin punto');
     assert.equal(lugar(enLaptop, 'data-hilo="Aspas"'), '', 'Aspas, tampoco');
-    assert.equal(lugar(enLaptop, 'data-hilo="Cartero"'), 'vive en servidor', 'la ventana que mira al servidor: con satélite, y dice cuál');
+    assert.equal(lugar(enLaptop, 'data-hilo="Cartero"'), 'vive en servidor', 'la ventana que mira al servidor: con su punto, y dice cuál');
     // la del servidor: Cartero vive aquí; Bitácora y Aspas, en el laptop (de su foto)
     const enServidor = pagina('servidor', [hilo('Cartero', { mundo: 'trabajo', maquina: 'servidor' })],
         [{ nombre: 'laptop', en_linea: true, edad: 0, hilos: [
             { nombre: 'Faro', vivo: true, mundo: 'trabajo' }, { nombre: 'Bitácora', vivo: true, mundo: 'trabajo' },
             { nombre: 'Aspas', vivo: true, mundo: 'trabajo', padre: 'Cartero' }] }]);
-    assert.equal(lugar(enServidor, 'data-hilo="Cartero"'), '', 'en el servidor, Cartero vive aquí: sin satélite');
-    assert.equal(lugar(enServidor, 'data-id="laptop|Bitácora"'), 'vive en laptop', 'Bitácora vive en el laptop: con satélite, y dice cuál');
+    assert.equal(lugar(enServidor, 'data-hilo="Cartero"'), '', 'en el servidor, Cartero vive aquí: sin punto');
+    assert.equal(lugar(enServidor, 'data-id="laptop|Bitácora"'), 'vive en laptop', 'Bitácora vive en el laptop: con su punto, y dice cuál');
     assert.equal(lugar(enServidor, 'data-id="laptop|Aspas"'), 'vive en laptop', 'Aspas, igual');
     modelo.hilos = hilos;
 }
@@ -757,19 +757,22 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
     assert.match(fila('data-id="laptop|Nave"'), /class="item[^"]*apagada/, 'apagada, como antes');
 });
 
-// las notas (los próximos prompts) que le guardó la persona (web/borradores.ts): al final de su fila, tenues, el ícono y cuántos; también
-// el de otra máquina, de su foto
+// las notas del hilo (web/notas-hilo.ts): al final de su fila, el ícono y cuántas, tenues; en violeta si un hilo o un agente
+// dejó alguna sin ver. También el de otra máquina, de su foto (un telar de antes dice solo `borradores`)
 {
     const antes = modelo.hilos;
-    modelo.hilos = antes.map(h => h.nombre === 'Molino' ? { ...h, borradores: 2 } : h);
+    modelo.hilos = antes.map(h => h.nombre === 'Molino' ? { ...h, notas: 2, notas_nuevas: 0 } : h.nombre === 'Vista' ? { ...h, notas: 3, notas_nuevas: 1 } : h);
     const b = new P.BarraHilos();
     b.estado = { get: () => undefined, update: async () => {} }; b.mostrado = 'Vista';
-    b.otras = [{ nombre: 'servidor', en_linea: true, fuera: false, edad: 0, hilos: [{ nombre: 'Nave', atencion: 'termino', vivo: true, borradores: 1 }] }];
+    b.otras = [{ nombre: 'servidor', en_linea: true, fuera: false, edad: 0, hilos: [{ nombre: 'Nave', atencion: 'termino', vivo: true, borradores: 1 },
+        { nombre: 'Barco', atencion: 'termino', vivo: true }] }];
     const html = b.html();
     const filaDe = re => html.split('<div class="item').find(f => re.test(f)) ?? '';
-    assert.match(filaDe(/data-hilo="Molino"/), /<span class="item-aviso tono-tenue" title="2 notas: prompts guardados para mandarle[^"]*"><span class="i">\u{eb26}<\/span>2<\/span>/u);
-    assert.doesNotMatch(filaDe(/data-hilo="Vista"/), /\u{eb26}/u, 'sin guardados, nada');
-    assert.match(filaDe(/data-id="servidor\|Nave"/), /title="1 nota: un prompt guardado[^"]*"><span class="i">\u{eb26}<\/span>1</u);
+    assert.match(filaDe(/data-hilo="Molino"/), /<span class="item-aviso tono-tenue" title="2 notas \(⌥B[^"]*"><span class="i">\u{eb26}<\/span>2<\/span>/u);
+    assert.match(filaDe(/data-hilo="Vista"/), /<span class="item-aviso tono-agente" title="3 notas, 1 nueva de un hilo o un agente[^"]*"><span class="i">\u{eb26}<\/span>3<\/span>/u,
+        'con una nueva de un agente, en violeta');
+    assert.match(filaDe(/data-id="servidor\|Nave"/), /title="1 nota \(⌥B[^"]*"><span class="i">\u{eb26}<\/span>1</u, 'un telar de antes: sus borradores');
+    assert.doesNotMatch(filaDe(/data-id="servidor\|Barco"/), /\u{eb26}/u, 'sin notas, nada');
     modelo.hilos = antes;
 }
 
@@ -779,14 +782,15 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
     const b = new P.BarraHilos();
     b.estado = { get: () => undefined, update: async () => {} };
     b.dashboardActivo = true;
-    b.pestanasDashboard = () => [{ clave: 'ahora', accion: 'ahora', valor: '', nombre: 'ahora', tecla: 'n' },
-        { clave: 'esperas', accion: 'esperas', valor: '', nombre: 'te esperan', cuenta: 2, cuentaAyuda: '2 preguntan' }];
+    b.pestanasDashboard = () => [{ clave: 'calendario', accion: 'calendario', valor: '', nombre: 'calendario', tecla: 'n' },
+        { clave: 'tactica', accion: 'tactica', valor: '', nombre: 'táctica' }];
     const html = b.html();
     const dash = html.slice(html.indexOf('data-id="__dashboard"'), html.indexOf('data-id="__', html.indexOf('data-id="__dashboard"') + 1));
-    assert.ok(dash.includes('ahora') && dash.includes('te esperan'), 'las filas del dashboard, con su nombre');
+    assert.ok(dash.includes('calendario') && dash.includes('táctica'), 'las filas del dashboard, con su nombre');
     assert.ok(!dash.includes('item-meta'), 'sin la letra a la derecha');
     assert.ok(!/la tecla/.test(dash), 'ni en el globo');
-    assert.ok(dash.includes('>2<'), 'la cuenta de «te esperan» sigue');
+    // sin número: el de «te esperan» se fue con ella (3-dic); lo que espera lo cuenta la barra de Táctica
+    assert.ok(!/item-sufijo/.test(dash), 'sin cuenta');
 }
 
 // ── el alto de las cabeceras (DASHBOARD, AGENTES, HILOS…): el estándar de las filas con línea (--pantalla-barra-alto, el
@@ -894,16 +898,125 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
     assert.equal(abiertas.length, 3, 'sin la pestaña, nada');
     await w.happyDOM.close();
 
+    // y la pestaña de un módulo sabe que la abrió su atajo (vistas/dashboard/pagina.ts): la que se pinta después, en
+    // `window.lienzo.atajo`; la ya pintada, con el foco en su iframe y el mensaje que su lienzo vuelve el evento `lienzo-atajo`
+    {
+        const { Paginas } = await armar('paginas', `export { Paginas } from './src/vistas/dashboard/pagina';`);
+        const v = new Window({ url: 'http://localhost/' });
+        const antes = [globalThis.document, globalThis.getComputedStyle];
+        globalThis.document = v.document;
+        globalThis.getComputedStyle = e => v.getComputedStyle(e);
+        const pag = new Paginas();
+        pag.lienzos.set('/x/whatsapp.html', '<p>chats</p>');
+        const l = { archivo: '/x/whatsapp.html', alto: 'lleno' };
+        const srcdoc = html => new v.DOMParser().parseFromString(html, 'text/html').querySelector('iframe').getAttribute('srcdoc');
+        assert.match(srcdoc(pag.lienzo(l, 'bloque:whatsapp')), /var p=\{\};/, 'sin el atajo, nada en sus params');
+        assert.match(srcdoc(pag.lienzo(l, 'bloque:whatsapp')), /window\.lienzo\.atajo=!!p\.atajo;/);
+        pag.esperarAtajo('bloque:whatsapp');
+        assert.match(srcdoc(pag.lienzo(l, 'bloque:gantt')), /var p=\{\};/, 'el de otra pestaña no lo recibe');
+        assert.match(srcdoc(pag.lienzo(l, 'bloque:whatsapp')), /var p=\{"atajo":"1"\};/, 'la que se pinta después lo recibe');
+        assert.match(srcdoc(pag.lienzo(l, 'bloque:whatsapp')), /var p=\{\};/, 'una vez');
+        v.document.body.innerHTML = '<iframe class="lienzo" data-origen="bloque:whatsapp"></iframe><iframe class="lienzo" data-origen="bloque:gantt"></iframe>';
+        const [wa, gantt] = v.document.querySelectorAll('iframe');
+        const llegan = [];
+        for (const f of [wa, gantt]) Object.defineProperty(f, 'contentWindow', { value: { postMessage: (d, o) => llegan.push([f.dataset.origen, d, o]) } });
+        pag.darAtajo('bloque:whatsapp', v.document);
+        assert.deepEqual(llegan, [['bloque:whatsapp', { lienzo: 'atajo' }, '*']], 'solo a su lienzo');
+        assert.equal(v.document.activeElement, wa, 'y su iframe toma el foco: si no, el lienzo no puede dárselo a un campo');
+        const panel = readFileSync(path.join(aqui, '..', 'src', 'vistas', 'dashboard', 'panel.ts'), 'utf8');
+        const i = panel.indexOf('esperarAtajo('), j = panel.indexOf('await this.irAPestana(p.accion', i), k = panel.indexOf('darAtajo(', j);
+        assert.ok(i > 0 && j > i && k > j, 'el panel: esperarAtajo antes de mostrarla, darAtajo ya a la vista');
+        assert.match(readFileSync(path.join(aqui, '..', 'src', 'navegador', 'app.ts'), 'utf8'),
+            /atajosPestanas\.montar\(pestana => \{[^}]*irAPestanaNombrada\(pestana, true, '', true, true\)/, 'el atajo lo dice');
+        [globalThis.document, globalThis.getComputedStyle] = antes;
+        await v.happyDOM.close();
+    }
+
     // el globo de su fila lo dice; a la derecha, nada
     const b = new P.BarraHilos();
     b.estado = { get: () => undefined, update: async () => {} };
     b.pestanasDashboard = () => [{ clave: 'bloque:whatsapp', accion: 'bloque', valor: 'whatsapp', nombre: 'whatsapp', atajo: '⌥W' },
-        { clave: 'ahora', accion: 'ahora', valor: '', nombre: 'ahora' }];
+        { clave: 'calendario', accion: 'calendario', valor: '', nombre: 'calendario' }];
     const html = b.html();
     const dash = html.slice(html.indexOf('data-id="__dashboard"'), html.indexOf('data-id="__', html.indexOf('data-id="__dashboard"') + 1));
     assert.match(dash, /title="whatsapp · ⌥W"/u, 'el globo de la fila dice su atajo');
     assert.ok(!dash.includes('item-meta'), 'sin letra a la derecha');
-    assert.match(dash, /title="ahora"/u, 'la que no tiene, solo su nombre');
+    assert.match(dash, /title="calendario"/u, 'la que no tiene, solo su nombre');
+}
+
+// ── el que sigue (src/vistas/hilos-vecino.ts): al descartar el hilo que se mira, la página pasa al de abajo en la barra, o al
+//    de arriba si era el último; sin otro, al dashboard. Su fila puede haber salido ya: cuenta su lugar en la foto de antes ──
+{
+    const V = await armar('vecino', `export * from './src/vistas/hilos-vecino';`);
+    const f = (clave, usable = true) => ({ clave, hilo: clave.replace(/^rem:[^:]*:/, ''), usable });
+    const filas = [f('Faro'), f('Telar'), f('Links'), f('Viejo', false), f('rem:servidor:Rama')];
+    assert.equal(V.vecinoDe('Telar', filas), 'Links', 'el de abajo');
+    assert.equal(V.vecinoDe('rem:servidor:Rama', filas), 'Links', 'el último: el de arriba, sin el archivado');
+    assert.equal(V.vecinoDe('Links', filas), 'rem:servidor:Rama', 'salta lo que no se abre (archivado, saliendo, apagado)');
+    assert.equal(V.vecinoDe('rem:servidor:Telar', filas), 'Links', 'mirado allá: la fila de aquí que lo representa');
+    assert.equal(V.vecinoDe('Faro', [f('Faro'), f('Viejo', false)]), undefined, 'sin otro: nadie (el dashboard)');
+    assert.equal(V.vecinoDe('Otro', filas), undefined, 'uno que no está ni estuvo');
+    assert.equal(V.vecinoDe('', filas), undefined);
+    const sin = filas.filter(x => x.clave !== 'Telar');
+    assert.equal(V.vecinoDe('Telar', sin, filas), 'Links', 'ya salió de la lista: su lugar en la foto de antes');
+    assert.equal(V.vecinoDe('Telar', sin.filter(x => x.clave !== 'Links'), filas), 'rem:servidor:Rama', 'y el que seguía, si también se fue, el que viene');
+    assert.equal(V.vecinoDe('Telar', [f('Faro'), f('Telar', false), f('Links')]), 'Links', 'saliendo, su fila sigue (apagada): se salta a sí mismo');
+
+    // la barra de verdad: sus filas, en su orden, y la foto de antes cuando el que se mira ya no está
+    const { Window } = await import('happy-dom');
+    const w = new Window({ url: 'http://localhost/' });
+    for (const k of ['window', 'document', 'HTMLElement', 'Node']) globalThis[k] = k === 'window' ? w : w[k];
+    const b = new P.BarraHilos();
+    b.estado = { get: () => undefined, update: async () => {} };
+    b.otras = [];
+    const lista = w.document.createElement('div');
+    b.lista = lista;
+    const antes = modelo.hilos;
+    modelo.hilos = [hilo('Faro', { mundo: 'trabajo' }), hilo('Telar', { mundo: 'trabajo' }), hilo('Links', { mundo: 'trabajo', padre: 'Telar' }),
+        hilo('Contestadas', { mundo: 'trabajo', padre: 'Telar' }), hilo('Nieto', { mundo: 'trabajo', padre: 'Links' }), hilo('Molino', { mundo: 'trabajo' })];
+    const todos = modelo.hilos;
+    b.mostrado = 'Links';
+    b.pintarLista(b.html());
+    const claves = V.filasDe(lista).map(x => x.clave);
+    assert.ok(claves.indexOf('Telar') < claves.indexOf('Links') && claves.indexOf('Links') < claves.indexOf('Nieto'), `en su orden: ${claves}`);
+    assert.equal(b.vecino(), 'Nieto', 'el que sigue a Links es su hijo, debajo');
+    // se descartó: la lista ya no lo trae, y la barra se repinta antes de preguntar
+    modelo.hilos = todos.filter(x => x.nombre !== 'Links' && x.nombre !== 'Nieto');
+    b.pintarLista(b.html());
+    assert.ok(!V.filasDe(lista).some(x => x.hilo === 'Links'), 'ya no está');
+    assert.equal(b.vecino('Links'), 'Contestadas', 'el que venía después y sigue (Nieto se fue con él)');
+    // sin otro en la lista: nadie, y la página vuelve al dashboard
+    modelo.hilos = [hilo('Solo', { mundo: 'trabajo' })];
+    b.mostrado = 'Solo';
+    b.pintarLista(b.html());
+    assert.equal(b.vecino(), undefined);
+    modelo.hilos = antes;
+
+    // descartar el que se mira (src/web/ordenes.ts, `sacar`): al que sigue; también si se lo miraba en otra máquina («rem:…»:
+    // antes se comparaba con el nombre a secas y la página se quedaba en su terminal muerta, «no se pudo abrir»)
+    assert.equal(V.trasSacar('Faro', 'cerrar', 'Faro', 'Faro', 'Molino'), 'Molino', 'descartado: el que sigue');
+    assert.equal(V.trasSacar('Faro', 'cerrar', 'rem:servidor:Faro', 'rem:servidor:Faro', 'Molino'), 'Molino', 'mirado allá: igual');
+    assert.equal(V.trasSacar('Faro', 'olvidar', 'Faro', 'Faro', undefined), 'dashboard', 'sin otro: el dashboard');
+    assert.equal(V.trasSacar('Faro', 'archivar', 'rem:servidor:Faro', 'rem:servidor:Faro', 'Molino'), 'Faro', 'archivado: su conversación');
+    assert.equal(V.trasSacar('Faro', 'cerrar', 'Molino', 'Molino', 'Telar'), undefined, 'se miraba otro: nada cambia');
+    assert.equal(V.trasSacar('Faro', 'cerrar', 'Faro', 'Telar', 'Molino'), undefined, 'se fue a otra parte mientras: se queda ahí');
+    assert.equal(V.trasSacar('Faro', 'cerrar', '', 'dashboard', 'Molino'), undefined, 'desde el dashboard: se queda');
+
+    // las órdenes de la salida del modal (web/terminal-falla.ts): `telar.vecino` y `telar.salir`, con una casa de mentira
+    {
+        const O = await armar('ordenes', `export { crearOrdenes } from './src/web/ordenes';`);
+        const hecho = [];
+        const casa = { hoy: {}, barra: { mostrado: 'rem:servidor:Faro', vecino: q => (q.endsWith('Faro') ? 'Molino' : undefined) },
+            mostrar: q => { hecho.push(`mostrar ${q}`); casa.barra.mostrado = q; }, soltar: q => hecho.push(`soltar ${q}`), releerOtras: async () => {} };
+        const ordenes = O.crearOrdenes(casa);
+        assert.equal(ordenes['telar.vecino']('rem:servidor:Faro'), 'Molino');
+        ordenes['telar.salir']('rem:servidor:Faro');
+        assert.deepEqual(hecho, ['mostrar Molino', 'soltar rem:servidor:Faro'], 'al que sigue, y su terminal se cierra');
+        hecho.length = 0;
+        casa.barra.mostrado = 'Solo';
+        ordenes['telar.salir']('Solo');
+        assert.deepEqual(hecho, ['mostrar dashboard', 'soltar Solo'], 'sin otro: el dashboard');
+    }
 }
 
 console.log('prueba:barra ok');

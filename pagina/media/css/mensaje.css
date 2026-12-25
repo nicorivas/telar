@@ -160,3 +160,5 @@
   padding-inline-end: var(--celda-borde);
 }
 .angosto :is(.mensaje-destino-nombre, .mensaje-destino-mas) { display: none; }
+/* sin destino (la de un lienzo: lienzo/mensaje.ts), el campo empieza en el margen de la pantalla */
+.angosto .mensaje-fila > .mensaje-campo:first-child { margin-inline-start: var(--pantalla-margen); }

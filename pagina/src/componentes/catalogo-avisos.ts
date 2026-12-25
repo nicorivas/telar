@@ -71,14 +71,15 @@ const FUENTES: readonly [string, string, string, string, string][] = [
     ['«X» abierto aquí y en otra máquina', 'falla', 'web/vigia.ts: un hilo vivo aquí y en la foto de otra', 'al cerrar uno', 'un ícono de alerta en su fila'],
     ['la terminal de «X» se cortó', 'falla', 'web/terminal.ts: el WebSocket se cerró y no volvió en 4 s', 'al reconectar', 'una línea escrita en la terminal'],
     ['no se pudo leer el calendario (un proveedor)', 'falla', 'dashboard/dia.ts: /hoy, al consultar los proveedores', 'cuando vuelve a contestar', '«caído · …» arriba de cada pantalla del dashboard'],
-    ['«te esperan» sin una fuente', 'falla', 'dashboard/esperas.ts: /esperas trae `fallas` (o no se pudo leer)', 'al leerse entera', 'una línea arriba de «te esperan» y de Táctica'],
+    ['lo que te espera, sin una fuente', 'falla', 'dashboard/tactica.ts: /esperas trae `fallas` (o no se pudo leer)', 'al leerse entera', 'una línea arriba de «te esperan» (que ya no está) y de Táctica'],
     ['no se pudo leer un bloque (el correo…)', 'falla', 'dashboard/bloques.ts: /bloques/<clave> contestó con un error', 'al leerse', 'en rojo, en su pestaña'],
     ['página nueva', 'aviso', 'web/version.ts, con web/recarga.ts: se desplegó otra mientras se mira', 'al recargar', 'arriba a la izquierda, junto a la versión'],
     ['telar 0.x / puerta 0.x', 'aviso', 'web/version.ts: /version, cada 20 minutos', 'al instalarla', 'arriba a la izquierda, junto a la versión'],
-    ['retenido: «X» → «Y» / N mensajes retenidos', 'aviso', 'web/detenidos.ts, con lo que lee dashboard/esperas.ts: un mensaje que el freno de cadenas retuvo en las últimas 24 h', 'al soltarlo (o pasadas 24 h: sigue en «te esperan»)', 'solo en «te esperan»: un «listo» retenido dejaba esperando a un hijo y a su padre'],
+    ['cadena cortada: «X» → «Y»', 'aviso', 'web/detenidos.ts, con lo que lee dashboard/tactica.ts (/mensajes?retenidos): una cadena de mensajes entre hilos que un freno cortó en las últimas 24 h (telar.cadenas), con «reanudarla»', 'al reanudarla, si la conversación sigue sola, o pasadas 24 h (queda en ⚙ › mensajes)', 'entre lo que espera a la persona, como una decisión: era un mecanismo'],
     ['«X» espera que confíes en una carpeta', 'aviso', 'web/vigia.ts con web/detenidos.ts, de los hilos: telar.confiar (el nodo, cada 30 s) vio en su panel la pregunta de Claude Code de confiar en una carpeta', 'al contestarla en el hilo', 'en ninguna parte: sin ganchos, el hilo no decía nada y esperaba horas'],
     ['lo que dice un archivo de aviso (su línea)', 'problema (mal) o falla (aviso)', 'web/avisos-archivos.ts: GET /avisos, cada minuto; lo dice un JSON que deja un programa (`[avisos.<clave>]`, telar.avisos)', 'cuando dice ok, o pasada una hora sin escribirse', 'en ninguna parte: había que ir a mirar el archivo'],
-    ['«X: 24 atrás · 3 sin subir»', 'aviso (falla si divergió)', 'web/repos-al-dia.ts: GET /repos/al-dia al cargar, al volver a la página y cada minuto, y con el aviso «repos» de /eventos; con [al_dia] (apagado sin ella), telar serve trae lo de arriba cada 5 min (telar.repos_al_dia)', 'al traer, sincronizar o subir', 'en ninguna parte: la página mostraba la copia vieja sin decirlo'],
+    ['tmux · no veo <máquina> desde las 08:42', 'problema', 'web/avisos-archivos.ts, del archivo de aviso que telar escribe sin declararlo (telar.ceguera): quien teje los hilos y no ve a tmux (su servidor vivo, sin socket); el de otra máquina, por el bus', 'en la primera lectura que lo ve', 'en ninguna parte: telar parecía callado y olvidaba a los que duermen'],
+    ['«X: 24 atrás · 3 sin subir»', 'aviso (falla si divergió)', 'web/repos-al-dia.ts: GET /repos/al-dia al cargar, al volver a la página y cada minuto, y cuando sube el número de «repos» (/eventos); con [al_dia] (apagado sin ella), telar serve trae lo de arriba cada 5 min (telar.repos_al_dia)', 'al traer (o solo, con [al_dia] traer), sincronizar o subir', 'en ninguna parte: la página mostraba la copia vieja sin decirlo'],
     ['máquina sin noticias', 'nota', 'web/vigia.ts: la foto de otra máquina no está al día y trae hilos vivos', 'cuando vuelve a publicar', 'solo sus filas apagadas (siguen así)'],
 ];
 
@@ -88,9 +89,9 @@ export function seccionFuentes(): string {
     return '<section class="cat-tactica">'
         + '<p class="dim">Lo que pasa aunque nadie apriete nada: el estado del sistema y de los hilos. Quien lo sabe lo pone en '
         + '<code>web/avisos.ts</code> y lo quita apenas deja de pasar; la franja (<code>web/franja.ts</code>) lo dibuja. Una cosa, un lugar: '
-        + 'lo que está aquí ya no se dice donde se decía. Lo que espera a la persona (Táctica, «te esperan») no viene: es trabajo, y tiene '
-        + 'su lugar. Salvo lo que, sin aviso, se queda callado: un mensaje retenido por el freno de cadenas, que quien lo mandó da por '
-        + 'entregado, y un hilo detenido en la pregunta de confiar en una carpeta (<code>web/detenidos.ts</code>). Los toasts de abajo a la derecha siguen siendo para responder a lo que se aprieta.</p>'
+        + 'lo que está aquí ya no se dice donde se decía. Lo que espera a la persona (Táctica) no viene: es trabajo, y tiene '
+        + 'su lugar. Salvo lo que, sin aviso, se queda callado: una cadena de mensajes entre hilos que un freno cortó, '
+        + 'y un hilo detenido en la pregunta de confiar en una carpeta (<code>web/detenidos.ts</code>). Los toasts de abajo a la derecha siguen siendo para responder a lo que se aprieta.</p>'
         + `<div class="cat-tac-tabla cat-franja-tabla"><b>el aviso</b><b>nivel</b><b>quién lo pone</b><b>se va</b><b>antes</b>${filas}</div></section>`;
 }
 

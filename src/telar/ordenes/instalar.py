@@ -42,7 +42,7 @@ import sys
 import time
 from pathlib import Path
 
-from telar import instalacion
+from telar import espejo, instalacion
 from telar.config import ruta_config
 from telar.ordenes import _comun
 
@@ -66,7 +66,9 @@ def main(argv: list[str], ctx) -> int:
     p.add_argument("--web-socket", dest="web_socket", default="", metavar="RUTA",
                    help="la página también en este socket, para la puerta de un servidor con alojados (telar.puerta)")
     p.add_argument("--web-url", dest="web_url", default="", metavar="URL",
-                   help="con --web-socket: la dirección de la puerta; la página va solo por ella, sin puerto propio")
+                   help="por dónde se entra a la página, si no es por su puerto: un https delante (tailscale serve); con "
+                        "--web-socket, la dirección de la puerta, y la página va solo por ella, sin puerto propio. "
+                        "«no» quita la que haya")
     p.add_argument("--sin-servicio", action="store_true", help="no instalar el servicio")
     p.add_argument("--sin-agente", action="store_true", help="no instalar los ganchos del agente")
     o, codigo = _comun.parsear(p, argv)
@@ -129,13 +131,14 @@ def main(argv: list[str], ctx) -> int:
     return codigo
 
 
-def direccion_pagina(puerto: int = 0) -> tuple[str, str]:
+def direccion_pagina(puerto: int = 0, url: str = "") -> tuple[str, str]:
     """(la dirección de la página de esta máquina, la misma con la llave para entrar la primera vez). Donde la sirve
-    `telar serve --web`: la IP de Tailscale, o 127.0.0.1 sin ella, en el puerto de siempre."""
+    `telar serve --web`: la IP de Tailscale, o 127.0.0.1 sin ella, en el puerto de siempre; con `url`, por ahí (un https
+    delante: `--web-url`)."""
     from telar import api_web
     from telar.ordenes.equipo import ip_de_tailscale
 
-    base = f"http://{ip_de_tailscale() or '127.0.0.1'}:{puerto or PUERTO_PAGINA}"
+    base = url.rstrip("/") or f"http://{ip_de_tailscale() or '127.0.0.1'}:{puerto or PUERTO_PAGINA}"
     try:
         llave = api_web.ruta_llave().read_text(encoding="utf-8").strip()
     except OSError:
@@ -147,14 +150,25 @@ def direccion_pagina(puerto: int = 0) -> tuple[str, str]:
 PUERTO_PAGINA = 8780
 
 
+def _como_sirve(o) -> tuple[str, str, int]:
+    """(`web_socket`, `web_url`, `web_puerto`) con que queda la página: lo que dicen las banderas y, lo que no dicen, como
+    está en el servicio: un telar detrás de la puerta sigue detrás de la puerta. `--web-url no` quita la que haya."""
+    antes = instalacion.pagina_del_servicio()
+    url = getattr(o, "web_url", "") or antes.get("web_url", "")
+    puerto = antes.get("web_puerto", "")
+    return (getattr(o, "web_socket", "") or antes.get("web_socket", ""), "" if url == "no" else url.rstrip("/"),
+            getattr(o, "web_puerto", 0) or (int(puerto) if puerto.isdigit() else 0))
+
+
 def _decir_pagina(o) -> None:
     """Al final, dónde está la página: con la llave, que el navegador guarda en una cookie la primera vez."""
-    if getattr(o, "web_url", ""):
+    web_socket, web_url, web_puerto = _como_sirve(o)
+    if web_socket and web_url:
         # detrás de la puerta del servidor: una sola dirección para todos, y sin llave (la puerta sabe quién es)
         print()
-        print(f"  {_comun.verde('→')} {_comun.fuerte('Tu página:')} {o.web_url}")
+        print(f"  {_comun.verde('→')} {_comun.fuerte('Tu página:')} {web_url}")
         return
-    base, con_llave = direccion_pagina(getattr(o, "web_puerto", 0))
+    base, con_llave = direccion_pagina(web_puerto, web_url)
     print()
     print(f"  {_comun.verde('→')} {_comun.fuerte('Tu página:')} {con_llave}")
     detalle = (f"la primera vez entra con la llave; después basta {base}, desde esta máquina o desde tu celular "
@@ -267,12 +281,10 @@ def _plan(ctx, o, ruta: Path, avisos: list[str] | None = None) -> list[tuple]:
         hay_bus = _unirse(ctx, o, ruta, pasos, hay_bus, avisos)
 
     if not o.sin_servicio:
-        # lo que no se dice ahora se queda como estaba: un telar detrás de la puerta sigue detrás de la puerta
-        antes = instalacion.pagina_actual(instalacion.ruta_servicio().read_text(encoding="utf-8")) \
-            if instalacion.ruta_servicio().exists() else {}
-        web_socket = o.web_socket or antes.get("web_socket", "")
-        web_url = o.web_url or antes.get("web_url", "")
-        web_puerto = o.web_puerto or (int(antes["web_puerto"]) if antes.get("web_puerto", "").isdigit() else 0)
+        web_socket, web_url, web_puerto = _como_sirve(o)
+        if web_url and not espejo.WEB.match(web_url):
+            # con otra forma, la foto del bus la descarta y las otras máquinas se quedan sin la página de esta
+            raise ErrorDeUso(f"--web-url: se esperaba https://máquina.red.ts.net, sin ruta, llegó {web_url!r}")
         donde, texto = instalacion.servicio(nodo=hay_bus, equipo=_hay_equipo(ruta), web_puerto=web_puerto,
                                             web_socket=web_socket, web_url=web_url)
         if not donde.exists() or donde.read_text(encoding="utf-8") != texto:
@@ -442,8 +454,8 @@ def _quitar_remoto(ruta: Path, nombre: str) -> None:
     print(f"quité [remotos.{nombre}]; lo de antes quedó en {respaldo}")
 
 
-def version_corriendo() -> str:
-    """La versión del `telar serve` que está corriendo (su `/salud`, por el socket de siempre); "" si no contesta."""
+def salud_corriendo() -> dict:
+    """Lo que dice de sí el `telar serve` que está corriendo (su `/salud`, por el socket de siempre); {} si no contesta."""
     import http.client
     import json
     import socket
@@ -460,9 +472,15 @@ def version_corriendo() -> str:
         c = _PorSocket("telar", timeout=3)
         c.request("GET", "/salud")
         r = c.getresponse()
-        return str(json.loads(r.read() or b"{}").get("version") or "") if r.status == 200 else ""
+        dice = json.loads(r.read() or b"{}") if r.status == 200 else {}
+        return dice if isinstance(dice, dict) else {}
     except (OSError, ValueError, http.client.HTTPException):
-        return ""
+        return {}
+
+
+def version_corriendo() -> str:
+    """La versión del `telar serve` que está corriendo; "" si no contesta."""
+    return str(salud_corriendo().get("version") or "")
 
 
 def _sin_error(hacer) -> None:

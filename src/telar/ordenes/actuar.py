@@ -1,30 +1,39 @@
-"""`telar actuar` — una instrucción: mandarle a un hilo o a un agente lo que se pide, con el contexto de una entidad.
+"""`telar actuar` — mandarle a un hilo o a un agente lo que se pide, con el contexto de una entidad. **Alias** de `telar
+mensaje` (docs/contratos.md): hace lo mismo de siempre y avisa, en una línea por stderr, qué orden lo reemplaza.
 
-    telar actuar proyecto:operacion/faro --skill pm                  a su hilo (se abre si no está)
-    telar actuar tarea:T84 --skill tarea                             al hilo de su proyecto (o al agente de los pendientes)
-    telar actuar tarea:T84 --nuevo --nota "empieza por el índice"    a un hilo nuevo para ella, en su carpeta
-    telar actuar proyecto:operacion/faro --nota "revisa el plan" --a Secretaría
-    telar actuar tarea:T84 --skill revisar --a Faro --escribir       queda escrito en su entrada, sin mandar
-    telar actuar --a Secretaría --nota "revisa el correo"            sin entidad: solo lo pedido
-    telar actuar --nuevo --nombre "✉ el informe" --nota "/correo 1a0d9"   sin entidad: un hilo nuevo en la raíz
-    telar actuar --a Vigía --contexto - --titulo "Chat del equipo" < chat.txt
-                                                                     sin nota: le pide procesar ese texto, entero
-    telar actuar tarea:T84 --donde                                   adónde iría, sin mandar nada
-    telar actuar … --json
+    telar mensaje tarea:T84 "…" --modo pedido                al hilo de su proyecto (antes: telar actuar tarea:T84 --nota "…")
+    telar mensaje tarea:T84 --escribir                       escrito en su entrada, sin mandar
+    telar mensaje tarea:T84 "…" --nuevo                      a un hilo nuevo para ella
+    telar mensaje tarea:T84 --donde                          adónde iría, sin mandar nada
+    telar mensaje Faro "…" --sobre tarea:T84 --skill revisar --modo pedido      a quien se elija, con su contexto (--a)
+    telar mensaje "✉ el informe" "/correo 1a0d9" --nuevo     un hilo nuevo, sin entidad (--nombre)
 
-El prompt es la skill (si hay), lo que se pide y el contexto de la entidad: su dirección y lo que `telar objeto`
-sabe de ella. Con `--contexto`, además, un texto entero y con sus líneas debajo (lo que mostraba la pestaña de un
-módulo); con él, la skill y la nota son opcionales. Lo que se manda sobre una tarea queda en su historia. Es lo que
-hace la ventana «instrucción» de la página (docs/propuestas/instruccion.md).
+Este alias le escribe al hilo en su entrada, como si lo tecleara la persona. `telar mensaje` llega a su casilla, dice de
+quién es y su modo, y pasa por los frenos de los mensajes entre hilos (telar.servicios.mandar).
 """
 
 from __future__ import annotations
 
+import shlex
 import sys
 
 from telar.ordenes import _comun
 
-AYUDA = "Una instrucción: mandarle a un hilo o a un agente lo que se pide, con el contexto de una entidad (y una skill)."
+AYUDA = "Alias de telar mensaje (a un hilo, a un agente, o sobre una tarea o un proyecto)."
+
+
+def _lo_nuevo(o) -> str:
+    """La orden que hace hoy lo mismo."""
+    from telar.direcciones import vigente
+
+    direccion = shlex.quote(vigente(o.direccion)) if o.direccion else ""
+    if o.donde:
+        return f"telar mensaje {direccion} --donde"
+    nuevo = o.nuevo and not (o.a and not o.direccion)
+    destino = shlex.quote(o.a) if o.a else direccion or shlex.quote(o.nombre or "nombre del hilo")
+    return " ".join([f"telar mensaje {destino}", *(['"…"'] if o.nota else []), *([f"--sobre {direccion}"] if o.a and direccion else []),
+                     *([f"--skill {shlex.quote(o.skill)}"] if o.skill else []), *(["--contexto -"] if o.contexto else []),
+                     "--nuevo" if nuevo and not o.a else "--escribir" if o.escribir else "--modo pedido"])
 
 
 def main(argv: list[str], ctx) -> int:
@@ -44,6 +53,7 @@ def main(argv: list[str], ctx) -> int:
     o, codigo = _comun.parsear(p, argv)
     if o is None:
         return codigo
+    _comun.alias("telar actuar", _lo_nuevo(o))
     from telar.servicios import ErrorDeServicio
     from telar.servicios import actuar as servicio
 

@@ -1,9 +1,11 @@
 // Los mundos de la página (`[mundos]`, web/mundo.ts, telar.mundos): las partes de la vida que se miran por separado,
 // con la misma forma que ⚙ modos. Arriba, los declarados y ambos: cuál está puesto y hasta cuándo, ponerlo a mano,
-// borrarlo; y «nuevo mundo…», vacío. Debajo, de qué mundo es cada agente residente, en una grilla de solo lectura (un
+// borrarlo (en su ⋯); y el «+», uno nuevo, vacío. Debajo, de qué mundo es cada agente residente, en una grilla de solo lectura (un
 // agente por fila, un mundo por columna, y por qué: la ruta que calza con su carpeta o la etiqueta de su hilo). Al final,
-// lo que dice cada uno (color, tema, arte, etiquetas, áreas y rutas): un clic cambia uno y lo escribe al tiro en la
-// configuración, solo esa línea (`PATCH /mundos/<n>`).
+// lo que dice cada uno (color, tema, arte, etiquetas, rutas y, mientras queden, las áreas de antes): un clic cambia uno y lo escribe al tiro en la
+// raíz, para todas las máquinas, solo esa línea (`PATCH /mundos/<n>`, telar.mundos_raiz); lo que solo vale en esta, lo dice.
+//
+// Bajo los mundos, las carpetas de la raíz: de cuál es cada una, y cambiarla con un clic (mundos-carpetas.ts).
 //
 // El horario tiene su parte, debajo de los mundos (componentes/horario-editor.ts): la vista previa de la semana (un
 // renglón por día, cada mundo en su color, los choques y los huecos), cuál rige fuera de todo horario y, por cada mundo,
@@ -21,22 +23,33 @@
 // En el teléfono la grilla no cabe: se elige el mundo arriba y debajo van sus agentes, uno por fila (como ⚙ modos).
 // `selectorMundos` y `rayaMundo` los usa también la grilla de ⚙ modos, para el cruce con los mundos.
 
-import { esc } from '../../../estilo';
 import * as cli from '../../../cli';
-import * as mundo from '../../../web/mundo';
-import * as ma from '../../../web/mundos-agentes';
-import * as ui from '../../../web/ui';
-import { decirMundo, decirTramo, tintaMundo, type TramoHorario } from '../../../componentes/modos-mundos';
-import * as hs from '../../../componentes/horario-editor';
+import { nuevo as botonNuevo } from '../../../componentes/acciones';
 import { arte, arteDeMundo, artes, alRegistrar } from '../../../componentes/arte';
-import { leerArtes } from '../../../web/mundos-ventana';
-import * as modosPagina from '../../../web/modos';
+import { circulo } from '../../../componentes/circulo';
+import { elegirUna, marcaUna } from '../../../componentes/elegir-una';
+import * as hs from '../../../componentes/horario-editor';
+import { item } from '../../../componentes/item';
+import { decirMundo, decirTramo, tintaMundo, type TramoHorario } from '../../../componentes/modos-mundos';
+import { pestanas } from '../../../componentes/pestanas';
+import { secciones } from '../../../componentes/seccion';
+import { marcaSiNo } from '../../../componentes/si-no';
 import * as temas from '../../../componentes/temas';
 import { TINTAS } from '../../../componentes/temas';
-import type { FabricaSeccion } from './seccion';
-import { I } from '../../../web/iconos';
+import { esc } from '../../../estilo';
+import { C, I } from '../../../web/iconos';
+import * as modosPagina from '../../../web/modos';
 import * as filasModo from '../../../web/modos-pestanas';
+import * as mundo from '../../../web/mundo';
+import * as ma from '../../../web/mundos-agentes';
+import { leerArtes } from '../../../web/mundos-ventana';
+import * as ui from '../../../web/ui';
+import type { MensajeDia } from '../vista';
+import { camposDeConfig, type CampoConfig } from './campos-config';
+import { abrirGrupo, grupo, subgrupo, varias } from './grupos';
 import { pestanasEnOrden } from './pestanas';
+import { htmlCarpetas } from './mundos-carpetas';
+import { falla, LEYENDO, nota, type FabricaSeccion } from './seccion';
 
 /** La marca de un mundo: una raya corta de su color, en su celda; sin mundo (sin clasificar, ambos), la celda vacía. */
 export function rayaMundo(clave: string): string {
@@ -44,27 +57,28 @@ export function rayaMundo(clave: string): string {
     return `<span class="mu-ranura">${m ? `<span class="mundo-raya"${tintaMundo(m)}></span>` : ''}</span>`;
 }
 
-/** Los mundos para elegir uno sobre una grilla (y ambos): el elegido, en su color; los demás, tenues, con su raya. */
-export function selectorMundos(elegido: string, accion: string, ayuda: string): string {
-    const opcion = (clave: string, nombre: string, estilo: string) =>
-        `<a data-accion="${accion}" data-valor="${esc(clave)}"${clave === elegido ? ' class="si"' : ''}${estilo} title="${esc(ayuda)}">`
-        + `${rayaMundo(clave)}${esc(nombre)}</a>`;
-    return `<div class="mu-elegir">${mundo.declarados().map(m => opcion(m.clave, m.nombre, tintaMundo(m))).join('')}`
-        + `${opcion('', 'ambos', '')}</div>`;
-}
+/** «ambos» como pestaña: la pestaña lleva su `valor` en `data-valor`, y un valor vacío no se escribe; quien atiende lo vuelve ''. */
+export const AMBOS = '*';
 
-const lista = (v: readonly string[], nada: string) => (v.length ? v.join(', ') : nada);
+/** Los mundos para elegir uno sobre una grilla (y ambos, salvo que `conAmbos` diga que no), como pestañas: la abierta, en su color; los demás, tenues, cada
+ *  uno con su raya en el lugar del ícono. */
+export function selectorMundos(elegido: string, accion: string, ayuda: string, conAmbos = true): string {
+    const lista = mundo.declarados().map(m => ({ valor: m.clave, nombre: m.nombre, ayuda, color: m.color,
+        icono: `<span class="mundo-raya"></span>` }));
+    return pestanas({ pestanas: [...lista, ...conAmbos ? [{ valor: AMBOS, nombre: 'ambos', ayuda }] : []], activa: elegido === '' ? AMBOS : elegido,
+        accion, nombre: 'mundo', clases: ['mu-elegir'] });
+}
 
 /** El nombre de un tema, como se muestra (ámbar, con su tilde; uno propio, su clave). */
 const nombreTema = (clave: string): string => temas.nombre(clave);
 
 /** Los temas para elegir el de un mundo, cada uno con sus propios colores (su fondo, su texto y sus tintas, en una fila de
- *  cuadros): los de fábrica y los propios (⚙ temas), el elegido con ✓, y al final «el del modo», que es no tener uno.
+ *  cuadros): los de fábrica y los propios (⚙ temas), el elegido con su círculo señalado, y al final «el del modo», que es no tener uno.
  *  Cada uno es un clic. */
 export function selectorTemas(nombre: string, elegido: string): string {
     const opcion = (clave: string, texto: string, ayuda: string, muestra: string) =>
         `<a class="mu-tema${clave === elegido ? ' si' : ''}" data-accion="mundo-tema" data-valor="${esc(`${nombre} ${clave}`)}"`
-        + `${clave ? ` data-tema="${esc(clave)}"` : ''} title="${esc(ayuda)}"><span class="i">${clave === elegido ? I.hecha : ''}</span>`
+        + `${clave ? ` data-tema="${esc(clave)}"` : ''} title="${esc(ayuda)}">${circulo(marcaUna(clave === elegido).circulo)}`
         + `${esc(texto)}${muestra}</a>`;
     const tintas = `<span class="mu-tintas">${TINTAS.map(t => `<span style="color: var(--${t})">■</span>`).join('')}</span>`;
     return `<div class="mu-temas">${temas.todos().map(t => opcion(t.clave, t.nombre, t.descripcion, tintas)).join('')}`
@@ -74,12 +88,6 @@ export function selectorTemas(nombre: string, elegido: string): string {
 /** Los modos que puede tener un mundo: los que manda `GET /mundos` o, de un telar de antes, los que conoce la página. */
 const modosQueHay = (d: cli.JsonMundos): { clave: string; nombre: string }[] =>
     d.modos ?? modosPagina.lista().map(m => ({ clave: m.clave, nombre: m.nombre }));
-
-/** El ícono de un modo: el suyo (uno propio sin decirlo, el de su base), como en la banda. */
-const iconoModo = (clave: string): string => {
-    const m = modosPagina.lista().find(x => x.clave === clave);
-    return m ? modosPagina.iconoDe(m) : I.modo;
-};
 
 /** Los modos que tiene un mundo, dichos: «todos», o sus nombres en su orden y al que entra la página. */
 export function decirModos(elegidos: readonly string[], hay: readonly { clave: string; nombre: string }[]): string {
@@ -98,31 +106,22 @@ export function alternarModo(elegidos: readonly string[], hay: readonly string[]
     return { modos: hay.every(k => despues.includes(k)) ? null : despues, error: '' };
 }
 
-/** Los modos para elegir los de un mundo: cada uno con su ícono, los suyos con ✓ (sin la línea, todos); y al final
- *  «todos», que es no declararlos. Cada uno es un clic. */
+/** Los modos para elegir los de un mundo: cada uno con su sí o no (sin la línea, todos), y al final «todos», que es no
+ *  declararlos. Cada uno es un clic. */
 export function selectorModos(nombre: string, elegidos: readonly string[], hay: readonly { clave: string; nombre: string }[]): string {
-    const opcion = (clave: string, texto: string, si: boolean, ayuda: string, icono: string) =>
-        `<a class="mu-modo${si ? ' si' : ''}" data-accion="mundo-modo" data-valor="${esc(`${nombre} ${clave}`)}" title="${esc(ayuda)}">`
-        + `<span class="i">${si ? I.hecha : ''}</span><span class="i">${icono}</span>${esc(texto)}</a>`;
-    const primero = elegidos[0];
-    return `<div class="mu-modos">${hay.map(m => {
+    return varias(`los modos de ${nombre}`, 'mundo-modo', [...hay.map(m => {
         const si = !elegidos.length || elegidos.includes(m.clave);
-        const ayuda = !elegidos.length ? `${nombre} tiene todos: un clic lo quita`
-            : si ? `${m.clave === primero ? 'al que entra la página · ' : ''}un clic lo quita` : 'un clic lo agrega, al final';
-        return opcion(m.clave, m.nombre, si, ayuda, iconoModo(m.clave));
-    }).join('')}${opcion('', 'todos', !elegidos.length, 'sin la línea: todos los modos, también los propios que vengan', I.lista)}</div>`;
+        return { valor: `${nombre} ${m.clave}`, texto: m.nombre, si, ayuda: !elegidos.length ? `${nombre} tiene todos: un clic lo quita`
+            : si ? `${m.clave === elegidos[0] ? 'al que entra la página · ' : ''}un clic lo quita` : 'un clic lo agrega, al final' };
+    }), { valor: `${nombre} `, texto: 'todos', si: !elegidos.length, ayuda: 'sin la línea: todos los modos, también los propios que vengan' }]);
 }
 
-/** Los artes para elegir el de un mundo (componentes/arte.ts): los de fábrica y los de la raíz (`<raiz>/.telar/arte/`), el
- *  elegido con ✓, y al final «el que le toca» (sin `arte`: el que se llama como el mundo o lo sugiere, o la órbita).
- *  Cada uno es un clic. `toca`: el que lleva ahora. */
-export function selectorArtes(nombre: string, elegido: string, toca: string): string {
-    const opcion = (clave: string, texto: string, ayuda: string) =>
-        `<a class="mu-tema${clave === elegido ? ' si' : ''}" data-accion="mundo-arte" data-valor="${esc(`${nombre} ${clave}`)}" title="${esc(ayuda)}">`
-        + `<span class="i">${clave === elegido ? I.hecha : ''}</span>${esc(texto)}</a>`;
-    return `<div class="mu-temas">${artes().map(a => opcion(a.clave, a.nombre, `${a.que || a.clave}${a.origen === 'archivo' ? ' (de la raíz)' : ''}`)).join('')}`
-        + `${opcion('', 'el que le toca', `sin arte propio: ahora, ${arte(toca)?.nombre ?? toca}`)}</div>`;
-}
+/** Los artes para elegir el de un mundo (componentes/arte.ts): los de fábrica y los de la raíz (`<raiz>/.telar/arte/`), y al
+ *  final «el que le toca» (sin `arte`: el que se llama como el mundo o lo sugiere, o la órbita). `toca`: el que lleva ahora. */
+export const selectorArtes = (nombre: string, elegido: string, toca: string): string =>
+    elegirUna({ nombre: `el arte de ${nombre}`, elegida: `${nombre} ${elegido}`, accion: 'mundo-arte', opciones: [
+        ...artes().map(a => ({ valor: `${nombre} ${a.clave}`, texto: a.nombre, ayuda: `${a.que || a.clave}${a.origen === 'archivo' ? ' (de la raíz)' : ''}` })),
+        { valor: `${nombre} `, texto: 'el que le toca', ayuda: `sin arte propio: ahora, ${arte(toca)?.nombre ?? toca}` }] });
 
 /** Lo que dice un mundo, en una línea: su horario, sus etiquetas, su tema y cuánto suyo hay. */
 function resumen(m: cli.JsonMundos['mundos'][number], fuera: string): string {
@@ -151,48 +150,52 @@ export const FUERA: Record<cli.FueraDeSuMundo, { texto: string; ayuda: (mundo: s
     ver: { texto: 'ver', ayuda: m => `sale en todos los mundos, como uno sin clasificar (lo suyo sigue siendo de ${m})` },
 };
 
-/** El selector de qué pasa con un agente fuera de su mundo: las tres, la elegida marcada; un clic escribe su agente.toml.
- *  Uno sin mundo sale en todos: no tiene qué elegir. */
+/** Qué pasa con un agente fuera de su mundo: se elige una de las tres; un clic escribe su agente.toml. Uno sin mundo sale en
+ *  todos: no tiene qué elegir. */
 export function selectorFuera(a: cli.JsonAgenteMundo): string {
-    if (!a.mundo) return '<span class="mu-fuera dim" title="sin mundo: sale en todos">—</span>';
+    if (!a.mundo) return '<span class="dim" title="sin mundo: sale en todos">—</span>';
     const elegido = a.fuera_de_su_mundo ?? 'al-final';
-    return `<span class="mu-fuera">${cli.FUERAS.map(f => `<a class="${f === elegido ? 'si' : ''}" data-accion="mundo-agente-fuera" `
-        + `data-valor="${esc(`${a.clave} ${f}`)}" title="${esc(`${a.nombre}: ${FUERA[f].ayuda(a.mundo)}${f === elegido ? '' : ' · un clic lo escribe en su agente.toml'}`)}">`
-        + `<span class="i">${f === elegido ? I.hecha : ''}</span>${esc(FUERA[f].texto)}</a>`).join('')}</span>`;
+    return elegirUna({ nombre: `${a.nombre}, fuera de su mundo`, elegida: `${a.clave} ${elegido}`, accion: 'mundo-agente-fuera',
+        opciones: cli.FUERAS.map(f => ({ valor: `${a.clave} ${f}`, texto: FUERA[f].texto,
+            ayuda: `${a.nombre}: ${FUERA[f].ayuda(a.mundo)}${f === elegido ? '' : ' · un clic lo escribe en su agente.toml'}` })) });
 }
 
 /** De qué mundo es cada agente: en un computador, la grilla (un agente por fila, un mundo por columna, por qué y, al
  *  final, qué pasa con él fuera de su mundo, que se elige ahí); en el teléfono, el mundo arriba y sus agentes debajo.
  *  Su mundo solo se mira: lo dice su carpeta o su hilo. */
 function grillaAgentes(d: cli.JsonMundos, verMundo: string): string[] {
-    const h = ['<h2>agentes<small>en qué mundo sale cada uno (lo dice la ruta que calza con su carpeta, o una etiqueta de su hilo) y qué pasa con él fuera de su mundo</small></h2>'];
-    if (!d.agentes.length) return [...h, '<div class="fila dim">no hay agentes residentes</div>'];
+    const h: string[] = [];
+    if (!d.agentes.length) return h;
     const declarados = mundo.declarados();
-    const marca = (a: cli.JsonAgenteMundo, clave: string, clase: string, texto = '') => {
+    const sale = (a: cli.JsonAgenteMundo, clave: string) =>
+        `${a.nombre} ${ma.seVeEn(a.mundo, clave) ? 'sale' : 'no sale'} en ${declarados.find(x => x.clave === clave)?.nombre ?? 'ambos'}: ${ma.porQue(a)}`;
+    const celda = (a: cli.JsonAgenteMundo, clave: string) => {
         const si = ma.seVeEn(a.mundo, clave);
         const suyo = !!a.mundo && a.mundo === clave;
         const m = declarados.find(x => x.clave === clave);
-        return `<span class="${clase}${si ? suyo ? ' suyo' : '' : ' no'}"${suyo ? tintaMundo(m) : ''} title="${esc(`${a.nombre} ${si ? 'sale' : 'no sale'} en ${m?.nombre ?? 'ambos'}: ${ma.porQue(a)}`)}">`
-            + `<span class="i">${si ? I.hecha : I.punto}</span>${texto}</span>`;
+        return `<span class="ma-celda${si ? suyo ? ' suyo' : '' : ' no'}"${suyo ? tintaMundo(m) : ''} title="${esc(sale(a, clave))}">${marcaSiNo(si)}</span>`;
     };
+    const iconoPor = (a: cli.JsonAgenteMundo) => a.por === 'etiqueta' ? I.etiqueta : a.por === 'ruta' ? I.carpeta : a.por === 'agente.toml' ? I.agente : '';
     const por = (a: cli.JsonAgenteMundo) => `<span class="mu-por" title="${esc(ma.porQue(a))}">`
-        + `<span class="i">${a.por === 'etiqueta' ? I.etiqueta : a.por === 'ruta' ? I.carpeta : a.por === 'agente.toml' ? I.agente : ''}</span>${esc(a.valor || 'sin clasificar')}</span>`;
+        + `<span class="i">${iconoPor(a)}</span>${esc(a.valor || 'sin clasificar')}</span>`;
     // la grilla: los mundos fijos y, a lo ancho, por qué
     h.push(`<div class="ma-grilla mu-grilla" style="--fijas: ${declarados.length}"><div class="ma-fila ma-cab"><span></span>`);
     for (const m of declarados) h.push(`<span class="ma-modo mu-mundo"${tintaMundo(m)}>${rayaMundo(m.clave)}${esc(m.nombre)}</span>`);
     h.push('<span></span><span class="ma-modo" title="qué pasa con él con otro mundo puesto: se escribe en su agente.toml">fuera de su mundo</span></div>');
     for (const a of d.agentes) {
-        h.push(`<div class="ma-fila"><span class="ma-agente">${esc(a.nombre)}</span>${declarados.map(m => marca(a, m.clave, 'ma-celda')).join('')}${por(a)}${selectorFuera(a)}</div>`);
+        h.push(`<div class="ma-fila"><span class="ma-agente">${esc(a.nombre)}</span>${declarados.map(m => celda(a, m.clave)).join('')}${por(a)}${selectorFuera(a)}</div>`);
     }
     h.push('</div>');
     // en el teléfono: el mundo arriba, sus agentes debajo, cada uno con por qué
     h.push(`<div class="ma-telefono">${selectorMundos(verMundo, 'mundo-agentes-ver', 'sus agentes')}`);
     for (const a of d.agentes) {
-        h.push(`<div class="fila ma-linea mu-linea">${marca(a, verMundo, 'mu-marca', esc(a.nombre))}${por(a)}</div>`);
-        if (a.mundo) h.push(`<div class="fila mu-linea">&nbsp;&nbsp;fuera de ${esc(a.mundo)}${selectorFuera(a)}</div>`);
+        const si = ma.seVeEn(a.mundo, verMundo);
+        h.push(item({ titulo: a.nombre, inicio: [{ icono: si ? I.hecha : I.punto, tono: si ? 'acento' : 'tenue' }], apagada: !si, ayuda: sale(a, verMundo),
+            meta: { ...iconoPor(a) ? { icono: iconoPor(a) } : {}, texto: ` ${a.valor || 'sin clasificar'}` } }));
+        if (a.mundo) h.push(`<div class="mu-fuera"><span class="dim">fuera de ${esc(a.mundo)}</span>${selectorFuera(a)}</div>`);
     }
     h.push('</div>');
-    h.push('<div class="fila dim">Uno sin clasificar sale en todos. Para cambiar el de uno: una ruta de su mundo (abajo), o una etiqueta a su hilo (⋯ › etiquetas…).</div>');
+    h.push(nota('Uno sin clasificar sale en todos. Para cambiar el de uno: una ruta de su mundo (abajo), o una etiqueta a su hilo (⋯ › etiquetas…).'));
     return h;
 }
 
@@ -204,7 +207,7 @@ const CAMPOS: { clave: cli.CampoMundo; nombre: string; ayuda: string }[] = [
     { clave: 'arte', nombre: 'arte', ayuda: 'el dibujo animado de su tarjeta en la ventana de mundos (⌘M)' },
     { clave: 'modos', nombre: 'modos', ayuda: 'los de la banda de modos que tiene mientras rige; el primero es al que entra la página' },
     { clave: 'etiquetas', nombre: 'etiquetas', ayuda: 'un hilo con una de estas es de este mundo, viva donde viva' },
-    { clave: 'areas', nombre: 'áreas', ayuda: 'una tarea con una de estas áreas es de este mundo' },
+    { clave: 'areas', nombre: 'áreas', ayuda: 'lo de antes: una tarea que todavía dice una de estas áreas es de este mundo' },
     { clave: 'rutas', nombre: 'rutas', ayuda: 'lo que vive en estas carpetas es de este mundo' },
 ];
 
@@ -223,22 +226,30 @@ export const mundosSeccion: FabricaSeccion = ctx => {
         const hay = pestanasEnOrden(ctx).filter(p => !p.oculta);
         const susModos = modosPagina.lista().filter(x => !claves.length || claves.includes(x.clave));
         const union = filasModo.delMundo(susModos.map(modosPagina.filasDe), hay.map(p => p.clave));
-        const ayuda = 'la unión de las de sus modos (⚙ modos › pestañas), sin las que oculta ⚙ pestañas; se eligen en ⚙ modos';
         const todas = susModos.find(x => !filasModo.elegidas(modosPagina.filasDe(x)));
-        const texto = union === null ? `todas: «${todas?.nombre ?? ''}» las ve todas`
+        return union === null ? `todas: «${todas?.nombre ?? ''}» las ve todas`
             : union.length ? union.map(k => hay.find(p => p.clave === k)?.nombre ?? k).join(', ') : 'ninguna';
-        return `<div class="fila">&nbsp;&nbsp;pestañas<span class="der"><span class="dim" title="${esc(ayuda)}">${esc(texto)}</span>`
-            + ' · <a data-accion="config" data-valor="modos" title="las de cada modo, en ⚙ modos › pestañas">elegirlas…</a></span></div>';
     };
     /** en el teléfono, el mundo cuyos agentes se ven (undefined: el puesto) */
     let verMundo: string | undefined;
     let error = '';
+    /** las carpetas de la raíz ya leídas, las que se abrieron, y por qué no se leyeron */
+    let carpetas: cli.JsonCarpetasMundo | undefined;
+    let errorCarpetas = '';
+    const abiertas = new Set<string>();
+    const leerCarpetas = () => cli.insistir(() => cli.carpetasMundo(['', ...abiertas]), () => ctx.seVe('mundos'), r => {
+        carpetas = r.datos ?? carpetas;
+        errorCarpetas = cli.motivo(r);
+        pintarSiSeVe();
+    });
+    /** una escritura que puede cambiar de quién es una carpeta: si salió, se vuelven a leer */
+    const conCarpetas = async (e: string): Promise<boolean> => { await leerCarpetas(); return guardo(e); };
     /** el horario que se está editando de cada mundo, sin guardar todavía (lo que no está, es lo guardado) */
     const borradores = new Map<string, TramoHorario[]>();
     /** los mundos cuyo horario se está guardando */
     const guardando = new Set<string>();
 
-    const falla = (e: string) => { if (e) void ui.falla(`telar: no se guardó: ${e}`); return !e; };
+    const guardo = (e: string) => { if (e) void ui.falla(`telar: no se guardó: ${e}`); return !e; };
 
     /** el horario guardado de un mundo, como tramos */
     const guardado = (m: cli.JsonMundos['mundos'][number]): TramoHorario[] =>
@@ -272,41 +283,32 @@ export const mundosSeccion: FabricaSeccion = ctx => {
         guardando.delete(nombre);
         if (!e) borradores.delete(nombre);
         if (ctx.seVe('mundos')) seccion.pintar();
-        if (!falla(e)) return;
+        if (!guardo(e)) return;
         const ahora = mundo.puesto();
         const nombreDe = (k: string) => k || 'ambos';
         void ui.estado(`telar: horario de ${nombre} guardado${d.raiz ? ` en ${cli.nombreRaiz(d.raiz)}` : ''}`
             + `${ahora.mundo !== antes ? `: ahora rige ${nombreDe(ahora.mundo)}` : ''}`, 4000);
     };
 
+    const avisa = (texto: string, peligro: boolean) => nota(`<span class="tono-${peligro ? 'peligro' : 'atencion'}"><span class="i">${I.alerta}</span> ${esc(texto)}</span>`);
+
     /** La parte del horario: la semana (con lo editado), cuál rige fuera de todo horario y el editor de cada mundo. */
-    const parteHorario = (d: cli.JsonMundos): string[] => {
-        const h = ['<h2>horario<small>cuándo rige cada uno; lo que editas se ve al tiro en la semana, y se escribe al guardar</small></h2>'];
-        if (d.error_raiz) h.push(`<div class="fila hs-error"><span class="i">${I.alerta}</span>${esc(`el archivo de ${cli.nombreRaiz(d.raiz)} no se lee, y no se aplica: ${d.error_raiz}`)}</div>`);
-        for (const x of d.sobran_raiz ?? []) h.push(`<div class="fila hs-aviso"><span class="i">${I.alerta}</span>${esc(`en ${cli.nombreRaiz(d.raiz)} y no en esta máquina: ${x}`)}</div>`);
-        const dibujo = d.mundos.map(m => ({ clave: m.nombre, nombre: m.nombre, color: m.color }));
-        h.push(hs.htmlSemana(delBorrador(d), dibujo, d.fuera, new Date()));
-        for (const c of hs.juntarChoques(hs.choques(delBorrador(d)))) {
-            h.push(`<div class="fila hs-error"><span class="i">${I.alerta}</span>${esc(hs.decirChoques(c))}: a esa hora rige ${esc(d.fuera || 'ambos')} (fuera)</div>`);
-        }
-        const vive = d.fuera_vive ? ` · ${donde(d.fuera_vive, d)}` : '';
-        h.push(`<div class="fila">&nbsp;&nbsp;fuera de todo horario<span class="der"><a data-accion="mundo-fuera" title="el que se pone cuando ningún horario rige${esc(vive)}">`
-            + `${nombreEnColor(d.fuera)}</a></span></div>`);
+    const parteHorario = (d: cli.JsonMundos): string => {
+        const h: string[] = [];
+        h.push(hs.htmlSemana(delBorrador(d), d.mundos.map(m => ({ clave: m.nombre, nombre: m.nombre, color: m.color })), d.fuera, new Date()));
+        for (const c of hs.juntarChoques(hs.choques(delBorrador(d)))) h.push(avisa(`${hs.decirChoques(c)}: a esa hora rige ${d.fuera || 'ambos'} (fuera)`, true));
+        h.push(campos.filas(['fuera']));
         for (const m of d.mundos) {
             const tramos = borradores.get(m.nombre) ?? guardado(m);
             const otros = d.mundos.filter(x => x.nombre !== m.nombre).map(x => ({ clave: x.nombre, tramos: guardado(x) }));
             const r = hs.revisar(m.nombre, tramos, otros);
-            const vive = m.horario_vive ? donde(m.horario_vive, d) : m.horario.length ? '' : 'sin horario';
-            h.push(`<div class="fila">${rayaMundo(m.nombre)}<b class="mundo-nombre" style="--mundo-c: var(--${esc(m.color)})">${esc(m.nombre)}</b>`
-                + `${tramos.length ? `<span class="der dim">${esc(tramos.map(t => decirTramo(t)).join(', '))}</span>` : ''}</div>`);
+            const vive = !m.horario.length ? 'sin horario' : donde(m.vive === 'maquina' || m.pisa?.includes('horario') ? 'maquina' : 'raiz', d);
+            h.push(item({ tituloHtml: nombreEnColor(m.nombre), inicio: [null], sufijo: tramos.length ? [{ texto: tramos.map(t => decirTramo(t)).join(', '), tono: 'tenue' }] : [] }));
             h.push(hs.htmlEditor({ clave: m.nombre, nombre: m.nombre, color: m.color }, tramos,
                 { cambiado: borradores.has(m.nombre), textos: r.textos, error: borradores.has(m.nombre) ? r.error : '',
                     guardando: guardando.has(m.nombre), vive }));
         }
-        if (d.raiz && d.mundos.some(m => m.horario_vive === 'maquina')) {
-            h.push(`<div class="fila dim hs-envuelve">lo que dice «solo en esta máquina» pasa a ${esc(cli.nombreRaiz(d.raiz))} con <code>telar mundos migrar</code>, o al guardarlo aquí</div>`);
-        }
-        return h;
+        return h.join('');
     };
 
     /** Las horas de cada tramo son `<select>`: un cambio va al borrador. */
@@ -321,66 +323,94 @@ export const mundosSeccion: FabricaSeccion = ctx => {
         }
     };
 
-    /** Cambiar un campo de un mundo: se pide en una ventana, se revisa ahí y se escribe al tiro. */
-    const editar = async (nombre: string, campo: cli.CampoMundo) => {
+    const campoDe = (clave: string) => CAMPOS.find(c => c.clave === clave)!;
+    /** Los campos que se cambian donde se ven: el de fuera de todo horario y, de cada mundo, su color, su tema no (se elige
+     *  viéndolo), sus etiquetas, sus áreas y sus rutas (`<mundo> <campo>`). Se escriben al tiro. */
+    const declarados = (): Record<string, CampoConfig> => {
         const d = mundo.detalles();
-        const m = d?.mundos.find(x => x.nombre === nombre);
-        if (!d || !m) return;
-        const titulo = `${CAMPOS.find(c => c.clave === campo)?.nombre ?? campo} · ${nombre}`;
-        // el tema, el arte y los modos se eligen en su fila, sin ventana; el horario, en su parte
-        if (campo === 'tema' || campo === 'arte' || campo === 'modos' || campo === 'horario') return;
-        if (campo === 'color') {
+        if (!d) return {};
+        const vive = d.fuera_vive ? donde(d.fuera_vive, d) : '';
+        const todos: Record<string, CampoConfig> = { fuera: {
+            editable: { tipo: 'lista', nombre: 'fuera de todo horario', vacio: 'ambos', ayuda: `el que se pone cuando ningún horario rige${vive ? ` · ${vive}` : ''}`,
+                valores: mundo.declarados().map(m => ({ valor: m.clave, nombre: m.nombre, tinta: m.color })) },
+            valor: () => mundo.deFuera(), guardar: v => mundo.ponerFuera(v) } };
+        for (const m of d.mundos) {
+            const suyo = () => mundo.detalles()?.mundos.find(x => x.nombre === m.nombre);
             // la de otro mundo se puede elegir, pero se dice: dos del mismo color no se distinguen
-            const deOtro = (c: string) => d.mundos.find(x => x.nombre !== nombre && x.color === c)?.nombre;
-            const opciones = [
-                ...d.tintas.map(c => ({ id: c, label: c, color: c, icono: ' ', ...c === m.color_propio ? { marcada: true } : {},
-                    description: deOtro(c) ? `la de ${deOtro(c)}` : '' })),
-                { id: '', label: 'por orden', icono: ' ', ...m.color_propio ? {} : { marcada: true },
-                    description: `el primero libre${m.color_propio ? '' : `: ahora ${m.color}`}` },
-            ];
-            const inicial = Math.max(0, opciones.findIndex(o => o.id === m.color_propio));
-            const e = await ui.elegir(opciones, { titulo, placeholder: 'su tinta: cada tema la pinta a su manera', inicial });
-            if (e) falla(await mundo.ajustar(nombre, { color: e.id || null }));
-            return;
+            const deOtro = (c: string) => d.mundos.find(x => x.nombre !== m.nombre && x.color === c)?.nombre;
+            todos[`${m.nombre} color`] = {
+                editable: { tipo: 'lista', nombre: 'color', ayuda: campoDe('color').ayuda, vacio: `por orden: ${m.color}`,
+                    valores: d.tintas.map(c => ({ valor: c, tinta: c, ...deOtro(c) ? { ayuda: `la de ${deOtro(c)}` } : {} })) },
+                valor: () => suyo()?.color_propio ?? '', guardar: v => mundo.ajustar(m.nombre, { color: v || null }) };
+            // las listas, separadas por coma; lo que ya es de otro mundo, se dice antes de mandar
+            const listas = {
+                etiquetas: 'un hilo con una de estas es de este mundo, viva donde viva: le ganan a su carpeta. Separadas por coma',
+                areas: 'lo de antes: las tareas que todavía dicen `area` en vez de su mundo (telar mundos migrar-tareas). Separadas por coma',
+                rutas: 'carpetas relativas a la raíz (empresa/) o absolutas (~/worktrees/x-): con la barra final, esa carpeta y lo de '
+                    + 'dentro; sin ella, también lo que empieza igual. Si calzan varias, gana la más larga. Separadas por coma',
+            };
+            for (const [campo, ayuda] of Object.entries(listas) as ['etiquetas' | 'areas' | 'rutas', string][]) {
+                todos[`${m.nombre} ${campo}`] = { editable: { tipo: 'texto', nombre: campoDe(campo).nombre, ayuda, vacio: 'ninguna' },
+                    valor: () => (suyo()?.[campo] ?? []).join(', '),
+                    guardar: async t => {
+                        const v = ma.leerLista(t);
+                        if (campo === 'rutas') setTimeout(() => void leerCarpetas(), 0);
+                        if (campo === 'etiquetas' && v.some(e => !/^[a-z0-9áéíóúüñ][a-z0-9áéíóúüñ-]{0,23}$/.test(e))) return 'minúsculas, números y guiones; hasta 24 letras cada una';
+                        return ma.choque(mundo.detalles()?.mundos ?? [], m.nombre, campo, v) || mundo.ajustar(m.nombre, { [campo]: v.length ? v : null });
+                    } };
+            }
         }
-        // las listas: etiquetas, áreas y rutas, separadas por coma; lo que ya es de otro mundo, se dice antes de mandar
-        const ayuda = {
-            etiquetas: `las de un hilo (${I.menu} › etiquetas…): le ganan a su carpeta. Separadas por coma`,
-            areas: 'el campo `area` de una tarea: le gana a la carpeta de su proyecto. Separadas por coma',
-            rutas: 'carpetas relativas a la raíz (empresa/) o absolutas (~/worktrees/x-): con la barra final, esa carpeta y lo de '
-                + 'dentro; sin ella, también lo que empieza igual. Si calzan varias, gana la más larga. Separadas por coma',
-        }[campo];
-        const t = await ui.campo({
-            titulo, valor: m[campo].join(', '), ayuda,
-            placeholder: { etiquetas: nombre, areas: nombre, rutas: `${nombre}/` }[campo],
-            validar: t => {
-                const v = ma.leerLista(t);
-                if (campo === 'etiquetas' && v.some(e => !/^[a-z0-9áéíóúüñ][a-z0-9áéíóúüñ-]{0,23}$/.test(e))) return 'minúsculas, números y guiones; hasta 24 letras cada una';
-                return ma.choque(d.mundos, nombre, campo, v) || undefined;
-            },
-        });
-        if (t === undefined) return;
-        const v = ma.leerLista(t);
-        falla(await mundo.ajustar(nombre, { [campo]: v.length ? v : null }));
+        return todos;
     };
+    const campos = camposDeConfig({ direccion: 'config:mundos', titulo: 'los mundos', declarados, seVe: () => ctx.seVe('mundos'), pintar: () => seccion.pintar() });
 
-    const elegirFuera = async () => {
-        const fuera = mundo.deFuera();
-        const opciones = [...mundo.declarados().map(m => ({ id: m.clave, label: m.nombre, color: m.color, ...m.clave === fuera ? { marcada: true } : {} })),
-            { id: '', label: 'ambos', ...fuera ? {} : { marcada: true }, description: 'la página no filtra' }];
-        const e = await ui.elegir(opciones, { titulo: 'fuera de todo horario', placeholder: 'el que se pone cuando ningún horario rige' });
-        if (e) falla(await mundo.ponerFuera(e.id));
+    /** Lo que dice un mundo, para cambiarlo: los campos, y lo que se elige viéndolo (su tema, su arte, sus modos). */
+    const ajustesDe = (m: cli.JsonMundos['mundos'][number], d: cli.JsonMundos): string => {
+        const suyo = arteDeMundo({ clave: m.nombre, arte: m.arte });
+        /** el nombre de uno que se elige abajo, y lo que hay ahora */
+        const fila = (campo: string, hay: string, fijas: { accion: string; icono: string; ayuda: string; datos: Record<string, string> }[] = []) =>
+            item({ titulo: campoDe(campo).nombre, inicio: [null], sufijo: [{ texto: hay, tono: 'tenue' }], ayuda: campoDe(campo).ayuda, fijas });
+        return campos.filas([`${m.nombre} color`, `${m.nombre} etiquetas`, `${m.nombre} rutas`,
+            // las áreas son lo de antes: se ven mientras queden (para quitarlas), y no se ofrecen
+            ...m.areas.length ? [`${m.nombre} areas`] : []])
+            + fila('tema', m.tema ? nombreTema(m.tema) : 'el del modo', m.tema ? [{ accion: 'config', icono: I.editar, datos: { valor: `temas:${m.tema}` },
+                ayuda: `el color de cada tinta de ${nombreTema(m.tema)} (⚙ temas)` }] : [])
+            + selectorTemas(m.nombre, m.tema ?? '')
+            + fila('arte', `${suyo.nombre}${m.arte ? '' : ' · el que le toca'}`) + selectorArtes(m.nombre, m.arte ?? '', suyo.clave)
+            + fila('modos', decirModos(m.modos ?? [], modosQueHay(d))) + selectorModos(m.nombre, m.modos ?? [], modosQueHay(d))
+            + item({ titulo: 'pestañas', inicio: [null], sufijo: [{ texto: pestanasDelMundo(m.modos ?? []), tono: 'tenue' }], accion: 'config', datos: { valor: 'modos' },
+                ayuda: 'la unión de las de sus modos, sin las que oculta ⚙ pestañas; se eligen en ⚙ modos › pestañas: un clic va allá' });
     };
 
     const nuevo = async () => {
         const hay = mundo.declarados().map(m => m.clave);
         const nombre = (await ui.campo({
             titulo: 'Mundo nuevo', placeholder: hay.length ? 'estudio' : 'trabajo',
-            ayuda: 'vacío: lo suyo (horario, etiquetas, áreas, rutas) se le pone después. Una palabra, sin espacios ni signos.',
+            ayuda: 'su nombre: una palabra, sin espacios ni signos. Después, abajo, sus carpetas.',
             validar: t => ma.nombreNuevo(t.trim(), hay) || undefined,
         }))?.trim();
         if (!nombre) return;
-        if (falla(await mundo.crear(nombre))) void ui.estado(`telar: mundo «${nombre}» en la configuración; ponle lo suyo abajo`, 4000);
+        abrirGrupo('mundos:carpetas');
+        if (await conCarpetas(await mundo.crear(nombre))) void ui.estado(`telar: mundo «${nombre}»: elige sus carpetas`, 4000);
+    };
+
+    const renombrar = async (nombre: string) => {
+        const hay = mundo.declarados().map(m => m.clave);
+        const n = (await ui.campo({
+            titulo: `Renombrar «${nombre}»`, valor: nombre,
+            ayuda: 'Lo suyo queda igual. Las tareas y los agentes que dicen el nombre de antes pasan al nuevo.',
+            validar: t => (t.trim() === nombre ? undefined : ma.nombreNuevo(t.trim(), hay) || undefined),
+        }))?.trim();
+        if (!n || n === nombre) return;
+        const r = await mundo.renombrar(nombre, n);
+        if (!await conCarpetas(r.error)) return;
+        const borrador = borradores.get(nombre);
+        if (borrador) { borradores.delete(nombre); borradores.set(n, borrador); }
+        const { tareas = 0, agentes = [], en = '', fallas = {} } = r.pasaron ?? {};
+        const pasaron = [tareas ? `${tareas} ${tareas === 1 ? 'tarea' : 'tareas'}` : '', agentes.length ? `${agentes.length} ${agentes.length === 1 ? 'agente' : 'agentes'}` : ''].filter(Boolean).join(' y ');
+        const mal = Object.entries(fallas).map(([que, por]) => `${que}: ${por}`);
+        if (mal.length) void ui.falla(`telar: «${nombre}» ya es «${n}», pero algo quedó con el nombre de antes (se lee igual): ${mal.join('; ')}`);
+        else void ui.estado(`telar: «${nombre}» ahora es «${n}»${pasaron ? `; con él, ${pasaron}` : ''}${en ? `. Las tareas viven en ${en}: se leen igual` : ''}`, 6000);
     };
 
     const borrar = async (nombre: string) => {
@@ -388,8 +418,9 @@ export const mundosSeccion: FabricaSeccion = ctx => {
         if (!m) return;
         const boton = 'Borrar';
         if (await ui.aviso(`¿Borrar el mundo «${nombre}»?`, boton, { destruye: true,
-            detalle: 'Se quita de la configuración: lo que era suyo queda sin clasificar y se ve en todos los mundos.' }) !== boton) return;
-        if (falla(await mundo.borrar(nombre))) void ui.estado(`telar: mundo «${nombre}» borrado`, 4000);
+            detalle: [m.rutas.length ? `${m.rutas.length === 1 ? 'Su carpeta queda' : `Sus ${m.rutas.length} carpetas quedan`} sin mundo, o con el de la que las contiene` : 'No tiene carpetas',
+                `; las tareas que lo dicen, con el de la carpeta de su proyecto. Lo que no es de ningún mundo sale en todos. Ningún documento cambia${mundo.detalles()?.raiz ? ', y vale en todas tus máquinas' : ''}.`].join('') }) !== boton) return;
+        if (await conCarpetas(await mundo.borrar(nombre))) void ui.estado(`telar: mundo «${nombre}» borrado`, 4000);
     };
 
     const seccion = {
@@ -398,79 +429,63 @@ export const mundosSeccion: FabricaSeccion = ctx => {
         ayuda: 'las partes de la vida (trabajo, personal…): cuál está puesto, qué es de cada una y su horario; uno nuevo',
         async abrir(): Promise<void> {
             seccion.pintar();
-            error = await mundo.leerDetalle();
-            if (ctx.seVe('mundos')) seccion.pintar();
+            await Promise.all([leerCarpetas(), cli.insistir(mundo.leer, () => ctx.seVe('mundos'), r => {
+                error = cli.motivo(r);
+                pintarSiSeVe();
+            })]);
         },
         pintar(): void {
             const d = mundo.detalles();
             const p = mundo.puesto();
-            const ahora = new Date();
-            const h: string[] = ['<div class="fila dim">⌥⇧0 el siguiente · su nombre arriba a la derecha, para elegir</div>'];
-            h.push('<h2>mundos<small>uno a la vez, o ambos; lo pone su horario, y a mano dura hasta el próximo cambio del horario</small></h2>');
-            if (!d) { ctx.pintar([...h, `<div class="fila dim">${error ? `no se pudieron leer: ${esc(error)}` : 'leyendo…'}</div>`]); return; }
-            const como = decirMundo(p, mundo.declarados(), ahora).como;
-            const item = (clave: string, nombre: string, linea: string, borrable: boolean) => {
+            if (!d) { ctx.pintar(error ? falla(`no se pudieron leer: ${error}`) : [LEYENDO]); return; }
+            const como = decirMundo(p, mundo.declarados(), new Date()).como;
+            const fila = (clave: string, linea: string) => {
                 const es = p.mundo === clave;
-                const m = mundo.declarados().find(x => x.clave === clave);
-                const acciones = [
-                    es ? `<span class="dim">puesto${como ? ` · ${esc(como)}` : ''}</span>` : `<a data-accion="mundo-poner" data-valor="${esc(clave)}" title="a mano: hasta el próximo cambio del horario">poner</a>`,
-                    es && p.por === 'a-mano' ? '<a data-accion="mundo-horario" title="que lo ponga su horario">volver al horario</a>' : '',
-                    borrable ? `<a data-accion="mundo-borrar" data-valor="${esc(clave)}" title="quitarlo de la configuración">borrar</a>` : '',
-                ].filter(Boolean).join(' · ');
-                return `<div class="item-pag"><div class="fila">${rayaMundo(clave)}<b class="mundo-nombre"${tintaMundo(m)}>${esc(nombre)}</b>`
-                    + `<span class="der">${acciones}</span></div><div class="fila dim">${esc(linea)}</div></div>`;
+                return item({ tituloHtml: nombreEnColor(clave), inicio: [marcaUna(es)], sufijo: [{ texto: linea, tono: 'tenue' }],
+                    ayuda: `${es ? 'el puesto' : 'clic: ponerlo a mano, hasta el próximo cambio del horario'} · ${linea}`,
+                    ...es ? como ? { meta: { texto: como, tono: 'tenue' as const } } : {} : { accion: 'mundo-poner', datos: { valor: clave } },
+                    fijas: es && p.por === 'a-mano' ? [{ accion: 'mundo-horario', icono: I.reloj, ayuda: 'volver al horario: que lo ponga él' }] : [],
+                    ...clave ? { menu: { accion: 'mundo-menu', icono: I.menu, ayuda: 'ponerlo, su nombre, borrarlo', datos: { valor: clave } } } : {} });
             };
-            if (!d.mundos.length) {
-                h.push('<div class="fila dim">sin mundos: la página no filtra nada. Un mundo dice qué es suyo (sus carpetas, las áreas de las tareas, '
-                    + 'las etiquetas de los hilos) y cuándo rige.</div>');
-            }
-            for (const m of d.mundos) h.push(item(m.nombre, m.nombre, resumen(m, d.fuera), true));
-            if (d.mundos.length) h.push(item('', 'ambos', `todo junto: la página no filtra${d.fuera ? '' : ' · fuera de todo horario'}`, false));
-            h.push('<div class="fila"><a data-accion="mundo-nuevo">nuevo mundo…</a><span class="dim"> · vacío: lo suyo se le pone abajo</span></div>');
-            if (!d.mundos.length) { ctx.pintar(h); return; }
-
-            h.push(...parteHorario(d));
-
-            h.push(...grillaAgentes(d, verMundo ?? p.mundo));
-
-            h.push('<h2>ajustes<small>un clic cambia uno y queda escrito en la configuración de esta máquina, en [mundos]</small></h2>');
-            for (const m of d.mundos) {
-                h.push(`<div class="fila dim">${rayaMundo(m.nombre)}${esc(m.nombre)}</div>`);
-                for (const c of CAMPOS) {
-                    // el horario se edita arriba, en su parte
-                    if (c.clave === 'horario') continue;
-                    if (c.clave === 'tema') {
-                        // se elige ahí mismo: cada tema con sus colores, en una fila que baja si no cabe
-                        h.push(`<div class="fila">&nbsp;&nbsp;tema<span class="der dim">${m.tema ? esc(nombreTema(m.tema)) : 'el del modo'}`
-                            + ' · <a href="/componentes#tokens" target="_blank" title="el catálogo de componentes: los temas lado a lado, y su contraste">verlos</a>'
-                            + `${m.tema ? ` · <a data-accion="config" data-valor="${esc(`temas:${m.tema}`)}" title="el color de cada tinta de ${esc(nombreTema(m.tema))} (⚙ temas)">colores…</a>` : ''}</span></div>`);
-                        h.push(selectorTemas(m.nombre, m.tema ?? ''));
-                        continue;
-                    }
-                    if (c.clave === 'arte') {
-                        // se elige ahí mismo, de una fila con cada arte (los de fábrica y los de la raíz)
-                        const suyo = arteDeMundo({ clave: m.nombre, arte: m.arte });
-                        h.push(`<div class="fila">&nbsp;&nbsp;arte<span class="der dim" title="${esc(c.ayuda)}">${esc(suyo.nombre)}${m.arte ? '' : ' · el que le toca'}`
-                            + ' · <a href="/componentes#mundos/artes" target="_blank" title="el catálogo: cada arte animado, y dónde probar uno nuevo">verlos</a></span></div>');
-                        h.push(selectorArtes(m.nombre, m.arte ?? '', suyo.clave));
-                        continue;
-                    }
-                    if (c.clave === 'modos') {
-                        h.push(`<div class="fila">&nbsp;&nbsp;modos<span class="der dim" title="${esc(c.ayuda)}">${esc(decirModos(m.modos ?? [], modosQueHay(d)))}</span></div>`);
-                        h.push(selectorModos(m.nombre, m.modos ?? [], modosQueHay(d)));
-                        h.push(pestanasDelMundo(m.modos ?? []));
-                        continue;
-                    }
-                    const valor = c.clave === 'color' ? `<span class="mundo-nombre" style="--mundo-c: var(--${esc(m.color)})">${esc(m.color)}</span>${m.color_propio ? '' : '<span class="dim"> · por orden</span>'}`
-                            : lista(m[c.clave], 'ninguna');
-                    h.push(`<div class="fila">&nbsp;&nbsp;${esc(c.nombre)}<span class="der">`
-                        + `<a data-accion="mundo-ajuste" data-valor="${esc(`${m.nombre} ${c.clave}`)}" title="${esc(c.ayuda)}">${c.clave === 'color' ? valor : esc(valor)}</a></span></div>`);
-                }
-            }
-            ctx.pintar(h);
+            campos.usar();
+            const en = cli.nombreRaiz(d.raiz);
+            // lo que no vale en todas las máquinas, en palabras: un mundo entero, o un campo que esta dice distinto
+            const soloAqui = !d.raiz ? [] : d.mundos.flatMap(m => m.vive === 'maquina' ? [m.nombre] : [
+                ...(m.pisa ?? []).map(k => `${campoDe(k).nombre} de ${m.nombre}`),
+                // una ruta absoluta es siempre de la máquina: no hay adónde pasarla
+                ...m.solo_aqui?.rutas?.some(r => !/^[~/]/.test(r)) ? [`rutas de ${m.nombre}`] : [],
+                ...m.solo_aqui?.etiquetas?.length ? [`etiquetas de ${m.nombre}`] : [],
+            ]);
+            const avisos = [
+                d.error_raiz ? avisa(`los mundos de ${en} no se leen, y no se pueden cambiar: ${d.error_raiz}`, true) : '',
+                ...(d.sobran_raiz ?? []).map(x => avisa(x, false)),
+                soloAqui.length ? nota(`Solo en esta máquina: ${esc(soloAqui.join(', '))}. Pasa a todas con <code>telar mundos migrar</code>, o al cambiarlo aquí.`) : '',
+            ].join('');
+            const elegido = verMundo ?? p.mundo;
+            ctx.pintar([...falla(error ? `no se pudieron leer: ${error}` : ''), secciones([
+                grupo({ clave: 'mundos:lista', titulo: 'mundos', ayuda: 'uno a la vez, o ambos; lo pone su horario, y a mano dura hasta el próximo cambio del horario',
+                    nuevo: botonNuevo({ accion: 'mundo-nuevo' }, 'mundo nuevo: pide su nombre'),
+                    filas: () => avisos + (d.mundos.length ? d.mundos.map(m => fila(m.nombre, resumen(m, d.fuera))).join('')
+                        + fila('', `todo junto: la página no filtra${d.fuera ? '' : ' · fuera de todo horario'}`) + nota('⌥⇧0 el siguiente · su nombre arriba a la derecha, para elegir')
+                        : nota('Sin mundos: la página no filtra nada. Un mundo dice qué es suyo (sus carpetas, las etiquetas de los hilos) y cuándo rige.')) }),
+                ...d.mundos.length ? [
+                    grupo({ clave: 'mundos:carpetas', titulo: 'carpetas', ayuda: 'de qué mundo es cada carpeta: un clic la cambia. Lo de adentro es del mismo, salvo lo que se elija aparte',
+                        filas: () => carpetas ? falla(errorCarpetas ? `no se pudieron leer: ${errorCarpetas}` : '').join('') + htmlCarpetas({ datos: carpetas, mundos: mundo.declarados(), abiertas,
+                            ver: elegido, elegir: selectorMundos(elegido || mundo.declarados()[0].clave, 'mundo-agentes-ver', 'sus carpetas', false) })
+                            : errorCarpetas ? falla(`no se pudieron leer: ${errorCarpetas}`).join('') : LEYENDO }),
+                    grupo({ clave: 'mundos:horario', titulo: 'horario', ayuda: 'cuándo rige cada uno; lo que editas se ve al tiro en la semana, y se escribe al guardar',
+                        filas: () => parteHorario(d) }),
+                    grupo({ clave: 'mundos:agentes', titulo: 'agentes', ayuda: 'en qué mundo sale cada uno (lo dice la ruta que calza con su carpeta, o una etiqueta de su hilo) y qué pasa con él fuera de su mundo',
+                        filas: () => grillaAgentes(d, elegido).join(''), vacia: { titulo: 'no hay agentes residentes', apagada: true, inicio: [null] } }),
+                    grupo({ clave: 'mundos:ajustes', titulo: 'ajustes', ayuda: `cada uno queda escrito al tiro${d.raiz ? `, en ${en}: vale en todas tus máquinas` : ' en la configuración de esta máquina'}`,
+                        filas: () => d.mundos.map(m => subgrupo({ clave: `mundos:ajustes:${m.nombre}`, titulo: m.nombre, ayuda: `los ajustes de ${m.nombre}`, filas: () => ajustesDe(m, d) })).join('')
+                            + nota('Los temas, lado a lado y con su contraste, en <a href="/componentes#tokens" target="_blank">el catálogo</a>; los artes, animados, <a href="/componentes#mundos/artes" target="_blank">también</a>.') }),
+                ] : [],
+            ])]);
+            campos.enfocar();
             atarHoras();
         },
-        async accion(accion: string, valor: string): Promise<boolean> {
+        async accion(accion: string, valor: string, msg?: MensajeDia): Promise<boolean> {
             switch (accion) {
                 case 'horario-dia': {
                     // «<mundo> <tramo> <día>»
@@ -488,27 +503,51 @@ export const mundosSeccion: FabricaSeccion = ctx => {
                 case 'horario-guardar': await guardarHorario(valor); return true;
                 case 'mundo-poner': mundo.poner(valor); return true;
                 case 'mundo-horario': mundo.volverAlHorario(); return true;
-                case 'mundo-borrar': if (valor) await borrar(valor); return true;
+                case 'mundo-menu': {
+                    const e = await ui.menu([
+                        ...valor !== mundo.puesto().mundo ? [{ label: 'ponerlo', icono: I.planeta, color: C.cambiar, como: 'poner' }] : [],
+                        { label: 'cambiarle el nombre…', icono: I.renombrar, color: C.cambiar, como: 'renombrar' },
+                        { label: 'borrarlo…', icono: I.descartar, color: C.quitar, como: 'borrar' },
+                    ], msg?.donde, valor);
+                    if (e?.como === 'poner') mundo.poner(valor);
+                    if (e?.como === 'renombrar') await renombrar(valor);
+                    if (e?.como === 'borrar') await borrar(valor);
+                    return true;
+                }
                 case 'mundo-nuevo': await nuevo(); return true;
-                case 'mundo-fuera': await elegirFuera(); return true;
-                case 'mundo-agentes-ver': verMundo = valor; seccion.pintar(); return true;
+                case 'carpeta-abrir':
+                    if (abiertas.delete(valor)) seccion.pintar();
+                    else { abiertas.add(valor); await leerCarpetas(); }
+                    return true;
+                case 'carpeta-mundo': {
+                    const [ruta, m] = JSON.parse(valor) as [string, string];
+                    await conCarpetas(await mundo.asignar(ruta, m));
+                    return true;
+                }
+                case 'carpeta-suelta': {
+                    const [ruta, nombre] = JSON.parse(valor) as [string, string];
+                    const suyas = mundo.detalles()?.mundos.find(x => x.nombre === nombre)?.rutas.filter(r => r !== ruta);
+                    if (suyas) await conCarpetas(await mundo.ajustar(nombre, { rutas: suyas.length ? suyas : null }));
+                    return true;
+                }
+                case 'mundo-agentes-ver': verMundo = valor === AMBOS ? '' : valor; seccion.pintar(); return true;
                 case 'mundo-agente-fuera': {
                     // «<agente> <al-final|esconder|ver>»: se escribe en su agente.toml y se sube; la página lo aplica al tiro
                     const i = valor.lastIndexOf(' ');
                     const f = valor.slice(i + 1) as cli.FueraDeSuMundo;
-                    if (i > 0 && cli.FUERAS.includes(f)) falla(await mundo.ponerFueraDeSuMundo(valor.slice(0, i), f));
+                    if (i > 0 && cli.FUERAS.includes(f)) guardo(await mundo.ponerFueraDeSuMundo(valor.slice(0, i), f));
                     return true;
                 }
                 case 'mundo-tema': {
                     // «<mundo> <tema>»; sin tema, «<mundo> »: el del modo
                     const i = valor.lastIndexOf(' ');
-                    if (i > 0) falla(await mundo.ajustar(valor.slice(0, i), { tema: valor.slice(i + 1) || null }));
+                    if (i > 0) guardo(await mundo.ajustar(valor.slice(0, i), { tema: valor.slice(i + 1) || null }));
                     return true;
                 }
                 case 'mundo-arte': {
                     // «<mundo> <arte>»; sin arte, «<mundo> »: el que le toca
                     const i = valor.lastIndexOf(' ');
-                    if (i > 0) falla(await mundo.ajustar(valor.slice(0, i), { arte: valor.slice(i + 1) || null }));
+                    if (i > 0) guardo(await mundo.ajustar(valor.slice(0, i), { arte: valor.slice(i + 1) || null }));
                     return true;
                 }
                 case 'mundo-modo': {
@@ -518,15 +557,10 @@ export const mundosSeccion: FabricaSeccion = ctx => {
                     const m = d?.mundos.find(x => x.nombre === valor.slice(0, i));
                     if (i <= 0 || !d || !m) return true;
                     const clave = valor.slice(i + 1);
-                    if (!clave) { if (m.modos?.length) falla(await mundo.ajustar(m.nombre, { modos: null })); return true; }
+                    if (!clave) { if (m.modos?.length) guardo(await mundo.ajustar(m.nombre, { modos: null })); return true; }
                     const r = alternarModo(m.modos ?? [], modosQueHay(d).map(x => x.clave), clave);
                     if (r.error) { void ui.estado(`telar: ${r.error}`, 4000); return true; }
-                    falla(await mundo.ajustar(m.nombre, { modos: r.modos }));
-                    return true;
-                }
-                case 'mundo-ajuste': {
-                    const i = valor.lastIndexOf(' ');
-                    if (i > 0) await editar(valor.slice(0, i), valor.slice(i + 1) as cli.CampoMundo);
+                    guardo(await mundo.ajustar(m.nombre, { modos: r.modos }));
                     return true;
                 }
             }

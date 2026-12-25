@@ -7,7 +7,7 @@ ningún gancho, así que el hilo no dice nada: se quedaba parado horas sin que n
 
 El nodo mira el panel de cada hilo de su máquina cada tanto (`mirar`). Si la pregunta está a la vista, marca al hilo
 como que espera a la persona (`Atencion.ESPERA`), con lo que pide y la clase «confiar» (`Estado.anotar_espera`): la
-barra lo muestra en «te espera», «te esperan» lo lista y la página lo dice en la franja de avisos
+barra lo muestra en «te espera», táctica lo lista y la página lo dice en la franja de avisos
 (`pagina/src/web/detenidos.ts`). Cuando la pregunta deja de estar (la persona contestó), lo quita, si los ganchos no
 lo cambiaron antes.
 
@@ -74,7 +74,7 @@ def en_pantalla(texto: str | None) -> dict | None:
 
 
 def pide(encontrada: dict) -> str:
-    """Lo que el hilo espera de la persona, en una línea: lo que se anota como su espera y se lee en «te esperan»."""
+    """Lo que el hilo espera de la persona, en una línea: lo que se anota como su espera y se lee en táctica."""
     carpeta = encontrada.get("carpeta") or "una carpeta"
     como = f" ({encontrada['que']})" if encontrada.get("que") else ""
     return (f"Claude Code pregunta si confías en {carpeta}{como} antes de arrancar: contéstalo en el hilo "

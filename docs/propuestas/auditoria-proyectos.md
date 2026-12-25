@@ -52,7 +52,7 @@ En la barra de hilos, al lado, la cabecera de una sección mide 27,3 px y va en 
 ### 2. Filas, selección y líneas no van de borde a borde
 
 - **Principio**: «Su cuerpo no tiene margen: el aire va dentro de cada fila y las líneas van de borde a borde»
-  (`componentes/gramatica.ts:162`, y «La pantalla» en [componentes.md](componentes.md)); los separadores de borde a
+  (la página «pantalla» del [sistema de diseño](../diseno.md)); los separadores de borde a
   borde (lo pidió la persona el 17-nov).
 - **Medida**: a 1440×900 cada fila de la lista empieza a 11,7 px del borde de la pantalla y termina 12 px antes del
   divisor; el fondo de la fila elegida flota entre los dos (`ancho-02`). Las líneas de las secciones, igual: de 11,7 px
@@ -67,8 +67,8 @@ En la barra de hilos, al lado, la cabecera de una sección mide 27,3 px y va en 
 
 ### 3. Las filas y las cabeceras están hechas a mano
 
-- **Principio**: las filas de una lista se arman con `item()` y los grupos con `seccion()` (paso 6 de
-  [componentes.md](componentes.md)); alto estándar de fila; una sección dentro de una pantalla lleva «una línea arriba,
+- **Principio**: las filas de una lista se arman con `item()` y los grupos con `seccion()` (la página
+  «sección de lista» del [sistema de diseño](../diseno.md)); alto estándar de fila; una sección dentro de una pantalla lleva «una línea arriba,
   de borde a borde, y su cabecera en su tinta, con la cuenta tenue, como las de la barra de hilos»; un grupo dentro
   de otro es un submenú (la carpeta, «Los submenús»).
 - **Medida**: las 92 filas de proyectos miden 16,9 o 17,9 px según tengan o no el ícono de la etapa (la letra de íconos
@@ -87,8 +87,8 @@ En la barra de hilos, al lado, la cabecera de una sección mide 27,3 px y va en 
 ### 4. La primera fila del detalle no es una barra
 
 - **Principio**: la primera fila es una barra del alto estándar, con el título a la izquierda y solo botones a la
-  derecha (`docs/desarrollar.md:70`; así se hizo la del visor de documentos, «Las ventanas» en
-  [componentes.md](componentes.md)). Peso normal: la distinción va por color e ícono, nunca por grosor ni tamaño
+  derecha (`docs/desarrollar.md:70`; así se hizo la del visor de documentos, la página «ventana» del
+  [sistema de diseño](../diseno.md)). Peso normal: la distinción va por color e ícono, nunca por grosor ni tamaño
   (`--item-cabecera-peso` en `tokens.css`; la regla «el tamaño de la letra no dice qué importa más»). Un botón es un
   ícono en su celda; la palabra, solo donde el ícono no alcanza.
 - **Medida**: el nombre va en un `<h3>` de peso 700 y se parte en dos líneas a 1440 px y en cinco a 1024
@@ -133,8 +133,7 @@ En la barra de hilos, al lado, la cabecera de una sección mide 27,3 px y va en 
 2. **Acciones en palabras dentro del cuerpo**: «retomar su hilo», «consolidar pendientes: un agente revisa…», «abrir
    el README», «los N pendientes» y «más», enlaces en el acento hechos cada uno a mano (`proyectos.ts:301`, `:320`,
    `:344-345`, `:371`, `:387`). Las de la pantalla van a la barra del detalle, como íconos (punto 4); «los N
-   pendientes» repite la pestaña de al lado y sobra. «Más» es del texto y puede quedar. [componentes.md](componentes.md)
-   ya lo tenía anotado en «Falta, pantalla por pantalla».
+   pendientes» repite la pestaña de al lado y sobra. «Más» es del texto y puede quedar.
 3. **↔ es una vista y está como botón suelto.** La tabla extendida es otra forma de mirar lo mismo: según «La
    pantalla», va como ícono de vista en la barra, junto a «gantt» (lista · tabla · gantt). Hoy es un `.modos button`
    dentro de las herramientas del buscador (`proyectos.ts:173`; su estilo, `dia.css:58-62`), y entre él y «cerrados»
@@ -164,8 +163,7 @@ En la barra de hilos, al lado, la cabecera de una sección mide 27,3 px y va en 
    visor). **Por decidir con la persona**: si el README se lee con la prosa (con serifa, para leer con calma) o con
    un markdown en la grilla común al visor y a este detalle.
 10. **La cabecera de columnas** marca la que ordena en azul, y el orden de la barra de hilos usa `--titulo`. La
-    cabecera de tabla todavía no es componente (está pendiente en [componentes.md](componentes.md), con la propuesta
-    de un `--orden-activa` común): no se cuenta como falta, se anota para cuando se haga.
+    cabecera de tabla todavía no era componente (hoy lo es: la página «encabezado de tabla» del catálogo): no se cuenta como falta, se anota para cuando se haga.
 11. **CSS duplicado**: `.proy .cuando-p` está en `dia.css:250` (4ch, a la derecha) y en `proyectos.css:26` (13ch); rige
     el de proyectos.
 
@@ -214,6 +212,6 @@ En la barra de hilos, al lado, la cabecera de una sección mide 27,3 px y va en 
 
 ## Conexiones
 
-- [Los componentes](componentes.md) — los principios y los componentes contra los que se midió.
+- [El sistema de diseño](../diseno.md) — las reglas y los componentes contra los que se midió.
 - [Modos](modos.md) — estrategia abre en proyectos, donde se midió.
 - [README.md](README.md) — el plan de las propuestas.

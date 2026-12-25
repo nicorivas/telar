@@ -219,7 +219,15 @@ Además de los seis, `instalar` pone un **segundo `SessionStart`** que llama a `
 contexto claude-code`. Su salida entra al contexto del agente al empezar (y tras `/clear` y
 al retomar): unas pocas líneas sobre quién es, cómo le escriben, cómo escribirles a los otros
 hilos y cómo se nombran las cosas (cada objeto tiene una dirección `tipo:id`, como `tarea:T84`,
-que `telar objeto` abre), más lo que pida cada módulo instalado. El de los eventos no puede
+que `telar objeto` abre) y que puede dejarle a su persona una nota con lo que le conviene recordar de la conversación
+(`telar nota "…"`, `docs/notas-del-hilo.md`: memoria, no una manera de hablarle), qué de lo que hace anotar en «lo hecho»
+(`telar hecho`, si hay dónde), que para mostrarle un documento que
+hizo (un .html, un .md) se usa `telar abrir <ruta>`, su visor en el navegador de la persona, donde se comenta, y no `open
+file://…`, el formato de una casilla de pendientes que escriba en un documento (`- [ ] @Nombre Apellido: qué hacer`,
+`@deadline(…)` si tiene fecha, sin la marca es del `responsable:` del documento, y una tarea no se copia como casilla:
+[perfil.md](perfil.md), «El formato de una casilla»), más una línea por cada módulo que les explica algo a los agentes,
+o su texto entero si lo pide `[agente] contexto_modulos` o el `agente.toml` del residente
+([configuracion.md](configuracion.md)). El de los eventos no puede
 hacer eso porque su regla es no imprimir nada. Sin `$TELAR_HILO` no dice nada, y se apaga con
 `[agente] contexto = false`. Y deja la skill **`/hilos`** en `~/.claude/skills/hilos/`, lo
 largo de lo mismo, que el agente abre cuando le hace falta: ahí están también las
@@ -246,7 +254,7 @@ una carpeta que no conoce: la que se le suma con `--add-dir` (el worktree de un 
 Yes, add it») y la carpeta donde arranca («Accessing workspace: … Yes, I trust this folder»). Mientras está en pantalla
 no corre ningún gancho, así que el hilo no avisaba nada y se quedaba parado. El nodo mira cada 30 s el panel de cada
 hilo de su máquina (`telar.confiar`): si la pregunta está a la vista, lo deja como que espera a la persona, con la clase
-`confiar` y lo que pide (la barra lo pone en «te espera», «te esperan» lo lista y la página lo dice en la franja de
+`confiar` y lo que pide (la barra lo pone en «te espera», táctica lo lista y la página lo dice en la franja de
 avisos, con el hilo y qué hacer). Cuando deja de estar, lo quita, si los ganchos no lo cambiaron antes. telar no la
 contesta ni marca nada como confiado en `~/.claude.json`: esa decisión es de la persona.
 

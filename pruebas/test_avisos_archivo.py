@@ -112,7 +112,9 @@ class DeTodas(_ConArchivos):
         with mock.patch.object(mod_bus, "pedir", return_value=respuesta) as pedir:
             r = avisos.de_todas(c)
         self.assertEqual(pedir.call_args.args[1:3], ("laptop", "avisos-archivo"))
-        self.assertEqual(pedir.call_args.args[3], {"archivos": ["~/.local/state/equipo/aviso.json", "~/otro.json"]})
+        # y, en el mismo pedido, los de telar mismo que se ven en todas (que no ve a su tmux): uno de antes no los conoce
+        self.assertEqual(pedir.call_args.args[3], {"archivos": ["~/.local/state/equipo/aviso.json", "~/otro.json"],
+                                                   "propios": ["tmux"]})
         self.assertEqual([(a["clave"], a["maquina"], a["nivel"], a["informe"]) for a in r["avisos"]],
                          [("equipo", "laptop", "mal", "~/i.md")])
 
@@ -256,7 +258,7 @@ class LoVisto(_ConArchivos):
 
 
 class ElInforme(_ConArchivos):
-    def test_la_pagina_puede_abrir_el_informe_y_nada_mas(self):
+    def test_la_pagina_puede_abrir_el_informe(self):
         from telar.servicios import archivos
 
         self.escribir("equipo.json")
@@ -269,7 +271,9 @@ class ElInforme(_ConArchivos):
         ctx = SimpleNamespace(config=replace(config, raiz=raiz))
         self.assertEqual(avisos.informes(ctx.config), {self.informe})
         self.assertTrue(archivos.legible(ctx, self.informe))
-        self.assertFalse(archivos.legible(ctx, otro.resolve()))
+        # fuera de la raíz, cualquiera se lee; lo secreto, no
+        self.assertTrue(archivos.legible(ctx, otro.resolve()))
+        self.assertFalse(archivos.legible(ctx, (otro.parent / ".env").resolve()))
         self.assertIn("El disco está lleno", archivos.leer(ctx, str(self.informe)).texto)
 
     def test_solo_un_md(self):

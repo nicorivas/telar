@@ -18,6 +18,7 @@ npm run prueba:eco        # la prueba del eco de la terminal
 npm run prueba:enlaces    # la de las rutas y direcciones de la terminal, también las partidas en filas
 npm run prueba:semana     # la de la semana del calendario: qué es cada evento, cómo se cuenta la jornada y qué toca en «ahora»
 npm run prueba:arrastre   # la de lo que se lee de un archivo arrastrado (sus rutas, citarlas, su tamaño)
+npm run prueba:sistema    # el sistema de diseño: que nada use algo de más arriba, que todo tenga página, y las láminas
 npm run prueba:componentes # la del ítem: sus tres secciones, lo que se escapa, dónde va cada acción
 npm run prueba:buscador   # la del buscador: sus partes, su barra, el ✕, que cada buscador lo use, y lo que ⌘K pregunta afuera
 npm run prueba:readme     # la del README de un proyecto partido para su detalle: secciones, vacías, resumen
@@ -33,7 +34,7 @@ npm run lint:css
 - `src/vistas/` — la barra de hilos (`hilos.ts`; quién se ve en ella y cómo se anida, en `hilos-familia.ts`) y el
   dashboard (`dashboard/`). En el dashboard, `panel.ts` es el
   núcleo: lee la configuración y el día, lleva las pestañas y las teclas, y le pasa cada acción a la pantalla que
-  la declara. Cada pantalla (`ahora.ts`, `tareas.ts`, `bloques.ts`, `proyectos.ts`, `plan.ts` (el calendario), `secciones.ts`,
+  la declara. Cada pantalla (`ahora.ts`, `tareas.ts`, `lista-tareas.ts` (con el detalle de la elegida, `lado-tarea.ts`), `bloques.ts`, `proyectos.ts`, `plan.ts` (el calendario), `secciones.ts`,
   `equipo.ts`) tiene su estado, su HTML y sus acciones, y recibe del núcleo lo que dice `pantalla.ts`. Todo se
   pinta en `vista.ts`; la configuración (⚙) está en `config/`. El calendario (en `plan.ts`) tiene el día y la
   semana (`semana.ts`); los eventos de un día cruzados con su plan están en `eventos.ts`, y qué es cada uno (una
@@ -42,11 +43,13 @@ npm run lint:css
   estilos en `media/css/leer.css`; sus conexiones, las tarjetas del margen, `relaciones.ts`, y lo que dice cada nota,
   `nota.ts`.
 - `src/componentes/` — las piezas que se arman igual en cualquier vista, y el catálogo que las muestra
-  (`/componentes`, docs/desarrollar.md). `item.ts` es la fila de una lista (la barra de hilos): inicio con ranuras
+  (`/componentes`, docs/desarrollar.md). `sistema/` es el sistema de diseño como datos: sus niveles y la ficha de cada
+  página, un archivo por nivel; `laminas/`, la lámina de cada una, un archivo por página (docs/diseno.md dice cómo se
+  escribe una ficha y cómo se hace una lámina). `item.ts` es la fila de una lista (la barra de hilos): inicio con ranuras
   de íconos, texto, y fin con aviso, meta y acciones; `circulo.ts`, el círculo con que se dice un estado y lo que
   está en curso; `buscador.ts`, el buscador de toda la página (la lupa, en qué se busca, la cuenta, la tecla y el ✕;
   como fila propia, en su barra: `barraBuscar`), cuyo ✕ atiende `web/buscadores.ts`, y lo suyo en el catálogo en
-  `catalogo-buscador.ts`; `anatomia.ts`, lo que nombra la lámina de sus partes; `gramatica.ts`, la gramática visual (qué
+  `catalogo-buscador.ts`; `gramatica.ts`, la gramática visual (qué
   quiere decir cada forma); `senales.ts`, las señales de estado que salen de ella y que piden las vistas;
   `temas.ts` y `densidades.ts`, los temas y las densidades y cómo se pone uno (el tema, del modo o del mundo, y las
   cuentas de su contraste; de los colores propios de un tema, la paleta, los avisos y la hoja; y los temas propios, cómo

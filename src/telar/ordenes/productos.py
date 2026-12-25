@@ -1,14 +1,17 @@
 """`telar productos` — lo que se vende y sus ideas (telar.productos, docs/propuestas/productos.md).
 
-    telar productos                                         los productos, con cuántas ideas tiene cada uno por estado
-    telar productos --json                                  todo: los productos, sus campos y sus ideas
+    telar productos                                         los productos por tipo, con cuántas ideas tiene cada uno por estado
+    telar productos --json                                  todo: los productos, su tipo, sus campos, sus ideas, sus
+                                                            repositorios y lo que los usa (`apuntan`)
     telar productos crear <producto> "título" [--campo valor=alto] [--texto "…"]
     telar productos cambiar idea:<producto>/I03 --campo estado=priorizada [--version V] [--nota "…"]
     telar productos ver idea:<producto>/I03
     telar productos desde-tarea T84 <producto> [--campo valor=alto]    una tarea que es una idea: pasa al backlog
     telar productos tarea idea:<producto>/I03 ["título"] [--vence AAAA-MM-DD]   una tarea que nace de una idea
+                                                            (--campo quien_la_tiene=agente…, si su repositorio lo exige)
 
-Un producto es una unidad del perfil del arquetipo que declara `.telar/productos.yaml`; una idea, un archivo con
+Un producto es una unidad del perfil de un arquetipo que declara `.telar/productos.yaml` (uno o varios tipos: los
+servicios, los productos de software); una idea, un archivo con
 frontmatter en su carpeta (`backlog/I03.md`). Cambiar una idea anota en su historia qué cambió; con `--version`,
 solo si el archivo no cambió desde que se leyó.
 """
@@ -38,7 +41,7 @@ def main(argv: list[str], ctx) -> int:
     p.add_argument("objetivo", nargs="?", default="", help="el producto (crear), la idea (cambiar, ver, tarea) o la tarea (desde-tarea)")
     p.add_argument("titulo", nargs="?", default="", help="con crear o tarea: el título; con desde-tarea: el producto")
     p.add_argument("--vence", default="", help="con tarea: cuándo vence (AAAA-MM-DD)")
-    p.add_argument("--campo", action="append", default=[], metavar="CLAVE=VALOR", help="un campo de la idea (se repite)")
+    p.add_argument("--campo", action="append", default=[], metavar="CLAVE=VALOR", help="un campo de la idea; con tarea, uno de la tarea, como quien_la_tiene (se repite)")
     p.add_argument("--texto", default="", help="con crear: lo que se propone y por qué")
     p.add_argument("--version", default="", help="con cambiar: la versión que se leyó")
     p.add_argument("--nota", default="", help="con cambiar: una línea para su historia")
@@ -57,7 +60,7 @@ def main(argv: list[str], ctx) -> int:
         elif o.verbo == "desde-tarea":
             r = productos.desde_tarea(ctx, o.objetivo, o.titulo, campos)
         elif o.verbo == "tarea":
-            r = productos.nueva_tarea(ctx, o.objetivo, o.titulo, vence=o.vence)
+            r = productos.nueva_tarea(ctx, o.objetivo, o.titulo, vence=o.vence, mas=campos)
         elif o.verbo == "ver":
             r = productos.ver(ctx, o.objetivo)
         else:
@@ -76,10 +79,18 @@ def main(argv: list[str], ctx) -> int:
     if not r["declaraciones"]:
         print(_comun.tenue("ningún repositorio declara productos (.telar/productos.yaml)"))
         return 0
-    for x in r["productos"]:
-        cuenta: dict[str, int] = {}
-        for i in x["ideas"]:
-            cuenta[i["estado"]] = cuenta.get(i["estado"], 0) + 1
-        resumen = " · ".join(f"{n} {e}" for e, n in cuenta.items()) or "sin ideas"
-        print(f"{x['titulo']:<44} " + _comun.tenue(f"{resumen} · {x['ruta']}"))
+    # por tipo (servicios, productos…), en el orden en que los declaran; con uno solo, sin encabezado
+    tipos = list(dict.fromkeys(d["nombre"] for d in r["declaraciones"]))
+    for tipo in tipos:
+        if len(tipos) > 1:
+            print(_comun.fuerte(tipo))
+        for x in (p for p in r["productos"] if p.get("tipo") == tipo):
+            cuenta: dict[str, int] = {}
+            for i in x["ideas"]:
+                cuenta[i["estado"]] = cuenta.get(i["estado"], 0) + 1
+            resumen = " · ".join(f"{n} {e}" for e, n in cuenta.items()) or "sin ideas"
+            usan = sum(len(v) for v in x.get("apuntan", {}).values())
+            mas = (f" · {_comun.plural(len(x['repositorios']), 'repositorio')}" if x.get("repositorios") else "") \
+                + (f" · lo usan {usan}" if usan else "")
+            print(f"{'  ' if len(tipos) > 1 else ''}{x['titulo']:<44} " + _comun.tenue(f"{resumen}{mas} · {x['ruta']}"))
     return 0

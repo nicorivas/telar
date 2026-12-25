@@ -4,7 +4,7 @@
 // Desde el 17-nov la ordenan, primero, tres señales que declara el agente al proponer (CAMPOS, más abajo), y después
 // las que ya calculaba telar:
 //
-//   0. un hilo detenido   un hilo espera en su turno (un permiso, una pregunta en vivo) o un mensaje retenido: bloquea ahora
+//   0. un hilo detenido   un hilo espera en su turno (un permiso, una pregunta en vivo): bloquea ahora
 //   1. el peso            alto, medio o bajo, con su porqué; sin peso cuenta como medio
 //   2. una persona espera alguien de afuera espera la respuesta
 //   3. una fecha dura     una fecha externa que el agente marcó como dura: la más próxima primero
@@ -12,10 +12,19 @@
 //                         dentro, lo que vence antes y, a igual fecha, lo que espera hace más
 //
 // Sin señales declaradas, todo empata en 1 a 3 y queda el orden de hoy. El peso es lo único que declara el agente que
-// salta la fila (lo decidió la persona el 17-nov): ni la prioridad de una tarea ni la `urgencia` de una pregunta lo
-// hacen, y no se deduce de nada todavía. Lo vencido hace más de 30 días es **deuda** (`esDeuda`, dia.ts) y no entra: va
+// salta la fila (lo decidió la persona el 17-nov): la prioridad de una tarea no, y no se deduce
+// de nada todavía. La `urgencia` con que se plantea una decisión es su peso, si no declara otro. Lo vencido hace más de 30 días es **deuda** (`esDeuda`, dia.ts) y no entra: va
 // al filtro «deuda» de tareas; salvo lo que tiene estrella, lo que alguien espera (un hilo, una persona), lo de peso alto y lo que
 // tiene una fecha dura.
+//
+// Las decisiones (Decidir en Táctica y la pestaña «decisiones») van en su propio orden, más corto (`compararDecision`):
+//
+//   1. una fecha dura     la más próxima primero
+//   2. el peso            el declarado o, sin él, la urgencia con que se planteó (alta, media, baja)
+//   3. la antigüedad      la que espera hace más
+//
+// y entran todas, también la de una tarea vencida hace meses: una decisión detiene un trabajo hasta que se contesta o se
+// retira, así que no es deuda. Es el mismo de `telar decisiones` (telar.decisiones.vista.ordenar).
 //
 // El color: solo lo dicen una fecha dura y una persona que espera hoy (y un hilo detenido, que espera ahora). Lo demás
 // (lo vencido, lo de hoy, lo del plan) dice su fecha en el tono de siempre.
@@ -27,7 +36,7 @@
 
 import type * as cli from '../../cli';
 import { type Pendiente, esDeuda } from './dia';
-import { diasA, edad } from './esperas';
+import { diasA, edad } from './espera';
 import type { Plan } from './plan';
 
 // ───────────────────────── lo que declara el agente ─────────────────────────
@@ -35,11 +44,11 @@ import type { Plan } from './plan';
 /** Los nombres de lo que declara un agente al proponer, en un solo lugar: si cambia un formato, cambia aquí.
  *  En una tarea van al principio de su última línea `[avance]`, como `clave=valor`, separados por « · » y antes del
  *  texto: «pide=aprobar · peso=alto (renueva el contrato) · artefacto=casa/propuesta.md · falta: …» (con o sin la marca
- *  delante: «preparado: …»). En una pregunta del módulo, como `clave: valor` en las primeras líneas de su resumen:
+ *  delante: «preparado: …»). En una decisión, como `clave: valor` en las primeras líneas de su resumen:
  *  «peso: alto (renueva el contrato)». `persona`, `dura`, `opciones` y `artefacto` todavía no tienen formato confirmado:
  *  estos nombres son provisorios. */
 export const CAMPOS = {
-    /** qué pide a la persona, una de las cuatro vías: decidir, aprobar, hacer-tu o cerrar */
+    /** qué pide a la persona: decidir o hacer (y, de antes, aprobar, cerrar y hacer-tu: `FORMAS`) */
     pide: 'pide',
     /** cuánto pesa: alto, medio o bajo, con su porqué entre paréntesis */
     peso: 'peso',
@@ -51,19 +60,26 @@ export const CAMPOS = {
     opciones: 'opciones',
     /** de aprobar: lo que dejó hecho, una ruta o un enlace (provisorio) */
     artefacto: 'artefacto',
+    /** lo que destraba contestarla, en una frase; y hasta cuándo sirve contestar, AAAA-MM-DD o con su hora: la forma común
+     *  de una decisión (telar los saca del texto y los da aparte, `destraba` y `vence` en `telar esperas --json`) */
+    destraba: 'destraba',
+    vence: 'vence',
 } as const;
 
-/** Lo que una espera pide a la persona: una de las cuatro vías de Táctica. Decidir, elegir entre opciones; aprobar, lo
- *  que el agente ya dejó hecho; hacer-tu, lo que solo la persona puede (un pago, una firma, una llamada); cerrar, lo que
- *  ya pasó. */
-export type Pide = 'decidir' | 'aprobar' | 'hacer-tu' | 'cerrar';
-export const PIDES: readonly Pide[] = ['decidir', 'aprobar', 'hacer-tu', 'cerrar'];
+/** Lo que una espera pide a la persona, una de las dos vías de Táctica: decidir, elegir (también aprobar lo que sale a
+ *  otras personas: su material es el borrador), o hacer, lo que solo ella puede (un pago, una firma, una llamada). */
+export type Pide = 'decidir' | 'hacer';
+export const PIDES: readonly Pide[] = ['decidir', 'hacer'];
+/** Lo que declaró un agente en una propuesta de antes, que se sigue leyendo y contestando a su manera: había cuatro vías.
+ *  «aprobar» (lo que dejó hecho) y «cerrar» (lo que ya pasó) son hoy decidir; «hacer-tu», hacer. */
+export type Forma = Pide | 'aprobar' | 'cerrar';
+export const FORMAS: Readonly<Record<string, Forma>> = { decidir: 'decidir', aprobar: 'aprobar', cerrar: 'cerrar', hacer: 'hacer', 'hacer-tu': 'hacer' };
 export type Peso = 'alto' | 'medio' | 'bajo';
 export const PESOS: readonly Peso[] = ['alto', 'medio', 'bajo'];
 
 /** Lo que declaró el agente (lo que falta, no viene) y el texto que queda después. */
 export interface Declarado {
-    pide?: Pide;
+    pide?: Forma;
     peso?: Peso;
     /** el porqué del peso, en pocas palabras */
     porque?: string;
@@ -74,6 +90,9 @@ export interface Declarado {
     opciones?: { texto: string; recomendada?: boolean }[];
     /** lo que dejó hecho: una ruta o un enlace */
     artefacto?: string;
+    /** lo que destraba contestarla, y hasta cuándo sirve (la forma común: la espera ya los trae aparte) */
+    destraba?: string;
+    vence?: string;
     /** el texto sin lo declarado */
     resto: string;
 }
@@ -93,9 +112,11 @@ function guardar(d: Declarado, clave: string, valor: string): boolean {
         return true;
     }
     if (clave === CAMPOS.artefacto) { if (valor.trim()) d.artefacto = valor.trim(); return true; }
+    if (clave === CAMPOS.destraba) { if (valor.trim()) d.destraba = valor.trim(); return true; }
+    if (clave === CAMPOS.vence) { if (/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/.test(valor.trim())) d.vence = valor.trim(); return true; }
     const v = conPorque(valor);
     const minus = v.valor.toLowerCase();
-    if (clave === CAMPOS.pide) { if ((PIDES as readonly string[]).includes(minus)) d.pide = minus as Pide; return true; }
+    if (clave === CAMPOS.pide) { if (Object.hasOwn(FORMAS, minus)) d.pide = FORMAS[minus]; return true; }
     if (clave === CAMPOS.peso) {
         if ((PESOS as readonly string[]).includes(minus)) { d.peso = minus as Peso; if (v.porque) d.porque = v.porque; }
         return true;
@@ -136,15 +157,24 @@ export function declaradoEnResumen(resumen: string): Declarado {
     return d;
 }
 
-/** La vía de una espera: la que declara el agente (`pide=`). Sin declararla, solo lo que ya dice qué es por su forma:
- *  un cierre propuesto (`avance:cerrar`, la marca del agente) es cerrar, y una pregunta del módulo (`decide`, con sus
- *  opciones) es decidir. Lo demás no se adivina: null, sin clasificar (una pregunta en una tarea suele ser una decisión,
- *  pero «preparado» con un «¿…?» al final también). */
-export function viaDe(e: cli.JsonEspera, d: Declarado = declaradoDe(e)): Pide | null {
+/** Lo que ofrece una espera para contestarla, según lo que declaró el agente (`pide=`). Sin declararla, solo lo que ya dice qué es por su forma:
+ *  un cierre propuesto (`avance:cerrar`, la marca del agente) es cerrar, y una decisión (`decide`, con sus
+ *  opciones) o lo que declara sus opciones (`opciones=a | b*`, la forma común de una decisión) es decidir. Lo demás no se adivina: null (se contesta con texto). */
+export function formaDe(e: cli.JsonEspera, d: Declarado = declaradoDe(e)): Forma | null {
     if (d.pide) return d.pide;
     if (e.clase === 'avance:cerrar') return 'cerrar';
     if (e.clase === 'decide') return 'decidir';
+    // con opciones es una decisión, aunque no diga `pide=decidir` (la forma común: telar esperas da sus opciones)
+    if (d.opciones?.length || e.opciones?.length) return 'decidir';
     return null;
+}
+
+/** La vía de una espera: la que da telar (`via`); si no la trae (un telar de antes), de su forma: lo que pide hacer, y lo
+ *  «preparado» sin nada declarado, es hacer; todo lo demás, decidir. */
+export function viaDe(e: cli.JsonEspera, d: Declarado = declaradoDe(e)): Pide {
+    if (e.via === 'decidir' || e.via === 'hacer') return e.via;
+    const f = formaDe(e, d);
+    return f === 'hacer' || (!f && e.clase === 'avance:preparado') ? 'hacer' : 'decidir';
 }
 
 /** Lo que declaró el agente en una espera: en una tarea, su línea `[avance]` (`campos.texto`); en una pregunta del
@@ -167,7 +197,7 @@ export const NIVELES: readonly Nivel[] = ['espera', 'hoy', 'plan', 'semana', 're
 
 /** Lo que se sabe de una cosa para ordenarla. Lo que falta, no cuenta. */
 export interface Senales {
-    /** un hilo detenido en su turno, un mensaje retenido: bloquea ahora */
+    /** un hilo detenido en su turno: bloquea ahora */
     espera?: boolean;
     /** en cuántos días vence (negativo: venció); null o sin decir, no tiene fecha */
     dias?: number | null;
@@ -185,7 +215,7 @@ export interface Senales {
     dura?: number | null;
 }
 
-/** Lo que vence en 7 días o menos es de esta semana (como el filtro «esta semana» de «tareas»). */
+/** Lo que vence en 7 días o menos es de esta semana. */
 export const SEMANA_DIAS = 7;
 
 const tieneFecha = (s: Senales): s is Senales & { dias: number } => typeof s.dias === 'number';
@@ -231,6 +261,17 @@ export function comparar(a: Senales, b: Senales): number {
     const ta = a.desde ?? Infinity, tb = b.desde ?? Infinity;
     return ta === tb ? 0 : ta < tb ? -1 : 1;
 }
+
+/** El orden entre dos decisiones: la fecha dura más próxima, el peso y la que espera hace más (la que no lo dice, al final). */
+export function compararDecision(a: Senales, b: Senales): number {
+    const numero = (x: number | null | undefined) => x ?? Infinity;
+    const por = (x: number, y: number) => (x === y ? 0 : x < y ? -1 : 1);
+    return por(numero(a.dura), numero(b.dura)) || por(RANGO_PESO[a.peso ?? ''], RANGO_PESO[b.peso ?? '']) || por(numero(a.desde), numero(b.desde));
+}
+
+/** Las decisiones en su orden, todas. Estable: lo que empata queda como venía. */
+export const ordenarDecisiones = <T>(cosas: readonly T[], senales: (x: T) => Senales): T[] =>
+    cosas.map((x, i) => ({ x, i, s: senales(x) })).sort((a, b) => compararDecision(a.s, b.s) || a.i - b.i).map(c => c.x);
 
 /** Las cosas en su orden, sin la deuda. Estable: lo que empata queda como venía. */
 export function ordenar<T>(cosas: readonly T[], senales: (x: T) => Senales): T[] {
@@ -278,14 +319,13 @@ export function porque(s: Senales, ahora = Date.now()): Porque | null {
     if (n === 'plan') return { nivel: n, texto: 'el plan: hoy' };
     if (n === 'semana') return { nivel: n, texto: `vence ${cuando(s.dias!, ahora)}` };
     const hace = s.desde ? edad(new Date(s.desde).toISOString(), ahora) : '';
-    return { nivel: n, texto: hace ? `hace ${hace}` : 'sin fecha', tono: 'tenue' };
+    return { nivel: n, texto: hace ? `hace ${hace}` : tieneFecha(s) ? `vence ${cuando(s.dias, ahora)}` : 'sin fecha', tono: 'tenue' };
 }
 
 // ───────────────────────── las señales, de lo que ya hay ─────────────────────────
 
-/** Las clases de espera en que un hilo espera ahora: detenido en su turno (permiso, pregunta en vivo) o un mensaje que
- *  el freno de cadenas retuvo. Lo que un agente dejó en una tarea o en una pregunta no bloquea a nadie. */
-export const ALGUIEN_ESPERA: readonly string[] = ['permiso', 'pregunta', 'retenido'];
+/** Las clases de espera en que un hilo espera ahora: detenido en su turno (permiso, pregunta en vivo). Lo que un agente dejó en una tarea o en una pregunta no bloquea a nadie. */
+export const ALGUIEN_ESPERA: readonly string[] = ['permiso', 'pregunta'];
 
 /** El código de una tarea en una dirección (`tarea:T84` → `T84`), en mayúsculas; vacío si no es una tarea. */
 const codigoDe = (direccion: string): string => (/^tarea:([^@]+)/.exec(direccion)?.[1] ?? '').toUpperCase();
@@ -305,6 +345,17 @@ export function delPlan(plan: Plan | undefined | null): Set<string> {
     return refs;
 }
 
+/** Cuánto pesa una espera: lo que declaró el agente, con su porqué, o la urgencia con que se planteó una decisión
+ *  (`urgencia`: la dijo así). */
+export function pesoDe(e: cli.JsonEspera, d: Declarado = declaradoDe(e)): { nivel: Peso; porque?: string; urgencia?: boolean } | undefined {
+    if (d.peso) return { nivel: d.peso, porque: d.porque ?? '' };
+    const u = e.clase === 'decide' ? ({ alta: 'alto', media: 'medio', baja: 'bajo' } as Record<string, Peso>)[String(e.campos?.urgencia ?? '')] : undefined;
+    return u ? { nivel: u, urgencia: true } : undefined;
+}
+
+/** La fecha dura de una espera, AAAA-MM-DD: la de la decisión (`campos.dura`) o la que declaró el agente. */
+export const duraDe = (e: cli.JsonEspera, d: Declarado = declaradoDe(e)): string => String((e.clase === 'decide' && e.campos?.dura) || d.dura || '');
+
 /** Las señales de una espera (`telar esperas`): si un hilo espera (su clase), cuándo vence (`campos.vence`), si el plan
  *  la pone hoy (una tarea, por su código), desde cuándo espera, y lo que declaró el agente (el peso, quién espera, la
  *  fecha dura). */
@@ -312,14 +363,15 @@ export function deEspera(e: cli.JsonEspera, plan: ReadonlySet<string> = new Set(
     const desde = e.desde ? Date.parse(e.desde.length === 10 ? `${e.desde}T00:00:00` : e.desde) : NaN;
     const codigo = codigoDe(e.direccion);
     const d = declaradoDe(e);
+    const peso = pesoDe(e, d)?.nivel, dura = duraDe(e, d);
     return {
         espera: ALGUIEN_ESPERA.includes(e.clase),
         dias: diasA(e.campos?.vence, ahora),
         plan: !!codigo && plan.has(codigo),
         desde: Number.isNaN(desde) ? null : desde,
-        ...d.peso ? { peso: d.peso } : {},
+        ...peso ? { peso } : {},
         ...d.persona ? { persona: d.persona } : {},
-        ...d.dura ? { dura: diasA(d.dura, ahora) } : {},
+        ...dura ? { dura: diasA(dura, ahora) } : {},
     };
 }
 

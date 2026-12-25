@@ -17,8 +17,8 @@ en este orden:
    común), para que el visor los ofrezca en vez de decir «no existe».
 
 Las tildes no estorban: un nombre escrito con `í` compuesta (NFC) encuentra el del disco aunque esté descompuesto
-(NFD, como los guarda a veces macOS), y al revés. Solo lo legible cuenta (`archivos.legible`: la raíz, `[repos]`, las
-carpetas de los hilos): la búsqueda no sale de ahí ni sigue enlaces simbólicos. Las rutas vuelven como las pide el
+(NFD, como los guarda a veces macOS), y al revés. Lo secreto no cuenta (`archivos.legible`). Una ruta entera se abre
+donde esté; la búsqueda por nombre no sale de la raíz y la carpeta del hilo, ni sigue enlaces simbólicos. Las rutas vuelven como las pide el
 visor: relativas a la raíz, o enteras (con `~`) si están fuera.
 
 En otra máquina lo hace su nodo (`archivo-leer` con `resolver`, por el bus), con su raíz y sus límites. Un nodo de
@@ -211,9 +211,17 @@ def resolver_en(ctx, ruta: str, carpeta: str = "", contexto: list[str] | tuple[s
 
 
 def para_otra(ctx, pedido: dict) -> dict:
-    """Lo que responde el nodo a `archivo-leer` con `resolver`."""
+    """Lo que responde el nodo a `archivo-leer` con `resolver`. Lo pide otra máquina: lo que veta `[bus] no_leer` no
+    se le nombra."""
+    from telar.servicios import archivos
+
     try:
-        return {"ok": True, "resolucion": resolver(ctx, str(pedido.get("ruta", "")), str(pedido.get("carpeta", "")),
-                                                   [str(c) for c in pedido.get("contexto") or []]).model_dump()}
+        r = resolver(ctx, str(pedido.get("ruta", "")), str(pedido.get("carpeta", "")),
+                     [str(c) for c in pedido.get("contexto") or []])
     except ErrorDeServicio as e:
         return {"ok": False, "error": str(e), "codigo": e.codigo}
+    if archivos.historia_no_leer(ctx):
+        libre = lambda x: not archivos.vetado(ctx, archivos._resolver(ctx, x))  # noqa: E731
+        candidatos = [c for c in r.candidatos if libre(c)]
+        r = Resolucion(ruta=r.ruta if r.ruta and libre(r.ruta) else "", candidatos=candidatos, mas=r.mas)
+    return {"ok": True, "resolucion": r.model_dump()}

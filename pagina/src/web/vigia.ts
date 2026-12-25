@@ -1,6 +1,6 @@
 // Lo que mira el estado del sistema y lo deja en los avisos (web/avisos.ts, la franja de arriba de la barra): la conexión
 // con telar, la sesión del multiplexor, las otras máquinas, los hilos abiertos en dos a la vez y los detenidos en la
-// pregunta de confiar en una carpeta (web/detenidos.ts). Lee lo que ya leen el
+// pregunta de confiar en una carpeta (web/detenidos.ts), y lo que telar no respondió a tiempo (web/tarda.ts). Lee lo que ya leen el
 // modelo (los hilos, cada pocos segundos) y la página (las fotos de las otras máquinas, `espejos`): no pide nada propio.
 //
 // Antes, la conexión, la sesión y el aviso del multiplexor eran notas arriba de la lista de hilos, y un hilo abierto en
@@ -9,9 +9,11 @@
 import * as avisos from './avisos';
 import { avisoFuera, avisosHechos, type MaquinaAlcance } from './alcance';
 import { avisosConfiar } from './detenidos';
+import * as cli from '../cli';
 import { I } from './iconos';
 import { modelo } from '../modelo';
 import * as mundo from './mundo';
+import { Tarda } from './tarda';
 import * as ui from './ui';
 
 /** Una máquina de las otras, como la trae su foto (`GET /espejos`): si está al día, si se sabe que está fuera de línea
@@ -39,8 +41,9 @@ function revisarModelo(): void {
             hacer: 'Se vuelve a pedir sola cada pocos segundos. Si sigue, `telar hilos` en un terminal dice lo mismo con más detalle.',
             acciones: [{ id: 'reintentar', texto: 'reintentar', hacer: () => void ui.orden('telar.actualizar') }] });
     } else avisos.quitar('hilos');
-    // la sesión del multiplexor: sin ella, la lista es lo que telar recuerda (y nada se abre hasta tejerla)
-    if (modelo.leido && !modelo.viva) {
+    // la sesión del multiplexor: sin ella, la lista es lo que telar recuerda (y nada se abre hasta tejerla). Si tmux está y
+    // telar no lo ve (`ciego`), no es esto: tejerla sería un segundo tmux. Eso lo dice su aviso de archivo (`tmux`)
+    if (modelo.leido && !modelo.viva && !modelo.ciego) {
         avisos.poner({ clave: 'sesion', nivel: 'falla', icono: I.alerta, conConexion: true,
             texto: modelo.aviso || `la sesión «${modelo.sesion}» no está ${modelo.hilos.length ? 'viva' : 'tejida'}`,
             detalle: modelo.hilos.length ? 'La lista de hilos es lo que telar recuerda: sus ventanas no están abiertas.' : 'Sin la sesión no hay hilos que mostrar.',
@@ -94,10 +97,19 @@ export function espejos(l: Maquina[]): void {
     revisarDobles();
 }
 
+const tarda = new Tarda();
+
+/** Lo que telar no respondió a tiempo, en un solo aviso (web/tarda.ts). */
+function revisarTarda(): void {
+    const a = tarda.aviso();
+    if (a) avisos.poner(a); else avisos.quitar('tarda');
+}
+
 /** Empezar a mirar: con cada lectura de los hilos (y cada medio minuto, por lo que depende de la hora: una caída se dice
  *  pasado un rato). */
 export function vigilar(): void {
     modelo.cambio.event(revisarModelo);
-    setInterval(revisarModelo, 5000);
+    cli.alLeerse((ruta, sinRespuesta) => { if (tarda.leida(ruta, sinRespuesta)) revisarTarda(); });
+    setInterval(() => { revisarModelo(); revisarTarda(); }, 5000);
     revisarModelo();
 }

@@ -1,6 +1,6 @@
 // El botón con texto: lo que se aprieta para contestar una ventana (borrar, archivar, cancelar) o hacer algo que un ícono solo
-// no alcanza a decir. Es «la tecla en el pie», la forma elegida el 22-nov-2026 de las cuatro del catálogo
-// (docs/propuestas/componentes.md, «Los botones»; las otras tres quedaron descartadas, y el catálogo dice por qué): el pie
+// no alcanza a decir. Es «la tecla en el pie», la forma elegida el 22-nov-2026 de cuatro (las otras
+// tres, con por qué no, en /componentes#botones-formas): el pie
 // de una ventana es una banda, tras una línea de borde a borde y un espacio que la aparta del contenido, partida en celdas,
 // una por botón; cada celda dice la tecla que lo hace y la palabra, y se aprieta entera. En el teléfono las celdas se
 // reparten el ancho y la tecla se calla.

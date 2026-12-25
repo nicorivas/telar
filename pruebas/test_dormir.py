@@ -4,9 +4,12 @@ un tmux de verdad, en un servidor propio (`TMUX_TMPDIR` aparte, matado con `-S`)
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -39,6 +42,14 @@ QUIETA = (f"{E}[38;5;246m⏺ Listo: lo dejé commiteado.{E}[39m\n\n"
 ESCRITO = QUIETA.replace(f"{E}[2mconvierte también el paper 3 a .md{E}[0m", "hola prueba")
 TRABAJANDO = QUIETA.replace("← 2 agents", "esc to interrupt · ← 2 agents")
 CON_SHELL = QUIETA.replace("auto mode on (shift+tab to cycle)", "auto mode on · 1 shell")
+#: la línea de arriba de la caja con el esfuerzo al final, como la dibuja Claude Code
+CON_ESFUERZO = (f"{E}[38;5;246m✻ Churned for 23s{E}[39m\n"
+                f"{' ' * 30}✔ Update installed · /restart to apply\n"
+                f"{E}[38;5;244m{'─' * 45} {E}[39m● high · /effort{E}[38;5;244m ─\n"
+                f"{E}[39m❯ {E}[2mrevisa el capítulo 2{E}[0m\n"
+                f"{E}[38;5;244m{'─' * 64}\n"
+                "  Faro   ctx 31%\n"
+                "  ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent\n")
 PERMISO = ("⏺ Bash(rm -rf build)\n\n"
            " Bash command\n   rm -rf build\n\n Do you want to proceed?\n"
            " ❯ 1. Yes\n   2. Yes, and don't ask again for rm commands\n   3. No, and tell Claude what to do differently (esc)\n")
@@ -67,8 +78,26 @@ class Pantalla(unittest.TestCase):
     def test_trabajando_y_en_segundo_plano(self):
         self.assertTrue(dormir.leer_pantalla(TRABAJANDO)["trabajando"])
         self.assertEqual(dormir.leer_pantalla(CON_SHELL)["fondo"], "1 shell")
-        # «← 2 agents» está siempre: no es algo en segundo plano
+        # «← 2 agents» son sesiones que esperan a la persona, en toda la máquina: nada que corra en este hilo
         self.assertEqual(dormir.leer_pantalla(QUIETA)["fondo"], "")
+
+    def test_la_regla_con_el_esfuerzo_al_final(self):
+        self.assertEqual(dormir.leer_pantalla(CON_ESFUERZO),
+                         {"caja": True, "escrito": "", "trabajando": False, "fondo": "", "pregunta": False})
+        escrito = CON_ESFUERZO.replace(f"{E}[2mrevisa el capítulo 2{E}[0m", "hola prueba")
+        self.assertEqual(dormir.leer_pantalla(escrito)["escrito"], "hola prueba")
+        con_shell = CON_ESFUERZO.replace("← 1 agent", "1 shell · ← 1 agent")
+        self.assertEqual(dormir.leer_pantalla(con_shell)["fondo"], "1 shell")
+        for etiqueta in ("◉ xhigh · ultracode · /effort", "● high · may wait for your next message"):
+            self.assertTrue(dormir.leer_pantalla(CON_ESFUERZO.replace("● high · /effort", etiqueta))["caja"], etiqueta)
+
+    def test_una_linea_con_guiones_no_es_una_regla(self):
+        g = "─" * 30
+        for linea in (f"{g} un título", f"un título {g}", f"── un título {g}", f"{g} uno ── dos ─", f"{g}┬{g}",
+                      f"{g}  ─", "- " * 30, "-" * 60, f"{g} {'x' * 90} ─"):
+            self.assertIsNone(dormir.REGLA.match(linea), linea)
+        for linea in (g, f"  {g}  ", f"{g} ● high · /effort ─", f"{g} x ──"):
+            self.assertIsNotNone(dormir.REGLA.match(linea), linea)
 
     def test_una_pregunta_no_es_la_caja(self):
         p = dormir.leer_pantalla(PERMISO)
@@ -275,6 +304,9 @@ class Reglas(unittest.TestCase):
         self.no(quieto(hijos=["caffeinate"]), "caffeinate")
         self.assertEqual(dormir.por_que_no(quieto(hijos=["node"]), 1800, AHORA), "")  # un MCP no cuenta
         self.no(quieto(pantalla=dormir.leer_pantalla(CON_SHELL)), "1 shell")
+
+    def test_con_el_esfuerzo_en_la_caja_se_duerme(self):
+        self.assertEqual(dormir.por_que_no(quieto(pantalla=dormir.leer_pantalla(CON_ESFUERZO)), 1800, AHORA), "")
         self.no(quieto(programado="un cron de la sesión (CronCreate) sin borrar"), "cron")
         self.no(quieto(programado=None), "no se pudo leer")
 
@@ -522,6 +554,9 @@ class ConMux(Prueba):
             dormir.despertar(self.config, "Faro", mux=self.mux)
         hecho = dormir.despertar(self.config, "Faro", mux=self.mux, cesion=True)
         self.assertIn("«Faro» despertó (conversación s-faro", hecho)
+        # sin mensaje (el modal de la página ya no tiene campo): despierta y espera, sin mandarle un prompt vacío
+        self.assertNotIn("con:", hecho)
+        self.assertIn("claude --resume s-faro;", self.mux.abiertos[-1][1][-1], "retoma sin primer mensaje")
         self.assertNotIn("Faro", self.est.dormidos())
         # un hilo sin ventana aquí no tiene agente que detener
         self.assertEqual(mudanza.detener(self.config, self.tel, "Otro", "servidor"), "")
@@ -577,6 +612,50 @@ class ConMux(Prueba):
         cambios = dormir.ordenar(self.config, self.tel, tabla=self.tabla)
         self.assertIn("ya no duerme", cambios[0])
         self.assertNotIn("Faro", self.est.dormidos())
+
+    def test_ordenar_anota_de_nuevo_al_que_duerme_sin_estar_anotado(self):
+        # lo anotado se perdió (el 4-dic-2026, con tmux ciego) y su panel sigue esperando: se anota de nuevo, con su
+        # panel, su conversación y desde cuándo espera (el arranque de su programa), una vez
+        self.mirar()
+        self.tel = self.telar()
+        inicio = time.time() - 3 * 3600
+        self.tabla[1051] = dormir.Proceso(1051, 1, inicio, tuple(" ".join(dormir.programa("Faro", tras=1800)).split()))
+        self.est.olvidar_dormido("Faro")
+        cambios = dormir.ordenar(self.config, self.tel, tabla=self.tabla)
+        self.assertEqual(len(cambios), 1)
+        self.assertIn("«Faro» duerme (su ventana espera desde las", cambios[0])
+        d = self.est.dormidos()["Faro"]
+        self.assertEqual((d["panel"], d["ventana"], d["conversacion"], d["reanotado"]), ("%51", "@1", "s-faro", True))
+        self.assertEqual(d["desde"], datetime.fromtimestamp(inicio).isoformat(timespec="seconds"))
+        self.assertEqual(d["porque"], "llevaba 30 min sin actividad")
+        self.assertEqual(dormir.ordenar(self.config, self.tel, tabla=self.tabla), [])
+
+    def test_no_anota_lo_que_no_es_suyo(self):
+        # el programa que espera de otro hilo, en la ventana de Molino; el de uno que se está yendo a otra máquina (lo
+        # conduce la mudanza); y cualquier otro programa: nada se anota
+        self.tabla[200] = dormir.Proceso(200, 1, 5, tuple(" ".join(dormir.programa("Faro")).split()))
+        self.assertEqual(dormir.ordenar(self.config, self.tel, tabla=self.tabla), [])
+        self.tabla[200] = dormir.Proceso(200, 1, 5, tuple(" ".join(
+            dormir.programa("Molino", motivo="se está yendo a servidor")).split()))
+        self.assertEqual(dormir.ordenar(self.config, self.tel, tabla=self.tabla), [])
+        self.assertEqual(self.est.dormidos(), {})
+
+    def test_el_nombre_con_espacios_y_el_de_antes(self):
+        p = dormir.Proceso(9, 1, 5, tuple(" ".join(dormir.programa("Molino · publicar")).split()))
+        self.assertEqual(dormir.sueno_del_panel(p)["hilo"], "Molino · publicar")
+        self.assertIsNone(dormir.sueno_del_panel(dormir.Proceso(9, 1, 5, ("sh", "-c", "claude --resume x"))))
+        # su programa dice el nombre que tenía al dormirse; la ventana ya se llama de otro modo
+        self.tabla[100] = dormir.Proceso(100, 1, 5, tuple(" ".join(dormir.programa("Faro viejo")).split()))
+        with mock.patch.object(mod_estado.Estado, "nombre_actual", lambda _, n: "Faro" if n == "Faro viejo" else n):
+            self.assertEqual(len(dormir.ordenar(self.config, self.tel, tabla=self.tabla)), 1)
+        self.assertIn("Faro", self.est.dormidos())
+
+    def test_sin_ver_a_tmux_nada_se_olvida(self):
+        self.mirar()
+        del self.mux.ventanas["@1"], self.mux.paneles["@1"]
+        tel = SimpleNamespace(**vars(self.telar()), ciego="no veo tmux: su servidor (pid 1) sigue vivo")
+        self.assertEqual(dormir.ordenar(self.config, tel, tabla=self.tabla), [])
+        self.assertIn("Faro", self.est.dormidos())
 
     def test_lo_dice_su_json(self):
         from telar.ordenes import _comun
@@ -673,6 +752,127 @@ class Api(Prueba):
         self.assertEqual(d.call_args.kwargs, {"texto": "sigue", "cola": True})
         with mock.patch.object(dormir, "despertar_pedido", side_effect=RuntimeError("no se pudo")):
             self.assertEqual(TestClient(api.app).post("/despertar", json={"hilo": "Faro"}).status_code, 502)
+
+
+#: lo que publica de uno que duerme la máquina donde vive (telar.dormir.sueno_publicado)
+SUENO_ALLA = {"desde": "2026-12-02T10:39:00", "porque": "llevaba 30 min sin actividad", "cede": ""}
+
+
+@unittest.skipIf(api is None, "sin fastapi")
+class DormidoEnOtraMaquina(Prueba):
+    """La ventana de aquí de un hilo que vive en otra máquina y allá duerme: su dueño publica en el bus que duerme, desde
+    cuándo y por qué (`sueno`), el nodo de aquí lo deja en `ajenos.json`, y `/hilos` lo dice con la misma forma que el
+    de uno de aquí, sin su conversación. Con eso la página muestra su modal, y despertarlo va a su máquina por el bus. Es
+    igual en las dos direcciones: el laptop ve así los del servidor, y el servidor los del laptop."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp = Path(tempfile.mkdtemp(prefix="telar-dormir-remoto-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        ruta = self.tmp / "config.toml"
+        ruta.write_text(f'raiz = "{self.tmp}"\nestado = "{self.tmp / "estado"}"\n'
+                        f'[bus]\nurl = "nats://bus.invalido:4222"\npersona = "ana"\nmaquina = "laptop"\n')
+        entorno = mock.patch.dict(os.environ, {"TELAR_CONFIG": str(ruta)})
+        entorno.start()
+        self.addCleanup(entorno.stop)
+        self.config = mod_config.cargar(ruta)
+        self.est = mod_estado.abrir(self.config)
+        # aquí: Faro, de aquí, despierto; Brújula y Cometa, ventanas de hilos del servidor
+        self.mux = FalsoMux(["Faro", "Brújula", "Cometa"])
+        self.mux.viva = lambda: True
+        self.mux.huella = lambda: ""
+        self.mux.clientes = list
+        for nombre, sesion in (("Brújula", "@2/aaaa1111"), ("Cometa", "@3/bbbb2222")):
+            self.est.anotar_remoto(nombre, "servidor", sesion=sesion)
+        p = mock.patch("telar.ordenes._comun._mux", return_value=(self.mux, ""))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def publicado_alla(self):
+        """Lo que publica el nodo del servidor de sus hilos, y lo que el nodo de aquí deja en `ajenos.json`."""
+        from telar.ordenes import nodo as mod_nodo
+
+        n = mod_nodo.Nodo.__new__(mod_nodo.Nodo)
+        n.config, n.yo, n.ajenos_escritos = self.config, "laptop", None
+        n.vistos = {
+            "ana.brujula": {"nombre": "Brújula", "maquina": "servidor", "vivo": True, "dormido": True,
+                            "sueno": SUENO_ALLA, "conversacion": "s-brujula", "ventana": "@2/aaaa1111"},
+            "ana.cometa": {"nombre": "Cometa", "maquina": "servidor", "vivo": True, "dormido": False,
+                           "conversacion": "s-cometa", "ventana": "@3/bbbb2222"},
+        }
+        self.assertTrue(n.espejar_ajenos())
+
+    def hilos(self) -> dict:
+        r = TestClient(api.app).get("/hilos", params={"ficha": "false"})
+        self.assertEqual(r.status_code, 200, r.text)
+        return {h["nombre"]: h for h in r.json()["hilos"]}
+
+    def test_el_remoto_dormido_llega_con_su_sueno_y_el_despierto_sin(self):
+        self.publicado_alla()
+        hilos = self.hilos()
+        self.assertEqual(hilos["Brújula"]["remoto"], "servidor")
+        self.assertEqual(hilos["Brújula"]["dormido"], {**SUENO_ALLA, "conversacion": ""},
+                         "la misma forma que el de uno de aquí, sin su conversación")
+        self.assertIsNone(hilos["Cometa"].get("dormido"))
+        self.assertIsNone(hilos["Faro"].get("dormido"))
+
+    def test_un_telar_de_antes_alla_sin_sueno_igual_dice_que_duerme(self):
+        self.est.guardar_ajenos({"Brújula": {"maquina": "servidor", "dormido": True}})
+        self.assertEqual(self.hilos()["Brújula"]["dormido"], {"desde": "", "conversacion": "", "porque": "", "cede": ""})
+
+    def test_lo_que_llega_por_la_red_no_se_confia(self):
+        self.est.guardar_ajenos({"Brújula": {"maquina": "servidor", "dormido": True,
+                                             "sueno": {"desde": 3, "porque": "x" * 900, "otro": "y"}}})
+        self.assertEqual(self.hilos()["Brújula"]["dormido"], {"desde": "", "conversacion": "", "porque": "x" * 200, "cede": ""})
+
+    def test_el_nodo_de_alla_publica_su_sueno(self):
+        """Lo que el dueño publica de uno que duerme: `dormido` y `sueno` (desde, porque, cede), sin su conversación."""
+        from telar.ordenes import nodo as mod_nodo
+
+        self.est.anotar_dormido("Faro", {"desde": "2026-12-02T10:39:00", "conversacion": "s-faro", "tras": 1800})
+        n = mod_nodo.Nodo.__new__(mod_nodo.Nodo)
+        n.ctx, n.config, n.yo, n.renombrados = SimpleNamespace(config=self.config), self.config, "laptop", {}
+        n.separar = lambda *a, **k: None
+        n._agentes_de_aqui = list
+        hilos = [Hilo(id="@1", nombre="Faro"), Hilo(id="@4", nombre="Molino")]
+        tel = SimpleNamespace(estado=self.est, hilos=hilos, vivo=lambda h: True)
+        with mock.patch("telar.ordenes._comun.tejer", return_value=tel), mock.patch("telar.movil.ventanas", return_value=[]):
+            locales = n.locales()
+        self.assertTrue(locales["Faro"]["dormido"])
+        self.assertEqual(locales["Faro"]["sueno"],
+                         {"desde": "2026-12-02T10:39:00", "porque": "llevaba 30 min sin actividad", "cede": ""})
+        self.assertNotIn("s-faro", json.dumps(locales["Faro"]["sueno"]), "su conversación no va en el sueño")
+        self.assertFalse(locales["Molino"]["dormido"])
+        self.assertNotIn("sueno", locales["Molino"])
+
+    def test_despertarlo_desde_su_modal_va_a_su_maquina_por_el_bus(self):
+        """El ⏎ o el botón del modal de la ventana de aquí: `POST /despertar` sin máquina (la página lo ve en su lista),
+        y telar se lo pide a su dueño (`hilo-despertar`). Nada se despierta aquí."""
+        from telar import alcance
+        from telar import bus as mod_bus
+
+        self.publicado_alla()
+        pedidos = []
+
+        def pedir(config, maquina, verbo, datos, espera=0):
+            pedidos.append((maquina, verbo, datos))
+            return {"ok": True, "codigo": 0}
+
+        with mock.patch.object(mod_bus, "pedir", side_effect=pedir), \
+                mock.patch.object(alcance, "de", return_value=SimpleNamespace(fuera=False)), \
+                mock.patch.object(dormir, "despertar", side_effect=AssertionError("despertó aquí")):
+            r = TestClient(api.app).post("/despertar", json={"hilo": "Brújula", "maquina": ""})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(r.json()["hecho"], "«Brújula» despertó en servidor")
+            self.assertEqual(pedidos, [("servidor", "hilo-despertar", {"hilo": "Brújula"})])
+            # el remoto despierto no se despierta: no dormía
+            r = TestClient(api.app).post("/despertar", json={"hilo": "Cometa", "maquina": ""})
+            self.assertEqual(r.json()["hecho"], "")
+            self.assertEqual(len(pedidos), 1)
+            # y desde su foto (la vista `rem:servidor:Brújula`), con su máquina: también por el bus
+            r = TestClient(api.app).post("/despertar", json={"hilo": "Brújula", "maquina": "servidor"})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(pedidos[-1][:2], ("servidor", alcance.VERBO))
 
 
 # ── abrirlo no lo despierta ───────────────────────────────────────────────────
@@ -875,6 +1075,65 @@ class EnTmuxDeVerdad(Prueba):
         self.esperar("Molino", "agente: --resume s-molino-1 ↯ mensaje nuevo")
         self.assertEqual(self.panel("Molino")[0], ventana)
         self.assertEqual(self.est.dormidos(), {})
+
+    def test_lo_anotado_se_rehace_y_sin_ver_a_tmux_no_se_olvida(self):
+        # el 4-dic-2026 la limpieza de /tmp se llevó el socket de tmux: telar leyó «no hay ventanas», olvidó el sueño de
+        # siete hilos que seguían durmiendo y nunca lo volvió a anotar. Aquí, con el servidor de la prueba
+        from telar.mux import tmux as t
+        from telar.mux.base import Ciego
+
+        self.abrir("Brisa", "s-brisa-1")
+        dormir.dormir_uno(self.config, self.tel(), "Brisa", forzar=True)
+        self.esperar("Brisa", "duerme desde")
+        ventana, panel = self.panel("Brisa")
+        self.addCleanup(lambda: (self.est.olvidar_dormido("Brisa"), self.mux.cerrar_tab(ventana)))
+        # lo anotado se pierde y el panel sigue esperando: a la vuelta siguiente se anota de nuevo, con su panel
+        self.est.olvidar_dormido("Brisa")
+        cambios = dormir.ordenar(self.config, self.tel())
+        self.assertTrue(any("«Brisa» duerme" in c and "lo anoté de nuevo" in c for c in cambios), cambios)
+        anotado = self.est.dormidos()["Brisa"]
+        self.assertEqual((anotado["panel"], anotado["ventana"], anotado["conversacion"]), (str(panel.id), ventana, "s-brisa-1"))
+        self.assertEqual(dormir.ordenar(self.config, self.tel()), [], "una vez")
+        # sin socket, y sin que vuelva (la señal no llega): telar no lo ve, y no olvida ni crea nada
+        socket = t.ruta_socket()
+        self.assertTrue(str(socket).startswith(os.path.realpath(self.tmp) + "/"), socket)
+        sin_tmux = {k: v for k, v in os.environ.items() if k != "TMUX"}
+        pid = int(subprocess.run(["tmux", "-S", str(socket), "display-message", "-p", "#{pid}"], capture_output=True,
+                                 text=True, env=sin_tmux, timeout=10).stdout.strip())
+        senales, verdadero, dejar = [], os.kill, [False]
+
+        def guardia(a, senal):  # solo al servidor de la prueba
+            if a != pid:
+                raise AssertionError(f"una señal a {a}, que no es el servidor de la prueba ({pid})")
+            senales.append(senal)
+            if dejar[0]:
+                verdadero(a, senal)
+
+        os.unlink(socket)
+        self.addCleanup(lambda: socket.exists() or verdadero(pid, signal.SIGUSR1))
+        with mock.patch.object(t.os, "kill", guardia), mock.patch.object(t, "ESPERA_SOCKET", 0.2), \
+                mock.patch("sys.stderr", new_callable=io.StringIO):
+            tel = self.tel()
+            self.assertIn("no veo tmux", tel.ciego)
+            self.assertEqual(senales[:1], [signal.SIGUSR1], "se lo pidió de vuelta, a su servidor")
+            self.assertEqual(dormir.ordenar(self.config, tel), [])
+            self.assertIn("Brisa", self.est.dormidos(), "no se olvida lo que no se ve")
+            with self.assertRaises(Ciego):
+                self.mux.crear_tab("Otro", ruta=self.tmp, foco=False)
+            self.assertFalse(socket.exists(), "ni un servidor nuevo")
+            # el aviso de la franja (telar.ceguera) lo dice
+            aviso = json.loads((Path(self.config.estado) / "avisos" / "tmux.json").read_text())
+            self.assertEqual(aviso["nivel"], "mal")
+            self.assertRegex(aviso["linea"], r"^tmux · no veo .+ desde las \d\d:\d\d$")
+            # con la señal de verdad, lo ve: el mismo servidor, el mismo panel durmiendo, y el aviso se va
+            dejar[0] = True
+            tel = self.tel()
+        self.assertEqual(tel.ciego, "")
+        self.assertTrue(socket.exists())
+        self.assertEqual(self.panel("Brisa"), (ventana, panel))
+        self.assertEqual(dormir.ordenar(self.config, tel), [])
+        self.assertEqual(self.est.dormidos()["Brisa"]["panel"], str(panel.id))
+        self.assertEqual(json.loads((Path(self.config.estado) / "avisos" / "tmux.json").read_text())["nivel"], "ok")
 
 
 if __name__ == "__main__":

@@ -30,10 +30,12 @@ const dormir = ms => new Promise(r => setTimeout(r, ms));
 
 const w = new Window({ url: 'http://localhost/' });
 for (const k of ['window', 'document', 'CSS', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLIFrameElement', 'Node', 'Event',
-    'KeyboardEvent', 'MouseEvent', 'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'innerWidth', 'innerHeight',
+    'KeyboardEvent', 'MouseEvent', 'CustomEvent', 'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'innerWidth', 'innerHeight',
     'sessionStorage', 'localStorage'])
     globalThis[k] = k === 'window' ? w : w[k] ?? globalThis[k];
-globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {} });
+// el teclado de la pantalla (el teléfono): el puntero de dedo, a pedido de la prueba
+let enTactil = false;
+globalThis.matchMedia = m => ({ matches: m === '(pointer: coarse)' && enTactil, addEventListener() {}, removeEventListener() {}, addListener() {} });
 const document = w.document;
 const q = s => document.querySelector(s);
 
@@ -125,14 +127,15 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
 {
     const outfile = path.join(tmp, 'kit.cjs');
     await build({ stdin: { contents: `export * as PW from './web/pestanas-fila'; export * as P from './componentes/pestanas';
-        export * as F from './componentes/filtros'; export * as O from './componentes/orden'; export * as K from './lienzo/componentes';`, resolveDir: src, loader: 'ts' },
+        export * as F from './componentes/filtros'; export * as O from './componentes/orden'; export * as K from './lienzo/componentes';
+        export * as M from './componentes/mensaje';`, resolveDir: src, loader: 'ts' },
         bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning' });
-    const { PW, P, F, O, K } = require(outfile);
+    const { PW, P, F, O, K, M } = require(outfile);
     const C = w.lienzo.componentes;
     assert.ok(C && C === K.componentes, 'queda en window.lienzo.componentes al cargarse');
     assert.equal(typeof w.lienzo.pedir, 'function', 'sin tocar lo demás de window.lienzo');
-    assert.equal(C.version, 4);
-    for (const f of ['pestanas', 'pestana', 'buscador', 'barraBuscar', 'filtros', 'marcarFiltros', 'contarFiltro', 'leerGrupo', 'orden', 'acomodar', 'marcar', 'elegir', 'prosa'])
+    assert.equal(C.version, 6);
+    for (const f of ['pestanas', 'pestana', 'buscador', 'barraBuscar', 'filtros', 'marcarFiltros', 'contarFiltro', 'leerGrupo', 'orden', 'acomodar', 'marcar', 'elegir', 'prosa', 'mensaje', 'mensajeAjustar'])
         assert.equal(typeof C[f], 'function', `${f}`);
     for (const f of ['usar', 'fila', 'detalle', 'celda', 'linea', 'editar', 'guardar', 'deshacer', 'valorHtml'])
         assert.equal(typeof C.campos[f], 'function', `campos.${f}`);
@@ -265,6 +268,58 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
         responder = () => null;
     }
 
+    // la barra de mensaje (versión 5): la de la casa sin destino; crece, ⏎ le da lo escrito al lienzo, ⇧⏎ no, sin nada
+    // escrito no, ocupada no, y lo que se escribe no sube de document
+    {
+        assert.equal(C.mensaje({ llave: 'chat', placeholder: 'escribir…' }), M.barraMensaje({ llave: 'chat', placeholder: 'escribir…' }));
+        const pie = document.createElement('div');
+        pie.innerHTML = C.mensaje({ llave: 'chat', placeholder: 'escribir…' });
+        document.body.append(pie);
+        const barra = pie.querySelector('.mensaje'), campo = barra.querySelector('.mensaje-campo'), boton = barra.querySelector('.mensaje-enviar');
+        assert.ok(!barra.querySelector('.mensaje-destino'), 'sin destino');
+        assert.ok(boton.querySelector('.i'), 'enviar, con su ícono');
+        const llegaron = [];
+        const oir = e => llegaron.push(e.detail);
+        document.addEventListener('mensaje-enviar', oir);
+        let subio = 0;
+        const arriba = () => { subio++; };
+        w.addEventListener('keydown', arriba);
+        const tecla = (key, o = {}) => campo.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o }));
+        tecla('Enter');
+        assert.equal(llegaron.length, 0, 'sin nada escrito, nada');
+        campo.value = 'hola\nchao';
+        campo.dispatchEvent(new w.Event('input', { bubbles: true }));
+        assert.ok(boton.classList.contains('listo'), 'con algo escrito, enviar encendido');
+        assert.ok(campo.style.height, 'el campo, de su alto');
+        assert.equal(tecla('Enter', { shiftKey: true }), true, '⇧⏎ es del campo: una línea nueva');
+        assert.equal(llegaron.length, 0);
+        tecla('f');
+        assert.equal(subio, 0, 'una letra no sube de document');
+        assert.equal(tecla('Enter'), false, '⏎ no escribe la línea');
+        assert.deepEqual(llegaron, [{ llave: 'chat', texto: 'hola\nchao' }]);
+        barra.classList.add('ocupada');
+        boton.click();
+        assert.equal(llegaron.length, 1, 'mandando, no se manda encima');
+        barra.classList.remove('ocupada');
+        boton.click();
+        assert.equal(llegaron.length, 2, 'un clic en enviar, igual que ⏎');
+        // en el teléfono (el teclado de la pantalla): ⏎ es una línea nueva y no manda; el ícono y ⌘⏎, sí
+        enTactil = true;
+        try {
+            assert.equal(tecla('Enter'), true, 'en el teléfono, ⏎ es del campo: una línea nueva');
+            assert.equal(llegaron.length, 2, 'y no manda');
+            assert.equal(subio, 0, 'ni sube de document');
+            assert.equal(tecla('Enter', { metaKey: true }), false, '⌘⏎ manda');
+            assert.equal(llegaron.length, 3);
+        } finally { enTactil = false; }
+        campo.value = '';
+        C.mensajeAjustar(campo);
+        assert.ok(!boton.classList.contains('listo'), 'vaciado a mano y ajustado: enviar apagado');
+        document.removeEventListener('mensaje-enviar', oir);
+        w.removeEventListener('keydown', arriba);
+        pie.remove();
+    }
+
     // sin pedir (un lienzo que no es de un módulo): el menú no se abre, y nada se cae
     const pedir = w.lienzo.pedir;
     delete w.lienzo.pedir;
@@ -281,8 +336,9 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
     assert.match(css, /@font-face \{ font-family: telar-iconos; src: url\("data:font\/woff2;base64,/, 'la letra de la página, como telar-iconos');
     assert.ok(!/font-family: iconos;/.test(css), 'sin tapar la del lienzo');
     assert.ok(!/@layer/.test(css), 'sin capa: entra antes que la del lienzo');
-    for (const c of ['.pestanas {', '.pestanas-mas', '.buscador-barra', '.filtros {', '.orden {', '.corte {', '.corte.de-orden', '.circulo', '.prosa {', '.prosa-md {', '.campo {', '.campo-linea']) assert.ok(css.includes(c), `con ${c}`);
+    for (const c of ['.pestanas {', '.pestanas-mas', '.buscador-barra', '.filtros {', '.orden {', '.corte {', '.corte.de-orden', '.circulo', '.prosa {', '.prosa-md {', '.campo {', '.campo-linea', '.mensaje {', '.mensaje-campo', '.mensaje-enviar']) assert.ok(css.includes(c), `con ${c}`);
     assert.match(css, /:is\(\.pestanas, \.buscador-barra, \.buscador, \.filtros, \.orden\) \.i, \.ord\.i \{ font-family: telar-iconos, iconos, monospace; \}/);
+    assert.match(css, /\.mensaje \.i \{ font-family: telar-iconos, iconos, monospace; \}/, 'enviar, con la letra de la página');
     assert.ok(js.includes('opciones') && js.includes('lienzo'), 'su código');
     assert.ok(!/markdown-it|xterm/i.test(js.replace(/markdown:"/g, '')), 'sin la página');
     assert.ok(js.length < 40_000, `chico: ${js.length} bytes`);
@@ -291,4 +347,4 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
     assert.match(attrs, /lienzo-componentes\.css\s+merge=telar-compilado/);
 }
 
-console.log('lienzo-componentes: el lienzo que los pide los recibe en línea, y en él las pestañas, el buscador, los filtros, el orden y la prosa andan solos');
+console.log('lienzo-componentes: el lienzo que los pide los recibe en línea, y en él las pestañas, el buscador, los filtros, el orden, la prosa y la barra de mensaje andan solos');

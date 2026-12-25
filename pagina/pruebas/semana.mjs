@@ -1,6 +1,6 @@
 // Prueba de la semana del calendario (src/vistas/dashboard/semana.ts y clases.ts): qué semana se mira, qué es cada
-// evento (una cita, un bloque propio, la rutina), cómo se cuenta la jornada, que es lo que dice el balance, y qué
-// bloque toca en «ahora». Corre en Node, sin página: npm run prueba:semana
+// evento (una cita, un bloque propio, la rutina), cómo se cuenta la jornada y lo que dice el balance (el bloque de Ahora
+// de táctica, en componentes.mjs). Corre en Node, sin página: npm run prueba:semana
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ const src = path.join(aqui, '..', 'src', 'vistas', 'dashboard');
 writeFileSync(entrada, `export * from ${JSON.stringify(path.join(src, 'semana.ts'))};\nexport * from ${JSON.stringify(path.join(src, 'clases.ts'))};\n`);
 const salida = path.join(dir, 'semana.cjs');
 await build({ entryPoints: [entrada], bundle: true, platform: 'node', format: 'cjs', outfile: salida, logLevel: 'warning' });
-const { lunesDe, diasDe, queEs, vistos, cruces, balanceDia, perdido, bloqueActual } = require(salida);
+const { lunesDe, diasDe, queEs, vistos, cruces, balanceDia, perdido } = require(salida);
 
 // 1. la semana de un día: la suya de lunes a viernes; el sábado y el domingo, la que viene
 assert.equal(lunesDe('2026-10-22'), '2026-10-19', 'jueves');
@@ -104,27 +104,6 @@ assert.equal(que(invitada('', { tipo: 'reunion', estado: 'sin aceptar' })), 'cit
     // la aceptada 60 (10:00-11:00) y la sin responder 60; el bloque, 30 (9:30-10:00); la rechazada, nada
     assert.deepEqual(Object.fromEntries(balanceDia(DIA, vs)), { libre: 420, estrategico: 30, reunion: 120 });
     assert.deepEqual(perdido(DIA, vs, vs[1]), { citas: 60, bloques: 0 }, 'el bloque pierde solo lo de la aceptada');
-}
-
-// 7. el bloque que toca en «ahora»: el que contiene la hora (entre dos, el que empezó después), si no el próximo, y
-// pasado todo, el último; una cita rechazada nunca: durante ella, lo que haya debajo o lo que viene
-{
-    const foco = ev('09:00', '11:00', 'Foco');
-    const taller = ev('10:00', '13:00', 'Taller', { asistentes: ['a@x.cl'], respuesta: 'rechazada' });
-    const comite = ev('12:00', '13:00', 'Comité', { asistentes: ['b@x.cl'], respuesta: 'sin_responder' });
-    const tarde = ev('16:00', '17:00', 'Revisión', { asistentes: ['c@x.cl'], respuesta: 'rechazada' });
-    const evs = [foco, taller, comite, tarde];
-    const toca = hhmm => evs[bloqueActual(evs, ms(hhmm))]?.titulo ?? null;
-    assert.equal(toca('09:30'), 'Foco', 'el que contiene la hora');
-    assert.equal(toca('10:30'), 'Foco', 'sobre el bloque, la rechazada no lo corta');
-    assert.equal(toca('11:30'), 'Comité', 'en la rechazada sola, lo que viene');
-    assert.equal(toca('12:30'), 'Comité', 'la sin responder, sí');
-    assert.equal(toca('16:30'), 'Comité', 'pasado todo (la última, rechazada), el último que vale');
-    assert.equal(toca('08:00'), 'Foco', 'temprano, el próximo');
-    assert.equal(bloqueActual([taller, tarde], ms('10:30')), -1, 'solo rechazadas: nada');
-    assert.equal(bloqueActual([], ms('10:30')), -1, 'sin nada: nada');
-    const daily = ev('09:30', '10:00', 'Daily', { asistentes: ['d@x.cl'], respuesta: 'aceptada' });
-    assert.equal([foco, daily][bloqueActual([foco, daily], ms('09:45'))].titulo, 'Daily', 'entre dos, el que empezó después');
 }
 
 console.log('semana: bien');

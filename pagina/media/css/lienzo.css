@@ -1,5 +1,5 @@
 /* Lo que el lienzo de un módulo recibe con los componentes (src/lienzo/componentes.ts), además de sus hojas (circulo,
-   pestanas, buscador, filtros, orden, prosa, campo): no va en marco.css, sino en src/telar/web/lienzo-componentes.css, que arma
+   pestanas, buscador, filtros, orden, prosa, campo, mensaje): no va en marco.css, sino en src/telar/web/lienzo-componentes.css, que arma
    scripts/navegador.mjs junto con la letra de íconos de la página, con el nombre `telar-iconos` (la del lienzo puede
    llamarse `iconos`, y una no tapa a la otra). Entra antes que el estilo del lienzo y sin capa: lo suyo gana si pesa
    igual o más.
@@ -37,3 +37,5 @@
 .angosto .corte { inline-size: 1ch; }
 /* los de un campo editable (campo.css): su pista, su candado, cómo va lo guardado y la línea de cambio */
 :is(.campo, .celda, .campo-linea) .i { font-family: telar-iconos, iconos, monospace; }
+/* los de la barra de mensaje (mensaje.css): enviar */
+.mensaje .i { font-family: telar-iconos, iconos, monospace; }

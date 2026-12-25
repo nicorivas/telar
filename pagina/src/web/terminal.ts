@@ -8,6 +8,10 @@
 // el archivo), el archivo va antes a la carpeta de entrada de la máquina del hilo y se escribe la ruta de allá
 // (`recibirArrastres`; lo que se lee del arrastre, en web/arrastre.ts).
 //
+// Aquí no se comentan las respuestas del agente (no hay su fuente, y Claude Code dibuja el markdown a su manera): la
+// terminal se registra en web/respuestas.ts para que la hoja «comentarios» diga, mientras se ve, que se comenta en la
+// conversación (⌥C), con un botón que la abre.
+//
 // xterm.js lo sirve telar.api_web en `/estatico/xterm` (copiado de node_modules, y guardado una semana en el
 // navegador): se carga una vez, la primera vez que se abre una terminal.
 
@@ -21,7 +25,7 @@ import { conEco } from '../navegador/eco/entrada';
 import { insertar, juntar, rutasDe, tamano, traeArchivos } from './arrastre';
 import { abrirHipervinculo, enlazarTerminal, maquinaDe } from './rutas-agente';
 import { C, I } from './iconos';
-import { coloresTerminal } from '../componentes/temas';
+import { coloresTerminal, contrasteTerminal } from '../componentes/temas';
 import * as guardado from './guardado';
 import * as avisos from './avisos';
 import * as ui from './ui';
@@ -29,7 +33,10 @@ import * as portapapeles from './portapapeles';
 import * as anchos from './anchos';
 import type { RutasVista, Vista } from './vistas-hilo';
 import { boton, cancelar } from '../componentes/boton';
-import { fueraDe, panelFuera, type MaquinaAlcance } from './alcance';
+import { fueraDe, fueraDeLinea, type MaquinaAlcance } from './alcance';
+import * as respuestas from './respuestas';
+import { diceNoExiste, porqueCorto, type PropsFalla } from '../componentes/estado-terminal';
+import { ponerFalla, type AccionesFalla, type ModalFalla } from './terminal-falla';
 import { dondeVive, type Donde } from './donde-vive';
 import { teclasDeBotones } from './botonera';
 import { montarDormido, type ModalDormido } from './dormido';
@@ -82,22 +89,33 @@ export function montar(raiz: HTMLElement, rutas: RutasVista): Vista {
     let cerrada = false;
     let deshacer: (() => void)[] = [];
     let term: Terminal | undefined, eco: ReturnType<typeof conEco> | undefined, dormido: ModalDormido | undefined;
+    let falla: (() => ModalFalla | undefined) | undefined;
+    // la hoja «comentarios» dice, mientras se ve la terminal, dónde se comenta (web/respuestas.ts)
+    respuestas.registrar(rutas.hilo, rutas.maquina ?? '', { vista: 'term', texto: () => null, conversacion: () => '',
+        visible: () => !raiz.hidden && raiz.isConnected, comenta: () => false });
     const vista: Vista = {
         mostrada: () => {
+            respuestas.avisar(rutas.hilo, rutas.maquina ?? '');
             if (!term) return;
             window.__terminal = term; window.__eco = eco;
-            // dormido, el foco va al campo de su modal (web/dormido.ts): lo de abajo es su ventana que espera
+            // dormido, el foco va al botón de su modal (web/dormido.ts): lo de abajo es su ventana que espera
             if (dormido?.visible()) { dormido.enfocar(); return; }
+            // lo mismo con el de una falla (web/terminal-falla.ts): su botón primero
+            const f = falla?.();
+            if (f) { f.enfocar(); return; }
             // al volver a esta terminal, se escribe en ella (con el eco, sin esperar); la caja queda a un clic. En
             // un celular no: el teclado en pantalla taparía la mitad
             if (!document.body.classList.contains('angosto')) term.focus();
         },
-        cerrar: () => { cerrada = true; for (const f of deshacer) f(); deshacer = []; term?.dispose(); },
+        cerrar: () => {
+            cerrada = true; for (const f of deshacer) f(); deshacer = []; term?.dispose();
+            respuestas.registrar(rutas.hilo, rutas.maquina ?? '', null, 'term');
+        },
     };
     cargarXterm().then(() => {
         if (cerrada) return;
         const t = arrancar(raiz, rutas);
-        term = t.term; eco = t.eco; deshacer = t.deshacer; dormido = t.dormido;
+        term = t.term; eco = t.eco; deshacer = t.deshacer; dormido = t.dormido; falla = t.falla;
         if (!raiz.hidden) vista.mostrada?.();
     }, e => {
         raiz.querySelector('.t')!.textContent = `telar: ${(e as Error).message}`;
@@ -115,7 +133,8 @@ export function textoOsc52(datos: string): string | undefined {
 
 /** La terminal ya con xterm cargado: su tamaño, su conexión, la caja de abajo y el fondo. Devuelve lo que hay
  *  que deshacer al cerrarla. */
-function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: ReturnType<typeof conEco>; deshacer: (() => void)[]; dormido?: ModalDormido } {
+function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: ReturnType<typeof conEco>; deshacer: (() => void)[]; dormido?: ModalDormido;
+    falla: () => ModalFalla | undefined } {
     const deshacer: (() => void)[] = [];
     const escuchar = (donde: EventTarget, evento: string, f: () => void) => {
         donde.addEventListener(evento, f);
@@ -130,7 +149,7 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
     const term = new window.Terminal!({ fontFamily: t('letra') || 'Menlo, monospace', fontSize: parseInt(t('tam'), 10) || 13, cursorBlink: false, allowProposedApi: false,
         macOptionClickForcesSelection: true,
         linkHandler: { activate: (_e, uri) => abrirHipervinculo(uri, rutas), allowNonHttpProtocols: true },
-        theme: coloresTerminal() });
+        theme: coloresTerminal(), minimumContrastRatio: contrasteTerminal() });
     const fit = new window.FitAddon!.FitAddon(); term.loadAddon(fit);
     // el eco (como mosh): lo tecleado en la terminal aparece al tiro, tenue, hasta que el servidor lo muestra
     // (src/navegador/eco). Lo que llega pasa por él, y le avisa lo que se teclea
@@ -279,11 +298,13 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         ajustar();
     };
     aplicar();
-    // otro tema (el modo puesto): los colores nuevos, sin cerrarla
+    // otro tema (el modo puesto): los colores nuevos, sin cerrarla; y, si cambió la luz, el contraste que se exige
     let colores = JSON.stringify(term.options.theme);
     deshacer.push(alCambiar(() => {
         const nuevos = coloresTerminal();
         if (JSON.stringify(nuevos) !== colores) { colores = JSON.stringify(nuevos); term.options.theme = nuevos; }
+        const minimo = contrasteTerminal();
+        if (term.options.minimumContrastRatio !== minimo) term.options.minimumContrastRatio = minimo;
         aplicar(); asentar();
     }));
     void leer();
@@ -317,8 +338,30 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         }, 4000);
     };
     const yaVolvio = () => { clearTimeout(porAvisar); avisos.quitar(claveAviso); };
-    let aviso: HTMLElement | undefined;
-    const quitarAviso = () => { aviso?.remove(); aviso = undefined; };
+    // lo que no se pudo (el hilo no existe, su terminal no abre, su máquina no responde): un modal sobre la terminal, como
+    // el del dormido (web/terminal-falla.ts), con la caja de abajo escondida mientras está
+    let aviso: ModalFalla | undefined;
+    const formAbajo = raiz.querySelector<HTMLFormElement>('form.escribir');
+    const quitarAviso = () => {
+        if (!aviso) return;
+        aviso.quitar(); aviso = undefined;
+        if (formAbajo) formAbajo.hidden = false;
+        asentar();
+    };
+    /** Lo que se mira, como lo nombra la página: «Faro», o «rem:servidor:Faro». */
+    const que = maquina ? `rem:${maquina}:${hilo}` : hilo;
+    const reintentar = () => { quitarAviso(); intento = 0; rapidas = 0; conectar(); };
+    /** Poner el modal (o cambiar el que hay), con el hilo que sigue en la lista para la salida. */
+    const ponerAviso = async (p: Omit<PropsFalla, 'hilo' | 'siguiente'>, acciones: Omit<AccionesFalla, 'salir'>) => {
+        const siguiente = (await ui.orden('telar.vecino', que).catch(() => undefined)) as string | undefined;
+        if (cerrada) return;
+        const props: PropsFalla = { ...p, hilo, ...(siguiente ? { siguiente: siguiente.replace(/^rem:[^:]*:/, '') } : {}) };
+        if (aviso) { aviso.repintar(props); return; }
+        aviso = ponerFalla(caja, props, { ...acciones, salir: () => void ui.orden('telar.salir', que) },
+            { angosto: () => document.body.classList.contains('angosto') });
+        if (formAbajo) formAbajo.hidden = true;
+        asentar();
+    };
     /** Dónde vive ahora (web/donde-vive.ts): la lista de aquí, su registro en el bus (su dueño) y, sin él, las fotos de
      *  las otras máquinas. */
     const dondeAhora = async (): Promise<Donde> => {
@@ -336,11 +379,14 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         pendiente = window.setTimeout(conectar, ms);
     };
     const mostrarFalla = async (motivo: string) => {
+        // la página misma lo está cerrando (su ✕, el ⋯): no es una falla, es lo que se pidió; al terminar se pasa a otro
+        if ((modelo.saliendo.get(hilo)?.hasta ?? 0) > Date.now()) { esperar(`«${hilo}» se está cerrando…`, 2000); return; }
+        let donde: Donde | undefined;
         // antes de dar por fallado, dónde vive ahora: se llevó a otra máquina (o volvió), y la página lo sigue sola; su
         // ventana de aquí se está reabriendo, o va en camino, y se espera. Lo de antes («vive en telar», «retómalo»)
         // venía de la lista de aquí sola: tras llevarlo, recordaba la máquina de donde salió
         if (esperandoVentana < 30) {
-            const d = await dondeAhora();
+            const d = donde = await dondeAhora();
             if (cerrada) return;
             // abierto aquí con su ventana (recién llegó, o fue un tropiezo): la de aquí; si se miraba en otra, se pasa a esta
             if (d.a === 'aqui' && maquina) { cerrada = true; void ui.orden('telar.ir', hilo); return; }
@@ -365,52 +411,38 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         }
         quitarAviso();
         term.reset(); eco.reiniciar();
-        // uno de una máquina fuera de línea (telar.alcance): no es una falla que se arregle aquí. Se dice desde cuándo, lo
-        // que le espera en cola, y lo que se puede hacer igual: despertarlo cuando vuelva, o escribirle
+        // uno de una máquina fuera de línea (telar.alcance): no es una falla que se arregle aquí. Se dice desde cuándo y lo
+        // que se puede hacer igual: despertarlo cuando vuelva, o escribirle
         if (maquina && await mostrarFuera()) return;
-        aviso = document.createElement('div');
-        aviso.className = 'no-abre';
-        const titulo = document.createElement('div');
-        titulo.className = 'titulo';
-        const ico = document.createElement('span'); ico.className = 'i'; ico.textContent = I.alerta;
-        titulo.append(ico, document.createTextNode(` no se pudo abrir «${hilo}»${maquina ? ` en ${maquina}` : ''}`));
-        const que = document.createElement('div'); que.className = 'motivo'; que.textContent = motivo;
-        // lo que se puede hacer: la banda de botones (componentes/boton.ts), con el ícono de cada uno en el lugar de la tecla
-        const botones = document.createElement('div'); botones.className = 'botonera';
-        const poner = (nombre: string, icono: string, color: string, hacer: () => void) => {
-            botones.insertAdjacentHTML('beforeend', boton({ texto: nombre, icono, color }));
-            botones.lastElementChild!.addEventListener('click', hacer);
-        };
-        poner('reintentar', I.retomar, C.ir, () => { quitarAviso(); intento = 0; rapidas = 0; conectar(); });
-        // lo que suele arreglarlo: retomarlo (si está dormido aquí) o volver a la lista, donde está lo que sí existe
-        if (!maquina) poner('retomar', I.ver, C.hecho, () => { quitarAviso(); void ui.orden('telar.retomar', hilo); });
-        aviso.append(titulo, que, botones);
-        caja.appendChild(aviso);
+        // no existe (lo dice telar, o no se sabe de él en ninguna parte): ya no está en la lista; si está en el archivo,
+        // retomarlo. Lo demás puede ser pasajero: reintentar. El nombre va arriba: abajo, solo el porqué
+        const local = maquina ? undefined : modelo.porNombre(hilo);
+        const enArchivo = !!local && (local.archivado || !local.vivo);
+        const noExiste = diceNoExiste(motivo) || donde?.a === 'nada';
+        const porque = noExiste
+            ? (enArchivo ? 'está en el archivo: se cerró guardando su conversación'
+                : maquina ? `ya no está en la lista de ${maquina}` : '')
+            : `${maquina ? `en ${maquina}: ` : ''}${porqueCorto(motivo, hilo)}`;
+        await ponerAviso({ caso: noExiste ? 'no-existe' : 'no-abre', porque, retomar: enArchivo, reintentar: !noExiste },
+            { reintentar, retomar: () => { quitarAviso(); void ui.orden('telar.retomar', hilo); } });
     };
-    /** El cuadro de una máquina fuera de línea (web/alcance.ts), si lo está: true si lo puso. */
+    /** El modal de una máquina fuera de línea (web/alcance.ts), si lo está: true si lo puso. */
     const mostrarFuera = async (): Promise<boolean> => {
         const r = await cli.espejos().catch(() => undefined);
         const otras: MaquinaAlcance[] = (r?.datos?.espejos ?? []).map(e => ({ ...e, fuera: !e.en_linea && !!r?.datos?.al_dia }));
         const m = fueraDe(maquina, otras);
         if (!m || cerrada) return false;
-        quitarAviso();
-        aviso = document.createElement('div');
-        aviso.className = 'no-abre fuera';
-        aviso.innerHTML = panelFuera(hilo, m);
-        aviso.addEventListener('click', async e => {
-            const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-accion]');
-            if (!b || b.disabled) return;
-            const que = b.dataset.accion;
-            if (que === 'reintentar') { quitarAviso(); intento = 0; rapidas = 0; conectar(); return; }
-            if (que === 'escribirle') { window.telar?.vista?.('conv'); return; }
-            if (que === 'despertar') {
-                b.disabled = true;
+        const enCola = (m.cola ?? []).some(p => p.hilo === hilo);
+        await ponerAviso({ caso: 'fuera', porque: `${fueraDeLinea(m)}${enCola ? ' · despertarlo, en cola' : ''}`, enCola,
+            reintentar: true, escribirle: true }, {
+            reintentar,
+            escribirle: () => { window.telar?.vista?.('conv'); },
+            despertar: async () => {
                 const d = await cli.despertar(hilo, maquina, { cola: true });
                 ui.estado(d.datos?.hecho || d.error || 'no se pudo', 8000);
                 void mostrarFuera();
-            }
+            },
         });
-        caja.appendChild(aviso);
         return true;
     };
     // para desarrollar (docs/desarrollar.md): localStorage['telar.latencia'] = ms simula esa latencia, la mitad a la
@@ -503,7 +535,7 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
     deshacer.push(() => observador.disconnect());
     // dormido (telar.dormir): sobre la terminal, el modal con su fondo animado (web/dormido.ts). Lo de abajo es su ventana
     // que espera (la de tmux, con su texto de siempre): queda tapada, y la caja de abajo se esconde mientras tanto (el
-    // modal tiene su campo). Mostrarlo no lo despierta: lo hace su ⏎ o su botón. Uno de aquí, por la lista; uno de otra
+    // modal es lo que se mira). Mostrarlo no lo despierta: lo hace su ⏎ o su botón. Uno de aquí, por la lista; uno de otra
     // máquina, por su foto (`sueno`), y despertarlo va a ella. Sin `sueno` (un telar de antes), su ventana que espera
     let dormido: ModalDormido | undefined;
     const formEscribir = raiz.querySelector<HTMLFormElement>('form.escribir')!;
@@ -513,8 +545,8 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
             return h?.vivo && !h.archivado && h.dormido && h.alcanzable !== false ? h.dormido : null;
         },
         alCambiar: maquina ? g => fotos.alCambiar(g) : g => { const d = modelo.cambio.event(g); return () => d.dispose(); },
-        despertar: async texto => {
-            const r = await cli.despertar(hilo, maquina, texto ? { texto } : {});
+        despertar: async () => {
+            const r = await cli.despertar(hilo, maquina);
             return { hecho: r.datos?.hecho, error: r.error };
         },
         // la foto de allá tarda más que la lista de aquí en decir que despertó (se publica cada ~30 s)
@@ -527,7 +559,7 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         angosto: () => document.body.classList.contains('angosto'),
     });
     deshacer.push(() => dormido?.cerrar());
-    return { term, eco, deshacer, dormido };
+    return { term, eco, deshacer, dormido, falla: () => aviso };
 }
 
 /** Lo que se arrastra a la vista y se suelta. Si el arrastre trae la ruta, se usa; si no, se pregunta y se sube;

@@ -28,6 +28,7 @@ const dir = mkdtempSync(path.join(tmpdir(), 'modos-mundo-'));
 const entrada = path.join(dir, 'entrada.ts');
 writeFileSync(entrada, [
     `export * as mm from ${JSON.stringify(path.join(src, 'componentes', 'modos-mundos.ts'))};`,
+    `export { I } from ${JSON.stringify(path.join(src, 'web', 'iconos.ts'))};`,
     `export * as modos from ${JSON.stringify(path.join(src, 'web', 'modos.ts'))};`,
     `export * as mundo from ${JSON.stringify(path.join(src, 'web', 'mundo.ts'))};`,
     `export { alternarModo, decirModos } from ${JSON.stringify(path.join(src, 'vistas', 'dashboard', 'config', 'mundos.ts'))};`,
@@ -86,7 +87,7 @@ const pasar = async () => { for (let i = 0; i < 5; i++) await new Promise(r => s
 
 pagina();
 const P = require(salida);
-const { mm } = P;
+const { mm, I } = P;
 
 // ── 1. las cuentas ──
 {
@@ -138,6 +139,24 @@ const { mm } = P;
     assert.equal(mm.iconoDeModo('no-hay'), mm.iconoDeModo(''), 'uno que no hay: el de un modo');
     assert.notEqual(mm.iconoDeModo('bandeja'), mm.iconoDeModo(''));
     assert.deepEqual(mm.MODOS.map(m => m.clave), ['todo', 'foco'], 'de fábrica, dos');
+    // el orden de la banda es el de la ventana de modos (`ordenarModos`): el mismo que daba la fila entera
+    assert.deepEqual(mm.ordenarModos(L, 'tactica', { solo: orden, orden }).map(m => m.clave), orden);
+    assert.deepEqual(mm.ordenarModos(L, 'tactica', { solo: ['todo', 'foco'] }).map(m => m.clave), ['tactica', 'foco', 'todo']);
+    // la banda, desde el 3-dic-2026: solo el puesto (un clic abre la ventana de modos) y su ✕, que vuelve a todo
+    const banda = mm.modoPuesto(L[0], { quitar: true });
+    assert.deepEqual(ids(banda), ['tactica'], 'solo el puesto');
+    assert.match(banda, /^<a class="modos-modo si modos-puesto" data-accion="modos-ventana" data-id="tactica" title="el modo: táctica · de la configuración\nclic o ⌥M: cambiar de modo · ⌥⇧M el siguiente · ⌥⇧F foco · ⌥⇧1 este">/);
+    assert.match(banda, /<span class="txt">táctica<\/span><\/a><a class="modos-quitar" data-accion="modos-todo" title="volver a todo"/, 'detrás, el ✕ con su globo');
+    assert.ok(banda.includes(`<span class="i">${I.cerrar}</span></a>`), 'el ✕ de la casa (I.cerrar)');
+    assert.doesNotMatch(mm.modoPuesto(L[3]), /modos-quitar/, 'sin quitar, sin ✕');
+    assert.equal(mm.TECLA_MODOS, '⌥M');
+    // cuándo lleva el ✕: no en todo; no si todo no existe; no si el mundo puesto no lo tiene
+    const claves = L.map(m => m.clave);
+    assert.equal(mm.conQuitar('tactica', claves, null), true);
+    assert.equal(mm.conQuitar('todo', claves, null), false, 'en todo no hay adónde volver');
+    assert.equal(mm.conQuitar('tactica', claves, ['tactica', 'foco']), false, 'un mundo sin todo');
+    assert.equal(mm.conQuitar('tactica', claves, ['tactica', 'todo']), true);
+    assert.equal(mm.conQuitar('tactica', ['tactica'], null), false, 'sin todo en la lista');
 }
 
 // ── 2. en la página ──
@@ -302,12 +321,12 @@ assert.equal(N.modos.puesto().clave, 'tactica', 'el que estaba antes de que pers
     N.modos.poner('filas', 'proyectos');   // un cambio a mano de antes: la fila de ⚙ modos le gana
     let avisos = 0;
     N.modos.alCambiar(() => avisos++);
-    const hecho = N.modos.guardarFilas('tactica', 'calendario, ahora');
-    assert.deepEqual(N.modos.filas(), ['calendario', 'ahora'], 'al tiro, antes de que conteste la API');
+    const hecho = N.modos.guardarFilas('tactica', 'calendario, proyectos');
+    assert.deepEqual(N.modos.filas(), ['calendario', 'proyectos'], 'al tiro, antes de que conteste la API');
     assert.ok(avisos > 0, 'la barra se entera y se redibuja');
     assert.equal(N.modos.deDonde(N.modos.puesto(), 'filas'), 'propio');
     assert.equal(await hecho, '');
-    assert.deepEqual(pedidos, [['/api/modos/tactica', { valores: { filas: 'calendario, ahora' } }]], 'solo esa línea');
+    assert.deepEqual(pedidos, [['/api/modos/tactica', { valores: { filas: 'calendario, proyectos' } }]], 'solo esa línea');
     assert.deepEqual(N.modos.cambiosAMano(), {}, 'el cambio a mano de filas se fue');
     // null: sin la línea, a lo de fábrica
     const vuelta = N.modos.guardarFilas('tactica', null);

@@ -36,6 +36,16 @@
 
   /* uno que se está yendo (cerrándose, archivándose): el título apagado, sin clic */
   &.saliendo { cursor: default; }
+
+  /* la que no se aprieta: solo su nombre, que se ve como un enlace al pasar el mouse */
+  &.con-enlace { cursor: default; }
+}
+
+.item-enlace {
+  cursor: pointer;
+
+  &:hover { color: var(--acento); text-decoration: underline; }
+  &:hover :is(.item-prefijo, .item-titulo, .item-titulo *) { color: inherit; }
 }
 
 /* inicio: ranuras de ancho fijo, una por ícono, aunque estén vacías: los títulos de una lista empiezan en la misma

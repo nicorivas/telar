@@ -18,9 +18,11 @@ import * as cli from '../../cli';
 import { esc, normalizar } from '../../estilo';
 import * as ui from '../../web/ui';
 import * as mundo from '../../web/mundo';
-import * as modos from '../../web/modos';
+import * as listas from '../../web/listas';
+import * as proyectosLista from '../../web/proyectos-lista';
 import { abrirHallado, cuandoCorto, deFuente } from '../../web/hallados';
 import { barraTodo, todo, type Cosa, type Fuente } from '../../componentes/todo';
+import { esDecision } from './tactica';
 import type { Accion, Pantalla, Tablero } from './pantalla';
 
 /** Una pestaña del dashboard, como la da el núcleo (panel.ts). */
@@ -59,7 +61,6 @@ export class PantallaTodo implements Pantalla {
     /** lo que vino `tarde` se vuelve a pedir, unas veces, mientras lo buscado no cambie */
     private reintento?: number;
     private reintentos = 0;
-    private proyectos?: cli.JsonProyecto[];
     /** lo hallado, por su clave (`fuente|n`): lo que abre un clic */
     private porClave = new Map<string, cli.JsonHallado>();
 
@@ -76,6 +77,9 @@ export class PantallaTodo implements Pantalla {
         // otro mundo puesto con Todo abierto: lo hallado se vuelve a pedir con él primero (sin tocar el filtro); si Todo
         // no está a la vista (el mundo nuevo puso otro modo), al volver a abrirse
         mundo.alCambiar(() => { if (this.t.pantalla === 'todo' && this.deOtroMundo()) this.rebuscar(); });
+        // buscando no se ven las cuentas: al borrar lo buscado se pintan con lo de ahora
+        proyectosLista.usar({ seVe: () => this.t.pantalla === 'todo' && !!this.t.panel?.visible,
+            alCambiar: () => { if (this.t.pantalla === 'todo' && !this.q) this.pintar(false); } });
     }
 
     /** El mundo cuyo contenido va primero en cada fuente: el puesto ('' con ambos). */
@@ -109,36 +113,37 @@ export class PantallaTodo implements Pantalla {
         else if (this.q.trim() && this.deOtroMundo()) this.rebuscar();
         // sin nada que buscar todavía, que telar empiece a leer: mientras se escribe, se lee
         else void cli.prepararBusqueda();
-        // los proyectos, para su cuenta por mundo (una vez: su pestaña los relee)
-        if (!this.proyectos) {
-            const r = await cli.proyectos();
-            this.proyectos = r.datos?.proyectos ?? [];
-            if (this.t.pantalla === 'todo' && !this.q) this.pintar();
-        }
+        // los proyectos, para su cuenta por mundo: al llegar (o al cambiar, con Todo abierto) se repinta
+        await proyectosLista.asegurar();
     }
 
     /** Las pestañas, cada una como una fuente, con sus cuentas por mundo si se saben. */
     private fuentes(): Fuente[] {
         const d = this.t.dia();
         const esperas = this.esperas();
+        const proyectos = proyectosLista.lista();
         // las tareas: lo que lista su pestaña (las casillas de los documentos y lo de los proveedores), sin lo hecho
         const tareas = (d?.pendientes ?? []).filter(f => f.clase !== 'evento' && !f.hecho);
-        const inis = modos.tipos('iniciativas');
+        // los tipos que se muestran como iniciativas van en su propia fila; lo demás, en la de su pestaña
+        const inis = listas.todas().filter(l => l.forma === 'iniciativas');
+        const enProyectos = (x: cli.JsonProyecto) => !inis.some(l => listas.enLista(x, l.clave)) && x.lista !== '';
         const fuentes: Fuente[] = this.pestanas().filter(p => p.clave !== 'todo').map(p => {
             const [icono, color] = deFuente(p.clave);
-            // (lo que espera de un agente que pide esconderse fuera de su mundo no se cuenta ni se ve: web/mundo.ts, `deAgenteAjeno`)
-            const cuenta = p.clave === 'esperas' && esperas ? porMundo(esperas.filter(e => !mundo.deAgenteAjeno(e)), e => e.mundo)
+            // táctica, lo que espera (lo de un agente que pide esconderse fuera de su mundo no se cuenta ni se ve: web/mundo.ts,
+            // `deAgenteAjeno`)
+            const cuenta = p.clave === 'decisiones' && esperas ? porMundo(esperas.filter(e => !mundo.deAgenteAjeno(e) && !e.despues && esDecision(e)), e => e.mundo)
+                : p.clave === 'tactica' && esperas ? porMundo(esperas.filter(e => !mundo.deAgenteAjeno(e)), e => e.mundo)
                 : p.clave === 'revisar' && d ? porMundo(tareas, f => f.mundo)
                     : p.clave === 'calendario' && d?.agenda ? porMundo(d.agenda, f => f.mundo)
-                        : p.clave === 'proyectos' && this.proyectos ? porMundo(this.proyectos.filter(x => !inis.includes(x.arquetipo.toLowerCase())), x => x.mundo) : {};
+                        : p.clave === 'proyectos' && proyectos ? porMundo(proyectos.filter(enProyectos), x => x.mundo) : {};
             return { clave: p.clave, nombre: p.nombre, icono, color, cuenta, dice: {} };
         });
-        // las iniciativas, si el modo las tiene: no son una pestaña, son una sección de la de proyectos, que se abre sola
+        // las iniciativas, si las hay: no son una pestaña del dashboard, son una de la de proyectos, que se abre sola
         const i = fuentes.findIndex(f => f.clave === 'proyectos');
-        if (inis.length && i >= 0) {
-            const [icono, color] = deFuente('iniciativas');
-            fuentes.splice(i + 1, 0, { clave: 'iniciativas', nombre: 'iniciativas', icono, color, dice: {},
-                cuenta: this.proyectos ? porMundo(this.proyectos.filter(x => inis.includes(x.arquetipo.toLowerCase())), x => x.mundo) : {} });
+        if (i >= 0) {
+            const [, color] = deFuente('iniciativas');
+            fuentes.splice(i + 1, 0, ...inis.map(l => ({ clave: `lista:${l.clave}`, nombre: l.nombre, icono: listas.iconoDeLista(l), color, dice: {},
+                cuenta: proyectos ? porMundo(proyectos.filter(x => listas.enLista(x, l.clave)), x => x.mundo) : {} })));
         }
         return fuentes;
     }
@@ -148,7 +153,8 @@ export class PantallaTodo implements Pantalla {
         return r.fuentes.map(f => { const [icono, color] = deFuente(f.clave); return { clave: f.clave, nombre: f.nombre, icono, color, cuenta: {}, dice: {} }; });
     }
 
-    pintar(): void {
+    /** `enfocar`: sin nada buscado, el buscador toma el foco; no cuando se repinta solo, porque cambió algo */
+    pintar(enfocar = true): void {
         if (!this.t.panel) return;
         this.t.teclas.clear();
         const cursor = document.activeElement?.id === 'todo-q' ? (document.activeElement as HTMLInputElement).selectionStart ?? 0 : -1;
@@ -182,15 +188,15 @@ export class PantallaTodo implements Pantalla {
         h.push(todo(props));
         const b = barraTodo(props);
         this.t.pintar(h, { nombre: b.nombre, color: b.color, ayuda: b.ayuda, acciones: b.acciones, sinReleer: true });
-        this.montar(cursor);
+        this.montar(cursor, enfocar);
     }
 
     /** Después de pintar: el buscador (busca al dejar de escribir, ⎋ borra, ⏎ abre la primera) y el filtro por fuente. */
-    private montar(cursor: number): void {
+    private montar(cursor: number, enfocar = true): void {
         const b = document.getElementById('todo-q') as HTMLInputElement | null;
         if (!b) return;
         b.value = this.q;
-        if (cursor >= 0) { b.focus(); b.setSelectionRange(cursor, cursor); } else if (!this.q) b.focus();
+        if (cursor >= 0) { b.focus(); b.setSelectionRange(cursor, cursor); } else if (!this.q && enfocar) b.focus();
         b.addEventListener('input', () => {
             this.q = b.value.trim() ? b.value : '';
             clearTimeout(this.espera);
@@ -262,8 +268,8 @@ export class PantallaTodo implements Pantalla {
     /** Una fuente, entera: su pestaña (las de la búsqueda, la que les corresponde). Los objetos de un módulo no tienen
      *  pestaña: buscando, lo hallado de esa fuente, entero (el filtro por fuente); sin buscar no se listan aquí. */
     private async abrirFuente(clave: string): Promise<void> {
-        const destino: Record<string, string> = { tareas: 'revisar', casillas: 'revisar', esperas: 'esperas', proyectos: 'proyectos' };
-        if (clave === 'iniciativas') { await this.t.accion('proy-iniciativas', 'solas'); return; }
+        const destino: Record<string, string> = { tareas: 'revisar', casillas: 'revisar', esperas: 'tactica', proyectos: 'proyectos' };
+        if (clave.startsWith('lista:')) { await this.t.accion('proy-vista', clave.slice(6)); return; }
         if (clave.startsWith('objeto:')) {
             if (this.q && this.filtro !== clave) { this.filtro = clave; this.pintar(); }
             return;

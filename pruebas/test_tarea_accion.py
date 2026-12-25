@@ -20,11 +20,11 @@ class LoEscritoLlegaAlHilo(Prueba):
         corrido, abierto = [], []
         with mock.patch("telar.servicios.tareas._alla", return_value=""), \
                 mock.patch("telar.servicios.tareas.detalle_de", return_value=(("x",), "")), \
-                mock.patch("telar.ordenes.seccion.correr", return_value=({"titulo": "T7", "acciones": [accion]}, "")), \
+                mock.patch("telar.paginas.correr", return_value=({"titulo": "T7", "acciones": [accion]}, "")), \
                 mock.patch("subprocess.run", side_effect=lambda w, **k: corrido.append(w) or SimpleNamespace(returncode=0, stdout="", stderr="")), \
                 mock.patch("telar.ordenes.atajo.abrir", side_effect=lambda ctx, n, m: abierto.append((n, m)) or ""), \
                 redirect_stdout(io.StringIO()):
-            codigo = tarea.main(["T7", "--accion", "0", *argv], SimpleNamespace())
+            codigo = tarea.main(["T7", "--accion", "0", *argv], SimpleNamespace(config=None))
         return codigo, corrido, abierto
 
     def test_el_texto_va_al_comando_y_al_mensaje(self):
@@ -65,13 +65,13 @@ class ProcesarAhoraVaASuHilo(Prueba):
 
         with mock.patch("telar.servicios.tareas._alla", return_value=""), \
                 mock.patch("telar.servicios.tareas.detalle_de", return_value=(("x",), "")), \
-                mock.patch("telar.ordenes.seccion.correr", return_value=({"titulo": "T7", "acciones": [accion]}, "")), \
+                mock.patch("telar.paginas.correr", return_value=({"titulo": "T7", "acciones": [accion]}, "")), \
                 mock.patch("telar.ordenes._comun.tejer", return_value=SimpleNamespace()), \
                 mock.patch("telar.ordenes.pendiente._buscar", side_effect=buscar), \
                 mock.patch("telar.ordenes.pendiente.llevar", side_effect=llevar), \
                 mock.patch("subprocess.run", side_effect=correr_cmd), \
                 redirect_stdout(io.StringIO()):
-            codigo = tarea.main(["T7", "--accion", "0", "--proveedor", "tareas"], SimpleNamespace())
+            codigo = tarea.main(["T7", "--accion", "0", "--proveedor", "tareas"], SimpleNamespace(config=None))
         self.assertEqual(codigo, 0)
         self.assertEqual(orden, ["buscar", "comando", "llevar"])
         self.assertIs(llevado[0][1], fila)
@@ -87,10 +87,10 @@ class PorSuRol(Prueba):
         corrido = []
         with mock.patch("telar.servicios.tareas._alla", return_value=""), \
                 mock.patch("telar.servicios.tareas.detalle_de", return_value=(("x",), "")), \
-                mock.patch("telar.ordenes.seccion.correr", return_value=({"titulo": "T7", "acciones": acciones}, "")), \
+                mock.patch("telar.paginas.correr", return_value=({"titulo": "T7", "acciones": acciones}, "")), \
                 mock.patch("subprocess.run", side_effect=lambda w, **k: corrido.append(w) or SimpleNamespace(returncode=0, stdout="", stderr="")), \
                 redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
-            codigo = tarea.main(["T7", *argv], SimpleNamespace())
+            codigo = tarea.main(["T7", *argv], SimpleNamespace(config=None))
         return codigo, corrido
 
     def test_corre_la_de_ese_rol(self):

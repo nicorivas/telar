@@ -3,6 +3,8 @@
     telar commit -m "mensaje" -- ruta1 ruta2     commitea esas (las nuevas también) y las sube
     telar commit -m "…" --local -- rutas          solo commitea
     telar commit --subir                          sube lo ya commiteado del repositorio de aquí
+    telar commit … --sin-hook -- rutas            sin los hooks del commit (el --no-verify de git)
+    telar commit … --automatico -- rutas          lo corre un programa: si falla, lo dice `telar doctor`
     telar commit … --json                         lo que pasó, como contrato
 
 El repositorio es el de la primera ruta (o el de aquí, con `--subir`). Las rutas son relativas a donde se
@@ -15,10 +17,18 @@ commitear de otros se aparta a un stash mientras se rebasa y se devuelve; si no 
 sube y dice qué stash, qué archivos y cómo devolverlos. Un push que pierde la carrera con otro se
 reintenta con espera. Cada intento queda en `<estado>/commits.log`.
 
+Sube la rama entera, también los commits que otros dejaron locales: los nombra, con su hash y su título.
+
+Corren los hooks del repositorio (los de `core.hooksPath` o `.git/hooks`): `pre-commit` y `commit-msg` al
+commitear, que ven solo esas rutas y no lo que otros tengan a medias, y `pre-push` al subir. Si uno rechaza,
+sale lo que dijo el hook y no hay commit, o el commit queda local si fue el `pre-push`. `--sin-hook` es para
+cuando el hook falla por error, no para lo que rechaza con razón: salta los del commit, y el `pre-push` corre
+igual; con `--subir`, salta el `pre-push`.
+
 Sale con 0 si quedó commiteado (y subido, si se pidió), con 1 si quedó local por un choque o una
-falla de red, con 2 si no se pudo commitear (una ruta que no existe, entre otras), con 3 si lo sin
-commitear de otros quedó fuera del árbol, en un stash (el commit queda local), y con 4 si en esas
-rutas no había nada que commitear: nunca dice «subido» sin un commit nuevo, salvo que haya subido
+falla al subir (la red, el `pre-push`), con 2 si no se pudo commitear (una ruta que no existe, un
+hook que rechaza, entre otras), con 3 si lo sin commitear de otros quedó fuera del árbol, en un
+stash (el commit queda local), y con 4 si en esas rutas no había nada que commitear: nunca dice «subido» sin un commit nuevo, salvo que haya subido
 commits que ya estaban pendientes, y entonces dice cuántos (en el JSON, `estado: "nada"`, `subido`
 y `subidos`). Con `--subir`, 0 si la rama quedó arriba, con `subidos` diciendo cuántos commits subió.
 """
@@ -41,6 +51,11 @@ def main(argv: list[str], ctx) -> int:
     p.add_argument("-m", "--mensaje", default="", help="el mensaje del commit")
     p.add_argument("--local", action="store_true", help="commitear sin subir")
     p.add_argument("--subir", action="store_true", help="solo subir lo ya commiteado")
+    p.add_argument("--sin-hook", action="store_true",
+                   help="sin los hooks del commit (el --no-verify de git), para cuando uno falla por error; "
+                        "con --subir, sin el pre-push")
+    p.add_argument("--automatico", action="store_true",
+                   help="lo corre un programa y nadie mira cómo termina: si falla, lo dice `telar doctor`")
     p.add_argument("--json", action="store_true", help="lo que pasó, como JSON")
     o, codigo = _comun.parsear(p, argv)
     if o is None:
@@ -52,9 +67,9 @@ def main(argv: list[str], ctx) -> int:
             return _comun.queja("¿qué rutas? telar commit -m \"…\" -- ruta1 ruta2")
         if not o.mensaje.strip():
             return _comun.queja("falta el mensaje: -m \"…\"")
-        res = git.commitear([Path(r) for r in o.rutas], o.mensaje)
+        res = git.commitear([Path(r) for r in o.rutas], o.mensaje, sin_hook=o.sin_hook)
         if res.estado == "fallo":
-            git.anotar(Path(ctx.config.estado), res, o.mensaje)
+            git.anotar(Path(ctx.config.estado), res, o.mensaje, automatico=o.automatico)
             return _decir(res, o.json, 2)
         nada = res.estado == "nada"
     else:
@@ -64,7 +79,7 @@ def main(argv: list[str], ctx) -> int:
         res = git.Resultado(repo=str(repo), estado="nada")
         nada = False
     if not o.local:
-        res = git.subir(res)
+        res = git.subir(res, sin_hook=o.subir and o.sin_hook)
     if nada:  # nada nuevo en esas rutas: lo que haya subido eran commits de antes, y se dice así
         motivo = "no hay cambios en esas rutas: no commiteé nada"
         if res.estado == "subido":
@@ -74,7 +89,7 @@ def main(argv: list[str], ctx) -> int:
         elif not o.local and res.detalle:  # no subió: por qué (una rama sin la de arriba, un choque)
             motivo += f"; {'no subí: ' if res.estado == 'nada' else ''}{res.detalle}"
         res.detalle = motivo
-    git.anotar(Path(ctx.config.estado), res, o.mensaje or "(subir)")
+    git.anotar(Path(ctx.config.estado), res, o.mensaje or "(subir)", automatico=o.automatico)
     if res.estado == "apartado":
         return _decir(res, o.json, 3)
     if nada:
@@ -90,6 +105,13 @@ def _commits(n: int) -> str:
 
 def _estaba(n: int) -> str:
     return "estaba pendiente" if n == 1 else "estaban pendientes"
+
+
+def _cuales(res: git.Resultado, tope: int = 10) -> str:
+    """Los commits que subieron y no hizo esta corrida, uno por línea."""
+    salida = "".join(f"\n  · {c['commit']} {c['titulo']}" for c in res.arrastrados[:tope])
+    resto = res.subidos - (1 if res.commit else 0) - tope
+    return salida + (f"\n  · y {resto} más" if resto > 0 else "")
 
 
 def _subido(res: git.Resultado) -> str:
@@ -116,5 +138,5 @@ def _decir(res: git.Resultado, como_json: bool, codigo: int) -> int:
         "apartado": f"{res.commit + ' queda local, sin subir: ' if res.commit else 'no subí: '}{res.detalle}",
         "fallo": res.detalle,
     }
-    print(lineas.get(res.estado, res.detalle), file=sys.stdout if codigo == 0 else sys.stderr)
+    print(lineas.get(res.estado, res.detalle) + _cuales(res), file=sys.stdout if codigo == 0 else sys.stderr)
     return codigo

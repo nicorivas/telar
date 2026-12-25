@@ -9,13 +9,9 @@ import type * as cli from '../../cli';
 import type { Pieza } from '../../componentes/item';
 import * as S from '../../componentes/senales';
 import { normalizar } from '../../estilo';
+import { diaCorto } from '../../web/dias';
 
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-/** «2026-10-22» → «22-oct». */
-export const diaCorto = (iso: string): string => {
-    const [, m, d] = iso.split('-').map(Number);
-    return d && m ? `${d}-${MESES[m - 1]}` : iso;
-};
+export { diaCorto };
 /** Hoy, en AAAA-MM-DD de esta máquina. */
 export const hoyIso = (): string => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -119,6 +115,15 @@ export function porQue(p: cli.JsonProyecto, sec: Seccion, hoy: string): { ayuda:
 
 /** Si el estado propio lo cerró (terminado o descartado): su plazo ya no vence. */
 export const cerradoAMano = (p: cli.JsonProyecto): boolean => p.estado_propio?.clase === 'terminada' || p.estado_propio?.clase === 'descartada';
+
+/** Lo que pasó y nadie cerró en un proyecto (`telar fechas`); nada si el estado propio lo cerró, aunque todavía no se relea. */
+export const pasadas = (p: cli.JsonProyecto): readonly cli.JsonSinCerrar[] => (cerradoAMano(p) ? [] : p.sin_cerrar ?? []);
+
+/** «3 pasadas sin cerrar»; "" si no hay. */
+export function dicePasadas(p: cli.JsonProyecto): string {
+    const n = pasadas(p).length;
+    return n ? `${n} pasada${n === 1 ? '' : 's'} sin cerrar` : '';
+}
 
 /** Desde cuándo vale el estado propio (AAAA-MM-DD); "" si no hay o no lo anota. */
 export const aManoDesde = (p: cli.JsonProyecto): string => p.estado_propio?.desde ?? '';

@@ -62,7 +62,7 @@ class Hallado(BaseModel):
     """Una cosa que calza."""
 
     fuente: str
-    #: su dirección de objeto (`tarea:T42`, `hilo:Faro`, `proyecto:…`, `pendiente:…`, `permiso:…`), la que abre `telar
+    #: su dirección de objeto (`tarea:T42`, `tarea:c-1a2b3c`, `hilo:Faro`, `proyecto:…`, `permiso:…`), la que abre `telar
     #: objeto`; "" si no tiene (una casilla que nadie ha escrito, la fila de un bloque)
     direccion: str = ""
     #: lo que la agarra si no tiene dirección: la `ref` de una casilla, el id de la fila de un bloque
@@ -143,7 +143,7 @@ def _tareas(ctx) -> list[Candidato]:
         salida.append((Hallado(fuente="tareas", direccion=t.direccion, id=t.id, titulo=t.titulo, donde=_corto(t.proyecto),
                                cuando=t.vence or t.creada, estado=t.estado, pasada=t.cerrada_ya, mundo=t.mundo,
                                agente=mundos.agente_de_ruta(ctx.config, t.proyecto) if t.proyecto else ""),
-                       " ".join([t.id, t.proyecto, t.area, t.contexto, t.avance, *t.etiquetas])))
+                       " ".join([t.id, t.proyecto, t.mundo, t.contexto, t.avance, *t.etiquetas])))
     return salida
 
 
@@ -225,7 +225,8 @@ def _de_archivo(valor) -> str:
 
 def _objetos(ctx, tipo: str) -> list[Candidato]:
     """Los objetos de un tipo de un módulo, de su consulta `listar` (telar.objetos.DeModulo.listar). Si no trae
-    ninguno y dice por qué (sus `fallas`), es una falla; si trae algunos, lo que no pudo leer queda en su `--listar`."""
+    ninguno y dice por qué (sus `fallas`), es una falla; si trae algunos, lo que no pudo leer queda en su
+    lista (`telar objeto <tipo>:`)."""
     from telar import mundos, objetos
 
     t = objetos.tipos(ctx).get(tipo)
@@ -241,8 +242,7 @@ def _objetos(ctx, tipo: str) -> list[Candidato]:
         ruta_abs = ruta_abs if os.path.isabs(ruta_abs) else ""
         lugar = ruta_abs or _de_archivo(campos.get("archivo"))
         # sin archivo, el mundo que dice el módulo (un chat de trabajo), si es uno de los declarados
-        dice = _texto(campos.get("mundo"))
-        dice = dice if dice in {m.nombre for m in getattr(ctx.config, "mundos", ()) or ()} else ""
+        dice = mundos.vigente(ctx.config, _texto(campos.get("mundo")))
         salida.append((Hallado(fuente=f"objeto:{tipo}", direccion=o.direccion, id=o.id, titulo=o.titulo or o.id,
                                donde=_texto(campos.get("ruta")), estado=o.estado,
                                mundo=mundos.de_ruta(ctx.config, lugar) if lugar else dice,
@@ -307,9 +307,12 @@ class _Fuente:
 def _fuentes(ctx) -> list[_Fuente]:
     """Las fuentes, en el orden en que se muestran: lo que espera, lo propio, lo de los agentes, lo de los módulos y lo
     de afuera."""
-    # las tareas, solo si esta máquina dice dónde viven (`[tipos.tarea]`): si no, no son una fuente que falla
-    hay_tareas = any(t.clave == "tarea" for t in getattr(ctx.config, "tipos", ()) or ())
-    fijas = [_Fuente("esperas", "te esperan", _esperas, VIGENCIA),
+    # las tareas, solo si esta máquina dice dónde viven (`[tipos.tarea]`, o un repositorio que declara las suyas): si no,
+    # no son una fuente que falla
+    from telar.servicios import tipos
+
+    hay_tareas = tipos.hay(ctx)
+    fijas = [_Fuente("esperas", "lo que te espera", _esperas, VIGENCIA),
              *([_Fuente("tareas", "tareas", _tareas, VIGENCIA)] if hay_tareas else []),
              _Fuente("casillas", "casillas", _casillas, VIGENCIA), _Fuente("hilos", "hilos", _hilos, VIGENCIA),
              _Fuente("proyectos", "proyectos", _proyectos, VIGENCIA)]

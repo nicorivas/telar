@@ -20,7 +20,7 @@ hilos si la otra está en el bus), y «traer aquí», que le pide a la dueña qu
     esperar_turno(config, hilo, archivo)                      antes de copiar: que el agente termine su turno
     registro_de(est, hilo) / aplicar_registro(est, hilo, r)   lo que viaja con el hilo: su padre, sus etiquetas, su
                                                               prioridad, su esfuerzo, si es público y sus
-                                                              borradores (telar.borradores)
+                                                              notas (telar.notas_hilo)
     casilla_de(config, hilo)                                  lo que espera en su casilla local, que viaja con él
 
 **Un dueño, con época** (telar.dueno; docs/propuestas/mudanza-de-hilos.md, etapa 3). El registro del hilo en el bus dice
@@ -86,7 +86,11 @@ def progreso(config, hilo: str, paso: str, **datos) -> None:
         tmp.write_text(json.dumps(antes, ensure_ascii=False), encoding="utf-8")
         tmp.replace(ruta)
     except (OSError, ValueError):
-        pass
+        return
+    from telar import cambios
+    from telar.direcciones import direccion_de
+
+    cambios.anotar(config, "mudanzas", direccion_de("hilo", hilo), paso)
 
 
 def progreso_de(config, hilo: str) -> dict:
@@ -140,13 +144,15 @@ TOPE_CASILLA = 600 * 1024
 
 def registro_de(est, hilo: str) -> dict:
     """Lo que viaja con un hilo, de su registro: del que cuelga (el que se le puso o el que lo abrió; "" si de ninguno),
-    sus etiquetas, su prioridad (None, la de siempre), el esfuerzo de su agente, si es público y los borradores que la
-    persona le guardó (telar.borradores: sus próximos prompts, con su espera). Antes llegaba sin su padre, y no le
-    avisaba al terminar."""
+    sus etiquetas, su prioridad (None, la de siempre), el esfuerzo de su agente, si es público y sus notas
+    (telar.notas_hilo: las de la persona y las de los agentes, con su espera y las mandadas). Antes llegaba sin su
+    padre, y no le avisaba al terminar. Las notas van también como `borradores` (las que no se mandaron), que es como
+    las recibe un telar más viejo."""
     prioridad = est.prioridades().get(hilo)
+    notas = est.notas(hilo)
     return {"padre": est.padre(hilo), "etiquetas": list(est.etiquetas().get(hilo, ())),
             "prioridad": int(prioridad) if prioridad is not None else None, "esfuerzo": est.esfuerzos().get(hilo, ""),
-            "publico": hilo in est.publicos(), "borradores": est.borradores(hilo)}
+            "publico": hilo in est.publicos(), "notas": notas, "borradores": [n for n in notas if not n.get("mandada")]}
 
 
 def aplicar_registro(est, hilo: str, r: dict) -> list[str]:
@@ -174,9 +180,11 @@ def aplicar_registro(est, hilo: str, r: dict) -> list[str]:
         est.anotar_esfuerzo(hilo, str(r.get("esfuerzo") or ""))
     if "publico" in r:
         (est.publicar if r.get("publico") else est.privar)(hilo)
-    if isinstance(r.get("borradores"), list):
-        # los de allá, enteros: un telar de antes no los manda, y entonces los de aquí (si había) quedan
-        est.poner_borradores(hilo, r["borradores"])
+    notas = r.get("notas") if isinstance(r.get("notas"), list) else r.get("borradores")
+    if isinstance(notas, list):
+        # las de allá, enteras (las de un telar de antes, sus borradores: notas de la persona); uno más viejo todavía no
+        # las manda, y entonces las de aquí (si había) quedan
+        est.poner_notas(hilo, notas)
     return problemas
 
 
@@ -406,13 +414,14 @@ def llegar(ctx, p: dict) -> dict:
     # lo que lo esperaba allá, ya abierto aquí (antes, si no abría, allá lo habría entregado y aquí otra vez)
     n = recibir_casilla(ctx.config, hilo, p.get("casilla") or [])
     aviso = "; ".join(x for x in (aviso, r.get("aviso", "")) if x)
-    # cuántos borradores quedaron aquí (telar.borradores): con eso la de allá sabe que llegaron, y suelta los suyos
+    # cuántas notas quedaron aquí (telar.notas_hilo): con eso la de allá sabe que llegaron, y suelta las suyas (un telar
+    # de allá más viejo lee `borradores`)
     try:
-        borradores = len(tel.estado.borradores(hilo))
-    except Exception:  # noqa: BLE001 - sin poder leerlos, allá se quedan los suyos
-        borradores = None
+        notas = len(tel.estado.notas(hilo))
+    except Exception:  # noqa: BLE001 - sin poder leerlas, allá se quedan las suyas
+        notas = None
     return {"ok": True, "carpeta": str(inicio_), "conversacion": r.get("conversacion", ""), "aviso": aviso, "casilla": n,
-            **({"borradores": borradores} if borradores is not None else {})}
+            **({"notas": notas, "borradores": notas} if notas is not None else {})}
 
 
 def _abrir(ctx, tel, hilo: str, sid: str, relativa: str, carpeta_hilo: Path | None, *, registro=None) -> dict:

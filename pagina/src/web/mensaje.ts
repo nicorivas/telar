@@ -1,7 +1,7 @@
 // Lo que hace la barra de mensaje (componentes/mensaje.ts) en cualquier lugar de la página: escribirle a un hilo o a un
 // agente sobre la cosa que se mira, sin abrir una ventana. Por dentro es la instrucción de siempre (web/instruccion.ts,
 // docs/propuestas/instruccion.md): adónde iría «su hilo» lo dice telar (`POST /actuar/adonde`) y lo escrito sale por
-// `telar actuar` (`POST /actuar`) con el contexto de la cosa (su dirección, o la fila que la pantalla ya tiene) o un
+// `POST /actuar` con el contexto de la cosa (su dirección, o la fila que la pantalla ya tiene) o un
 // contexto libre. La diferencia es la forma: una fila, sin skill ni «dejarla escrita»; lo escrito llega tal cual (un
 // «/tarea revisa…» empieza con la skill, como la escribiría la ventana).
 //
@@ -40,6 +40,7 @@ import { barraMensaje, dijoMensaje, type DestinoMensaje, type DijoMensaje } from
 import { leer as leerEscrito, guardar as guardarEscrito } from './guardado';
 import { agentesNombrados, hilosNombrados, porPeso } from './buscador-hilos';
 import * as conversar from './conversar';
+import { conTeclas, crecer, tactil, tecla } from './mensaje-campo';
 import { C, I } from './iconos';
 import * as ui from './ui';
 
@@ -217,11 +218,12 @@ export function destinoDe(e: Estado): { destino: DestinoMensaje; buscando: boole
 function placeholder(e: Estado, d: DestinoMensaje): string {
     if (d.valor === PROPIO && e.c.propio) return e.c.propio.placeholder;
     const sobre = e.c.sobre || e.c.direccion || e.c.fila?.ref || e.c.contexto?.titulo || '';
+    // con el teclado de la pantalla, sin las teclas: ahí ⏎ es una línea nueva y se envía con el ícono (web/mensaje-campo.ts)
     if (d.valor === CONVERSAR) return conversar.ligada(e.llave)
-        ? `sigue la conversación${sobre ? ` sobre ${sobre}` : ''} · ⏎ envía, ⇧⏎ línea nueva`
-        : `pregunta o comenta${sobre ? ` ${sobre}` : ''}: ⏎ abre una conversación con un agente`;
+        ? conTeclas(`sigue la conversación${sobre ? ` sobre ${sobre}` : ''}`, '⏎ envía, ⇧⏎ línea nueva')
+        : `pregunta o comenta${sobre ? ` ${sobre}` : ''}: ${tactil() ? 'se abre' : '⏎ abre'} una conversación con un agente`;
     const a = d.valor === NUEVO ? 'a un hilo nuevo' : d.nombre === 'su hilo' ? 'a su hilo' : d.nombre;
-    return `escríbele ${d.valor === NUEVO || d.nombre === 'su hilo' ? a : `a ${a}`}${sobre ? ` sobre ${sobre}` : ''} · ⏎ envía, ⇧⏎ línea nueva`;
+    return conTeclas(`escríbele ${d.valor === NUEVO || d.nombre === 'su hilo' ? a : `a ${a}`}${sobre ? ` sobre ${sobre}` : ''}`, '⏎ envía, ⇧⏎ línea nueva');
 }
 
 /** Las props de la barra, de su estado. */
@@ -286,12 +288,6 @@ export function refrescar(llave: string): void {
             if (dijo) dijo.replaceWith(t2.content.firstElementChild!); else el.prepend(t2.content.firstElementChild!);
         } else dijo?.remove();
     }
-}
-
-/** El campo crece con lo escrito, hasta su tope (mensaje.css): después corre por dentro. */
-function crecer(campo: HTMLTextAreaElement): void {
-    campo.style.height = 'auto';
-    campo.style.height = `${campo.scrollHeight}px`;
 }
 
 /** Cómo le llegó, en palabras: lo que dice telar (sin repetir «enviado», que ya dice la línea). */
@@ -521,14 +517,15 @@ export function atender(doc: Document = document): void {
         if (!el) return;
         const llave = el.dataset.mensaje!;
         const enCampo = (ev.target as Element).classList.contains('mensaje-campo');
-        // ⏎ envía (y ⌘⏎); ⇧⏎ es una línea nueva; mientras se compone una letra con acento, ⏎ es de la composición
-        if (enCampo && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); ev.stopPropagation(); void enviar(llave); return; }
-        if (ev.key === 'Escape' && enCampo) { ev.preventDefault(); ev.stopPropagation(); (ev.target as HTMLElement).blur(); return; }
+        // en el campo (web/mensaje-campo.ts): ⏎ envía (y ⌘⏎; con el teclado de la pantalla, ⏎ es una línea nueva), ⇧⏎ es
+        // una línea nueva, ⎋ lo suelta, y lo demás que se escribe es del campo: no llega a los atajos de una letra del
+        // dashboard (con ⌘, ⌃ o ⌥, sí)
+        const t = enCampo ? tecla(ev) : undefined;
+        if (t === 'enviar') { ev.preventDefault(); ev.stopPropagation(); void enviar(llave); return; }
+        if (t === 'salir') { ev.preventDefault(); ev.stopPropagation(); (ev.target as HTMLElement).blur(); return; }
         // en el destino o en enviar, con el teclado: ⏎ y espacio los aprietan
         if (!enCampo && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.stopPropagation(); (ev.target as HTMLElement).click(); return; }
-        // lo demás que se escribe aquí es del campo: no llega a los atajos de una letra del dashboard (con ⌘, ⌃ o ⌥, sí:
-        // ⌘K y los de la página valen desde donde sea)
-        if (enCampo && !ev.metaKey && !ev.ctrlKey && !ev.altKey) ev.stopPropagation();
+        if (t === 'campo') ev.stopPropagation();
     });
     doc.addEventListener('click', ev => {
         const t = ev.target as Element | null;

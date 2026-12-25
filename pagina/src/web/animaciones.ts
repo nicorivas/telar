@@ -9,7 +9,7 @@
 //
 // Cada `data-<parámetro>` es un parámetro de la animación (`data-semilla`, `data-velocidad`, `data-tinta`…). Además:
 // `data-t` fija el instante (no se mueve: para fotografiarla), `data-bucle` repite una de una sola vez (el catálogo),
-// `data-escala="fila"` o `"panel"` la fuerza, y `data-cols` y `data-filas` fijan su tamaño en letras (sin ellos, el de su
+// `data-puntero` la hace responder al mouse o al dedo, `data-escala="fila"` o `"panel"` la fuerza, y `data-cols` y `data-filas` fijan su tamaño en letras (sin ellos, el de su
 // caja: se mide con la letra de la página y se vuelve a dibujar cuando la caja cambia).
 //
 // Es un uso de lo vivo (web/vivo.ts), como el arte de los mundos: el latido de la página (un solo requestAnimationFrame,
@@ -30,15 +30,24 @@
 // Los íconos (componentes/animaciones/iconos.ts): en el DOM, uno chico va en un tramo `ic` a la mitad de su tamaño, y uno
 // ancho en el de las letras; en un canvas, cada uno centrado en su celda (o en sus dos), con la letra de íconos, que se
 // carga antes de dibujar (document.fonts.load: hasta que llega, se pinta sin ellos y se repinta al llegar).
+//
+// Las celdas finas (componentes/campo.ts: 2 × 4 puntos por celda, escritos como letras braille) no se dibujan con la
+// letra, que Menlo no la trae: en el canvas, cada punto es un píxel de una imagen chica, que se agranda sin suavizar. Un
+// panel entero de puntos cuesta así un solo dibujo por fila, y los puntos se tocan de una celda a la otra.
+//
+// El puntero (`data-puntero`): la pieza mira en cada paso si está sobre su caja (web/puntero.ts), lo sigue con un poco de
+// peso y se lo pasa a la función como un dato. Mientras está, se dibuja a `FPS_PUNTERO` si la suya es más lenta.
 
-import { alRegistrar, animacion as deClave, componer, conFondo, dibujarEn, dibujarFondoEn, escalaDe, esIcono, filaHtml, Grilla, instante, instanteFondo, LUCES, mezclaDe, RESERVADOS, SIGUE, TINTAS, TOKEN, valores, type Animacion, type Escala, type Valores } from '../componentes/animacion';
+import { alRegistrar, animacion as deClave, caminoPuntero, componer, conFondo, dibujarEn, dibujarFondoEn, escalaDe, esIcono, filaHtml, Grilla, instante, instanteFondo, LUCES, mezclaDe, PUNTERO_LLEGA, punteroEn, RESERVADOS, SIGUE, TINTAS, TOKEN, valores, type Animacion, type Escala, type Puntero, type Valores } from '../componentes/animacion';
+import { puntosFinos } from '../componentes/campo';
+import { escuchar, sobre } from './puntero';
 import { pideQuieto, vivo, type Pieza, type Vivo } from './vivo';
 
 
 /** Cómo va una animación viva (para las pruebas y el catálogo). */
 export interface EstadoAnimada {
     animacion: string; reloj: number; visible: boolean; quieta: boolean; cols: number; filas: number; escala: Escala;
-    valores: Valores; t: number;
+    valores: Valores; t: number; puntero?: Puntero;
 }
 
 /** Un panel dibujado en canvas: el contexto, la medida de una letra y dónde va la línea base dentro de su fila. */
@@ -50,6 +59,8 @@ interface Lienzo {
     puesta?: string;
     /** lo que tiene dibujado (para pintar solo las filas que cambiaron) y con qué colores */
     previo?: Grilla; colores: string;
+    /** los puntos finos: una imagen de un píxel por punto (2 × 4 por celda), y los colores de cada tinta y luz en ella */
+    puntos?: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; imagen: ImageData; px: Uint32Array; tonos: Uint32Array; colores: string };
 }
 
 /** Donde se dibuja una capa: su caja, y en ella un canvas o sus filas del DOM. Una animación de una capa tiene uno (su
@@ -77,8 +88,13 @@ interface PiezaAnimacion extends Pieza {
     /** el instante fijo (`data-t`), si lo tiene */
     fijo?: number;
     bucle: boolean;
+    /** «reducir movimiento»: no se mueve ni responde al puntero */
+    reducida: boolean;
     /** el instante que se dibujó la última vez */
     t: number;
+    /** si responde al puntero (`data-puntero`): cómo dejar de escucharlo, y dónde está ahora */
+    sorda?: () => void;
+    puntero?: Puntero;
     medir(): boolean;
 }
 
@@ -185,6 +201,11 @@ function alTema(p: PiezaAnimacion): void {
     mirandoTema.observe(document.head, { childList: true, subtree: true, characterData: true });
 }
 
+/** Los cuadros por segundo con el puntero encima, si los de la animación son menos: que lo siga sin saltos (uno cada dos
+ *  pasos del latido). */
+const FPS_PUNTERO = 15;
+const fpsDe = (p: PiezaAnimacion): number => (p.puntero ? Math.max(FPS_PUNTERO, p.a.fps) : p.a.fps);
+
 /** La clave del cuadro de la capa de atrás que toca. */
 function claveFondo(p: PiezaAnimacion, reducido: boolean): string {
     if (!p.a.fondo || !conFondo(p.a, p.v)) return '';
@@ -202,20 +223,21 @@ function pintarPlano(q: Plano, g: Grilla, el: HTMLElement): void {
 
 function piezaDe(el: HTMLElement, a: Animacion, reducido: boolean): PiezaAnimacion {
     const p: PiezaAnimacion = {
-        el, a, v: valores(a), firma: '', cols: 0, filas: 0, escala: 'fila', g: new Grilla(1, 1), planos: [], forma: '', bucle: false, t: 0,
+        el, a, v: valores(a), firma: '', cols: 0, filas: 0, escala: 'fila', g: new Grilla(1, 1), planos: [], forma: '', bucle: false, reducida: reducido, t: 0,
         reloj: 0, vel: 1, hover: false, visible: true,
         ritmo: () => 1,
         clave: () => {
             if (reducido || p.fijo !== undefined) return 'q';
             if (p.a.dura !== undefined && !p.bucle && p.reloj * p.v.velocidad >= p.a.dura) return 'fin';
-            return `${Math.floor(p.reloj * p.a.fps)}|${claveFondo(p, reducido)}`;
+            return `${Math.floor(p.reloj * fpsDe(p))}|${claveFondo(p, reducido)}`;
         },
+        paso: dt => seguirPuntero(p, dt),
         dibujar: () => {
             // el instante de adelante (al ritmo de la animación) y el de su reloj sin acotar (para la capa de atrás)
-            const crudo = reducido ? p.a.quieto : p.fijo !== undefined ? p.fijo * p.v.velocidad : Math.floor(p.reloj * p.a.fps) / p.a.fps * p.v.velocidad;
+            const crudo = reducido ? p.a.quieto : p.fijo !== undefined ? p.fijo * p.v.velocidad : Math.floor(p.reloj * fpsDe(p)) / fpsDe(p) * p.v.velocidad;
             const t = reducido ? p.a.quieto : instante(p.a, crudo, { bucle: p.bucle });
             p.t = t;
-            dibujarEn(p.g, p.a, t, p.v);
+            dibujarEn(p.g, p.a, t, p.v, p.fijo === undefined && !reducido ? punteroEn(p.puntero, p.reloj) : undefined);
             if (!p.gf || !p.a.fondo) { pintarPlano(p.planos[0], p.g, p.el); return; }
             // la de atrás, solo cuando cambia su cuadro (a su ritmo)
             const kf = claveFondo(p, reducido);
@@ -273,7 +295,7 @@ function piezaDe(el: HTMLElement, a: Animacion, reducido: boolean): PiezaAnimaci
             if (p.planos.some(q => q.lienzo)) alTema(p); else enCanvas.delete(p);
             return true;
         },
-        soltar: () => soltarMedida(p),
+        soltar: () => { soltarMedida(p); p.sorda?.(); p.sorda = undefined; },
     };
     deElemento.set(el, p);
     leerDatos(p);
@@ -282,6 +304,24 @@ function piezaDe(el: HTMLElement, a: Animacion, reducido: boolean): PiezaAnimaci
     p.medir();
     observar(p);
     return p;
+}
+
+/** Un paso del puntero de una pieza: si está sobre su caja, lo sigue (llega de a poco: el dibujo tiene peso); si se fue,
+ *  desde cuándo. Al volver antes de que se vaya del todo, sigue desde la fuerza que le quedaba. */
+function seguirPuntero(p: PiezaAnimacion, dt: number): void {
+    if (!p.sorda) return;
+    const donde = sobre(p.el), q = p.puntero;
+    if (!donde) {
+        if (q && q.hasta === undefined) q.hasta = p.reloj;
+        else if (q && caminoPuntero(q, p.reloj) <= 0) p.puntero = undefined;
+        return;
+    }
+    const { ancho, alto } = letraDe(p.el), x = donde.x / (ancho || 1), y = donde.y / (alto || 1);
+    if (!q) { p.puntero = { x, y, desde: p.reloj }; return; }
+    if (q.hasta !== undefined) { q.desde = p.reloj - caminoPuntero(q, p.reloj) * PUNTERO_LLEGA; q.hasta = undefined; }
+    const k = 1 - Math.exp(-dt * 14);
+    q.x += (x - q.x) * k;
+    q.y += (y - q.y) * k;
 }
 
 // ── el canvas de un panel ──
@@ -370,6 +410,61 @@ function filaIgual(a: Grilla, b: Grilla, y: number): boolean {
     return true;
 }
 
+/** Los puntos finos de las filas que cambiaron, en su imagen; devuelve qué filas tienen. Nada si el navegador no puede (el
+ *  contexto de una prueba): esas celdas van entonces como letras. */
+function pintarPuntos(l: Lienzo, g: Grilla, cambio: boolean[], tintas: string[], luces: number[], colores: string): boolean[] | undefined {
+    const W = g.cols * 2;
+    let hay: boolean[] | undefined;
+    for (let y = 0, i = 0; y < g.filas; y++) {
+        if (!cambio[y]) { i += g.cols; continue; }
+        for (let x = 0; x < g.cols; x++, i++) {
+            const b = puntosFinos(g.letras[i]);
+            if (b < 0) continue;
+            if (!hay) {
+                if (!l.puntos) {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = W;
+                    canvas.height = g.filas * 4;
+                    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                    if (typeof ctx?.createImageData !== 'function') return undefined;
+                    const imagen = ctx.createImageData(W, g.filas * 4);
+                    l.puntos = { canvas, ctx, imagen, px: new Uint32Array(imagen.data.buffer), tonos: new Uint32Array(tintas.length * luces.length), colores: '' };
+                }
+                if (l.puntos.colores !== colores) tonosDe(l.puntos, tintas, luces, colores);
+                hay = Array<boolean>(g.filas).fill(false);
+            }
+            const { px, tonos } = l.puntos!;
+            if (!hay[y]) { hay[y] = true; px.fill(0, y * 4 * W, (y + 1) * 4 * W); }
+            const c = tonos[g.tintas[i] * luces.length + g.niveles[i]], o = y * 4 * W + x * 2;
+            if (b & 1) px[o] = c;
+            if (b & 2) px[o + W] = c;
+            if (b & 4) px[o + W * 2] = c;
+            if (b & 8) px[o + W * 3] = c;
+            if (b & 16) px[o + 1] = c;
+            if (b & 32) px[o + W + 1] = c;
+            if (b & 64) px[o + W * 2 + 1] = c;
+            if (b & 128) px[o + W * 3 + 1] = c;
+        }
+    }
+    if (hay) l.puntos!.ctx.putImageData(l.puntos!.imagen, 0, 0);
+    return hay ?? [];
+}
+
+/** Cada tinta con cada luz, como la guarda una imagen: se pinta el color del tema en un píxel y se lee. */
+function tonosDe(q: NonNullable<Lienzo['puntos']>, tintas: string[], luces: number[], colores: string): void {
+    q.colores = colores;
+    tintas.forEach((color, t) => {
+        q.ctx.clearRect(0, 0, 1, 1);
+        q.ctx.fillStyle = color;
+        q.ctx.fillRect(0, 0, 1, 1);
+        const d = q.ctx.getImageData(0, 0, 1, 1).data;
+        luces.forEach((luz, k) => {
+            const uno = new Uint8ClampedArray([d[0], d[1], d[2], d[3] * luz]);
+            q.tonos[t * luces.length + k] = new Uint32Array(uno.buffer)[0];
+        });
+    });
+}
+
 /** La grilla en el canvas: solo las filas que cambiaron desde el cuadro anterior (todas, si cambiaron los colores del
  *  tema); cada una recortada a su alto, como una fila del DOM, y un fillText por tramo de la misma tinta y luz (los
  *  blancos de adentro van en el tramo, así que las letras quedan en su columna como en el DOM). */
@@ -384,19 +479,25 @@ function pintarLienzo(l: Lienzo, g: Grilla, el: HTMLElement): void {
     l.puesta = l.fuente;
     ctx.textBaseline = 'alphabetic';
     const n = LUCES.length;
+    const cambio = Array.from({ length: g.filas }, (_, y) => todo || !filaIgual(g, l.previo!, y));
+    const conPuntos = pintarPuntos(l, g, cambio, tintas, luces, colores);
+    ctx.imageSmoothingEnabled = false;
+    // el borde de una fila, en un píxel entero de la pantalla: dos filas de puntos se tocan sin una raya entre ellas
+    const borde = (y: number) => Math.round(y * lh * dpr) / dpr;
     for (let y = 0; y < g.filas; y++) {
-        if (!todo && filaIgual(g, l.previo!, y)) continue;
-        const puesta: string | undefined = l.puesta;
+        if (!cambio[y]) continue;
+        const puesta: string | undefined = l.puesta, y0 = borde(y), alto = borde(y + 1) - y0;
         ctx.save();
         ctx.beginPath();
-        ctx.rect(0, y * lh, g.cols * cw, lh);
+        ctx.rect(0, y0, g.cols * cw, alto);
         ctx.clip();
-        ctx.clearRect(0, y * lh, g.cols * cw, lh);
+        ctx.clearRect(0, y0, g.cols * cw, alto);
+        if (conPuntos?.[y]) ctx.drawImage(l.puntos!.canvas, 0, y * 4, g.cols * 2, 4, 0, y0, g.cols * cw, alto);
         const fila = y * g.cols;
         let x = 0;
         while (x < g.cols) {
             const c = g.letras[fila + x];
-            if (c === ' ' || c === SIGUE) { x++; continue; }
+            if (c === ' ' || c === SIGUE || (conPuntos && puntosFinos(c) >= 0)) { x++; continue; }
             const k = g.tintas[fila + x] * n + g.niveles[fila + x];
             if (esIcono(c)) {
                 const ancho = g.ancho(fila + x);
@@ -408,7 +509,7 @@ function pintarLienzo(l: Lienzo, g: Grilla, el: HTMLElement): void {
             while (fin < g.cols) {
                 const d = g.letras[fila + fin];
                 if (d === ' ' || d === SIGUE) { blancos++; fin++; continue; }
-                if (esIcono(d) || g.tintas[fila + fin] * n + g.niveles[fila + fin] !== k) break;
+                if (esIcono(d) || (conPuntos && puntosFinos(d) >= 0) || g.tintas[fila + fin] * n + g.niveles[fila + fin] !== k) break;
                 texto += ' '.repeat(blancos) + d;
                 blancos = 0;
                 fin++;
@@ -434,13 +535,16 @@ function pintarLienzo(l: Lienzo, g: Grilla, el: HTMLElement): void {
 function leerDatos(p: PiezaAnimacion): boolean {
     const d = p.el.dataset;
     const crudos = crudosDe(p.el, p.a);
-    const firma = JSON.stringify([crudos, d.t, d.bucle]);
+    const firma = JSON.stringify([crudos, d.t, d.bucle, d.puntero]);
     if (firma === p.firma) return false;
     p.firma = firma;
     p.v = valores(p.a, crudos);
     const t = Number(String(d.t ?? '').replace(',', '.'));
     p.fijo = d.t !== undefined && d.t !== '' && Number.isFinite(t) ? Math.max(0, t) : undefined;
     p.bucle = d.bucle !== undefined && d.bucle !== 'false' && d.bucle !== '0';
+    // quieta (`data-t`) no responde: es para fotografiarla
+    const oye = d.puntero !== undefined && d.puntero !== 'false' && d.puntero !== '0' && p.fijo === undefined && !p.reducida;
+    if (oye) p.sorda ??= escuchar(); else { p.sorda?.(); p.sorda = undefined; p.puntero = undefined; }
     return true;
 }
 
@@ -460,7 +564,7 @@ function vivas(raiz: HTMLElement, buscar: () => HTMLElement[], reducido: boolean
             return piezaDe(el, a, reducido);
         },
         describir: p => ({ animacion: p.a.clave, reloj: p.reloj, visible: p.visible, quieta: !!p.quieta?.(), cols: p.cols, filas: p.filas,
-            escala: p.escala, valores: p.v, t: p.t }),
+            escala: p.escala, valores: p.v, t: p.t, puntero: p.puntero && { ...p.puntero } }),
         // una animación que llega después (o que se reemplaza): se toma al tiro
         alCambiar: alRegistrar,
     });

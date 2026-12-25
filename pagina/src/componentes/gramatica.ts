@@ -15,6 +15,8 @@
 // algo no cabe en ningún valor, se agrega el concepto aquí antes de dibujarlo. La prueba (pruebas/componentes.mjs)
 // revisa que cada figura del círculo tenga su concepto, que ningún concepto se repita, que cada derivada apunte a uno
 // que existe y que nada pida un cuarto tamaño.
+//
+// Las reglas están en la ficha de cada página (componentes/sistema/fundamentos.ts). El porqué, junto a los demás principios de telar: docs/principios.md («La forma: una forma, un significado»).
 
 import type { Circulo } from './circulo';
 import type { Pieza, Tono } from './item';
@@ -60,7 +62,7 @@ export const REDONDO: Variable[] = [
         valores: [
             { clave: 'grande', nombre: 'grande', dice: 'lo principal', sirve: ['el estado de una fila', 'una figura (ocupa lo de uno grande)'], dibujo: [{}] },
             { clave: 'chico', nombre: 'chico', dice: 'acompaña', sirve: ['lo que matiza al principal: la prioridad junto al estado', 'las partes de una figura o de una serie'], dibujo: [{ tam: 'chico' }] },
-            { clave: 'punto', nombre: 'punto', dice: 'solo está', sirve: ['hay algo, sin cuánto (sin prioridad)', 'algo nuevo, que no interrumpe', 'una marca sobre una línea o en una esquina'], dibujo: [{ tam: 'punto' }] },
+            { clave: 'punto', nombre: 'punto', dice: 'solo está', sirve: ['hay algo, sin cuánto (sin prioridad)', 'algo nuevo, que no interrumpe', 'vive en otra máquina', 'una marca sobre una línea o en una esquina'], dibujo: [{ tam: 'punto' }] },
         ],
     },
     {
@@ -71,7 +73,6 @@ export const REDONDO: Variable[] = [
             { clave: 'centro', nombre: 'dentro: un punto', dice: 'señalado', sirve: ['el elegido entre varios (una opción marcada)', 'el que está puesto: el modo, el tema'], dibujo: [{ figura: 'centro' }] },
             { clave: 'diana', nombre: 'dentro: algo lleno', dice: 'con contenido', sirve: ['terminó y dejó algo que ver', 'tiene algo adentro: un borrador, un adjunto'], dibujo: [{ figura: 'diana' }] },
             { clave: 'doble', nombre: 'dentro: otro aro', dice: 'contenedor', sirve: ['un lugar que contiene: una máquina, un grupo, un espacio'], dibujo: [{ figura: 'doble' }] },
-            { clave: 'satelite', nombre: 'afuera: un punto', dice: 'en otra parte', sirve: ['vive en otra máquina (aquí no está: el aro; allá sí: el punto)', 'viene de afuera'], dibujo: [{ figura: 'satelite' }] },
             { clave: 'enlace', nombre: 'cruce', dice: 'comparte', sirve: ['lo ven otros (público)', 'lo mismo en dos lugares (abierto en dos, sincronizado)'], dibujo: [{ figura: 'enlace' }] },
             { clave: 'serie', nombre: 'serie', dice: 'varios', sirve: ['cuántos de cuántos, cada uno con su llenado', 'varias cosas juntas, cada una con su estado'], dibujo: [{ tam: 'chico' }, { tam: 'chico' }, { tam: 'chico', lleno: 0 }, { tam: 'chico', lleno: 0 }] },
         ],
@@ -83,7 +84,7 @@ export const REDONDO: Variable[] = [
             { clave: 'quieto', nombre: 'quieto', dice: 'no cambia', sirve: ['todo estado, aunque dure: trabajando, te espera'], dibujo: [{ lleno: .5 }] },
             { clave: 'vacia', nombre: 'se vacía', dice: 'se va', sirve: ['cerrar, archivar, descartar'], dibujo: [{ mov: 'vacia' }] },
             { clave: 'llena', nombre: 'se llena', dice: 'llega', sirve: ['marcar hecha una tarea', 'instalar una versión'], dibujo: [{ mov: 'llena' }] },
-            { clave: 'gira', nombre: 'gira', dice: 'en camino', sirve: ['viajar a otra máquina (gira el satélite)', 'enviar, hacer una acción'], dibujo: [{ mov: 'gira' }, { figura: 'satelite', mov: 'gira' }] },
+            { clave: 'gira', nombre: 'gira', dice: 'en camino', sirve: ['viajar a otra máquina (gira, tenue, donde va el punto del lugar)', 'enviar, hacer una acción'], dibujo: [{ mov: 'gira' }, { tam: 'chico', mov: 'gira', tono: 'tenue' }] },
         ],
     },
     {
@@ -92,7 +93,7 @@ export const REDONDO: Variable[] = [
         valores: [
             { clave: 'de-estado', nombre: 'de estado', dice: 'qué le pasa', sirve: ['trabajando, te espera, terminó'], dibujo: [{ tono: 'trabajando' }, { lleno: 0, tono: 'espera' }, { figura: 'diana', tono: 'termino' }] },
             { clave: 'de-prioridad', nombre: 'de prioridad', dice: 'su prioridad', sirve: ['alta, media, baja'], dibujo: [{ tam: 'chico', tono: 'p1' }, { tam: 'chico', lleno: .5, tono: 'p2' }, { tam: 'chico', lleno: 0, tono: 'p3' }] },
-            { clave: 'de-lugar', nombre: 'de lugar o de dueño', dice: 'de dónde o de quién', sirve: ['lo remoto', 'lo de un agente'], dibujo: [{ figura: 'satelite', tono: 'remoto' }, { tono: 'agente' }] },
+            { clave: 'de-lugar', nombre: 'de lugar o de dueño', dice: 'de dónde o de quién', sirve: ['lo remoto: una máquina, o lo que llegó de otra parte (que un hilo viva en otra va tenue)', 'lo de un agente'], dibujo: [{ figura: 'doble', tono: 'remoto' }, { tono: 'agente' }] },
             { clave: 'de-alerta', nombre: 'de alerta', dice: 'bien, cuidado o mal', sirve: ['algo nuevo, bueno', 'un cuidado', 'falló'], dibujo: [{ tam: 'punto', tono: 'exito' }, { lleno: 0, tono: 'atencion' }, { lleno: 0, tono: 'peligro' }] },
         ],
     },
@@ -101,7 +102,7 @@ export const REDONDO: Variable[] = [
         que: 'La luz del color: pleno es ahora, tenue es lo que ya pasó, apagado es lo que no se puede usar.',
         valores: [
             { clave: 'pleno', nombre: 'pleno', dice: 'ahora', sirve: ['lo que está pasando', 'terminó y no lo has visto'], dibujo: [{ tono: 'trabajando' }] },
-            { clave: 'tenue', nombre: 'tenue', dice: 'ya pasó', sirve: ['archivado, cerrándose', 'lo que se deja ver aunque ya no esté vigente'], dibujo: [{ tono: 'tenue' }] },
+            { clave: 'tenue', nombre: 'tenue', dice: 'ya pasó', sirve: ['archivado, cerrándose', 'lo que se deja ver aunque ya no esté vigente', 'lo que se dice sin pedir nada: vive en otra máquina, es público'], dibujo: [{ tono: 'tenue' }] },
             { clave: 'apagado', nombre: 'apagado', dice: 'no disponible', sirve: ['lo que no se puede elegir', 'lo que no aplica aquí'], dibujo: [{ tono: 'apagado' }] },
         ],
     },
@@ -135,12 +136,11 @@ export const RECTO: Variable[] = [
             { clave: 'en-ranura', nombre: 'en su ranura', dice: 'el estado de la fila', sirve: ['cómo está un hilo: trabajando, te espera, terminó'], dibujo: [{ tono: 'trabajando' }] },
             { clave: 'en-esquina', nombre: 'en la esquina', dice: 'le pasó algo', sirve: ['algo nuevo en una pestaña o en una sección plegada', 'un aviso sobre una ventana'], dibujo: [{ tam: 'punto', tono: 'exito' }] },
             { clave: 'en-linea', nombre: 'sobre una línea', dice: 'un momento', sirve: ['lo que pasó, en orden: una historia', 'dónde va ahora, entre un principio y un fin'], dibujo: [{ tam: 'chico' }, { tam: 'chico' }, { tam: 'chico', lleno: 0 }] },
-            { clave: 'en-riel', nombre: 'en un riel', dice: 'sí o no', sirve: ['el interruptor: aro a la izquierda, no; lleno a la derecha, sí'], dibujo: [{ tam: 'chico', lleno: 0, tono: 'tenue' }, { tam: 'chico', tono: 'acento' }] },
+            { clave: 'en-riel', nombre: 'en un riel', dice: 'cuál de varios', sirve: ['algo con más de dos estados en orden: dónde está en el riel dice cuál (un «sí o no» es ✓ o punto, componentes/si-no.ts; una opción entre pocas, sin orden, un círculo cada una: elegir-una.ts)'], dibujo: [{ tam: 'chico', lleno: 0, tono: 'tenue' }, { tam: 'chico', tono: 'acento' }] },
         ],
     },
 ];
 
-/** Las reglas: lo que vale para todo lo de arriba. */
 /** Cómo se parte un rectángulo en otros: qué es cada parte respecto de las de al lado y de la que la contiene, y con qué
  *  (un solo medio) se marca. De afuera hacia adentro. */
 export interface Parte { clave: string; nombre: string; es: string; marca: string; ejemplo: string }
@@ -152,39 +152,9 @@ export const PARTES: Parte[] = [
     { clave: 'banda', nombre: 'banda', es: 'una parte de otra clase dentro de una sección: no es su contenido, obra sobre él', marca: 'nada propio: la dice lo que trae (el campo con su línea abajo, los íconos); sin fondo ni línea', ejemplo: 'las herramientas de una lista: buscar, ordenar, las máquinas' },
     { clave: 'grupo', nombre: 'grupo', es: 'unas piezas que hacen una sola cosa, dentro de una banda o de una fila', marca: 'un corte a cada lado (una línea corta al medio de una celda cuadrada), del color de su tipo si lo tiene', ejemplo: 'el grupo de ordenar: su ícono padre y las opciones, entre dos líneas púrpura' },
     { clave: 'fila', nombre: 'fila', es: 'una de varias iguales', marca: 'nada: la separa su alto', ejemplo: 'un hilo, una tarea' },
-    { clave: 'tarjeta', nombre: 'tarjeta', es: 'una fila que no se corta: una cosa entera que se mira y se decide de a una, entre pocas', marca: 'nada propio: aire entre una y otra (ni marco ni fondo); la elegida, el fondo de la selección', ejemplo: 'una tarea en foco' },
+    { clave: 'tarjeta', nombre: 'tarjeta', es: 'una fila que no se corta: una cosa entera que se mira y se decide de a una, entre pocas', marca: 'nada propio: aire entre una y otra (ni marco ni fondo); la elegida, el fondo de la selección. La de decisión, con sus acciones en una banda abajo, una fila por acción: el marco de una ventana, sin fondo', ejemplo: 'una tarea en foco; lo que espera, en Táctica' },
     { clave: 'ranura', nombre: 'ranura', es: 'un lugar que alinea', marca: 'nada: es invisible', ejemplo: 'el lugar del estado, el de la prioridad' },
     { clave: 'ventana', nombre: 'ventana', es: 'una cosa aparte, encima de todo: se abre y se cierra', marca: 'un marco', ejemplo: '⌘K, elegir, confirmar' },
-];
-
-/** Las reglas de cómo se parte. */
-export const REGLAS_PARTIR: string[] = [
-    'Toda pantalla lleva su barra (componentes/pantalla.ts): el nombre, las vistas, lo que resume y las acciones de la pantalla van ahí y en ningún otro lugar. Su cuerpo no tiene margen: el aire va dentro de cada fila y las líneas van de borde a borde.',
-    'Cada corte se marca con un solo medio: una línea, un fondo o un marco. Nunca dos para lo mismo.',
-    'Lo de la misma clase se separa con lo mínimo: las filas, con su alto; las secciones, con una línea arriba.',
-    'El fondo es escaso: en una lista lo lleva solo la selección («aquí estás»). Lo demás se parte con líneas y aire: una banda no lleva marca propia (la dice lo que trae); un grupo, una línea corta a cada lado.',
-    'Un fondo nunca va dentro de otro, salvo la selección, que va sobre cualquiera. Si una zona entera (una columna) necesita su fondo, es uno, de borde a borde.',
-    'Un grupo se ajusta a lo que agrupa; a cada lado, un corte en su celda cuadrada, con una línea de la mitad del alto de la fila y el color de su tipo.',
-    'Nunca un marco dentro de otro, ni un marco para algo que no se abre aparte. Una tarjeta no es una caja: es una fila más alta, y se aparta de la siguiente con aire.',
-    'Lo de adentro guarda sus propias marcas: el buscador, en su banda, sigue con su línea abajo.',
-];
-
-export const REGLAS: string[] = [
-    'Cada clase de signo hace lo suyo: el círculo, el estado; el rectángulo, el orden; el ícono de la letra, la acción o la clase de cosa; el texto, el nombre. Un estado nunca es un ícono de la letra.',
-    'Cada variable responde una sola pregunta y cada valor tiene un solo concepto. Lo que no cabe en ninguno se agrega aquí antes de dibujarlo.',
-    'Tres tamaños de círculo (punto, chico, grande) y ninguno más. Un punto no lleva llenado ni figura: es demasiado chico para decir cuánto.',
-    'Una figura junta dos círculos, no más. La serie es otra cosa: varios iguales, en fila.',
-    'Lo recto no entra en lo redondo: un círculo nunca lleva adentro una línea, una letra ni un rectángulo. Y no se deforma: ni óvalos ni arcos sueltos.',
-    'Sin nada que decir, la ranura queda vacía: no se pone un punto por poner. La prioridad es la excepción, siempre se dice, salvo en un hijo, que hereda la de su padre.',
-    'Se mueve solo lo que está cambiando, y en una fila, a lo más una cosa a la vez.',
-    'Sobre un fondo lleno (la selección), el círculo se cala: toma el color de la página.',
-    'Lo recto: líneas de un píxel, ángulos rectos, fondos enteros. Sin esquinas redondeadas, sombras, diagonales ni degradados.',
-    'El color acompaña a la forma: en blanco y negro, cada forma tiene que seguir diciendo lo suyo.',
-    'El tamaño de la letra no dice qué importa más: eso lo dicen la forma, el rango del círculo y el color.',
-    'La grilla: todo se mide en celdas, como en una letra monoespaciada. Las letras van en la celda de la fuente (rectangular); los íconos, los símbolos y los espacios entre grupos, en celdas cuadradas del alto de la fila. Entre dos grupos de una fila va una celda cuadrada, vacía o con su corte, y entre dos columnas de una tabla, una vacía; dentro de un grupo, las celdas van juntas, salvo entre íconos.',
-    'Entre dos íconos seguidos, siempre un espacio cuadrado: el vacío entre uno y otro mide el alto de la fila, también dentro de un grupo (las vistas de una pantalla, sus acciones, las opciones del orden). Si son botones, cada uno en su celda, las celdas se apartan en el ancho de un ícono (--entre-celdas); sueltos, en un cuadrado (--entre-iconos).',
-    'Un botón de ícono ocupa una celda cuadrada, la misma para todos: del alto de la fila, con el ícono al medio. Nada de palabras ni signos de distinto ancho en su lugar («a-z», «!», «‹»): si hace falta una palabra, es un botón de palabra, aparte («home»).',
-    'Todo lo que ordena una lista, sea un grupo de íconos (orden) o los encabezados de una tabla (cabecera de tabla), se rige igual: un clic en la opción que rige vuelve al orden de siempre, y la que rige se marca con un solo color (propuesto: --orden-activa).',
 ];
 
 /** Lo que telar dice con todo eso: para qué, con qué conceptos (claves de valores), por qué, y qué usaba antes. */
@@ -212,8 +182,8 @@ export const DERIVADAS: Derivada[] = [
         dibujo: [de(S.dormido()), de(S.dormido(true))],
         por: 'falta: detenido, como un proyecto pausado; tenue, porque su agente no corre. Si terminó y no lo has visto, su diana, tenue: lo que dejó se sigue diciendo',
         antes: 'nada: el agente quedaba abierto' },
-    { uso: 'en otra máquina', conceptos: ['satelite', 'de-lugar'], dibujo: [de(S.remoto())], por: 'en otra parte', antes: 'dos flechas' },
-    { uso: 'viajando a otra máquina', conceptos: ['satelite', 'gira'], dibujo: [de(S.viaja())], por: 'en otra parte, en camino: el punto da la vuelta', antes: 'medio círculo que gira' },
+    { uso: 'en otra máquina', conceptos: ['punto', 'tenue', 'en-ranura'], dibujo: [de(S.remoto())], por: 'solo está, allá; tenue y sin color, porque no es crucial: en la lista destaca solo lo que requiere atención. La ranura dice de qué habla: la primera es la prioridad; la última, dónde vive. Uno archivado, sin prioridad y de otra máquina lleva el mismo punto tenue en las dos', antes: 'un círculo chico y lleno, en el color de lo remoto: destacaba más que lo que te espera (antes, un satélite; antes, dos flechas)' },
+    { uso: 'viajando a otra máquina', conceptos: ['gira', 'chico', 'tenue'], dibujo: [de(S.viaja())], por: 'en camino: gira donde va el punto del lugar, tenue como él, porque la mudanza no te pide nada; chico, porque un punto no lleva llenado', antes: 'el círculo remoto, girando en su color (antes, el satélite, con el punto dando la vuelta; antes, medio círculo que gira)' },
     { uso: 'cerrándose, archivándose', conceptos: ['vacia', 'tenue'], dibujo: [de(S.sale())], por: 'se va', antes: 'lo mismo' },
     { uso: 'público', conceptos: ['enlace', 'tenue'], dibujo: [de(S.publico())], por: 'comparte: lo ven otros', antes: 'un rombo' },
     { uso: 'algo nuevo', conceptos: ['punto', 'de-alerta', 'pleno'], dibujo: [de(S.nuevo())], por: 'está, sin interrumpir', antes: 'un círculo de texto' },
@@ -221,14 +191,13 @@ export const DERIVADAS: Derivada[] = [
     { uso: 'algo nuevo en una pestaña o sección plegada', conceptos: ['punto', 'en-esquina'], dibujo: [de(S.nuevo())], por: 'le pasó algo, al rectángulo entero', antes: 'nada', explorar: true },
     { uso: 'falló, necesita tu mano', conceptos: ['aro', 'de-alerta'], dibujo: [{ lleno: 0, tono: 'peligro' }], por: 'falta lo tuyo, porque algo falló', antes: 'texto rojo', explorar: true },
     { uso: 'abierto en dos', conceptos: ['enlace', 'de-alerta'], dibujo: [{ figura: 'enlace', tono: 'atencion' }], por: 'lo mismo en dos lugares, y es un cuidado', antes: 'un triángulo de aviso', explorar: true },
-    { uso: 'el elegido entre varios (el modo, el tema)', conceptos: ['centro'], dibujo: [{ figura: 'centro', tono: 'acento' }, { lleno: 0, tono: 'tenue' }], por: 'señalado, entre aros que se pueden elegir', antes: 'un chip lleno', explorar: true },
-    { uso: 'un interruptor', conceptos: ['en-riel'], dibujo: [{ tam: 'chico', tono: 'acento' }], por: 'sí o no, y se cambia', antes: 'por revisar (configuración)', explorar: true },
+    { uso: 'el elegido entre varios (el modo, el tema)', conceptos: ['centro'], dibujo: [{ figura: 'centro', tono: 'acento' }, { lleno: 0, tono: 'tenue' }], por: 'señalado, entre aros que se pueden elegir', antes: 'un chip lleno' },
     { uso: 'una máquina', conceptos: ['doble'], dibujo: [{ figura: 'doble', tono: 'remoto' }], por: 'un lugar que contiene hilos', antes: 'su nombre, en texto', explorar: true },
     { uso: 'una tarea en curso (un hilo la trabaja)', conceptos: ['lleno', 'grande', 'de-estado'], dibujo: [de(S.atencion('trabajando'))], por: 'hay: algo pasa ahora, como un hilo trabajando', antes: 'su código en azul' },
     { uso: 'una tarea que te espera (un agente dejó algo para decidir)', conceptos: ['aro', 'grande', 'de-estado'], dibujo: [de(S.atencion('espera'))], por: 'falta: lo tuyo, como un hilo que te espera; la palabra de lo que dejó («pregunta», «preparado») va antes del texto', antes: 'solo la palabra, en negrita' },
     { uso: 'la urgente (P0) de una tarea', conceptos: ['lleno', 'chico', 'de-alerta'], dibujo: [de(S.urgente())], por: 'cuánto importa: todo, y es un cuidado', antes: 'un círculo de la letra, en rojo y en negrita' },
-    { uso: 'una tarea con estrella', conceptos: ['centro', 'de-alerta'], dibujo: [de(S.estrella())], por: 'señalada: la elegiste entre las demás (va siempre en «esta semana»)', antes: 'una estrella de la letra, amarilla, en su columna' },
-    { uso: 'una tarjeta (una tarea en foco)', conceptos: [], dibujo: [], por: 'una fila que no se corta, en tres partes: la cabecera (sus círculos, el título entero y sus acciones arriba a la derecha), el cuerpo si tiene y el pie (sus datos y la meta); aire entre una y otra, sin marco ni fondo; la elegida, con el de la selección. Lo que no cuadra va en el color de su alerta', antes: 'un recuadro con el fondo de la barra; la elegida, con borde azul y una raya; la vencida, con una raya roja a la izquierda' },
+    { uso: 'una tarea con estrella', conceptos: ['centro', 'de-alerta'], dibujo: [de(S.estrella())], por: 'señalada: la elegiste entre las demás', antes: 'una estrella de la letra, amarilla, en su columna' },
+    { uso: 'una tarjeta (una tarea en foco)', conceptos: [], dibujo: [], por: 'una fila que no se corta, en tres partes: la cabecera (sus círculos, el título entero y sus acciones arriba a la derecha), el cuerpo si tiene y el pie (sus datos y la meta); aire entre una y otra, sin marco ni fondo; la elegida, con el de la selección. Lo que no cuadra va en el color de su alerta. La de decisión (lo que espera, en Táctica), con un marco: abajo, una fila por acción, de borde a borde', antes: 'un recuadro con el fondo de la barra; la elegida, con borde azul y una raya; la vencida, con una raya roja a la izquierda' },
     { uso: 'lo que se le hace a la tarjeta elegida (las casillas de foco)', conceptos: ['corta'], dibujo: [], por: 'una banda de íconos arriba de las tarjetas, cada uno en el color de lo que hace, en grupos entre cortes; lo que se elige casi siempre (hoy, el viernes, rápida, bloquear tiempo), en palabras junto a la suya; arrastrando una tarjeta, cada una dice su nombre', antes: 'cajas punteadas con la palabra, en una columna a la derecha' },
     { uso: 'una tarea: por hacer, a medias, hecha', conceptos: ['aro', 'parte', 'lleno'], dibujo: [{ lleno: 0 }, { lleno: .5 }, {}], por: 'falta, cuánto, hay', antes: 'casillas de la letra', explorar: true },
     { uso: 'un hijo bajo su padre', conceptos: ['izquierda'], dibujo: [], por: 'cuelga de: una línea a la izquierda', antes: 'una flecha ↳', explorar: true },
@@ -237,6 +206,7 @@ export const DERIVADAS: Derivada[] = [
     { uso: 'las acciones que aparecen en un ítem', conceptos: ['corta'], dibujo: [], por: 'aparta las acciones del texto: una línea corta, que apenas se ve', antes: 'lo mismo' },
     { uso: 'el nombre de una app (su pantalla)', conceptos: [], dibujo: [], por: 'en la barra de su pantalla, en su tinta y con el peso de una cabecera: el mismo nombre que su fila en la barra de hilos', antes: 'un título distinto en cada pantalla: con raya y cuenta en un fondo, «‹ leer», «Proyectos», ninguno' },
     { uso: 'las vistas de una pantalla (foco y lista, el día y la semana, la terminal y la lectura)', conceptos: [], dibujo: [], por: 'íconos en su barra, después del nombre; la que se ve, en violeta', antes: 'subpestañas en palabras, en una fila subrayada; «día · semana» en un recuadro' },
+    { uso: 'telar opera la terminal de un hilo por su cuenta (un /relevo, una rotación con relevo)', conceptos: [], dibujo: [], por: 'en curso: la barra de su pantalla lleva solo eso, lo que hace en palabras a la izquierda («relevo: esperando que termine el turno») y, en lo que queda, la animación traspaso (un tramo que cruza y no llega a ningún nudo: no promete cuándo); sin vistas ni acciones mientras dura. Es de telar, no del agente: no usa el círculo de trabajando ni la animación de tejer (componentes/operando.ts)', antes: 'nada: telar tecleaba /clear y el aviso sin que se viera, y lo suyo se mandaba junto con lo que la persona escribía' },
     { uso: 'mandarle algo a un hilo o a un agente (la instrucción)', conceptos: [], dibujo: [], por: 'un solo ícono de la letra, el de la instrucción, en el violeta del agente, y una sola ventana: a quién (su hilo, uno nuevo, otro, un agente), la skill y lo pedido, con el contexto de donde se pidió', antes: 'cinco maneras con su palabra: «con Claude», «empezar ahora», «Acción…», «encargar» y «escribirle a Secretaría»' },
     { uso: 'una sección dentro de una pantalla (el foco, la agenda del plan)', conceptos: ['arriba'], dibujo: [], por: 'empieza otra parte: una línea arriba, de borde a borde, y su cabecera en su tinta, con la cuenta tenue', antes: 'una raya de color y la cuenta en un fondo lleno' },
     { uso: 'la fila donde estás', conceptos: ['seleccion'], dibujo: [], por: 'aquí estás: el matiz del acento', antes: 'gris, como un fondo de nivel' },

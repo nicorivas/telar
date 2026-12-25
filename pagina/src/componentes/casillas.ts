@@ -1,8 +1,8 @@
-// Las casillas: lo que se le hace a la tarjeta elegida de una lista (hoy, las tareas de foco), que es también donde se
+// Las casillas: lo que se le hace a la tarjeta elegida de una lista (hoy, la tarea elegida en «tareas»), que es también donde se
 // suelta una tarjeta arrastrada. Cada casilla es una acción: un ícono de la letra en el color de lo que hace (web/iconos.ts,
 // C: ir azul, cambiar amarillo, el agente violeta, hecho verde, quitar rojo, lo demás cian), sin marco, y su nombre en el
 // globo (el `title`). Algunas traen sus **rápidas** al lado, a un clic: lo que la ventana de esa casilla elegiría casi
-// siempre (junto a «nueva fecha», hoy, un día más, el viernes, el lunes; junto a «instrucción», trabajarla y bloquear tiempo). Una
+// siempre (junto a «posponer», un día más, el viernes, el lunes; junto a «instrucción», trabajarla y bloquear tiempo). Una
 // casilla **padre** solo dice de qué son sus rápidas, como el ícono padre del orden (el tamaño: rápida, larga). Las
 // casillas van en grupos, por lo que hacen, apartados por un corte (una línea corta en su celda cuadrada).
 //
@@ -10,7 +10,7 @@
 // el arrastre, y la que está debajo se marca como «donde caería» (`.encima`, con la marca de `.destino` del ítem).
 //
 // Van en una banda, una fila de íconos arriba de las tarjetas, como la banda de herramientas de una lista (decidido el
-// 13-nov-2026 con la persona, entre tres formas: docs/propuestas/componentes.md, «Las casillas»). En un celular, la
+// 13-nov-2026 con la persona, entre tres formas: docs/propuestas/componentes.md, «Lo que se eligió»). En un celular, la
 // misma fila, abajo (lo pone la vista).
 //
 // Da HTML, como el resto de la página: cada casilla y cada rápida lleva `data-accion` (la orden), `data-valor` (lo que
@@ -41,6 +41,9 @@ export interface Casilla {
     rapidas?: Rapida[];
     /** solo dice de qué son sus rápidas (el tamaño: rápida, larga), como el ícono padre del orden: no se aprieta */
     padre?: boolean;
+    /** su tecla, si la tiene (en «tareas»: ⏎ ver, h hecha, p posponer, a asignar): a la vista junto al ícono, como una
+     *  tecla, y en el globo. La atiende quien pone las casillas */
+    tecla?: string;
 }
 
 export interface PropsCasillas {
@@ -75,10 +78,12 @@ function rapida(p: PropsCasillas, c: Casilla, r: Rapida): string {
 }
 
 function casilla(p: PropsCasillas, c: Casilla): string {
-    const dentro = `<span class="i">${c.icono}</span><span class="casilla-nombre">${esc(c.nombre)}</span>`;
+    const tecla = c.tecla ? `<kbd class="casilla-tecla">${esc(c.tecla)}</kbd>` : '';
+    const dentro = `<span class="i">${c.icono}</span>${tecla}<span class="casilla-nombre">${esc(c.nombre)}</span>`;
+    const globo = `${c.nombre}${c.tecla ? ` (${c.tecla})` : ''}: ${c.ayuda}`;
     const boton = c.padre
-        ? `<span class="casilla padre" style="--casilla-c: var(--${esc(c.color)})"${atributo('title', `${c.nombre}: ${c.ayuda}`)}>${dentro}</span>`
-        : `${marca(p, 'casilla', c.valor, c.color, `${c.nombre}: ${c.ayuda}`)}${dentro}</a>`;
+        ? `<span class="casilla padre" style="--casilla-c: var(--${esc(c.color)})"${atributo('title', globo)}>${dentro}</span>`
+        : `${marca(p, 'casilla', c.valor, c.color, globo)}${dentro}</a>`;
     if (!c.rapidas?.length) return boton;
     return `<span class="casilla-con-rapidas">${boton}<span class="casilla-rapidas">${c.rapidas.map(r => rapida(p, c, r)).join('')}</span></span>`;
 }

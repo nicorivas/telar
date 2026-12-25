@@ -1,4 +1,4 @@
-// Lo que muestra el prototipo de los modos y los mundos (/componentes#modos): dos mundos, un horario, de qué mundo es cada
+// Lo que muestra el prototipo de los modos y los mundos (/componentes#modos-mundos): dos mundos, un horario, de qué mundo es cada
 // hilo de la barra de mentira (componentes/muestras.ts), las filas de DASHBOARD de cada modo, lo que hay en Todo y un
 // Táctica para cuando el mundo es personal. Inventados: la librería de barrio de las muestras de Táctica (el trabajo) y
 // una casa con huerto, bicicleta y un viaje al sur (lo personal). Nada de aquí es de nadie.
@@ -9,7 +9,7 @@ import { I } from '../web/iconos';
 import { BARRA, DIA_EJEMPLO } from './muestras';
 import { ESTADOS as ESTADOS_TACTICA } from './muestras-tactica';
 import type { Tramo } from './jornada';
-import type { Carril, Decision, Quehacer, Tactica } from './tactica';
+import type { Decision, Quehacer, Tactica } from './tactica';
 import type { Cosa, Fuente } from './todo';
 import { type ClaveModo, type MundoPuesto, type Mundo, SIN_CLASIFICAR, leerHorario, mundoAhora } from './modos-mundos';
 
@@ -73,18 +73,18 @@ const fila = (clave: string, nombre: string, mas: Partial<PestanaDashboard> = {}
 /** Lo que se ve en DASHBOARD en cada modo: Táctica, su vista y el día; Estrategia, lo que se mira con calma (abre en proyectos);
  *  Todo, cada fuente entera. Foco no tiene barra. */
 export const FILAS: Record<ClaveModo, PestanaDashboard[]> = {
-    tactica: [fila('tactica', 'táctica'), fila('dia', 'día')],
-    estrategia: [fila('proyectos', 'proyectos'), fila('tablero', 'tablero'), fila('registro', 'decisiones')],
+    tactica: [fila('tactica', 'táctica'), fila('decisiones', 'decisiones'), fila('dia', 'día')],
+    estrategia: [fila('proyectos', 'proyectos'), fila('tablero', 'tablero'), fila('registro', 'decisiones del registro')],
     foco: [],
-    todo: [fila('todo', 'todo'), fila('esperas', 'te esperan'), fila('tareas', 'tareas'), fila('casillas', 'casillas'),
+    todo: [fila('todo', 'todo'), fila('tactica', 'táctica'), fila('decisiones', 'decisiones'), fila('tareas', 'tareas'), fila('casillas', 'casillas'),
         fila('correo', 'correo'), fila('mensajes', 'mensajes'), fila('lecturas', 'lecturas'), fila('calendario', 'calendario'),
-        fila('proyectos', 'proyectos'), fila('periodicos', 'periódicos'), fila('tablero', 'tablero'), fila('registro', 'decisiones')],
+        fila('proyectos', 'proyectos'), fila('periodicos', 'periódicos'), fila('tablero', 'tablero'), fila('registro', 'decisiones del registro')],
 };
 
 // ── lo que hay en Todo: cada fuente, cuántas cosas tiene en cada mundo, y unas cuantas de ellas ──
 
 export const FUENTES: Fuente[] = [
-    { clave: 'esperas', nombre: 'te esperan', icono: I.campana, color: 'amarillo', cuenta: { trabajo: 46, personal: 14, [SIN_CLASIFICAR]: 4 },
+    { clave: 'esperas', nombre: 'lo que te espera', icono: I.campana, color: 'amarillo', cuenta: { trabajo: 46, personal: 14, [SIN_CLASIFICAR]: 4 },
         dice: { trabajo: '18 preguntan · la más vieja, hace 6 semanas', personal: '3 preguntan', '': '21 preguntan' } },
     { clave: 'tareas', nombre: 'tareas', icono: I.hecha, color: 'cian', cuenta: { trabajo: 61, personal: 23, [SIN_CLASIFICAR]: 3 },
         dice: { trabajo: '9 vencen esta semana · 14 de deuda', personal: '2 vencen esta semana · 5 de deuda', '': '11 esta semana · 19 de deuda' } },
@@ -109,7 +109,6 @@ const c = (fuente: string, id: string, titulo: string, mundo: string, mas: Parti
 /** Lo que encuentra «vitrina»: de cada fuente, y algo de lo personal y de lo sin clasificar. */
 export const HALLADAS: Cosa[] = [
     c('esperas', 'permiso:Vitrina', '¿Qué foto va en la vitrina de diciembre?', 'trabajo', { antes: 'pregunta', donde: 'Vitrina', meta: 'te espera · 4m', tono: 'espera' }),
-    c('esperas', 'mensaje:m-7f3a', '«Vitrina» → «Catálogo»: la lista de los doce libros', 'trabajo', { antes: 'retenido', meta: '2h' }),
     c('tareas', 'tarea:T42', 'Armar la vitrina con la foto elegida', 'trabajo', { antes: 'T42', donde: 'vitrina', meta: 'el plan: hoy', tono: 'acento' }),
     c('tareas', 'tarea:T47', 'Pedir el vidrio nuevo para la vitrina', 'trabajo', { antes: 'T47', donde: 'vitrina', meta: 'vence el viernes' }),
     c('tareas', 'tarea:T51', 'Luces para la vitrina de enero', 'trabajo', { antes: 'T51', donde: 'vitrina', meta: 'sin fecha' }),
@@ -163,11 +162,10 @@ const decision = (id: string, titulo: string, porque: Decision['porque'], mas: P
 const VIVO_PERSONAL: Decision[] = [
     decision('permiso:Huerto', '¿Riego por goteo o con la manguera de siempre?', { texto: 'te espera', tono: 'espera' }, { palabra: 'pregunta', tono: 'espera', edad: '20m' }),
 ];
-const VIAS_PERSONAL: Carril[] = [
-    { clave: 'aprobar', cuentas: [{ clave: 'viaje', nombre: 'viaje', decisiones: [decision('tarea:T64', 'Itinerario del viaje al sur: tres noches en Puerto Varas',
-        { texto: 'vence el jue' })] }] },
-    { clave: 'cerrar', cuentas: [{ clave: 'casa', nombre: 'casa', decisiones: [decision('tarea:T66', 'Renovar la suscripción del diario',
-        { texto: 'venció el 15-nov' }, { como: 'caduca', prueba: 'se renovó sola' })] }] },
+const DECIDIR_PERSONAL: Decision[] = [
+    decision('pregunta:casa/itinerario', '¿Reservo tres noches en Puerto Varas?', { texto: 'vence el jue' },
+        { cortos: ['compromiso'], tarea: { titulo: 'El viaje al sur', direccion: 'tarea:T64' }, retirable: true }),
+    decision('tarea:T66', 'Renovar la suscripción del diario', { texto: 'venció el 15-nov' }, { como: 'caduca', prueba: 'se renovó sola', donde: 'casa' }),
 ];
 const HACER_PERSONAL: Quehacer[] = [
     { tipo: 'reunion', id: 'evento:21:30', titulo: 'Cena con amigos', hora: '21:30', nota: 'llevar el vino' },
@@ -182,13 +180,13 @@ export function tacticaEn(puesto: string, hora: Date): Tactica {
     const queda = 21 * 60 + 30 - (hora.getHours() * 60 + hora.getMinutes());
     const personal: Tactica = {
         ahora: { tipo: 'libre', queda, luego: '21:30 Cena con amigos', caben: 'las 3 decisiones (≈6min) y «Regar el huerto antes del viaje» (rápida)' },
-        vias: VIAS_PERSONAL, vivo: VIVO_PERSONAL, hacer: HACER_PERSONAL, disposicion: 'lado',
+        decidir: DECIDIR_PERSONAL, vivo: VIVO_PERSONAL, hacer: HACER_PERSONAL, disposicion: 'lado',
         resto: [{ clave: 'tareas', nombre: 'tareas', cuenta: 21 }, { clave: 'correo', nombre: 'correos', cuenta: 3 }, { clave: 'mensajes', nombre: 'chats', cuenta: 11 }],
     };
     if (puesto === 'personal') return personal;
     if (puesto === 'trabajo') return trabajo;
-    // ambos: cada vía con sus cuentas de los dos mundos
-    const vias = trabajo.vias.map(v => ({ ...v, cuentas: [...v.cuentas, ...VIAS_PERSONAL.find(x => x.clave === v.clave)?.cuentas ?? []] }));
-    return { ...trabajo, vivo: [...trabajo.vivo ?? [], ...VIVO_PERSONAL], vias,
+    // ambos: las decisiones de los dos mundos
+    const decidir = [...trabajo.decidir, ...DECIDIR_PERSONAL];
+    return { ...trabajo, vivo: [...trabajo.vivo ?? [], ...VIVO_PERSONAL], decidir,
         resto: trabajo.resto.map(r => (r.cuenta === undefined ? r : { ...r, cuenta: r.cuenta + (personal.resto.find(p => p.clave === r.clave)?.cuenta ?? 0) })) };
 }

@@ -2,15 +2,17 @@
 
     telar esperas                    una línea por espera: desde cuándo, su clase, su dirección y su título
     telar esperas --json             docs/contratos.md, «telar esperas --json» (también GET /esperas)
-    telar esperas --tipo tarea       solo las de un tipo (se repite: --tipo permiso --tipo mensaje)
+    telar esperas --tipo tarea       solo las de un tipo (se repite: --tipo permiso --tipo tarea)
     telar esperas --mundo trabajo    solo las de un mundo de [mundos] (se repite; sin-clasificar, las que no calzan)
 
-Junta lo que cada tipo de objeto dice que te espera (telar.objetos, `esperando`): el permiso o la pregunta en vivo
-de un hilo (`permiso:Faro`), lo que un agente dejó para decidir en una tarea (su `avance`: `tarea:T84`), un mensaje
-retenido por el freno de cadenas (`mensaje:2026…`) y lo que declare un módulo. Es de solo lectura: cada cosa se
-contesta donde vive (`telar objeto <dirección>` dice cómo). Una fuente que no se pudo leer se dice al final, y las
-demás salen igual. Al final, en una línea, las tareas que contestaste y que esperan al agente (su próxima pasada): no
-te esperan a ti.
+Junta lo que cada tipo de objeto dice que te espera (telar.objetos, `esperando`): una decisión sobre una tarea
+(`pregunta:…`, telar decisiones), el permiso o la pregunta en vivo de un hilo (`permiso:Faro`), una propuesta de antes en
+una tarea (su `avance`: `tarea:T84`), lo que la página de un módulo pidió hacer (`concesion:…`), la
+ventana de un módulo que pide decidir (`ventana:…`) y lo que declare un módulo. Todas en la misma forma (sus opciones,
+la recomendada, lo que destraba, cuándo vence y de qué trata) y todas se contestan con un solo verbo:
+`telar contestar <dirección> [opción]` (sin opción, la muestra). Es de solo lectura. Una fuente que no se pudo leer se
+dice al final, y las demás salen igual. Al final, en una línea, las tareas que contestaste y que esperan al agente
+(su próxima pasada): no te esperan a ti.
 
 Si la configuración declara mundos (`[mundos]`: trabajo, personal…), salen en tandas, una por mundo en el orden en que
 se declaran, y al final las que no calzan en ninguno («sin clasificar»).
@@ -24,7 +26,7 @@ from datetime import datetime
 from telar.ordenes import _comun
 from telar.servicios import ErrorDeServicio
 
-AYUDA = "Lo que espera una decisión tuya: permisos y preguntas de los hilos, propuestas en tareas, mensajes retenidos."
+AYUDA = "Lo que te espera, junto: decisiones, y permisos y preguntas en vivo de los hilos."
 
 
 def hace(desde: str, ahora: datetime | None = None) -> str:

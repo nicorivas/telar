@@ -1,22 +1,30 @@
 // El dashboard en la página: lo que pasa en el navegador con lo que dibuja panel.ts. Filtra y ordena las listas
 // (tareas, proyectos), recuerda lo elegido (modo, búsqueda, orden), atiende los clics y las teclas, y le avisa a
 // Dashboard (`enviar`, panel.ts) lo que tiene que hacer él: abrir una tarea, cambiar de pestaña, guardar un formulario.
-// Todo queda dentro de su elemento (`.v-dia`); sus estilos, en media/css/dia.css, plan.css (el calendario), proyectos.css y
-// ahora.css (con @scope, en `.v-dia`).
+// Todo queda dentro de su elemento (`.v-dia`); sus estilos, en media/css/dia.css, plan.css (el calendario) y proyectos.css
+// (con @scope, en `.v-dia`).
 //
 // Las teclas: el dashboard comparte la página con la barra y las vistas de los hilos, así que sus atajos solo
 // valen mientras se ve, y nunca mientras se escribe en un campo de afuera (el buscador de la barra, la terminal).
 
+import { marcado } from '../../web/si-no';
 import * as entidades from '../../web/entidades';
 import { I } from '../../web/iconos';
+import { enNavegador } from '../../web/memoria';
 import { circulo } from '../../componentes/circulo';
 import { contarFiltro, leerGrupo, marcarFiltros } from '../../componentes/filtros';
+import type { Pieza } from '../../componentes/item';
+import { Plegado, cabecera, separador } from '../../componentes/seccion';
 import { VUELVE, acomodar as acomodarEncabezados } from '../../componentes/encabezado';
 import * as ui from '../../web/ui';
 import * as mensajes from '../../web/mensaje';
+import * as campos from '../../web/tarjeta-campo';
+import { enfocarEscrito } from '../../web/campos';
 import { marcar, acomodarTodas } from '../../web/pestanas';
+import { montar as montarTablas } from '../../web/tabla';
+import { ponerUna } from '../../componentes/elegir-una';
 import { armarPrompt } from './config/periodicos';
-import { esDeuda } from './dia';
+import { esDeuda, vaciaConProximas, vaciaDeMias } from './dia';
 
 /** Lo que la vista le pide al Dashboard (`Dashboard.mensaje`, panel.ts). */
 export interface MensajeDia { tipo: string; accion?: string; valor?: string; nuevo?: boolean; k?: string; url?: string; datos?: string;
@@ -27,6 +35,8 @@ export interface MensajeDia { tipo: string; accion?: string; valor?: string; nue
 export interface VistaDia {
     /** la pantalla entera: su cuerpo (lo que va dentro de `#dia`) y su barra (componentes/pantalla.ts), arriba */
     pintar(html: string, barra?: string): void;
+    /** solo la barra (y lo que va debajo de ella: las pestañas de proyectos), sin tocar el cuerpo */
+    barra(barra: string): void;
     /** un pedazo, sin tocar lo escrito en lo demás (el formulario de un periódico, el detalle de un proyecto) */
     parcial(id: string, html: string): void;
     /** cuántos pendientes tiene cada proyecto: llega después de la lista */
@@ -40,11 +50,61 @@ export interface VistaDia {
 }
 
 interface Estado {
-    modo: string; q: string; todas: boolean; pq: string; po: string; to: string; area: string; dueno: string;
-    pc: boolean; pf: Record<string, string>; pl?: string[]; pa?: string[]; pd?: string; ordenP?: string; ordenC?: string; tm?: string; tq?: string; cq?: Record<string, string>; tmv?: number; pfv?: number;
+    modo: string; q: string; todas: boolean; pq: string; po: string; to: string; mundo: string; dueno: string;
+    pc: boolean; pf: Record<string, string>; pl?: string[]; pa?: string[]; pd?: string; ordenP?: string; ordenC?: string; tm?: string; tq?: string; tz?: string; tc?: string; tar?: string[]; tes?: string[]; vp?: boolean; cq?: Record<string, string>; tmv?: number; tdv?: number; pfv?: number;
 }
 
 const LLAVE = 'telar.dashboard.estado';
+
+/** Un orden de «tareas» que va en secciones: de qué sección es cada fila (sus `data-*`: lista-tareas.ts, `fila`), cómo se llama la de
+ *  las que no tienen, que va al final, y qué dice el globo de cada una. Las secciones van por nombre, o en el orden de `fijas`. Los
+ *  proyectos que son un hueco (cobertura.ts) van cada uno en la suya o, con `huecos`, juntos en una con ese nombre. */
+interface EnSecciones {
+    de: (f: HTMLElement) => { clave: string; nombre: string };
+    sin: string; ayuda: (clave: string, nombre: string) => string;
+    fijas?: readonly string[]; huecos?: string;
+    /** si es la de un proyecto: en sus filas, el proyecto no se repite */
+    deProyecto: (clave: string) => boolean;
+    /** cuáles empiezan plegadas (sin decirlo, ninguna) */
+    plegada?: (clave: string) => boolean;
+}
+const GRUPOS: Readonly<Record<string, [nombre: string, ayuda: string]>> = {
+    persona: ['mías', 'las que me esperan: por un impedimento o por una decisión'],
+    agente: ['de un agente', 'las que puede mover un agente'],
+    cadencia: ['cadencia', 'las que nacen del ritmo de su proyecto (preparar una sesión, un hito), sean de quien sean'],
+};
+/** El orden con que abre «tareas», si no se eligió otro; y el que las da todas seguidas, por importancia. */
+const DE_FABRICA = 'revision', IMPORTANCIA = 'importancia';
+/** Las secciones de la revisión que no son de un proyecto. */
+const REVISION: Readonly<Record<string, [nombre: string, ayuda: string]>> = {
+    '#mias': ['me esperan', 'las que solo puedo mover yo: por un impedimento o por una decisión'],
+    '#cierres': ['cierres por confirmar', 'se cerraron por deducción, sin una fuente directa: confirmarlos (h) o reabrirlas'],
+    '#demas': ['las demás', 'calzan con la búsqueda y no tienen nada que revisar'],
+};
+/** En qué sección de la revisión va una fila: arriba lo que pide a la persona; por proyecto, lo que está mal (vencida, sin dueño);
+ *  y `#demas`, lo que no hay que revisar, que sale solo si se busca. */
+function seccionRevision(f: HTMLElement): { clave: string; nombre: string } {
+    const x = f.dataset, fija = (clave: string) => ({ clave, nombre: REVISION[clave][0] });
+    if (x.cierre) return fija('#cierres');
+    if (x.proxima === '1' || x.fuera === '1') return fija('#demas');
+    if (x.mia === '1') return fija('#mias');
+    return Number(x.dias || 0) < 0 || x.sindueno ? { clave: x.secproy ?? '', nombre: x.secproynombre ?? '' } : fija('#demas');
+}
+const deProyecto = (clave: string, nombre: string) => (clave ? `proyecto: ${nombre} (${clave})` : 'las que no tienen proyecto');
+/** Los órdenes de «tareas» que van en secciones que se pliegan (`aplicarTareas`). */
+const SECCIONES: Readonly<Record<string, EnSecciones>> = {
+    proy: { de: f => ({ clave: f.dataset.secproy ?? '', nombre: f.dataset.secproynombre ?? '' }), sin: 'sin proyecto',
+        ayuda: deProyecto, deProyecto: () => true },
+    cla: { de: f => ({ clave: f.dataset.grupo ?? '', nombre: GRUPOS[f.dataset.grupo ?? '']?.[0] ?? '' }), sin: 'de otros',
+        ayuda: clave => GRUPOS[clave]?.[1] ?? 'las de otra persona, las que esperan a alguien y las que no dicen quién las tiene',
+        fijas: Object.keys(GRUPOS), huecos: 'huecos', deProyecto: () => false },
+    revision: { de: seccionRevision, sin: 'sin proyecto', ayuda: (clave, nombre) => REVISION[clave]?.[1] ?? deProyecto(clave, nombre),
+        fijas: ['#mias', '#cierres'], huecos: 'huecos', deProyecto: clave => !clave.startsWith('#'), plegada: clave => !['#mias', '#cierres'].includes(clave) },
+};
+/** La clave de la sección de los huecos, cuando van juntos. */
+const HUECOS = '#huecos';
+/** La clave de la sección de las que no tienen. */
+const SIN_SECCION = '-';
 
 /** Lo que se recordaba: antes en la llave que compartían el marco del dashboard y el de la barra («telar.srcdoc»),
  *  que se pisaban; la primera vez, si lo de ahí es del dashboard, se trae. */
@@ -68,80 +128,132 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
     const barraDia = raiz.querySelector<HTMLElement>('#barra-dia')!;
     // la barra se rehace solo si cambió: el repintado de cada minuto no le quita el mouse a un botón
     let barraPintada = '';
+    /** La barra (y lo que va debajo de ella: las pestañas de proyectos y su fila), si cambió; las pestañas que no caben, al
+     *  «⋯» (web/pestanas.ts). */
+    const ponerBarra = (barra: string): void => {
+        if (barra === barraPintada) return;
+        barraDia.innerHTML = barra; barraPintada = barra;
+        acomodarTodas(barraDia);
+    };
     const $ = <T extends HTMLElement = HTMLElement>(id: string) => raiz.querySelector<T>(`#${id}`);
     const todos = <T extends HTMLElement = HTMLElement>(sel: string) => [...raiz.querySelectorAll<T>(sel)];
     const visible = () => !raiz.hidden && raiz.isConnected && !document.hidden;
 
-    const estado: Estado = Object.assign({ modo: 'urgentes', q: '', todas: false, pq: '', po: 'fecha', to: 'urgencia', area: '', dueno: '', pc: false, pf: {} }, leerEstado());
+    const estado: Estado = Object.assign({ modo: 'urgentes', q: '', todas: false, pq: '', po: 'fecha', to: 'urgencia', mundo: '', dueno: '', pc: false, pf: {} }, leerEstado());
     // antes, «area» filtraba por la carpeta de la raíz (trabajo, personal…); ahora es el área del documento
-    // «tareas» abre en «esta semana» (8-oct): lo que estaba guardado como «todas» pasa una vez a ese modo
-    if (!estado.tmv) { if (!estado.tm || estado.tm === 'todas') estado.tm = 'semana'; estado.tmv = 1; }
+    // «tareas» abre en «todas» (14-dic: una sola lista, por importancia; «esta semana» se fue): lo guardado como «esta
+    // semana» pasa una vez a «todas»
+    if ((estado.tmv ?? 0) < 2) { if (!estado.tm || estado.tm === 'semana') estado.tm = 'todas'; estado.tmv = 2; }
+    // «pendientes» abre con el responsable en «mías» (14-dic: lo delegado ya sale en «esperando»): lo guardado sin
+    // responsable pasa una vez a «mías»; lo que la persona elija después (soltarlo también) se recuerda
+    if ((estado.tdv ?? 0) < 1) { if (!estado.dueno) estado.dueno = 'mias'; estado.tdv = 1; }
+    // «sin responsable» pasó a ser «fuera de formato» (14-dic): lo guardado con la de antes sigue en la nueva
+    if (estado.dueno === 'sin') estado.dueno = 'fuera';
     if (!estado.pfv) { estado.pf = { ...(estado.pf || {}) }; if (estado.pf.area) { estado.pf.raiz = estado.pf.area; estado.pf.area = ''; } estado.pfv = 2; }
+    // el área ya es un campo más de los que filtran (campos-grupo.ts): lo elegido sigue valiendo
+    if (estado.pfv < 3) { const { area, ...pf } = estado.pf ?? {}; estado.pf = area ? { ...pf, 'campo.area': area === 'sin área' ? '-' : area } : pf; estado.pfv = 3; }
     const guardar = () => { try { localStorage.setItem(LLAVE, JSON.stringify(estado)); } catch { /* sin almacén */ } };
 
-    // el área y el dueño filtran antes que todo lo demás: lo que queda fuera ni se cuenta
-    const pasaArea = (f: HTMLElement, area: string) => !area || f.dataset.area === area;
+    // el mundo y el dueño filtran antes que todo lo demás: lo que queda fuera ni se cuenta
+    const pasaMundo = (f: HTMLElement, mundo: string) => !mundo || f.dataset.mundo === mundo;
+    // lo fuera de formato (una casilla que no dice de quién es, o que solo copia una tarea: dia.ts, `fueraDe`) se ve solo
+    // con su filtro: no está en «mías», en «las demás» ni en «todas» (sin responsable puesto), ni en sus cuentas ni en las
+    // del buscador. Reemplazó a «sin responsable» (14-dic-2026), que iba con «mías»: lo que no dice de quién es no se
+    // adivina. Una casilla con el responsable de su documento es de esa persona
     const pasaDueno = (f: HTMLElement, dueno: string) => {
-        if (dueno === 'mias' && f.dataset.mia === '0') return false;
-        if (dueno === 'otros' && (f.dataset.mia !== '0' || f.dataset.sin === '1')) return false;
-        if (dueno === 'sin' && f.dataset.sin !== '1') return false;
+        if (f.dataset.fuera === '1') return dueno === 'fuera';
+        if (dueno === 'fuera') return false;
+        if (dueno === 'mias') return f.dataset.mia !== '0';
+        if (dueno === 'otros') return f.dataset.mia === '0';
         return true;
     };
-    const pasa = (f: HTMLElement) => pasaArea(f, estado.area) && pasaDueno(f, estado.dueno);
-    // código de mayor a menor, con los números como números (T130 antes que T81): lo más nuevo
-    // arriba, como el orden «número descendente» de flow. El texto, sin tildes.
-    const comparar = (a: HTMLElement, b: HTMLElement) => {
-        if (estado.to === 'codigo') return (b.dataset.ref ?? '').localeCompare(a.dataset.ref ?? '', undefined, { numeric: true });
-        if (estado.to === 'alfa') return (a.dataset.alfa ?? '').localeCompare(b.dataset.alfa ?? '');
-        return Number(a.dataset.orden) - Number(b.dataset.orden);
-    };
-    const filas = () => { const c = $('tareas'); return c ? [...c.querySelectorAll<HTMLElement>('.tarea')] : []; };
-    const visibles = () => filas().filter(f => !f.hidden);
     const conTodas = (partes: string[]) => (f: HTMLElement) => partes.every(p => (f.dataset.texto ?? '').includes(p));
 
-    function aplicar(): void {
-        aplicarTareas();   // el área y el responsable filtran también la de «tareas», donde se eligen
-        const c = $('tareas'); if (!c) return;
-        // el área filtra antes que todo lo demás: lo de otra área ni se cuenta
-        const lasDeHoy = filas().filter(pasa);
-        for (const f of filas()) if (!lasDeHoy.includes(f)) f.hidden = true;
-        const partes = norm(estado.q).split(/\s+/).filter(Boolean);
-        let lista = lasDeHoy;
-        if (partes.length) lista = lasDeHoy.filter(conTodas(partes));
-        else if (estado.modo === 'urgentes') lista = lasDeHoy.filter(f => f.dataset.urgente === '1');
-        else if (estado.modo === 'propuestas') lista = lasDeHoy.filter(f => f.dataset.propuesta === '1');
-        lista.sort(comparar);
-        const limite = partes.length || estado.todas || estado.modo === 'propuestas' ? lista.length : (estado.modo === 'urgentes' ? 8 : 15);
-        for (const f of lasDeHoy) f.hidden = true;
-        const mas = $('tareas-mas')!;
-        lista.forEach((f, i) => { c.insertBefore(f, mas); f.hidden = i >= limite; });
-        const resto = lista.length - Math.min(limite, lista.length);
-        mas.hidden = resto <= 0;
-        mas.textContent = `+ ${resto} más`;
-        const vacio = $('tareas-vacio')!;
-        vacio.hidden = lista.length > 0;
-        vacio.textContent = partes.length ? 'sin resultados' : estado.modo === 'propuestas' ? 'nada que decidir' : 'nada urgente';
-        for (const b of todos('[data-orden-t]')) b.classList.toggle('activo', b.dataset.ordenT === estado.to);
-        for (const b of todos('[data-modo-tareas]')) b.classList.toggle('activo', !partes.length && b.dataset.modoTareas === estado.modo);
-        const cuenta = $('tareas-cuenta');
-        if (cuenta) cuenta.textContent = partes.length ? `${lista.length} de ${lasDeHoy.length}` : '';
-    }
-    // la pestaña «tareas»: todas, filtradas por modo (por revisar, vencidas…), área, dueño y lo buscado
+    // el área y el estado de su proyecto (filtros-tarea.ts): de varias, y rige cualquiera de las elegidas; sin ninguna, todas
+    const pasaVarias = (f: HTMLElement, campo: 'area' | 'estadoproy', elegidas: readonly string[]) => !elegidas.length || elegidas.includes(f.dataset[campo] || '-');
+
+    // la tabla de «hoy», que filtraba lo mismo, ya no existe: lo que filtra el mundo y el responsable es «tareas»
+    const aplicar = (): void => aplicarTareas();
+    // la pestaña «tareas»: todas, filtradas por modo (por revisar, vencidas…), mundo, área y estado de su proyecto, dueño, tamaño,
+    // clase y lo buscado
     const enModo = (f: HTMLElement, modo?: string) => {
-        const m = modo || estado.tm || 'semana', d = f.dataset.dias ? Number(f.dataset.dias) : null;  // sin fecha, el ítem no lleva data-dias
+        const m = modo || estado.tm || 'todas', d = f.dataset.dias ? Number(f.dataset.dias) : null;  // sin fecha, el ítem no lleva data-dias
         if (m === 'revisar') return f.dataset.rev === '1';
         if (m === 'vencidas') return d !== null && d < 0;
         if (m === 'deuda') return esDeuda(d);
-        if (m === 'semana') return f.dataset.sem === '1';
         if (m === 'estrella') return f.dataset.estrella === '1';
         if (m === 'encurso') return f.dataset.encurso === '1';
         if (m === 'sinfecha') return d === null;
         return true;
     };
-    // el orden de la columna elegida en «tareas»; sin elegir, la urgencia. Lo vacío siempre al final
+    // el tamaño (lo que eran gestión y concentración en foco): rápida, larga, o sin tamaño
+    const pasaTamano = (f: HTMLElement, k: string) => !k || (k === 'sin' ? !f.dataset.tamano : f.dataset.tamano === k);
+    // de qué nace: contingencia (lo de siempre) o cadencia
+    const pasaClase = (f: HTMLElement, k: string) => !k || f.dataset.clase === k;
+    // las próximas (todavía no toca: dia.ts, `proximas`), solo con su interruptor
+    const esProxima = (f: HTMLElement) => f.dataset.proxima === '1';
+    // la elegida de «tareas» (lista-tareas.ts): la marca aquí, sin esperar a que se repinte, y se lo dice al Dashboard,
+    // que pinta su pie
+    let ladoDe = '', tareasEn = 0;  // su detalle, abajo
+    const elegirTarea = (f: HTMLElement | undefined, verla = true) => {
+        if (!f) return;
+        for (const x of todos('#tareas-t .tarea.activa')) if (x !== f) x.classList.remove('activa');
+        f.classList.add('activa');
+        if (verla) { f.scrollIntoView({ block: 'nearest' }); if (ladoDe) ladoDe = f.dataset.valor ?? ''; }
+        enviar({ tipo: 'accion', accion: 'tareas-elegir', valor: f.dataset.valor });
+    };
+    // su detalle, a la derecha (lado-tarea.ts). En una columna (media pantalla, el teléfono) es una pantalla propia, como el de
+    // un proyecto: un clic en su fila lo abre, y «‹» o ⎋ vuelven a la lista donde estaba. `ladoDe`: de qué fila se abrió; si
+    // la elegida pasa a ser otra (esa se completó), se vuelve a la lista, para no seguir en la que no se eligió
+    const ladoSolo = () => { const l = raiz.querySelector<HTMLElement>('.tareas-dos'); return !!l && getComputedStyle(l).gridTemplateColumns.split(' ').length < 2; };
+    const marcarLado = () => {
+        const dos = raiz.querySelector<HTMLElement>('.tareas-dos');
+        if (!dos) return;
+        // recién repintada, la clase todavía no está: que estaba abierto lo dice `ladoDe`
+        const abierto = !!ladoDe || dos.classList.contains('viendo-detalle');
+        if (ladoDe && dos.querySelector<HTMLElement>('#tareas-t .tarea.activa')?.dataset.valor !== ladoDe) ladoDe = '';
+        dos.classList.toggle('viendo-detalle', !!ladoDe);
+        if (abierto && !ladoDe && ladoSolo()) raiz.scrollTop = tareasEn;
+    };
+    const verLado = (f: HTMLElement) => {
+        if (!ladoDe) tareasEn = raiz.scrollTop;
+        for (const x of todos('#tareas-t .tarea.activa')) if (x !== f) x.classList.remove('activa');
+        f.classList.add('activa');
+        ladoDe = f.dataset.valor ?? '';
+        marcarLado();
+        if (ladoSolo()) raiz.scrollTop = 0;
+        enviar({ tipo: 'accion', accion: 'tareas-abrir', valor: ladoDe });
+    };
+    const dejarLado = () => { ladoDe = ''; marcarLado(); };
+    // sus secciones (por proyecto, por clase), cada orden como las dejó la persona; las de una búsqueda duran lo que ella: empiezan abiertas, para
+    // que se vea dónde hay algo, y al borrarla vuelven a como estaban
+    const plegadoDe: Readonly<Record<string, Plegado>> = { proy: new Plegado(() => enNavegador, 'telar.tareas.plegado'),
+        cla: new Plegado(() => enNavegador, 'telar.tareas.plegado.clase'), revision: new Plegado(() => enNavegador, 'telar.tareas.plegado.revision') };
+    const plegadoBuscando = new Plegado(() => undefined, '');
+    const ordenT = () => estado.ordenC || DE_FABRICA;
+    const plegadoAhora = () => (estado.tq?.trim() ? plegadoBuscando : plegadoDe[ordenT()] ?? plegadoBuscando);
+    /** Si una sección está abierta: como la dejó la persona o, si no la ha tocado, como empieza. */
+    const seAbre = (clave: string) => plegadoAhora().abierta(clave, comoEmpieza(clave));
+    const comoEmpieza = (clave: string) => !!estado.tq?.trim() || !SECCIONES[ordenT()]?.plegada?.(clave);
+    /** Un cambio en las secciones, con la cabecera que se apretó quieta bajo el mouse aunque se plieguen las de arriba. */
+    const conSeccionQuieta = (id: string, cambio: () => void) => {
+        const cab = () => todos('#tareas-t > .item.cabecera').find(x => x.dataset.id === id);
+        const antes = cab()?.getBoundingClientRect().top ?? 0;
+        cambio();
+        aplicarTareas();
+        const ahora = cab();
+        if (ahora) raiz.scrollTop += ahora.getBoundingClientRect().top - antes;
+    };
+    const tareasVisibles = () => todos('#tareas-t .tarea').filter(f => !f.hidden);
+    const moverTarea = (paso: number) => {
+        const vis = tareasVisibles(); if (!vis.length) return;
+        const i = vis.findIndex(f => f.classList.contains('activa'));
+        elegirTarea(vis[i < 0 ? 0 : Math.max(0, Math.min(vis.length - 1, i + paso))]);
+    };
+    // el orden de la columna elegida en «tareas»; sin elegir, el de fábrica. Lo vacío siempre al final
     const compararColumna = (a: HTMLElement, b: HTMLElement) => {
-        const k = estado.ordenC || '';
-        if (!k) return Number(a.dataset.orden) - Number(b.dataset.orden);
+        const k = ordenT();
+        if (k === DE_FABRICA || k === IMPORTANCIA) return Number(a.dataset.orden) - Number(b.dataset.orden);
         const x = a.dataset[k] || '', y = b.dataset[k] || '';
         if (x !== y) {
             if (!x || !y) return x ? -1 : 1;
@@ -166,90 +278,241 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
     }
     function aplicarTareas(): void {
         const c = $('tareas-t'); if (!c) return;
-        // el área o el responsable que rige y ya no está entre las opciones (no queda ninguna de esa área) se suelta:
+        // el mundo que rige y ya no está entre las opciones (no queda ninguna de ese mundo) se suelta:
         // si no, la lista seguiría filtrada sin que se vea por qué, y sin «todas» no habría cómo soltarlo
         const hay = (g: string, k: string) => !!$('revisar')?.querySelector(`.filtros-op[data-id="${CSS.escape(`${g}:${k}`)}"]`);
-        if (estado.area && !hay('area', estado.area)) { estado.area = ''; guardar(); }
-        if (estado.dueno && !hay('dueno', estado.dueno)) { estado.dueno = ''; guardar(); }
+        if (estado.mundo && !hay('mundo', estado.mundo)) { estado.mundo = ''; guardar(); }
+        // el responsable no se suelta: sin el grupo (todas son mías) «mías» no esconde nada, y cuando vuelvan las demás
+        // tiene que seguir puesto. Rige solo si está entre las opciones
+        const dueno = estado.dueno && hay('dueno', estado.dueno) ? estado.dueno : '';
+        if (estado.tz && !hay('tamano', estado.tz)) { estado.tz = ''; guardar(); }
+        const tz = estado.tz || '';
+        if (estado.tc && !hay('clase', estado.tc)) { estado.tc = ''; guardar(); }
+        const tc = estado.tc || '';
+        // el área y el estado, como el responsable: rigen los que están entre las opciones y no se sueltan los demás. Los
+        // proyectos llegan después que las tareas, y al recargar todavía no hay ninguna
+        const areas = (estado.tar ?? []).filter(k => hay('area', k)), estados = (estado.tes ?? []).filter(k => hay('estado', k));
+        // el interruptor no se apaga si hoy no queda ninguna: cuando haya, se ven
+        const vp = !!estado.vp;
         const lasDeTodas = [...c.querySelectorAll<HTMLElement>('.tarea')];
         const partes = norm(estado.tq || '').split(/\s+/).filter(Boolean);
         const conTexto = conTodas(partes);
         const vacio = $('tareas-t-vacio')!;
         lasDeTodas.sort(compararColumna);
         for (const s of todos<HTMLElement>('.orden [data-id^="tareas:"]')) {
-            const k = (s.dataset.id ?? '').slice(7), si = k === (estado.ordenC || '');
+            const k = (s.dataset.id ?? '').slice(7), si = k === ordenT();
             s.classList.toggle('si', si);
-            s.title = s.title.replace(/ \(clic: volver.*\)$/, '') + (si ? ' (clic: volver al orden de telar)' : '');
+            s.title = s.title.replace(/ \(clic: volver.*\)$/, '') + (si && k !== DE_FABRICA ? ' (clic: volver a la revisión)' : '');
         }
-        let n = 0;
-        for (const f of lasDeTodas) {
-            c.insertBefore(f, vacio);
-            f.hidden = !(pasa(f) && enModo(f) && conTexto(f));
-            if (!f.hidden) n += 1;
+        // lo que deja cada filtro: con los que rigen, y con uno cambiado (lo que quedaría si se lo eligiera)
+        interface Otro { modo?: string; mundo?: string; areas?: string[]; estados?: string[]; dueno?: string; tamano?: string; clase?: string }
+        // de qué parte del trabajo es: lo que rige en todos los órdenes, también para un hueco
+        const pasaParte = (f: HTMLElement, o: Otro = {}) => pasaMundo(f, o.mundo ?? estado.mundo)
+            && pasaVarias(f, 'area', o.areas ?? areas) && pasaVarias(f, 'estadoproy', o.estados ?? estados);
+        const pasa = (f: HTMLElement, o: Otro = {}) => enModo(f, o.modo)
+            && pasaParte(f, o) && pasaDueno(f, o.dueno ?? dueno) && pasaTamano(f, o.tamano ?? tz) && pasaClase(f, o.clase ?? tc) && conTexto(f);
+        const seCuenta = (f: HTMLElement) => !f.dataset.cierre && (vp || !esProxima(f));
+        // en la revisión rigen el mundo, el área, el estado del proyecto y la búsqueda, y nada más (los otros filtros no se ven:
+        // dia.css): arriba es lo de la persona y abajo lo de todos. Buscando sale también lo que no hay que revisar: se busca en todas
+        const revisando = ordenT() === DE_FABRICA, seRevisa = (f: HTMLElement) => seccionRevision(f).clave !== '#demas';
+        $('revisar')?.setAttribute('data-orden', ordenT());
+        const sale = (f: HTMLElement, o: Otro = {}) => (revisando ? pasaParte(f, o) && (partes.length ? conTexto(f) : seRevisa(f)) : seCuenta(f) && pasa(f, o));
+        const pasan = lasDeTodas.filter(f => sale(f));
+        const n = pasan.length;
+        // los huecos (proyectos activos sin un paso con fecha) son del proyecto y no de una tarea: salen con el responsable que
+        // haya, si son del mundo, el área y el estado elegidos, y buscando si su nombre calza. Con otro filtro (vencidas, rápidas…) no: se pidió ver ciertas tareas
+        const conHuecos = revisando || !tz && !tc && (estado.tm || 'todas') === 'todas';
+        const { enOrden, sola } = ponerTareas(c, vacio, lasDeTodas, pasan, conHuecos ? x => pasaParte(x) && conTexto(x) : undefined);
+        // en la revisión, con solo un hueco a la vista, sí hay algo
+        vacio.hidden = n > 0 || !lasDeTodas.length || revisando && !!c.querySelector('.item.cabecera');
+        // en «mías», si no hay ninguna pero sí de las demás: quién las tiene, y un clic para verlas
+        const demas = !revisando && dueno === 'mias' && !n ? lasDeTodas.filter(f => seCuenta(f) && pasa(f, { dueno: 'otros' })).length : 0;
+        // las próximas que calzan, si el interruptor está apagado: nada se esconde sin decirlo
+        const guardadas = !revisando && !n && !vp ? lasDeTodas.filter(f => esProxima(f) && pasa(f)).length : 0;
+        const porProyecto = areas.length > 0 || estados.length > 0;
+        const filtrada = !!partes.length || !!estado.mundo || porProyecto || !!tz || !!tc || (estado.tm || 'todas') !== 'todas';
+        if (demas || guardadas) vacio.innerHTML = [demas ? vaciaDeMias(demas, filtrada) : '', guardadas ? vaciaConProximas(guardadas) : ''].filter(Boolean).join('<br>');
+        else vacio.textContent = partes.length ? 'sin resultados' : revisando ? `nada por revisar${porProyecto || estado.mundo ? ' con esos filtros' : ''}` : 'nada aquí';
+        // la elegida, si un filtro o la búsqueda la escondieron (o no hay): la primera que se ve. Si quedó en una sección
+        // plegada, la que se ve más cerca: la primera de más abajo o, si no hay, la última de más arriba; con una sola
+        // sección abierta, la primera de ella. La supuesta (nadie ha elegido: lista-tareas.ts), también por la primera que se ve
+        const elegida = c.querySelector<HTMLElement>('.tarea.activa'), supuesta = !!elegida?.dataset.supuesta;
+        if (!elegida || elegida.hidden || supuesta) {
+            elegida?.removeAttribute('data-supuesta');
+            const i = elegida && !sola && !supuesta ? enOrden.indexOf(elegida) : -1;
+            elegirTarea(enOrden.slice(i + 1).find(f => !f.hidden) ?? enOrden.slice(0, Math.max(0, i)).reverse().find(f => !f.hidden), false);
         }
-        vacio.hidden = n > 0 || !lasDeTodas.length;
-        vacio.textContent = partes.length ? 'sin resultados' : 'nada aquí';
-        // en «esta semana», lo demás queda plegado detrás de «ver todas»: cuántas más hay con los otros filtros
-        const mas = $('tareas-t-mas');
-        if (mas) {
-            const resto = (estado.tm || 'semana') === 'semana' ? lasDeTodas.filter(f => f.hidden && pasa(f) && conTexto(f)).length : 0;
-            mas.hidden = resto === 0;
-            mas.textContent = `ver todas (${resto} más)`;
-            c.appendChild(mas);
-        }
+        marcarLado();
         const lista = $('revisar') ?? raiz;
-        marcarFiltros(lista, 'modo', estado.tm || 'semana', 'semana');
-        marcarFiltros(lista, 'area', estado.area || '');
-        marcarFiltros(lista, 'dueno', estado.dueno || '');
+        marcarFiltros(lista, 'modo', estado.tm || 'todas', 'todas');
+        marcarFiltros(lista, 'mundo', estado.mundo || '');
+        marcarFiltros(lista, 'area', areas);
+        marcarFiltros(lista, 'estado', estados);
+        marcarFiltros(lista, 'dueno', dueno);
+        marcarFiltros(lista, 'tamano', tz);
+        marcarFiltros(lista, 'clase', tc);
+        marcarFiltros(lista, 'ver', vp ? 'proximas' : '');
         // cada opción dice cuántas quedarían si se la eligiera, con lo demás que está filtrado (la búsqueda y los
-        // otros grupos): la de la que rige es lo que se ve
-        const cuantas = (cond: (f: HTMLElement) => boolean) => lasDeTodas.filter(f => conTexto(f) && cond(f)).length;
+        // otros grupos): la de la que rige es lo que se ve. En un grupo de varias, cada una dice las suyas, y las de las elegidas
+        // suman lo que se ve
         const deja: Record<string, (f: HTMLElement, k: string) => boolean> = {
-            modo: (f, k) => enModo(f, k) && pasaArea(f, estado.area) && pasaDueno(f, estado.dueno),
-            area: (f, k) => enModo(f) && pasaArea(f, k) && pasaDueno(f, estado.dueno),
-            dueno: (f, k) => enModo(f) && pasaArea(f, estado.area) && pasaDueno(f, k),
+            modo: (f, k) => seCuenta(f) && pasa(f, { modo: k }), mundo: (f, k) => sale(f, { mundo: k }),
+            area: (f, k) => sale(f, { areas: [k] }), estado: (f, k) => sale(f, { estados: [k] }),
+            dueno: (f, k) => seCuenta(f) && pasa(f, { dueno: k }), tamano: (f, k) => seCuenta(f) && pasa(f, { tamano: k }),
+            clase: (f, k) => seCuenta(f) && pasa(f, { clase: k }),
+            // cuántas próximas hay, estén a la vista o no
+            ver: f => esProxima(f) && pasa(f),
         };
         for (const b of lista.querySelectorAll<HTMLElement>('.filtros-op')) {
             const id = b.dataset.id ?? '', i = id.indexOf(':'), cumple = deja[id.slice(0, i)];
-            if (cumple) contarFiltro(b, cuantas(f => cumple(f, id.slice(i + 1))));
+            if (cumple) contarFiltro(b, lasDeTodas.filter(f => cumple(f, id.slice(i + 1))).length);
         }
-        for (const b of todos('[data-orden-t]')) b.classList.toggle('activo', b.dataset.ordenT === estado.to);
+        // la cuenta del buscador, sobre lo del responsable puesto (con «mías», de las mías): sin otro filtro, nada; con uno,
+        // «5 de 26», como «todas 26». Las demás no son tareas que falten: están a un clic, en «las demás»
         const cuenta = $('tareas-t-cuenta');
-        if (cuenta) cuenta.textContent = partes.length || (estado.tm || 'semana') !== 'todas' ? `${n} de ${lasDeTodas.length}` : '';
+        const delResponsable = lasDeTodas.filter(f => seCuenta(f) && pasaDueno(f, dueno)).length;
+        if (cuenta && revisando) cuenta.textContent = partes.length ? `${n} de ${lasDeTodas.length}` : '';
+        else if (cuenta) cuenta.textContent = partes.length || (estado.tm || 'todas') !== 'todas' || estado.mundo || porProyecto || tz || tc ? `${n} de ${delResponsable}` : '';
     }
-    // un filtro de «tareas»: rige la opción elegida, y si ya regía se suelta. El área y el responsable filtran también
-    // la lista de hoy: `aplicar` rehace las dos
+    /** Las filas en su lugar (`lasDeTodas`, ya ordenadas; `pasan`, las que dejan los filtros y la búsqueda): seguidas o, si el
+     *  orden que rige va en secciones, cada una bajo la suya, con lo que su proyecto dice además (cobertura.ts) y, con `hueco`,
+     *  los proyectos que son un hueco y no tienen ninguna a la vista (los que calzan por su nombre). Devuelve las que pasan, de arriba abajo, y si hay una sola sección abierta entre
+     *  varias. */
+    function ponerTareas(c: HTMLElement, vacio: HTMLElement, lasDeTodas: HTMLElement[], pasan: HTMLElement[], hueco?: (x: HTMLElement) => boolean): { enOrden: HTMLElement[]; sola: boolean } {
+        for (const x of [...c.children]) if (x.matches('.item.cabecera, .sep, .hito')) x.remove();
+        const deja = new Set(pasan);
+        for (const f of lasDeTodas) f.hidden = !deja.has(f);
+        const poner = (xs: Iterable<Node>) => { for (const x of xs) c.insertBefore(x, vacio); };
+        const por = SECCIONES[ordenT()];
+        for (const f of lasDeTodas) f.toggleAttribute('data-en-proyecto', !!por?.deProyecto(por.de(f).clave));
+        if (!por) { poner(lasDeTodas); return { enOrden: pasan, sola: false }; }
+        const grupos = new Map<string, { clave: string; nombre: string; filas: HTMLElement[] }>();
+        for (const f of pasan) {
+            const s = por.de(f), clave = s.clave || SIN_SECCION;
+            const g = grupos.get(clave) ?? { clave, nombre: s.clave ? s.nombre : por.sin, filas: [] };
+            g.filas.push(f);
+            grupos.set(clave, g);
+        }
+        // lo que cada proyecto dice en la suya; y los huecos: cada uno en la suya, o juntos en una
+        const suyas = new Map(por.huecos ? [] : [...c.querySelectorAll<HTMLTemplateElement>('template.cobertura')].map(x => [x.dataset.clave ?? '', x]));
+        for (const [clave, x] of suyas) {
+            if (x.dataset.hueco && !grupos.has(clave) && hueco?.(x)) grupos.set(clave, { clave, nombre: x.dataset.nombre ?? clave, filas: [] });
+        }
+        const juntos = por.huecos && hueco ? [...c.querySelectorAll<HTMLTemplateElement>('template.hueco')].filter(hueco)
+            .sort((a, b) => norm(a.dataset.nombre ?? '').localeCompare(norm(b.dataset.nombre ?? ''))) : [];
+        if (juntos.length) grupos.set(HUECOS, { clave: HUECOS, nombre: por.huecos!, filas: [] });
+        // las fijas, en su orden; después las de cada proyecto, por nombre; y al final lo que salió solo por buscarlo
+        const lugar = (g: { clave: string }) => { const i = por.fijas?.indexOf(g.clave) ?? -1; return g.clave === '#demas' ? 1e3 : i < 0 ? 1e2 : i; };
+        const sin = (g: { clave: string }) => Number(g.clave === SIN_SECCION);
+        // los huecos vacíos, al final: donde muchos proyectos no tienen un paso escrito, no tapan los que tienen tareas
+        const vacia = (g: { filas: unknown[] }) => Number(!g.filas.length);
+        const lista = [...grupos.values()].sort((a, b) => vacia(a) - vacia(b) || Number(a.clave === '#demas') - Number(b.clave === '#demas') || sin(a) - sin(b) || lugar(a) - lugar(b) || norm(a.nombre).localeCompare(norm(b.nombre)) || a.clave.localeCompare(b.clave));
+        if (!estado.tq?.trim()) plegadoBuscando.olvidar();
+        const abiertas = lista.filter(g => seAbre(g.clave));
+        // con una sola abierta porque así empieza, no hay nada que devolver
+        const elegidaSola = abiertas.length === 1 && lista.some(g => seAbre(g.clave) !== comoEmpieza(g.clave));
+        // las que se ven van juntas, cada una bajo su cabecera, y las escondidas al final: así el separador sabe si la sección
+        // de arriba termina en filas o está plegada (seccion.css)
+        for (const g of lista) {
+            const abierta = abiertas.includes(g), vencidas = g.filas.filter(f => Number(f.dataset.dias || 0) < 0).length;
+            const sola = abierta && elegidaSola, suya = suyas.get(g.clave);
+            const sinDueno = por.plegada && por.deProyecto(g.clave) ? g.filas.filter(f => f.dataset.sindueno).length : 0;
+            // las de cadencia son de todos: cuántas de ellas son mías, si no son todas
+            const mias = g.clave === 'cadencia' ? g.filas.filter(f => f.dataset.mia === '1').length : 0;
+            const cab = document.createElement('template');
+            cab.innerHTML = separador() + cabecera({ clave: g.clave, titulo: g.nombre, cuenta: g.clave === HUECOS ? juntos.length : g.filas.length, abierta, accion: 'tareas-seccion',
+                sufijo: [...vencidas ? [{ texto: `${vencidas} vencida${vencidas === 1 ? '' : 's'}`, tono: 'peligro' as const }] : [],
+                    ...sinDueno ? [{ texto: `${sinDueno} sin dueño`, tono: 'atencion' as const }] : [],
+                    ...mias && mias < g.filas.length ? [{ texto: `${mias} ${mias === 1 ? 'mía' : 'mías'}`, tono: 'tenue' as const }] : [],
+                    ...suya ? JSON.parse(suya.dataset.cabecera ?? '[]') as Pieza[] : []],
+                ayuda: g.clave === HUECOS ? 'proyectos activos sin ninguna tarea con fecha de hoy en adelante'
+                    : por.ayuda(g.clave === SIN_SECCION ? '' : g.clave, g.nombre),
+                // con una sola sección no hay de qué apartarla
+                acciones: lista.length < 2 ? [] : [{ accion: 'tareas-solo', id: g.clave, icono: I.foco, ...sola ? { tono: 'acento' as const } : {},
+                    ayuda: sola ? (por.plegada ? 'como empieza: lo de arriba abierto y lo demás plegado' : 'abrir todas') : 'solo esta: abrirla y plegar las demás' }] });
+            poner([cab.content]);
+            if (abierta) { if (suya) poner([suya.content.cloneNode(true)]); if (g.clave === HUECOS) poner(juntos.map(x => x.content.cloneNode(true))); poner(g.filas); } else for (const f of g.filas) f.hidden = true;
+        }
+        poner(lasDeTodas.filter(f => f.hidden));
+        return { enOrden: lista.flatMap(g => g.filas), sola: lista.length > 1 && abiertas.length === 1 };
+    }
+    /** Lo que hace la cabecera de una sección: abrirla o plegarla, o dejarla sola (si ya lo está, abrir todas). */
+    function tocarSeccion(id: string, solo: boolean): void {
+        const plegado = plegadoAhora(), cabs = todos('#tareas-t > .item.cabecera').map(x => x.dataset.id ?? '');
+        const abiertas = () => cabs.filter(seAbre);
+        conSeccionQuieta(id, () => {
+            if (!solo) plegado.alternar(id);
+            else if (abiertas().length === 1 && abiertas()[0] === id && cabs.some(k => seAbre(k) !== comoEmpieza(k))) plegado.olvidar();
+            else plegado.soloEsta(id);
+            // todas abiertas, una por una: ya no hay foco en ninguna, y un proyecto nuevo llega abierto
+            if (abiertas().length === cabs.length && cabs.every(comoEmpieza)) plegado.olvidar();
+        });
+    }
+    // los que rigen también en la revisión: de qué parte del trabajo es (dia.css los deja a la vista)
+    const EN_REVISION = ['mundo', 'area', 'estado'];
+    // un filtro de «tareas»: rige la opción elegida, y si ya regía se suelta. En los de varias, se suma a las elegidas
     function elegirFiltro(id: string): void {
         const i = id.indexOf(':'), g = id.slice(0, i), k = id.slice(i + 1);
-        if (g === 'modo') estado.tm = (estado.tm || 'semana') === k ? 'semana' : k;
-        else if (g === 'area') estado.area = estado.area === k ? '' : k;
+        const alternar = (xs: string[] = []) => (xs.includes(k) ? xs.filter(x => x !== k) : [...xs, k]);
+        // la revisión no lleva los demás: elegir uno es pedir la lista
+        if (!EN_REVISION.includes(g) && ordenT() === DE_FABRICA) estado.ordenC = IMPORTANCIA;
+        if (g === 'modo') estado.tm = (estado.tm || 'todas') === k ? 'todas' : k;
+        else if (g === 'tamano') estado.tz = estado.tz === k ? '' : k;
+        else if (g === 'clase') estado.tc = estado.tc === k ? '' : k;
+        else if (g === 'ver') estado.vp = !estado.vp;
+        else if (g === 'mundo') estado.mundo = estado.mundo === k ? '' : k;
+        else if (g === 'area') estado.tar = alternar(estado.tar);
+        else if (g === 'estado') estado.tes = alternar(estado.tes);
         else if (g === 'dueno') estado.dueno = estado.dueno === k ? '' : k;
         else return;
         guardar(); aplicar();
     }
     // un grupo plegado (el área, el responsable): sus opciones en un menú bajo él, cada una con su cuenta; la que rige,
-    // con la ✓ de la de ahora (`marcada`), y elegirla la suelta
+    // con la ✓ de la de ahora (`marcada`), y elegirla la suelta. En uno de varias el menú sigue abierto y la lista de atrás se
+    // filtra con cada clic; se cierra con ⎋ o un clic afuera
     async function abrirFiltro(g: HTMLElement, donde: { x: number; y: number }): Promise<void> {
-        const { nombre, opciones } = leerGrupo(g);
-        const elegida = await ui.menu(opciones.map(o => ({
-            id: o.id, label: o.nombre, description: [o.cuenta ?? '', o.si ? 'clic: soltarlo' : ''].filter(x => x !== '').join(' · '),
-            ...o.si ? { marcada: true } : {},
-        })), donde, nombre);
+        const { nombre, varias } = leerGrupo(g);
+        const clave = g.dataset.grupo ?? '';
         // el de proyectos tiene su estado (vista.ts, `elegirFiltroProy`); los demás son de «tareas»
-        if (elegida) (g.querySelector('.filtros-op[data-accion="proy-filtro"]') ? elegirFiltroProy : elegirFiltro)(elegida.id);
+        const elegir = g.querySelector('.filtros-op[data-accion="proy-filtro"]') ? elegirFiltroProy : elegirFiltro;
+        // el grupo de ahora: con el menú abierto la lista se puede haber repintado
+        const ahora = () => (g.isConnected ? g : raiz.querySelector<HTMLElement>(`#revisar .filtros-grupo[data-grupo="${CSS.escape(clave)}"]`) ?? g);
+        const opciones = () => leerGrupo(ahora()).opciones.map(o => ({
+            id: o.id, label: o.nombre, description: [o.cuenta ?? '', o.si ? 'clic: soltarlo' : ''].filter(x => x !== '').join(' · '),
+            ...o.marca ? { icono: o.marca } : {}, ...o.si ? { marcada: true } : {},
+        }));
+        const deEntrada = opciones();
+        const elegida = await ui.menu(deEntrada, donde, varias ? `${nombre}: una o varias` : nombre, varias ? { alternar: i => {
+            elegir(deEntrada[i].id);
+            // las mismas y en su orden, aunque la lista haya cambiado entre medio
+            const hoy = new Map(opciones().map(o => [o.id, o]));
+            return deEntrada.map(o => hoy.get(o.id) ?? { id: o.id, label: o.label });
+        } } : {});
+        if (elegida) elegir(elegida.id);
     }
-    // un filtro de proyectos: el área elige una («todas» las suelta, y otro clic en la que rige, también); «ver
+    // un filtro de proyectos: un campo (el área, quién) elige un valor, y otro clic en el que rige lo suelta; «ver
     // cerrados» y «no calza con el PMO» se prenden y apagan
     function elegirFiltroProy(id: string): void {
         const i = id.indexOf(':'), g = id.slice(0, i), v = id.slice(i + 1);
         if (g === 'ver' && v === 'cerrados') estado.pc = !estado.pc;
-        else if (g === 'desacuerdo' || g === 'area' || g === 'papel' || g === 'proximo') { const pf = { ...(estado.pf || {}) }; pf[g] = pf[g] === v ? '' : v; estado.pf = pf; }
+        else if (g === 'desacuerdo' || g === 'papel' || g === 'proximo' || g.startsWith('campo.')) { const pf = { ...(estado.pf || {}) }; pf[g] = pf[g] === v ? '' : v; estado.pf = pf; }
         else return;
         guardar(); aplicarProyectos();
     }
+    // los campos que filtran una lista (campos-grupo.ts): cada grupo `campo.<clave>` que ofrece, con lo elegido; «-» deja las que
+    // no dicen nada. Lo elegido en otra lista que aquí nadie dice no rige: la dejaría vacía, sin una opción marcada que lo
+    // explique. `menos`: sin ese grupo (para contar sus opciones)
+    const camposQueRigen = (lista: ParentNode) => {
+        const rigen = [...lista.querySelectorAll<HTMLElement>('.filtros-grupo[data-grupo^="campo."]')].map(gr => {
+            const g = gr.dataset.grupo ?? '', v = (estado.pf || {})[g] || '';
+            return [g, [...gr.querySelectorAll<HTMLElement>('.filtros-op')].some(o => o.dataset.id === `${g}:${v}`) ? v : ''] as const;
+        });
+        const pasa = (f: HTMLElement, g: string, v: string) => !v || (f.getAttribute(`data-f-${g.slice('campo.'.length)}`) ?? '') === (v === '-' ? '' : v);
+        return { rigen, pasa, pasan: (f: HTMLElement, menos = '') => rigen.every(([g, v]) => g === menos || pasa(f, g, v)), alguno: rigen.some(([, v]) => v) };
+    };
     // la pantalla de proyectos: las filas llegan en su orden de siempre (`data-orden`), por estado, cada sección con su
-    // cabecera (seccion(): en ejecución, por partir…) y su separador. Aquí se filtran por todas las palabras y por el
-    // área, los cerrados se esconden salvo que se pidan o se busquen, las secciones plegadas esconden sus filas (salvo
+    // cabecera (seccion(): en ejecución, por partir…, o una por valor del campo elegido) y su separador. Aquí se filtran por todas las
+    // palabras y por sus campos, los cerrados se esconden salvo que se pidan o se busquen, las secciones plegadas esconden sus filas (salvo
     // buscando: ahí se abre lo que calza), y se ordenan por la opción elegida: entonces van sin secciones, y lo vacío
     // siempre al final; empatadas, en su orden de siempre
     const proyectosVisibles = () => todos('#proyectos .proy, #iniciativas .proy').filter(f => !f.hidden);
@@ -300,9 +563,10 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         const hay = (g: string) => !!lista.querySelector(`.filtros-grupo[data-grupo="${g}"]`);
         const papel = hay('papel') ? pf.papel || '' : '', proximo = hay('proximo') ? pf.proximo || '' : '';
         const texto = conTodas(partes);
-        const pasa = (f: HTMLElement, p = papel, x = proximo) => texto(f) && (!p || f.dataset.papel === p) && (!x || f.dataset.proximo === x);
+        const cf = camposQueRigen(lista);
+        const pasa = (f: HTMLElement, p = papel, x = proximo, menos = '') => texto(f) && cf.pasan(f, menos) && (!p || f.dataset.papel === p) && (!x || f.dataset.proximo === x);
         const filas = [...c.querySelectorAll<HTMLElement>('.ini')];
-        const abrir = partes.length > 0 || !!papel || !!proximo;
+        const abrir = partes.length > 0 || !!papel || !!proximo || cf.alguno;
         const conAlguna = new Set(filas.filter(f => !f.classList.contains('ini-cabeza') && pasa(f)).map(f => f.dataset.grupo ?? ''));
         const ideasCon = new Set(filas.filter(f => f.dataset.idea === '1' && pasa(f)).map(f => f.dataset.grupo ?? ''));
         let n = 0;
@@ -325,10 +589,12 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         // los filtros: el que rige y cuántas deja cada uno, con lo demás que está filtrado
         marcarFiltros(lista, 'papel', papel);
         marcarFiltros(lista, 'proximo', proximo);
+        for (const [g, v] of cf.rigen) marcarFiltros(lista, g, v);
         for (const b of lista.querySelectorAll<HTMLElement>('.filtros-op[data-accion="proy-filtro"]')) {
             const id = b.dataset.id ?? '', i = id.indexOf(':'), g = id.slice(0, i), v = id.slice(i + 1);
             if (g === 'papel') contarFiltro(b, filas.filter(f => pasa(f, v, proximo)).length);
             else if (g === 'proximo') contarFiltro(b, filas.filter(f => pasa(f, papel, v)).length);
+            else if (g.startsWith('campo.')) contarFiltro(b, filas.filter(f => pasa(f, papel, proximo, g) && cf.pasa(f, g, v)).length);
         }
         return [n, filas.length];
     };
@@ -343,10 +609,9 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             const cuenta = $('proyectos-cuenta'); if (cuenta) cuenta.textContent = buscando ? `${ni} de ${totalI}` : '';
             return;
         }
-        // el área y el orden rigen si la lista los ofrece (los negocios no filtran por área ni ordenan por fase): lo
-        // elegido queda recordado para la lista que sí
+        // un filtro y el orden rigen si la lista los ofrece (los negocios no ordenan por fase): lo elegido queda recordado
+        // para la lista que sí
         const lista = c.closest('.proy-lista') ?? raiz;
-        const area = lista.querySelector('.filtros-grupo[data-grupo="area"]') ? (estado.pf || {}).area || '' : '';
         // rige si la lista lo ofrece: en el orden de su barra, o en el nombre de una columna de la tabla
         const k = COLS_P.includes(estado.ordenP ?? '')
             && lista.querySelector(`.ord[data-id="proyectos:${estado.ordenP}"], .encabezado [data-orden-p="${estado.ordenP}"]`) ? estado.ordenP! : '';
@@ -356,7 +621,7 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         // el encabezado (componentes/encabezado.ts): la que rige, en el color del orden puesto (sin ninguna, «estado»: el de
         // siempre); su globo dice que otro clic vuelve
         for (const s of todos<HTMLElement>('.encabezado [data-orden-p]')) {
-            const si = s.dataset.ordenP === (k || 'estado');
+            const si = s.dataset.ordenP === (k || (c.dataset.agrupada ? '' : 'estado'));
             s.classList.toggle('si', si);
             s.title = s.title.replace(VUELVE, '') + (si && k ? VUELVE : '');
         }
@@ -366,18 +631,20 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             s.title = s.title.replace(/ \(clic: volver.*\)$/, '') + (si ? ' (clic: volver al orden de siempre)' : '');
         }
         const proys = filas.filter(f => f.classList.contains('proy'));
-        // lo que deja pasar cada filtro (componentes/filtros.ts): la búsqueda, el área y los cerrados
-        const pasaArea = (f: HTMLElement, a: string) => !a || f.dataset.unidad === a;
-        const pasaCerrado = (f: HTMLElement, si: boolean) => f.dataset.sec !== 'cerrado' || si || buscando;
+        // lo que deja pasar cada filtro (componentes/filtros.ts): la búsqueda, los campos y los cerrados
+        const pasaCerrado = (f: HTMLElement, si: boolean) => f.dataset.cerrado !== '1' || si || buscando;
         // «no calza con el PMO»: solo los de estado propio distinto del de su fuente (proyectos.ts, `desacuerdo`), cerrados
         // también: uno cerrado a mano que su fuente no cerró es de los que hay que corregir allá
         const otro = lista.querySelector('.filtros-grupo[data-grupo="desacuerdo"]') ? (estado.pf || {}).desacuerdo || '' : '';
         const pasaOtro = (f: HTMLElement, si: string) => !si || f.dataset.desacuerdo === '1';
-        const pasaCerradoU = (f: HTMLElement) => pasaCerrado(f, !!estado.pc || !!otro);
+        // «ver cerrados» rige si la lista tiene ese filtro: sin él no habría cómo apagarlo
+        const cerrados = !!estado.pc && !!lista.querySelector('.filtros-grupo[data-grupo="ver"]');
+        const pasaCerradoU = (f: HTMLElement) => pasaCerrado(f, cerrados || !!otro);
+        const cf = camposQueRigen(lista);
         let n = 0;
         const porSec = new Map<string, number>();
         for (const f of proys) {
-            const pasa = conTodas(partes)(f) && pasaArea(f, area) && pasaCerradoU(f) && pasaOtro(f, otro);
+            const pasa = conTodas(partes)(f) && pasaCerradoU(f) && pasaOtro(f, otro) && cf.pasan(f);
             if (pasa) porSec.set(f.dataset.sec ?? '', (porSec.get(f.dataset.sec ?? '') ?? 0) + 1);
             f.hidden = !pasa || (!k && !buscando && plegada(f.dataset.sec ?? ''));
             f.classList.toggle('primera', !f.hidden && n === 0 && buscando);
@@ -396,15 +663,18 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         const cuenta = $('proyectos-cuenta');
         if (cuenta) cuenta.textContent = buscando ? `${n + ni} de ${proys.length + totalI}` : '';
         // los filtros: el que rige y cuántas deja cada opción, con lo demás que está filtrado
-        marcarFiltros(lista, 'area', area);
-        marcarFiltros(lista, 'ver', estado.pc ? 'cerrados' : '');
+        marcarFiltros(lista, 'ver', cerrados ? 'cerrados' : '');
         marcarFiltros(lista, 'desacuerdo', otro);
+        for (const [g, v] of cf.rigen) marcarFiltros(lista, g, v);
         const texto = conTodas(partes);
         for (const b of lista.querySelectorAll<HTMLElement>('.filtros-op[data-accion="proy-filtro"]')) {
             const id = b.dataset.id ?? '', i = id.indexOf(':'), g = id.slice(0, i), v = id.slice(i + 1);
-            contarFiltro(b, proys.filter(f => texto(f) && (g === 'area' ? pasaArea(f, v) && pasaCerradoU(f) && pasaOtro(f, otro)
-                : g === 'desacuerdo' ? pasaArea(f, area) && pasaOtro(f, v)
-                    : pasaArea(f, area) && pasaOtro(f, otro) && f.dataset.sec === 'cerrado')).length);
+            if (g.startsWith('campo.')) {
+                contarFiltro(b, proys.filter(f => texto(f) && pasaCerradoU(f) && pasaOtro(f, otro) && cf.pasan(f, g) && cf.pasa(f, g, v)).length);
+                continue;
+            }
+            contarFiltro(b, proys.filter(f => texto(f) && cf.pasan(f) && (g === 'desacuerdo' ? pasaOtro(f, v)
+                : pasaOtro(f, otro) && f.dataset.cerrado === '1')).length);
         }
     }
     // un texto del resumen de un proyecto, cortado a seis líneas sin partir ninguna: al final del último bloque que
@@ -454,6 +724,8 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
     // (`viendo-detalle`) arriba de todo, y «‹» o ⎋ vuelven a la lista donde estaba. Se pone de nuevo en cada repintado;
     // si no hay un detalle que ver (otra subvista), se ve la lista igual
     let detalleAbierto = false, listaEn = 0;
+    // las listas con columnas corren de lado, y en el escritorio también hacia abajo, en su marco (web/tabla.ts)
+    const tablas = montarTablas(raiz);
     const unaColumna = () => { const l = raiz.querySelector<HTMLElement>('.proy-lista'); return !!l && getComputedStyle(l.parentElement!).gridTemplateColumns.split(' ').length < 2; };
     const marcarDetalle = () => raiz.querySelector<HTMLElement>('.proy-dos')?.classList.toggle('viendo-detalle', detalleAbierto);
     const abrirDetalle = () => {
@@ -463,7 +735,7 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
     };
     const volverALista = () => {
         detalleAbierto = false; marcarDetalle();
-        raiz.scrollTop = listaEn;
+        raiz.scrollTop = listaEn; tablas.restaurar();
     };
     // elegir un proyecto: se marca al tiro y se pide su detalle (la derecha la cambia el Dashboard)
     const elegirProy = (f: HTMLElement | undefined) => {
@@ -485,19 +757,21 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
     // abre web/campos.ts, con el clic de siempre); ⎋ la suelta; ↑ ↓ cambian de fila en la misma columna. Ninguna letra
     let celdaP: number | null = null;
     const celdasDe = (f: Element | null) => (f ? [...f.querySelectorAll<HTMLElement>('.celda[data-accion="campo-editar"]')] : []);
-    function marcarCelda(): void {
+    /** `verla`: con el teclado, que la elegida no quede tapada por el nombre fijo ni fuera del borde (un repintado no mueve nada) */
+    function marcarCelda(verla = false): void {
         for (const c of todos('.proy .celda.elegida')) { c.classList.remove('elegida'); c.removeAttribute('aria-selected'); }
         const cs = celdasDe(raiz.querySelector('.proy.activa'));
         if (celdaP === null || !cs.length) return;
         const c = cs[Math.min(celdaP, cs.length - 1)];
         c.classList.add('elegida'); c.setAttribute('aria-selected', 'true');
+        if (verla) tablas.aLaVista(c);
     }
     function teclaCelda(k: string): boolean {
         const cs = celdasDe(raiz.querySelector('.proy.activa'));
         if (!cs.length) { celdaP = null; return false; }
-        if (k === 'ArrowRight') { celdaP = celdaP === null ? 0 : Math.min(cs.length - 1, celdaP + 1); marcarCelda(); return true; }
+        if (k === 'ArrowRight') { celdaP = celdaP === null ? 0 : Math.min(cs.length - 1, celdaP + 1); marcarCelda(true); return true; }
         if (celdaP === null) return false;
-        if (k === 'ArrowLeft') { celdaP = celdaP === 0 ? null : celdaP - 1; marcarCelda(); return true; }
+        if (k === 'ArrowLeft') { celdaP = celdaP === 0 ? null : celdaP - 1; marcarCelda(true); return true; }
         if (k === 'Escape') { celdaP = null; marcarCelda(); return true; }
         if (k === 'Enter' || k === ' ') { cs[Math.min(celdaP, cs.length - 1)].click(); return true; }
         return false;
@@ -544,9 +818,9 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         return { nombre: v('per-nombre'), descripcion: v('per-desc'), tipo: form.classList.contains('tipo-comando') ? 'comando' : 'mensaje',
             skill: v('per-skill'), texto: v('per-mensaje'), destino: form.dataset.destino ?? 'hilo',
             comando: v('per-comando'), hilo: v('per-hilo'), max: v('per-max'), args: v('per-args'),
-            cuando: v('per-cuando'), carpeta: v('per-carpeta'), activo: !!$<HTMLInputElement>('per-activo')?.checked,
-            despues: todos('[data-per-tras].activa').map(x => x.dataset.perTras ?? '').filter(Boolean),
-            padre: raiz.querySelector<HTMLElement>('[data-per-padre].activa')?.dataset.perPadre ?? '' };
+            cuando: v('per-cuando'), al: v('per-al'), que: v('per-que'), direccion: v('per-direccion'), quien: v('per-quien'), carpeta: v('per-carpeta'), activo: marcado($('per-activo')),
+            despues: todos('[data-per-tras]').filter(marcado).map(x => x.dataset.perTras ?? '').filter(Boolean),
+            padre: raiz.querySelector<HTMLElement>('[data-per-padre][aria-pressed="true"]')?.dataset.perPadre ?? '' };
     };
     /** Lo que le va a llegar al agente: la skill y lo que va después, a la vista mientras se escribe. */
     const decirPrompt = () => {
@@ -566,13 +840,12 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
     raiz.addEventListener('input', e => {
         const t = e.target as HTMLInputElement;
         if (t.id === 'per-cuando') { clearTimeout(esperaHorario); const c = t.value; esperaHorario = window.setTimeout(() => enviar({ tipo: 'per-horario', valor: c }), 350); return; }
+        if (t.id === 'per-al') { $('form-per')!.classList.toggle('con-al', !!t.value.trim()); return; }
         if (t.id === 'per-skill-filtro') { filtrarSkills(); return; }
         if (t.id === 'per-mensaje') { decirPrompt(); return; }
         if (t.id === 'buscar-p') { estado.pq = t.value; guardar(); aplicarProyectos(); return; }
         if (t.id === 'buscar-t') { estado.tq = t.value; guardar(); aplicarTareas(); return; }
         if (t.classList.contains('buscar-c')) { estado.cq = { ...estado.cq, [t.dataset.bloque ?? '']: t.value }; guardar(); aplicarCorreo(); return; }
-        if (t.id !== 'buscar') return;
-        estado.q = t.value; estado.todas = false; guardar(); aplicar();
     });
     raiz.addEventListener('change', e => {
         const t = e.target as HTMLInputElement;
@@ -585,7 +858,7 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         const tipo = t.closest<HTMLElement>('[data-per-tipo]');
         if (tipo) {
             const f = $('form-per')!; f.classList.remove('tipo-mensaje', 'tipo-comando'); f.classList.add(`tipo-${tipo.dataset.perTipo}`);
-            for (const x of todos('[data-per-tipo]')) x.classList.toggle('activa', x === tipo);
+            for (const x of todos('[data-per-tipo]')) ponerUna(x, x === tipo);
             return;
         }
         // a quién: un agente (sus skills, su casilla) o un hilo nuevo (con su nombre, su carpeta y sus argumentos)
@@ -596,15 +869,13 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             f.dataset.destino = destino.dataset.perDestino ?? 'hilo';
             f.classList.toggle('destino-hilo', f.dataset.destino === 'hilo');
             f.classList.toggle('destino-agente', f.dataset.destino !== 'hilo');
-            for (const x of todos('[data-per-destino]')) x.classList.toggle('activa', x === destino);
+            for (const x of todos('[data-per-destino]')) ponerUna(x, x === destino);
             pedirSkills();
             return;
         }
         // de quién cuelga cada hilo que abre: uno solo (o nadie)
         const padre = t.closest<HTMLElement>('[data-per-padre]');
-        if (padre) { e.preventDefault(); for (const x of todos('[data-per-padre]')) x.classList.toggle('activa', x === padre); return; }
-        const tras = t.closest<HTMLElement>('[data-per-tras]');
-        if (tras) { e.preventDefault(); tras.classList.toggle('activa'); return; }
+        if (padre) { e.preventDefault(); for (const x of todos('[data-per-padre]')) ponerUna(x, x === padre); return; }
         const h = t.closest<HTMLElement>('[data-per-horario]');
         if (h) { const c = $<HTMLInputElement>('per-cuando')!; c.value = h.dataset.perHorario ?? ''; enviar({ tipo: 'per-horario', valor: c.value }); return; }
         const sk = t.closest<HTMLElement>('[data-skill]');
@@ -621,7 +892,7 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             m.focus(); m.setSelectionRange(m.value.length, m.value.length);
         }
     }, true);
-    // arrastrar una tarjeta (`data-arrastra`, la de «foco») a una casilla (`data-suelta`): la acción de la casilla, con
+    // arrastrar una tarjeta (`data-arrastra`, una fila de «tareas») a una casilla (`data-suelta`): la acción de la casilla, con
     // «<casilla>|<tarjeta>» como valor
     let arrastrada = '';
     raiz.addEventListener('dragstart', e => {
@@ -658,18 +929,22 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         const t = e.target as HTMLElement;
         const u = t.closest<HTMLElement>('[data-url]');
         if (u) { e.preventDefault(); e.stopPropagation(); enviar({ tipo: 'url', url: u.dataset.url }); return; }
-        const ot = t.closest<HTMLElement>('[data-orden-t]');
-        if (ot) { estado.to = ot.dataset.ordenT ?? ''; guardar(); aplicar(); return; }
-        // el orden de «tareas» (componentes/orden.ts): la opción que rige, otra vez, vuelve a la urgencia
+        // el orden de «tareas» (componentes/orden.ts): la opción que rige, otra vez, vuelve a la revisión
         const oc = t.closest<HTMLElement>('.orden [data-accion="orden-grupo"][data-id^="tareas:"]');
-        if (oc) { const k = (oc.dataset.id ?? '').slice(7); estado.ordenC = estado.ordenC === k ? '' : k; guardar(); aplicarTareas(); return; }
-        if (t.closest('#tareas-t-mas')) { estado.tm = 'todas'; guardar(); aplicarTareas(); return; }
+        if (oc) { const k = (oc.dataset.id ?? '').slice(7); estado.ordenC = k === DE_FABRICA || ordenT() === k ? '' : k; guardar(); aplicarTareas(); return; }
+        // una sección de «tareas» (por proyecto): su ◎ la deja sola o abre todas; lo demás de su cabecera la abre o la pliega
+        const ts = t.closest<HTMLElement>('#tareas-t [data-accion="tareas-solo"], #tareas-t [data-accion="tareas-seccion"]');
+        if (ts) { tocarSeccion(ts.dataset.id ?? '', ts.dataset.accion === 'tareas-solo'); return; }
         // los filtros de «tareas» (componentes/filtros.ts): uno plegado abre su menú; una opción rige, y otro clic en la
-        // que rige la suelta (el modo vuelve a «esta semana»; el área y el responsable, a ninguno)
+        // que rige la suelta (el modo vuelve a «todas»; el mundo y el responsable, a ninguno)
         const fa = t.closest<HTMLElement>('.filtros [data-accion="filtro-abrir"]');
         if (fa) { void abrirFiltro(fa, entidades.dondeDe(e, fa)); return; }
         const fo = t.closest<HTMLElement>('.filtros [data-accion="filtro"]');
         if (fo) { elegirFiltro(fo.dataset.id ?? ''); return; }
+        // «verlas», en la lista vacía de «mías» (dia.ts, `vaciaDeMias`); y desde Táctica, la lista se abre con ellas
+        if (t.closest('[data-accion="ver-demas"]')) { estado.dueno = 'otros'; guardar(); aplicar(); return; }
+        if (t.closest('[data-accion="ver-proximas"]')) { estado.vp = true; guardar(); aplicar(); return; }
+        if (t.closest('[data-accion="revisar"][data-valor="otros"]')) { estado.dueno = 'otros'; guardar(); }
         const pfo = t.closest<HTMLElement>('.filtros [data-accion="proy-filtro"]');
         if (pfo) { elegirFiltroProy(pfo.dataset.id ?? ''); return; }
         // el orden de proyectos (componentes/orden.ts): la opción que rige, otra vez, vuelve al orden de siempre
@@ -700,12 +975,17 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         if (t.closest('#proy-det [data-accion="proy-volver"]')) { volverALista(); return; }
         // su ✕: el Dashboard lo deja sin elegir y repinta (lo manda el manejador general); aquí, que no quede abierto
         if (t.closest('#proy-det [data-accion="proy-cerrar"]')) { detalleAbierto = false; marcarDetalle(); }
-        const fp = t.closest<HTMLElement>('.proy[data-accion="proy-sel"]');
-        // el ⋯ de una fila, o el estado de una iniciativa que se cambia aquí: la elige y abre su menú (las acciones, o el
-        // vocabulario de estados: lo manda el manejador general)
-        if (fp && t.closest('.menu-fila, .item-menu, .ini-estado[data-accion]')) elegirProy(fp);
-        // elegir uno (en la tabla extendida, que no muestra el detalle, vuelve a la lista: proyectos.ts)
-        else if (fp) { e.preventDefault(); if (!t.closest('.celda')) celdaP = null; elegirProy(fp); marcarCelda(); return; }
+        // un proyecto lo abre solo su nombre: el resto de la fila es de sus celdas, y un clic al lado de una vacía no abre
+        // otra cosa. Con el dedo no se apunta fino: en el teléfono lo abre todo lo que no sea una celda, una columna o una acción. Su ⋯ y el estado de
+        // una iniciativa abren su menú sin elegirla (el manejador general)
+        const fp = t.closest<HTMLElement>('.proy');
+        if (fp && (t.closest('[data-accion="proy-sel"]') || (document.body.classList.contains('angosto')
+            && !t.closest('.item-fin, .col-p, .celda, .menu-fila, .ini-estado[data-accion]')))) {
+            e.preventDefault(); celdaP = null; elegirProy(fp); marcarCelda(); return;
+        }
+        // una columna que solo se lee dice lo de su globo (el clic lo esconde, y con el dedo no hay); una celda, web/campos.ts
+        const solo = fp && !t.closest('.celda, .enc-celda, [data-accion]') ? t.closest<HTMLElement>('.col-p, .item-meta > *') : null;
+        if (solo?.title) { ui.estado(solo.title.replace(/\s*\n\s*/g, ' · '), 6000); return; }
         // un enlace del README: lo abre el Dashboard (un archivo del repositorio o una pestaña)
         const ln = t.closest<HTMLAnchorElement>(':is(.proy-readme, .det-md, .det-campos, .det-doc) a[href]');
         if (ln) {
@@ -714,10 +994,10 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             enviar({ tipo: 'accion', accion: 'proy-enlace', valor: ln.getAttribute('href') ?? '', datos: base });
             return;
         }
-        const m = t.closest<HTMLElement>('[data-modo-tareas]');
-        if (m) { estado.modo = m.dataset.modoTareas ?? ''; estado.q = ''; estado.todas = false; guardar(); const b = $<HTMLInputElement>('buscar'); if (b) b.value = ''; aplicar(); return; }
-        if (t.closest('#tareas-mas')) { estado.todas = true; guardar(); aplicar(); return; }
+        // el detalle de la tarea elegida: «‹» vuelve a la lista (en una columna); un clic en una fila lo abre
+        if (t.closest('#tarea-lado [data-accion="lado-volver"]')) { dejarLado(); return; }
         const a = t.closest<HTMLElement>('[data-accion]');
+        if (a?.dataset.accion === 'tareas-elegir') { verLado(a); return; }
         // el ✓ tacha la fila al tiro, en cualquier lista (la de tareas, Hacer de Táctica, un bloque): hecha, sale cuando el
         // proveedor termina (tareas.ts); si no, vuelve como estaba y se dice por qué
         // (también los ✓ de la columna de acciones: la fila se tacha y el ✓ es un círculo que se llena mientras el
@@ -740,7 +1020,6 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         const menu = fila?.querySelector<HTMLElement>('.menu-fila[data-accion], .item-menu[data-accion]');
         if (!menu?.dataset.accion) return;
         e.preventDefault();
-        if (fila?.classList.contains('proy')) elegirProy(fila as HTMLElement);
         enviar({ tipo: 'accion', accion: menu.dataset.accion, valor: menu.dataset.valor, donde: entidades.dondeDe(e) });
     });
 
@@ -753,6 +1032,8 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         tecla(e, activo);
     });
     function tecla(e: KeyboardEvent, activo: Element | null): void {
+        // en un «sí o no» con el foco, ⏎ y espacio son suyos (es un <button>): si no, el espacio sería un atajo
+        if ((e.key === ' ' || e.key === 'Enter') && !e.metaKey && !e.ctrlKey && activo?.matches('button.si-no')) return;
         // escribiéndole al agente sobre una reunión: las letras son del campo; ⌘⏎ envía, ⎋ sale del campo
         if (activo?.id === 'ev-texto') {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); $('ev-enviar')?.click(); return; }
@@ -783,12 +1064,6 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         if (bp && e.key === 'Escape' && !unaColumna() && raiz.querySelector('#proy-det .det-cab')) { e.preventDefault(); enviar({ tipo: 'accion', accion: 'proy-cerrar' }); return; }
         if (bp && e.key === 'Escape') { e.preventDefault(); enviar({ tipo: 'accion', accion: 'dia' }); return; }
         if (bp && e.key === '/') { e.preventDefault(); bp.focus(); return; }
-        const b = $<HTMLInputElement>('buscar');
-        if (b && activo === b) {           // escribiendo: las letras son de la búsqueda
-            if (e.key === 'Escape') { e.preventDefault(); if (b.value) { b.value = ''; estado.q = ''; guardar(); aplicar(); } else b.blur(); }
-            else if (e.key === 'Enter') { e.preventDefault(); const f = visibles()[0]; if (f) enviar({ tipo: 'accion', accion: f.dataset.accion, valor: f.dataset.valor, nuevo: e.metaKey || e.ctrlKey }); }
-            return;
-        }
         // la ficha de una tarea: ⏎ la acción principal, ← → la propuesta anterior o siguiente, ⎋ vuelve a hoy
         // escribiendo en la ficha (el porqué de una lectura): las teclas son del campo, y ⎋ sale de él
         if ($('ficha-tarea') && escribiendoEn(activo) && raiz.contains(activo)) {
@@ -820,23 +1095,53 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
         }
         if (bc && e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !escribiendoEn(activo)) { e.preventDefault(); bc.focus(); return; }
         const bt = $<HTMLInputElement>('buscar-t');
+        // en «tareas», ↑ ↓ eligen otra (también desde el buscador): sus acciones, abajo
+        if ($('tareas-t') && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
+            && (activo === bt || !escribiendoEn(activo))) { e.preventDefault(); moverTarea(e.key === 'ArrowDown' ? 1 : -1); return; }
         if (bt && activo === bt) {
             if (e.key === 'Escape') { e.preventDefault(); if (bt.value) { bt.value = ''; estado.tq = ''; guardar(); aplicarTareas(); } else bt.blur(); return; }
             if (e.key !== 'Enter') return;
         }
         if (bt && e.key === '/') { e.preventDefault(); bt.focus(); return; }
-        if ($('revisar') && e.key === 'Enter') {
+        // en «tareas», ⏎ abre la elegida: su ficha (o su hilo, si no tiene). En la pestaña de un proveedor, la primera
+        if ($('tareas-t') && e.key === 'Enter') {
+            const f = tareasVisibles().find(x => x.classList.contains('activa')) ?? tareasVisibles()[0];
+            if (f) { e.preventDefault(); enviar({ tipo: 'accion', accion: 'tareas-soltar', valor: `ver|${f.dataset.valor}` }); return; }
+        } else if ($('revisar') && e.key === 'Enter') {
             const f = raiz.querySelector<HTMLElement>('#revisar .tarea:not([hidden])');
             if (f) { e.preventDefault(); enviar({ tipo: 'accion', accion: f.dataset.accion, valor: f.dataset.valor }); return; }
         }
         if (e.metaKey || e.ctrlKey || e.altKey) return;    // los atajos con modificador son del navegador
         // lo que queda (una letra, ⎋) es un atajo del dashboard: no si se está escribiendo en otro campo suyo
         if (escribiendoEn(activo)) return;
-        if (e.key === '/') { e.preventDefault(); b?.focus(); return; }
+        // el detalle de la tarea elegida: ⎋ vuelve a la lista (en una columna) o lo cierra, como su ✕
+        if (e.key === 'Escape' && $('tarea-lado')?.querySelector('.det-cab')) {
+            if (ladoSolo()) { if (ladoDe) { e.preventDefault(); dejarLado(); return; } }
+            else { e.preventDefault(); enviar({ tipo: 'accion', accion: 'lado-cerrar' }); return; }
+        }
         // un correo abierto al lado de la lista: ⎋ lo cierra y deja la lista
         if (e.key === 'Escape' && raiz.querySelector('.dividido')) { enviar({ tipo: 'accion', accion: 'item-volver' }); return; }
         if (e.key === 'Escape') { enviar({ tipo: 'accion', accion: 'volver' }); return; }
         if (e.key.length === 1) { e.preventDefault(); enviar({ tipo: 'tecla', k: e.key }); }
+    }
+
+    /** Lo abierto en una parte que se va a repintar y hasta dónde se leía: lo que devuelve lo repone si sigue siendo del mismo
+     *  (`data-mismo`: llegaron sus pendientes, su README); de otro, parte de arriba. */
+    function lugarEn(id: string): () => void {
+        const el = $(id);
+        const mismo = el?.querySelector<HTMLElement>('[data-mismo]')?.dataset.mismo;
+        const abiertos = [...el?.querySelectorAll<HTMLElement>('details[open][data-k], .entero[data-k]') ?? []].map(x => x.dataset.k ?? '');
+        const arriba = el?.scrollTop ?? 0;
+        return () => {
+            const ahora = $(id);
+            if (!ahora) return;
+            if (!mismo || ahora.querySelector<HTMLElement>('[data-mismo]')?.dataset.mismo !== mismo) { ahora.scrollTop = 0; return; }
+            for (const k of abiertos) {
+                const x = ahora.querySelector<HTMLElement>(`[data-k="${CSS.escape(k)}"]`);
+                if (x instanceof HTMLDetailsElement) x.open = true; else if (x) { x.classList.add('entero'); x.style.maxHeight = ''; }
+            }
+            ahora.scrollTop = arriba;
+        };
     }
 
     const vista: VistaDia = {
@@ -847,8 +1152,9 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             esperanLienzo.delete(id);
             quien.fuente.postMessage({ lienzo: 'respuesta', id: quien.suyo, ...respuesta }, '*');
         },
+        barra: ponerBarra,
         pintar(html, barra = '') {
-            if (barra !== barraPintada) { barraDia.innerHTML = barra; barraPintada = barra; }
+            ponerBarra(barra);
             const activo = document.activeElement as HTMLInputElement | null;
             // el foco se recupera solo si estaba en el dashboard: si no, es de la barra o de un hilo
             const adentro = !!activo && raiz.contains(activo);
@@ -860,14 +1166,19 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
             const previo = ta ? { ev: ta.dataset.evento, v: ta.value, foco: (activo as Element | null) === ta, s: ta.selectionStart } : null;
             // lo que se escribe en una barra de mensaje (web/mensaje.ts) sale igual al repintar; el foco y el cursor, también
             const enMensaje = mensajes.foco(dia);
+            // y lo de un campo de una tarjeta de Táctica (web/tarjeta-campo.ts): el texto lo pinta Táctica; el foco, aquí
+            const enCampo = campos.foco(dia);
+            // y en el detalle de un proyecto, lo abierto y hasta dónde se iba leyendo
+            // (y en el de la tarea elegida)
+            const volver = [lugarEn('proy-det'), lugarEn('tarea-lado')];
             dia.innerHTML = html;
+            for (const v of volver) v();
             mensajes.alPintar(dia, enMensaje);
+            campos.alPintar(dia, enCampo);
             // pestañas que no caben: al «⋯», y la abierta a la vista (web/pestanas.ts)
             acomodarTodas(dia);
             const nt = $<HTMLTextAreaElement>('ev-texto');
             if (previo && nt && nt.dataset.evento === previo.ev) { nt.value = previo.v; if (previo.foco) { nt.focus(); nt.setSelectionRange(previo.s, previo.s); } }
-            const nb = $<HTMLInputElement>('buscar');
-            if (nb) { nb.value = estado.q; if (id === 'buscar') { nb.focus(); nb.setSelectionRange(pos, pos); } }
             const nt2 = $<HTMLInputElement>('buscar-t');
             if (nt2) { nt2.value = estado.tq || ''; if (id === 'buscar-t') { nt2.focus(); nt2.setSelectionRange(pos, pos); } }
             const np = $<HTMLInputElement>('buscar-p');
@@ -880,33 +1191,26 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void): V
                 i.value = estado.cq?.[i.dataset.bloque ?? ''] ?? '';
                 if (enCorreo !== undefined && i.dataset.bloque === enCorreo) { i.focus(); i.setSelectionRange(pos, pos); }
             }
-            aplicar(); aplicarProyectos(); aplicarCorreo(); aplicarDetalle(); marcarDetalle(); marcarCelda();
+            aplicar(); aplicarProyectos(); aplicarCorreo(); aplicarDetalle(); marcarDetalle(); tablas.restaurar(); marcarCelda();
+            // lo que se escribe en la celda de una fila, o en un dato del detalle (web/campos.ts), sigue con el foco
+            if (adentro) enfocarEscrito();
             // los encabezados de las tablas: el ícono de la columna donde su nombre no cabe
             acomodarEncabezados(raiz);
         },
         parcial(id, html) {
             const el = $(id);
             if (!el) return;
-            // el mismo proyecto que se repinta (llegaron sus pendientes, su README): queda abierto lo que estaba abierto,
-            // y donde se estaba leyendo; otro proyecto parte de arriba
-            const mismo = el.querySelector<HTMLElement>('[data-mismo]')?.dataset.mismo;
-            const abiertos = [...el.querySelectorAll<HTMLElement>('details[open][data-k], .entero[data-k]')].map(x => x.dataset.k ?? '');
-            const arriba = el.scrollTop;
+            const volver = lugarEn(id);
             // lo que se escribe en una barra de mensaje (la del detalle de un proyecto) sigue, con su foco y su cursor
             const enMensaje = mensajes.foco(el);
             el.innerHTML = html; filtrarSkills();
             mensajes.alPintar(el, enMensaje);
-            if (mismo && el.querySelector<HTMLElement>('[data-mismo]')?.dataset.mismo === mismo) {
-                for (const k of abiertos) {
-                    const x = el.querySelector<HTMLElement>(`[data-k="${CSS.escape(k)}"]`);
-                    if (x instanceof HTMLDetailsElement) x.open = true; else if (x) { x.classList.add('entero'); x.style.maxHeight = ''; }
-                }
-                el.scrollTop = arriba;
-            } else el.scrollTop = 0;
+            volver();
             if (id === 'proy-det') { aplicarDetalle(); marcarDetalle(); }
         },
         filtrarTareas(modo) {
             estado.tm = modo;
+            if (ordenT() === DE_FABRICA) estado.ordenC = IMPORTANCIA;  // la revisión no lleva ese filtro
             estado.tq = '';
             guardar();
         },

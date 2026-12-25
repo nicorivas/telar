@@ -1,4 +1,4 @@
-// Las animaciones en el catálogo (/componentes#animaciones): cada una de la colección en una fila (dentro de una fila de
+// Las animaciones en el catálogo (/componentes#movimiento): cada una de la colección en una fila (dentro de una fila de
 // lista, como se vería junto a un hilo) y en un panel (que se agranda arrastrando su esquina), con los controles de sus
 // parámetros para iterar a mano y el código de esos parámetros para copiarlo. Además: cómo se verían en la barra de hilos,
 // cada una en cada tema, y el motor (la API y lo que gasta). Lo vivo es web/animaciones.ts, el mismo de la página.
@@ -7,9 +7,12 @@
 import { esc } from '../estilo';
 import { animacion as deClave, animaciones, codigoHtml, codigoJs, distintos, valores, type Animacion, type Parametro } from './animacion';
 import './animaciones/index';
+import { ASPECTOS, QUE_ASPECTO, type Aspecto } from './campo';
 import { item, type Pieza } from './item';
 import * as S from './senales';
 import { animarTodas } from '../web/animaciones';
+import { ensayar } from '../web/fiesta';
+import { listaTarjetas, tarjeta } from './tarjeta';
 import type { Vivo } from '../web/vivo';
 
 /** una muestra del catálogo, con el tema y la densidad de su columna (catalogo.ts, `celda`) */
@@ -41,6 +44,8 @@ const MUESTRAS: Record<string, Muestra> = {
     vacio: { inicio: null, titulo: 'archivo', ayuda: 'una sección sin nada' },
     cortado: { inicio: S.inalcanzable(), titulo: 'servidor', meta: '3m', ayuda: 'una máquina fuera de línea' },
     hecho: { inicio: S.atencion('termino'), titulo: 'Vivero', meta: 'ahora', ayuda: 'terminó' },
+    fiesta: { inicio: S.atencion('termino'), titulo: 'T42 · mandar el resumen', meta: 'hoy', ayuda: 'una tarea marcada hecha (con su sonido)' },
+    seda: { inicio: null, titulo: 'trabajo', ayuda: 'una cinta de tela: la cabecera de un mundo' },
     trama: { inicio: null, titulo: 'trabajo', ayuda: 'una cinta: la cabecera de un mundo' },
     bordado: { inicio: S.atencion('trabajando'), titulo: 'Despliegue', meta: '40m', ayuda: 'un trabajo largo que avanza' },
     constelacion: { inicio: S.dormido(), titulo: 'Noche', meta: '8h', ayuda: 'lo que espera sin apuro' },
@@ -55,9 +60,15 @@ function fila(a: Animacion, o: { bucle?: boolean; sin?: boolean; extra?: Record<
     return html.replace('</span><span class="item-fin">', `</span>${viva}<span class="item-fin">`).replace(/<\/span><\/div>$/, m.meta ? '</span></div>' : `</span>${viva}</div>`);
 }
 
+/** Las de un campo responden al puntero en el catálogo (en un panel: en una fila de la barra distraería). */
+const puntero = (a: Animacion) => (a.campo ? ' data-puntero' : '');
+
+/** Una figura en tres dimensiones se gira arrastrándola (mueve sus parámetros `giro` e `inclinacion`). */
+const gira = (a: Animacion) => 'giro' in a.parametros && 'inclinacion' in a.parametros;
+
 /** Un panel con la animación, que se agranda arrastrando su esquina. */
 const panel = (a: Animacion, alto = 14, extra: Record<string, string> = {}, fijas?: string[]) =>
-    `<div class="an-panel" style="height: ${alto}lh"><div class="an-lienzo" data-escala="panel"${fijos(fijas)}${datos(a, { ...(a.dura ? { bucle: '' } : {}), ...extra })}></div></div>`;
+    `<div class="an-panel${gira(a) ? ' an-gira' : ''}" style="height: ${alto}lh"><div class="an-lienzo" data-escala="panel"${puntero(a)}${fijos(fijas)}${datos(a, { ...(a.dura ? { bucle: '' } : {}), ...extra })}></div></div>`;
 
 /** Los parámetros que una muestra deja fijos (los controles no los cambian: es la muestra de «dos capas», de «íconos»). */
 const fijos = (ks?: string[]) => (ks?.length ? ` data-an-fijos="${ks.join(' ')}"` : '');
@@ -68,6 +79,13 @@ const comparable = (a: Animacion) => a.parametros.letras?.tipo === 'opcion' || !
 /** «una capa» junto a «dos capas», y «letras» junto a «íconos»: cada combinación en una fila y en un panel chico, con
  *  los mismos controles (salvo lo que la muestra deja fijo). */
 function comparar(a: Animacion): string {
+    // un campo: el mismo, con cada uno de sus aspectos
+    if (a.campo) {
+        const suyos = a.parametros.letras?.tipo === 'opcion' ? a.parametros.letras.opciones as readonly Aspecto[] : [];
+        return '<div class="an-comparar an-aspectos">' + suyos.map(l => '<div class="an-comparar-celda">'
+            + `<div class="an-rotulo dim">${l === a.parametros.letras.de ? '<b>de fábrica</b> · ' : ''}<b>${l}</b> <span>· ${esc(QUE_ASPECTO[l])}</span></div>`
+            + panel(a, 14, { letras: l }, ['letras']) + '</div>').join('') + '</div>';
+    }
     const letras = a.parametros.letras?.tipo === 'opcion' ? [['bloques', 'letras'], ['iconos', 'íconos']] : [[undefined, '']];
     const capas = a.fondo ? [['una', 'una capa'], ['dos', 'dos capas']] : [[undefined, '']];
     const celdas: string[] = [];
@@ -80,6 +98,19 @@ function comparar(a: Animacion): string {
     }
     return `<div class="an-comparar" style="grid-template-columns: repeat(${capas.length}, minmax(0, 1fr))">${celdas.join('')}</div>`;
 }
+
+/** La fiesta en una lista de juguete, como en «tareas»: «hecha» (abajo) la hace sobre una de las filas (que vuelve después). */
+function ensayoFiesta(): string {
+    const filas = [['T41', 'revisar el borrador del informe', 'hoy'], ['T42', 'mandar el resumen de la semana', 'hoy'],
+        ['T43', 'ordenar las notas de la reunión', 'mañana'], ['T44', 'responder la consulta pendiente', 'viernes'],
+        ['T45', 'llamar para confirmar la visita', 'lunes']];
+    return listaTarjetas(filas.map(([id, titulo, cuando]) => tarjeta({
+        inicio: [S.atencion('ninguna')], titulo: `${id} · ${titulo}`, datos: [{ texto: id }], meta: { texto: cuando }, clases: ['an-fiesta-fila'],
+    })));
+}
+/** Sus botones, fuera de la muestra (un clic dentro de una muestra lo atiende el catálogo: diría qué haría). */
+const botonesFiesta = '<div class="an-botones"><a class="an-boton" data-an-accion="ensayar" data-an="fiesta" title="la fiesta sobre una de estas filas, con su sonido">hecha</a>'
+    + '<a class="an-boton" data-an-accion="ensayar-cinco" data-an="fiesta" title="cinco seguidas, como con h">cinco seguidas</a></div>';
 
 // ── los controles ──
 
@@ -130,12 +161,8 @@ const ESCALAS: Record<string, string> = { fila: 'en una fila', panel: 'en un pan
 /** «la colección»: cada una en una fila y en un panel, con sus controles, con el tema de la primera columna. */
 export function seccionColeccion<C>(columna: C, celda: Celda<C>): string {
     const h = ['<section class="cat-animaciones">',
-        '<p class="dim">El motor de animaciones (<code>componentes/animacion.ts</code>; lo vivo, <code>web/animaciones.ts</code>; cómo hacer una, '
-        + '<code>docs/animaciones.md</code>): una animación es una función pura del tiempo, del tamaño en letras y de sus parámetros, que llena una '
-        + 'grilla de letras con tintas del tema. Todas llevan <b>semilla</b> (la misma, el mismo dibujo) y <b>velocidad</b>. Cada una aquí, como iría '
-        + 'en una fila de lista y en un panel (arrastra su esquina: se vuelve a dibujar a su tamaño); los controles cambian la de arriba al tiro, y '
-        + 'abajo está el código para tenerla así. Se guardan en este navegador. Nada de esto está todavía en las vistas.</p>',
-        `<nav class="an-indice">${animaciones().map(a => `<a href="#animaciones/coleccion" data-an-ir="${a.clave}">${esc(a.nombre)}</a>`).join('')}</nav>`];
+        '<p class="dim">Cada una como iría en una fila y en un panel (arrastra su esquina: se dibuja de nuevo a su tamaño). Los controles la cambian al tiro y abajo queda el código. La misma semilla da el mismo dibujo. Cómo hacer una: <code>docs/animaciones.md</code>.</p>',
+        `<nav class="an-indice">${animaciones().map(a => `<a href="#movimiento/coleccion" data-an-ir="${a.clave}">${esc(a.nombre)}</a>`).join('')}</nav>`];
     for (const a of animaciones()) {
         h.push(`<article class="an-ficha" id="an-${a.clave}">`
             + `<h3>${esc(a.nombre)}<span class="dim"> · ${esc(a.que)}</span></h3>`
@@ -143,8 +170,9 @@ export function seccionColeccion<C>(columna: C, celda: Celda<C>): string {
             + `<span class="dim">ritmo</span> ${a.fps} cuadros por segundo${a.dura ? ` · una vez, ${a.dura} s` : ''} · ${a.escalas.map(e => ESCALAS[e]).join(' y ')}</p>`
             + '<div class="an-cuerpo"><div class="an-vistas">'
             + (a.escalas.includes('fila') ? `<div class="an-rotulo dim">en una fila</div>${celda(columna, fila(a, { bucle: true }), 'an-muestra-fila')}` : '')
-            + (a.escalas.includes('panel') ? `<div class="an-rotulo dim">en un panel <span>· arrastra la esquina</span></div>${celda(columna, panel(a), 'an-muestra-panel')}` : '')
-            + (comparable(a) ? `<div class="an-rotulo dim">comparar <span>· con los mismos controles</span></div>${celda(columna, comparar(a), 'an-muestra-comparar')}` : '')
+            + (a.escalas.includes('panel') ? `<div class="an-rotulo dim">en un panel <span>· arrastra la esquina${a.campo ? ' · pasa el puntero: lo dobla' : ''}${gira(a) ? ' · arrástrala: gira' : ''}</span></div>${celda(columna, panel(a, a.escalas.includes('fila') ? 14 : 28), 'an-muestra-panel')}` : '')
+            + (a.clave === 'fiesta' ? `<div class="an-rotulo dim">en la lista <span>· como en «tareas», con su sonido: no marca nada</span></div>${celda(columna, ensayoFiesta(), 'an-muestra-fiesta')}${botonesFiesta}` : '')
+            + (comparable(a) ? `<div class="an-rotulo dim">${a.campo ? 'cada aspecto' : 'comparar'} <span>· con los mismos controles</span></div>${celda(columna, comparar(a), 'an-muestra-comparar')}` : '')
             + `</div>${controles(a)}</div></article>`);
     }
     h.push('</section>');
@@ -224,6 +252,9 @@ export function seccionMotor(): string {
         + '// en el HTML (lo que usarían las vistas)\n&lt;div data-animacion="dormido" data-semilla="7"&gt;&lt;/div&gt;\nconst vivas = animarTodas(contenedor);   // y vivas.releer() al repintar</pre>'
         + '<p><b>Dos escalas.</b> Una fila mide una línea de alto (la de su fila de lista) y el ancho que le quede; un panel, lo que mida su caja, y se '
         + 'vuelve a dibujar cuando la caja cambia. La misma función dibuja las dos (<code>h.escala</code>), o declara solo las que tienen sentido.</p>'
+        + '<p><b>Un campo y su aspecto.</b> Una animación puede no dibujar letras: dice cuánta luz hay en cada punto (<code>registrarCampo</code>) y el '
+        + `parámetro <code>letras</code> elige con qué se dibuja: ${ASPECTOS.map(l => `<code>${l}</code>`).join(', ')}. Con <code>data-puntero</code>, el puntero la dobla `
+        + 'al pasar y al irse vuelve a su forma.</p>'
         + '<p><b>Lo que gasta.</b> Un solo <code>requestAnimationFrame</code> para toda la página (el latido, <code>web/latido.ts</code>, que comparte '
         + 'con el arte de los mundos), solo para lo que se ve (un <code>IntersectionObserver</code>), ninguno con la pestaña escondida, y el DOM se toca '
         + 'solo cuando cambia el cuadro, a los fps de cada una, y solo en las filas que cambiaron. Cuánto, medido: <code>docs/animaciones.md</code>.</p>'
@@ -265,9 +296,9 @@ export function paginaEntera<C>(e: { a?: Animacion; diez?: boolean; tam?: number
     }
     const { a } = e;
     return celda(columna, `<div class="an-entera"${estilo}>`
-        + `<div class="an-entera-cab"><a href="#animaciones/coleccion/${a.clave}">‹</a> ${esc(a.nombre)}<span class="dim"> · ${esc(a.que)}</span></div>`
+        + `<div class="an-entera-cab"><a href="#movimiento/coleccion/${a.clave}">‹</a> ${esc(a.nombre)}<span class="dim"> · ${esc(a.que)}</span></div>`
         + (a.escalas.includes('fila') ? `<div class="an-entera-filas"><div class="an-entera-barra">${fila(a, { bucle: true, extra: soloSuyos(a, e.con) })}</div>${fila(a, { bucle: true, extra: soloSuyos(a, e.con) })}</div>` : '')
-        + `<div class="an-entera-panel"><div class="an-lienzo" data-escala="panel"${datos(a, { ...(a.dura ? { bucle: '' } : {}), ...soloSuyos(a, e.con) })}></div></div></div>`, 'an-muestra-entera');
+        + `<div class="an-entera-panel${gira(a) ? ' an-gira' : ''}"><div class="an-lienzo" data-escala="panel"${puntero(a)}${fijos(Object.keys(soloSuyos(a, e.con)))}${datos(a, { ...(a.dura ? { bucle: '' } : {}), ...soloSuyos(a, e.con) })}></div></div></div>`, 'an-muestra-entera');
 }
 
 // ── lo vivo ──
@@ -282,10 +313,10 @@ export function despuesDePintar(raiz: HTMLElement, aviso: (texto: string) => voi
     vivas?.parar();
     vivas = undefined;
     // lo que dice la dirección después de la pestaña: `t=1.5` las deja quietas en ese instante (para fotografiarlas) y una
-    // clave lleva a esa animación (#animaciones/coleccion/tejiendo/t=0.5)
+    // clave lleva a esa animación (#movimiento/coleccion/tejiendo/t=0.5)
     const partes = decodeURIComponent(location.hash.slice(1)).split('/');
     let ir: string | undefined;
-    if (partes[0] === 'animaciones') for (const x of partes.slice(2)) {
+    if (['movimiento', 'animaciones'].includes(partes[0])) for (const x of partes.slice(2)) {
         const t = /^t=([\d.,]+)$/.exec(x);
         if (t) for (const el of raiz.querySelectorAll<HTMLElement>('[data-animacion]')) el.dataset.t = t[1].replace(',', '.');
         else if (deClave(x)) ir = x;
@@ -298,6 +329,7 @@ export function despuesDePintar(raiz: HTMLElement, aviso: (texto: string) => voi
         document.addEventListener('input', alCambiar);
         document.addEventListener('change', alCambiar);
         document.addEventListener('click', alClic);
+        document.addEventListener('pointerdown', alTomar);
     }
 }
 
@@ -336,6 +368,47 @@ function alCambiar(ev: Event): void {
     aplicar(a);
 }
 
+/** Cómo queda una figura si se arrastra `dx`, `dy` píxeles: medio grado por píxel; hacia el lado da la vuelta entera
+ *  (de -180 a 179) y la inclinación topa arriba y abajo. */
+export const girada = (giro: number, inclinacion: number, dx: number, dy: number): { giro: number; inclinacion: number } => ({
+    giro: Math.round(((giro + dx * .5 + 180) % 360 + 360) % 360 - 180),
+    inclinacion: Math.round(Math.max(-90, Math.min(90, inclinacion - dy * .5))),
+});
+
+/** Tomar una figura y girarla: lo que se arrastra se suma a su giro y su inclinación, en todas sus muestras y controles. */
+function alTomar(ev: PointerEvent): void {
+    const caja = (ev.target as HTMLElement).closest<HTMLElement>('.an-gira');
+    const a = deClave(caja?.querySelector<HTMLElement>('[data-animacion]')?.dataset.animacion);
+    if (!caja || !a || ev.button) return;
+    // la esquina de un panel es para agrandarlo
+    const r = caja.getBoundingClientRect();
+    if (caja.classList.contains('an-panel') && r.right - ev.clientX < 18 && r.bottom - ev.clientY < 18) return;
+    const v = valores(a, de(a)), desde = { x: ev.clientX, y: ev.clientY, giro: Number(v.giro), inclinacion: Number(v.inclinacion) };
+    let pedido = 0, ultimo = ev;
+    const girar = () => {
+        pedido = 0;
+        Object.assign(de(a), girada(desde.giro, desde.inclinacion, ultimo.clientX - desde.x, ultimo.clientY - desde.y));
+        for (const k of ['giro', 'inclinacion']) {
+            const c = document.querySelector<HTMLInputElement>(`.an-controles input[data-an="${a.clave}"][data-param="${k}"]`);
+            if (!c) continue;
+            c.value = String(de(a)[k]);
+            const salida = c.parentElement?.querySelector('output');
+            if (salida) salida.textContent = c.value;
+        }
+        aplicar(a);
+    };
+    // unas 30 veces por segundo, como el latido: cada una vuelve a dibujar todas sus muestras
+    const mover = (e: PointerEvent) => { ultimo = e; if (!pedido) pedido = window.setTimeout(girar, 33); };
+    const soltar = () => {
+        document.removeEventListener('pointermove', mover);
+        document.removeEventListener('pointerup', soltar);
+        document.removeEventListener('pointercancel', soltar);
+    };
+    document.addEventListener('pointermove', mover);
+    document.addEventListener('pointerup', soltar);
+    document.addEventListener('pointercancel', soltar);
+}
+
 function alClic(ev: MouseEvent): void {
     const t = ev.target as HTMLElement;
     const ir = t.closest<HTMLElement>('[data-an-ir]');
@@ -365,6 +438,11 @@ function alClic(ev: MouseEvent): void {
         for (const el of document.querySelectorAll<HTMLElement>(`[data-animacion="${a.clave}"]`)) delete el.dataset.bucle;
         vivas?.parar();
         vivas = animarTodas(document.getElementById('catalogo') ?? document.body);
+    } else if (accion === 'ensayar' || accion === 'ensayar-cinco') {
+        // la fiesta de verdad (web/fiesta.ts) sobre una fila de juguete, que vuelve después; cinco, una tras otra
+        const filas = [...(b.closest('.an-ficha')?.querySelectorAll<HTMLElement>('.an-fiesta-fila') ?? [])].filter(f => f.style.display !== 'none');
+        const n = accion === 'ensayar' ? 1 : Math.min(5, filas.length);
+        filas.slice(0, n).forEach((f, i) => setTimeout(() => ensayar(f), i * 220));
     } else if (accion === 'copiar') {
         void navigator.clipboard?.writeText(codigo(a)).then(() => avisar('copiado'), () => avisar('no se pudo copiar: selecciónalo a mano'));
     }

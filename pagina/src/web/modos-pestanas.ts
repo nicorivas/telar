@@ -13,10 +13,10 @@ import { I } from './iconos';
 const ALIAS: Record<string, string> = { tareas: 'revisar' };
 const clave = (x: string): string => ALIAS[x] ?? x;
 
-/** Las pestañas que se sacaron del dashboard (el plan, 18-nov-2026; estrategia, 19-nov-2026; telar.config.
- *  PESTANAS_RETIRADAS): un `filas` que todavía las nombra no las cuenta, y escribirlo de nuevo las quita. Un modo que solo
- *  nombraba esas las ve todas, como sin `filas`: así no queda sin ninguna. `telar doctor` lo avisa. */
-export const RETIRADAS: readonly string[] = ['plan', 'estrategia'];
+/** Las pestañas que se sacaron del dashboard (el plan, 18-nov-2026; estrategia, 19-nov-2026; «te esperan» y «ahora»,
+ *  3-dic-2026; telar.config.PESTANAS_RETIRADAS): un `filas` que todavía las nombra no las cuenta, y escribirlo de nuevo las
+ *  quita. Un modo que solo nombraba esas las ve todas, como sin `filas`: así no queda sin ninguna. `telar doctor` lo avisa. */
+export const RETIRADAS: readonly string[] = ['plan', 'estrategia', 'esperas', 'ahora'];
 
 /** Lo que nombra un valor de `filas`, sin las retiradas: [] es todas (`*` o nada). */
 export function partesDeFilas(valor: unknown): string[] {
@@ -90,7 +90,7 @@ export function delMundo(filasDeSusModos: readonly unknown[], hay: readonly stri
 /** El ícono de una pestaña en la fila de un modo: el de su actitud (táctica, todo), el de lo que muestra, el
  *  correo de su bloque; la de otro bloque, el de los módulos; la de un proveedor, el de lectura. */
 export function icono(pestana: string): string {
-    const fijas: Record<string, string> = { todo: I.lista, tactica: I.correr, ahora: I.reloj, esperas: I.campana,
+    const fijas: Record<string, string> = { todo: I.lista, tactica: I.correr, decisiones: I.persona, ahora: I.reloj, esperas: I.campana,
         revisar: I.listado, proyectos: I.tabla, calendario: I.fecha, 'bloque:correo': I.correo };
     return fijas[clave(pestana)] ?? (pestana.startsWith('bloque:') ? I.apps : pestana.startsWith('pestana:') ? I.lectura : I.punto);
 }

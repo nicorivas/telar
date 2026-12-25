@@ -2,7 +2,7 @@
 // (/componentes#contestar) y las abre el ensayo (`window.telar.ensayoContestar()` en la consola de la página). Inventadas:
 // una librería de barrio, sus hilos y su boletín. Nada de aquí es de nadie.
 
-import type { JsonAccionPagina, JsonCambio, JsonEspera, JsonPagina, JsonProyecto, JsonTarea } from '../cli';
+import type { JsonAccionPagina, JsonCambio, JsonEntregable, JsonEspera, JsonPagina, JsonProyecto, JsonTarea } from '../cli';
 
 /** La hora de esta máquina, sin zona (como la da telar): `2026-11-17T09:30:00`. */
 const antes = (ahora: number, min: number): string => {
@@ -23,17 +23,6 @@ export function esperasDeMuestra(ahora = Date.now()): Record<string, JsonEspera>
                 contexto: 'Las bolsas de plástico se acaban en diciembre. Pedir 500 a la imprenta del barrio, con el logo nuevo, y pagar contra entrega.',
             },
         },
-        retenido: {
-            direccion: 'mensaje:m-7f3a', tipo: 'mensaje', clase: 'retenido', desde: antes(ahora, 95),
-            titulo: '«Vitrina» → «Catálogo»', resumen: 'Te paso la lista de los doce libros de la vitrina…',
-            enlaces: ['hilo:Catálogo', 'hilo:Vitrina'],
-            campos: {
-                de: 'Vitrina', para: 'Catálogo', modo: 'pedido', motivo: 'cadena de 7 mensajes entre los mismos dos hilos',
-                texto: 'Te paso la lista de los doce libros de la vitrina de diciembre, para que revises si están en el catálogo:\n\n'
-                    + '1. El libro de la feria\n2. Cuentos de la costa\n3. La casa de los mapas\n…\n\n'
-                    + 'Si falta alguno, dime y lo pido. Cuando lo tengas, avísame para armar los carteles.',
-            },
-        },
         'en-vivo': {
             direccion: 'permiso:Vitrina', tipo: 'permiso', clase: 'pregunta', desde: antes(ahora, 4),
             titulo: '¿Qué foto va en la vitrina de diciembre?', resumen: 'La del árbol de libros · La de la feria · Ninguna: un dibujo',
@@ -47,13 +36,102 @@ export function esperasDeMuestra(ahora = Date.now()): Record<string, JsonEspera>
                 ] }],
             },
         },
+        // una decisión de telar, con el contexto entero y la tarea que detiene
         decide: {
             direccion: 'pregunta:casa/2026-11-14-donde-sale-la-resena', tipo: 'pregunta', clase: 'decide', desde: antes(ahora, 60 * 24 * 3),
-            titulo: '¿Dónde sale la reseña de «El libro de la feria»?',
+            titulo: '¿Dónde sale la reseña de «El libro de la feria»?', via: 'decidir', sobre: 'tarea:T80', destraba: 'el boletín del viernes se arma con o sin ella',
             resumen: 'La reseña está lista y revisada. Puede salir en el boletín de este viernes, o esperar a la página de reseñas.',
-            enlaces: ['agente:boletin', 'archivo:casa/preguntas/2026-11-14-donde-sale-la-resena.md'],
+            enlaces: ['tarea:T80', 'agente:boletin', 'archivo:casa/preguntas/2026-11-14-donde-sale-la-resena.md'],
             campos: {
                 urgencia: 'media', vence: '2026-11-24', de: 'agente:boletin', repo: 'casa', recomendada: 'boletin', version: 'a1b2c3',
+                motivos: [{ id: 'terceros', texto: 'sale a otras personas' }, { id: 'criterio', texto: 'requiere su criterio (propósito, prioridad o preferencia)' }],
+                material: [{ direccion: 'archivo:casa/boletin/resena-feria.md', texto: 'la reseña' }, { direccion: 'https://example.com/boletin-de-prueba', texto: '' }],
+                feedback: [],
+                tarea: { direccion: 'tarea:T80', titulo: 'El boletín de diciembre', estado: 'espera', prioridad: 1, vence: '2026-11-20', proyecto: 'casa/boletin', dueno: 'boletin' },
+                opciones: [
+                    { id: 'boletin', texto: 'En el boletín del viernes', accion: '', recomendada: true, marcada: false,
+                        cambia: 'le llega a las 340 personas de la lista; un correo enviado no se retira', irreversible: true },
+                    { id: 'pagina', texto: 'En la página de reseñas, cuando se rehaga en diciembre', accion: '', recomendada: false, marcada: false,
+                        cambia: 'espera un mes, y queda para siempre en la página', irreversible: false },
+                    { id: 'no', texto: 'No sale', accion: '', recomendada: false, marcada: false,
+                        cambia: 'se guarda en resenas/ y el boletín va con las otras dos', irreversible: false },
+                ],
+                secciones: {
+                    resumen: 'La reseña está lista y revisada: 600 palabras y dos fotos, y cabe entera en el boletín de este viernes. La otra '
+                        + 'opción es la página de reseñas, que se rehace en diciembre.',
+                    por_que: 'la feria fue hace dos semanas y si espera, se enfría; a la página hoy casi nadie entra.',
+                    detalle: '',
+                },
+            },
+        },
+        // una larga: cinco líneas de contexto, dos que no se deshacen, la recomendada con su porqué, y que vence hoy
+        'decide-larga': {
+            direccion: 'pregunta:casa/2026-11-16-notas-de-la-carta', tipo: 'pregunta', clase: 'decide', desde: antes(ahora, 60 * 8),
+            titulo: '¿Borro tus notas sobre el precio de la carta que ya ven los socios de la librería?', via: 'decidir', sobre: 'tarea:T80',
+            resumen: 'Anoche dejaste catorce notas en la carta a los socios, y siguen abiertas.', enlaces: ['tarea:T80', 'agente:boletin'],
+            campos: {
+                urgencia: 'alta', vence: antes(ahora, 0).slice(0, 10), de: 'agente:boletin', repo: 'casa', recomendada: 'dos', version: 'c4d5e6',
+                motivos: [{ id: 'terceros', texto: 'sale a otras personas' }, { id: 'irreversible', texto: 'es irreversible' }],
+                material: [{ direccion: 'https://example.com/carta-a-los-socios', texto: 'la carta compartida, con las notas' }], feedback: [],
+                tarea: { direccion: 'tarea:T80', titulo: 'El boletín de diciembre', estado: 'espera', prioridad: 1, vence: '2026-11-20', proyecto: 'casa/boletin', dueno: 'boletin' },
+                opciones: [
+                    { id: 'dos', texto: 'Borrar solo esas dos', accion: '', recomendada: true, marcada: false, irreversible: true,
+                        cambia: 'desaparecen las de las páginas 2 y 5, que hablan del precio; las otras doce, de redacción, quedan para que revises lo que apliqué' },
+                    { id: 'todas', texto: 'Borrar las catorce', accion: '', recomendada: false, marcada: false, irreversible: true,
+                        cambia: 'la carta queda sin ninguna nota, y pierdes la lista en su lugar para contrastar los cambios' },
+                    { id: 'dejarlas', texto: 'Dejarlas', accion: '', recomendada: false, marcada: false, irreversible: false,
+                        cambia: 'siguen a la vista de quienes pueden editar la carta, también durante la reunión' },
+                ],
+                secciones: {
+                    resumen: 'Anoche dejaste catorce notas en la carta a los socios, que está en una carpeta compartida, y siguen abiertas. Dos hablan de '
+                        + 'cuánto podría subir la cuota el próximo año: la de la página 2 (la cuota) y la de la 5 (lo que viene). Las nueve personas del '
+                        + 'directorio de socios pueden editar la carta, así que pueden leerlas; tres la abrieron esta mañana. Las otras doce notas son de '
+                        + 'redacción y de diseño: ya las apliqué todas, y quedan abiertas para que las revises una por una cuando tengas un rato.',
+                    por_que: 'son notas internas y la reunión con los socios es hoy a las 11:00. Ya te respondí las dos, así que no se pierde trabajo; antes de '
+                        + 'borrarlas guardo una copia del texto.',
+                    detalle: '',
+                },
+            },
+        },
+        // una que entrega algo: el borrador de un correo, que se corrige ahí mismo, y un texto que solo se lee
+        'decide-correo': {
+            direccion: 'pregunta:casa/2026-11-17-correo-a-la-imprenta', tipo: 'pregunta', clase: 'decide', desde: antes(ahora, 50),
+            titulo: '¿Le envío a la imprenta el pedido de las bolsas?', via: 'decidir', sobre: 'tarea:T80', resumen: 'El borrador está listo.', enlaces: ['tarea:T80', 'agente:boletin'],
+            campos: {
+                urgencia: 'media', vence: '2026-11-20', de: 'agente:boletin', repo: 'casa', recomendada: 'enviar', version: 'd7e8f9', motivos: [{ id: 'terceros', texto: 'sale a otras personas' }],
+                material: [{ direccion: 'carta:7', texto: 'el borrador' }, { direccion: 'carta:8', texto: 'la cotización' }], feedback: [],
+                tarea: { direccion: 'tarea:T80', titulo: 'El boletín de diciembre', estado: 'espera', prioridad: 1, vence: '2026-11-20', proyecto: 'casa/boletin', dueno: 'boletin' },
+                opciones: [
+                    { id: 'enviar', texto: 'Enviarlo', accion: '', recomendada: true, marcada: false, cambia: 'sale tal como lo ves', irreversible: true },
+                    { id: 'cambiar', texto: 'Que lo rehaga', accion: '', recomendada: false, marcada: false, cambia: 'no sale; el agente escribe otro', irreversible: false },
+                    { id: 'no', texto: 'No enviarlo', accion: '', recomendada: false, marcada: false, cambia: 'no sale, y el borrador se borra', irreversible: false },
+                ],
+                secciones: { resumen: 'La imprenta espera la confirmación para partir el lunes. El borrador confirma las 500 bolsas y pide la fecha de entrega.',
+                    por_que: 'si sale hoy, las bolsas llegan antes de la feria.', detalle: '' },
+            },
+        },
+        // una corta: una línea de contexto y dos opciones, sin material ni recomendada
+        'decide-corta': {
+            direccion: 'pregunta:casa/2026-11-17-papel', tipo: 'pregunta', clase: 'decide', desde: antes(ahora, 12),
+            titulo: '¿El boletín va en papel reciclado?', via: 'decidir', sobre: 'tarea:T80', resumen: 'Cuesta lo mismo; se ve más oscuro.', enlaces: ['tarea:T80', 'hilo:Boletín'],
+            campos: {
+                urgencia: 'baja', vence: '', de: 'hilo:Boletín', repo: 'casa', recomendada: '', version: 'f7a8b9', motivos: [{ id: 'criterio', texto: 'requiere su criterio' }],
+                material: [], feedback: [], tarea: { direccion: 'tarea:T80', titulo: 'El boletín de diciembre', estado: 'espera' },
+                opciones: [
+                    { id: 'reciclado', texto: 'Reciclado', accion: '', recomendada: false, marcada: false, cambia: '', irreversible: false },
+                    { id: 'siempre', texto: 'El de siempre', accion: '', recomendada: false, marcada: false, cambia: '', irreversible: false },
+                ],
+                secciones: { resumen: 'Cuesta lo mismo; se ve más oscuro.', por_que: '', detalle: '' },
+            },
+        },
+        // una de antes de que telar exigiera el contexto: sin tarea, sin motivos ni material
+        'decide-antes': {
+            direccion: 'pregunta:casa/2026-11-02-donde-va-la-resena', tipo: 'pregunta', clase: 'decide', desde: antes(ahora, 60 * 24 * 3),
+            titulo: '¿Dónde sale la reseña de «El libro de la feria»?',
+            resumen: 'La reseña está lista y revisada. Puede salir en el boletín de este viernes, o esperar a la página de reseñas.',
+            enlaces: ['agente:boletin', 'archivo:casa/preguntas/2026-11-02-donde-va-la-resena.md'],
+            campos: {
+                urgencia: 'media', vence: '2026-11-24', de: 'agente:boletin', repo: 'casa', recomendada: 'boletin', version: 'a1b2c3', sin_contexto: true, motivos: [], material: [], feedback: [],
                 opciones: [
                     { id: 'boletin', texto: 'En el boletín del viernes', accion: '', recomendada: true, marcada: false },
                     { id: 'pagina', texto: 'En la página de reseñas, cuando se rehaga en diciembre', accion: '', recomendada: false, marcada: false },
@@ -165,6 +243,23 @@ export function detallesDeMuestra(): Record<string, { tarea: JsonTarea; proyecto
             proyecto: proyecto('casa/colegio', 'Colegio del Valle · Plan lector 2027', 'negociando el descuento', '2027-03-15'),
             otras: colegio,
         },
+        'tarea:T80': {
+            tarea: {
+                id: 'T80', titulo: 'El boletín de diciembre', estado: 'espera', prioridad: 1, vence: '2026-11-20', proyecto: 'casa/boletin', dueno: 'boletin',
+                creada: '2026-11-03', trabajo: 'casa/boletin/diciembre.md',
+                contexto: 'El boletín sale el primer viernes de diciembre a las 340 personas de la lista. Lleva tres reseñas, los horarios de las '
+                    + 'fiestas y la invitación a la feria.',
+                historia: [
+                    h('2026-11-03', 'creada', 'a mano'),
+                    h('2026-11-10', 'nota', 'Quedaron elegidas las tres reseñas; falta la de la feria.'),
+                    h('2026-11-12', 'respuesta', 'el papel de siempre · pregunta:casa/2026-11-11-papel', '09:10'),
+                    h('2026-11-14', 'decision', 'espera una decisión: ¿Dónde sale la reseña de «El libro de la feria»? · pregunta:casa/2026-11-14-donde-sale-la-resena', '09:30'),
+                ],
+                version: 'v4',
+            },
+            proyecto: proyecto('casa/boletin', 'Boletín', 'armando el de diciembre', '2026-12-04'),
+            otras: [otra('T27', 'Fecha del boletín de diciembre', 'casa/boletin')],
+        },
         'tarea:T25': {
             tarea: {
                 id: 'T25', titulo: 'Feria del Libro: presupuesto del stand', estado: 'activa', prioridad: 2, vence: '2026-11-21', tamano: 'larga',
@@ -217,7 +312,7 @@ export function detallesDeMuestra(): Record<string, { tarea: JsonTarea; proyecto
     };
 }
 
-/** La ficha de una tarea de mentira como la da su proveedor (`GET /tareas/<id>`): lo que importa a la barra de Contestar,
+/** La ficha de una tarea de mentira como la da su proveedor (`cli.tarea`): lo que importa a la barra de Contestar,
  *  sus acciones, con los nombres y los roles que pone el proveedor de las tareas del tipo (telar.proveedores.tareas). */
 export function fichaDeMuestra(t: JsonTarea): JsonPagina {
     const estrella = !!t.etiquetas?.includes('estrella'), equipo = !!t.etiquetas?.includes('equipo');
@@ -225,7 +320,7 @@ export function fichaDeMuestra(t: JsonTarea): JsonPagina {
         { nombre: 'responder', pide: 'tu respuesta', principal: true },
         { nombre: 'trabajar en un hilo', tipo: 'hilo' },
         { nombre: 'nota', pide: 'la nota' },
-        { nombre: 'nueva fecha…', pide: 'la nueva fecha (AAAA-MM-DD o +Nd)', rol: 'fecha' },
+        { nombre: 'cuándo vence…', pide: 'cuándo vence (AAAA-MM-DD o +Nd)', rol: 'fecha' },
         { nombre: 'esperar a…', pide: 'a quién («none»: deja de esperar)', rol: 'espera', opciones: ['Inés', 'Beto'] },
         { nombre: 'prioridad…', pide: 'la prioridad (P0 la más alta, P3)', rol: 'prioridad', opciones: ['P0', 'P1', 'P2', 'P3'] },
         { nombre: 'responsable…', pide: 'quién la hace («none»: sin asignar)', rol: 'dueno', opciones: ['Inés', 'Beto'] },
@@ -238,3 +333,16 @@ export function fichaDeMuestra(t: JsonTarea): JsonPagina {
     return { titulo: `${t.id} · ${t.titulo}`, subtitulo: `${t.estado} · P${t.prioridad ?? 2}${t.vence ? ` · vence ${t.vence}` : ''}`,
         version: t.version ?? 'v1', bloques: [], acciones };
 }
+
+/** Lo que se entrega de las esperas de muestra (telar.decisiones.entregable), por la dirección de su material. */
+export const entregablesDeMuestra = (): Record<string, JsonEntregable> => ({
+    'carta:7': { direccion: 'carta:7', titulo: 'Las bolsas de diciembre', version: 'v7', solo_lectura: '', url: 'https://example.com/borradores/7', nota: '', campos: [
+        { clave: 'para', nombre: 'para', valor: 'pedidos@example.com', largo: false },
+        { clave: 'cc', nombre: 'cc', valor: '', largo: false },
+        { clave: 'asunto', nombre: 'asunto', valor: 'Las bolsas de diciembre', largo: false },
+        { clave: 'cuerpo', nombre: 'cuerpo', largo: true, valor: 'Hola:\n\nConfirmamos las 500 bolsas de papel con el logo nuevo, como en la cotización. ¿Qué día podrían entregarlas? '
+            + 'La feria es el 12 y nos gustaría tenerlas una semana antes.\n\nGracias,\nLa librería' }] },
+    'carta:8': { direccion: 'carta:8', titulo: 'La cotización', version: 'v3', solo_lectura: 'trae un adjunto, y editarlo aquí lo perdería', url: 'https://example.com/borradores/8', nota: '1 adjunto', campos: [
+        { clave: 'asunto', nombre: 'asunto', valor: 'Cotización de bolsas', largo: false },
+        { clave: 'cuerpo', nombre: 'cuerpo', largo: true, valor: 'Adjuntamos la cotización por 500 y por 1.000 unidades.' }] },
+});

@@ -1,5 +1,5 @@
 // La fila de una tarea, la misma en todas las listas que muestran tareas: la pestaña «tareas», las de un correo, el
-// detalle de un proyecto, «ahora» y la pestaña de un proveedor. Es un ítem (componentes/item.ts), como un hilo en la
+// detalle de un proyecto, táctica y la pestaña de un proveedor. Es un ítem (componentes/item.ts), como un hilo en la
 // barra, y dice lo suyo con las mismas piezas (componentes/senales.ts, componentes/gramatica.ts):
 //
 //   ┌ inicio ──────────────────────────────┬ texto ─────────────────────────────┬ fin ──────────────────────┐
@@ -14,7 +14,8 @@
 // · al final, la estrella (un aro con un punto: señalada) y la fecha, en rojo si venció; al pasar el mouse, lo de
 //   todos los días (la estrella, otra fecha, compartir, la instrucción, hecha) y el ⋯ con todo lo demás.
 //
-// Las piezas (piezasTarea) son las mismas en la tarjeta de una tarea en foco (foco.ts, componentes/tarjeta.ts).
+// Las piezas (piezasTarea) son las mismas en las filas de «tareas», que son tarjetas (lista-tareas.ts, componentes/tarjeta.ts);
+// también sus datos para la vista (datosFila: el filtro, el orden, la búsqueda).
 //
 // Un clic en la fila abre su ficha (o la lleva a su hilo, si no tiene); ⌘-clic, a su hilo. Las acciones las atiende
 // PantallaTareas (tareas.ts); los filtros y el orden de «tareas», vista.ts, con los `data-*` que lleva la fila.
@@ -24,7 +25,9 @@ import * as S from '../../componentes/senales';
 import { esc, limpiarMd, normalizar } from '../../estilo';
 import { modelo } from '../../modelo';
 import { I } from '../../web/iconos';
-import { type Pendiente, delaPersona, duenoDe, esMia, yo } from './dia';
+import { diaCorto } from '../../web/dias';
+import { type Pendiente, delaPersona, duenoDe, esMia, esMiNombre, fueraDe, grupoDe, yo } from './dia';
+import type { DeProyecto } from './filtros-tarea';
 
 /** El proyecto de una tarea, para su columna: su nombre entero (el globo), el corto (la columna) y su ruta. */
 export interface ProyectoDeFila { nombre: string; corto: string; ruta: string }
@@ -34,8 +37,6 @@ export interface OpcionesFila {
     proyecto?: ProyectoDeFila | null;
     /** espera una decisión (lo que dejó un agente, con ficha) */
     rev?: boolean;
-    /** va en «esta semana» (para el filtro de «tareas») */
-    semana?: boolean;
     /** el color de la palabra de lo que dejó (las pestañas de un proveedor traen el suyo) */
     color?: string;
     /** un ítem de la pestaña de un proveedor (un feed): se lee en su ficha y nada más; sin código ni acciones */
@@ -64,7 +65,7 @@ export function fecha(dias: number | null): Pieza | undefined {
 export const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** Las fechas de siempre para mover una tarea, contadas desde `ahora`: hoy, mañana, pasado mañana, el próximo lunes (el
- *  de la semana que viene, si hoy es lunes), en una semana y fin de mes. Las ofrecen elegirFecha (tareas.ts) y foco. Al
+ *  de la semana que viene, si hoy es lunes), en una semana y fin de mes. Las ofrecen elegirFecha (tareas.ts) y «tareas». Al
  *  mediodía, para que un cambio de hora no las corra de día. */
 export function fechasDeSiempre(ahora = Date.now()) {
     const hoy = new Date(ahora); hoy.setHours(12, 0, 0, 0);
@@ -78,11 +79,18 @@ export function fechasDeSiempre(ahora = Date.now()) {
 /** Lo que lleva cada acción de la fila de una tarea (`data-valor`): [proveedor, id, ref], en JSON. */
 export const valorDe = (p: Pendiente): string => JSON.stringify([p.fila.proveedor, p.fila.id || p.ref, p.ref]);
 
-/** Otra fecha para una tarea, al pasar el mouse: el ícono de fecha, que corre `reagendar` (tareas.ts) con su `valor`.
- *  El mismo en las listas de tareas y en las filas de Táctica (que lo atiende como `tactica-fecha`: relee también lo que
- *  espera, y en un ensayo no toca nada). */
-export function accionFecha(valor: string, sinFecha: boolean, accion = 'reagendar'): Accion {
-    return { accion, icono: I.fecha, datos: { valor }, ayuda: sinFecha ? 'ponerle fecha' : 'otra fecha' };
+/** Posponer una tarea, al pasar el mouse: no se muestra hasta otro día, y cuándo vence no cambia (tareas.ts, `posponer`, con su
+ *  `valor`). El mismo en las listas de tareas y en las filas de Táctica (que lo atiende como `tactica-posponer`: relee también
+ *  lo que espera, y en un ensayo no toca nada). */
+export function accionPosponer(valor: string, accion = 'posponer'): Accion {
+    return { accion, icono: I.aplazar, datos: { valor }, ayuda: 'posponerla: que no se muestre hasta otro día' };
+}
+
+/** De qué nace, si es de cadencia: su ícono, en la tinta de los datos (no es un estado ni una urgencia); `palabra`, también su
+ *  nombre. */
+function chipClase(clase: string | undefined, palabra: boolean): Pieza | undefined {
+    return clase ? { ...(clase === 'cadencia' ? { icono: I.cadencia } : {}), ...(palabra || clase !== 'cadencia' ? { texto: ` ${clase}` } : {}), tono: 'tenue',
+        ayuda: `${clase}: nace del ritmo de su proyecto (preparar una sesión, un hito), no de algo que pasó` } : undefined;
 }
 
 /** Las dos ranuras de un ítem de un feed (`marcas`): su prioridad, en el círculo y el color de la de una tarea (sin
@@ -97,14 +105,18 @@ export function marcasLectura(f: { prioridad?: number | null; de?: string }): [P
 }
 
 /** La prioridad de una tarea en su círculo chico (la urgente, P0, lleno en rojo), con su globo: «P1 · alta» y, si se
- *  puede cambiar desde su ⋯ (`cambiar`: tiene ficha), cómo. La misma en «te esperan» (esperas.ts). */
-export function prioridadTarea(n: number | null, cambiar = false): Pieza {
-    const como = cambiar ? '\ncambiarla: ⋯' : '';
+ *  puede cambiar desde su ⋯ (`cambiar`: tiene ficha), cómo. La que subió sola dice por qué (`sube`). */
+export function prioridadTarea(n: number | null, cambiar = false, sube?: Pendiente['fila']['sube']): Pieza {
+    const como = `${sube ? `\n${porQueSube(sube)}` : ''}${cambiar ? '\ncambiarla: ⋯' : ''}`;
     return n === 0 ? S.urgente(`P0 · urgente${como}`)
         : S.prioridad(n, false, n === null ? 'sin prioridad' : `P${n} · ${NOMBRE_PRI[n] ?? ''}${como}`);
 }
 
-/** Lo que dice una tarea, en piezas, lo mismo en una fila y en una tarjeta (foco): su prioridad y su estado (círculos),
+/** Por qué subió sola la prioridad de una tarea, para su globo; elegirle una, también P2, la deja fija. */
+const porQueSube = (s: NonNullable<Pendiente['fila']['sube']>): string =>
+    `subió sola: ${s.por}${s.titulo ? ` (${s.titulo}, ${diaCorto(s.dia)})` : ''}\nen su archivo es P2; la que elijas manda`;
+
+/** Lo que dice una tarea, en piezas, lo mismo en una fila y en una tarjeta («tareas»): su prioridad y su estado (círculos),
  *  lo que va antes del título (lo que dejó un agente, el responsable si no es la persona), lo de todos los días al pasar
  *  el mouse y el ⋯, la estrella y la fecha. */
 export function piezasTarea(p: Pendiente, o: { rev?: boolean; color?: string } = {}) {
@@ -116,7 +128,7 @@ export function piezasTarea(p: Pendiente, o: { rev?: boolean; color?: string } =
     const rev = o.rev ?? (!!p.avance && ficha);
 
     const n = f.prioridad ?? null;
-    const prioridad = prioridadTarea(n, ficha);
+    const prioridad = prioridadTarea(n, ficha, f.sube);
     const estado = p.enCurso ? S.atencion('trabajando', false, 'en curso: un hilo la está trabajando')
         : rev ? S.atencion('espera', false, `te espera: ${palabra || 'un agente dejó algo'} para decidir`) : null;
 
@@ -125,32 +137,94 @@ export function piezasTarea(p: Pendiente, o: { rev?: boolean; color?: string } =
         prefijo.push(o.color ? { html: `<span style="color: var(--${esc(o.color)})">${esc(palabra)}</span>` }
             : { texto: palabra.replace(':', ' '), tono: tonoAvance[palabra.replace(/:.*/, '')] ?? 'tenue' });
     }
-    if (dueno && !esMia(dueno)) prefijo.push({ texto: `→ ${dueno}`, tono: 'remoto', ayuda: `responsable: ${dueno}${ficha ? '\ncambiarlo: ⋯' : ''}` });
+    // el heredado (el `responsable:` del documento de la casilla, que la casilla no dice), tenue: no lo escribió nadie en ella
+    const heredado = f.dueno_de === 'documento';
+    if (dueno && !esMiNombre(dueno)) prefijo.push({ texto: `→ ${dueno}`, tono: heredado ? 'tenue' : 'remoto',
+        ayuda: `responsable: ${dueno}${heredado ? ', el de su documento (la casilla no lo dice)' : ''}${ficha ? '\ncambiarlo: ⋯' : ''}` });
 
     // lo de todos los días, al pasar el mouse; lo demás (prioridad, responsable, acciones del proveedor), en el ⋯
     const v = { valor };
     const acciones: Accion[] = [];
-    if (ficha) {
+    if (f.cierre) {
+        acciones.push({ accion: 'tareas-soltar', icono: I.retomar, datos: { valor: `reabrir|${valor}` }, ayuda: 'reabrirla: no era así, vuelve a estar pendiente' });
+        acciones.push({ accion: 'tareas-soltar', icono: I.hecha, datos: { valor: `confirmar|${valor}` }, ayuda: 'confirmar el cierre: es así' });
+    } else if (ficha) {
         acciones.push({ accion: 'estrella-tarea', icono: f.estrella ? I.estrella : I.sinEstrella, datos: v,
-            ayuda: f.estrella ? 'quitarle la estrella' : 'ponerle estrella: va siempre en «esta semana»' });
-        acciones.push(accionFecha(valor, p.dias === null));
+            ayuda: f.estrella ? 'quitarle la estrella' : 'ponerle estrella: señalarla entre las demás' });
+        acciones.push(accionPosponer(valor));
         if (modelo.equipoRemoto) {
             const compartida = !!f.etiquetas?.includes('equipo');
             acciones.push({ accion: 'equipo-tarea', icono: I.compartir, tono: compartida ? 'acento' : undefined, datos: v,
                 ayuda: compartida ? 'compartida con el equipo: dejar de compartirla' : 'compartirla con el equipo (verán título, estado y prioridad)' });
         }
     }
-    acciones.push({ accion: 'instruccion-fila', icono: I.instruccion, tono: 'agente', datos: v,
+    if (!f.cierre) acciones.push({ accion: 'instruccion-fila', icono: I.instruccion, tono: 'agente', datos: v,
         ayuda: 'instrucción: mandársela a su hilo, a uno nuevo, a otro o a un agente' });
-    if (ficha) acciones.push({ accion: 'hecha-fila', icono: I.hecha, datos: v, ayuda: 'marcarla hecha' });
+    if (f.cierre) { /* las suyas, arriba */ } else if (ficha) acciones.push({ accion: 'hecha-fila', icono: I.hecha, datos: v, ayuda: 'marcarla hecha' });
     else if (!f.proveedor) acciones.push({ accion: 'hecha-vineta', icono: I.hecha, datos: { valor: JSON.stringify([p.ref, p.texto]) }, ayuda: 'marcarla hecha: [ ] → [x] en su documento' });
     const menu: Accion = ficha ? { accion: 'menu-tarea', icono: I.menu, datos: v, ayuda: 'más: prioridad, responsable, lo que trae su proveedor' }
         : { accion: 'menu-vineta', icono: I.menu, datos: { valor: JSON.stringify([p.ref, p.texto, p.hilo, dueno]) }, ayuda: 'más' };
 
     return {
         valor, rev, texto: limpiarMd(p.texto), prioridad, estado, prefijo, acciones, menu,
-        aviso: f.estrella ? S.estrella('con estrella: va siempre en «esta semana»') : undefined,
-        meta: fecha(p.dias),
+        aviso: f.estrella ? S.estrella('con estrella: la señalaste entre las demás') : undefined,
+        meta: f.cierre ? { texto: diaCorto(f.cierre.fecha), tono: 'tenue' as const, ayuda: `se cerró el ${f.cierre.fecha}` } : fecha(p.dias),
+        // por qué está en la revisión (lista-tareas.ts): qué se lo impide a un agente, la decisión, sin dueño, o cómo se cerró
+        porque: porQueSeRevisa(f),
+        // de qué nace, y desde cuándo se muestra si todavía no toca: en una tarjeta, entre sus datos; en una fila, junto al título
+        clase: (palabra: boolean) => chipClase(f.clase_tarea, palabra),
+        aparece: p.aparece ? { texto: `desde el ${diaCorto(p.aparece)}`, tono: 'tenue' as const, ayuda: `próxima: aparece sola el ${p.aparece}` } : undefined,
+        // por qué subió sola su prioridad: «sesión en 3 días» (telar.se_acerca)
+        sube: f.sube ? { texto: f.sube.por, tono: 'tenue' as const, ayuda: porQueSube(f.sube) } : undefined,
+        // por qué está fuera de formato (dia.ts, `fueraDe`), para decirlo debajo, tenue; undefined si lo cumple
+        fuera: motivoFuera(f),
+    };
+}
+
+/** Una tarea abierta que no dice quién la hace, y no es de la persona. */
+export const sinDueno = (f: Pendiente['fila']): boolean => !!f.ficha && !f.cierre && !f.dueno?.trim() && !esMia(f);
+
+/** Por qué está una tarea en la revisión, en una palabra o dos; undefined si no lo está, o si lo dice su fecha (vencida). */
+function porQueSeRevisa(f: Pendiente['fila']): Pieza | undefined {
+    // la sección ya dice que se dedujo: aquí, de qué
+    if (f.cierre) return { texto: f.cierre.razon.replace(/^(?:hecha: *)?inferida: */i, ''), ayuda: `se cerró por deducción, sin una fuente directa: ${f.cierre.razon}` };
+    if (esMia(f) && f.decision) return { texto: 'espera tu decisión', tono: 'atencion', ayuda: f.decision };
+    if (esMia(f) && f.impedimento) {
+        const cual = f.impedimento.split('·')[0].trim();
+        return { texto: cual === 'solo-ella' ? 'solo tú' : cual, tono: 'atencion', ayuda: `por qué no la hace un agente: ${f.impedimento}` };
+    }
+    return sinDueno(f) ? { texto: 'sin dueño', tono: 'atencion', ayuda: 'no dice quién la hace: asignarla (a)' } : undefined;
+}
+
+/** El motivo de una fila fuera de formato, como un dato de su pie (tenue), con su globo; undefined si cumple el formato. */
+function motivoFuera(f: Pendiente['fila']): Pieza | undefined {
+    const motivo = fueraDe(f);
+    return motivo ? { texto: motivo, tono: 'tenue', ayuda: `fuera de formato: ${motivo}\nuna casilla dice de quién es `
+        + '(«- [ ] @Nombre Apellido: qué hacer», o el `responsable:` de su documento) y no copia una tarea' } : undefined;
+}
+
+/** Lo que lleva cada fila de tarea en sus `data-*` para que la lista la filtre, la busque y la ordene (vista.ts,
+ *  `aplicarTareas`): el mundo, el área y el estado de su proyecto (`de`, si la lista filtra por ellos), el responsable, si espera una decisión, los días, si está en curso, el texto buscable, la
+ *  prioridad, la estrella, el tamaño, la clase, si es una próxima, su lugar en el orden de fábrica (`orden`: la urgencia, o el que se le dé) y lo que
+ *  ordena cada opción del menú de orden. El `valor` es [proveedor, id, ref]. La misma en la fila y en la tarjeta. */
+export function datosFila(p: Pendiente, o: { proyecto?: ProyectoDeFila | null; rev?: boolean; orden?: number; tamano?: string; de?: DeProyecto } = {}): Record<string, string> {
+    const f = p.fila;
+    const ficha = !!f.ficha;
+    const dueno = f.dueno ?? '';
+    const persona = yo.persona ? yo.persona[0].toUpperCase() + yo.persona.slice(1) : 'tú';
+    const rev = o.rev ?? (!!p.avance && ficha);
+    const texto = limpiarMd(p.texto);
+    const proy = o.proyecto ? o.proyecto.corto : '';
+    const buscable = normalizar([p.ref, p.texto, p.hilo, f.ruta ?? '', f.proyecto ?? '', o.proyecto?.nombre ?? '', f.avance ?? '', dueno].join(' '));
+    return {
+        valor: valorDe(p), mundo: f.mundo ?? '', ...duenoDe(f),
+        rev: rev ? '1' : '0', dias: p.dias === null ? '' : String(p.dias), encurso: p.enCurso ? '1' : '0', texto: buscable,
+        pri: f.prioridad === undefined || f.prioridad === null ? '' : String(f.prioridad),
+        estrella: f.estrella ? '1' : '0', est: f.estrella ? 'a' : '', orden: String(o.orden ?? p.urgencia), ref: p.ref,
+        alfa: normalizar(texto), proy: normalizar(proy), resp: normalizar(dueno || (esMia(f) ? persona : '')),
+        tamano: o.tamano ?? f.tamano ?? '', clase: f.clase_tarea || 'contingencia', grupo: grupoDe(f), proxima: p.aparece ? '1' : '0',
+        ...o.de ? { area: o.de.area, estadoproy: o.de.estado } : {},
+        ...f.cierre ? { cierre: '1' } : {}, ...sinDueno(f) ? { sindueno: '1' } : {},
     };
 }
 
@@ -158,9 +232,7 @@ export function piezasTarea(p: Pendiente, o: { rev?: boolean; color?: string } =
 export function filaTarea(p: Pendiente, o: OpcionesFila = {}): string {
     const f = p.fila;
     const ficha = !!f.ficha;
-    const dueno = f.dueno ?? '';
-    const persona = yo.persona ? yo.persona[0].toUpperCase() + yo.persona.slice(1) : 'tú';
-    const { valor, rev, texto, prioridad, estado, prefijo, acciones, menu, aviso, meta } = piezasTarea(p, o);
+    const { valor, rev, texto, prioridad, estado, prefijo, acciones, menu, aviso, meta, clase, sube, aparece } = piezasTarea(p, o);
 
     // con ficha, el clic la abre; sin ella, la lleva al hilo de su proyecto (o abre uno)
     const accion = ficha || o.lectura ? 'tarea' : 'pendiente';
@@ -174,8 +246,6 @@ export function filaTarea(p: Pendiente, o: OpcionesFila = {}): string {
             ayuda: `${pr.nombre}\nclic: verlo en proyectos` } : { texto: '', ancho: 14 });
     }
 
-    const proy = o.proyecto ? o.proyecto.corto : '';
-    const buscable = normalizar([p.ref, p.texto, p.hilo, f.ruta ?? '', f.proyecto ?? '', o.proyecto?.nombre ?? '', f.avance ?? '', dueno].join(' '));
     if (o.lectura) {
         return item({ clases: ['tarea'], accion, datos: { valor }, ayuda: `${texto}\n${ayudaClic}`, prefijo, titulo: texto, meta,
             ...(o.marcas ? { inicio: marcasLectura(f) } : {}) });
@@ -183,17 +253,12 @@ export function filaTarea(p: Pendiente, o: OpcionesFila = {}): string {
     return item({
         clases: ['tarea', ...(p.enCurso ? ['encurso'] : [])],
         accion,
-        datos: {
-            valor: ficha ? valor : p.ref, area: f.area ?? '', ...duenoDe(dueno, ficha || !!f.proveedor),
-            rev: rev ? '1' : '0', dias: p.dias === null ? '' : String(p.dias), encurso: p.enCurso ? '1' : '0', texto: buscable,
-            pri: f.prioridad === undefined || f.prioridad === null ? '' : String(f.prioridad), sem: o.semana ? '1' : '0',
-            estrella: f.estrella ? '1' : '0', est: f.estrella ? 'a' : '', orden: String(p.urgencia), ref: p.ref,
-            alfa: normalizar(texto), proy: normalizar(proy), resp: normalizar(dueno || (ficha ? persona : '')),
-        },
+        datos: { ...datosFila(p, { proyecto: o.proyecto, rev }), valor: ficha ? valor : p.ref },
         ayuda: `${p.ref} · ${texto}\n${ayudaClic}\n⌘-clic: ${ficha ? 'a su hilo' : 'un hilo nuevo para ella'}`,
         inicio,
-        prefijo,
+        prefijo: [...[clase(false)].filter(x => x !== undefined), ...prefijo],
         titulo: texto,
+        sufijo: [sube, aparece].filter(x => x !== undefined),
         aviso,
         meta,
         acciones,

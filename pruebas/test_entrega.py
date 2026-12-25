@@ -35,6 +35,7 @@ class ElArchivo(Prueba):
             r = entrega.recibir_archivo(c, {"nombre": "nota.md", "datos": base64.b64encode(b"hola").decode()})
             self.assertTrue(r["ok"])
             self.assertEqual(Path(r["ruta"]).read_bytes(), b"hola")
+            self.assertEqual(r["corta"], r["ruta"])  # la entrada de la prueba no está en la carpeta personal
             self.assertFalse(entrega.recibir_archivo(c, {"nombre": "x", "datos": "no es base64!"})["ok"])
 
     def test_mandar_uno_por_el_bus(self):
@@ -43,9 +44,32 @@ class ElArchivo(Prueba):
             f = Path(d) / "foto.png"
             f.write_bytes(b"png")
             with mock.patch.object(mod_bus, "pedir", return_value={"ok": True, "ruta": "/allá/foto.png"}) as pedir:
-                self.assertEqual(entrega.archivo(_config(d), f, a="laptop"), {"ruta": "/allá/foto.png", "bytes": 3})
+                self.assertEqual(entrega.archivo(_config(d), f, a="laptop"),
+                                 {"ruta": "/allá/foto.png", "bytes": 3, "direccion": "laptop:/allá/foto.png"})
             self.assertEqual(pedir.call_args[0][1:3], ("laptop", "archivo"))
             self.assertEqual(base64.b64decode(pedir.call_args[0][3]["datos"]), b"png")
+
+
+    def test_la_direccion_con_la_maquina_delante(self):
+        import io
+        import os
+        from contextlib import redirect_stdout
+
+        from telar import bus as mod_bus
+        from telar.ordenes import archivo as orden
+        with tempfile.TemporaryDirectory() as d:
+            casa = Path(d).resolve()
+            (casa / "telar-entrada").mkdir()
+            c = _config(casa / "telar-entrada")
+            with mock.patch.dict(os.environ, {"HOME": str(casa)}):
+                r = entrega.recibir_archivo(c, {"nombre": "x.html", "datos": base64.b64encode(b"<p>").decode()})
+            self.assertEqual(r["corta"], "~/telar-entrada/x.html")
+            f = casa / "x.html"
+            f.write_text("<p>")
+            salida = io.StringIO()
+            with mock.patch.object(mod_bus, "pedir", return_value=r), redirect_stdout(salida):
+                self.assertEqual(orden.main([str(f), "--a", "laptop"], SimpleNamespace(config=c)), 0)
+            self.assertTrue(salida.getvalue().startswith("laptop:~/telar-entrada/x.html (3 bytes)\n"))
 
 
 class ElAviso(Prueba):

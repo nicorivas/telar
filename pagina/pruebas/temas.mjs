@@ -6,7 +6,8 @@
 //    que prometen: cada color de texto y cada tinta a 4,5:1 o más sobre el fondo, las barras y la fila activa; las tintas
 //    con significado distintas entre sí (el rojo del peligro, más); el tenue distinto del texto; oscuros, cálidos y con
 //    menos luz azul que el de fábrica.
-//    El acento de los de la noche no es azul (una salvia, que combina con lo cálido) y no se confunde con lo tenue.
+//    El acento de los de la noche no es azul (una salvia, que combina con lo cálido) y no se confunde con lo tenue. Los
+//    claros (latte, papel): sus tintas también a 4,5:1 o más, y lo tenue no peor que en el de fábrica.
 // 2. El tema de un mundo en la página, con un DOM, un reloj y una API de mentira: el mundo pone su tema al entrar (a su
 //    hora y a mano) y lo saca al salir; sin tema, el del modo; elegido a mano, dura en ese mundo hasta entrar a otro con
 //    tema; un cambio en ⚙ mundos se ve al tiro; y al volver a abrir la página, el del mundo desde el principio.
@@ -23,6 +24,9 @@
 //    principio.
 // 5. Dónde vive cada tema (en la raíz, `<raiz>/.telar/temas.toml`, para todas las máquinas, o solo esta): lo que dice `GET /temas`
 //    llega a web/colores.ts (`donde`, `raiz`), y ⚙ temas lo dice en palabras y al lado de cada color propio.
+// 6. Claro u oscuro (el botón de la cabecera): las parejas, lo que se ve con una luz y lo que deja apretar; en la página,
+//    que alterna, sigue a la familia cuando el mundo cambia, vuelve al que rige, se recuerda al volver a abrir y lo suelta
+//    un tema elegido a mano.
 // Corre en Node: npm run prueba:temas
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -160,6 +164,20 @@ for (const t of T.TEMAS) {
     for (const c of m.contrastes.filter(x => x.texto === 'fg' && x.fondo !== 'fila activa')) {
         assert.ok(c.razon >= T.MINIMO, `${t.clave}: el texto sobre ${c.fondo} a ${c.razon.toFixed(2)}:1`);
     }
+    // los claros (latte, papel): cada tinta a 4,5:1 o más sobre cada fondo donde va, como las de la noche; lo tenue, no
+    // peor que en el de fábrica; las tintas con significado, distintas como en los de la noche. Los blancos son de la
+    // terminal (el blanco de un programa sobre fondo claro se lee mal en cualquier terminal clara)
+    if (t.claro) {
+        const peorDe = (med, x) => Math.min(...med.contrastes.filter(k => k.texto === x).map(k => k.razon));
+        const bajos = m.contrastes.filter(x => T.TINTAS.includes(x.texto) && x.razon < T.MINIMO);
+        assert.deepEqual(bajos, [], `${t.clave}: bajo ${T.MINIMO}:1: ${texto({ contrastes: bajos })}`);
+        assert.ok(peorDe(m, 'dim') >= peorDe(de, 'dim'), `${t.clave}: lo tenue a ${peorDe(m, 'dim').toFixed(2)}:1, peor que en telar`);
+        for (const p of m.pares) {
+            const minimo = [p.a, p.b].includes('rojo') ? 11 : 8;
+            assert.ok(p.distancia >= minimo, `${t.clave}: ${p.a} y ${p.b} a ${p.distancia.toFixed(1)} (al menos ${minimo})`);
+        }
+        assert.ok(T.distancia(T.rgb(bloques[t.clave].fg), T.rgb(bloques[t.clave].dim)) >= 14, `${t.clave}: el tenue, lejos del texto`);
+    }
     if (!t.noche) continue;
     const c = bloques[t.clave];
     const rgb = k => T.rgb(c[k]);
@@ -211,6 +229,58 @@ assert.ok(Math.abs(T.luzAzul([1, 1, 1]) - 1 / 3) < 1e-9);
 // OKLCH de ida y vuelta, y un color recortado a la gama
 for (const h of ['#7dae9a', '#e2d7c7', '#1f1812', '#f4afc4']) assert.equal(T.hex(T.desdeOklch(...T.oklch(T.rgb(h)))), h, `${h} de ida y vuelta`);
 assert.equal(T.hex([1.2, -0.1, 0.5]), '#ff0080');
+
+// ── 1b. la terminal en un tema claro: la paleta de 256 traducida y el contraste mínimo ──
+{
+    const gris = v => T.hex([v / 255, v / 255, v / 255]);
+    const raiz = document.documentElement;
+    const conTema = (clave, f) => {
+        const antes = globalThis.getComputedStyle;
+        raiz.dataset.tema = clave;
+        globalThis.getComputedStyle = () => ({ getPropertyValue: k => bloques[T.baseDe(clave)][k.slice(2)] ?? '' });
+        try { return f(); } finally { globalThis.getComputedStyle = antes; delete raiz.dataset.tema; }
+    };
+    T.registrar([{ clave: 'mio-claro', base: 'papel' }]);
+    for (const t of T.todos()) {
+        const c = bloques[T.baseDe(t.clave)];
+        const terminal = conTema(t.clave, () => ({ colores: T.coloresTerminal(), minimo: T.contrasteTerminal() }));
+        if (!t.claro) {
+            // en los oscuros, nada cambia: la paleta de fábrica de xterm y ninguna exigencia de contraste
+            assert.equal(terminal.colores.extendedAnsi, undefined, `${t.clave}: la paleta de 256, la de fábrica`);
+            assert.equal(terminal.minimo, 1, `${t.clave}: sin contraste mínimo`);
+            continue;
+        }
+        const [bg, fg] = [T.rgb(c.bg), T.rgb(c.fg)];
+        const p = terminal.colores.extendedAnsi;
+        assert.equal(terminal.minimo, T.MINIMO, `${t.clave}: las letras, a ${T.MINIMO}:1 o más (los acentos para fondo oscuro)`);
+        assert.equal(p.length, 240, `${t.clave}: del 16 al 255`);
+        const de = i => T.rgb(p[i - 16]);
+        // los extremos del cubo: el negro es el fondo y el blanco el texto; el resto del cubo, el de xterm
+        assert.equal(p[0], T.hex(bg), `${t.clave}: el 16, el fondo`);
+        assert.equal(p[231 - 16], T.hex(fg), `${t.clave}: el 231, el texto`);
+        assert.equal(p[196 - 16], '#ff0000', `${t.clave}: el resto del cubo, como en xterm`);
+        assert.equal(p[17 - 16], '#00005f');
+        // la rampa de grises va del fondo al texto, en orden
+        const razones = Array.from({ length: 24 }, (_, k) => T.contraste(de(232 + k), bg));
+        for (let k = 1; k < 24; k++) assert.ok(razones[k] > razones[k - 1], `${t.clave}: el ${232 + k}, más lejos del fondo que el ${231 + k}`);
+        assert.ok(razones[23] < T.contraste(fg, bg), `${t.clave}: el 255, antes del texto`);
+        // el mensaje de la persona en Claude Code (231 sobre 237): una barra clara, que se distingue del fondo, con el texto
+        // que se lee sobre ella
+        const barra = de(237);
+        assert.ok(T.luminancia(barra) > T.luminancia(fg), `${t.clave}: la barra del 237, clara`);
+        assert.ok(T.contraste(barra, bg) >= 1.3 && T.contraste(barra, bg) < 2, `${t.clave}: la barra, a ${T.contraste(barra, bg).toFixed(2)}:1 del fondo`);
+        assert.ok(T.contraste(de(231), barra) >= T.MINIMO, `${t.clave}: el 231 sobre el 237 a ${T.contraste(de(231), barra).toFixed(2)}:1`);
+        // lo secundario (244, 246): un gris entre la barra y el texto, distinto de los dos; el contraste mínimo lo lleva a
+        // 4,5:1 si le falta
+        for (const i of [244, 246]) {
+            assert.ok(T.contraste(de(i), bg) > T.contraste(barra, bg) + 0.8, `${t.clave}: el ${i}, lejos de la barra`);
+            assert.ok(T.distancia(de(i), fg) >= 14, `${t.clave}: el ${i}, tenue, lejos del texto`);
+        }
+        // en uno oscuro, la misma cuenta deja los grises casi donde xterm los tiene (la traducción es la del negro al blanco)
+        assert.equal(T.claros256([0, 0, 0], [1, 1, 1])[237 - 16], gris(8 + 10 * 5));
+    }
+    T.registrar([]);
+}
 
 // ── 3a. el color propio de una tinta: la paleta, los avisos y la hoja ──
 {
@@ -621,6 +691,87 @@ assert.equal(tema(), 'latte');
     assert.equal(C.raiz(), '');
     assert.equal(P.textoDonde(C.donde('brasa'), C.raiz(), 'brasa'), 'lo que cambias queda en [temas.brasa] de esta máquina');
     assert.equal(P.marcaDonde(C.donde('brasa'), C.raiz(), 'azul'), '');
+}
+
+// ── 6. claro u oscuro: el botón de la cabecera (componentes/temas.ts, `PAREJAS`; web/modos.ts, `alternarLuz`) ──
+{
+    // las parejas: cada uno de fábrica tiene la suya, de la otra luz; las dos familias van y vuelven, y los de la noche
+    // van al papel (cálido, como ellos)
+    for (const t of FABRICA) { const p = T.pareja(t); assert.ok(p && T.esClaro(p) !== T.esClaro(t), `${t}: su pareja, de la otra luz`); }
+    for (const [o, c] of [['telar', 'latte'], ['riso', 'papel']]) { assert.equal(T.pareja(o), c); assert.equal(T.pareja(c), o); }
+    for (const n of ['brasa', 'rescoldo', 'ambar']) assert.equal(T.pareja(n), 'papel', `${n}: el papel`);
+    T.registrar([{ clave: 'noche-azul', base: 'brasa' }]);
+    assert.equal(T.pareja('noche-azul'), 'papel', 'uno propio: la de su base');
+    T.registrar([]);
+    // lo que se ve con una luz: el que rige si ya es de ella, su pareja si no
+    assert.deepEqual(T.conLuz('telar', ''), { clave: 'telar' });
+    assert.deepEqual(T.conLuz('telar', 'claro'), { clave: 'latte', rige: 'telar' });
+    assert.deepEqual(T.conLuz('latte', 'claro'), { clave: 'latte' });
+    assert.deepEqual(T.conLuz('latte', 'oscuro'), { clave: 'telar', rige: 'latte' });
+    assert.deepEqual(T.conLuz('brasa', 'claro'), { clave: 'papel', rige: 'brasa' });
+    // apretar: la otra luz; volver a la del que rige es no pedir ninguna
+    assert.equal(T.alternarLuz('telar', 'telar'), 'claro');
+    assert.equal(T.alternarLuz('latte', 'telar'), '');
+    assert.equal(T.alternarLuz('latte', 'latte'), 'oscuro');
+    assert.equal(T.alternarLuz('telar', 'latte'), '');
+
+    // en la página: viernes 10:00, trabajo (sin tema), táctica (telar)
+    almacen.clear();
+    retener = false;
+    a(20, 10, 0);
+    pagina();
+    const una = path.join(dir, 'temas-luz.cjs');
+    writeFileSync(una, readFileSync(salida));
+    const L = require(una);
+    L.mundo.montar();
+    L.modos.montar();
+    await pasar();
+    assert.equal(L.mundo.puesto().mundo, 'trabajo');
+    assert.equal(tema(), 'telar');
+    assert.equal(L.modos.luzVista(), 'oscuro');
+    let oidos = 0;
+    L.modos.alCambiar(() => oidos++);
+    L.modos.alternarLuz();
+    assert.equal(tema(), 'latte', 'de telar, al latte');
+    assert.deepEqual(L.modos.tema(), { clave: 'latte', por: 'modo', rige: 'telar' });
+    assert.equal(L.modos.luzVista(), 'claro');
+    assert.ok(oidos > 0, 'quien escucha se entera (la terminal toma sus colores, el botón su ícono)');
+    assert.equal(almacen.get('telar.tema.luz'), '"claro"', 'se recuerda en este navegador');
+    // el mundo cambia (19:01, personal con ámbar): sigue claro, pero el de su familia
+    a(20, 19, 1);
+    assert.equal(L.mundo.puesto().mundo, 'personal');
+    assert.equal(tema(), 'papel', 'de ámbar, al papel');
+    // apretar de nuevo: el oscuro que rige, y ya no se pide luz
+    L.modos.alternarLuz();
+    assert.equal(tema(), 'ambar');
+    assert.equal(almacen.has('telar.tema.luz'), false);
+    // sobrevive a recargar: desde el principio, antes de que lleguen los mundos
+    L.modos.alternarLuz();
+    assert.equal(tema(), 'papel');
+    retener = true;
+    pagina();
+    const otraLuz = path.join(dir, 'temas-luz-de-nuevo.cjs');
+    writeFileSync(otraLuz, readFileSync(salida));
+    const M = require(otraLuz);
+    M.mundo.montar();
+    M.modos.montar();
+    await pasar();
+    assert.equal(tema(), 'papel', 'al volver a abrir, la luz pedida');
+    for (const r of retenidos.splice(0)) r();
+    retener = false;
+    await pasar();
+    assert.equal(tema(), 'papel');
+    // elegir un tema a mano (⚙ modos, ⚙ temas) suelta la luz: se ve el elegido
+    M.modos.poner('tema', 'latte');
+    assert.equal(tema(), 'latte');
+    assert.equal(almacen.has('telar.tema.luz'), false, 'lo elegido a mano manda');
+    // y si lo que rige ya es claro, el botón lleva a su pareja oscura
+    M.modos.alternarLuz();
+    assert.equal(tema(), 'telar');
+    assert.deepEqual(M.modos.tema(), { clave: 'telar', por: 'a-mano', rige: 'latte' });
+    assert.equal(M.modos.luzVista(), 'oscuro');
+    M.modos.alternarLuz();
+    assert.equal(tema(), 'latte');
 }
 
 console.log('prueba:temas ok');

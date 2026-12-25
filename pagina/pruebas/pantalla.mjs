@@ -26,10 +26,9 @@ await build({ stdin: { contents: [
     "export { barra, fueraDeLaBarra } from './componentes/pantalla';",
     "export { barraTodo } from './componentes/todo';",
     "export { barraTactica } from './componentes/tactica';",
-    "export { barraAhora, textoSimulado, htmlAhora } from './vistas/dashboard/ahora';",
     "export { barraDia, htmlCalendario } from './vistas/dashboard/plan';",
-    "export { pieDeOtros } from './vistas/dashboard/esperas';",
     "export { I } from './web/iconos';",
+    "export { barraDeHilo, textoOperando, ayudaOperando, operandoDeFicha } from './componentes/operando';",
 ].join('\n'), resolveDir: src, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', outfile: salida, logLevel: 'warning' });
 // lo que la página toca al cargar (los guardados, al salir), en un DOM de mentira
 const w = new Window({ url: 'http://localhost/' });
@@ -95,25 +94,13 @@ const limpia = (b, que) => {
     limpia(P.barraTodo({ fuentes, mundos, puesto: 'trabajo', abierta: { fuente: 'tareas', total: 568, cosas: [] } }), 'todo, una fuente abierta');
 
     // táctica: sin «N por decidir» a la vista
-    const via = (clave) => ({ clave, cuentas: [] });
-    const tac = P.barraTactica({ vias: [via('decidir')], vivo: [] });
+    const tac = P.barraTactica({ decidir: [], vivo: [] });
     const nt = limpia(tac, 'táctica');
     assert.ok(!/por decidir/.test(nt.textContent), 'táctica: sin el número a la vista');
     assert.equal(nt.querySelector('.pantalla-nombre').getAttribute('title'), 'nada por decidir');
 
-    // ahora: «3 de 5» en el globo de las flechas; simulando, lo dice la pantalla, no la barra
-    const ev = (i) => ({ id: `e${i}`, titulo: `bloque ${i}`, inicio: Date.parse('2026-11-25T09:00:00') + i * 3600000, fin: Date.parse('2026-11-25T10:00:00') + i * 3600000, asistentes: [] });
-    const evs = [ev(0), ev(1), ev(2)];
-    const ahora = Date.parse('2026-11-25T10:30:00');
-    const ba = P.barraAhora({ evs, i: 1, ahora, fijo: false, simulado: true });
-    const na = limpia({ nombre: 'ahora', ...ba }, 'ahora, simulando');
-    assert.ok(!na.textContent.includes('simulando') && !na.textContent.includes('2 de 3'));
-    assert.match(na.querySelector('[data-valor="1"]').getAttribute('title'), /este es el 2 de 3/, 'cuál de cuántos, en el globo de la flecha');
-    const cuerpoAhora = P.htmlAhora({ evs, i: 1, ahora, fijo: false, simulado: true, cargando: false, urgentes: [], propuestas: [], aviso: '' }).join('');
-    assert.match(cuerpoAhora, /class="fila dim ahora-simulado">simulando mié 25 · 10:30/, 'simulando: la primera línea de la pantalla');
-    limpia({ nombre: 'ahora', ...P.barraAhora({ evs: [], i: 0, ahora, fijo: false }) }, 'ahora, sin nada');
-
     // el calendario: la fecha no va en la barra; si no es hoy, en la primera línea del día
+    const ahora = Date.parse('2026-11-25T10:30:00');
     const bd = P.barraDia('2026-11-26', '2026-11-25');
     const nd = limpia({ nombre: 'calendario', ...bd }, 'calendario, otro día');
     assert.ok(!nd.textContent.includes('26 nov'));
@@ -121,9 +108,39 @@ const limpia = (b, que) => {
     const dia = (fecha) => ({ fecha, agenda: [], pendientes: [] });
     assert.match(P.htmlCalendario(dia('2026-11-26'), [], undefined, '', new Date(ahora), '', '', '2026-11-25').join(''), /<div class="cal-dia-fecha">jue 26 nov<\/div>/, 'otro día: su fecha arriba');
     assert.ok(!P.htmlCalendario(dia('2026-11-25'), [], undefined, '', new Date(ahora), '', '', '2026-11-25').join('').includes('cal-dia-fecha'), 'hoy: sin fecha');
+}
 
-    // te esperan: las de otros mundos, al pie de la lista
-    assert.match(P.pieDeOtros(111), /111 más, de otros mundos/);
+// 3b. en curso (componentes/operando.ts): mientras telar opera la terminal de un hilo, su barra lleva solo lo que hace (a
+//     la izquierda) y su animación; los botones se van y, al terminar, la barra vuelve a ser la de siempre
+{
+    const base = { vistas: [{ accion: 'vista', valor: 'term', icono: 'T', nombre: 'terminal', si: true }, { accion: 'vista', valor: 'conv', icono: 'C', nombre: 'conversación' }],
+        acciones: [{ accion: 'notas-hilo', icono: 'B', ayuda: 'sus notas' }, { accion: 'carpeta', icono: 'C', texto: 'proyectos/faro', ayuda: 'la carpeta' }] };
+    const antes = P.barra(P.barraDeHilo(base, undefined));
+    assert.equal(nav(antes).querySelectorAll('.pantalla-boton').length, 4, 'sin operación: sus vistas, sus notas y su carpeta');
+    const op = { operacion: 'relevo', origen: 'persona', paso: 'limpiar', espera: '', desde: '2026-12-12T10:02:11', paso_desde: '2026-12-12T10:03:40' };
+    const n = limpia(P.barraDeHilo(base, op, { semilla: 7 }), 'en curso');
+    assert.equal(n.querySelectorAll('.pantalla-boton, .pantalla-nombre').length, 0, 'en curso: ni botones ni título');
+    assert.equal(n.querySelector('.pantalla-curso').textContent, 'relevo: esperando que termine el turno', 'a la izquierda, lo que hace');
+    assert.ok(n.firstElementChild.classList.contains('pantalla-curso'), 'el texto, primero (a la izquierda)');
+    const anim = n.querySelector('[data-animacion]');
+    assert.equal(anim?.getAttribute('data-animacion'), 'traspaso', 'y su animación, en fila');
+    assert.equal(anim.getAttribute('data-escala'), 'fila');
+    assert.match(n.querySelector('.pantalla-curso').getAttribute('title'), /telar está operando esta terminal[\s\S]*desde las 10:02/, 'qué hace y desde cuándo, en el globo');
+    // cada paso, con sus palabras; la caja ocupada manda
+    assert.equal(P.textoOperando({ ...op, paso: 'escribiendo' }), 'relevo: escribiendo en qué iba');
+    assert.equal(P.textoOperando({ ...op, paso: 'retomar' }), 'relevo: abriendo la conversación nueva');
+    assert.equal(P.textoOperando({ ...op, paso: 'retomar', espera: 'caja' }), 'relevo: esperando que la caja quede vacía');
+    assert.equal(P.textoOperando({ operacion: 'rotacion', paso: 'escribiendo' }), 'rotación: escribiendo en qué iba');
+    assert.match(P.ayudaOperando({ ...op, espera: 'caja' }), /tienes algo escrito en la caja/);
+    // la ficha de un agente: lo nuevo, o la fase con su nombre de antes
+    assert.equal(P.operandoDeFicha({ rotacion: 'relevo' }).paso, 'escribiendo');
+    assert.equal(P.operandoDeFicha({ rotacion: '' }), undefined);
+    assert.equal(P.operandoDeFicha({ operando: op, rotacion: 'limpiar' }), op);
+    // terminó: la barra vuelve a ser la de antes, igual
+    assert.equal(P.barra(P.barraDeHilo(base, undefined)), antes, 'al terminar, la de siempre');
+    // en curso, lo que no es lo suyo se detecta
+    const mala = nav('<nav class="pantalla-barra en-curso"><span class="pantalla-curso">relevo</span><a class="pantalla-boton">x</a></nav>');
+    assert.ok(P.fueraDeLaBarra(mala).length >= 1, 'en curso, un botón no va');
 }
 
 // 4. el código: ninguna barra armada a mano, ni la clase del resumen, ni un `resumen` que se le pase a la barra

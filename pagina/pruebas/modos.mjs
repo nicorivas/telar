@@ -78,7 +78,7 @@ assert.equal(alternar('', 'agente:vigia', []), '');
     assert.equal(modos.queEs(propio('tactica', '')), 'de la configuración');
     // lo que no dice un modo, de la base (no de otro modo): sin la API, la de telar.modos.BASE
     assert.equal(modos.valor('filas'), '*', 'el puesto sin nada guardado: todo');
-    assert.equal(modos.BASE.filas, 'tactica, calendario');
+    assert.equal(modos.BASE.filas, 'tactica, decisiones, calendario');
     // de dónde sale un ajuste sin su línea: de fábrica (el modo mismo o la base) o de una de sus bases
     const con = origenes => ({ ...propio('x', ''), origenes });
     assert.deepEqual(['filas', 'barra', 'tema'].map(a => modos.origen(con({ filas: 'x', barra: '', tema: 'tactica' }), a)),
@@ -97,26 +97,26 @@ assert.equal(alternar('', 'agente:vigia', []), '');
         platform: 'node', format: 'cjs', outfile: salidaFilas, logLevel: 'warning' });
     const f = require(salidaFilas);
     // las que hay, en el orden de ⚙ pestañas
-    const HAY = ['todo', 'tactica', 'ahora', 'esperas', 'revisar', 'bloque:correo', 'proyectos', 'calendario'];
-    const FABRICA = 'tactica, calendario';
+    const HAY = ['todo', 'tactica', 'decisiones', 'revisar', 'bloque:correo', 'proyectos', 'calendario'];
+    const FABRICA = 'tactica, decisiones, calendario';
 
     assert.deepEqual(f.elegidas('calendario , tactica,calendario'), ['calendario', 'tactica']);
-    assert.deepEqual(f.elegidas('tareas, ahora'), ['revisar', 'ahora']);
-    for (const v of ['*', '', undefined, 'ahora, *']) assert.equal(f.elegidas(v), null, String(v));
-    assert.ok(f.ve('tareas', 'revisar') && f.ve('*', 'bloque:correo') && !f.ve(FABRICA, 'ahora'));
+    assert.deepEqual(f.elegidas('tareas, proyectos'), ['revisar', 'proyectos']);
+    for (const v of ['*', '', undefined, 'proyectos, *']) assert.equal(f.elegidas(v), null, String(v));
+    assert.ok(f.ve('tareas', 'revisar') && f.ve('*', 'bloque:correo') && !f.ve(FABRICA, 'proyectos'));
 
-    // un clic en una que no ve: entra tras la que la precede en ⚙ pestañas («ahora», tras «tactica»), y las demás quedan
+    // un clic en una que no ve: entra tras la que la precede en ⚙ pestañas («tareas», tras «tactica»), y las demás quedan
     // en el orden del modo
-    assert.deepEqual(f.alternar(FABRICA, HAY, 'ahora', FABRICA), { filas: 'tactica, ahora, calendario', error: '' });
-    assert.deepEqual(f.alternar('calendario, tactica', HAY, 'ahora', FABRICA), { filas: 'calendario, tactica, ahora', error: '' },
+    assert.deepEqual(f.alternar(FABRICA, HAY, 'revisar', FABRICA), { filas: 'tactica, decisiones, revisar, calendario', error: '' });
+    assert.deepEqual(f.alternar('calendario, tactica', HAY, 'revisar', FABRICA), { filas: 'calendario, tactica, revisar', error: '' },
         'el orden del modo se respeta');
     // sin ninguna antes que ella entre las del modo, primera; y si así queda igual a lo de fábrica, se quita la línea
-    assert.equal(f.alternar('calendario', HAY, 'tactica', FABRICA).filas, null);
-    assert.deepEqual(f.alternar('proyectos', HAY, 'ahora', FABRICA).filas, 'ahora, proyectos');
+    assert.equal(f.alternar('decisiones, calendario', HAY, 'tactica', FABRICA).filas, null);
+    assert.deepEqual(f.alternar('proyectos', HAY, 'revisar', FABRICA).filas, 'revisar, proyectos');
     // quitar una: las demás en su orden; si queda igual a lo heredado, null (sin la línea: vuelve a lo de fábrica o de
     // su base)
-    assert.deepEqual(f.alternar('tactica, ahora, calendario', HAY, 'ahora', FABRICA), { filas: null, error: '' });
-    assert.deepEqual(f.alternar(FABRICA, HAY, 'calendario', FABRICA), { filas: 'tactica', error: '' });
+    assert.deepEqual(f.alternar('tactica, decisiones, revisar, calendario', HAY, 'revisar', FABRICA), { filas: null, error: '' });
+    assert.deepEqual(f.alternar(FABRICA, HAY, 'calendario', FABRICA), { filas: 'tactica, decisiones', error: '' });
     // la última no se quita: un modo ve al menos una
     const ultima = f.alternar('calendario', HAY, 'calendario', FABRICA);
     assert.equal(ultima.error, 'un modo ve al menos una pestaña');
@@ -130,6 +130,13 @@ assert.equal(alternar('', 'agente:vigia', []), '');
     // una pestaña que se sacó del dashboard (estrategia, el plan) no: no cuenta, y escribir la fila la quita
     assert.deepEqual(f.elegidas('estrategia, proyectos, plan, bloque:tablero'), ['proyectos', 'bloque:tablero']);
     assert.equal(f.elegidas('estrategia'), null, 'solo retiradas: todas, como sin la línea');
+    // «te esperan» (3-dic-2026), igual: un modo que la nombraba ve las demás que nombra; solo ella, todas
+    assert.deepEqual(f.elegidas('tactica, esperas, calendario'), ['tactica', 'calendario']);
+    assert.equal(f.elegidas('esperas'), null);
+    // y «ahora» (3-dic-2026): lo del bloque en curso se despliega en Ahora, en táctica
+    assert.deepEqual(f.elegidas('tactica, ahora, calendario'), ['tactica', 'calendario']);
+    assert.equal(f.elegidas('ahora'), null);
+    assert.deepEqual(f.alternar('tactica, decisiones, ahora', HAY, 'calendario', FABRICA), { filas: null, error: '' }, 'escribirla la quita');
     assert.equal(f.alternar('estrategia, bloque:registro', HAY, 'proyectos', 'proyectos, bloque:tablero, bloque:registro').filas,
         'proyectos, bloque:registro');
     // «todas»: `*`, o sin la línea si lo heredado ya es todas
@@ -138,8 +145,8 @@ assert.equal(alternar('', 'agente:vigia', []), '');
 
     // las de un mundo: la unión de las de sus modos, en el orden de ⚙ pestañas y solo las que hay (sin las ocultas); si
     // un modo las ve todas, todas (null)
-    assert.deepEqual(f.delMundo([FABRICA, 'estrategia, proyectos, bloque:tablero'], HAY), ['tactica', 'proyectos', 'calendario']);
-    assert.deepEqual(f.delMundo([FABRICA, 'calendario, ahora'], HAY.filter(x => x !== 'ahora')), ['tactica', 'calendario'], 'la oculta no');
+    assert.deepEqual(f.delMundo([FABRICA, 'estrategia, proyectos, bloque:tablero'], HAY), ['tactica', 'decisiones', 'proyectos', 'calendario']);
+    assert.deepEqual(f.delMundo([FABRICA, 'calendario, proyectos'], HAY.filter(x => x !== 'proyectos')), ['tactica', 'decisiones', 'calendario'], 'la oculta no');
     assert.equal(f.delMundo([FABRICA, '*'], HAY), null);
     assert.deepEqual(f.delMundo([], HAY), []);
 
@@ -168,13 +175,21 @@ assert.equal(alternar('', 'agente:vigia', []), '');
     assert.match(banda, /border-top: 0;/, 'la de arriba es la de la fila');
     assert.match(banda, /margin: 0;/, 'de borde a borde, sin el margen del escritorio');
     assert.match(banda, /align-items: center;/);
-    const boton = regla('.angosto .cab-banda :is(.modos-modo, .banda-mundo, .banda-silencio):not([hidden])');
+    const boton = regla('.angosto .cab-banda :is(.modos-modo, .modos-quitar, .banda-mundo, .banda-silencio):not([hidden])');
     assert.match(boton, /min-inline-size: var\(--celda-junta\);/, 'cada uno, al menos una celda junta');
     assert.match(boton, /block-size: var\(--tactil\);/, 'y del alto del blanco');
     assert.match(boton, /padding: 0 calc\(var\(--hueco-cuarto\) \/ 2\);/, 'un octavo a cada lado: un cuarto entre ícono e ícono');
     assert.match(regla('.angosto .cab-banda .modos-modo:first-child'), /padding-inline-start: var\(--pantalla-margen\);/, 'el primer modo, en el margen');
     assert.match(regla('.angosto .cab-banda > :nth-last-child(1 of :not([hidden]))'), /padding-inline-end: var\(--pantalla-margen\);/, 'lo último, hasta el otro');
     assert.match(regla('.angosto .cab-banda .modos-modo + .modos-modo'), /margin-inline-start: 0;/, 'pegados');
+    // el ✕ tras el modo puesto (desde el 3-dic-2026, el único de la banda): un ícono de acción de la casa, a un cuarto del
+    // nombre en el escritorio; en el teléfono, su celda junta, de la familia del modo, sin otro cuarto
+    const quitar = regla('.modos-quitar');
+    assert.match(quitar, /margin-inline-start: var\(--hueco-cuarto\);/, 'el cuarto de hueco de la casa');
+    assert.match(quitar, /color: var\(--texto-tenue\);/, 'tenue, como el ✕ de un buscador');
+    assert.match(css, /\.modos-quitar \{[^]*?& > \.i \{ display: inline-block; inline-size: 2ch; text-align: center; \}/, 'del tamaño del ícono de un modo');
+    assert.match(regla('.angosto .cab-banda .modos-quitar'), /margin-inline-start: 0;/);
+    assert.match(css, /& > :not\(\[hidden\]\), & :is\(\.modos-modo, \.modos-quitar\) \{ pointer-events: auto; \}/, 'sobre la barra de una pantalla, el ✕ también se aprieta');
     assert.doesNotMatch(css, /\.15lh/, 'nada de la banda apretada de antes');
     // el escritorio, como estaba
     assert.match(regla('.cab-banda'), /margin: var\(--e-1\) calc\(-1 \* var\(--h-1\)\) 0;/);

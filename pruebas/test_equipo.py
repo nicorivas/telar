@@ -168,7 +168,7 @@ class Semantica(unittest.TestCase):
     def montar(self, tmp):
         eq = montar(tmp, {
             "T1": {"titulo": "Programa de otoño del cliente ARCO", "tags": "equipo", "extra": "creada: 2026-10-10\n"},
-            "T2": {"titulo": "Cierre de contrato con Arrayán", "tags": "privada", "extra": "creada: 2026-10-12\n"},
+            "T2": {"titulo": "Cierre de contrato con Aurora", "tags": "privada", "extra": "creada: 2026-10-12\n"},
             "T3": {"titulo": "Tarea vieja sin relación", "extra": "creada: 2026-08-01\n"},
         })
         # el cuerpo de T1 dice de qué trata de verdad; el de T3 no debería viajar (tiene 2 meses)

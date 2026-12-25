@@ -165,7 +165,9 @@ def atender(o) -> None:
         # su foto la publica la vuelta de abajo, en el almacén de la prueba: la del nodo va además al directorio
         foto_de_verdad, nodo.foto = nodo.foto, lambda: None
         nc = await mod_bus.conectar(config)
-        mod_bus.registrar_conexion(nc, asyncio.get_running_loop())
+        # una sola conexión, para todo: la prueba no mide lo que espera un pedido detrás del espejo
+        for para in ("nodo", "pedidos"):
+            mod_bus.registrar_conexion(nc, asyncio.get_running_loop(), para=para)
         js = nc.jetstream(timeout=10)
         almacenes = []
         for nombre in (mod_bus.ESTADO, mod_bus.ESPEJO):
@@ -191,7 +193,7 @@ def atender(o) -> None:
                 if nodo.vueltas % mod_nodo.ESPEJO_CADA == 1:
                     f = await asyncio.to_thread(foto_de_verdad)
                     if f is not None:
-                        await nodo.espejo.put(f"{nodo.persona}.{nodo.yo}", json.dumps(f, ensure_ascii=False).encode())
+                        await nodo.publicar_foto(f)
                 await asyncio.sleep(mod_nodo.VUELTA)
         finally:
             vigia.cancel()

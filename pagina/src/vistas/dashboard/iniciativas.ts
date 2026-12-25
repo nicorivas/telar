@@ -13,7 +13,7 @@
 //   ⌄ SIN PROGRAMA  1
 //   ◐  ◔ Inventario anual  P-03 · el presupuesto     Bruno
 //
-// Es la subvista «interno» de proyectos (proyectos.ts): cada fila es un ítem (componentes/item.ts): el peso y el estado
+// Es la forma «iniciativas» de un tipo de la pantalla de proyectos (proyectos.ts, web/listas.ts): cada fila es un ítem (componentes/item.ts): el peso y el estado
 // en sus ranuras, el nombre con su próximo paso detrás (tenue: se corta antes que él; «sin próximo paso», en el color de
 // cuidado) y al final mi papel (de su dueño: «lo llevo», quién la lleva, «sin definir») y cuántos pendientes tiene, que
 // ceden antes que el nombre cuando la lista se angosta (proyectos.css). Las terminadas y las descartadas no van.
@@ -43,13 +43,14 @@
 import type * as cli from '../../cli';
 import { circulo } from '../../componentes/circulo';
 import { item, type Pieza } from '../../componentes/item';
-import { filtros, type GrupoFiltro } from '../../componentes/filtros';
+import { type GrupoFiltro } from '../../componentes/filtros';
 import { seccion, separador, submenu } from '../../componentes/seccion';
 import { type ClaseEstado, CLASES_ESTADO, enLinea, estadoIniciativa } from '../../componentes/senales';
 import { LLENO_PESO } from '../../componentes/tactica';
 import { esc, normalizar } from '../../estilo';
 import { I } from '../../web/iconos';
-import { type CeldasFila, type Columna, type FilaColumnas, celda as celdaCol, comunes, encabezadoColumnas, filaColumnas, largo, partir } from './columnas-proyecto';
+import { type CeldasFila, type Columna, type FilaColumnas, SIN_DECLARAR, celda as celdaCol, comunes, encabezadoColumnas, estiloAntes, filaColumnas, largo, partir } from './columnas-proyecto';
+import { type CampoDe, type FiltroPosible, SIN, SIN_AGRUPAR, barraFiltros, campoElegido, camposQueFiltran, datosCampos, enFrontmatter, filtrosDeCampos, gruposPor } from './campos-grupo';
 import { hoyIso } from './plazo-proyecto';
 
 export type Peso = keyof typeof LLENO_PESO;
@@ -189,7 +190,9 @@ export function deIniciativa(p: cli.JsonProyecto, campo: string, voc: Vocabulari
  *  hay una con su nombre de carpeta) y las suyas, en su orden. */
 export interface Grupo { clave: string; nombre: string; cabeza?: cli.JsonProyecto; hijas: cli.JsonProyecto[];
     /** el valor es un programa del perfil (`programas` de `GET /proyectos`): no es una iniciativa, y va con su nombre */
-    programa?: boolean }
+    programa?: boolean;
+    /** lo que dice su cabecera al pasar el mouse, si no es un programa (agrupadas por otro campo) */
+    ayuda?: string }
 
 /** Los programas del perfil por lo que escriben las suyas (`programa: huerta`): su clave, su ruta y su carpeta, sin
  *  tildes ni mayúsculas → su nombre. */
@@ -238,6 +241,21 @@ export function agrupar(lista: readonly cli.JsonProyecto[], campo: string, progr
         ...sin.sort((a, b) => a.nombre.localeCompare(b.nombre)),
         ...sueltas.length ? [{ clave: '', nombre: `sin ${campo === 'funcion' ? 'función' : campo}`, hijas: [...sueltas].sort(orden) }] : [],
     ];
+}
+
+/** Las iniciativas agrupadas por lo que eligió la persona (`[dashboard.agrupar] interno`): por su programa (una
+ *  referencia), como con el modo, con la que lo encabeza; por otro campo, una sección por valor; `nada`, todas juntas;
+ *  sin elegir, por `campo`, el del modo (`agrupar_iniciativas`, la forma de antes). */
+export function agruparPor(lista: readonly cli.JsonProyecto[], campo: string, o: Pick<OpcionesIniciativas, 'agrupar' | 'declaraciones' | 'programas'> = {}): { grupos: Grupo[]; campo: string } {
+    const por = campoElegido(o.agrupar, lista, o.declaraciones);
+    const fm = por?.[1].tipo === 'referencia' ? enFrontmatter(por) : '';
+    if (por && !fm) {
+        const [k, e] = por;
+        return { campo, grupos: gruposPor(lista, por).map(g => ({ clave: `${k}:${g.valor}`, nombre: g.nombre, hijas: [...g.hijas].sort(porPeso(campo)),
+            ayuda: g.valor === SIN ? `no dicen nada en ${e.nombre}` : `${e.nombre}: ${g.nombre}` })) };
+    }
+    const c = fm || (o.agrupar === SIN_AGRUPAR ? '' : campo);
+    return { campo: c, grupos: agrupar(lista, c, o.programas) };
 }
 
 /** Cuántos programas hay (los grupos con nombre, sin «sin programa»). */
@@ -305,10 +323,11 @@ export function catalogoIniciativas(lista: readonly cli.JsonProyecto[], campo: s
     const ds = lista.map(p => deIniciativa(p, campo, voc));
     // el programa, si su perfil lo declara como campo (`campo:programa`), es ese: se cambia aquí, como en el detalle
     const programaCampo = !!campo && lista.some(p => decl[p.arquetipo]?.[campo]);
+    const declaran = (k: string) => lista.some(p => decl[p.arquetipo]?.[k]);
     const nombrePrograma = (d: DeIniciativa) => (o.programas ?? new Map()).get(d.grupo) ?? d.programa;
     return [
         { clave: 'plazo', nombre: 'plazo', ayuda: 'su plazo: se cambia aquí si su perfil lo declara', clase: 'plazo-i', ancho: 6, propia: true, icono: I.fecha,
-          celda: (f, c) => { const x = c.plazo?.(f.p); return { html: x ? `<span class="plazo-i">${x}</span>` : o.conPlazo ? '<span class="plazo-i"></span>' : '' }; } },
+          celda: (f, c) => { const x = c.plazo?.(f.p); return { html: x ? `<span class="plazo-i">${x}</span>` : o.conPlazo ? `<span class="plazo-i" title="${esc(f.p.bloqueados?.plazo ?? SIN_DECLARAR)}"></span>` : '' }; } },
         { clave: 'dueno', nombre: 'dueño', ayuda: 'mi papel («lo llevo») o quién la lleva: se cambia aquí si su perfil lo declara', clase: 'dueno-i', ancho: 12, propia: true, icono: I.persona,
           ...o.conDueno ? { marca: true } : {},
           celda: (f, c) => {
@@ -317,7 +336,7 @@ export function catalogoIniciativas(lista: readonly cli.JsonProyecto[], campo: s
               const visto = `<span${qTono ? ` class="${qTono}"` : ''} title="${esc(qAyuda)}">${esc(qTexto)}</span>`;
               const celda = c.responsable?.(f.p, visto);
               return { html: celda ? `<span class="dueno-i">${celda}</span>`
-                  : `<span class="dueno-i${qTono ? ` ${qTono}` : ''}" title="${esc(qAyuda)}">${esc(qTexto)}</span>` };
+                  : `<span class="dueno-i${qTono ? ` ${qTono}` : ''}" title="${esc(`${qAyuda}\n${SIN_DECLARAR}`)}">${esc(qTexto)}</span>` };
           } },
         { clave: 'pendientes', nombre: 'tareas', ayuda: 'cuántos pendientes: sus tareas y las casillas de su documento', clase: 'tareas-p', ancho: 3, propia: true, icono: I.lista,
           celda: f => ({ html: `<span class="tareas-p" title="pendientes: sus tareas y las casillas de su documento">${f.pend || ''}</span>` }) },
@@ -333,12 +352,16 @@ export function catalogoIniciativas(lista: readonly cli.JsonProyecto[], campo: s
           } },
         ...campo && !programaCampo ? [{ clave: 'programa', nombre: campo === 'funcion' ? 'función' : campo,
             ayuda: `su ${campo}, el que la agrupa: repite el de su sección`, clase: 'programa-i', icono: I.capas,
-            ancho: largo(ds.map(nombrePrograma), 6, 24), celda: f => ({ html: esc(nombrePrograma(f.d)) }) } as Columna<FilaIniciativa>] : [],
-        { clave: 'proxima', nombre: 'próxima decisión', ayuda: 'lo próximo que hay que decidir, de su ficha', clase: 'proxima-i',
-          ancho: largo(ds.map(d => d.proxima), 8, 28), celda: f => ({ html: esc(f.d.proxima) }) },
-        { clave: 'peso', nombre: 'peso', ayuda: 'cuánto importa: alto, medio o bajo (el círculo de la izquierda)', clase: 'peso-i', ancho: 5,
-          celda: f => ({ html: esc(f.d.peso ?? '') }) },
-        ...comunes(lista, decl, ['dueno', 'responsable']).map(c => (c.clave === `campo:${campo}`
+            ancho: largo(ds.map(nombrePrograma), 6, 24), celda: f => ({ html: esc(nombrePrograma(f.d)) }), origen: () => SIN_DECLARAR } as Columna<FilaIniciativa>] : [],
+        // lo próximo por decidir y el peso son campos que telar ya conoce (telar.campos): se cambian aquí sin declararlos
+        // (sin próxima decisión, una raya: las palabras en cada fila serían ruido)
+        { clave: 'proxima', nombre: 'próxima decisión', ayuda: 'lo próximo que hay que decidir, de su ficha: se escribe aquí', clase: 'proxima-i',
+          antesEra: 'campo:proxima_decision', ...declaran('proxima_decision') ? { marca: true } : {},
+          ancho: largo(ds.map(d => d.proxima), 8, 28), celda: (f, c) => ({ html: c.campo?.(f.p, 'proxima_decision', '—') || esc(f.d.proxima) }), origen: () => SIN_DECLARAR },
+        { clave: 'peso', nombre: 'peso', ayuda: 'cuánto importa: alto, medio o bajo (el círculo de la izquierda)', clase: 'peso-i',
+          antesEra: 'campo:peso', ...declaran('peso') ? { marca: true } : {}, ancho: declaran('peso') ? 8 : 5,
+          celda: (f, c) => ({ html: c.campo?.(f.p, 'peso') || esc(f.d.peso ?? '') }), origen: () => SIN_DECLARAR },
+        ...comunes(lista, decl, ['dueno', 'responsable', 'proxima_decision', 'peso']).map(c => (c.clave === `campo:${campo}`
             ? { ...c, ayuda: `el que la agrupa: repite el de su sección; se cambia aquí, y la lleva a otra` } : c)),
     ];
 }
@@ -351,7 +374,7 @@ export function catalogoIniciativas(lista: readonly cli.JsonProyecto[], campo: s
  *  `proximo` (todavía se leen las tareas), lo próximo por decidir si lo dice; sin `papel`, quién la lleva. */
 export function filaIniciativa(p: cli.JsonProyecto, campo: string,
     o: { sel?: string; pend?: number; grupo: string; cabeza?: boolean; voc?: Vocabulario; proximo?: Proximo; papel?: Papel; idea?: boolean;
-        celdas?: CeldasFila; cols?: readonly Columna<FilaIniciativa>[]; antes?: readonly Columna<FilaIniciativa>[];
+        filtran?: readonly CampoDe[]; celdas?: CeldasFila; cols?: readonly Columna<FilaIniciativa>[]; antes?: readonly Columna<FilaIniciativa>[];
         programas?: ReadonlyMap<string, string>; hoy?: string }): string {
     const voc = o.voc ?? SIN_VOCABULARIO;
     const d = deIniciativa(p, campo, voc);
@@ -372,8 +395,8 @@ export function filaIniciativa(p: cli.JsonProyecto, campo: string,
     const antes = o.antes ?? [];
     return item({
         clases: ['proy', 'ini', ...o.cabeza ? ['ini-cabeza'] : []],
-        accion: 'proy-sel',
-        datos: { valor: p.ruta, grupo: o.grupo, unidad: p.area || 'sin área', pend: pend ? String(pend) : '', texto,
+        enlace: { accion: 'proy-sel', datos: { valor: p.ruta } },
+        datos: { valor: p.ruta, ...datosCampos(p, o.filtran ?? []), grupo: o.grupo, pend: pend ? String(pend) : '', texto,
             ...o.papel ? { papel: o.papel } : {}, ...prox && !prox.texto ? { proximo: 'sin' } : {}, ...o.idea ? { idea: '1' } : {} },
         activa: p.ruta === o.sel,
         ayuda: `${p.ruta}${d.programa && !o.cabeza ? `\n${campo}: ${d.programa}` : ''}${p.hilo ? `\nhilo: ${p.hilo}${p.vivo ? '' : ' (dormido)'}` : ''}`,
@@ -397,6 +420,10 @@ export interface OpcionesIniciativas {
     celdas?: CeldasFila;
     /** las columnas elegidas (`[dashboard.columnas] interno`; sin elección, las de siempre) */
     elegidas?: readonly string[];
+    /** por qué se agrupan (`[dashboard.agrupar] interno`: `campo:<clave>` o `nada`; sin elegir, como dice el modo) */
+    agrupar?: string;
+    /** los filtros de su barra (`[dashboard.filtros] interno`); sin elegir, los que parten la lista */
+    filtros?: readonly string[];
     /** los campos que declara cada arquetipo (sus columnas `campo:`) */
     declaraciones?: Record<string, Record<string, cli.JsonEditable>>;
     sel?: string;
@@ -415,11 +442,11 @@ export const cerradaIniciativa = (p: cli.JsonProyecto, voc: Vocabulario = SIN_VO
 };
 
 /** Las filas de un grupo: la que lo encabeza, primero, y las suyas, sin las ideas (`ideas`: solo las ideas). */
-function filasGrupo(g: Grupo, campo: string, o: OpcionesIniciativas, cols: readonly Columna<FilaIniciativa>[], antes: readonly Columna<FilaIniciativa>[],
+function filasGrupo(g: Grupo, campo: string, o: OpcionesIniciativas, filtran: readonly CampoDe[], cols: readonly Columna<FilaIniciativa>[], antes: readonly Columna<FilaIniciativa>[],
     hoy: string, ideas = false): string {
     const voc = o.voc ?? SIN_VOCABULARIO;
     const esIdea = (p: cli.JsonProyecto) => estadoDe(p, voc).clase === 'idea';
-    const fila = (p: cli.JsonProyecto, cabeza = false) => filaIniciativa(p, campo, { sel: o.sel, pend: o.cuentas?.get(p.ruta), grupo: g.clave, cabeza, voc,
+    const fila = (p: cli.JsonProyecto, cabeza = false) => filaIniciativa(p, campo, { sel: o.sel, pend: o.cuentas?.get(p.ruta), grupo: g.clave, cabeza, voc, filtran,
         ...o.celdas ? { celdas: o.celdas } : {}, cols, antes, hoy, ...o.programas ? { programas: o.programas } : {},
         ...o.proximos ? { proximo: o.proximos.get(p.ruta) } : {}, ...o.esMia ? { papel: papelDe(deIniciativa(p, campo, voc).dueno, o.esMia) } : {}, idea: ideas });
     const xs = (g.cabeza ? [g.cabeza] : []).concat(g.hijas).filter(p => esIdea(p) === ideas);
@@ -427,13 +454,13 @@ function filasGrupo(g: Grupo, campo: string, o: OpcionesIniciativas, cols: reado
 }
 
 /** Lo que dice un grupo al pasar el mouse. */
-const ayudaGrupo = (g: Grupo, campo: string): string => !g.clave ? `sin ${campo || 'grupo'}`
+const ayudaGrupo = (g: Grupo, campo: string): string => g.ayuda ?? (!g.clave ? `sin ${campo || 'grupo'}`
     : g.cabeza ? `${campo} «${g.nombre}»: la primera es la que lo encabeza`
     : g.programa ? `${campo} «${g.nombre}»: un programa del perfil (no va en la lista: junta proyectos, no es uno)`
-    : `${campo} «${g.clave}»: ninguna iniciativa se llama así`;
+    : `${campo} «${g.clave}»: ninguna iniciativa se llama así`);
 
 /** Las iniciativas, su propia vista (proyectos › interno), con las piezas de la casa (componentes/seccion.ts): cada grupo
- *  (su función o su programa: `agrupar_iniciativas`) una sección, del alto de las barras y en la tinta de las cabeceras,
+ *  (lo elegido, o su programa: `agruparPor`) una sección, del alto de las barras y en la tinta de las cabeceras,
  *  con cuántas tiene, y con su separador; dentro, las vivas y, al final, sus ideas en un submenú que empieza plegado. Las
  *  terminadas y las descartadas no van. Abrir o plegar cada una lo hace la página (vista.ts, `proy-seccion`): se
  *  recuerda, y buscando o filtrando se abre lo que calza. */
@@ -449,39 +476,48 @@ export function htmlIniciativas(lista: readonly cli.JsonProyecto[], campo: strin
     const { antes, despues: cols } = partir(catalogoIniciativas(lista, campo, { ...o, conPlazo, conDueno }), 'interno', o.elegidas);
     const vistas = conPlazo ? cols : cols.filter(c => c.clave !== 'plazo');
     const hoy = hoyIso();
-    const grupos = agrupar(vivas, campo, o.programas).map(g => {
+    const filtran = camposQueFiltran(vivas, o.declaraciones);
+    const por = agruparPor(vivas, campo, o);
+    const grupos = por.grupos.map(g => {
         const todas = (g.cabeza ? [g.cabeza] : []).concat(g.hijas);
         const ideas = todas.filter(esIdea).length;
         const sec = `ini:${g.clave}`;
         return separador() + seccion({ abierta: true, accion: 'proy-seccion', clave: sec, titulo: g.nombre || 'iniciativas', cuenta: todas.length,
-            ayuda: ayudaGrupo(g, campo), clases: ['ini-grupo'], datos: { grupo: g.clave, sec },
-            filas: () => filasGrupo(g, campo, o, cols, antes, hoy) + (ideas ? submenu({ abierta: true, accion: 'proy-seccion', clave: `ideas:${g.clave}`, titulo: 'ideas',
+            ayuda: ayudaGrupo(g, por.campo), clases: ['ini-grupo'], datos: { grupo: g.clave, sec },
+            filas: () => filasGrupo(g, campo, o, filtran, cols, antes, hoy) + (ideas ? submenu({ abierta: true, accion: 'proy-seccion', clave: `ideas:${g.clave}`, titulo: 'ideas',
                 cuenta: ideas, ayuda: 'sus ideas: empiezan plegadas', ranuras: 2, clases: ['ini-ideas'],
-                datos: { grupo: g.clave, sec: `ideas:${g.clave}`, plegada: '1' }, filas: () => filasGrupo(g, campo, o, cols, antes, hoy, true) }) : '') });
+                datos: { grupo: g.clave, sec: `ideas:${g.clave}`, plegada: '1' }, filas: () => filasGrupo(g, campo, o, filtran, cols, antes, hoy, true) }) : '') });
     });
     // los nombres de las columnas (componentes/encabezado.ts), alineados con las filas: aquí ninguna ordena (van por grupo)
     const enc = encabezadoColumnas({ vista: 'interno', antes, despues: vistas, ranuras: 2, titulo: { nombre: 'iniciativa', ayuda: 'su nombre y, tenue, su próximo paso' } });
-    return `<div id="iniciativas">${enc}${grupos.join('')}</div>`;
+    return `<div id="iniciativas"${antes.length ? ` style="${estiloAntes(antes)}"` : ''}>${enc}${grupos.join('')}</div>`;
 }
 
-/** Los filtros de las iniciativas (componentes/filtros.ts), a la derecha en la barra del buscador: «me toca» (las que llevo) y «sin próximo
- *  paso», cada uno un ícono con su cuenta (la persona; el círculo tachado, «sin», como «sin dato» en el tablero), con la
- *  palabra en su globo. Cada uno se prende y se apaga; qué rige y cuántas deja lo pone la página (vista.ts). */
-export function filtrosIniciativas(lista: readonly cli.JsonProyecto[], campo: string, o: OpcionesIniciativas): string {
+/** Los filtros de las iniciativas, a la derecha en la barra del buscador: sus campos (campos-grupo.ts), y «me toca»
+ *  (las que llevo) y «sin próximo paso», cada uno un ícono con su cuenta (la persona; el círculo tachado, «sin», como
+ *  «sin dato» en el tablero), con la palabra en su globo. Cada uno se prende y se apaga; qué rige y cuántas deja lo
+ *  pone la página (vista.ts). */
+export const filtrosIniciativas = (lista: readonly cli.JsonProyecto[], campo: string, o: OpcionesIniciativas): string =>
+    barraFiltros(posiblesIniciativas(lista, campo, o), o.filtros);
+
+/** Los filtros que pueden tener (⚙ proyectos › filtros). */
+export function posiblesIniciativas(lista: readonly cli.JsonProyecto[], campo: string, o: OpcionesIniciativas): FiltroPosible[] {
     const voc = o.voc ?? SIN_VOCABULARIO;
     const vivas = lista.filter(p => !cerradaIniciativa(p, voc));
-    const grupos: GrupoFiltro[] = [];
+    const posibles = filtrosDeCampos(vivas, o.declaraciones);
+    const mia: FiltroPosible = { clave: 'papel', nombre: 'me toca', ayuda: 'las que llevo: su dueño soy yo' };
     if (o.esMia) {
         const mias = vivas.filter(p => papelDe(deIniciativa(p, campo, voc).dueno, o.esMia!) === 'llevo').length;
-        grupos.push({ clave: 'papel', nombre: 'mi papel', activa: '', opciones: [{ clave: 'llevo', nombre: 'me toca', cuenta: mias, icono: I.persona, tinta: 'cian',
-            ayuda: 'las que llevo: su dueño soy yo' }] });
+        mia.grupo = { clave: 'papel', nombre: 'mi papel', activa: '', opciones: [{ clave: 'llevo', nombre: 'me toca', cuenta: mias, icono: I.persona, tinta: 'cian',
+            ayuda: 'las que llevo: su dueño soy yo' }] };
     }
+    const sinPaso: FiltroPosible = { clave: 'proximo', nombre: 'sin próximo paso', ayuda: 'las que no tienen qué sigue' };
     if (o.proximos) {
         const sin = vivas.filter(p => o.proximos!.get(p.ruta)?.texto === '').length;
-        grupos.push({ clave: 'proximo', nombre: 'próximo paso', activa: '', opciones: [{ clave: 'sin', nombre: 'sin próximo paso', cuenta: sin, icono: I.ninguno, tinta: 'magenta',
-            ayuda: 'las que no tienen ni próxima decisión, ni una tarea abierta, ni una casilla pendiente' }] });
+        sinPaso.grupo = { clave: 'proximo', nombre: 'próximo paso', activa: '', opciones: [{ clave: 'sin', nombre: 'sin próximo paso', cuenta: sin, icono: I.ninguno, tinta: 'magenta',
+            ayuda: 'las que no tienen ni próxima decisión, ni una tarea abierta, ni una casilla pendiente' }] };
     }
-    return filtros({ accion: 'proy-filtro', clase: 'proy-filtros', grupos });
+    return [...posibles, mia, sinPaso];
 }
 
 /** Cómo va una iniciativa, para el detalle: su estado, quién la lleva, lo próximo por decidir, su peso y su programa. */

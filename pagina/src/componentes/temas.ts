@@ -1,11 +1,12 @@
 // Los temas de la página: sus colores (media/css/tokens.css, el de fábrica, y temas.css, los demás). Uno se pone en
 // <html data-tema>. Cuál: el que elige el ajuste `tema` del modo puesto (web/modos.ts) o, si el mundo puesto declara uno
 // (`[mundos.<n>] tema`, web/mundo.ts), el del mundo, que le gana al del modo (`queRige`). Los mismos nombres que
-// `telar.modos.TEMAS`, que valida el ajuste y el tema de un mundo.
+// `telar.modos.TEMAS`, que valida el ajuste y el tema de un mundo. Encima de lo que rige, el botón claro/oscuro de la
+// cabecera puede pedir la otra luz: se ve la pareja de su familia (`PAREJAS`, `conLuz`; lo recuerda web/modos.ts).
 //
 // Los de la noche (`noche`) son oscuros y cálidos, con poca luz azul: el fondo y el texto tiran a ámbar, y el azul (el
 // acento) es una salvia, terrosa como el resto. Cada uno cumple lo que mide `npm run prueba:temas` con las cuentas de abajo
-// (las mismas que muestra /componentes › tokens › contraste): el texto y cada tinta, 4,5:1 o más contra los fondos donde
+// (las mismas que muestra /componentes › color › contraste): el texto y cada tinta, 4,5:1 o más contra los fondos donde
 // va; las tintas con significado, distintas entre sí (el peligro, más); el acento, distinto de lo tenue; y menos luz azul
 // que el de fábrica.
 //
@@ -94,6 +95,38 @@ export function queRige(o: { aMano?: string; mundo?: string; modo?: string }): {
     return { clave: existe(o.modo) ? o.modo! : DE_FABRICA, por: 'modo' };
 }
 
+/** Claro u oscuro: lo que elige el botón de la cabecera (☀/☾) por encima del tema que rige. */
+export type Luz = 'claro' | 'oscuro';
+
+/** Las parejas claro↔oscuro de los de fábrica, en un solo lugar: cada oscuro con su claro, y de vuelta. Los de la noche
+ *  no tienen claro propio: van al papel, cálido como ellos (el latte es frío); de vuelta, el papel va al riso, su familia. */
+export const PAREJAS: Readonly<Record<string, string>> = {
+    telar: 'latte', latte: 'telar',
+    riso: 'papel', papel: 'riso',
+    brasa: 'papel', rescoldo: 'papel', ambar: 'papel',
+};
+
+/** Si un tema es claro (uno que no se conoce, como el de fábrica: oscuro). */
+export const esClaro = (clave: string): boolean => !!de(clave)?.claro;
+
+/** La pareja de un tema, de la otra luz: la de su familia (uno propio, la de su base); sin pareja, undefined. */
+export const pareja = (clave: string): string | undefined => PAREJAS[baseDe(clave)];
+
+/** El tema que se ve con esa luz: el que rige si ya es de esa luz (o no se pide ninguna), y si no, su pareja. Devuelve
+ *  `rige` solo cuando la luz lo cambió. */
+export function conLuz(clave: string, luz?: Luz | ''): { clave: string; rige?: string } {
+    if (!luz || esClaro(clave) === (luz === 'claro')) return { clave };
+    const p = pareja(clave);
+    return p && existe(p) ? { clave: p, rige: clave } : { clave };
+}
+
+/** La luz que queda al apretar el botón, viendo `visto` cuando rige `rige`: la contraria de la que se ve; y si esa es la
+ *  del que rige, ninguna (se vuelve a lo que rige, y se sigue a él). */
+export function alternarLuz(visto: string, rige: string): Luz | '' {
+    const quiere: Luz = esClaro(visto) ? 'oscuro' : 'claro';
+    return esClaro(rige) === (quiere === 'claro') ? '' : quiere;
+}
+
 /** Poner un tema en la página (el de fábrica si no se conoce): los tokens cambian solos; la barra del navegador del
  *  teléfono (`theme-color`) toma el fondo nuevo. Devuelve si cambió. */
 export function poner(clave: string): boolean {
@@ -108,16 +141,68 @@ export function poner(clave: string): boolean {
     return cambio;
 }
 
-/** Los colores de una terminal (xterm) con el tema puesto: de los tokens, los mismos del resto de la página. */
-export function coloresTerminal(): Record<string, string> {
+/** Los colores de una terminal (xterm) con el tema puesto: de los tokens, los mismos del resto de la página. En un
+ *  tema claro, además, los índices 16–255 de la paleta de 256 (`extendedAnsi`), traducidos para fondo claro
+ *  (`claros256`). */
+export function coloresTerminal(): Record<string, string | string[]> {
     const css = getComputedStyle(document.documentElement);
     const t = (nombre: string) => css.getPropertyValue(`--${nombre}`).trim();
-    return {
+    const colores: Record<string, string | string[]> = {
         background: t('bg'), foreground: t('fg'), cursor: t('cursor'), selectionBackground: t('seleccion') || t('negro'),
         black: t('negro'), red: t('rojo'), green: t('verde'), yellow: t('amarillo'), blue: t('azul'), magenta: t('magenta'),
         cyan: t('cian'), white: t('blanco'), brightBlack: t('dim'), brightRed: t('rojo'), brightGreen: t('verde'),
         brightYellow: t('amarillo'), brightBlue: t('azul'), brightMagenta: t('magenta'), brightCyan: t('cian'), brightWhite: t('blanco-claro'),
     };
+    const [fondo, texto] = [rgb(t('bg')), rgb(t('fg'))];
+    const claro = esClaro(document.documentElement.dataset.tema ?? '');
+    if (claro && fondo && texto) colores.extendedAnsi = claros256(fondo, texto);
+    return colores;
+}
+
+/** El contraste mínimo que la terminal le exige a cada letra contra su fondo (`minimumContrastRatio` de xterm, que
+ *  oscurece o aclara la letra hasta alcanzarlo): en un tema claro, `MINIMO`, para que los acentos pensados para fondo
+ *  oscuro (un amarillo, un rosa) se lean; en uno oscuro, 1, que es no tocar nada. */
+export const contrasteTerminal = (): number => (esClaro(document.documentElement.dataset.tema ?? '') ? MINIMO : 1);
+
+// ── la paleta de 256 en un tema claro ──
+// Los programas de la terminal dibujan para fondo oscuro: Claude Code, con su tema oscuro y bajo tmux, pone el mensaje
+// de la persona en blanco (231) sobre un gris casi negro (237) y lo secundario en grises medios (244, 246). Los 16
+// colores de la paleta los pone el tema; los otros 240, sin esto, son los de fábrica de xterm, y en un tema claro el
+// 237 es una barra negra. `claros256` los traduce: cada gris de la rampa (232–255) queda a la misma altura entre el
+// fondo y el texto del tema que tenía entre el negro y el blanco, medida en contraste (en escala logarítmica, que es
+// como se ve): el 237, cerca del fondo, una barra clara; el 246, más cerca del texto, un texto tenue. El negro del
+// cubo (16) pasa al fondo y su blanco (231) al texto. El resto del cubo queda igual: sus letras las corrige
+// `contrasteTerminal`.
+// Un programa que ya dibuja para fondo claro (Claude Code con tema `light`, que pone su barra en el 255) se vería
+// invertido, como en una terminal oscura: legible, con la barra oscura.
+
+/** Los niveles de cada canal del cubo de 6×6×6 (índices 16–231), los de xterm y de casi toda terminal. */
+const NIVELES = [0, 0x5f, 0x87, 0xaf, 0xd7, 0xff];
+
+/** `lineal` al revés: de luz lineal a sRGB. */
+const gamma = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+
+/** Un color entre el fondo y el texto con este contraste contra el fondo (de 1 al del texto): la mezcla de los dos en
+ *  luz lineal, donde la luminancia es proporcional. */
+export function haciaTexto(fondo: RGB, texto: RGB, razon: number): RGB {
+    const [lf, lt] = [luminancia(fondo), luminancia(texto)];
+    const meta = lf >= lt ? (lf + 0.05) / razon - 0.05 : (lf + 0.05) * razon - 0.05;
+    const p = lf === lt ? 0 : Math.min(1, Math.max(0, (lf - meta) / (lf - lt)));
+    return fondo.map((x, i) => gamma(lineal(x) * (1 - p) + lineal(texto[i]) * p)) as RGB;
+}
+
+/** Los índices 16–255 de la paleta de 256 para un tema claro, en el orden de `extendedAnsi` (el primero es el 16). */
+export function claros256(fondo: RGB, texto: RGB): string[] {
+    const rango = contraste(fondo, texto);
+    const cubo = Array.from({ length: 216 }, (_, i) =>
+        hex([NIVELES[Math.floor(i / 36)], NIVELES[Math.floor(i / 6) % 6], NIVELES[i % 6]].map(n => n / 255) as RGB));
+    cubo[0] = hex(fondo); cubo[215] = hex(texto);
+    const grises = Array.from({ length: 24 }, (_, k) => {
+        const v = (8 + 10 * k) / 255;
+        const altura = Math.log(contraste([v, v, v], [0, 0, 0])) / Math.log(21);
+        return hex(haciaTexto(fondo, texto, rango ** altura));
+    });
+    return [...cubo, ...grises];
 }
 
 // ── las cuentas del contraste: sin DOM, para la prueba y para /componentes ──
@@ -276,7 +361,7 @@ export const EDITABLES: readonly Editable[] = [
     { tinta: 'azul', nombre: 'acento', para: 'los enlaces, las pestañas, la fila activa, lo que trabaja, las reuniones' },
     { tinta: 'violeta', nombre: 'agentes', para: 'la letra de un agente, el modo y la vista que se ven' },
     { tinta: 'verde', nombre: 'éxito', para: 'lo que terminó, lo libre' },
-    { tinta: 'cian', nombre: 'remoto', para: 'lo de otra máquina, la conversación de un hilo' },
+    { tinta: 'cian', nombre: 'remoto', para: 'una máquina que no responde, lo que llegó de otro hilo' },
     { tinta: 'magenta', nombre: 'rosa', para: 'un mundo, las decisiones, las carpetas de la carga' },
     { tinta: 'rojo', nombre: 'peligro', para: 'lo que falló, lo que borra' },
 ];

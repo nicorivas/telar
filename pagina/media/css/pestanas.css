@@ -89,6 +89,7 @@
   &.tono-atencion { color: var(--atencion); }
   &.tono-peligro { color: var(--peligro); }
   &.tono-termino { color: var(--estado-termino); }
+  &.tono-agente { color: var(--agente); }
 }
 
 /* las que no caben: fuera de la fila (van en el menú del «⋯») */

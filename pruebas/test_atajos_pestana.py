@@ -132,7 +132,9 @@ class DondeSeDeclara(Prueba):
 
     def test_doctor_sugiere_la_vista_con_su_atajo(self):
         c = self.cargar('[bloques.b]\ncomando = ["x"]\natajo = "⌥W"\n')
-        self.assertEqual(cfg.como_vista("bloques", c.bloques[0])["atajo"], "⌥W")
+        from telar.vistas import como_vista
+
+        self.assertEqual(como_vista("bloques", c.bloques[0])["atajo"], "⌥W")
 
 
 if __name__ == "__main__":

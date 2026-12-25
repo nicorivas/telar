@@ -1,15 +1,13 @@
-"""Disparadores (`[disparadores.<nombre>]`) y el estado deseado: la tecla y el reloj traducidos a lo de hoy, el
-despacho de «al cambiar» en el nodo con su freno, los residentes sin sesión, doctor y la orden. Sin bus real
-ni crontab ni tmux: el nodo se arma sin conectar y lo que corre un disparador es un doble."""
+"""Los `[disparadores.<nombre>]`, la forma de antes, traducidos a un periódico o a un atajo; lo que doctor escribe para
+reemplazarlos; la orden, que quedó como alias. Y el estado deseado: los residentes sin sesión. Sin bus real ni crontab ni
+tmux. Lo que corre al cambiar está en test_al_cambiar.py."""
 
 from __future__ import annotations
 
-import asyncio
 import io
 import json
 import os
 import tempfile
-import threading
 import tomllib
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
@@ -22,7 +20,6 @@ from comun import Prueba  # noqa: E402  (pone src/ en el camino)
 
 from telar import config as mod_config
 from telar import deseado
-from telar import disparadores as mod
 from telar import periodicos
 from telar.ordenes import nodo as mod_nodo
 
@@ -116,14 +113,21 @@ class ElRelojEsUnPeriodico(Prueba):
         self.assertTrue(ahora[0].disparador)
         self.assertEqual(replace(ahora[0], disparador=False), de_antes)
 
+    def test_uno_de_cambio_es_un_periodico_con_al(self):
+        self.ruta.write_text('[tablero]\nal = "cambio:tareas"\ncomando = "rehacer"\ndescripcion = "el tablero"\n')
+        c = cfg('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "rehacer"\ndescripcion = "el tablero"\n')
+        (ahora,) = periodicos.completo(periodicos.Archivo(), c).procesos
+        self.assertEqual(replace(ahora, disparador=False), periodicos.leer(self.ruta).procesos[0])
+
     def test_va_al_crontab_pero_no_se_escribe_en_periodicos_toml(self):
         self.ruta.write_text('[eco]\ncuando = "0 8 * * *"\ncomando = "echo"\n')
         c = cfg('[disparadores.resumen]\ncuando = "30 8 * * 1-5"\ncomando = "~/bin/resumen"\n'
                 '[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "x"\n'
                 '[disparadores.correo]\ntecla = "m"\nmensaje = "/c"\n')
         a = periodicos.completo(periodicos.leer(self.ruta), c)
-        self.assertEqual([p.nombre for p in a.procesos], ["eco", "resumen"])  # ni la tecla ni el cambio
+        self.assertEqual([p.nombre for p in a.procesos], ["eco", "resumen", "tablero"])  # la tecla es un atajo
         bloque = periodicos.bloque(a, "/bin/telar")
+        self.assertFalse([x for x in bloque if "tablero" in x], "el de cambio lo corre el nodo, no cron")
         self.assertIn("30 8 * * 1-5 /bin/telar periodicos correr resumen --en aqui", bloque)
         periodicos.escribir(self.ruta, a)
         self.assertEqual([p.nombre for p in periodicos.leer(self.ruta).procesos], ["eco"])
@@ -144,9 +148,9 @@ class ElRelojEsUnPeriodico(Prueba):
         c = cfg('[disparadores.resumen]\ncuando = "@daily"\ncomando = "a"\n[bus]\nmaquina = "laptop"\n',
                 periodicos_en="servidor")
         self.assertEqual(periodicos.completo(periodicos.Archivo(), c).procesos, [])
-        self.assertFalse(mod.corren_aqui(c))
+        self.assertFalse(periodicos.corren_aqui(c))
         # la máquina de los periódicos nombrada por su nombre también es «aquí»
-        self.assertTrue(mod.corren_aqui(replace(c, periodicos_en="laptop")))
+        self.assertTrue(periodicos.corren_aqui(replace(c, periodicos_en="laptop")))
 
     def test_el_path_no_crece_en_cada_corrida(self):
         # con las carpetas de más «existentes»: en una máquina sin ellas la prueba no probaría nada
@@ -204,7 +208,7 @@ class LaOrdenPeriodicos(Prueba):
         self.assertEqual(correr.call_args.args[1].comando, "~/bin/resumen")
 
     def test_nuevo_no_toma_el_nombre_de_un_disparador(self):
-        for nombre in ("tablero", "resumen"):  # el de cambio no está en la lista; el de reloj no se edita aquí
+        for nombre in ("tablero", "resumen"):  # no se editan aquí
             codigo, salida = self.orden("nuevo", nombre, "--cuando", "@daily", "--comando", "echo x")
             self.assertNotEqual(codigo, 0)
             self.assertIn(f"[disparadores.{nombre}]", salida)
@@ -224,161 +228,12 @@ class LaOrdenPeriodicos(Prueba):
         self.assertEqual((codigo, [p["nombre"] for p in json.loads(salida)["procesos"]]), (0, ["tablero", "otro", "resumen"]))
 
 
-class ElFreno(Prueba):
-    def despacho(self, *nombres, **opciones):
-        return mod.Despacho([mod.Disparador(nombre=n, al="cambio:tareas", comando="x") for n in nombres], **opciones)
-
-    def test_una_rafaga_mientras_corre_deja_una_sola_corrida_pendiente(self):
-        d = self.despacho("tablero")
-        self.assertEqual([x.nombre for x in d.llego("tareas", 0)], ["tablero"])
-        for t in range(10):
-            self.assertEqual(d.llego("tareas", 1 + t), [])
-        d.termino("tablero")
-        self.assertEqual(d.listos(10), [])          # la pausa
-        self.assertEqual([x.nombre for x in d.listos(30)], ["tablero"])
-        d.termino("tablero")
-        self.assertEqual(d.listos(1000), [])        # no quedó nada más
-
-    def test_otro_tema_no_lo_dispara(self):
-        d = self.despacho("tablero")
-        self.assertEqual(d.llego("correos", 0), [])
-        self.assertEqual(d.pendientes, {})
-
-    def test_el_tope_por_hora_lo_frena_una_vez_y_lo_suelta(self):
-        d = self.despacho("tablero", pausa=0, tope=3)
-        for t in range(3):
-            self.assertEqual(len(d.llego("tareas", t)), 1)
-            d.termino("tablero")
-        self.assertEqual(d.llego("tareas", 10), [])
-        self.assertEqual(d.llego("tareas", 11), [])
-        self.assertEqual(len(d.avisos), 1)
-        self.assertIn("¿se dispara a sí mismo?", d.avisos[0])
-        self.assertEqual([x.nombre for x in d.listos(3600)], ["tablero"])  # la primera ya salió de la hora
-
-    def test_no_mas_de_dos_a_la_vez_en_el_nodo(self):
-        d = self.despacho("uno", "dos", "tres")
-        self.assertEqual([x.nombre for x in d.llego("tareas", 0)], ["uno", "dos"])
-        d.termino("uno")
-        self.assertEqual([x.nombre for x in d.listos(1)], ["tres"])
-
-    def test_solo_los_de_cambio_activos_y_en_la_maquina_de_los_periodicos(self):
-        c = cfg('[disparadores.a]\nal = "cambio:tareas"\ncomando = "x"\n'
-                '[disparadores.b]\nal = "cambio:tareas"\ncomando = "x"\nactivo = false\n'
-                '[disparadores.c]\ncuando = "@daily"\ncomando = "x"\n[bus]\nmaquina = "laptop"\n')
-        self.assertEqual([d.nombre for d in mod.de_cambio(c, "laptop")], ["a"])
-        self.assertEqual(mod.de_cambio(replace(c, periodicos_en="servidor"), "laptop"), [])
-
-    def test_el_que_se_llama_como_un_periodico_no_se_despacha(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "periodicos.toml").write_text('[a]\ncuando = "@daily"\ncomando = "y"\n')
-            c = cfg('[disparadores.a]\nal = "cambio:tareas"\ncomando = "x"\n'
-                    '[disparadores.b]\nal = "cambio:tareas"\ncomando = "x"\n[bus]\nmaquina = "laptop"\n',
-                    origen=Path(tmp) / "config.toml")
-            self.assertEqual([d.nombre for d in mod.de_cambio(c, "laptop")], ["b"])
-
-
 def nodo(config):
     n = mod_nodo.Nodo.__new__(mod_nodo.Nodo)
     n.config, n.yo, n.persona, n.ctx = config, "laptop", "ana", SimpleNamespace(config=config)
     n.anotado = []
     n.anotar = n.anotado.append
     return n
-
-
-class ElNodoDespacha(Prueba):
-    def setUp(self):
-        super().setUp()
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.estado = Path(self.tmp.name)
-
-    def config(self, toml):
-        return cfg(toml + '[bus]\nurl = "nats://bus"\nmaquina = "laptop"\n', estado=self.estado)
-
-    def cambios(self, n, temas, correr, espera=0.3):
-        async def todo():
-            for tema in temas:
-                await n._cambio(SimpleNamespace(subject=f"cambio.ana.{tema}"))
-            await asyncio.sleep(espera)
-            while getattr(n, "disparos", None):
-                await asyncio.gather(*list(n.disparos))
-
-        with mock.patch.object(mod, "correr", side_effect=correr):
-            asyncio.run(todo())
-
-    def test_un_cambio_que_espera_alguien_lo_corre_y_lo_anota(self):
-        n = nodo(self.config('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "rehacer"\n'))
-        corridos = []
-        self.cambios(n, ["tareas", "correos"], lambda ctx, d: corridos.append(d.nombre) or {"resultado": "ok", "codigo": 0})
-        self.assertEqual(corridos, ["tablero"])
-        self.assertTrue((self.estado / "cambios" / "tareas").exists())  # y el dashboard relee, como antes
-        self.assertTrue((self.estado / "cambios" / "correos").exists())
-        self.assertIn("disparador «tablero» (cambio:tareas): ok", n.anotado)
-
-    def test_una_rafaga_mientras_corre_es_una_corrida_mas(self):
-        n = nodo(self.config('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "rehacer"\n'))
-        n.despacho = mod.Despacho(mod.de_cambio(n.config, "laptop"), pausa=0)
-        suelta, corridos = threading.Event(), []
-
-        def correr(ctx, d):
-            corridos.append(d.nombre)
-            suelta.wait(2)
-            return {"resultado": "ok", "codigo": 0}
-
-        async def todo():
-            for _ in range(5):
-                await n._cambio(SimpleNamespace(subject="cambio.ana.tareas"))
-            await asyncio.sleep(0.1)
-            suelta.set()
-            for _ in range(50):
-                await asyncio.sleep(0.02)
-                if not getattr(n, "disparos", None):
-                    break
-
-        with mock.patch.object(mod, "correr", side_effect=correr):
-            asyncio.run(todo())
-        self.assertEqual(corridos, ["tablero", "tablero"])
-
-    def test_corre_en_un_hilo_que_no_retiene_la_salida(self):
-        # Python espera a los hilos de un ThreadPoolExecutor al salir: un `sleep 600` retenía el reinicio del nodo
-        n = nodo(self.config('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "rehacer"\n'))
-        vistos = []
-        self.cambios(n, ["tareas"], lambda ctx, d: vistos.append(threading.current_thread().daemon) or {"resultado": "ok"})
-        self.assertEqual(vistos, [True])
-        self.assertIn("disparador «tablero» (cambio:tareas): ok", n.anotado)
-
-    def test_uno_que_falla_no_tumba_el_nodo(self):
-        n = nodo(self.config('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "rehacer"\n'))
-
-        def falla(ctx, d):
-            raise OSError("no hay disco")
-
-        self.cambios(n, ["tareas"], falla)
-        self.assertIn("disparador «tablero» (cambio:tareas): OSError: no hay disco", n.anotado)
-
-    def test_en_otra_maquina_que_la_de_los_periodicos_solo_se_anota(self):
-        n = nodo(replace(self.config('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "x"\n'),
-                         periodicos_en="servidor"))
-        corridos = []
-        self.cambios(n, ["tareas"], lambda ctx, d: corridos.append(d) or {})
-        self.assertEqual(corridos, [])
-        self.assertTrue((self.estado / "cambios" / "tareas").exists())
-
-    def test_la_vuelta_suelta_lo_que_esperaba_su_pausa(self):
-        n = nodo(self.config('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "x"\n'))
-        n.despacho = mod.Despacho(mod.de_cambio(n.config, "laptop"), pausa=0)
-        n.despacho.pendientes["tablero"] = None
-        corridos = []
-
-        async def todo():
-            n.locales = lambda: (_ for _ in ()).throw(RuntimeError("basta"))  # corta la vuelta después
-            with self.assertRaises(RuntimeError):
-                await n._vuelta(None, None)
-            await asyncio.gather(*list(n.disparos))
-
-        with mock.patch.object(mod, "correr", side_effect=lambda ctx, d: corridos.append(d.nombre) or {}):
-            asyncio.run(todo())
-        self.assertEqual(corridos, ["tablero"])
 
 
 class LosResidentesSinSesion(Prueba):
@@ -438,44 +293,60 @@ class Doctor(Prueba):
 
         with mock.patch("shutil.which", return_value="/usr/bin/crontab"), \
                 mock.patch.object(periodicos, "crontab_actual", return_value=crontab):
-            return doctor._disparadores(SimpleNamespace(config=c))
+            return doctor._periodicos(SimpleNamespace(config=c))
 
-    def test_sugiere_el_disparador_de_cada_atajo_y_leido_da_lo_mismo(self):
-        antes = cfg('[atajos.m]\nnombre = "⚑ Correo"\nmensaje = "/correo"\nen = "correo"\n'
-                    '[atajos.g]\nnombre = "Faro"\nmensaje = "/avanzar"\nagente = "faro"\n')
-        r = self.revisar(antes)
-        self.assertEqual([x["estado"] for x in r], ["aviso", "aviso"])
-        nuevo = "\n".join(x["arreglo"].split("\n", 1)[1] for x in r)
-        self.assertIn("[disparadores.correo]", nuevo)
-        self.assertEqual(cfg(nuevo).atajos, antes.atajos)
+    BLOQUE = "\n".join([periodicos.MARCA_INICIO, "0 0 * * * telar periodicos correr resumen --en aqui", periodicos.MARCA_FIN])
+
+    def test_dice_como_se_escribe_cada_uno_y_leido_da_lo_mismo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            origen = Path(tmp) / "config.toml"
+            antes = cfg('[disparadores.correo]\ntecla = "m"\nhilo = "⚑ Correo"\nmensaje = "/correo"\naparece = "correo"\n'
+                        '[disparadores.resumen]\ncuando = "@daily"\ncomando = "~/bin/resumen"\nactivo = false\n'
+                        '[disparadores.tablero]\nal = "cambio:tareas"\nmensaje = "/tablero"\nmax_abiertos = 2\n'
+                        'argumentos = ["--uno"]\n[bus]\nurl = "nats://bus"\nmaquina = "laptop"\n', origen=origen)
+            r = [x for x in self.revisar(antes, self.BLOQUE) if x["nombre"] == "disparadores"]
+            self.assertEqual([(x["estado"], x["dice"].split(" ")[0]) for x in r],
+                             [("aviso", f"[disparadores.{n}]") for n in ("correo", "resumen", "tablero")])
+            self.assertIn("a la configuración", r[0]["arreglo"])
+            self.assertIn(str(Path(tmp) / "periodicos.toml"), r[1]["arreglo"])
+            nuevo = [x["arreglo"].split("\n", 1)[1] for x in r]
+            self.assertEqual(cfg(nuevo[0]).atajos, antes.atajos)
+            (Path(tmp) / "periodicos.toml").write_text("\n".join(nuevo[1:]))
+            self.assertEqual(periodicos.leer(Path(tmp) / "periodicos.toml").procesos,
+                             [replace(p, disparador=False) for p in periodicos.completo(periodicos.Archivo(), antes).procesos])
+
+    def test_un_atajo_es_la_forma_de_hoy(self):
+        self.assertEqual(self.revisar(cfg('[atajos.m]\nnombre = "m"\nmensaje = "/correo"\n')), [])
 
     def test_lo_declarado_que_no_esta_en_el_crontab(self):
         c = cfg('[disparadores.resumen]\ncuando = "@daily"\ncomando = "a"\n'
                 '[disparadores.viejo]\ncuando = "@daily"\ncomando = "a"\n')
-        bloque = "\n".join([periodicos.MARCA_INICIO, "0 0 * * * /bin/telar periodicos correr resumen --en aqui",
-                            "# (pausado) 0 0 * * * /bin/telar periodicos correr viejo --en aqui", periodicos.MARCA_FIN])
-        r = self.revisar(c, bloque)
-        self.assertEqual(len(r), 1)
-        self.assertEqual((r[0]["estado"], r[0]["arreglo"]), ("aviso", "telar periodicos aplicar"))
+        r = [x for x in self.revisar(c, self.BLOQUE.replace("# <<<", "# (pausado) 0 0 * * * telar periodicos correr viejo --en aqui\n# <<<"))
+             if x["nombre"] == "periódicos"]
+        self.assertEqual([(x["estado"], x["arreglo"]) for x in r], [("aviso", "telar periodicos aplicar")])
         self.assertTrue(r[0]["dice"].startswith("viejo:"))
 
-    def test_al_dia_es_un_ok(self):
-        c = cfg('[disparadores.resumen]\ncuando = "@daily"\ncomando = "a"\n'
-                '[disparadores.correo]\ntecla = "m"\nmensaje = "/c"\n')
-        bloque = "\n".join([periodicos.MARCA_INICIO, "0 0 * * * telar periodicos correr resumen --en aqui", periodicos.MARCA_FIN])
-        self.assertEqual([(x["estado"], x["dice"]) for x in self.revisar(c, bloque)], [("ok", "1 de reloj, 1 de tecla")])
-
     def test_uno_de_cambio_sin_bus_no_lo_oye_nadie(self):
-        r = self.revisar(cfg('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "a"\n'))
-        self.assertEqual(r[0]["estado"], "aviso")
-        self.assertIn("sin bus", r[0]["dice"])
+        c = cfg('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "a"\n')
+        self.assertEqual([(x["nombre"], x["estado"]) for x in self.revisar(c)], [("disparadores", "aviso"), ("periódicos", "aviso")])
+        self.assertIn("sin bus", self.revisar(c)[1]["dice"])
+
+    def test_lo_de_periodicos_toml_tambien(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "periodicos.toml").write_text('[tablero]\nal = "cambio:tareas"\ncomando = "y"\n')
+            sin = cfg("", origen=Path(tmp) / "config.toml")
+            con = cfg('[bus]\nurl = "nats://bus"\nmaquina = "laptop"\n', origen=Path(tmp) / "config.toml")
+            self.assertEqual([x["estado"] for x in self.revisar(sin)], ["aviso"])
+            self.assertEqual([x["estado"] for x in self.revisar(con)], ["ok"])
+            (Path(tmp) / "periodicos.toml").write_text('[tablero]\nal = "tareas"\ncomando = "y"\n')
+            self.assertEqual([x["estado"] for x in self.revisar(con)], ["falla"])
 
     def test_en_otra_maquina_dice_donde_corren(self):
         c = cfg('[disparadores.tablero]\nal = "cambio:tareas"\ncomando = "a"\n[bus]\nmaquina = "laptop"\n',
                 periodicos_en="servidor")
         r = self.revisar(c)
-        self.assertEqual(r[0]["estado"], "ok")
-        self.assertIn("corren en servidor", r[0]["dice"])
+        self.assertEqual([x["estado"] for x in r], ["aviso", "ok"])
+        self.assertIn("corren en servidor", r[1]["dice"])
 
     def test_sin_nada_nada(self):
         self.assertEqual(self.revisar(mod_config.Config()), [])
@@ -484,11 +355,9 @@ class Doctor(Prueba):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "periodicos.toml").write_text('[resumen]\ncuando = "@daily"\ncomando = "y"\n')
             c = cfg('[disparadores.resumen]\ncuando = "@daily"\ncomando = "a"\n', origen=Path(tmp) / "config.toml")
-            bloque = "\n".join([periodicos.MARCA_INICIO, "0 0 * * * telar periodicos correr resumen --en aqui",
-                                periodicos.MARCA_FIN])
-            r = self.revisar(c, bloque)
-        self.assertEqual([x["estado"] for x in r], ["falla"])
-        self.assertIn("[disparadores.resumen] se llama como un proceso de periodicos.toml", r[0]["dice"])
+            r = self.revisar(c, self.BLOQUE)
+        self.assertEqual([x["estado"] for x in r], ["aviso", "falla"])
+        self.assertIn("[disparadores.resumen] se llama como un proceso de periodicos.toml", r[1]["dice"])
 
 
 class LaOrden(Prueba):
@@ -505,13 +374,19 @@ class LaOrden(Prueba):
     def orden(self, *argv):
         from telar.ordenes import disparadores as orden
 
-        salida = io.StringIO()
-        with redirect_stdout(salida), redirect_stderr(salida):
+        salida, self.avisos = io.StringIO(), io.StringIO()
+        with redirect_stdout(salida), redirect_stderr(self.avisos):
             codigo = orden.main(list(argv), self.ctx)
         return codigo, salida.getvalue()
 
+    def test_avisa_en_una_linea_y_por_stderr_que_orden_la_reemplaza(self):
+        for argv, hoy in ((("--json",), "«telar periodicos»"), (("correr", "nada"), "«telar periodicos correr nada»")):
+            self.orden(*argv)
+            self.assertIn(hoy, self.avisos.getvalue().splitlines()[0])
+
     def test_la_lista(self):
         codigo, salida = self.orden("--json")
+        self.assertEqual(len(self.avisos.getvalue().splitlines()), 1)
         datos = json.loads(salida)
         self.assertEqual((codigo, datos["maquina"], datos["corren_aqui"]), (0, "laptop", True))
         self.assertEqual([(d["nombre"], d["tipo"]) for d in datos["disparadores"]],
@@ -526,20 +401,21 @@ class LaOrden(Prueba):
         with mock.patch.object(periodicos, "correr", return_value={"codigo": 0, "resultado": "ok"}) as correr:
             self.assertEqual(self.orden("correr", "tablero"), (0, "tablero: ok\n"))
         self.assertTrue(correr.call_args.args[1].disparador)
-        codigo, salida = self.orden("correr", "correo")
+        codigo, _ = self.orden("correr", "correo")
         self.assertNotEqual(codigo, 0)
-        self.assertIn("telar atajo m", salida)
+        self.assertIn("telar mensaje --guardado m", self.avisos.getvalue())
         self.assertNotEqual(self.orden("correr", "nada")[0], 0)
 
     def test_no_corre_el_que_se_llama_como_un_periodico(self):
         (self.ctx.config.origen.parent / "periodicos.toml").write_text('[tablero]\ncuando = "@daily"\ncomando = "y"\n')
         with mock.patch.object(periodicos, "correr") as correr:
-            codigo, salida = self.orden("correr", "tablero")
+            codigo, _ = self.orden("correr", "tablero")
         self.assertNotEqual(codigo, 0)
-        self.assertIn("periodicos.toml", salida)
+        self.assertIn("periodicos.toml", self.avisos.getvalue())
         correr.assert_not_called()
 
     def test_esta_en_la_ayuda(self):
         from telar import cli
 
-        self.assertIn("disparadores", cli.ORDENES)
+        self.assertEqual(cli.ORDENES["disparadores"], "telar periodicos")
+        self.assertIn("disparadores", cli.ALIAS)

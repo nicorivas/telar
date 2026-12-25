@@ -103,7 +103,7 @@ class SinEntidad(Prueba):
     def test_una_fila_sin_direccion_no_dice_como_abrirla(self):
         from telar.servicios.actuar import contexto_de
 
-        c = contexto_de({"titulo": "llamar a Ana", "direccion": "", "tipo": "pendiente", "id": "faro:2"})
+        c = contexto_de({"titulo": "llamar a Ana", "direccion": "", "tipo": "tarea", "id": "faro:2"})
         self.assertEqual(c, "[contexto: llamar a Ana]")
 
     def test_sin_entidad_hay_que_decir_a_quien(self):

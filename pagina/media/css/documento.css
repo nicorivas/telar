@@ -53,6 +53,15 @@ dialog.ventana-dialogo.ventana-documento.lectura {
   & > .ventana { width: 100vw; height: 100dvh; border: 0; box-shadow: none; }
 }
 
+/* un archivo solo, en su propia pestaña del navegador (`/ver?ruta=…`, lo que abre `telar abrir`; app.ts): el visor es la
+   página entera, a todo el ancho, con su barra de la derecha plegable; sin ✕, porque no hay a qué volver (se cierra la
+   pestaña) */
+#vistas > section[data-p="ver"] { display: flex; flex-direction: column; overflow: hidden; }
+body.solo-archivo .v-documento .doc-barra [data-accion="doc-cerrar"] { display: none; }
+/* su pestaña propia (carpeta.ts), en el teléfono no: ahí el visor ya ocupa la pantalla entera, y una pestaña del
+   navegador saca de la app instalada sin ganar ancho */
+.angosto .v-documento .doc-barra [data-accion="doc-pestana"] { display: none; }
+
 @scope (.v-documento) {
   :scope {
     display: flex;
@@ -121,6 +130,11 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     & iframe[hidden] { display: none; }
   }
 
+  /* un .html grande, o de otra máquina, mientras llega: la línea que dice cuánto pesa, y el iframe escondido (blanco y
+     vacío no dice nada) */
+  article.con-iframe.cargando iframe { visibility: hidden; }
+  article.con-iframe > .doc-cargando { margin: 0 0 var(--e-1); }
+
   .doc-cuerpo:has(> article.con-iframe) { display: flex; flex-direction: column; }
   article.con-iframe { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 
@@ -175,61 +189,7 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     & img { max-width: 100%; }
   }
 
-  /* ── los comentarios, en el texto ── */
-
-  /* lo comentado: un fondo apenas, en la tinta de los comentarios (más, y una cita tenue se leería peor; un subrayado
-     raya cada línea de un párrafo entero); el texto no cambia de color ni de peso. Lo resuelto,
-     sin fondo (solo su número); el que está bajo el mouse o abierto en la barra, más fuerte; lo que se está por comentar,
-     en el acento; sin ancho («era por aquí»), una raya */
-  mark.coment {
-    background: none;
-    color: inherit;
-    cursor: pointer;
-
-    &.abierto { background: color-mix(in srgb, var(--coment-abierto) 8%, transparent); }
-    &.abierto:is(.encendida, .activa) { background: color-mix(in srgb, var(--coment-abierto) 20%, transparent); }
-    &.resuelto:is(.encendida, .activa) { background: color-mix(in srgb, var(--coment-resuelto) 18%, transparent); }
-    &.nuevo { background: color-mix(in srgb, var(--coment-nuevo) 26%, transparent); }
-
-    &.vacia {
-      display: inline-block;
-      width: 2px;
-      height: 1lh;
-      vertical-align: bottom;
-      background: var(--coment-abierto);
-    }
-
-    &.vacia.resuelto { background: var(--coment-resuelto); }
-  }
-
-  /* su número, al final del tramo: chico, arriba, en la letra de la página y en la tinta del comentario; encendido, al
-     revés (el fondo en la tinta) */
-  sup.coment-n {
-    margin-left: .05em;
-    padding: 0 .15em;
-    color: var(--coment-abierto);
-    font-family: var(--letra), iconos, monospace;
-    font-size: .62em;
-    font-style: normal;
-    font-weight: normal;
-    line-height: 0;
-    vertical-align: super;
-    cursor: pointer;
-    user-select: none;
-
-    &.resuelto { color: var(--coment-resuelto); }
-    &.abierto:is(.encendida, .activa) { background: var(--coment-abierto); color: var(--bg); }
-    &.resuelto:is(.encendida, .activa) { background: var(--coment-resuelto); color: var(--bg); }
-  }
-
-  /* el botón de comentar, junto a lo seleccionado: una celda sola, con el fondo de la ventana y su sombra dura */
-  .coment-flota {
-    position: absolute;
-    z-index: 2;
-    border: var(--borde);
-    background: var(--ventana-fondo);
-    box-shadow: var(--ventana-sombra-junto);
-  }
+  /* los comentarios, en el texto: comentarios.css (los mismos en la lectura de un hilo) */
 
   /* ── la barra de la derecha (web/documento-lado.ts) ── */
 
@@ -327,126 +287,7 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     & > .nada { margin: var(--e-2) var(--h-2); }
   }
 
-  /* ── los comentarios, en la barra ── */
-
-  /* uno por fila, de borde a borde, con su línea abajo: su número en la tinta del comentario, su estado, la cita tenue y
-     lo que dice. El abierto, con la raya de su tinta a la izquierda y todo lo suyo debajo */
-  .coment-fila {
-    padding: var(--e-1) 0;
-    border-bottom: var(--borde);
-    border-left: 2px solid transparent;
-    cursor: pointer;
-
-    & > * { margin-inline: calc(var(--h-2) - 2px) var(--h-2); }
-    &:hover,
-    &.encendida { background: color-mix(in srgb, var(--fg) 5%, transparent); }
-
-    &.activa {
-      padding-bottom: 0;
-      border-left-color: var(--coment-abierto);
-      background: var(--superficie);
-      cursor: default;
-    }
-
-    &.activa.resuelto { border-left-color: var(--coment-resuelto); }
-    &.activa.suelto { border-left-color: var(--peligro); }
-    &.resuelto:not(.activa) :is(.coment-cita, .coment-texto) { color: var(--texto-tenue); }
-  }
-
-  .coment-fila-cab {
-    display: flex;
-    gap: var(--h-1);
-    align-items: baseline;
-  }
-
-  .coment-num { color: var(--coment-abierto); }
-  .resuelto .coment-num { color: var(--coment-resuelto); }
-  .suelto .coment-num { color: var(--peligro); }
-  .coment-linea { color: var(--texto-tenue); }
-  .coment-resp { margin-left: auto; color: var(--texto-tenue); }
-
-  .coment-texto {
-    display: -webkit-box;
-    overflow: hidden;
-    color: var(--texto);
-    overflow-wrap: anywhere;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
-  }
-
-  .coment-grupo {
-    padding: var(--e-2) var(--h-2) var(--e-1);
-    border-bottom: var(--borde);
-    color: var(--texto-tenue);
-
-    & .n { color: var(--peligro); }
-  }
-
-  /* lo de un hilo abierto (o la caja de uno nuevo, arriba de la lista): lo respondido, el campo y los botones del pie, de
-     borde a borde */
-  .coment-tarjeta {
-    --boton-pie-aire: var(--e-2);
-    margin-inline: 0;
-    color: var(--texto);
-
-    & > :not(.botonera) { margin-inline: calc(var(--h-2) - 2px) var(--h-2); }
-    & p { margin: 0; }
-  }
-
-  .coment-tarjeta.nuevo {
-    padding-top: var(--e-1);
-    border-bottom: var(--borde);
-    border-left: 2px solid var(--coment-nuevo);
-    background: var(--superficie);
-  }
-
-  .coment-cabeza { color: var(--texto-tenue); }
-  .coment-estado.abierto { color: var(--coment-abierto); }
-  .coment-estado.resuelto { color: var(--exito); }
-  .coment-estado.suelto { color: var(--peligro); }
-  .coment-estado.nuevo { color: var(--coment-nuevo); }
-  .coment-nota { margin-top: var(--e-1); color: var(--atencion); }
-  .coment-cita { margin-top: var(--e-1); color: var(--texto-tenue); overflow-wrap: anywhere; }
-  .coment-uno { margin-top: var(--e-2); }
-  .coment-quien { display: flex; gap: var(--h-1); align-items: baseline; }
-  .coment-autor { color: var(--titulo); }
-  .coment-fecha { flex: 1; color: var(--texto-tenue); }
-  .coment-iconos { display: flex; gap: var(--entre-celdas); }
-
-  .coment-icono {
-    color: var(--texto-tenue);
-    cursor: pointer;
-
-    &:hover { color: var(--texto); }
-    &.peligro:hover { color: var(--peligro); }
-  }
-
-  .coment-cuerpo {
-    overflow-wrap: anywhere;
-
-    & p { margin: 0 0 var(--e-1); }
-    & p:last-child { margin-bottom: 0; }
-    & code { color: var(--cian); font: inherit; }
-  }
-
-  .coment-campo {
-    box-sizing: border-box;
-    display: block;
-    width: calc(100% - 2 * var(--h-2) + 2px);
-    margin-top: var(--e-2);
-    padding: .3lh 1ch;
-    border: 1px solid var(--linea);
-    border-radius: 0;
-    outline: none;
-    background: transparent;
-    color: var(--texto);
-    font: inherit;
-    resize: vertical;
-
-    &:focus { border-color: var(--acento); }
-  }
-
-  .coment-problema { min-height: 1lh; margin-top: var(--e-1); color: var(--rojo); }
+  /* los comentarios, en la barra: comentarios.css (los mismos en la barra de un hilo) */
 
   /* ── las conexiones, en la barra ── */
 
@@ -477,6 +318,41 @@ dialog.ventana-dialogo.ventana-documento.lectura {
     & .roto { color: var(--rojo); text-decoration: line-through; }
   }
 
+  /* ── editar un .md (web/editar.ts): el editor (CodeMirror, src/editor/editor.ts: sus colores son los tokens) llena el
+     cuerpo y se desplaza solo; abajo, una línea dice cómo está (sin cambios, sin guardar, guardado, lo que falló) ── */
+
+  .doc-cuerpo.editando {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .doc-editor { flex: 1; min-height: 0; }
+
+  .doc-editor-pie {
+    display: flex;
+    flex: none;
+    gap: var(--h-2);
+    justify-content: space-between;
+    padding: var(--e-1) var(--pantalla-margen);
+    border-top: var(--borde);
+    background: var(--pantalla-barra-fondo);
+    color: var(--texto-tenue);
+
+    & .tenue { color: var(--texto-tenue); }
+    & .atencion { color: var(--atencion); }
+    & .exito { color: var(--exito); }
+    & .peligro { color: var(--peligro); }
+    & a { color: var(--acento); cursor: pointer; }
+    & .doc-editor-teclas { flex: none; }
+  }
+
+  /* el lápiz de un .md que no se guarda desde aquí (de otra máquina con un telar de antes, fuera de la raíz): se ve, apagado,
+     y su globo (o un toque) dice por qué */
+  .pantalla-accion.apagada,
+  .pantalla-accion.apagada:hover { color: var(--texto-apagado); cursor: default; }
+
   /* ── los datos del frontmatter, en la barra: cada clave en gris y su valor debajo, como está escrito ── */
 
   .doc-datos {
@@ -493,6 +369,11 @@ dialog.ventana-dialogo.ventana-documento.lectura {
    pestañas en fila; abierta, un poco más de la mitad de la pantalla, encima del texto */
 .angosto .v-documento {
   & .doc-cuerpo { padding-bottom: calc(var(--pantalla-barra-alto) + var(--e-3)); }
+
+  /* editando, todo el alto es para el texto (y el teclado): la hoja de la barra no está, ni las teclas, que no hay */
+  & .doc-cuerpo.editando { padding-bottom: 0; }
+  & .doc-medio:has(> .doc-cuerpo.editando) > .doc-lado { display: none; }
+  & .doc-editor-teclas { display: none; }
 
   & .doc-lado {
     position: absolute;

@@ -87,13 +87,16 @@ class LosRasgosDeQuienMira(Prueba):
 
 
 #: un hijo que dice el tamaño de su terminal cada vez que el núcleo le avisa que cambió (SIGWINCH)
-AVISADO = """import fcntl, signal, struct, sys, termios, time
+#: (con `os.write`: el aviso puede llegar mientras `print` escribe «listo», y otro `print` ahí es un RuntimeError. Y
+#: duerme de a poco: si llega justo antes de dormir, Python no corre el manejador hasta que despierta)
+AVISADO = """import fcntl, os, signal, struct, termios, time
 def dijo(*_):
     filas, columnas = struct.unpack("HHHH", fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))[:2]
-    print(f"tamano {columnas}x{filas}", flush=True)
+    os.write(1, f"tamano {columnas}x{filas}\\n".encode())
 signal.signal(signal.SIGWINCH, dijo)
 print("listo", flush=True)
-time.sleep(5)
+for _ in range(100):
+    time.sleep(0.05)
 """
 
 

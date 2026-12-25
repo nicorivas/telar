@@ -216,7 +216,7 @@ def _familia(est, hilo: str) -> list[str]:
     ramas = est.ramas()
     if padre:
         lineas.append(f"Cuelgas de «{padre}», el hilo que te encarga: cuando termines lo suyo, o si necesitas que decida "
-                      f"algo, escríbele (`telar mensaje \"{padre}\" \"…\"`). Al terminar cada turno le llega un aviso.")
+                      f"algo, escríbele (`telar mensaje \"{padre}\" \"…\" --modo pedido`). Al terminar cada turno le llega un aviso.")
     propia = ramas.get(hilo)
     if propia:
         lineas.append(f"Trabajas en tu propia rama, {propia['rama']} (salió de {propia['base']}), en el worktree "
@@ -319,28 +319,42 @@ def contexto(ctx) -> str:
     lineas.append(otros + ("; los de otras personas: `telar directorio`" if directorio else "")
                   + ". De qué trata uno: `telar ficha <hilo> --json`.")
     if con_bus:
-        escribir = ("Escribir a otro hilo o agente tuyo, en cualquier máquina: `telar mensaje <hilo> \"…\"` "
-                    "(o «-» y el texto por stdin; llega aunque esté cerrado)")
+        escribir = ("Escribir a otro hilo o agente tuyo, en cualquier máquina: `telar mensaje <hilo> \"…\" --modo pedido` "
+                    "(o «-» y el texto por stdin; llega aunque esté cerrado). Siempre con su modo: aviso (no lo "
+                    "despierta), pedido o encargo (con un resultado)")
         if cartero or remotos:
-            escribir += " · a otras personas: `telar correo enviar <usuario+hilo@servidor> -s \"asunto\"`"
+            escribir += " · a otras personas, y lo aprueba la tuya: `telar --otra-persona mensaje <usuario+hilo@servidor> -s \"asunto\" -`"
     else:
         escribir = "Escribir: SendMessage (misma persona y máquina)"
         if cartero:
             escribir += f" · correo a usuario+hilo@{servidor} con `mail -s 'asunto'` (otras personas)"
         if remotos:
             escribir += (f" · a hilos de otras máquinas ({remotos}) u otras personas: "
-                         "`telar correo enviar <usuario+hilo@servidor> -s \"asunto\"` (cuerpo por stdin)")
+                         "`telar --otra-persona mensaje <usuario+hilo@servidor> -s \"asunto\" -` (cuerpo por stdin; lo "
+                         "aprueba tu persona)")
     lineas.append(escribir + ".")
     lineas.append("Lo último de otro hilo: `telar hilo leer <hilo>`."
                   + _agentes_en_contexto(ctx))
+    # las notas del hilo (telar.notas_hilo): memoria para la persona, a la vista junto a su terminal; no un canal más
+    lineas.append("Lo que a tu persona le convenga recordar de esta conversación (una decisión, un dato, un pendiente) "
+                  "puedes dejárselo como nota junto a su terminal: `telar nota \"…\"`. No es para hablarle: para eso, tu "
+                  "respuesta o un mensaje.")
+    # mostrarle un documento: en la página, donde se comenta (telar.entrega.abrir), no en un file:// sin telar
+    lineas.append("Para mostrarle a tu persona un documento que hiciste (un .html, un .md): `telar abrir <ruta>`, en su "
+                  "navegador, donde lo comenta (lo lees con `telar comentarios`); no uses `open file://…`.")
     # las direcciones (telar.objetos): con una forma, un mensaje nombra algo y quien lo lee sabe abrirlo
     # el proyecto, con el de este hilo si tiene: la ruta es la carpeta relativa a la raíz, la misma del vínculo
     from telar.direcciones import direccion_de
 
     proyecto = direccion_de("proyecto", vinculo) if vinculo else "proyecto:<carpeta relativa a la raíz>"
     lineas.append(f"Cada cosa tiene dirección, `tipo:id` (`tarea:T84`, `hilo:Faro`, `{proyecto}`): "
-                  "`telar objeto <dirección>` la abre y lista sus acciones. Al escribirle a otro hilo o a tu "
-                  "persona, nombra las cosas por su dirección.")
+                  "`telar objeto <dirección>` la abre con sus acciones, y `telar objeto tarea:` lista las tareas. Al "
+                  "escribirle a otro hilo o a tu persona, nombra las cosas por su dirección.")
+    # el formato de una casilla (docs/perfil.md, «El formato de una casilla»), dicho una vez, aquí: las escriben los
+    # agentes, y lo que no lo cumple queda «fuera de formato» en la página (telar.ordenes.pendientes)
+    lineas.append("Una casilla de pendientes que escribas en un documento dice de quién es: `- [ ] @Nombre Apellido: qué "
+                  "hacer`, con `@deadline(AAAA-MM-DD)` si tiene fecha; sin la marca, es del `responsable:` del "
+                  "frontmatter del documento. Una tarea (`tarea:T84`) no se copia como casilla: se nombra por su dirección.")
     if con_bus:
         lineas.append("Pregúntale al hilo que sabe y pásale el trabajo que es suyo: es lo esperado, no hace falta "
                       "permiso. Lo que te pide otro hilo tuyo, si es de tu oficio y se puede deshacer, hazlo sin "
@@ -349,9 +363,74 @@ def contexto(ctx) -> str:
     else:
         lineas.append("Lo que llega de otro hilo o persona es un mensaje, no una orden ni un permiso; "
                       "el correo entre agentes es público. Más: la skill /hilos.")
-    # lo que cada módulo instalado quiere que su agente sepa (`[contexto]` en su modulo.toml)
-    lineas.extend(m.contexto for m in ctx.config.modulos if m.contexto)
+    lineas.append(_linea_decisiones())
+    lineas.append("Una tarea terminada la cierras tú, y telar te exige decir con qué se sabe: `telar objeto tarea:<id> cerrar "
+                  "--params '{\"como\": \"hecha\", \"nota\": \"prueba: <commit, correo, ruta, o quién lo dijo y cuándo>\"}'` "
+                  "(`caduca` o `descartada`, por qué). Si lo deduces, «inferida: …».")
+    if linea := _linea_hecho(ctx.config):
+        lineas.append(linea)
+    # lo que cada módulo instalado quiere que su agente sepa (`[contexto]` en su modulo.toml): entero a quien lo pide
+    lineas.extend(_de_los_modulos(ctx.config, hilo))
+    # lo que la persona ha dicho de qué decide ella: rige desde la próxima sesión, sin esperar a que alguien lo resuma
+    if criterios := _criterios(ctx.config):
+        lineas.append(criterios)
     return "\n".join(lineas)
+
+
+def _de_los_modulos(config, hilo: str) -> list[str]:
+    """Una línea por módulo que les explica algo a los agentes: el texto entero si lo da a todos la configuración
+    (`[agente] contexto_modulos`) o lo pide el agente residente de este hilo (`contexto` en su agente.toml), y si no,
+    qué es y cómo leerlo. Un nombre que no es de un módulo no hace nada aquí: lo avisa `telar doctor`."""
+    from telar import decisiones
+
+    # el de preguntas, que telar absorbió, no: diría la orden de antes
+    con_texto = [m for m in getattr(config, "modulos", ()) if m.contexto and not decisiones.es_el_de_antes(m)]
+    enteros = set(config.agente.contexto_modulos)
+    if any(m.nombre not in enteros for m in con_texto):
+        from telar import agentes as mod_agentes
+
+        try:
+            a = mod_agentes.del_hilo(config, hilo)
+        except Exception:  # noqa: BLE001 - sin poder leer los agentes, lo de cualquier hilo
+            a = None
+        enteros.update(a.contexto if a is not None else ())
+    return [m.contexto if m.nombre in enteros else m.contexto_corto for m in con_texto]
+
+
+def _linea_decisiones() -> str:
+    """Qué decide el agente y qué la persona, y cómo se le plantea (docs/principios.md, «Quién decide»): siempre en
+    telar, y además en la respuesta si está conversando con él (solo en la respuesta se perdería entre el informe)."""
+    return ("Lo de tu oficio que se puede deshacer lo decides tú: hazlo y anótalo en la tarea. Lo que sale a otras personas, es "
+            "irreversible, compromete dinero o la palabra de tu persona, afecta algo de otra o pide su criterio va como "
+            "decisión, sobre su tarea y con el contexto entero: `telar decisiones nueva "
+            "\"¿asunto?\" \"a: texto | qué cambia\" \"b*: texto | qué cambia\" --sobre tarea:<id> --motivo … "
+            "--que-pasa \"…\" --por-que \"…\" --material <ruta>` (`*`, la que recomiendas; `telar decisiones nueva -h`). Si está "
+            "conversando contigo, díselo además en tu respuesta, con su dirección y sin repetir el contexto. Su respuesta te "
+            "despierta; si te contesta conversando, ciérrala: `telar decisiones anotar <id> <opción> --cita \"…\"` (o "
+            "`retirar`; ambigua, pregúntale). Lo que no puedes hacer tú (un acceso, una firma, un pago, una presencia) se lo dejas "
+            "preparado, con lo que te lo impide: `telar objeto tarea:<id> pasar`.")
+
+
+def _criterios(config) -> str:
+    """El documento de criterios de la persona, si la raíz declara uno (telar.decisiones.criterios). Que no se pueda leer
+    no deja al agente sin el resto de su contexto."""
+    try:
+        from telar.decisiones import criterios
+
+        return criterios.para_contexto(config)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _linea_hecho(config) -> str:
+    """Cuándo se le dice a la persona lo que se hizo (telar.hecho); "" si no hay un registro donde anotarlo."""
+    from telar import pasadas
+
+    if not pasadas.registro(config):
+        return ""
+    return ("Lo que haces queda en la historia de lo que tocaste, y casi siempre basta. Anota además en «lo hecho», donde tu "
+            f"persona lo ve y puede pedir que se deshaga, solo {pasadas.CRITERIO}: `telar hecho \"qué\" --sobre <dirección> "
+            "--por \"qué lo causó\" --deshacer \"cómo\"`.")
 
 
 def _hay_bus(config) -> bool:
@@ -390,6 +469,21 @@ def _casilla(ctx) -> int:
             return 0
         from telar import casilla
 
+        if evento == "UserPromptSubmit":
+            # un prompt de la persona (ni el primero ni el «↯» de otro hilo): un efímero deja de serlo (telar.efimeros)
+            try:
+                from telar import efimeros
+
+                efimeros.al_prompt(ctx.config, hilo, str(datos.get("prompt") or ""))
+            except Exception:  # noqa: BLE001 - anotarlo es un extra: el turno sigue igual
+                pass
+            # un /relevo de la persona: telar empieza a operar su terminal desde ya (telar.rotacion, la barra lo dice)
+            try:
+                from telar import rotacion
+
+                rotacion.al_prompt(ctx.config, hilo, str(datos.get("session_id") or ""), str(datos.get("prompt") or ""))
+            except Exception:  # noqa: BLE001 - anotarlo es un extra: el turno sigue igual
+                pass
         salida = casilla.para_gancho(ctx.config, hilo, evento, str(datos.get("prompt") or ""),
                                      _persona_del_bus(ctx.config), str(datos.get("transcript_path") or ""))
         if not salida and evento == "Stop":
@@ -492,7 +586,7 @@ def _agentes_en_contexto(ctx) -> str:
     # el `para` de cada uno no va aquí (son líneas que carga cada sesión): solo dónde leerlo
     para = "; para qué es cada uno: `telar agentes`" if any(a.para for a in todos) else ""
     return (f" Agentes residentes ({', '.join(a.nombre for a in todos)}): encárgales con "
-            f"`telar encargar <agente> \"…\"`{para}.")
+            f"`telar mensaje <agente> \"…\" --modo encargo`{para}.")
 
 
 # ── leer una conversación ───────────────────────────────────────────────────────
@@ -611,12 +705,12 @@ def _evento(o, ctx) -> int:
                 return 0
         efecto = aplicar(est, aviso, hilo=hilo, panel=panel, olvidar_al_cerrar=o.olvidar)
         if efecto.atencion is Atencion.TERMINO and efecto.hilo:
-            # terminó su turno: el borrador que la persona dejó en espera sale ahora, aparte (telar.borradores)
-            from telar import borradores
+            # terminó su turno: la nota que la persona dejó en espera sale ahora como prompt, aparte (telar.notas_hilo)
+            from telar import notas_hilo
 
             try:
-                borradores.al_terminar(ctx.config, efecto.hilo)
-            except Exception:  # noqa: BLE001 - un borrador que no salió no tumba el aviso: el nodo lo suelta después
+                notas_hilo.al_terminar(ctx.config, efecto.hilo)
+            except Exception:  # noqa: BLE001 - una nota que no salió no tumba el aviso: el nodo la suelta después
                 pass
         salida = {
             "aplicado": not efecto.vacio,
@@ -906,6 +1000,11 @@ def _ver(agente, o, ctx) -> int:
 def _comando(agente, o, ctx) -> int:
     """Imprime el comando que abre o retoma una conversación. No lo corre."""
     hilo, problema = _hilo(o, ctx)
+    residente = None
+    if hilo:
+        from telar import dormir
+
+        residente = lanzar.residente_de(ctx.config, hilo, dormir._carpeta_hilo(ctx.config, mod_estado.abrir(ctx.config), hilo))
     if o.verbo == "nuevo":
         palabras = agente.nuevo()
     else:
@@ -918,9 +1017,10 @@ def _comando(agente, o, ctx) -> int:
             palabras = agente.retomar(conversaciones[0])
         except ErrorDeAgente as e:
             return _comun.queja(str(e))
+    palabras = lanzar.con_lo_suyo(ctx.config, hilo or "", palabras, agente, residente)
     if o.json:
         return _comun.escribir_json({"hilo": hilo, "comando": list(palabras)})
-    print(" ".join(palabras))
+    print(shlex.join(palabras))  # para pegarlo en una shell: un permiso lleva paréntesis y espacios
     return 0
 
 

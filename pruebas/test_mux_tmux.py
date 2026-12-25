@@ -320,7 +320,7 @@ class SinElPrograma(Prueba):
 
     def test_una_pregunta_de_si_o_no_no_levanta_excepcion(self):
         with mock.patch.object(t, "PROGRAMA", self.NOMBRE_IMPOSIBLE):
-            self.assertFalse(mux()._ok("has-session", "-t", "=taller"))
+            self.assertFalse(t.hay_sesion("taller"))
 
     def test_si_tmux_no_contesta_se_dice_en_vez_de_esperar_para_siempre(self):
         falla = subprocess.TimeoutExpired(cmd=[t.PROGRAMA], timeout=t.TIEMPO_LIMITE)
@@ -334,6 +334,122 @@ class SinElPrograma(Prueba):
             # ni siquiera `tolerante` inventa un tmux: si el programa no está, se dice.
             with self.assertRaises(SinPrograma):
                 mux()._tmux("list-clients", tolerante=True)
+
+
+class VivoMuertoONoLoVeo(Prueba):
+    """`correr`: cuando tmux no se pudo conectar, distinguir el servidor muerto del que está vivo sin su socket (la
+    limpieza de /tmp se lo llevó, 4-dic-2026). Al muerto se lo deja (crearlo es lo correcto); al vivo se le pide el socket
+    de vuelta (SIGUSR1) una vez y, si no vuelve, `Ciego`. Todo con dobles: ni un tmux ni una señal de verdad (las de
+    verdad, a un servidor propio, en test_mux_tmux_real.py)."""
+
+    SIN_ARCHIVO = "error connecting to /tmp/tmux-501/default (No such file or directory)"
+    SIN_NADIE = "no server running on /tmp/tmux-501/default"
+
+    @staticmethod
+    def hecho(codigo=0, err="", out=""):
+        return subprocess.CompletedProcess(["tmux"], codigo, out, err)
+
+    def correr(self, respuestas, servidores, escucha=True):
+        """`correr(["list-windows"])` con tmux, la búsqueda del servidor, la señal y la espera de mentira."""
+        self.senales = []
+        self.registro = []
+        with mock.patch.object(t, "_correr_tmux", side_effect=list(respuestas)) as tmux, \
+                mock.patch.object(t, "servidores", return_value=servidores) as buscar, \
+                mock.patch.object(t.os, "kill", side_effect=lambda pid, s: self.senales.append((pid, s))), \
+                mock.patch.object(t, "_escucha", return_value=escucha), mock.patch.object(t, "ESPERA_SOCKET", 0.01), \
+                mock.patch.object(t, "_hay_procesos_tmux", return_value=True), \
+                mock.patch.object(t, "registrar", side_effect=self.registro.append):
+            try:
+                return t.correr(["list-windows"])
+            finally:
+                self.veces, self.buscado = tmux.call_count, buscar.call_args
+
+    def test_lo_que_dice_tmux_cuando_no_se_conecta(self):
+        casos = {self.SIN_ARCHIVO: "/tmp/tmux-501/default", self.SIN_NADIE: "/tmp/tmux-501/default",
+                 "error connecting to /ruta con espacio/default (Connection refused)": "/ruta con espacio/default",
+                 "failed to connect to server": "", "can't find session: taller": None, "": None}
+        for dijo, ruta in casos.items():
+            with self.subTest(dijo=dijo):
+                self.assertEqual(t._sin_conexion(dijo), ruta)
+
+    def test_el_socket_de_siempre(self):
+        carpeta = tempfile.mkdtemp(prefix="telar-socket-")
+        self.addCleanup(shutil.rmtree, carpeta, True)
+        with mock.patch.dict(os.environ, {"TMUX": "/otra/parte/sock,123,0", "TMUX_TMPDIR": carpeta}):
+            self.assertEqual(t.ruta_socket(), Path("/otra/parte/sock"), "adentro de tmux, el de $TMUX")
+        with mock.patch.dict(os.environ, {"TMUX_TMPDIR": carpeta}):
+            os.environ.pop("TMUX", None)
+            self.assertEqual(t.ruta_socket(), Path(os.path.realpath(carpeta)) / f"tmux-{os.getuid()}" / "default")
+        with mock.patch.dict(os.environ, {"TMUX_TMPDIR": "/no/existe"}):
+            os.environ.pop("TMUX", None)
+            self.assertEqual(t.ruta_socket(), Path(os.path.realpath("/tmp")) / f"tmux-{os.getuid()}" / "default")
+
+    def test_lo_que_no_es_de_conexion_pasa_tal_cual(self):
+        r = self.correr([self.hecho(1, "can't find session: taller")], [123])
+        self.assertEqual((r.returncode, self.veces, self.buscado, self.senales), (1, 1, None, []))
+
+    def test_muerto_no_se_le_pide_nada(self):
+        for dijo in (self.SIN_ARCHIVO, self.SIN_NADIE):
+            with self.subTest(dijo=dijo):
+                r = self.correr([self.hecho(1, dijo)], [])
+                self.assertEqual((r.returncode, self.veces, self.senales), (1, 1, []))
+                self.assertEqual(self.buscado.args, ("/tmp/tmux-501/default",))
+
+    def test_vivo_sin_socket_se_lo_pide_y_reintenta_una_vez(self):
+        r = self.correr([self.hecho(1, self.SIN_ARCHIVO), self.hecho(0, out="@1\n")], [4242])
+        self.assertEqual((r.returncode, r.stdout, self.veces), (0, "@1\n", 2))
+        self.assertEqual(self.senales, [(4242, t.signal.SIGUSR1)])
+        self.assertIn("lo veo de nuevo", self.registro[0])
+
+    def test_si_al_reintentar_contesta_otra_cosa_tambien_lo_ve(self):
+        # visto de nuevo, la sesión puede no estar: eso lo contesta tmux, no es ceguera
+        r = self.correr([self.hecho(1, self.SIN_ARCHIVO), self.hecho(1, "can't find session: taller")], [4242])
+        self.assertEqual(r.returncode, 1)
+
+    def test_si_no_vuelve_es_ciego(self):
+        with self.assertRaisesRegex(t.Ciego, r"pid 4242.*SIGUSR1\) no bastó"):
+            self.correr([self.hecho(1, self.SIN_ARCHIVO), self.hecho(1, self.SIN_ARCHIVO)], [4242], escucha=False)
+        self.assertEqual((self.veces, len(self.senales)), (2, 1), "una vez, no en bucle")
+        self.assertIn("sigo sin verlo", self.registro[0])
+
+    def test_un_archivo_viejo_y_el_servidor_vivo_es_ciego_tambien(self):
+        # «no server running»: hay un archivo y nadie atiende (lo dejó un tmux que se levantó y murió), pero el servidor
+        # de siempre sigue atado a esa ruta
+        with self.assertRaises(t.Ciego):
+            self.correr([self.hecho(1, self.SIN_NADIE), self.hecho(1, self.SIN_NADIE)], [4242], escucha=False)
+
+    def test_dos_servidores_en_la_misma_ruta_no_se_adivina(self):
+        with self.assertRaisesRegex(t.Ciego, "2 servidores"):
+            self.correr([self.hecho(1, self.SIN_ARCHIVO)], [11, 22])
+        self.assertEqual(self.senales, [])
+
+    def test_sin_poder_saberlo_y_con_algun_tmux_corriendo_es_ciego(self):
+        with self.assertRaisesRegex(t.Ciego, "no pude saber"):
+            self.correr([self.hecho(1, self.SIN_ARCHIVO)], None)
+        with mock.patch.object(t, "_correr_tmux", return_value=self.hecho(1, self.SIN_ARCHIVO)), \
+                mock.patch.object(t, "servidores", return_value=None), \
+                mock.patch.object(t, "_hay_procesos_tmux", return_value=False):
+            self.assertEqual(t.correr(["list-windows"]).returncode, 1, "sin ningún tmux corriendo, muerto")
+
+    def test_sin_la_sesion_y_con_dos_servidores_no_se_crea_nada(self):
+        # el de los hilos quedó sin socket y otro se levantó en su lugar: el que contesta no tiene la sesión
+        with mock.patch.object(t, "servidores", return_value=[11, 22]):
+            with self.assertRaisesRegex(t.Ciego, "2 servidores"):
+                t.un_solo_servidor("taller")
+        for uno in ([], [11], None):
+            with self.subTest(servidores=uno), mock.patch.object(t, "servidores", return_value=uno):
+                t.un_solo_servidor("taller")  # muerto, el de siempre o no se sabe: «no está» vale
+        with mock.patch.object(t, "correr", return_value=self.hecho(1, "can't find session: taller")), \
+                mock.patch.object(t, "servidores", return_value=[11, 22]):
+            with self.assertRaises(t.Ciego):
+                t.hay_sesion("taller")
+
+    def test_la_senal_que_no_se_puede_mandar_es_ciego(self):
+        with mock.patch.object(t, "_correr_tmux", return_value=self.hecho(1, self.SIN_ARCHIVO)), \
+                mock.patch.object(t, "servidores", return_value=[4242]), \
+                mock.patch.object(t.os, "kill", side_effect=PermissionError("Operation not permitted")):
+            with self.assertRaisesRegex(t.Ciego, "no pude pedírselo"):
+                t.correr(["list-windows"])
 
 
 class ElMultiplexorPorDefecto(Prueba):
@@ -391,11 +507,12 @@ class TmuxFalso(t.Tmux):
         self.llamadas.append(list(args))
         if entrada is not None:
             self.entradas.append(entrada)
+        if args[0] == "has-session" and not self.viva_falsa:
+            raise SinSesion("no existe la sesión")
         return self.respuestas.get(args[0], "")
 
-    def _ok(self, *args: str) -> bool:
-        self.llamadas.append(list(args))
-        return self.viva_falsa
+    def _un_solo_servidor(self) -> None:
+        pass  # sin preguntarle a la máquina por sus servidores: aquí no hay ninguno
 
     def ordenes(self, nombre: str) -> list[list[str]]:
         return [ll for ll in self.llamadas if ll and ll[0] == nombre]
@@ -456,6 +573,37 @@ class TejerLaSesion(Prueba):
         m.tejer()
         orden = m.una("new-session")
         self.assertEqual(orden[:4], ["new-session", "-d", "-s", "taller"])
+
+
+class CiegoNoCreaNada(Prueba):
+    """Sin ver al servidor, `Tmux` no contesta «no hay»: `viva`, tejer y abrir un tab levantan `Ciego`, y nada llega a
+    `new-session` (un segundo servidor que deja aislados a los hilos de ahora)."""
+
+    class Ciego(TmuxFalso):
+        def _tmux(self, *args, **kw):
+            self.llamadas.append(list(args))
+            raise t.Ciego("no veo tmux: su servidor (pid 4242) sigue vivo")
+
+    def test_ni_tejer_ni_abrir_un_tab(self):
+        m = self.Ciego()
+        for hacer in (m.viva, m.tejer, lambda: m.crear_tab(nombre="faro"), m.panes, m.hilos):
+            with self.subTest(hacer=hacer):
+                with self.assertRaises(t.Ciego):
+                    hacer()
+        self.assertEqual(m.ordenes("new-session"), [])
+        self.assertEqual(m.ordenes("new-window"), [])
+
+    def test_tolerante_no_se_lo_traga(self):
+        with self.assertRaises(t.Ciego):
+            self.Ciego()._tmux("list-clients", tolerante=True)
+
+    def test_el_tmux_de_verdad_lo_deja_pasar_aunque_sea_tolerante(self):
+        with mock.patch.object(t, "correr", side_effect=t.Ciego("no veo tmux")), \
+                mock.patch.object(t.Tmux, "disponible", return_value=True):
+            with self.assertRaises(t.Ciego):
+                mux()._tmux("list-clients", tolerante=True)
+            with self.assertRaises(t.Ciego):
+                mux().viva()
 
 
 class ApuntarAlTabQueSeNombro(Prueba):
@@ -622,7 +770,7 @@ class Escribir(Prueba):
         self.assertEqual(len(m.ordenes("paste-buffer")), 1)
 
     def test_con_pegar_varias_lineas_quedan_puestas_sin_el_retorno(self):
-        # los borradores (telar.borradores): lo de allá es Claude Code, que entiende el pegado entre corchetes; cada salto
+        # una nota mandada como prompt (telar.notas_hilo): lo de allá es Claude Code, que entiende el pegado entre corchetes; cada salto
         # queda como salto y nada sale hasta que la persona lo mande
         m = TmuxFalso()
         m.escribir_pane("%7", "dos\nlineas", pegar=True)

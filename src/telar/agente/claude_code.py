@@ -121,19 +121,31 @@ MARCA_CONTEXTO = f"agente contexto {NOMBRE}"
 #: El gancho que entrega la casilla del hilo (telar.casilla): en Stop y en UserPromptSubmit.
 MARCA_CASILLA = f"agente casilla {NOMBRE}"
 
-#: Lo que un agente puede correr sin pedir permiso para hablar con otros hilos y leerlos. Solo
-#: comunicarse y mirar: nada que cierre, borre, mueva o abra hilos. `instalar` los agrega a
-#: `permissions.allow` y `desinstalar` los quita (solo estos, exactos).
+#: Lo que un agente puede correr sin pedir permiso para hablar con otros hilos y leerlos, y contarle a la persona lo que
+#: hizo. Solo comunicarse y mirar: nada que cierre, borre, mueva o abra hilos. `instalar` los agrega a
+#: `permissions.allow` y `desinstalar` los quita (solo estos, exactos). `telar mensaje` también le escribe a otra persona y
+#: abre hilos: desde un agente, telar lo niega sin una bandera antes de la orden (`telar --otra-persona mensaje`, `telar
+#: --abrir mensaje`), que no calza con ninguno de estos, y así el motor pregunta (telar.servicios.mandar). Y
+#: suelta lo retenido (`--soltar`): eso se le niega siempre a un agente (telar.servicios.mensajes). Un permiso nuevo
+#: aquí no puede dejar pasar esas formas (pruebas/test_un_mensaje.py).
 PERMISOS = (
     "Bash(telar mensaje:*)",
-    "Bash(telar encargar:*)",
     "Bash(telar hilos:*)",
     "Bash(telar ficha:*)",
     "Bash(telar hilo leer:*)",
     "Bash(telar nodo estado:*)",
     # leer lo propio que no llegó entero (solo la línea del aviso): telar.casilla.leer
     "Bash(telar agente casilla --leer:*)",
+    # anotar en lo hecho, para que la persona lo vea: solo escribe en ese registro, y con quién lo firma telar (telar.hecho)
+    "Bash(telar hecho:*)",
+    # leer entero lo que explica un módulo del que solo le llegó una línea al arrancar
+    "Bash(telar modulos contexto:*)",
 )
+
+#: Los que se instalaron alguna vez y ya no: `instalar` no los pone (ni saca los que estén: un agente que todavía usa el
+#: alias se quedaría esperando un permiso) y `desinstalar` los quita igual. `telar encargar` es un alias de `telar mensaje
+#: … --modo encargo`.
+PERMISOS_DE_ANTES = ("Bash(telar encargar:*)",)
 
 #: El nombre del primer respaldo que se deja antes de tocar la configuración del usuario.
 SUFIJO_RESPALDO = ".telar.bak"
@@ -200,10 +212,12 @@ class ClaudeCode(AgenteBase):
             tipo, m = d.get("type"), d.get("message") or {}
             contenido = m.get("content") if isinstance(m, dict) else None
             hora = d.get("timestamp") or ""
+            # el id de su registro: el de una respuesta de la lectura, que comenta la persona (telar.respuestas)
+            uid = {"id": str(d["uuid"])} if d.get("uuid") else {}
             if tipo == "user" and isinstance(contenido, str):
-                texto = _sin_marcas(contenido)
-                if texto:
-                    salida.append({"quien": "usuario", "hora": hora, "texto": texto})
+                msj = _de_la_persona(contenido)
+                if msj:
+                    salida.append({"quien": "usuario", "hora": hora, **msj, **uid})
             elif tipo == "user" and isinstance(contenido, list) and preguntas:
                 # lo que se respondió: el resultado de la herramienta, con las respuestas en `toolUseResult`
                 for x in contenido:
@@ -218,10 +232,10 @@ class ClaudeCode(AgenteBase):
                     if not isinstance(x, dict):
                         continue
                     if x.get("type") == "text" and str(x.get("text", "")).strip():
-                        salida.append({"quien": "agente", "hora": hora, "texto": x["text"].strip()})
+                        salida.append({"quien": "agente", "hora": hora, "texto": x["text"].strip(), **uid})
                     elif x.get("type") == "tool_use":
                         entrada = x.get("input") or {}
-                        msj = {"quien": "herramienta", "hora": hora, "texto": _herramienta(x.get("name", ""), entrada)}
+                        msj = {"quien": "herramienta", "hora": hora, "texto": _herramienta(x.get("name", ""), entrada), **uid}
                         if x.get("name") == "AskUserQuestion" and isinstance(entrada, Mapping):
                             msj["pregunta"] = preguntas[str(x.get("id", ""))] = _pregunta(
                                 str(x.get("id", "")), entrada.get("questions"), None, "pendiente")
@@ -419,6 +433,16 @@ class ClaudeCode(AgenteBase):
         return GANCHOS
 
     # ── instalarse ──────────────────────────────────────────────────────────────
+
+    def con_el_mensaje(self) -> bool:
+        """Si el gancho de la casilla está puesto en `UserPromptSubmit` (lo pone `telar agente instalar`)."""
+        try:
+            datos = json.loads(ruta_ajustes().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        entradas = ((datos.get("hooks") or {}).get("UserPromptSubmit") or []) if isinstance(datos, dict) else []
+        return any(isinstance(g, dict) and MARCA_CASILLA in str(g.get("command") or "")
+                   for e in entradas if isinstance(e, dict) for g in e.get("hooks") or [])
 
     def ruta_ajustes(self) -> Path:
         # la función de este módulo, no este método: un método no ve el ámbito de su clase
@@ -713,7 +737,7 @@ def _quitar(datos: dict) -> tuple[dict, list[str]]:
         sacados.append("mod")
     permisos = nuevos.get("permissions")
     if isinstance(permisos, dict) and isinstance(permisos.get("allow"), list):
-        quedan = [x for x in permisos["allow"] if x not in PERMISOS]
+        quedan = [x for x in permisos["allow"] if x not in (*PERMISOS, *PERMISOS_DE_ANTES)]
         if len(quedan) != len(permisos["allow"]):
             sacados.append("permisos")
             if quedan:
@@ -760,10 +784,9 @@ def mensajes_del_mod(datos: Mapping) -> list[dict]:
             continue
         texto = str(m.get("text") or "")
         if m.get("role") == "user":
-            # los recordatorios que Claude Code agrega al mensaje no son de la persona
-            texto = _sin_marcas(re.sub(r"<system-reminder>.*?</system-reminder>", "", texto, flags=re.S))
-            if texto:
-                salida.append({"quien": "usuario", "hora": "", "texto": texto})
+            msj = _de_la_persona(texto)
+            if msj:
+                salida.append({"quien": "usuario", "hora": "", **msj})
         elif m.get("role") == "assistant":
             if texto.strip():
                 salida.append({"quien": "agente", "hora": "", "texto": texto.strip()})
@@ -803,6 +826,31 @@ def _pregunta(id: str, questions, answers, estado: str, *, preguntas: list[dict]
     if isinstance(answers, Mapping):
         salida["respuestas"] = {str(k)[:1000]: str(v)[:2000] for k, v in answers.items()}
     return salida
+
+
+#: los avisos del arnés que Claude Code guarda como si fueran un mensaje de la persona (el fin de una tarea de fondo, sus
+#: recordatorios, la salida de una orden local): no los escribió ella
+AVISOS = ("task-notification", "system-reminder", "local-command-caveat", "local-command-stdout", "local-command-stderr")
+_AVISO = re.compile(r"<(%s)>(.*?)</\1>" % "|".join(AVISOS), re.S)
+
+
+def _de_la_persona(texto: str) -> dict | None:
+    """Un mensaje de la persona como se lee: `{"texto"}` con lo que ella escribió, sin los avisos del arnés de adentro
+    (los recordatorios que Claude Code agrega a su mensaje); o, si el mensaje es solo un aviso que trae algo (el fin de
+    una tarea de fondo), `{"texto", "arnes": True}` con lo que dice, en una línea: abre su turno (el agente le contesta)
+    pero no es de ella, y la lectura no lo muestra como lo que preguntó. None si no queda nada (un recordatorio solo, la
+    advertencia de una orden local)."""
+    avisos = [(m.group(1), m.group(2)) for m in _AVISO.finditer(texto)]
+    limpio = _sin_marcas(_AVISO.sub("", texto))
+    if limpio:
+        return {"texto": limpio}
+    for nombre, dentro in avisos:
+        if nombre != "task-notification":
+            continue
+        resumen = re.search(r"<summary>(.*?)</summary>", dentro, re.S)
+        plano = " ".join(re.sub(r"<[^>]+>", " ", resumen.group(1) if resumen else dentro).split())
+        return {"texto": f"[aviso: {plano[:300]}]" if plano else "[aviso]", "arnes": True}
+    return None
 
 
 def _sin_marcas(texto: str) -> str:

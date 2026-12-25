@@ -6,14 +6,23 @@
      buscador, y sin hueco entre ellas (las aparta la línea del detalle). La lista se lleva más: lo que se lee ahí es el
      nombre */
   .proy-dos { display: grid; grid-template-columns: minmax(44ch, 1.25fr) 1px minmax(40ch, 1fr); align-items: start;
-    min-height: calc(100cqh - var(--pantalla-barra-alto) - var(--e-1)); margin-inline: calc(-1 * var(--pantalla-margen)); }
+    min-height: calc(100cqh - var(--cabecera-alto) - var(--e-1)); margin-inline: calc(-1 * var(--pantalla-margen)); }
   #dia:has(.proy-dos) { max-width: none; padding-bottom: 0; }
   /* el divisor entre la lista y el detalle: una línea propia, de alto completo (la pantalla entera, aunque la lista o el
      detalle sean cortos); arriba, pegada a la línea de la barra de la pantalla, como la del buscador */
   .proy-divisor { align-self: stretch; background: var(--linea); }
   #dia > .proy-dos:first-child > :is(.proy-divisor, #proy-det) { margin-top: calc(-1 * var(--e-1)); }
-  /* la lista es un contenedor: sus columnas ceden por su propio ancho, no por el de la pantalla (abajo) */
+  /* la lista es un contenedor: su barra (y en el teléfono, sus columnas) cede por su propio ancho, no por el de la pantalla
+     (abajo) */
   .proy-lista { min-width: 0; container: proy-lista / inline-size; }
+  /* en el escritorio, del alto de la pantalla, como el detalle: la barra del buscador arriba y, debajo, la lista en su marco
+     (componentes/tabla.ts), que corre hacia abajo y, si sus columnas no caben, de lado. En el teléfono corre la página */
+  .proy-lista:not(.angosto *) { position: sticky; top: var(--cabecera-alto); display: flex; flex-direction: column;
+    height: calc(100cqh - var(--cabecera-alto)); }
+  #dia > .proy-dos:first-child > .proy-lista:not(.angosto *) { margin-top: calc(-1 * var(--e-1)); }
+  #dia > .proy-dos:first-child > .proy-lista:not(.angosto *) > .buscador-barra:first-child { margin-top: 0; }
+  .proy-lista:not(.angosto *) > .buscador-barra { flex: none; }
+  .proy-lista:not(.angosto *) > .tabla { flex: 1; }
   /* la barra del buscador ya está fuera del aire de la pantalla: va de borde a borde de su columna */
   .proy-lista > .buscador-barra { margin-inline: 0; }
   /* la barra del buscador con los filtros (componentes/filtros.ts) y el orden a la derecha, como en productos y el
@@ -33,9 +42,9 @@
   :is(#proyectos, #iniciativas) > .encabezado + .sep { margin-top: 0; }
   :is(#proyectos, #iniciativas) > .encabezado + .sep + .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
   /* la primera cabecera va pegada a la barra del buscador: la línea de ella la aparta */
-  .proy-lista > .buscador-barra + :is(#proyectos, #iniciativas) > .sep:first-child + .item.cabecera {
+  :is(#proyectos, #iniciativas) > .sep:first-child + .item.cabecera {
     box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
-  .proy-lista > .vacio { padding-inline: var(--pantalla-margen); }
+  .proy-lista .tabla-cuerpo > .vacio { padding-inline: var(--pantalla-margen); }
   /* cada fila es un ítem (componentes/item.ts) y cada sección una seccion() (seccion.css, el mismo de la barra de hilos):
      la cabecera del alto de las barras, en su tinta, con su línea. Al final de una fila, en columnas de ancho fijo que
      calzan de una fila a otra, el plazo y cuántos pendientes (de una iniciativa, quién la lleva y cuántos) */
@@ -56,6 +65,8 @@
   .proy-lista .item .cuando-p.tono-atencion { color: var(--atencion); }
   .proy-lista .item .tareas-p { width: 3ch; text-align: right; }
   .proy-lista .item .dueno-i { width: 12ch; overflow: hidden; text-overflow: ellipsis; }
+  /* mientras se escribe en una celda (campo.css), lo escrito sale de su columna, que puede medir tres letras */
+  :is(.proy-lista .item, .proy-dos.extendida .proy) :is(.col-p, .proy-antes):has(.celda.editando > .campo-entrada) { overflow: visible; }
   /* quién la lleva y su plazo, celdas que se cambian (campo.css, web/campos.ts): del ancho de su columna, y su línea de
      abajo al pasar el mouse o elegida con el teclado */
   .proy-lista .item :is(.dueno-i, .plazo-i) > .celda { display: block; }
@@ -72,32 +83,29 @@
   .proy-lista .item.activa .item-acciones > .item-accion { opacity: 1; translate: 0 0; }
   /* el estado de una iniciativa se cambia con un clic en su círculo */
   .ini-estado.cambia { display: inline-block; inline-size: 100%; cursor: pointer; }
-  /* lo primero que cede, cuando la lista se angosta: cuántos pendientes y quién la lleva, y en la barra del buscador el
-     orden y la tabla extendida (lo buscado necesita su lugar, y la tabla no cabe); después, el plazo. El nombre nunca */
+  /* lo primero que cede, cuando la lista se angosta, en la barra del buscador: el orden (lo buscado necesita su lugar). Las
+     columnas no ceden: la lista corre de lado (tabla.css). Solo en el teléfono, donde no corre: primero cuántos pendientes,
+     quién la lleva y las elegidas; después, el plazo. El nombre nunca */
   @container proy-lista (max-width: 52ch) {
-    .proy-lista .item :is(.tareas-p, .dueno-i, .col-p.cede) { display: none; }
+    .proy-lista .item :is(.tareas-p, .dueno-i, .col-p.cede):is(.angosto *) { display: none; }
     .proy-herr :is(.orden, .corte.de-orden) { display: none; }
   }
 
   @container proy-lista (max-width: 40ch) {
-    .proy-lista .item .cuando-p { display: none; }
+    .proy-lista .item .cuando-p:is(.angosto *) { display: none; }
   }
   /* las iniciativas (interno) se llevan más: lo que se lee ahí es el nombre y su próximo paso */
-  .proy-dos[data-vista="interno"] { grid-template-columns: minmax(56ch, 1.6fr) 1px minmax(44ch, 1fr); }
-  /* la tabla extendida (el ↔): a lo ancho, sin el detalle, con todas las columnas y en palabras (proyectos.ts,
-     `filaTabla`). Una grilla que cada fila comparte (subgrid): cada columna mide lo que su texto más largo; el nombre se
-     lleva lo que sobra y, si no le alcanza, sigue en otra línea (el aviso, desde las 28 letras). Si ni así cabe, se
-     corre de lado. La primera y la última columna llevan además el aire de la fila; entre dos, una celda cuadrada. Las
+  .proy-dos[data-vista="iniciativas"] { grid-template-columns: minmax(56ch, 1.6fr) 1px minmax(44ch, 1fr); }
+  /* la tabla extendida (el ↔): con todas las columnas y en palabras (proyectos.ts, `filaTabla`), y el detalle al lado si
+     hay uno elegido. Una grilla que cada fila comparte (subgrid): cada columna mide lo que su texto más largo; el nombre
+     se lleva lo que sobra y, si no le alcanza, sigue en otra línea. Si no cabe, corre de lado (tabla.css). La primera y la última columna llevan además el aire de la fila; entre dos, una celda cuadrada. Las
      cabeceras de sección van de lado a lado */
-  .proy-dos.extendida { grid-template-columns: minmax(0, 1fr); }
-  .proy-dos.extendida :is(#proy-det, .proy-divisor) { display: none; }
-  .proy-dos.extendida .proy-lista { overflow-x: auto; }
   .proy-dos.extendida #proyectos { display: grid; column-gap: var(--entre-celdas); }
   /* sus columnas, las elegidas (columnas-proyecto.ts, `grillaTabla`): la fila las trae en `grid-template-columns`, cada
      una de su ancho; el nombre se lleva lo que sobra (y sigue en otra línea si no le alcanza). Lo que no cabe en una
      celda se corta con «…», entero en su globo */
-  .proy-dos.extendida #proyectos > :not(.proy, .proy-cols) { grid-column: 1 / -1; }
-  .proy-dos.extendida #proyectos > :is(.proy, .proy-cols) { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1;
+  .proy-dos.extendida #proyectos > :not(.proy, .proy-cols) { grid-column: 1 / -1; min-width: 0; }
+  .proy-dos.extendida #proyectos > :is(.proy, .proy-cols) { display: grid; grid-template-columns: subgrid; column-gap: var(--entre-celdas); grid-column: 1 / -1;
     align-items: start; padding: 0; }
   .proy-dos.extendida :is(.proy, .proy-cols) .at { padding-left: var(--item-pad-x); text-align: center; }
   .proy-dos.extendida :is(.proy, .proy-cols) .menu-col { padding-right: var(--item-pad-x); text-align: center; }
@@ -113,7 +121,8 @@
   /* una celda que se cambia (el estado, quién lo lleva, el plazo: campo.css), en la tinta del texto: se distingue de lo
      que solo se lee */
   .proy-dos.extendida .proy .celda { display: block; color: var(--texto); }
-  .proy-dos.extendida .proy .celda.solo-lectura { color: inherit; }
+  .proy-dos.extendida .proy .celda.solo-lectura,
+  .proy-dos.extendida .proy .cuando-p.tono-atencion .celda { color: inherit; }
   .proy-dos.extendida .proy .estado-p.tenue { color: var(--texto-apagado); }
   .proy-dos.extendida .proy .cuando-p.tono-atencion, .proy-dos.extendida .proy .aviso-p { color: var(--atencion); }
   /* que el estado a mano no calza con su fuente: tenue y en una línea, cortado con «…» (entero en su globo); debajo de
@@ -131,17 +140,16 @@
   /* el detalle del elegido, a la derecha del divisor: quieto mientras la lista corre, bajo la barra de la pantalla, con
      su propio scroll si no cabe. Arriba su cabecera y abajo la pestaña que se ve (vista.ts, `data-ver`): el resumen, los
      pendientes o el documento */
-  #proy-det { position: sticky; top: var(--pantalla-barra-alto); max-height: calc(100cqh - var(--pantalla-barra-alto));
+  #proy-det { position: sticky; top: var(--cabecera-alto); max-height: calc(100cqh - var(--cabecera-alto));
     overflow-y: auto; min-width: 0; white-space: normal; }
   /* al pie de la pantalla, con uno elegido, el pie de lo elegido (pie-elegido.ts: el de «tareas»): sus acciones y la
      barra de mensaje, de borde a borde, debajo de la lista y del detalle, pegado abajo mientras la lista corre (ocupa su
      lugar: lo último de la lista no queda tapado). Con él, la grilla y el detalle se acortan lo que mide (dos filas del
      alto de las barras y el hueco de abajo, --pie-hueco), para que el detalle termine encima de él */
   #proy-pie:has(.pie-elegido) { position: sticky; bottom: 0; z-index: 2; }
-  #dia:has(#proy-pie .pie-elegido) .proy-dos { min-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco) - var(--e-1)); }
-  #dia:has(#proy-pie .pie-elegido) #proy-det { max-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
-  /* en la tabla extendida no hay detalle: tampoco pie */
-  .proy-dos.extendida ~ #proy-pie { display: none; }
+  #dia:has(#proy-pie .pie-elegido) .proy-dos { min-height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco) - var(--e-1)); }
+  #dia:has(#proy-pie .pie-elegido) .proy-lista:not(.angosto *) { height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+  #dia:has(#proy-pie .pie-elegido) #proy-det { max-height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
   /* sin elegido (o cerrado con su ✕), sin detalle: la lista a todo el ancho, sin divisor, como en productos. Gana a la
      de «interno» (más específica) */
   .proy-dos:not(:has(#proy-det .det-cab)) { grid-template-columns: minmax(0, 1fr); }
@@ -175,7 +183,7 @@
   .det-pane { display: none; padding: 0 var(--pantalla-margen) var(--e-3); }
   #proy-det:not([data-ver]) [data-pane="resumen"], #proy-det[data-ver="resumen"] [data-pane="resumen"],
   #proy-det[data-ver="pendientes"] [data-pane="pendientes"], #proy-det[data-ver="documento"] [data-pane="documento"] { display: block; }
-  :is(.det-pane, .det-r) > .item { margin-inline: calc(-1 * var(--pantalla-margen)); }
+  :is(.det-pane, .det-r, .det-r > .det-mas) > .item { margin-inline: calc(-1 * var(--pantalla-margen)); }
   :is(.det-pane, .det-r) > .vacio { padding: var(--e-1) 0; box-shadow: none; }
   /* las secciones del resumen (proyectos.ts, `seccionResumen`): las de una pantalla (dia.css, `h2.sec`, como las de la
      barra de hilos), con su línea arriba de borde a borde y el título en la tinta de las cabeceras, la cuenta tenue; la
@@ -193,6 +201,16 @@
   .det-campos .det-mas > summary { line-height: var(--item-alto); }
   .det-mas > summary { color: var(--texto-tenue); cursor: pointer; list-style: none; }
   .det-mas > summary::-webkit-details-marker { display: none; }
+  /* «N más» se va al abrirlo: lo que contaba ya está a la vista. Entre filas (lo pasado sin cerrar), en la columna de sus
+     títulos. «N próximas» no: es el nombre de lo que tiene abajo */
+  .det-r .det-mas[open] > summary { display: none; }
+  .det-r > .det-mas > summary { padding-inline-start: calc(var(--item-ranura) + var(--item-texto-sangria) + var(--item-pad-x) - var(--pantalla-margen)); }
+  /* en el resumen de un producto (productos-lista.ts, `htmlResumenProducto`): el arquetipo de lo que lo usa y el estado de sus
+     ideas, una línea tenue del alto de un ítem, en la columna de sus títulos; las descartadas, plegadas, siguen nombradas al
+     abrirlas */
+  .det-r > .det-sub, .det-r > .det-mas.queda > summary { margin: 0; font: inherit; color: var(--texto-tenue); line-height: var(--item-alto); text-transform: none;
+    padding-inline-start: calc(var(--item-ranura) + var(--item-texto-sangria) + var(--item-pad-x) - var(--pantalla-margen)); }
+  .det-r .det-mas.queda[open] > summary { display: block; }
   .det-pie { margin-top: var(--e-3); color: var(--texto-tenue); }
   /* el documento, con la prosa compartida (prosa.css: la del visor y la lectura de un hilo), entero y de corrido: otro
      registro, con su letra y su tamaño, como la ficha de una lectura (leer.css). El dashboard le pone un solo tamaño a todo
@@ -230,9 +248,9 @@
     #proy-det { position: static; max-height: none; overflow: visible; }
     /* la pantalla propia del detalle: de su alto entero bajo la barra, y el pie de lo elegido al pie de la pantalla; en
        la lista, sin pie (como «tareas», el pie es del que se ve) */
-    #dia:has(#proy-pie .pie-elegido) #proy-det:has(> .det-cab) { max-height: none; min-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+    #dia:has(#proy-pie .pie-elegido) #proy-det:has(> .det-cab) { max-height: none; min-height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
     .proy-dos:not(.viendo-detalle) ~ #proy-pie { display: none; }
-    .det-cab { top: var(--pantalla-barra-alto); }
+    .det-cab { top: var(--cabecera-alto); }
     /* en el enfoque del teléfono (web/juntar.ts, `enfoque-detalle`): la barra de la pantalla se va con la cabecera, y la
        del detalle, con su «‹», es la de arriba */
     #dia:has(#proy-pie .pie-elegido) #proy-det:has(> .det-cab):is(.enfoque-detalle *) { min-height: calc(100cqh - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }

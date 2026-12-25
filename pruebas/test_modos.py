@@ -44,7 +44,7 @@ class LosModos(Prueba):
         self.assertNotIn("tactica", modos.DE_FABRICA)
         self.assertEqual((m["todo"]["valores"]["columnas"], m["todo"]["valores"]["fondo"]), (120, "#112233"))
         self.assertEqual(m["todo"]["valores"]["escribir"], "oculta")
-        self.assertEqual([m[k]["valores"]["filas"] for k in m], ["*", "tactica, calendario"])
+        self.assertEqual([m[k]["valores"]["filas"] for k in m], ["*", "tactica, decisiones, calendario"])
         self.assertEqual({k: v for k, v in m["todo"]["valores"].items() if k not in ("filas", "icono", "columnas", "posicion", "fondo")},
                          {k: v for k, v in modos.BASE.items() if k not in ("filas", "icono")}, "lo que todo no dice, de la base")
         foco = m["foco"]["valores"]
@@ -104,7 +104,7 @@ class LosModos(Prueba):
                          ("proyectos", "plegada", "todos"), "de base en base")
         self.assertEqual((m["lectura"]["base"], m["lectura"]["valores"]["filas"]), ("todo", "*"))
         self.assertEqual((m["oficina"]["base"], m["oficina"]["valores"]["filas"], m["oficina"]["valores"]["mundo"]),
-                         ("", "tactica, calendario", "trabajo"))
+                         ("", "tactica, decisiones, calendario", "trabajo"))
         for malo in ({"foco": {"base": "todo"}}, {"x": {"base": "x"}}, {"x": {"base": "Otra"}},
                      {"a": {"base": "b"}, "b": {"base": "c"}, "c": {"base": "a"}}):
             with self.assertRaises(config.ErrorDeConfig, msg=str(malo)):
@@ -119,7 +119,7 @@ class LosModos(Prueba):
         c = config.desde_dict({"modos": {"revision": {"base": "estrategia", "barra": "plegada"}}})
         m = {x["clave"]: x for x in modos.todos(c)}
         self.assertEqual((m["revision"]["base"], m["revision"]["valores"]["filas"], m["revision"]["valores"]["barra"]),
-                         ("", "tactica, calendario", "plegada"))
+                         ("", "tactica, decisiones, calendario", "plegada"))
         self.assertEqual(modos.bases_raras(c.modos), {"revision": "estrategia"})
 
     def test_las_filas_y_el_mundo(self):
@@ -266,10 +266,10 @@ class LosModos(Prueba):
             "casa": {"base": "estrategia", "filas": "proyectos"}, "oficina": {"base": "tactica", "filas": "calendario"},
             "lectura": {"base": "todo", "barra": "oculta"}}})
         m = {x["clave"]: x for x in modos.todos(c)}
-        self.assertEqual((m["tactica"]["propios"], m["tactica"]["heredados"]), (["filas"], {"filas": "tactica, calendario"}),
+        self.assertEqual((m["tactica"]["propios"], m["tactica"]["heredados"]), (["filas"], {"filas": "tactica, decisiones, calendario"}),
                          "táctica sin su línea vuelve a la de la base")
         self.assertEqual((m["foco"]["propios"], m["foco"]["heredados"]), ([], {}))
-        self.assertEqual(m["foco"]["valores"]["filas"], "tactica, calendario", "foco las toma de la base, no de táctica")
+        self.assertEqual(m["foco"]["valores"]["filas"], "tactica, decisiones, calendario", "foco las toma de la base, no de táctica")
         self.assertEqual(m["estrategia"]["heredados"], {"barra": "abierta"})
         self.assertEqual(m["casa"]["heredados"], {"filas": "tactica"}, "uno propio vuelve a las de su base, como la deja la suya")
         self.assertEqual(m["oficina"]["heredados"], {"filas": "tactica"})
@@ -286,7 +286,7 @@ class LosModos(Prueba):
     def test_las_pestanas_que_hay(self):
         c = config.desde_dict({})
         self.assertEqual(modos.pestanas_que_hay(c),
-                         ["todo", "tactica", "ahora", "esperas", "revisar", "proyectos", "calendario"])
+                         ["todo", "tactica", "decisiones", "revisar", "proyectos", "calendario"])
         bloques = (SimpleNamespace(clave="correo", dentro=""), SimpleNamespace(clave="gantt", dentro="proyectos"))
         proveedores = [SimpleNamespace(opciones={"pestana": "leer"}), SimpleNamespace(opciones={})]
         falsa = SimpleNamespace(bloques=bloques, proveedores_activos=lambda: proveedores, modos={}, terminal=c.terminal)
@@ -303,17 +303,17 @@ class LosModos(Prueba):
         self.assertEqual(r("todo", "tareas"), "tareas", "«tareas» es la de clave «revisar»")
         # la de un módulo que ya no está: la conserva el modo que la nombraba (estrategia, la del tablero), no otro
         self.assertEqual(r("estrategia", "bloque:tablero, proyectos"), "bloque:tablero, proyectos")
-        # una pestaña que se sacó del dashboard (estrategia, el plan) no se conserva: se quita
+        # una pestaña que se sacó del dashboard (estrategia, el plan, «ahora») no se conserva: se quita
         self.assertEqual(r("estrategia", "estrategia, bloque:tablero, plan"), "bloque:tablero")
         with self.assertRaises(config.ErrorDeConfig, msg="solo retiradas: ninguna"):
             r("estrategia", "estrategia")
-        self.assertEqual(r("casa", "bloque:viejo, ahora"), "bloque:viejo, ahora")
+        self.assertEqual(r("casa", "bloque:viejo, ahora"), "bloque:viejo")
         for clave, malo in (("todo", "bloque:tablero"), ("todo", "nada"), ("foco", "pestana:leer"), ("todo", ""), ("todo", " , ")):
             with self.assertRaises(config.ErrorDeConfig, msg=f"{clave} {malo}"):
                 r(clave, malo)
         for clave in ("lectura", "tactica"):
             with self.assertRaises(KeyError, msg=clave):
-                r(clave, "ahora")
+                r(clave, "calendario")
 
     def test_ajustar_cambia_solo_esas_lineas(self):
         with tempfile.TemporaryDirectory() as d:
@@ -360,12 +360,12 @@ class LosModos(Prueba):
             # la tabla se reescribe en su lugar, con sus comentarios: el orden del archivo es el de la lista
             ruta.write_text(ruta.read_text() + '\n[modos.tactica]\n# a mano\nbarra = "plegada"\navisos = "urgentes"\n')
             self.assertEqual(modos.claves(config.cargar(ruta)), ["todo", "foco", "lectura", "tactica"])
-            modos.guardar(ruta, "lectura", {"barra": "plegada", "filas": "ahora"}, "lectura")
+            modos.guardar(ruta, "lectura", {"barra": "plegada", "filas": "calendario"}, "lectura")
             modos.guardar(ruta, "tactica", {"barra": "oculta"}, "táctica")
             c = config.cargar(ruta)
             self.assertEqual(modos.claves(c), ["todo", "foco", "lectura", "tactica"])
             self.assertEqual((c.modos["tactica"], c.modos["lectura"]["valores"]),
-                             ({"nombre": "táctica", "valores": {"barra": "oculta"}}, {"barra": "plegada", "filas": "ahora"}))
+                             ({"nombre": "táctica", "valores": {"barra": "oculta"}}, {"barra": "plegada", "filas": "calendario"}))
             self.assertNotIn("base", c.modos["lectura"], "guardar sin base la quita")
             self.assertIn("# a mano", ruta.read_text())
             self.assertTrue(modos.borrar(ruta, "tactica"))
@@ -422,22 +422,22 @@ class LaApi(Prueba):
 
     def test_ajustar_las_pestanas_de_un_modo(self):
         c = TestClient(api.app)
-        r = c.patch("/modos/foco", json={"valores": {"filas": "calendario, ahora"}})
+        r = c.patch("/modos/foco", json={"valores": {"filas": "calendario, proyectos"}})
         self.assertEqual(r.status_code, 200)
         m = {x["clave"]: x for x in r.json()["modos"]}
         self.assertEqual((m["foco"]["valores"]["filas"], m["foco"]["propios"], m["foco"]["heredados"]),
-                         ("calendario, ahora", ["filas"], {"filas": "tactica, calendario"}))
-        self.assertEqual(config.cargar(self.ruta).modos["foco"]["valores"], {"filas": "calendario, ahora"})
+                         ("calendario, proyectos", ["filas"], {"filas": "tactica, decisiones, calendario"}))
+        self.assertEqual(config.cargar(self.ruta).modos["foco"]["valores"], {"filas": "calendario, proyectos"})
         # una pestaña que no hay no se escribe: 422 con las que hay
         r = c.patch("/modos/foco", json={"valores": {"filas": "calendario, bloque:nada"}})
         self.assertEqual(r.status_code, 422)
         self.assertIn("bloque:nada", r.text)
         self.assertIn("las que hay", r.text)
         self.assertEqual(c.patch("/modos/foco", json={"valores": {"filas": ""}}).status_code, 422, "al menos una")
-        self.assertEqual(c.patch("/modos/lectura", json={"valores": {"filas": "ahora"}}).status_code, 404)
-        self.assertEqual(config.cargar(self.ruta).modos["foco"]["valores"], {"filas": "calendario, ahora"})
+        self.assertEqual(c.patch("/modos/lectura", json={"valores": {"filas": "proyectos"}}).status_code, 404)
+        self.assertEqual(config.cargar(self.ruta).modos["foco"]["valores"], {"filas": "calendario, proyectos"})
         # null quita la línea: foco vuelve a las de la base, y sin nada más, a ser el de fábrica
         r = c.patch("/modos/foco", json={"valores": {"filas": None}})
         foco = next(x for x in r.json()["modos"] if x["clave"] == "foco")
-        self.assertEqual((foco["valores"]["filas"], foco["cambiado"]), ("tactica, calendario", False))
+        self.assertEqual((foco["valores"]["filas"], foco["cambiado"]), ("tactica, decisiones, calendario", False))
         self.assertNotIn("modos.foco", self.ruta.read_text())

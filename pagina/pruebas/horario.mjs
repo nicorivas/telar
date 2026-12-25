@@ -50,9 +50,9 @@ globalThis.Date = class extends RealDate {
 };
 const tramo = (texto, dias, desde, hasta) => ({ texto, dias, desde, hasta });
 let trabajo = { nombre: 'trabajo', areas: [], rutas: ['empresa/'], etiquetas: [], color: 'cian', color_propio: '', tema: '', modos: [],
-    horario: [tramo('lun-vie 9:00-19:00', [1, 2, 3, 4, 5], 540, 1140)], horario_vive: 'raiz' };
+    horario: [tramo('lun-vie 9:00-19:00', [1, 2, 3, 4, 5], 540, 1140)], vive: 'raiz', pisa: [] };
 let personal = { nombre: 'personal', areas: [], rutas: ['casa/'], etiquetas: [], color: 'magenta', color_propio: '', tema: '', modos: [],
-    horario: [], horario_vive: '' };
+    horario: [], vive: 'raiz', pisa: [] };
 const MUNDOS = () => ({ mundos: [trabajo, personal], fuera: 'personal', fuera_vive: 'raiz', raiz: '/home/ana/casa/.telar/mundos.toml',
     tintas: ['cian', 'magenta'], temas: [], agentes: [], choques: [] });
 const json = (c, status = 200) => new Response(JSON.stringify(c), { status, headers: { 'Content-Type': 'application/json' } });
@@ -68,9 +68,9 @@ globalThis.fetch = async (url, o = {}) => {
         const h = cuerpo.valores.horario;
         const m = u.endsWith('/trabajo') ? trabajo : personal;
         m.horario = (h === null ? [] : h).map(t => ({ texto: t, ...leerTramo(t) }));
-        m.horario_vive = h === null ? '' : 'raiz';
         return json({ ok: true, ...MUNDOS() });
     }
+    if (u.startsWith('/api/mundos/carpetas')) return json({ carpetas: { '': [] }, sueltas: [] });
     if (u.startsWith('/api/mundos')) return json(MUNDOS());
     return json({});
 };
@@ -170,9 +170,9 @@ const elegir = async (horario, valor) => {
     for (const f of s.oyentes) f();
     await pasar();
 };
-assert.match(dibujado, /<h2>horario/);
+assert.match(dibujado, /data-valor="mundos:horario"/);
 assert.match(franja('lun'), /hs-mundo" style="left: 37\.5000%; width: 41\.6667%; --mundo-c: var\(--cian\)"/, 'trabajo, de 9 a 19');
-assert.match(dibujado, /fuera de todo horario.*mundo-nombre/);
+assert.match(dibujado, /data-campo="fuera".*personal/);
 assert.doesNotMatch(dibujado, /data-accion="mundo-ajuste" data-valor="trabajo horario"/, 'el horario ya no se edita como texto en ajustes');
 
 // un clic en el sábado: va al borrador, se ve al tiro en la semana, y guardar se prende

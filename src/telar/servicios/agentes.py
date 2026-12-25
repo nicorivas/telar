@@ -23,7 +23,8 @@ MAX_TEXTO = 120_000
 
 class FichaAgente(BaseModel):
     """`agente` (lo de `telar agentes --json`), `claude_md`, `relevo` ({texto, cuando} o null), `conversacion`
-    ({id, peso, tope}), `rotacion` (la fase si está rotando, o ""), `aqui` (si vive en esta máquina)."""
+    ({id, peso, tope}), `operando` (si telar está rotando su conversación: telar.rotacion.operacion, o null),
+    `rotacion` (lo mismo con su nombre de antes: la fase, o ""), `aqui` (si vive en esta máquina)."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -35,7 +36,8 @@ def _texto(ruta: Path) -> str:
         return ""
 
 
-def del_hilo(ctx, hilo: str, *, maquina: str = "") -> FichaAgente:
+def del_hilo(ctx, hilo: str, *, maquina: str = "", encargos: list[dict] | None = None) -> FichaAgente:
+    """La ficha del agente de ese hilo. `encargos`: los suyos, del más nuevo al más viejo, si quien llama ya los leyó."""
     from telar import agente as mod_agente
     from telar import agentes as mod_agentes
     from telar import bus as mod_bus
@@ -48,7 +50,7 @@ def del_hilo(ctx, hilo: str, *, maquina: str = "") -> FichaAgente:
     aqui = not maquina or maquina in ("aqui", "local") or (mod_bus.hay_bus(ctx.config) and maquina == mod_bus.maquina(ctx.config))
     ficha: dict = {"agente": mod_agentes.como_json(a), "claude_md": _texto(a.carpeta / "CLAUDE.md"),
                    "definicion_texto": _texto(a.definicion) if a.definicion else "", "aqui": aqui,
-                   "relevo": None, "conversacion": None, "rotacion": ""}
+                   "relevo": None, "conversacion": None, "operando": None, "rotacion": ""}
     corto = lambda e: {k: e.get(k) for k in ("id", "estado", "texto", "de", "creado", "actualizado", "resultado")}  # noqa: E731
     if not aqui:
         # sus encargos viven en su máquina: se le preguntan por el bus (si no responde, sin ellos)
@@ -58,7 +60,7 @@ def del_hilo(ctx, hilo: str, *, maquina: str = "") -> FichaAgente:
         return FichaAgente(**ficha)
     from telar import encargo as mod_encargo
 
-    ficha["encargos"] = [corto(e) for e in mod_encargo.de_hilo(ctx.config, a.nombre)][:10]
+    ficha["encargos"] = [corto(e) for e in (mod_encargo.de_hilo(ctx.config, a.nombre) if encargos is None else encargos)[:10]]
     relevo = rotacion.ruta_relevo(ctx.config, a.clave)
     if relevo.is_file():
         ficha["relevo"] = {"texto": _texto(relevo), "ruta": str(relevo),
@@ -72,12 +74,15 @@ def del_hilo(ctx, hilo: str, *, maquina: str = "") -> FichaAgente:
         except Exception:  # noqa: BLE001 - sin el archivo, no se sabe el peso
             peso = 0
         ficha["conversacion"] = {"id": sid, "peso": peso, "tope": rotacion.tope(ctx.config)}
-    ficha["rotacion"] = (rotacion.leer(ctx.config).get(hilo) or {}).get("fase", "")
+    registro = rotacion.leer(ctx.config).get(hilo)
+    ficha["operando"] = rotacion.operacion(registro)
+    # con su nombre de antes, para un telar más viejo: la fase de adentro
+    ficha["rotacion"] = (registro or {}).get("fase", "") if ficha["operando"] else ""
     return FichaAgente(**ficha)
 
 
 class Agentes(BaseModel):
-    """`agentes`: [{agente, maquina, aqui, vivo, atencion, conversacion, rotacion, relevo, encargos, mundo}], y
+    """`agentes`: [{agente, maquina, aqui, vivo, atencion, conversacion, operando, rotacion, relevo, encargos, mundo}], y
     `problemas` (una máquina que no respondió). `mundo`, con `[mundos]`: el de la carpeta del agente ("" sin
     clasificar); sin `[mundos]`, no viene."""
 
@@ -96,13 +101,17 @@ def estado_local(ctx) -> list[dict]:
     from telar.ordenes import _comun
 
     tel = _comun.tejer(ctx, con_ficha=False)
+    # se leen una vez para todos: es un archivo por encargo, y se juntan cientos
+    por_hilo: dict[str, list[dict]] = {}
+    for e in mod_encargo.de_hilo(ctx.config):
+        por_hilo.setdefault(str(e.get("para") or ""), []).append(e)
     salida = []
     for a in mod_agentes.descubrir(ctx.config, tel.estado.vinculos() if tel.estado else None):
         if not _de_aqui(a, ctx.config):
             continue
-        f = del_hilo(ctx, a.nombre).model_dump()
+        todos = por_hilo.get(a.nombre, [])
+        f = del_hilo(ctx, a.nombre, encargos=todos).model_dump()
         h = tel.por_nombre(a.nombre)
-        todos = mod_encargo.de_hilo(ctx.config, a.nombre)
         abiertos = [e for e in todos if e.get("estado") not in mod_encargo.CERRADOS]
         cerrados = [e for e in todos if e.get("estado") in mod_encargo.CERRADOS][:5]
         resumen = lambda e: {k: e.get(k) for k in ("id", "estado", "texto", "de", "creado", "actualizado", "resultado")}  # noqa: E731
@@ -113,7 +122,7 @@ def estado_local(ctx) -> list[dict]:
                  if r.get("agente") == a.clave and tel.por_nombre(n) is not None]
         salida.append({"agente": f["agente"], "maquina": "", "aqui": True, "abrio": abrio,
                        "vivo": bool(h and tel.vivo(h)), "atencion": h.atencion.value if h else "ninguna",
-                       "conversacion": f["conversacion"], "rotacion": f["rotacion"],
+                       "conversacion": f["conversacion"], "operando": f["operando"], "rotacion": f["rotacion"],
                        "relevo": {"cuando": f["relevo"]["cuando"]} if f["relevo"] else None,
                        "encargos": [resumen(e) for e in abiertos] + [resumen(e) for e in cerrados]})
     return salida
@@ -150,7 +159,8 @@ def lista(ctx) -> Agentes:
         if a.clave not in vistos:
             maquina = a.en or ctx.config.agentes_en
             x = {"agente": mod_agentes.como_json(a), "maquina": maquina, "aqui": False, "vivo": False,
-                 "atencion": "ninguna", "conversacion": None, "rotacion": "", "relevo": None, "encargos": []}
+                 "atencion": "ninguna", "conversacion": None, "operando": None, "rotacion": "", "relevo": None,
+                 "encargos": []}
             if maquina in respondieron or solos.get(a.clave) == maquina:
                 x["solo_aqui"] = solo_aqui(ctx, a.clave, maquina)
             else:

@@ -95,7 +95,7 @@ class ArchivoPropio(Prueba):
             ARCHIVO.escribir(TAREA, t, t.model_copy(update={"en_curso": True}))
 
     def test_las_claves_se_configuran(self):
-        ingles = FormatoArchivo({**{c: c for c in ("titulo", "proyecto", "area", "etiquetas", "origen", "trabajo", "creada", "avance", "espera", "prioridad")},
+        ingles = FormatoArchivo({**{c: c for c in ("titulo", "proyecto", "etiquetas", "origen", "trabajo", "creada", "avance", "espera", "prioridad")},
                                  "estado": "status", "vence": "due", "dueno": "owner", "cerrada": "closed"})
         texto = "---\ntitulo: Pay the bill\nstatus: activa\ndue: 2026-10-30\n---\n"
         t = ingles.leer(texto, "T1")
@@ -184,7 +184,7 @@ class Acciones(Prueba):
     def test_reagendar_no_contesta_la_propuesta(self):
         # mover la fecha dice cuándo, no contesta lo que preguntó el agente: la propuesta sigue esperando, y la línea
         # de la historia dice la fecha de antes y la nueva
-        p = T.proponer(self.t, "pregunta", "pide=decidir · falta: ¿el 12% o un 8%?", reloj=reloj)
+        p = self.t.model_copy(update={"avance": "pregunta 2026-10-19"})
         m = T.reagendar(p, "2026-11-10", reloj=reloj)
         self.assertEqual((m.vence, m.avance), ("2026-11-10", p.avance))
         self.assertEqual((m.historia[-1].tipo, m.historia[-1].texto), ("mover", "2026-10-30 → 2026-11-10"))
@@ -200,12 +200,36 @@ class Acciones(Prueba):
         self.assertEqual((v.estado, v.espera), ("activa", ""))
         self.assertEqual(T.algun_dia(e, reloj=reloj).espera, "")  # a algún día: ya no espera a nadie
 
-    def test_proponer_y_responder(self):
-        p = T.proponer(self.t, "cerrar", "ya se hizo", "hecha", reloj=reloj)
-        self.assertEqual(p.avance, "cerrar:hecha 2026-10-19")
-        self.assertEqual(T.responder(p, "de acuerdo", reloj=reloj).avance, "")
+    def test_responder_a_una_propuesta_de_antes(self):
+        p = self.t.model_copy(update={"avance": "cerrar:hecha 2026-10-19"})
+        r = T.responder(p, "de acuerdo", reloj=reloj)
+        self.assertEqual((r.avance, r.historia[-1].tipo), ("", "respuesta"))
+        self.assertNotIn("proponer", T.ACCIONES)  # ya no se propone adentro de una tarea
+
+    def test_pasarsela_a_la_persona_lleva_su_impedimento(self):
+        p = T.pasar(self.t.model_copy(update={"dueno": "Faro", "espera": "ines", "estado": "espera"}), "pago",
+                    "transferir desde su cuenta", "el comprobante, en docs/pago.md", reloj=reloj)
+        self.assertEqual((p.dueno, p.estado, p.espera, p.impedimento), ("", "activa", "", "pago · transferir desde su cuenta"))
+        self.assertTrue(p.contexto.endswith("Preparado: el comprobante, en docs/pago.md"))
+        self.assertEqual((p.historia[-1].tipo, p.historia[-1].texto), ("pasada", "a la persona, por pago · transferir desde su cuenta"))
+        # queda en su archivo, y al cerrarla (para ver qué automatizar); al dársela a otro, no
+        self.assertEqual(ARCHIVO.leer(ARCHIVO.escribir(TAREA, self.t, p), "T84").impedimento, p.impedimento)
+        self.assertEqual(T.completar(p, reloj=reloj).impedimento, p.impedimento)
+        self.assertEqual(T.asignar(p, "Faro", reloj=reloj).impedimento, "")
+        for impedimento, detalle, dice in (("", "", "falta el impedimento"), ("flojera", "x", "no es un impedimento"),
+                                           ("pago", "", "lleva su detalle")):
+            with self.subTest(impedimento), self.assertRaises(T.ErrorDePedido) as e:
+                T.pasar(self.t, impedimento, detalle, reloj=reloj)
+            self.assertIn(dice, str(e.exception))
+        self.assertEqual(T.el_impedimento("pago: transferir"), T.el_impedimento("pago · transferir"))
         with self.assertRaises(T.ErrorDeAccion):
-            T.proponer(self.t, "cerrar", "x", reloj=reloj)  # cerrar pide cómo
+            T.pasar(T.completar(self.t, reloj=reloj), "pago", "x", reloj=reloj)
+
+    def test_una_nueva_con_impedimento_es_de_la_persona(self):
+        t = T.nueva("Firmar el contrato", impedimento="firma: la suya, ante notario", reloj=reloj)
+        self.assertEqual(t.impedimento, "firma · la suya, ante notario")
+        with self.assertRaises(T.ErrorDePedido):
+            T.nueva("Firmar", dueno="Faro", impedimento="firma: x", reloj=reloj)
 
     def test_editar_solo_lo_que_no_tiene_accion_propia(self):
         self.assertEqual(T.editar(self.t, prioridad=0, reloj=reloj).historia[-1].texto, "prioridad")
@@ -435,11 +459,11 @@ class CrearYLasAccionesQueFaltaban(Prueba):
         self.carpeta = Carpeta(self.dir, ARCHIVO)
 
     def test_crear_da_el_numero_que_sigue_y_escribe_la_forma_de_siempre(self):
-        t, v = self.carpeta.crear(self.tipo.nueva("Llamar a Ana: el NDA", prioridad=1, etiquetas=["nda"],
+        t, v = self.carpeta.crear(self.tipo.nueva("Llamar a Ana: el NDA", prioridad=1, mundo="personal", etiquetas=["nda"],
                                                   desde="email", reloj=self.reloj))
         self.assertEqual(t.id, "T85")
         self.assertEqual((self.dir / "T85.md").read_text(), "---\ntitulo: Llamar a Ana: el NDA\nestado: activa\n"
-                         "prioridad: 1\narea: personal\netiquetas: nda\ncreada: 2026-10-19\n---\n"
+                         "prioridad: 1\nmundo: personal\netiquetas: nda\ncreada: 2026-10-19\n---\n"
                          "## Historia\n- 2026-10-19 [creada] desde email\n")
         self.assertEqual(self.carpeta.leer("T85"), (t, v))
         self.assertEqual(self.carpeta.crear(self.tipo.nueva("Otra"))[0].id, "T86")

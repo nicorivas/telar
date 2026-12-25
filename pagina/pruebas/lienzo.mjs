@@ -22,9 +22,12 @@ const { LOCALES, atender, direccionDe, nombreDeDestino, pedidoDeInstruccion } = 
 
 /** Lo que pasa con un pedido: lo que la página hizo y lo que le contestó al lienzo (undefined: fue al servidor).
  *  `ventana`: lo que hace la ventana de la instrucción con lo que recibe (lo que devuelve es lo que pasó al cerrarse). */
-async function pedir(orden, datos, donde, ventana = async () => ({ destino: 'Vigía', como: 'encargado', maquina: '' }), elige = async () => undefined) {
+async function pedir(orden, datos, donde, ventana = async () => ({ destino: 'Vigía', como: 'encargado', maquina: '' }), elige = async () => undefined,
+    pie = () => undefined) {
     const hecho = [], respuestas = [];
     const p = atender(orden, datos, donde, {
+        elegido: e => { hecho.push(['elegido', e]); return pie(e); },
+        enlace: async u => { hecho.push(['enlace', u]); },
         menu: async (d, donde) => { hecho.push(['menu', d, donde]); },
         abrir: async d => { hecho.push(['abrir', d]); },
         instruccion: async p => { hecho.push(['instruccion', p]); return await ventana(p); },
@@ -84,7 +87,7 @@ async function pedir(orden, datos, donde, ventana = async () => ({ destino: 'Vig
         assert.deepEqual(r.hecho, []);
         assert.deepEqual(r.respuestas, []);
     }
-    assert.deepEqual([...LOCALES], ['menu', 'abrir', 'instruccion', 'opciones', 'prosa', 'editar']);
+    assert.deepEqual([...LOCALES], ['menu', 'abrir', 'instruccion', 'opciones', 'prosa', 'editar', 'elegido', 'enlace']);
     assert.equal(direccionDe({ direccion: ' x:y ' }), 'x:y');
 }
 
@@ -218,6 +221,40 @@ async function pedir(orden, datos, donde, ventana = async () => ({ destino: 'Vig
     assert.match(largo.error, /demasiado largo/);
 }
 
+// 6b. elegido: lo que el lienzo tiene elegido, para el pie de su pestaña; null (o una dirección vacía) lo suelta. Se
+//     contesta al tiro; lo que no es una dirección, o lo que la página no pudo (no es la pestaña de un módulo), se dice
+{
+    let r = await pedir('elegido', { direccion: ' proyecto:productos/radar ', titulo: ' Radar ' });
+    assert.equal(r.alServidor, false);
+    assert.deepEqual(r.hecho, [['elegido', { direccion: 'proyecto:productos/radar', titulo: 'Radar' }]]);
+    assert.deepEqual(r.respuestas, [{ ok: true }]);
+    for (const nada of [null, undefined, {}, { direccion: '' }]) {
+        r = await pedir('elegido', nada);
+        assert.deepEqual(r.hecho, [['elegido', null]], `${JSON.stringify(nada)} suelta lo elegido`);
+        assert.deepEqual(r.respuestas, [{ ok: true }]);
+    }
+    r = await pedir('elegido', { direccion: 'radar' });
+    assert.deepEqual(r.hecho, [], 'sin dirección no se pone nada');
+    assert.equal(r.respuestas[0].ok, false);
+    assert.match(r.respuestas[0].error, /no es una dirección/);
+    assert.match((await pedir('elegido', 'radar')).respuestas[0].error, /\{direccion, titulo\?\}/);
+    r = await pedir('elegido', { direccion: 'proyecto:x' }, undefined, undefined, undefined, () => 'solo la pestaña de un módulo tiene el pie de lo elegido');
+    assert.deepEqual(r.respuestas, [{ ok: false, error: 'solo la pestaña de un módulo tiene el pie de lo elegido' }]);
+}
+
+// 6c. enlace: una dirección web, http o https, en otra pestaña del navegador; otra cosa no se abre
+{
+    let r = await pedir('enlace', { url: 'https://git.example.org/acme/radar' });
+    assert.equal(r.alServidor, false);
+    assert.deepEqual(r.hecho, [['enlace', 'https://git.example.org/acme/radar']]);
+    assert.deepEqual(r.respuestas, [{ ok: true }]);
+    for (const url of ['javascript:alert(1)', 'file:///etc/passwd', 'no es una url', '']) {
+        r = await pedir('enlace', { url });
+        assert.deepEqual(r.hecho, [], `${url} no se abre`);
+        assert.equal(r.respuestas[0].ok, false);
+    }
+}
+
 // 7. el panel lo usa: lo local antes de ir al servidor, y abrir es lo que abre un enlace a una dirección
 {
     const panel = readFileSync(path.join(dashboard, 'panel.ts'), 'utf8');
@@ -231,6 +268,11 @@ async function pedir(orden, datos, donde, ventana = async () => ({ destino: 'Vig
     assert.match(panel, /origenDe\(llave\)/);
     // opciones: el menú de la casa, y lo que vuelve es el índice
     assert.match(panel, /opciones:\s*async \(p, donde\) => \(await ui\.menu\(p\.opciones\.map\(\(o, i\) => \(\{ \.\.\.o, i \}\)\), donde, p\.titulo\)\)\?\.i/);
+    // elegido: solo el lienzo de la pestaña de un módulo, y el pie lo pone su pantalla (bloques.ts); enlace: otra pestaña
+    assert.match(panel, /elegido:\s*e\s*=>\s*this\.elegidoDeLienzo\(m\.valor/);
+    assert.match(panel, /origen\.startsWith\('bloque:'\)/);
+    assert.match(panel, /this\.bloques\.ponerElegido\(/);
+    assert.match(panel, /enlace:\s*u\s*=>\s*ui\.abrirExterno\(u\)/);
 }
 
-console.log('lienzo: abrir, menu, instruccion, opciones y prosa se atienden en la página, sin permiso; lo demás va al servidor');
+console.log('lienzo: abrir, menu, instruccion, opciones, prosa, editar, elegido y enlace se atienden en la página, sin permiso; lo demás va al servidor');

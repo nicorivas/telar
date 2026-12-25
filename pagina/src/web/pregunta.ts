@@ -16,6 +16,7 @@
 
 import { circulo } from '../componentes/circulo';
 import { I } from './iconos';
+import { enterEnvia } from './mensaje-campo';
 
 export interface Opcion { etiqueta: string; descripcion?: string }
 export interface UnaPregunta { pregunta: string; encabezado?: string; varias?: boolean; opciones: Opcion[] }
@@ -155,9 +156,10 @@ export function formulario(p: Pregunta, o: Contestar): Formulario {
             pintar();
             o.alEscribir?.(elecciones.map(x => x.otra));
         });
-        // ⏎ responde (si está todo) o pasa a la siguiente; ⇧⏎, una línea nueva
+        // ⏎ responde (si está todo) o pasa a la siguiente; ⇧⏎, una línea nueva. Con el teclado de la pantalla, ⏎ es una
+        // línea nueva y se responde con el botón (web/mensaje-campo.ts)
         campo.addEventListener('keydown', e => {
-            if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+            if (!enterEnvia(e)) return;
             e.preventDefault();
             if (i < p.preguntas.length - 1 && respuesta(q, elecciones[i])) ir(i + 1);
             else form.requestSubmit();

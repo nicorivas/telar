@@ -24,8 +24,12 @@ Los grupos, en el orden en que se muestran (`GRUPOS`):
 Lo que una compactación resumió ya no está en el contexto: queda aparte (`antes`), para comparar.
 
 El total sale del uso que el modelo informa en cada pedido (exacto); el tamaño de cada cosa, de sus caracteres
-(estimado, `CARACTERES_POR_TOKEN`). Sin uso informado, el total también es una estimación, y `medido` lo dice. Nunca
-se guarda el contenido de nada: solo rutas, nombres y tamaños.
+(estimado, `CARACTERES_POR_TOKEN`). Sin uso informado, el total también es una estimación, y `medido` lo dice.
+
+El resumen no lleva el contenido de nada: solo rutas, nombres, tamaños y, de cada cosa, sus `piezas`: dónde está en la
+conversación lo que el modelo vio (las últimas `MAX_PIEZAS` veces que entró), para pedir su texto aparte cuando se
+abre (`telar.conversacion.pieza`; docs/contratos.md, «telar hilo contexto --pieza»). Qué es una pieza lo sabe el
+adaptador; aquí es solo una etiqueta.
 """
 
 from __future__ import annotations
@@ -50,6 +54,14 @@ CLAVES = tuple(g[0] for g in GRUPOS)
 
 #: cuántas cosas de cada grupo se entregan, a lo más (las que más pesan)
 MAX_POR_GRUPO = 200
+#: de cada cosa, cuántas de sus entradas (las últimas) se pueden pedir: el resumen no crece con las veces
+MAX_PIEZAS = 8
+
+
+def _sumar_pieza(piezas: list[str], pieza: str) -> None:
+    if pieza and pieza not in piezas:
+        piezas.append(pieza)
+        del piezas[:-MAX_PIEZAS]
 
 
 def tokens(caracteres: int) -> int:
@@ -76,6 +88,9 @@ class Item:
     antes_caracteres: int = 0
     antes_fijos: int = 0
     vias: list[str] = field(default_factory=list)
+    #: dónde está su texto, cada vez que entró (las últimas): en el contexto de ahora, y lo que ya se resumió
+    piezas: list[str] = field(default_factory=list)
+    antes_piezas: list[str] = field(default_factory=list)
 
     @property
     def tokens(self) -> int:
@@ -90,6 +105,9 @@ class Item:
             d["antes"] = {"veces": self.antes_veces, "tokens": tokens(self.antes_caracteres) + self.antes_fijos}
         if self.vias:
             d["vias"] = list(self.vias)
+        piezas = self.piezas if self.veces else self.antes_piezas
+        if piezas:
+            d["piezas"] = list(piezas)
         return d
 
 
@@ -109,14 +127,16 @@ class Carga:
         self.al_empezar: int | None = None
         #: los tokens de la primera petición del tramo que no son nada de lo anotado: Claude Code
         self.fijo_claude = 0
+        #: dónde está lo que se sabe de eso (sus instrucciones de sistema, si el agente las guarda)
+        self.pieza_claude = ""
 
     # ── lo que llena el adaptador ──
 
     def agregar(self, grupo: str, clase: str, nombre: str, caracteres: int, hora: str = "", *, ruta: str = "",
-                fijos: int = 0, via: str = "", clave: str = "") -> None:
+                fijos: int = 0, via: str = "", clave: str = "", pieza: str = "") -> None:
         """Una vez que algo entró al contexto. `clave` distingue dos cosas con el mismo nombre (si no, la ruta o el
         nombre); `fijos`, lo que pesa en tokens sin ser texto (una imagen); `via`, por dónde llegó (Read, Bash, al
-        compactar)."""
+        compactar); `pieza`, dónde está su texto en la conversación (la etiqueta del adaptador)."""
         if grupo not in CLAVES:
             grupo = "conversacion"
         k = (grupo, clase, clave or ruta or nombre)
@@ -131,6 +151,7 @@ class Carga:
             it.ultima = hora
         if via and via not in it.vias:
             it.vias.append(via)
+        _sumar_pieza(it.piezas, pieza)
 
     def renombrar(self, grupo: str, clase: str, clave: str, nombre: str) -> None:
         """Otro nombre para algo ya anotado (el que se supo después es mejor: el de un MCP en sus instrucciones)."""
@@ -138,10 +159,10 @@ class Carga:
         if it is not None:
             it.nombre = nombre
 
-    def dijo(self, caracteres: int, que: str, hora: str = "") -> None:
+    def dijo(self, caracteres: int, que: str, hora: str = "", pieza: str = "") -> None:
         """Lo que se dijo o corrió (va a «la conversación»), por lo que es: `que` es su nombre («lo que escribió la
         persona», «lo que devolvió Bash»)."""
-        self.agregar("conversacion", "dijo", que, caracteres, hora, clave=f"dijo:{que}")
+        self.agregar("conversacion", "dijo", que, caracteres, hora, clave=f"dijo:{que}", pieza=pieza)
 
     def uso(self, tokens_entrada: int, hora: str = "", modelo: str = "") -> None:
         """Lo que pesó un pedido al modelo (los tokens de entrada, con lo que venía del caché). El primero de cada
@@ -171,6 +192,9 @@ class Carga:
             it.antes_veces += it.veces
             it.antes_caracteres += it.caracteres
             it.antes_fijos += it.fijos
+            for p in it.piezas:
+                _sumar_pieza(it.antes_piezas, p)
+            it.piezas = []
             it.veces = it.caracteres = it.fijos = 0
         self.compactaciones += 1
         self.desde = {"que": "compactacion", "hora": hora}
@@ -199,6 +223,8 @@ class Carga:
         if self.fijo_claude:
             extra["claude"] = {"grupo": "claude", "clase": "sistema", "nombre": "sus instrucciones de sistema y sus herramientas",
                                "veces": 1, "tokens": self.fijo_claude, "deducido": True}
+            if self.pieza_claude:
+                extra["claude"]["piezas"] = [self.pieza_claude]
         medido = self.total is not None
         if medido:
             resto = self.total - sum(suma.values()) - self.fijo_claude

@@ -1,10 +1,8 @@
 // Las acciones sobre una tarea —llevarla a su hilo, marcarla hecha, reagendarla, asignarla,
 // la estrella, compartirla— que usa el dashboard. Lo que piden a la interfaz va a la página (web/ui.ts).
-// Abajo, PantallaTareas: la pestaña «tareas», la ficha de una tarea y las pestañas de proveedor.
+// Abajo, PantallaTareas: la ficha de una tarea y las pestañas de proveedor (un feed), y las acciones de una fila de tarea
+// donde sea que se muestre. La lista de la pestaña «tareas» es de lista-tareas.ts.
 
-import { barraBuscar } from '../../componentes/buscador';
-import { filtros, type GrupoFiltro, type OpcionFiltro } from '../../componentes/filtros';
-import { orden, type OpcionOrden } from '../../componentes/orden';
 import type { AccionDePantalla } from '../../componentes/pantalla';
 import { C, I } from '../../web/iconos';
 import * as ui from '../../web/ui';
@@ -14,14 +12,17 @@ import { esc, limpiarMd } from '../../estilo';
 import { DESTRUYE } from '../../componentes/boton';
 import { modelo } from '../../modelo';
 import { barra as barraMensaje, PROPIO } from '../../web/mensaje';
-import { DEUDA_DIAS, Dia, esDeuda, grupoAreas, grupoDuenos, leidoProveedores, olvidarDia, ordenLectura, pendientes, salio, yo, type Pendiente } from './dia';
+import { Dia, olvidarDia, ordenLectura, pendientes, salio, todasDe, yo, type Pendiente } from './dia';
+import { enLaLista } from './optimista';
 import { ICONOS, ROL_ICONO, deBarra, deTitulo, esEscribir, iconoDeTitulo } from './barra-tarea';
 import { fechasDeSiempre, filaTarea, iso } from './fila-tarea';
 import * as leer from './leer';
+import { diaCorto } from '../../web/dias';
 import { nombreCorto } from './unidad';
 import { type Accion, BARRA_DE, type EnBarra, type Pantalla, type Tablero, abrirEnlace } from './pantalla';
 import type * as CE from '../../componentes/campo-editable';
 import * as campos from '../../web/campos';
+import * as mundo from '../../web/mundo';
 
 // La barra de la ficha (las acciones con un rol conocido como íconos, la estrella y compartir junto al título) es la
 // misma de Contestar: barra-tarea.ts. Las del subtítulo salen de ella solo si `subtituloFicha` las pudo poner ahí.
@@ -32,26 +33,25 @@ function nombreTarea(id: string, titulo = ''): string {
     return titulo.startsWith(id) ? titulo : `${id} ${titulo}`.trim();
 }
 
-/** `texto` y `enviar`: lo que se le dice al agente del hilo, y mandarlo (no solo escribirlo). Con `ir: false` no
- *  se va a la terminal al terminar (foco sigue con la siguiente). Devuelve el hilo adonde fue, o undefined. */
-export async function llevarPendiente(ref: string, nuevo: boolean, proveedor = '', texto = '', enviar = false,
-    o: { ir?: boolean; fila?: cli.JsonFila } = {}): Promise<string | undefined> {
+/** Llevarla al hilo donde se trabaja, y mostrarlo. `fila`: la que se ve, para no volver a buscarla. Devuelve el hilo
+ *  adonde fue, o undefined. */
+export async function llevarTarea(ref: string, nuevo: boolean, proveedor = '', fila?: cli.JsonFila): Promise<string | undefined> {
     // buscar el hilo, retomarlo o encargárselo a un agente del servidor toma unos segundos:
     // una notificación lo dice mientras tanto, para que el Enter no parezca perdido
-    const r = await ui.progreso({ titulo: `telar: llevando ${ref} a su hilo…`, discreto: o.ir === false },
-        () => cli.pendiente(ref, nuevo, proveedor, texto, enviar, o.fila));
+    const r = await ui.progreso({ titulo: `telar: llevando ${ref} a su hilo…` },
+        () => cli.llevarTarea(ref, nuevo, proveedor, fila));
     if (!r.datos) {
         void ui.aviso(`telar: ${r.error ?? `no pude llevar «${ref}»`}`);
         return undefined;
     }
     await modelo.sondear();
-    if (o.ir !== false) void ui.mostrarTerminal();
-    return (r.datos as { destino?: string }).destino || ref;
+    void ui.mostrarTerminal();
+    return r.datos.destino || ref;
 }
 
 /** Una fecha nueva para una tarea: las de siempre a un clic, u otra escrita a mano. Devuelve
  *  AAAA-MM-DD (o +Nd, que el proveedor cuenta desde su fecha), o undefined si se cancela. */
-export async function elegirFecha(titulo: string, o: { conHoy?: boolean } = {}): Promise<string | undefined> {
+export async function elegirFecha(titulo: string, o: { conHoy?: boolean; que?: string; para?: string } = {}): Promise<string | undefined> {
     const dias = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
     const f = fechasDeSiempre();
     const hoy = f.hoy;
@@ -63,7 +63,7 @@ export async function elegirFecha(titulo: string, o: { conHoy?: boolean } = {}):
         con('en una semana', f.semana), con('fin de mes', f.finDeMes),
         { label: 'otra fecha…', description: 'AAAA-MM-DD, 15-10, 15-oct o +10d', valor: '' },
     ];
-    const elegida = await ui.elegir(opciones, { titulo: `Nueva fecha · ${titulo}`, placeholder: 'para cuándo queda' });
+    const elegida = await ui.elegir(opciones, { titulo: `${o.que ?? 'Cuándo vence'} · ${titulo}`, placeholder: o.para ?? 'para cuándo queda' });
     if (!elegida) return undefined;
     if (elegida.valor) return elegida.valor;
     const meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -79,10 +79,50 @@ export async function elegirFecha(titulo: string, o: { conHoy?: boolean } = {}):
         if (d < new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate())) d = new Date(hoy.getFullYear() + 1, mes - 1, Number(m[1]));
         return iso(d);
     };
-    const escrita = await ui.campo({ titulo: `Nueva fecha · ${titulo}`, ayuda: 'AAAA-MM-DD, 15-10, 15-oct o +10d',
+    const escrita = await ui.campo({ titulo: `${o.que ?? 'Cuándo vence'} · ${titulo}`, ayuda: 'AAAA-MM-DD, 15-10, 15-oct o +10d',
         validar: t => (t.trim() && !leer(t) ? 'no entiendo esa fecha' : undefined) });
     return escrita?.trim() ? leer(escrita) || undefined : undefined;
 }
+
+/** La fecha que queda con lo elegido: +Nd cuenta desde `cuando` si no pasó, si no desde hoy (como telar: tipos/tarea.py). Un
+ *  proveedor que cuente distinto se corrige con la relectura. */
+export function fechaQueQueda(elegida: string, cuando: string, hoy = iso(fechasDeSiempre().hoy)): string {
+    const m = /^\+(\d+)d$/.exec(elegida);
+    if (!m) return elegida;
+    const desde = cuando && cuando.slice(0, 10) >= hoy ? cuando.slice(0, 10) : hoy;
+    const d = new Date(`${desde}T00:00:00`);
+    d.setDate(d.getDate() + Number(m[1]));
+    return iso(d);
+}
+
+/** Lo que se decidió al posponer: desde qué día se muestra y, si hay que moverlo, el plazo nuevo. */
+export interface Pospuesta { fecha: string; vence?: string }
+
+/** Para qué día se pospone, y qué pasa con el plazo: `fecha` (dada, o la que se elija), y si es después de cuándo vence se
+ *  pregunta (mostrarla el día en que vence, o mover también el plazo): posponer nunca lo corre callado. undefined si se
+ *  cancela. */
+export async function elegirPosponer(titulo: string, vence: string, o: { fecha?: string; conHoy?: boolean } = {}): Promise<Pospuesta | undefined> {
+    const elegida = o.fecha ?? await elegirFecha(titulo, { conHoy: o.conHoy, que: 'Posponer', para: 'desde qué día se muestra' });
+    if (!elegida) return undefined;
+    const hoy = iso(fechasDeSiempre().hoy), fecha = fechaQueQueda(elegida, ''), plazo = vence.slice(0, 10);
+    if (!plazo || fecha <= plazo || fecha <= hoy) return { fecha };
+    const que = await ui.elegir([
+        { label: `mover también cuándo vence, al ${diaCorto(fecha)}`, description: `hoy ${plazo < hoy ? 'está vencida: venció' : 'vence'} el ${plazo}`, valor: 'mover' },
+        ...(plazo > hoy ? [{ label: `mostrarla el ${diaCorto(plazo)}, el día en que vence`, description: 'el plazo queda como está', valor: 'plazo' }] : []),
+    ], { titulo: `${titulo} · vence antes del ${diaCorto(fecha)}`, placeholder: 'qué pasa con el plazo' });
+    return !que ? undefined : que.valor === 'mover' ? { fecha, vence: fecha } : { fecha: plazo };
+}
+
+/** Posponer una tarea de telar por su dirección, en un viaje (con su plazo nuevo, si se decidió). undefined si se hizo; si no,
+ *  por qué. */
+export async function hacerPosponer(direccion: string, x: Pospuesta): Promise<string | undefined> {
+    const r = await cli.accionObjeto(direccion, 'posponer', { fecha: x.fecha, ...(x.vence ? { vence: x.vence } : {}) });
+    return r.datos ? undefined : (r.error ?? 'no se pudo');
+}
+
+/** Lo que se dice de una pospuesta. */
+export const dicePospuesta = (x: Pospuesta): string => (x.fecha <= iso(fechasDeSiempre().hoy) ? 'se muestra ya' : `se muestra el ${x.fecha}`)
+    + (x.vence ? `, y vence el ${x.vence}` : '');
 
 /** Lo que dice de `rol` el subtítulo de la ficha de una tarea («activa · P1 · vence … · espera a Ana · la hace
  *  Leo»), sin la palabra de adelante: la prioridad, a quién espera, quién la hace. '' si no lo dice. */
@@ -97,16 +137,18 @@ function enSubtitulo(subtitulo: string, rol: string, opciones: string[] = []): s
 }
 
 /** El valor de una acción que se elige en vez de escribirse, según su `rol`: la fecha en el calendario, quién la
- *  hace o a quién espera de la lista de personas, la prioridad y el tamaño de los que ofrece el proveedor. Lo de ahora sale
- *  del subtítulo de la ficha. undefined si se cancela; null si esa acción no tiene selector. */
+ *  hace o a quién espera de la lista de personas, la prioridad, el tamaño y el mundo de los que ofrece el proveedor. Lo de ahora
+ *  sale del subtítulo de la ficha (el mundo, de la acción). undefined si se cancela; null si esa acción no tiene selector. */
 async function elegirPorRol(a: cli.JsonAccionPagina, titulo: string, subtitulo: string): Promise<string | undefined | null> {
     const actual = enSubtitulo(subtitulo, a.rol ?? '', a.opciones ?? []);
     switch (a.rol) {
         case 'fecha': return elegirFecha(titulo);
+        case 'desde': return elegirFecha(titulo, { conHoy: !!a.valor, que: 'Posponer', para: 'desde qué día se muestra' });
         case 'dueno': return elegirDueno(titulo, actual, a.opciones ?? [], yo.persona);
         case 'espera': return elegirEspera(titulo, actual, a.opciones ?? []);
         case 'prioridad': return elegirPrioridad(titulo, actual, a.opciones ?? []);
         case 'tamano': return elegirTamano(titulo, actual, a.opciones ?? []);
+        case 'mundo': return elegirMundo(titulo, a.valor ?? '', a.opciones ?? []);
         default: return null;
     }
 }
@@ -121,32 +163,61 @@ async function porRol(id: string, proveedor: string, rol: string, texto: string)
     return k < 0 ? { error: ficha.error ?? `${id}: su proveedor no ofrece eso` } : cli.accionTarea(id, proveedor, k, texto);
 }
 
-/** Mover la fecha de una tarea: la acción con rol «fecha» de su proveedor, que deja «vence X → Y» en su historia. Con la
- *  fecha dada (un botón de los de siempre) o con la que se elija aquí (elegirFecha; sin `titulo`, se lee su ficha, que lo
- *  da y dice antes si su proveedor no ofrece cambiarla). La misma en la lista de tareas, foco y las filas de Táctica (en
- *  Contestar, la fecha es la de la barra de la tarea: `correrAccion`, como en su ficha).
- *  Devuelve la fecha puesta, o undefined si se canceló o no se pudo (y lo dice). */
-export async function reagendar(valor: string, o: { fecha?: string; titulo?: string; conHoy?: boolean } = {}): Promise<string | undefined> {
+/** Cambiar cuándo vence una tarea: la acción con rol «fecha» de su proveedor, que deja «vence X → Y» en su historia. true si se
+ *  hizo; si no se pudo (o su proveedor no lo ofrece), lo dice. */
+export async function reagendar(valor: string): Promise<boolean> {
     const [proveedor, id] = JSON.parse(valor) as string[];
-    let fecha = o.fecha;
-    if (!fecha) {
-        let titulo = o.titulo;
-        if (titulo === undefined) {
-            const ficha = await cli.tarea(id, proveedor);
-            if (!ficha.datos?.acciones?.some(a => a.rol === 'fecha')) {
-                void ui.aviso(`telar: ${ficha.error ?? `${id}: su proveedor no ofrece cambiar la fecha`}`);
-                return undefined;
-            }
-            titulo = ficha.datos.titulo;
-        }
-        fecha = await elegirFecha(nombreTarea(id, titulo), { conHoy: o.conHoy });
-        if (!fecha) return undefined;
+    const ficha = await cli.tarea(id, proveedor);
+    if (!ficha.datos?.acciones?.some(a => a.rol === 'fecha')) {
+        void ui.aviso(`telar: ${ficha.error ?? `${id}: su proveedor no ofrece cambiar la fecha`}`);
+        return false;
     }
-    const r = await porRol(id, proveedor, 'fecha', fecha);
-    olvidarDia();
-    if (!r.datos) { void ui.aviso(`telar: ${r.error ?? `no pude mover ${id}`}`); return undefined; }
+    const fecha = await elegirFecha(nombreTarea(id, ficha.datos.titulo));
+    if (!fecha) return false;
+    const falla = await hacerPorRol(id, proveedor, 'fecha', fecha);
+    if (falla) { olvidarDia(); void ui.aviso(`telar: ${falla}`); return false; }
     ui.estado(`${id} → ${fecha}`, 5000);
-    return fecha;
+    return true;
+}
+
+/** Posponer una tarea desde su fila: que no se muestre hasta otro día (la acción con rol «desde»), sin tocar cuándo vence. La
+ *  de un proveedor que no lo ofrece se pospone como siempre: se le mueve la fecha. La misma en la lista de tareas, en las de los
+ *  proyectos y los correos y en las filas de Táctica (en Contestar, la de la barra de la tarea: `correrAccion`, como en su
+ *  ficha). true si se hizo; si no se pudo, lo dice. */
+export async function posponer(valor: string): Promise<boolean> {
+    const [proveedor, id] = JSON.parse(valor) as string[];
+    const ficha = await cli.tarea(id, proveedor), p = ficha.datos;
+    const k = p?.acciones?.findIndex(a => a.rol === 'desde') ?? -1;
+    if (p && k >= 0) {
+        const h = await correrAccion(id, proveedor, p, k);
+        if (!h) return false;
+        if (!h.r.datos) { olvidarDia(); void ui.aviso(`telar: ${h.r.error ?? `no pude posponer ${id}`}`); return false; }
+        ui.estado(`${id}: ${h.texto}`, 5000);
+        return true;
+    }
+    return reagendar(valor);
+}
+
+/** Posponer la tarea de una ficha (`p`), sobre su versión: con su plazo nuevo si hace falta, que se pregunta. undefined si se
+ *  canceló. */
+async function posponerDeFicha(id: string, p: cli.JsonPagina, fecha?: string) {
+    const vence = /(?:^| · )vence (\d{4}-\d{2}-\d{2})/.exec(p.subtitulo ?? '')?.[1] ?? '';
+    const x = await elegirPosponer(nombreTarea(id, p.titulo), vence, { conHoy: !!p.acciones?.find(a => a.rol === 'desde')?.valor, ...(fecha ? { fecha } : {}) });
+    if (!x) return undefined;
+    const texto = dicePospuesta(x);
+    const r = await cli.accionObjeto(p.direccion!, 'posponer', { fecha: x.fecha, ...(x.vence ? { vence: x.vence } : {}) }, p.version ?? '');
+    const hecho: cli.Respuesta<cli.JsonAccionHecha> = r.datos ? { datos: { tipo: 'hecho', hecho: `${id}: ${texto}` } } : { error: r.error ?? 'no se pudo' };
+    return { r: hecho, texto };
+}
+
+/** La pregunta de una acción que pide confirmar: lo escrito en su campo opcional (la razón de un cierre; «» si no lleva campo o
+ *  se dejó vacío), o undefined si se canceló. El botón dice la acción (descartar, posponer…); si su verbo destruye, en el de
+ *  peligro con ⌘⌫. */
+async function confirmarAccion(a: cli.JsonAccionPagina, titulo: string): Promise<string | undefined> {
+    let escrito = '';
+    const si = await ui.aviso(`¿${a.nombre}? ${titulo}`, a.nombre, { foco: 'cancelar', destruye: DESTRUYE.test(a.nombre),
+        opcional: a.opcional ? { placeholder: a.opcional, escrito: t => { escrito = t; } } : undefined });
+    return si === a.nombre ? escrito : undefined;
 }
 
 /** Correr la acción `k` de la ficha de una tarea (`p`, la que se mira), como en su ficha: con su selector si su rol lo
@@ -158,6 +229,8 @@ export async function reagendar(valor: string, o: { fecha?: string; titulo?: str
 export async function correrAccion(id: string, proveedor: string, p: cli.JsonPagina, k: number, o: { escrito?: string; conexiones?: string } = {}) {
     const a = p.acciones?.[k];
     if (!a) return undefined;
+    // posponerla puede necesitar además el plazo nuevo: va por la acción del tipo, que los lleva juntos
+    if (a.rol === 'desde' && p.direccion) return posponerDeFicha(id, p, o.escrito);
     let texto = '';
     // la fecha, quién la hace, a quién espera, la prioridad, el tamaño: con su selector, no un campo de texto
     const elegido = await elegirPorRol(a, nombreTarea(id, p.titulo), p.subtitulo ?? '');
@@ -172,9 +245,9 @@ export async function correrAccion(id: string, proveedor: string, p: cli.JsonPag
         texto = escrito;
     }
     if (a.confirmar) {
-        // el botón dice la acción (descartar, posponer…); si su verbo destruye, en el de peligro con ⌘⌫
-        const si = await ui.aviso(`¿${a.nombre}? ${p.titulo ?? id}`, a.nombre, { foco: 'cancelar', destruye: DESTRUYE.test(a.nombre) });
-        if (si !== a.nombre) return undefined;
+        const razon = await confirmarAccion(a, p.titulo ?? id);
+        if (razon === undefined) return undefined;
+        texto = razon || texto;
     }
     // una acción que lleva un mensaje a un hilo (el de la tarea, o el de un agente) toma unos segundos: se avisa
     const version = p.version ?? '';
@@ -184,18 +257,17 @@ export async function correrAccion(id: string, proveedor: string, p: cli.JsonPag
     return { r, texto };
 }
 
-/** Elegir quién hace una tarea: la persona (que es lo de siempre, sin asignar), ella misma asignada a
- *  propósito, el equipo que ofrece el proveedor, u otro nombre escrito. Devuelve el texto para la
+/** Elegir quién hace una tarea: nadie todavía (sin asignar), la persona, el equipo que ofrece el proveedor, u otro nombre escrito. Devuelve el texto para la
  *  acción («none» para dejarla sin asignar), o undefined si se cancela. */
 export async function elegirDueno(titulo: string, actual: string, opciones: string[], persona: string,
     vineta = false): Promise<string | undefined> {
     type Item = Opcion & { valor?: string };
     const yo = persona ? persona[0].toUpperCase() + persona.slice(1) : 'yo';
     const items: Item[] = [
-        // una viñeta de un documento sin responsable no es de nadie; una tarea sin dueño es de la persona
+        // sin responsable no es de nadie: ni una viñeta de un documento ni una tarea (telar.mias)
         vineta ? { label: 'Sin responsable', description: 'la viñeta no dice quién la hace', valor: 'none' }
-            : { label: `${yo} (sin asignar)`, description: 'lo de siempre: una tarea sin dueño es tuya', valor: 'none' },
-        { label: yo, description: 'asignada a ti a propósito', valor: yo },
+            : { label: 'Sin asignar', description: 'no dice quién la hace', valor: 'none' },
+        { label: yo, description: 'la haces tú', valor: yo },
         { label: '', separador: true },
         ...opciones.filter(o => o.toLowerCase() !== yo.toLowerCase()).map(o => ({ label: o, valor: o })),
         { label: '', separador: true },
@@ -255,22 +327,36 @@ export async function elegirTamano(titulo: string, actual: string, opciones: str
     return (await ui.elegir(items, { titulo, placeholder: 'cuánto toma' }))?.valor;
 }
 
+/** Elegir el mundo de una tarea, de los declarados (`[mundos]`), con el de ahora marcado; «none», que no lo diga: el de la
+ *  carpeta de su proyecto. Devuelve el valor para la acción, o undefined si se cancela. */
+export async function elegirMundo(titulo: string, actual: string, opciones: string[]): Promise<string | undefined> {
+    const color = new Map(mundo.declarados().map(m => [m.clave, m.color]));
+    const items = [...opciones.map(o => ({ label: o, valor: o, ...color.get(o) ? { color: color.get(o) } : {}, ...o === actual ? { marcada: true } : {} })),
+        { label: SIN_MUNDO, valor: 'none', description: 'la tarea no dice el suyo' }];
+    return (await ui.elegir(items, { titulo, placeholder: 'a qué mundo pertenece' }))?.valor;
+}
+
+/** Cómo se dice que una tarea no diga su mundo: vale el de la carpeta de su proyecto. */
+const SIN_MUNDO = 'el de su carpeta';
+
 /** Lo del subtítulo de la ficha que no es uno de sus campos (su estado, el primero, y los de `claves`): su proyecto y lo
  *  que diga su proveedor de más. */
 export function restoDelSubtitulo(subtitulo: string, claves: string[]): string {
     const tiene = new Set(claves);
     return subtitulo.split(' · ').filter((x, i) => !(i === 0
         || (tiene.has('prioridad') && /^P\d$/.test(x)) || (tiene.has('vence') && x.startsWith('vence '))
+        || (tiene.has('desde') && x.startsWith('se muestra desde '))
         || (tiene.has('espera') && x.startsWith('espera a ')) || (tiene.has('dueno') && x.startsWith('la hace '))
         || (tiene.has('tamano') && Object.keys(TAMANO).includes(sinTilde(x))))).join(' · ');
 }
 
 /** La acción de cada campo de la ficha de una tarea: su rol en el proveedor. */
-const ROL_DE_CAMPO: Record<string, string> = { prioridad: 'prioridad', vence: 'fecha', tamano: 'tamano', dueno: 'dueno', espera: 'espera' };
+const ROL_DE_CAMPO: Record<string, string> = { prioridad: 'prioridad', vence: 'fecha', desde: 'desde', tamano: 'tamano', dueno: 'dueno', espera: 'espera', mundo: 'mundo' };
 
 /** Los campos de la ficha de una tarea (web/campos.ts, con el editor de la casa junto al valor): lo que su proveedor deja
  *  cambiar con una acción de rol conocido, cada uno con su valor, que dice el subtítulo de la ficha («activa · P1 · rápida
- *  · vence 2026-12-04 · espera a Ana · la hace Leo»): la prioridad, la fecha, el tamaño, quién la hace y a quién espera.
+ *  · vence 2026-12-04 · espera a Ana · la hace Leo»): la prioridad, la fecha, el tamaño, quién la hace y a quién espera;
+ *  y su mundo, si hay `[mundos]` (lo de ahora lo dice su acción).
  *  Y su estado, que se ve y no se cambia aquí: se cambia con sus acciones (✓ hecha, descartar, esperar a…), que tienen su
  *  confirmación y lo que pasa después. `roles`: de cada campo, la acción que lo cambia (su número en la ficha). */
 export function camposDeFicha(p: cli.JsonPagina, persona = ''): { editables: Record<string, CE.Editable>; roles: Record<string, number> } {
@@ -288,7 +374,8 @@ export function camposDeFicha(p: cli.JsonPagina, persona = ''): { editables: Rec
     const prioridad = acciones[de('prioridad')];
     poner('prioridad', 'prioridad', { tipo: 'lista', nombre: 'prioridad', plural: 'prioridades', valor: partes.find(x => /^P\d$/.test(x)) ?? '',
         valores: (prioridad?.opciones ?? []).map(o => ({ valor: o })) });
-    poner('vence', 'fecha', { tipo: 'fecha', nombre: 'fecha', valor: tras('vence ') });
+    poner('vence', 'fecha', { tipo: 'fecha', nombre: 'vence', valor: tras('vence ') });
+    poner('desde', 'desde', { tipo: 'fecha', nombre: 'se muestra desde', vacio: 'ya', valor: acciones[de('desde')]?.valor ?? '' });
     const tamano = acciones[de('tamano')];
     poner('tamano', 'tamano', { tipo: 'lista', nombre: 'tamaño', plural: 'tamaños', vacio: 'sin tamaño',
         valor: (tamano?.opciones ?? []).find(o => partes.some(x => sinTilde(x) === o)) ?? '',
@@ -298,6 +385,9 @@ export function camposDeFicha(p: cli.JsonPagina, persona = ''): { editables: Rec
     poner('dueno', 'dueno', { tipo: 'persona', nombre: 'la hace', vacio: 'sin asignar', valor: tras('la hace '), valores: personas('dueno'),
         ...(yoMismo ? { yo: yoMismo } : {}) });
     poner('espera', 'espera', { tipo: 'persona', nombre: 'espera a', vacio: 'nadie', valor: tras('espera a '), valores: personas('espera') });
+    const suMundo = acciones[de('mundo')];
+    poner('mundo', 'mundo', { tipo: 'lista', nombre: 'mundo', plural: 'mundos', vacio: SIN_MUNDO, valor: suMundo?.valor ?? '',
+        valores: (suMundo?.opciones ?? []).map(o => ({ valor: o })) });
     // el tamaño se puede quitar solo si su proveedor lo deja (los de telar: rápida o larga, o ninguno)
     if (editables.tamano && !editables.tamano.valor) delete editables.tamano.vacio;
     return { editables, roles };
@@ -316,10 +406,48 @@ export async function asignar(valor: string, actual: string, persona: string): P
     const quien = await elegirDueno(nombreTarea(id, ficha.datos?.titulo), actual, acciones[k].opciones ?? [], persona);
     if (!quien) return false;
     const r = await cli.accionTarea(id, proveedor, k, quien);
-    olvidarDia();
-    if (!r.datos) { void ui.aviso(`telar: ${r.error ?? `no pude asignar ${id}`}`); return false; }
+    if (!r.datos) { olvidarDia(); void ui.aviso(`telar: ${r.error ?? `no pude asignar ${id}`}`); return false; }
     ui.estado(`${id} → ${quien === 'none' ? 'sin asignar' : quien}`, 5000);
     return true;
+}
+
+/** Las personas que ofrece cada proveedor para «quién la hace» (las opciones de su acción con `rol: dueno`), guardadas
+ *  por proveedor: son las mismas para todas sus tareas (su equipo), y así la lista de responsables de «tareas» abre al
+ *  tiro, sin leer la ficha (un viaje por el bus). Se releen por detrás cada cinco minutos. */
+const duenos = new Map<string, { opciones: string[]; hora: number }>();
+const DUENOS_MS = 5 * 60 * 1000;
+
+/** Las opciones de responsable del proveedor de una tarea: las guardadas si las hay (y si son viejas, se releen por
+ *  detrás); si no, se leen de su ficha. `error` si no se pudo, o si su proveedor no deja cambiar el responsable. */
+export async function opcionesDueno(id: string, proveedor: string): Promise<{ opciones?: string[]; error?: string }> {
+    const ya = duenos.get(proveedor);
+    const leer = async (): Promise<{ opciones?: string[]; error?: string }> => {
+        const ficha = await cli.tarea(id, proveedor);
+        const a = ficha.datos?.acciones?.find(x => x.rol === 'dueno');
+        if (!a) return { error: ficha.error ?? `${id}: su proveedor no ofrece cambiar el responsable` };
+        duenos.set(proveedor, { opciones: a.opciones ?? [], hora: Date.now() });
+        return { opciones: a.opciones ?? [] };
+    };
+    if (!ya) return leer();
+    if (Date.now() - ya.hora > DUENOS_MS) { ya.hora = Date.now(); void leer(); }
+    return { opciones: ya.opciones };
+}
+
+/** Leer por detrás las opciones de responsable de un proveedor, si no están (una vez): «tareas» lo pide al pintarse,
+ *  así la lista abre al tiro también la primera vez. */
+const precargando = new Map<string, number>();
+export function precargarDuenos(id: string, proveedor: string): void {
+    // una vez; si no se pudo (un proveedor que no deja cambiar el responsable), no antes de cinco minutos
+    if (duenos.has(proveedor) || Date.now() - (precargando.get(proveedor) ?? -Infinity) < DUENOS_MS) return;
+    precargando.set(proveedor, Date.now());
+    void opcionesDueno(id, proveedor).catch(() => undefined);
+}
+
+/** Correr la acción de una tarea por su rol (hecha, descartar, fecha, dueno, tamano), sin preguntar ni avisar: lo que
+ *  hace «tareas» por detrás (optimista.ts), que dice ella si falló. undefined si se hizo; si no, por qué. */
+export async function hacerPorRol(id: string, proveedor: string, rol: string, texto = ''): Promise<string | undefined> {
+    const r = await porRol(id, proveedor, rol, texto);
+    return r.datos ? undefined : (r.error ?? `${id}: no se pudo`);
 }
 
 /** Correr la acción de una tarea que tiene ese `rol` (estrella, equipo…) sin abrir su ficha. */
@@ -332,8 +460,7 @@ async function alternarPorRol(valor: string, rol: string, queEs: string): Promis
         return false;
     }
     const r = await cli.accionTarea(id, proveedor, k, '');
-    olvidarDia();
-    if (!r.datos) { void ui.aviso(`telar: ${r.error ?? `no pude cambiar ${queEs} de ${id}`}`); return false; }
+    if (!r.datos) { olvidarDia(); void ui.aviso(`telar: ${r.error ?? `no pude cambiar ${queEs} de ${id}`}`); return false; }
     ui.estado(`${id}: ${ficha.datos?.acciones?.[k].nombre ?? queEs}`, 4000);
     return true;
 }
@@ -391,12 +518,12 @@ export async function marcarHecha(valor: string): Promise<boolean> {
     return true;
 }
 
-/** La pestaña «tareas», la ficha de una tarea y las pestañas de proveedor (un feed): la lista, la ficha abierta y
- *  las propuestas decididas en esta pasada. También las acciones de una fila de tarea, donde sea que se muestre. */
+/** La ficha de una tarea y las pestañas de proveedor (un feed): la ficha abierta y las propuestas decididas en esta
+ *  pasada. También las acciones de una fila de tarea, donde sea que se muestre. */
 export class PantallaTareas implements Pantalla, campos.Superficie {
-    readonly pantallas = ['revisar', 'tarea', 'pestana'] as const;
+    readonly pantallas = ['tarea', 'pestana'] as const;
     /** la ficha no: lo escrito en ella se perdería cada minuto */
-    readonly conReloj = ['revisar', 'pestana'] as const;
+    readonly conReloj = ['pestana'] as const;
     /** de qué pestaña se abrió la ficha: ⎋ vuelve ahí, y ahí queda marcada. `pestana:<n>` es
      *  la de un proveedor con pestaña propia (un feed); `bloque:<clave>:<ítem>`, un ítem de un bloque */
     private fichaDesde = 'revisar';
@@ -415,8 +542,6 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
     private releerProcesando = 0;
     /** el acto de la lectura que se está haciendo (su rol): su botón gira y los demás esperan */
     private actoEnCurso = '';
-    /** lo que la lista pone en su barra (cuántas y cuándo se leyeron): lo arma tablaTareas */
-    private barraLista: EnBarra = {};
     /** fichas ya pedidas: una pestaña de proveedor puede estar lejos (el feed se pide por ssh
      *  a otro continente, ~0,5 s cada una), así que se piden antes de que se abran */
     private readonly fichas = new Map<string, { pagina: cli.JsonPagina; hora: number }>();
@@ -429,12 +554,11 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
     readonly decididas = new Set<string>();
 
     readonly acciones: Record<string, Accion> = {
-        'revisar': () => this.abrirRevisar(),
         'pestana': v => v && this.abrirPestana(v),
         'tarea': (v, m) => {
             if (!v) return;
             // ⌘-clic: como antes, al hilo donde se trabaja; clic: la ficha
-            if (m.nuevo) { const [proveedor, , ref] = JSON.parse(v) as string[]; return llevarPendiente(ref, false, proveedor); }
+            if (m.nuevo) { const [proveedor, , ref] = JSON.parse(v) as string[]; return llevarTarea(ref, false, proveedor); }
             return this.abrirTarea(v);
         },
         'volver-ficha': () => this.volver(),
@@ -460,23 +584,30 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
             return this.instruccionFila(proveedor, id, ref);
         },
         // las de una fila, sin abrir la ficha
-        'pendiente': (v, m) => v && llevarPendiente(v, !!m.nuevo),
+        'pendiente': (v, m) => v && llevarTarea(v, !!m.nuevo),
         // el ✓ de una fila de tarea, en cualquier lista (tareas, Táctica, los bloques, proyectos): la fila ya está tachada (lo
         // hace la vista al clic); hecha, sale del día que se ve (marcarHecha) y se redibuja sin ella al tiro, y el día se
-        // relee por detrás (con red, ~10 s que no hay por qué esperar). Si no se pudo, se redibuja con ella y se dice
-        'hecha-fila': v => this.hecha(v),
-        'hecha': v => this.hecha(v),
+        // pone al día por detrás (solo lo que cambió). Si no se pudo, se redibuja con ella y se dice
+        // con «tareas» a la vista, al instante como su tecla h (lista-tareas.ts; optimista.ts, `enLaLista`)
+        'hecha-fila': v => enLaLista.hacer?.('hecha', v) ?? this.hecha(v),
+        'hecha': v => enLaLista.hacer?.('hecha', v) ?? this.hecha(v),
         // el de una viñeta de un documento (sin proveedor): [ ] → [x] en su archivo, y lo mismo
         'hecha-vineta': async v => {
             if (!v) return;
             const [ref, texto] = JSON.parse(v) as string[];
-            const r = await cli.vineta(ref, texto, ['--hecho']);
+            const enLista = enLaLista.hacer?.('hecha', JSON.stringify([null, ref, ref]));
+            if (enLista) { await enLista; return; }
+            const r = await cli.completarCasilla(ref, texto);
             if (!r.datos) void ui.aviso(`telar: ${r.error ?? 'no pude marcarla'}`);
             else { ui.estado(`${I.hecha} ${texto.slice(0, 60)}`, 5000); salio('', ref); }
             this.t.render();
-            if (r.datos) void this.t.actualizar(true);
+            if (r.datos) void this.t.actualizar();
         },
-        'reagendar': async v => { if (v && await reagendar(v)) await this.releer(); },
+        'posponer': async v => {
+            const enLista = v ? enLaLista.hacer?.('posponer', v) : undefined;
+            if (enLista) { await enLista; return; }
+            if (v && await posponer(v)) await this.releer();
+        },
         'equipo-tarea': async v => { if (v && await alternarEquipo(v)) await this.releer(); },
         'estrella-tarea': async v => { if (v && await alternarEstrella(v)) await this.releer(); },
     };
@@ -489,13 +620,12 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         await marcarHecha(v);
         this.t.render();
         // también si no se pudo: lo que diga el proveedor ahora es lo que se ve
-        void this.t.actualizar(true);
+        void this.t.actualizar();
     }
 
     pintar(): void {
-        if (this.t.pantalla === 'revisar') this.pintarLista();
-        else if (this.t.pantalla === 'pestana') this.pintarPestana();
-        else this.pintarFicha();
+        if (this.t.pantalla === 'pestana') this.pintarPestana();
+        else if (this.t.pantalla === 'tarea') this.pintarFicha();
     }
 
     /** Con la ficha abierta se marca la pestaña de donde se abrió; con un feed, el suyo. */
@@ -506,10 +636,10 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         return this.t.pantalla;
     }
 
-    /** Releer el día después de cambiar una tarea desde su fila, y repintar la lista si es lo que se ve. */
+    /** Releer el día después de cambiar una tarea desde su fila, y repintar lo que se ve. */
     private async releer(): Promise<void> {
-        await this.t.actualizar(true);
-        if (this.t.pantalla === 'revisar') this.pintarLista();
+        await this.t.actualizar();
+        this.t.render();
     }
 
     /** La instrucción sobre la tarea de la ficha: la ventana (web/instruccion.ts) con /tarea sugerida y lo que haya
@@ -519,7 +649,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         if (!f) return;
         if (this.esLectura()) { await this.instruccionLectura(); return; }
         const d = this.t.dia();
-        const fila = d ? pendientes(d).find(q => q.fila.proveedor === f.proveedor && (q.fila.id || q.ref) === f.id)?.fila : undefined;
+        const fila = d ? todasDe(d).find(q => q.fila.proveedor === f.proveedor && (q.fila.id || q.ref) === f.id)?.fila : undefined;
         const { abrir } = await import('../../web/instruccion');
         const r = await abrir({ direccion: fila?.direccion || f.pagina?.direccion || '',
             fila: fila ?? { ref: f.ref, id: f.id, proveedor: f.proveedor, texto: f.pagina?.titulo ?? f.id },
@@ -547,7 +677,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
     /** La instrucción desde la fila de una tarea (su ícono, o «instrucción…» en su ⋯), en cualquier lista. */
     private async instruccionFila(proveedor: string, id: string, ref: string): Promise<void> {
         const d = this.t.dia();
-        const p = d ? pendientes(d).find(q => q.ref === ref) : undefined;
+        const p = d ? todasDe(d).find(q => q.ref === ref) : undefined;
         const { abrir } = await import('../../web/instruccion');
         const r = await abrir({ direccion: p?.fila.direccion ?? '', fila: p?.fila ?? { ref, id, proveedor, texto: id },
             titulo: `${p?.fila.proveedor ? `${ref} · ` : ''}${limpiarMd(p?.texto ?? id)}`, skill: p?.fila.ficha ? 'tarea' : undefined });
@@ -572,21 +702,21 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         }
     }
 
-    /** ⎋ en la ficha: a la lista, el feed o el ítem de donde se abrió, o a la vista de afuera; si no, a «ahora». */
+    /** ⎋ en la ficha: a la lista, el feed o el ítem de donde se abrió, o a la vista de afuera; si no, a táctica. */
     private async volver(): Promise<void> {
         if (this.fichaDesde === 'fuera' && this.fuera) this.fuera.ir();
-        else if (this.fichaDesde === 'revisar') await this.abrirRevisar();
+        else if (this.fichaDesde === 'revisar') await this.t.accion('revisar');
         else if (this.fichaDesde === 'esperando') await this.t.accion('esperando');
         else if (this.fichaDesde.startsWith('pestana:')) await this.abrirPestana(this.fichaDesde.slice(8));
         else if (this.fichaDesde.startsWith('bloque:')) {
             const [, clave, item] = this.fichaDesde.split(':');
             await this.t.accion(item === '' ? 'bloque' : 'ver-item', item === '' ? clave : `${clave}:${item}`);
         }
-        else await this.t.accion('ahora');
+        else await this.t.accion('tactica');
     }
 
     /** La ficha de una tarea: leerla y decidir sin abrir un agente. La arma el proveedor
-     *  (`telar tarea`): su propuesta arriba, el contexto, la historia y los botones. `desde`: la vista de afuera
+     *  (`telar objeto tarea:<id> ficha`): su propuesta arriba, el contexto, la historia y los botones. `desde`: la vista de afuera
      *  del dashboard de donde se abrió (una conversación), adonde vuelve «‹». */
     async abrirTarea(valor: string, desde?: { nombre: string; ir: () => void }): Promise<void> {
         const [proveedor, id, ref] = JSON.parse(valor) as string[];
@@ -634,94 +764,14 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         await Promise.all([pedir(), pedir(), pedir(), pedir()]);
     }
 
-    /** La pestaña «tareas»: todas, con lo que un agente dejó para decidir arriba (◆), y filtros para
-     *  ver solo eso, lo vencido, lo de la semana… Un clic abre la ficha; ← → pasa de una propuesta a
-     *  otra y al decidir salta a la siguiente. */
-    async abrirRevisar(): Promise<void> {
-        this.t.montar();
-        this.t.ir('revisar');
-        this.fichaDesde = 'revisar';
-        await this.t.diaLeido();
-        this.pintarLista();
-        // los nombres de los proyectos (para la columna): si no estaban, se piden y se repinta
-        if (await this.t.proyectos.asegurar() && this.t.pantalla === 'revisar') this.pintarLista();
-    }
-
-    private pintarLista(): void {
-        const d = this.t.dia();
-        if (!d) return;
-        this.t.teclas.clear();
-        this.t.pintar(this.tablaTareas(d), this.barraLista);
-    }
-
-    /** Una fila de tarea en «tareas» y donde se muestren tareas sueltas (un correo y las suyas), con la columna de su
-     *  proyecto (fila-tarea.ts). `rev`: espera una decisión; `semana`: va en «esta semana». */
-    filaTarea(p: ReturnType<typeof pendientes>[number], rev: boolean, semana: boolean): string {
+    /** Una fila de tarea donde se muestren tareas sueltas (un correo y las suyas), con la columna de su proyecto
+     *  (fila-tarea.ts). `rev`: espera una decisión. */
+    filaTarea(p: ReturnType<typeof pendientes>[number], rev: boolean): string {
         const proy = this.t.proyectos.deFila(p.fila);
         // el proyecto en pocas letras: su cliente, o su nombre; entero en el globo. Un cliente que es la casa
         // misma (`internos` del perfil: el servidor lo marca `interno`) no dice nada: ahí va el nombre sin él
         const corto = proy ? nombreCorto(proy) : '';
-        return filaTarea(p, { proyecto: proy ? { nombre: proy.nombre, corto, ruta: proy.ruta } : null, rev, semana });
-    }
-
-    /** La tabla de tareas: la de la pestaña «tareas» y la de «hoy» son la misma (filtros, columnas,
-     *  orden, ⋯). Lo que se elija en una (el modo, lo buscado, el orden) se ve igual en la otra. */
-    private tablaTareas(d: Dia): string[] {
-        const lista = pendientes(d).filter(p => !this.decididas.has(p.fila.id || p.ref));
-        const esRev = (p: (typeof lista)[number]) => !!p.avance && !!p.fila.ficha;
-        const cuenta = (f: (p: (typeof lista)[number]) => boolean) => lista.filter(f).length;
-        // cada filtro con su cuenta: lo que decide qué mirar es cuánto hay
-        // «esta semana», lo que se ve de entrada: lo vencido o que vence en 7 días, lo destacado (P0 o con
-        // estrella) y lo que espera una decisión con fecha en 14 días. Lo demás, detrás de «ver todas». La deuda (lo
-        // vencido hace más de 30 días, dia.ts) no: va en su filtro; salvo con estrella, que la pone la persona y dice
-        // «siempre en esta semana»
-        const deLaSemana = (p: (typeof lista)[number]) => (!esDeuda(p.dias) || !!p.fila.estrella)
-            && ((p.dias !== null && p.dias <= 7) || !!p.fila.destacada || (esRev(p) && p.dias !== null && p.dias <= 14));
-        const modos: OpcionFiltro[] = [
-            { clave: 'semana', nombre: 'esta semana', cuenta: cuenta(deLaSemana),
-                ayuda: 'esta semana: lo vencido o que vence en 7 días, lo destacado y lo que espera una decisión en 14' },
-            { clave: 'todas', nombre: 'todas', cuenta: lista.length, ayuda: 'todas las pendientes' },
-            { clave: 'revisar', nombre: 'por revisar', cuenta: cuenta(esRev), ayuda: 'por revisar: un agente las dejó listas para decidir' },
-            { clave: 'vencidas', nombre: 'vencidas', cuenta: cuenta(p => p.dias !== null && p.dias < 0) },
-            { clave: 'deuda', nombre: 'deuda', cuenta: cuenta(p => esDeuda(p.dias)),
-                ayuda: `deuda: lo vencido hace más de ${DEUDA_DIAS} días, tareas y casillas. No va en «esta semana» ni en lo urgente del día; sigue en «todas» y en «vencidas»` },
-            { clave: 'estrella', nombre: I.estrella, cuenta: cuenta(p => !!p.fila.estrella), ayuda: 'con estrella' },
-            { clave: 'encurso', nombre: 'en curso', cuenta: cuenta(p => p.enCurso), ayuda: 'en curso: un hilo la está trabajando' },
-            { clave: 'sinfecha', nombre: 'sin fecha', cuenta: cuenta(p => p.dias === null) },
-        ];
-        // los filtros (componentes/filtros.ts), en una fila: el modo a la vista, porque se cambia seguido; el área y el
-        // responsable plegados (lo que rige y un ⌄, el resto en un menú), porque se eligen una vez y se dejan. Lo que
-        // rige lo pone la vista con lo recordado (vista.ts, `aplicarTareas`)
-        const plegar = (g: GrupoFiltro | null): GrupoFiltro[] => g ? [{ ...g, plegado: true }] : [];
-        const grupos: GrupoFiltro[] = [{ clave: 'modo', nombre: 'qué mirar', opciones: modos, activa: 'semana', siempre: 'semana' },
-            ...plegar(grupoAreas(lista.map(p => p.fila.area ?? ''))),
-            ...plegar(grupoDuenos(lista.map(p => [p.fila.dueno ?? '', !!p.fila.proveedor] as [string, boolean])))];
-        // cuándo se leyeron: el proveedor se consulta solo cada 5 minutos, y «actualizar» lo fuerza ya
-        const leido = leidoProveedores();
-        const hace = leido ? Math.round((Date.now() - leido) / 60000) : -1;
-        // en la barra, nada de eso a la vista: cuántas, en el globo del título (el buscador las cuenta); cuándo, en el de ↻
-        this.barraLista = { ayuda: `${lista.length} tareas`, leido: hace < 0 ? 'sin leer' : hace === 0 ? 'leídas recién' : `leídas hace ${hace} min` };
-        // arriba, las herramientas de la lista (buscar y ordenar, como en la barra de hilos); debajo, los filtros, cada
-        // opción con su cuenta. Las filas son ítems (fila-tarea.ts): ya no hay columnas con nombre, el orden va en su grupo
-        const ordenes: OpcionOrden[] = [
-            { clave: 'dias', icono: I.fecha, ayuda: 'fecha límite: lo más vencido arriba, lo sin fecha al final' },
-            { clave: 'pri', icono: I.urgencia, ayuda: 'prioridad, la más alta arriba' },
-            { clave: 'est', icono: I.estrella, ayuda: 'estrella: las señaladas arriba' },
-            { clave: 'proy', icono: I.carpeta, ayuda: 'proyecto' },
-            { clave: 'resp', icono: I.persona, ayuda: 'responsable' },
-            { clave: 'ref', icono: I.etiqueta, ayuda: 'código, lo más nuevo arriba' },
-            { clave: 'alfa', icono: I.alfabetico, ayuda: 'el texto, alfabético' },
-        ];
-        const h = ['<div id="revisar" class="lista-tareas">',
-            barraBuscar({ id: 'buscar-t', placeholder: 'tareas', atajo: '/', cuenta: { id: 'tareas-t-cuenta' }, claseBarra: 'herram',
-                ayuda: 'buscar en el código, el texto, el proyecto y el responsable · ⏎ abre la primera · ⎋ borra',
-                herramientas: orden({ grupo: 'tareas', opciones: ordenes, activa: '' }) }),
-            filtros({ grupos })];
-        if (!lista.length) h.push('<div class="vacio">nada pendiente</div>');
-        h.push('<div id="tareas-t">');
-        for (const p of lista) h.push(this.filaTarea(p, esRev(p), deLaSemana(p)));
-        h.push('<div id="tareas-t-vacio" class="vacio" hidden></div><div id="tareas-t-mas" class="vacio clic" hidden></div></div></div>');
-        return h;
+        return filaTarea(p, { proyecto: proy ? { nombre: proy.nombre, corto, ruta: proy.ruta } : null, rev });
     }
 
     /** La pestaña de un proveedor que la declara (un feed): sus ítems en una lista, con la
@@ -804,8 +854,10 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         const k = roles[campo];
         if (k === undefined) return { error: `su proveedor no deja cambiar ${campo}` };
         const antes = editables[campo]?.valor ?? '';
-        const texto = !valor && (campo === 'dueno' || campo === 'espera') ? 'none' : valor;
-        const r = await cli.accionTarea(f.id, f.proveedor, k, texto, version);
+        const texto = !valor && (campo === 'dueno' || campo === 'espera' || campo === 'mundo') ? 'none' : valor;
+        // desde cuándo se muestra: si es después de cuándo vence, se pregunta qué pasa con el plazo. Vacío es desde ya
+        const r: cli.Respuesta<unknown> = campo !== 'desde' || !f.pagina.direccion ? await cli.accionTarea(f.id, f.proveedor, k, texto, version)
+            : (await posponerDeFicha(f.id, f.pagina, valor || iso(fechasDeSiempre().hoy)))?.r ?? { error: 'quedó como estaba' };
         const releida = await cli.tarea(f.id, f.proveedor);
         this.puestos.clear();
         if (releida.datos && this.ficha?.id === f.id) {
@@ -819,8 +871,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
             }
             return { error: r.error ?? 'no se pudo' };
         }
-        olvidarDia();
-        void this.t.actualizar(true);
+        void this.t.actualizar();
         const ahora = releida.datos ? camposDeFicha(releida.datos, yo.persona).editables[campo]?.valor ?? valor : valor;
         return { datos: { direccion: dir, campo, valor: ahora, antes, version: releida.datos?.version ?? '', cambio: true, deshecho: false,
             subir: true, espera: 0, archivo: '' } };
@@ -854,7 +905,10 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         const dir = `tarea:${f.id}`;
         const datos = campos.detalle(dir, ['estado', ...Object.keys(roles)].filter(k => campos.campoDe(dir, k)));
         // con sus campos, el subtítulo dice solo lo que no es uno de ellos (su proyecto): lo demás ya está en sus filas
-        const subtitulo = !p.subtitulo ? '' : datos ? esc(restoDelSubtitulo(p.subtitulo, Object.keys(roles))) : this.subtituloFicha(p, puestas);
+        const suya = this.t.dia()?.pendientes.find(x => x.direccion === dir), sube = suya?.sube;
+        const subtitulo = [!p.subtitulo ? '' : datos ? esc(restoDelSubtitulo(p.subtitulo, Object.keys(roles))) : this.subtituloFicha(p, puestas),
+            // sus campos dicen la prioridad de su archivo; si subió sola, la de hoy y por qué
+            sube ? esc(`hoy P${suya!.prioridad}: ${sube.por}`) : ''].filter(Boolean).join(' · ');
         this.t.teclas.clear();
         let n = 0;
         const acciones = (p.acciones ?? []).map((a, k) => ({ a, k }));
@@ -976,7 +1030,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         this.fichas.delete(`${f.proveedor}:${f.id}`);
         const releida = error ? undefined : await cli.tarea(f.id, f.proveedor);
         if (releida?.datos) this.fichas.set(`${f.proveedor}:${f.id}`, { pagina: releida.datos, hora: Date.now() });
-        if (!error) { olvidarDia(); void this.t.actualizar(true); }
+        if (!error) void this.t.actualizar();
         if (this.t.pantalla === 'tarea' && this.ficha?.id === f.id) {
             this.ficha.pagina = releida?.datos ?? this.ficha.pagina;
             this.pintarFicha();
@@ -1030,7 +1084,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         const yaPuesto = new Set(puestas);
         const f = this.ficha;
         const d = this.t.dia();
-        const fila = f && d ? pendientes(d).find(q => q.fila.proveedor === f.proveedor && (q.fila.id || q.ref) === f.id) : undefined;
+        const fila = f && d ? todasDe(d).find(q => q.fila.proveedor === f.proveedor && (q.fila.id || q.ref) === f.id) : undefined;
         /** `dicho`: cómo lo escribe el proveedor, si se sabe; `otro`: lo que va al final si no aparece */
         const pinchar = (rol: string, dicho: string, otro: string, ayuda: string) => {
             if (yaPuesto.has(rol)) return;
@@ -1043,7 +1097,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         };
         pinchar('prioridad', enSubtitulo(p.subtitulo ?? '', 'prioridad'), '', 'cambiar la prioridad');
         const fecha = fila?.cuando.slice(0, 10) ?? '';
-        pinchar('fecha', fecha && `vence ${fecha}`, !fila ? 'cambiar la fecha' : fecha ? `vence ${fecha}` : 'sin fecha', 'cambiar la fecha');
+        pinchar('fecha', fecha && `vence ${fecha}`, !fila ? 'cambiar la fecha' : fecha ? `vence ${fecha}` : 'sin fecha', 'cambiar cuándo vence');
         const espera = esc(enSubtitulo(p.subtitulo ?? '', 'espera'));
         pinchar('espera', espera && `espera a ${espera}`, '', 'cambiar a quién espera');
         const dueno = esc(fila?.fila.dueno ?? '');
@@ -1058,7 +1112,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         const a = f?.pagina?.acciones?.[k];
         if (!f || !a) return;
         const tipo = a.tipo ?? 'comando';
-        if (tipo === 'hilo') { await llevarPendiente(f.ref, false, f.proveedor); return; }
+        if (tipo === 'hilo') { await llevarTarea(f.ref, false, f.proveedor); return; }
         if (tipo === 'abrir') { if (a.enlace) await abrirEnlace(a.enlace); return; }
         if (esEscribir(a)) { await this.instruccionFicha(); return; }
         // con la versión de la ficha que se está mirando: si la tarea cambió desde entonces, no se hace
@@ -1076,8 +1130,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         // abrió un hilo (hecha y procesar ahora): se va a él, que es donde sigue el trabajo
         if (r.datos.hilo) {
             this.decididas.add(f.id);
-            olvidarDia();
-            void this.t.actualizar(true);
+            void this.t.actualizar();
             await modelo.sondear();
             await ui.mostrarTerminal();
             return;
@@ -1096,8 +1149,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
                 this.decididas.add(f.id);
                 leer.olvidarBorrador(`leer:${f.proveedor}:${f.id}`);
             }
-            olvidarDia();
-            void this.t.actualizar(true);
+            void this.t.actualizar();
             if (this.t.pantalla === 'tarea' && this.ficha?.id === f.id) {
                 this.ficha.pagina = releida.datos ?? this.ficha.pagina;
                 this.pintarFicha();
@@ -1106,14 +1158,13 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         }
         // en un feed, correr una acción es decidir sobre el ítem: pasa al siguiente
         const sigueViva = !this.fichaDesde.startsWith('pestana:') && !!releida.datos?.bloques.some(b => b.destacado);
-        olvidarDia();
-        void this.t.actualizar(true);
+        void this.t.actualizar();
         // abierta desde afuera, no se pasa a la siguiente propuesta: se queda en esta
         if (eraPropuesta && !sigueViva && this.fichaDesde !== 'fuera') {
             this.decididas.add(f.id);
             if (await this.otraPropuesta(1)) return;
             // era la última: de vuelta a la lista de donde se vino, que ahora dice «nada que decidir»
-            if (this.fichaDesde === 'revisar') { await this.abrirRevisar(); return; }
+            if (this.fichaDesde === 'revisar') { await this.t.accion('revisar'); return; }
             if (this.fichaDesde.startsWith('pestana:')) { await this.abrirPestana(this.fichaDesde.slice(8)); return; }
         }
         if (this.t.pantalla === 'tarea' && this.ficha?.id === f.id) {
@@ -1140,7 +1191,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
             ? { label: 'instrucción…', k, icono: I.instruccion, color: C.agente, description: 'mandársela a su hilo, a uno nuevo, a otro o a un agente' }
             : {
                 label: a.nombre, k, icono: iconoDe(a)[0], color: iconoDe(a)[1],
-                description: [a.rol === 'fecha' ? 'elige la fecha' : a.opciones?.length ? 'elige de una lista' : a.pide ? `pide ${a.pide}` : '', a.confirmar ? 'pide confirmación' : '',
+                description: [a.rol === 'fecha' || a.rol === 'desde' ? 'elige la fecha' : a.opciones?.length ? 'elige de una lista' : a.pide ? `pide ${a.pide}` : '', a.confirmar ? 'pide confirmación' : '',
                     a.tipo === 'hilo' ? 'abre su hilo' : a.mensaje ? 'le escribe a Claude' : ''].filter(Boolean).join(' · '),
             });
         const elegida = await ui.menu(items, donde, nombreTarea(id, pagina?.titulo));
@@ -1148,7 +1199,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         const a = acciones[elegida.k];
         if (esEscribir(a)) { await this.instruccionFila(proveedor, id, ref); return; }
         const tipo = a.tipo ?? 'comando';
-        if (tipo === 'hilo') { await llevarPendiente(ref, false, proveedor); return; }
+        if (tipo === 'hilo') { await llevarTarea(ref, false, proveedor); return; }
         if (tipo === 'abrir') { if (a.enlace) await abrirEnlace(a.enlace); return; }
         let texto = '';
         const elegido = await elegirPorRol(a, nombreTarea(id, pagina?.titulo), pagina?.subtitulo ?? '');
@@ -1161,27 +1212,29 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
             texto = escrito;
         }
         if (a.confirmar) {
-            const si = await ui.aviso(`¿${a.nombre}? ${pagina?.titulo ?? id}`, a.nombre, { foco: 'cancelar', destruye: DESTRUYE.test(a.nombre) });
-            if (si !== a.nombre) return;
+            const razon = await confirmarAccion(a, pagina?.titulo ?? id);
+            if (razon === undefined) return;
+            texto = razon || texto;
         }
         const r = await ui.progreso({ titulo: `telar: ${a.nombre} · ${id}…` },
             () => cli.accionTarea(id, proveedor, elegida.k, texto));
         if (!r.datos) { void ui.aviso(`telar: ${r.error ?? `no pude: ${a.nombre}`}`); return; }
         this.fichas.delete(`${proveedor}:${id}`);
         // la cerró: sale de lo que se ve al tiro, en la lista de donde se abrió el menú (Táctica, un bloque…)
-        if (CIERRAN.has(a.rol ?? '')) { salio(proveedor, id); this.t.render(); } else olvidarDia();
+        if (CIERRAN.has(a.rol ?? '')) { salio(proveedor, id); this.t.render(); }
         if (r.datos.hilo) {
             this.decididas.add(id);
-            void this.t.actualizar(true);
+            void this.t.actualizar();
             await modelo.sondear();
             await ui.mostrarTerminal();
             return;
         }
         const releida = await cli.tarea(id, proveedor);
         if (releida.datos) this.fichas.set(`${proveedor}:${id}`, { pagina: releida.datos, hora: Date.now() });
-        if (!releida.datos?.bloques.some(b => b.destacado)) this.decididas.add(id);
+        // la que traía una propuesta y ya no: decidida (← → la saltan). Las demás siguen en las listas
+        if (pagina?.bloques.some(b => b.destacado) && !releida.datos?.bloques.some(b => b.destacado)) this.decididas.add(id);
         ui.estado(`${id}: ${a.nombre}`, 5000);
-        await this.t.actualizar(true);
-        if (this.t.pantalla === 'revisar') this.pintarLista();
+        await this.t.actualizar();
+        this.t.render();
     }
 }

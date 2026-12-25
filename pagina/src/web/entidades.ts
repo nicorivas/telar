@@ -5,6 +5,7 @@
 // (`telar objeto`); un tipo que la página conoce a medias (el agente) pide las dos: las suyas y, después, las del
 // servidor. Y abajo, lo de toda entidad (copiar su dirección).
 
+import { correrDeObjeto } from './accion-objeto';
 import { C, I } from './iconos';
 import * as cli from '../cli';
 import type { Opcion } from './ui';
@@ -35,7 +36,7 @@ export function partir(direccion: string): [string, string] {
 }
 
 /** Las acciones que el servidor da para una entidad de un tipo que la página no conoce (`telar objeto`): cada una
- *  pide sus parámetros y corre en el servidor. */
+ *  pide sus parámetros y corre en el servidor (web/accion-objeto.ts). */
 async function delServidor(direccion: string): Promise<{ titulo: string; acciones: AccionEntidad[] } | undefined> {
     const r = await cli.objeto(direccion);
     if (!r.datos) return undefined;
@@ -44,26 +45,7 @@ async function delServidor(direccion: string): Promise<{ titulo: string; accione
         titulo: o.titulo || direccion,
         acciones: (o.acciones ?? []).map(a => ({
             label: a.nombre, description: a.descripcion ?? '', icono: I.abrir, color: C.otro,
-            hacer: async () => {
-                const params: Record<string, string> = {};
-                for (const [nombre, ayuda] of Object.entries(a.params ?? {})) {
-                    // con opciones (los productos, los estados), se elige de una lista; si no, se escribe
-                    const opciones = a.opciones?.[nombre];
-                    if (opciones?.length) {
-                        const elegida = await ui.elegir(opciones.map(x => ({ label: x.nombre, description: x.valor === x.nombre ? '' : x.valor, valor: x.valor })),
-                            { titulo: `${o.titulo} · ${a.nombre}: ${nombre}` });
-                        if (!elegida) return;
-                        params[nombre] = elegida.valor;
-                        continue;
-                    }
-                    const v = await ui.campo({ titulo: `${o.titulo} · ${a.nombre}`, ayuda: `${nombre}: ${ayuda}`, valor: ayuda });
-                    if (v === undefined) return;
-                    params[nombre] = v;
-                }
-                const hecho = await cli.accionObjeto(direccion, a.nombre, params, o.version ?? '');
-                if (!hecho.datos) void ui.falla(`telar: ${hecho.error ?? `no pude: ${a.nombre}`}`);
-                else ui.estado(String((hecho.datos as { resultado?: { texto?: string } }).resultado?.texto ?? `${o.titulo}: ${a.nombre}`), 6000);
-            },
+            hacer: () => correrDeObjeto(o, a),
         })),
     };
 }

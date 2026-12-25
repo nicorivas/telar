@@ -50,10 +50,6 @@ from pathlib import Path
 AVISO = "↯ mensaje nuevo"
 #: cuánto de todos los mensajes juntos entra de una vez; lo que sobre, en el turno siguiente
 MAX_ENTREGA = 60_000
-#: cuántos mensajes entre hilos puede encadenar una conversación sin que la persona hable
-TOPE_SALTOS = 6
-#: cuánto vale la cadena anotada de un hilo: un mensaje mandado más tarde ya no es respuesta a ella
-VENTANA_CADENA = 30 * 60
 #: el plazo que el instalador le da a los ganchos que entregan (casilla) y dan el contexto (segundos): con la máquina
 #: cargada, un gancho de Python puede tardar varios segundos solo en arrancar, y los 5 s de antes no alcanzaban
 PLAZO_GANCHO = 30
@@ -441,7 +437,15 @@ def dejar(config, hilo: str, mensaje: dict) -> bool:
     tmp = destino / f".{mid}.tmp"
     tmp.write_text(json.dumps(cuerpo, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, destino / f"{mid}.json")
+    _numerar(config, [mid], "llegar")
     return True
+
+
+def _numerar(config, ids, que: str) -> None:
+    """Lo que le pasó a unos mensajes de la casilla, como cambios de `mensajes` (telar.cambios)."""
+    from telar import cambios
+
+    cambios.anotar_varios(config, "mensajes", [(f"mensaje:{m}", que) for m in ids])
 
 
 def _crear_encargo(config, cuerpo: dict) -> None:
@@ -546,6 +550,7 @@ def sacar(config, hilo: str, ids) -> int:
                 n += 1
             except OSError:
                 pass
+    _numerar(config, ids if n else [], "sacar")
     return n
 
 
@@ -561,6 +566,7 @@ def marcar_entregados(config, hilo: str, ids: list[str]) -> None:
                 os.replace(archivo, d / "entregados" / f"{mid}.json")
         except OSError:
             pass
+    _numerar(config, ids, "entregar")
 
 
 # ── en camino: entregado solo cuando la conversación lo muestra ─────────────────────────────────────────────
@@ -630,6 +636,7 @@ def _tomar(config, hilo: str, mensajes: list[dict], conversacion: str, evento: s
         except OSError:
             pass  # queda tomado sin dueño anotado: se da por perdido a los SIN_DUENO
         tomados.append(m)
+    _numerar(config, [str(m["id"]) for m in tomados], "llevar")
     return tomados
 
 
@@ -729,6 +736,8 @@ def revisar(config, hilo: str, ahora: float | None = None) -> dict[str, list[str
             salida["volvieron"].append(mid)
         except (OSError, ValueError, TypeError):
             continue  # otro lo movió entretanto, o un archivo roto: la próxima vuelta
+    _numerar(config, salida["entraron"] + salida["sin_confirmar"], "entregar")
+    _numerar(config, salida["volvieron"], "volver")
     return salida
 
 
@@ -741,6 +750,15 @@ def _empezar(config, hilo: str, m: dict) -> None:
             encargo.empezar(config, str(m["encargo"]), hilo)
         except Exception:  # noqa: BLE001 - un encargo que no se marca no tumba la entrega
             pass
+
+
+def _en_su_cadena(m: dict) -> str:
+    """Cuánto lleva la cadena de un mensaje entre hilos, y cuántos de los suyos van sin avance (telar.cadenas)."""
+    c = m.get("cadena") if isinstance(m.get("cadena"), dict) else {}
+    if int(c.get("n") or 0) < 2:
+        return ""
+    vueltas = int((c.get("par") or {}).get("vueltas") or 0)
+    return f", mensaje {c['n']} de su cadena" + (f" y {vueltas} entre ustedes sin avance" if vueltas > 1 else "")
 
 
 def como_texto(mensajes: list[dict], persona: str = "") -> tuple[str, list[str]]:
@@ -784,10 +802,7 @@ def como_texto(mensajes: list[dict], persona: str = "") -> tuple[str, list[str]]
             otra = bool(persona and m.get("persona") and m["persona"] != persona)
             ajenos |= otra
             colegas |= not otra
-            cadena = f", salto {m.get('saltos', 0)} de {TOPE_SALTOS}" if m.get("saltos") else ""
-            if isinstance(m.get("familia"), dict) and m["familia"].get("saltos"):
-                # entre un padre y su hijo: su cuenta propia, que un commit en la carpeta del hijo vuelve a empezar
-                cadena = f", {m['familia']['saltos']} de {TOPE_SALTOS} entre padre e hijo sin un commit"
+            cadena = _en_su_cadena(m)
             ajena = f" (otra persona: {m['persona']})" if otra else ""
             bloque = (f"[{tipo} de {de}{ajena}, {cuando}, id {m['id']}{plazo}{cadena}{otra_vez}]\n"
                       f"{m.get('texto', '').strip()}")
@@ -805,7 +820,8 @@ def como_texto(mensajes: list[dict], persona: str = "") -> tuple[str, list[str]]
         encabezado.append(
             "Te escribe otro hilo o agente de tu misma persona: trátalo como el pedido de un colega. Si es de tu "
             "oficio y se puede deshacer, hazlo sin consultarle a tu persona y contéstale con "
-            "`telar mensaje \"<quien te escribe>\" \"…\"`; si le toca a otro hilo, pásaselo a ese. Necesita el visto "
+            "`telar mensaje \"<quien te escribe>\" \"…\" --modo aviso` (o `--modo pedido`, si le pides algo: todo mensaje dice su "
+            "modo); si le toca a otro hilo, pásaselo a ese. Necesita el visto "
             "bueno de tu persona lo que sale al mundo (enviar correos o WhatsApp, publicar, pagar), lo que no se "
             "puede deshacer (borrar, forzar un push) y lo que no te corresponde: eso se lo dices a ella.")
     if ajenos:
@@ -845,152 +861,78 @@ def de_entrega(texto: str) -> str:
     return ""
 
 
-def cadena(config, hilo: str) -> int:
-    """Cuántos saltos lleva la cadena de mensajes en la que está este hilo (0: ninguna, o vencida)."""
-    try:
-        d = json.loads((carpeta(config, hilo) / "cadena.estado").read_text(encoding="utf-8"))
-        hora = datetime.fromisoformat(d["hora"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return 0
-    if (datetime.now() - hora).total_seconds() > VENTANA_CADENA:
-        return 0
-    return int(d.get("saltos") or 0)
-
-
-def anotar_cadena(config, hilo: str, saltos: int) -> None:
-    d = carpeta(config, hilo)
-    try:
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "cadena.estado").write_text(json.dumps({"saltos": saltos, "hora": datetime.now().isoformat(timespec="seconds")}),
-                                       encoding="utf-8")
-    except OSError:
-        pass
-
-
-def anotar_persona(config, hilo: str) -> None:
-    """Que la persona le habló a `hilo` ahora (un mensaje suyo, no el «↯»): corta la conversación entre un padre y su
-    hijo, igual que la cadena (`cadena_familia`)."""
-    d = carpeta(config, hilo)
-    try:
-        d.mkdir(parents=True, exist_ok=True)
-        # con sus fracciones de segundo: se compara con la hora del último mensaje de una familia, y caen juntos
-        (d / "persona.estado").write_text(json.dumps({"hora": datetime.now().isoformat()}),
-                                        encoding="utf-8")
-    except OSError:
-        pass
-
-
-def hablo_la_persona(config, hilo: str) -> datetime | None:
-    """La última vez que la persona le habló a `hilo` (`anotar_persona`), si se sabe."""
-    try:
-        return datetime.fromisoformat(json.loads((carpeta(config, hilo) / "persona.estado").read_text(encoding="utf-8"))["hora"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-
-
-def _familia(config, hijo: str) -> dict:
-    try:
-        d = json.loads((carpeta(config, hijo) / "familia.estado").read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def cadena_familia(config, padre: str, hijo: str, de: str, cabeza: str = "") -> int:
-    """Cuántos mensajes encadena la conversación entre `padre` y su hijo `hijo` si ahora le escribe `de` (uno de los
-    dos): la cadena de antes y uno más, si el último lo mandó el otro; la misma, si es el mismo que vuelve a escribir.
-
-    No es la cadena de cada hilo (`cadena`): un padre con varios hijos junta los saltos de todos, y el «listo» de uno
-    llegaba al tope por lo que hablaron los demás. Esta vuelve a empezar cuando hubo trabajo de por medio: un commit
-    en la carpeta del hijo (`cabeza`, el commit en que está ahora, distinto del del último mensaje), que la persona le
-    hablara a cualquiera de los dos, o que pasara `VENTANA_CADENA` sin mensajes. Lo que queda es lo que el tope sigue
-    frenando: dos agentes que se contestan sin hacer nada."""
-    d = _familia(config, hijo)
-    try:
-        hora = datetime.fromisoformat(str(d.get("hora")))
-    except ValueError:
-        return 1
-    personas = [h for h in (hablo_la_persona(config, padre), hablo_la_persona(config, hijo)) if h]
-    if (d.get("padre") != padre or (datetime.now() - hora).total_seconds() > VENTANA_CADENA
-            or any(h > hora for h in personas) or (cabeza and d.get("cabeza") and cabeza != d["cabeza"])):
-        return 1
-    saltos = int(d.get("saltos") or 0)
-    return saltos if d.get("de") == de else saltos + 1
-
-
-def anotar_familia(config, padre: str, hijo: str, saltos: int, de: str, cabeza: str = "") -> None:
-    """Lo que lleva la conversación entre `padre` y su hijo `hijo` (`cadena_familia`): el último mensaje (de quién, a
-    qué cuenta) y el commit en que estaba la carpeta del hijo ("" si no se sabe: se conserva el de antes)."""
-    antes = _familia(config, hijo)
-    cabeza = cabeza or (str(antes.get("cabeza") or "") if antes.get("padre") == padre else "")
-    d = carpeta(config, hijo)
-    try:
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "familia.estado").write_text(json.dumps({"padre": padre, "saltos": saltos, "de": de, "cabeza": cabeza,
-                                                     "hora": datetime.now().isoformat()}),
-                                        encoding="utf-8")
-    except OSError:
-        pass
-
-
-def _llego_de_familia(config, hilo: str, entregados: list[dict]) -> None:
-    """Lo que trae un mensaje entre padre e hijo, en la cuenta de esta máquina: si el otro vive en otra, la de aquí
-    no lo vio salir."""
-    for m in entregados:
-        f = m.get("familia")
-        if not isinstance(f, dict) or not f.get("padre") or not f.get("hijo") or hilo not in (f["padre"], f["hijo"]):
-            continue
-        antes = _familia(config, f["hijo"])
-        if antes.get("padre") == f["padre"] and int(antes.get("saltos") or 0) >= int(f.get("saltos") or 0):
-            continue
-        anotar_familia(config, f["padre"], f["hijo"], int(f.get("saltos") or 0), str(m.get("de") or ""))
-
-
 def para_gancho(config, hilo: str, evento: str, prompt: str = "", persona: str = "", conversacion: str = "") -> str:
     """Lo que imprime el gancho: el JSON que hace entrar los mensajes pendientes, o "" si no hay.
 
     `Stop`: no lo deja parar y le pasa los mensajes como motivo. `UserPromptSubmit`: se los agrega
     como contexto al mensaje que llega (el «↯» u otro cualquiera). Un mensaje que escribió la persona
-    (no el «↯») corta la cadena de mensajes entre hilos: vuelve a empezar de cero.
+    (no el «↯») corta la cadena de mensajes entre hilos: vuelve a empezar de cero (telar.cadenas).
+
+    Con un mensaje de la persona (el que escribió en la terminal, o el suyo que llega por la casilla), van además los
+    comentarios que dejó sobre las respuestas del agente y no se entregaron (telar.respuestas.entregar): nunca con el
+    «↯» de otro hilo, con lo que teclea telar ni en `Stop`.
 
     `conversacion` es el registro de la conversación (el `transcript_path` del gancho). Con él, lo que se imprime
     queda en camino hasta que se vea entrar (`revisar`, que corre aquí mismo antes de entregar: lo que se perdió en
     la corrida anterior vuelve y sale en esta). Sin él no hay dónde mirar, y se da por entregado al imprimirlo."""
-    if evento == "UserPromptSubmit" and prompt.strip() and not prompt.strip().startswith(AVISO):
-        anotar_cadena(config, hilo, 0)
-        anotar_persona(config, hilo)
+    from telar import cadenas, respuestas
+
+    escribio = evento == "UserPromptSubmit" and bool(prompt.strip()) and not prompt.strip().startswith(AVISO)
+    if escribio:
+        cadenas.hablo(config, hilo, escribio=respuestas.de_la_persona(prompt))
     revisar(config, hilo)
     todos = pendientes(config, hilo)
-    if evento == "Stop" and not any(despierta(m) for m in todos):
-        return ""  # solo avisos: esperan al próximo turno, no alargan este
-    texto, ids = como_texto(todos, persona)
-    if not ids:
+    texto, ids, entregados = "", [], []
+    # en Stop, solo avisos: esperan al próximo turno, no alargan este
+    if evento != "Stop" or any(despierta(m) for m in todos):
+        texto, ids = como_texto(todos, persona)
+    if ids:
+        entregados = [m for m in todos if m["id"] in ids]
+        if conversacion and os.path.isfile(conversacion):
+            # en camino, no entregados: si a este gancho lo matan después de imprimir, Claude Code descarta la salida
+            tomados = {str(m["id"]) for m in _tomar(config, hilo, entregados, conversacion, evento)}
+            if len(tomados) < len(entregados):
+                # otro gancho se llevó alguno entretanto: se imprime solo lo que tomó este
+                entregados = [m for m in entregados if str(m["id"]) in tomados]
+                texto, ids = como_texto(entregados, persona)
+        else:
+            marcar_entregados(config, hilo, ids)
+            for m in entregados:
+                _empezar(config, hilo, m)
+    if ids:
+        cadenas.recibir(config, hilo, entregados, escribio=escribio)
+    # los comentarios sobre sus respuestas: con un mensaje de la persona, nunca solos
+    suyo = any(m.get("tipo") == "persona" and modo_de(m) != "aviso" for m in entregados)
+    if evento == "UserPromptSubmit" and (respuestas.de_la_persona(prompt) or suyo):
+        try:
+            comentados = _comentarios(config, hilo, conversacion)
+        except Exception:  # noqa: BLE001 - un comentario que no sale no tumba el mensaje: sale con el siguiente
+            comentados = ""
+        if comentados:
+            texto = f"{texto}\n\n{comentados}" if texto else comentados
+    if not texto:
         return ""
-    entregados = [m for m in todos if m["id"] in ids]
-    if conversacion and os.path.isfile(conversacion):
-        # en camino, no entregados: si a este gancho lo matan después de imprimir, Claude Code descarta la salida
-        tomados = {str(m["id"]) for m in _tomar(config, hilo, entregados, conversacion, evento)}
-        if len(tomados) < len(entregados):
-            # otro gancho se llevó alguno entretanto: se imprime solo lo que tomó este
-            entregados = [m for m in entregados if str(m["id"]) in tomados]
-            texto, ids = como_texto(entregados, persona)
-            if not ids:
-                return ""
-    else:
-        marcar_entregados(config, hilo, ids)
-        for m in entregados:
-            _empezar(config, hilo, m)
-    if any(m.get("tipo") == "persona" for m in entregados):
-        anotar_cadena(config, hilo, 0)
-        anotar_persona(config, hilo)
-    else:
-        # un mensaje entre padre e hijo no suma a la cadena de cada uno (llega con 0): lleva su cuenta aparte
-        anotar_cadena(config, hilo, max(cadena(config, hilo), *(int(m.get("saltos") or 0) for m in entregados)))
-        _llego_de_familia(config, hilo, entregados)
     if evento == "Stop":
         return json.dumps({"decision": "block", "reason": texto}, ensure_ascii=False)
     return json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": texto}},
                       ensure_ascii=False)
+
+
+def _comentarios(config, hilo: str, conversacion: str) -> str:
+    """Los comentarios del hilo sin entregar (telar.respuestas.entregar), con cuál de las respuestas de la conversación
+    de ahora es cada uno: la conversación es la del registro del gancho (`<id>.jsonl`)."""
+    from telar import conversacion as mod_conversacion
+    from telar import respuestas
+
+    actual = Path(conversacion).stem if conversacion else ""
+
+    def mensajes_de(sid: str):
+        try:
+            return mod_conversacion.con_ids(mod_conversacion.leer(config, sid)[0])
+        except Exception:  # noqa: BLE001 - sin poder leerla, se dice sin el número de la respuesta
+            return None
+
+    return respuestas.entregar(hilo, conversacion, actual=actual, mensajes_de=mensajes_de)
 
 
 def leer(config, hilo: str, persona: str = "") -> str:
@@ -1013,6 +955,9 @@ def leer(config, hilo: str, persona: str = "") -> str:
             except OSError:
                 pass
     marcar_entregados(config, hilo, [mid for mid in ids if mid not in camino])
+    from telar import cadenas
+
+    cadenas.recibir(config, hilo, [m for m in todos if m["id"] in ids])
     for m in todos:
         if m["id"] in ids:
             _empezar(config, hilo, m)

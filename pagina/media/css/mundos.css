@@ -12,7 +12,12 @@
      cabecera y la del pie.
    · Con «reducir movimiento», nada se mueve: el color cambia y ya.
    · En el teléfono, o si la ventana no alcanza el ancho de todas, una bajo otra.
-   Los tokens, --mundos-… en tokens.css. `.es-hover` y `.es-foco` son los mismos estados puestos a mano (el catálogo). */
+   Los tokens, --mundos-… en tokens.css. `.es-hover` y `.es-foco` son los mismos estados puestos a mano (el catálogo).
+
+   La ventana de modos (src/componentes/modos-ventana.ts; lo vivo, src/web/modos-ventana.ts) es su hermana: la misma
+   grilla y las mismas tarjetas (`.mt-…`, componentes/eleccion.ts), en una sola columna y sin arte. Cada fila, su número,
+   su ícono, su nombre y qué hace; el color es el violeta de un modo (--modos-c), el de ahora en él. En el teléfono, la
+   pantalla entera y cada fila del alto táctil. Los tokens, --modos-… en tokens.css. */
 
 .ventana.ventana-mundos {
   --mt-n: 3;
@@ -130,8 +135,63 @@
 .angosto .mt-lienzo { padding-block: var(--e-2); }
 .angosto .ventana-mundos :is(.mt-tecla, .mt-teclas) { display: none; }
 
+/* ── la ventana de modos ── */
+
+.ventana.ventana-modos {
+  width: min(var(--modos-ventana-ancho), 100vw - 2 * var(--ventana-margen));
+
+  & .ventana-cabecera { padding-bottom: var(--e-2); }
+  & .ventana-cuerpo {
+    max-height: var(--mundos-alto);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border-top: var(--borde);
+  }
+  & .ventana-iconos { color: var(--texto-tenue); }
+  & .botonera { margin-top: 0; }
+  & .mt-teclas { color: var(--texto-tenue); }
+}
+
+/* cada fila: el nombre en el color del texto y el ícono tenue; la de ahora, los dos en el violeta de un modo. Una grilla
+   de cuatro columnas (el número, el ícono, el nombre y «ahora»): qué hace va bajo el nombre, alineado con él, sin contar
+   letras (el ícono se mide en otra letra) */
+.mv-tarjeta {
+  --c: var(--modos-c);
+
+  /* de lado a lado, el aire de la cabecera de la ventana: el número (o, en el teléfono, el ícono) bajo su ícono */
+  & .mt-texto { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: baseline; padding-inline: var(--item-pad-x); }
+  & .mt-linea { display: contents; }
+  & .mt-tecla { grid-column: 1; margin-inline-end: 1ch; }
+  & .mv-icono { grid-column: 2; margin-inline-end: 1ch; color: var(--texto-tenue); transition: color var(--mundos-luz-dura) ease; }
+  & .mt-nombre { grid-column: 3; color: var(--texto); }
+  & .mt-ahora { grid-column: 4; margin-inline-start: 1ch; }
+  & .mv-que { grid-column: 3 / -1; }
+  &.puesto :is(.mt-nombre, .mv-icono) { color: var(--c); }
+  &:is(:hover, :focus, .es-hover, .es-foco) .mv-icono { color: var(--c); }
+}
+.mv-que { overflow: hidden; color: var(--texto-tenue); text-overflow: ellipsis; white-space: nowrap; }
+
+/* en el teléfono, la pantalla entera (sin margen ni marco, el pie abajo) y cada fila del alto táctil; sin números (se
+   toca) */
+.angosto dialog.ventana-dialogo.ventana-modos-dialogo {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+
+  & > .ventana { width: 100vw; height: 100dvh; max-height: none; border: 0; box-shadow: none; }
+  & .ventana-cuerpo { max-height: none; }
+}
+.angosto .ventana-modos {
+  & .mt-tarjeta { justify-content: center; min-block-size: var(--tactil); }
+  & .mt-texto { padding-block: var(--e-1); }
+  & :is(.mt-tecla, .mt-teclas) { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mt-tarjeta,
   .mt-arte,
-  .mt-tecla { transition: none; }
+  .mt-tecla,
+  .mv-icono { transition: none; }
 }

@@ -7,7 +7,7 @@
 //
 // - **Abrir**: un clic en un campo (o ⏎ o espacio con el foco en él) abre su editor junto al valor: el menú de la casa
 //   para una lista, una persona o una fecha (con su filtro; la de ahora con ✓, y el menú abre en ella); aquí mismo, para
-//   un texto o un número. El círculo de un estado abre el mismo menú junto a él (nunca cicla). Uno que no se cambia
+//   un texto o un número (en una lista o una tabla, en su celda: lo que no sirve lo dice el pie). El círculo de un estado abre el mismo menú junto a él (nunca cicla). Uno que no se cambia
 //   dice por qué.
 // - **Escribir** un texto o un número: ⏎ o ⌘⏎ guardan, si sirve (si no, dice por qué y sigue); ⎋, ⇥ o un clic afuera
 //   dejan lo de antes: no se guarda a medias. En un número, ↑ ↓ suben y bajan de a uno.
@@ -67,7 +67,8 @@ export const DESHACER_MS = 8000;
 const DESHECHO_MS = 3000;
 
 interface Ultimo { k: string; dir: string; campo: string; forma: Forma; cambio: CE.Cambio; hasta: number }
-interface Editando { k: string; dir: string; campo: string; forma: Forma; escrito: string; problema?: string }
+/** `previa`: la celda como estaba antes de escribir en ella (se vuelve a ella sin redibujar la lista) */
+interface Editando { k: string; dir: string; campo: string; forma: Forma; escrito: string; problema?: string; previa?: string }
 
 const clave = (dir: string, campo: string): string => `${dir}\u0000${campo}`;
 const sel = (dir: string, campo: string): string => `.campo[data-de="${CSS.escape(dir)}"][data-campo="${CSS.escape(campo)}"]`;
@@ -154,7 +155,9 @@ export function celda(dir: string, campo: string, o: { html?: string; vacio?: st
     if (!x) return '';
     const k = clave(dir, campo);
     const html = o.html ?? (!x.valor && o.vacio !== undefined ? `<span class="campo-vacio">${esc(o.vacio)}</span>` : undefined);
-    return CE.campoCelda({ campo: x.c, valor: x.valor, de: dir, estado: editando?.k === k && editando.forma === 'celda' ? 'editando' : estados.get(k),
+    const ed = editando?.k === k && editando.forma === 'celda' ? editando : null;
+    return CE.campoCelda({ campo: x.c, valor: x.valor, de: dir, estado: ed ? 'editando' : estados.get(k),
+        ...(ed && seEscribe(x.c) ? { escrito: ed.escrito, problema: ed.problema } : {}),
         ...(html !== undefined ? { html } : {}), ...(o.elegida ? { elegida: true } : {}) });
 }
 
@@ -164,9 +167,15 @@ export function detalle(dir: string, campos: string[], extra: string[] = []): st
     return CE.campos([...campos.map(c => fila(dir, c)), ...extra]);
 }
 
+/** Si se escribe ahí mismo (un texto, un número); los demás se eligen en el menú. */
+const seEscribe = (c: CE.Campo): boolean => c.tipo === 'texto' || c.tipo === 'numero';
+
 /** La línea de cambio de lo que se cambió en una lista o una tabla (al pie), o en la línea de arriba de un detalle (de
- *  ese objeto); "" si no hay. */
+ *  ese objeto); lo que no está bien de lo que se escribe en una celda, también al pie; "" si no hay. */
 export function linea(forma: 'celda' | 'cab', dir?: string): string {
+    if (forma === 'celda' && editando?.forma === 'celda' && editando.problema) {
+        return `<div class="campo-linea al-pie tono-peligro" role="alert">${esc(campoDe(editando.dir, editando.campo)?.o.titulo ?? '')} · ${esc(editando.problema)}</div>`;
+    }
     const u = vigente();
     if (!u || u.forma !== forma || (dir && u.dir !== dir)) return '';
     const x = campoDe(u.dir, u.campo);
@@ -184,6 +193,7 @@ function repintar(lista: boolean, foco?: { dir: string; campo: string; entrada?:
     if (!sup) return;
     const antes = foco ?? focoActual();
     sup.repintar({ lista });
+    if (editando?.forma === 'celda') { enfocarEscrito(); return; }
     if (!antes) return;
     const el = document.querySelector<HTMLElement>(sel(antes.dir, antes.campo));
     if (!el) return;
@@ -196,6 +206,31 @@ function focoActual(): { dir: string; campo: string; entrada?: boolean } | undef
     const a = document.activeElement as HTMLElement | null;
     const f = a?.closest<HTMLElement>('.campo[data-de][data-campo]');
     return f ? { dir: f.dataset.de!, campo: f.dataset.campo!, entrada: a?.classList.contains('campo-input') } : undefined;
+}
+
+/** La celda en que se escribe, dibujada en su lugar (sin redibujar la lista). Guarda cómo estaba, para volver. */
+function dibujarCelda(): void {
+    const ed = editando;
+    const el = ed && document.querySelector<HTMLElement>(selCelda(ed.dir, ed.campo));
+    if (!ed || !el) return;
+    if (ed.previa === undefined) {
+        // el globo guarda aparte el `title` de lo que está bajo el mouse (web/globo.ts): que no se pierda
+        const c = el.cloneNode(true) as HTMLElement;
+        const de = [el, ...el.querySelectorAll<HTMLElement>('*')];
+        [c, ...c.querySelectorAll<HTMLElement>('*')].forEach((x, i) => { if (de[i].title) x.setAttribute('title', de[i].title); });
+        ed.previa = c.outerHTML;
+    }
+    el.outerHTML = celda(ed.dir, ed.campo);
+}
+
+/** El foco en lo que se escribe (en una celda o en la fila de un detalle), con el cursor al final: lo pide también el
+ *  dashboard, que redibuja todo cada tanto (vistas/dashboard/vista.ts). */
+export function enfocarEscrito(): void {
+    if (!editando) return;
+    const i = document.querySelector<HTMLInputElement>(`${(editando.forma === 'celda' ? selCelda : sel)(editando.dir, editando.campo)} .campo-input`);
+    if (!i || document.activeElement === i) return;
+    i.focus({ preventScroll: true });
+    i.setSelectionRange(i.value.length, i.value.length);
 }
 
 // ── guardar y deshacer ──
@@ -239,7 +274,8 @@ export async function guardar(dir: string, campo: string, valor: string, forma: 
         sup.poner(dir, campo, r.datos.valor, r.datos.version);
         if (!r.datos.cambio) { estados.delete(k); repintar(true); return; }
         estados.set(k, 'guardado');
-        ponerUltimo({ k, dir, campo, forma, cambio: { antes: r.datos.antes, ahora: r.datos.valor, ...(r.datos.subir ? {} : { local: true }) },
+        ponerUltimo({ k, dir, campo, forma, cambio: { antes: r.datos.antes, ahora: r.datos.valor, ...(r.datos.subir ? {} : { local: true }),
+            ...(r.datos.orden ? { fuente: r.datos.orden } : {}) },
             hasta: Date.now() + DESHACER_MS });
     } else if (r.estado === 409) {
         // otro lo cambió mientras se miraba: se ve lo suyo, y nada se pisó
@@ -293,7 +329,15 @@ export async function editar(dir: string, campo: string, forma: Forma, junto?: E
     if (x.c.soloLectura) { avisar(`${x.c.nombre}: ${x.c.soloLectura}`); return; }
     if (editando) cancelarEscrito(false);
     const k = clave(dir, campo);
-    if (x.c.tipo === 'texto' || x.c.tipo === 'numero') {
+    if (seEscribe(x.c) && forma === 'celda' && document.querySelector(selCelda(dir, campo))) {
+        // en una lista o una tabla, en su celda: la lista no se redibuja (no se corre ni pierde su lugar)
+        editando = { k, dir, campo, forma, escrito: x.valor };
+        dibujarCelda();
+        enfocarEscrito();
+        document.querySelector<HTMLInputElement>(`${selCelda(dir, campo)} .campo-input`)?.select();
+        return;
+    }
+    if (seEscribe(x.c)) {
         editando = { k, dir, campo, forma: 'fila', escrito: x.valor };
         repintar(false, { dir, campo, entrada: true });
         document.querySelector<HTMLInputElement>(`${sel(dir, campo)} .campo-input`)?.select();
@@ -319,6 +363,13 @@ function terminarEscrito(): void {
     const x = ed && campoDe(ed.dir, ed.campo);
     if (!ed || !x) return;
     const v = CE.validar(x.c, ed.escrito);
+    if (ed.forma === 'celda') {
+        if ('problema' in v) { ed.problema = v.problema; dibujarCelda(); repintar(false); return; }
+        if (v.valor === x.valor) { cancelarEscrito(false); return; }
+        editando = null;
+        void guardar(ed.dir, ed.campo, v.valor, 'celda');
+        return;
+    }
     if ('problema' in v) { ed.problema = v.problema; repintar(false, { dir: ed.dir, campo: ed.campo, entrada: true }); return; }
     editando = null;
     if (v.valor === x.valor) { repintar(false, { dir: ed.dir, campo: ed.campo }); return; }
@@ -330,6 +381,13 @@ function cancelarEscrito(foco = true): void {
     const ed = editando;
     if (!ed) return;
     editando = null;
+    if (ed.forma === 'celda' && ed.previa !== undefined) {
+        // vuelve como estaba, sin redibujar la lista: el clic que la soltó sigue a donde iba
+        const el = document.querySelector<HTMLElement>(selCelda(ed.dir, ed.campo));
+        if (el) el.outerHTML = ed.previa;
+        if (ed.problema) repintar(false);
+        return;
+    }
     repintar(false, foco ? { dir: ed.dir, campo: ed.campo } : undefined);
 }
 
@@ -350,7 +408,7 @@ function instalar(): void {
         const t = e.target as HTMLElement;
         if (t.closest?.('.campo-input')) return;
         const x = campoDe(editando.dir, editando.campo);
-        if (x && (x.c.tipo === 'texto' || x.c.tipo === 'numero')) cancelarEscrito(false);
+        if (x && seEscribe(x.c)) cancelarEscrito(false);
     }, true);
 }
 
@@ -370,7 +428,8 @@ function alClic(e: MouseEvent): void {
         // uno que no se cambia, de un objeto de la superficie: un clic dice por qué (en el teléfono no hay globo); un
         // enlace en su valor (un dato del README, el ↓ de un lienzo) sigue de largo
         const ro = t.closest<HTMLElement>('.campo.solo-lectura[data-de], .celda.solo-lectura[data-de]');
-        if (ro && sup?.objeto(ro.dataset.de ?? '') && !t.closest('a') && ro.title) { e.stopPropagation(); avisar(ro.title); }
+        // la celda de una fila que no se cambia dice por qué, y el clic sigue: la fila no hace nada con él
+        if (ro && sup?.objeto(ro.dataset.de ?? '') && !t.closest('a') && ro.title) { if (ro.classList.contains('campo')) e.stopPropagation(); avisar(ro.title); }
         return;
     }
     e.preventDefault();
@@ -401,6 +460,8 @@ function alTeclear(e: KeyboardEvent): void {
     // escribiendo un texto o un número: las teclas son del campo (no atajos)
     if (t instanceof HTMLInputElement && t.classList.contains('campo-input') && editando) {
         e.stopPropagation();
+        // (⏎ de un teclado que todavía compone una letra no termina)
+        if (e.key === 'Enter' && e.isComposing) return;
         if (e.key === 'Enter') { e.preventDefault(); terminarEscrito(); return; }
         if (e.key === 'Escape') { e.preventDefault(); cancelarEscrito(); return; }
         if (e.key === 'Tab') { cancelarEscrito(false); return; }

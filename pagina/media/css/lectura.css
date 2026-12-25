@@ -5,8 +5,11 @@
 
 @scope (.v-lectura) {
   :scope {
+    /* relativa: el botón de comentar (comentarios.css, .coment-flota) flota adentro, junto a la selección */
+    position: relative;
     overflow-y: auto;
     background: var(--bg);
+    outline: none;
   }
 
   .lectura { padding: 3rem 2rem 6rem; }
@@ -29,6 +32,13 @@
     border-left: 2px solid var(--linea);
     color: var(--dim);
     font-size: .85em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* sin conversación, el texto de su pantalla: se lee entero, partiendo las líneas largas (sin correr de lado), en la letra
+     de la terminal */
+  pre.panel {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

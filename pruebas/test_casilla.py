@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from comun import Prueba  # noqa: E402  (pone src/ en el camino)
 
+from telar import cadenas
 from telar import casilla as m
 
 
@@ -68,17 +69,25 @@ class LaCadena(Prueba):
         self.addCleanup(self.tmp.cleanup)
         self.config = SimpleNamespace(estado=Path(self.tmp.name))
 
-    def test_entregar_anota_los_saltos_y_hablar_la_persona_la_corta(self):
-        m.dejar(self.config, "Faro", {"id": "a", "de": "Secretaría", "texto": "x", "saltos": 3, "persona": "ana"})
+    def llega(self):
+        m.dejar(self.config, "Faro", {"id": "a", "de": "Secretaría", "texto": "x", "saltos": 3, "persona": "ana",
+                                      "cadena": {"id": "c1", "empezo": "Secretaría", "desde": "2026-10-22T10:00:00", "n": 3}})
         m.para_gancho(self.config, "Faro", "Stop", persona="ana")
-        self.assertEqual(m.cadena(self.config, "Faro"), 3)
+
+    def cadena(self):
+        c = cadenas.siguiente(self.config, "Faro", "Molino")
+        return c["n"], c["empezo"]
+
+    def test_entregar_anota_la_cadena_y_hablar_la_persona_la_corta(self):
+        self.llega()
+        self.assertEqual(self.cadena(), (4, "Secretaría"))
         m.para_gancho(self.config, "Faro", "UserPromptSubmit", prompt="sigue con lo tuyo", persona="ana")
-        self.assertEqual(m.cadena(self.config, "Faro"), 0)
+        self.assertEqual(self.cadena(), (1, "Faro"))
 
     def test_el_aviso_no_corta_la_cadena(self):
-        m.anotar_cadena(self.config, "Faro", 2)
+        self.llega()
         m.para_gancho(self.config, "Faro", "UserPromptSubmit", prompt=m.AVISO, persona="ana")
-        self.assertEqual(m.cadena(self.config, "Faro"), 2)
+        self.assertEqual(self.cadena(), (4, "Secretaría"))
 
     def test_un_colega_se_atiende_y_otra_persona_no(self):
         texto, _ = m.como_texto([{"id": "a", "de": "Secretaría", "texto": "x", "persona": "ana"}], "ana")

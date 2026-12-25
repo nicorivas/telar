@@ -2,7 +2,7 @@
 
 Estado: **decidido y hecho en lo principal** (13-nov-2026, sin publicar). Una sola manera de mandarle algo a un hilo
 o a un agente desde la página: la ventana «instrucción», con su ícono (`I.instruccion`, en violeta) en todas partes.
-La usan foco (las dos vistas), la ficha de una tarea (también su «escribirle a Claude»), la fila y el ⋯ de una tarea en
+La usan la lista de tareas (era foco, con sus dos vistas), la ficha de una tarea (también su «escribirle a Claude»), la fila y el ⋯ de una tarea en
 toda lista, el menú de toda entidad, el menú de una casilla en proyectos, «procesarlo en un hilo» de un ítem de un
 bloque y encargarle a un agente (su hoja y la pantalla de agentes). Falta llevar a ella lo que se lista abajo.
 
@@ -43,8 +43,8 @@ persona: lo hacía «escribirle a Claude», y ahora vale para toda instrucción 
 
 **La barra de mensaje** (24-nov): la misma instrucción en una fila al pie de una pantalla, sin abrir la ventana
 (`componentes/mensaje.ts`, `web/mensaje.ts`): manda lo mismo, al mismo destino de fábrica, y comparte el borrador de la
-cosa; no tiene skill ni «dejarla escrita». Hoy está en foco; dónde más va, en
-[componentes.md](componentes.md), «Las pestañas y la barra de mensaje».
+cosa; no tiene skill ni «dejarla escrita». Hoy está en la lista de tareas (era foco) y en otros pies; dónde más va, en
+el catálogo (`/componentes#mensaje/donde`).
 
 ## Su hilo, según la entidad
 
@@ -75,7 +75,7 @@ destino de entrada (vacío: su hilo; `NUEVO`; o el nombre de un agente o un hilo
 promesa termina con lo que pasó, o `undefined` si se canceló o falló.
 
 **Desde la pestaña de un módulo** (17-nov): `window.lienzo.pedir("instruccion", {contexto, destino?, texto?})` abre
-la misma ventana con lo que la pestaña muestra como contexto ([contratos.md](../contratos.md), «telar seccion»). Lo
+la misma ventana con lo que la pestaña muestra como contexto ([contratos.md](../contratos.md), «Una página»). Lo
 atiende la página sola, sin permiso: nada sale hasta que la persona la manda. Viene elegido el destino que pide, o el
 de `[instruccion] destino` ([configuracion.md](../configuracion.md)). El contexto se ve en una fila (su nombre, cuántas
 líneas trae y de qué pestaña viene) que un clic despliega entero, y va entero al agente, con sus líneas, debajo de lo
@@ -84,6 +84,10 @@ escrito queda como borrador de ese contexto (su pestaña y su nombre). Va como c
 encargo (queda registro de qué hizo con eso); a un hilo, en su entrada. El ícono es siempre `I.instruccion`, en violeta,
 y el nombre «instrucción» (en un menú, «instrucción…»). Un tipo de un módulo la tiene sin hacer nada: el menú de
 toda entidad la trae.
+
+**Desde el 16-dic-2026 la orden es `telar mensaje`** ([primitivas-revision.md](primitivas-revision.md), paso 4): recibe la
+dirección, `--sobre`, `--skill`, `--nuevo`, `--escribir`, `--donde` y `--contexto`. `telar actuar` queda como alias, y la
+ventana sigue en `POST /actuar`.
 
 Del lado de telar es una orden: `telar actuar [<dirección>] [--a X | --nuevo [--nombre N]] [--skill S] [--nota …]
 [--escribir] [--donde]`, y `POST /actuar` con `{direccion, a, nuevo, skill, nota, escribir, fila, nombre}`
@@ -95,7 +99,7 @@ Del lado de telar es una orden: `telar actuar [<dirección>] [--a X | --nuevo [-
    `telar actuar` (a su hilo, con `/tarea` y el pedido de buscar un hueco de 2 a 3 horas en el calendario y crear el
    bloque), sin abrir la ventana, y queda en la historia de la tarea como cualquier instrucción. Se ve como lo que es:
    «bloquear tiempo», en el violeta de la instrucción y junto a su ícono, en la banda de foco
-   ([componentes.md](componentes.md), «Las casillas»).
+   (`/componentes#casillas`).
 2. ~~**«Escribirle a Claude» en la ficha de una tarea**~~ (hecho el 13-nov): la acción del proveedor (`al_hilo` con
    `pide`) ya no es un botón en la ficha: la hace el ícono de la instrucción de su barra, con `/tarea` y el borrador de
    la tarea; en el ⋯ de una tarea es «instrucción…». Su anotación en la historia pasó a `telar actuar` (arriba).
@@ -116,5 +120,5 @@ Del lado de telar es una orden: `telar actuar [<dirección>] [--a X | --nuevo [-
 ## Conexiones
 
 - [Acciones sobre una entidad](acciones.md) — el menú de toda entidad, que trae «instrucción…».
-- [Los componentes](componentes.md) — la instrucción es una ventana (paso 7).
+- [Los componentes](componentes.md) — por qué la instrucción no pasa a la ventana de la casa: la reemplaza la barra de mensaje.
 - [Primitivas](primitivas.md) — los objetos con dirección, que dan el contexto.

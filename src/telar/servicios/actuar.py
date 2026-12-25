@@ -8,6 +8,7 @@ tarea, un proyecto, un hilo…), con una skill o sin ella (docs/propuestas/instr
     actuar.actuar(ctx, "", a="Secretaría", nota="revisa el correo")                         sin entidad: solo lo pedido
     actuar.actuar(ctx, "", nuevo=True, nota="/correo 1a0d9", nombre="✉ Re: el informe")
                                                                                             un hilo nuevo, sin entidad
+    actuar.actuar(ctx, "tarea:T84", escribir=True)                                          lo de siempre, sin mandar
     actuar.adonde(ctx, "tarea:T84")                                                         adónde iría, sin mandar
 
 El prompt es una línea: la skill (`/pm`), lo que se pide, y el contexto como la dirección de la entidad y lo que se
@@ -15,16 +16,20 @@ sabe de ella (`telar objeto`), para que el agente la abra si necesita más. A d�
 
 - `a` vacío: **su hilo**, el de la entidad. El de un proyecto (se abre si no está, y arranca con el prompt; uno que
   nunca tuvo hilo, como una tarea sin el suyo, se le encarga al agente de los pendientes); el de una
-  tarea o una casilla, el de su proyecto, aquí o en otra máquina (`telar pendiente`: si duerme se retoma, y una sin
-  proyecto se le encarga al agente de los pendientes en un hilo hijo); un hilo, él mismo; un agente, se le encarga; de
+  tarea (la de un archivo o una casilla), el de su proyecto, aquí o en otra máquina (telar.ordenes.pendiente.llevar: si
+  duerme se retoma, y una sin proyecto se le encarga al agente de los pendientes en un hilo hijo); un hilo, él mismo; un agente, se le encarga; de
   otra entidad, el proyecto o el hilo que enlaza. Sin ninguno, hay que decir a quién.
 - `nuevo`: un hilo nuevo para la entidad, en su carpeta (la de su proyecto), que arranca con el prompt.
-- un agente residente: se le encarga (`telar encargar`);
+- un agente residente: se le encarga;
 - un hilo de esta máquina: se le escribe en su entrada y se manda (con `escribir`, queda escrito sin mandar); uno
   dormido o archivado sale del archivo y se retoma con su conversación, con lo pedido como su primer mensaje;
 - un hilo de otra máquina: le llega por el bus, a su casilla; si allá está dormido o archivado, su máquina lo retoma.
 - sin entidad y sin `a`, con `nuevo`: un hilo nuevo (`nombre`) en la carpeta del agente, que arranca con el prompt (un
   ítem de un bloque, «procesarlo en un hilo»).
+
+De una tarea no hace falta decir qué se pide: sin skill, nota ni contexto va lo que dice la configuración (`[agente]
+pendiente`, o `pendiente_nuevo` si su hilo se abre para ella), como siempre al llevarla a trabajar. Con `escribir` queda en
+la entrada, y mandarlo es de la persona.
 
 A un hilo o a un agente no se le manda su propio contexto: solo lo pedido. Lo que se le manda sobre una tarea queda en
 su historia («instrucción a «Faro»: /tarea …»).
@@ -36,7 +41,8 @@ nota, la línea le pide procesarlo (`PROCESAR`).
 
     actuar.actuar(ctx, "", a="Vigía", contexto={"titulo": "Chat del equipo", "texto": "…", "origen": "la pestaña «chats»"})
 
-Lo usan `telar actuar`, `POST /actuar` y `POST /actuar/adonde` (la ventana «instrucción» de la página).
+Lo usan `POST /actuar` y `POST /actuar/adonde` (la ventana «instrucción» de la página), `telar mensaje` cuando abre un
+hilo o deja algo escrito (telar.servicios.mandar) y su alias, `telar actuar`.
 """
 
 from __future__ import annotations
@@ -188,35 +194,67 @@ def prompt_de(objeto: dict | None, *, skill: str = "", nota: str = "", libre: Co
 
 
 def _objeto(ctx, direccion: str, fila: dict | None) -> dict | None:
-    """Lo que se sabe de la entidad: `telar objeto`, o la fila de un pendiente que no tiene dirección (el de un
-    proveedor que no es del tipo `tarea`). None sin entidad."""
+    """Lo que se sabe de la entidad: `telar objeto`, o la fila de una tarea que no tiene dirección (la de un proveedor
+    que no es del tipo `tarea`). None sin entidad."""
     if direccion:
         from telar import objetos
 
-        return objetos.ver(ctx, direccion).model_dump()
+        try:
+            return objetos.ver(ctx, direccion).model_dump()
+        except ErrorDeServicio as e:
+            # la de otra fuente (`tarea:L12`, un proveedor sin el tipo): no es un objeto, pero se lleva igual a su hilo
+            fila = _de_otra_fuente(ctx, direccion) if e.codigo == 404 else None
+            if fila is None:
+                raise
     if isinstance(fila, dict) and fila.get("ref"):
-        return {"titulo": fila.get("texto", ""), "direccion": fila.get("direccion", ""), "tipo": "pendiente",
-                "id": fila.get("id") or fila["ref"]}
+        return {"titulo": fila.get("texto", ""), "direccion": fila.get("direccion", ""), "tipo": "tarea",
+                "id": fila.get("id") or fila["ref"], "fila": fila}
     return None
+
+
+def _de_otra_fuente(ctx, direccion: str) -> dict | None:
+    """La fila de una tarea que no está donde viven las del tipo, buscada en los proveedores por su id; None si ninguno
+    la tiene, o si esa dirección no es la de una tarea con archivo."""
+    from telar import objetos
+    from telar.direcciones import de_archivo
+    from telar.ordenes import _comun, pendiente
+
+    if not de_archivo(direccion) or not ctx.config.proveedores_activos():
+        return None
+    return pendiente._buscar(ctx, _comun.tejer(ctx), objetos.leer(direccion).id)
+
+
+def completar_fila(ctx, fila: dict | None) -> dict | None:
+    """La fila que trae quien pide, entera: de una que es solo su `ref` (y su `proveedor`), la que da la fuente. 404 si
+    ya no está."""
+    if not isinstance(fila, dict) or not fila.get("ref") or fila.get("texto"):
+        return fila
+    from telar.ordenes import _comun, pendiente
+
+    return pendiente._encontrar(ctx, _comun.tejer(ctx), str(fila["ref"]), str(fila.get("proveedor") or ""), None)
 
 
 def _fila_de(objeto: dict, fila: dict | None) -> dict | None:
     """La fila que trae la página, si es la de esta entidad (ahorra buscarla en su proveedor)."""
     if not isinstance(fila, dict):
-        return None
+        return objeto.get("fila")
     claves = {objeto.get("id"), objeto.get("direccion")} - {"", None}
     return fila if claves & {fila.get("id"), fila.get("ref"), fila.get("direccion")} else None
 
 
-def _es_pendiente(objeto: dict) -> bool:
-    return objeto.get("tipo") in ("tarea", "pendiente")
+def _es_tarea(objeto: dict) -> bool:
+    return objeto.get("tipo") == "tarea"
 
 
 def _ref(objeto: dict, fila: dict | None) -> str:
-    """Cómo lo encuentra `telar pendiente`: la ref de su fila, el id de la tarea o la dirección de la casilla."""
+    """Cómo la encuentra telar.ordenes.pendiente: la ref de su fila, el id de la de un archivo o la dirección de la
+    casilla."""
+    from telar.direcciones import de_archivo
+
     if fila:
         return fila.get("ref") or fila.get("id") or ""
-    return objeto["id"] if objeto.get("tipo") == "tarea" else objeto.get("direccion") or objeto.get("id", "")
+    direccion = objeto.get("direccion") or ""
+    return objeto["id"] if not direccion or de_archivo(direccion) else direccion
 
 
 def _enlazado(objeto: dict, tipo: str) -> str:
@@ -234,7 +272,7 @@ def _de_si_mismo(objeto: dict | None, a: str) -> bool:
 
 
 def _como(datos: dict) -> str:
-    """Cómo llegó una instrucción que llevó `telar pendiente`, en las palabras de `Actuado.como`."""
+    """Cómo llegó una instrucción que llevó telar.ordenes.pendiente, en las palabras de `Actuado.como`."""
     if datos.get("hijo_de") or datos.get("encargo"):
         return "encargado"  # al agente de los pendientes, en un hilo hijo suyo (aquí o allá)
     if datos.get("maquina"):
@@ -248,6 +286,7 @@ def adonde(ctx, direccion: str = "", *, fila: dict | None = None) -> Adonde:
     """Adónde iría una instrucción sobre la entidad sin decir a quién: su hilo (ver arriba). No toca nada."""
     from telar.ordenes import _comun
 
+    fila = completar_fila(ctx, fila)
     objeto = _objeto(ctx, direccion, fila)
     if objeto is None:
         return Adonde(falta="sin entidad: elige a quién")
@@ -262,7 +301,7 @@ def adonde(ctx, direccion: str = "", *, fila: dict | None = None) -> Adonde:
         return Adonde(destino=oid, como="hilo", maquina=objeto.get("maquina", ""), **base)
     if tipo == "agente":
         return Adonde(destino=objeto.get("titulo") or oid, como="agente", **base)
-    if _es_pendiente(objeto):
+    if _es_tarea(objeto):
         from telar.ordenes import pendiente
 
         suya = _fila_de(objeto, fila)
@@ -296,7 +335,7 @@ def adonde(ctx, direccion: str = "", *, fila: dict | None = None) -> Adonde:
 def _agente_sin_hilo(ctx, tel, proyecto: str):
     """El agente que recibe lo que se le pide a un proyecto que nunca tuvo hilo (ninguno vinculado a su carpeta, ni
     vivo ni dormido): el de los pendientes sin proyecto (`[agentes] sin_proyecto`), la misma regla de una tarea sin
-    hilo (`telar pendiente`). None si tiene uno (se retoma o se le abre el suyo) o si no hay ese agente (se le abre)."""
+    hilo (telar.ordenes.pendiente). None si tiene uno (se retoma o se le abre el suyo) o si no hay ese agente (se le abre)."""
     if any(ruta == proyecto for ruta in tel.estado.vinculos().values()):
         return None
     from telar.ordenes.pendiente import _agente_general
@@ -330,12 +369,17 @@ def actuar(ctx, direccion: str = "", *, a: str = "", nuevo: bool = False, skill:
            escribir: bool = False, fila: dict | None = None, nombre: str = "",
            contexto: ContextoLibre | dict | None = None) -> Actuado:
     """Manda la instrucción (ver arriba). Sobre una tarea, además, queda en su historia lo que se le mandó y a quién
-    (salvo con `escribir`, que no la manda). `nombre`: el del hilo nuevo sin entidad. `contexto`: un texto que va
+    (salvo con `escribir`, que no la manda, y salvo en una casilla, que no tiene historia). `nombre`: el del hilo nuevo sin entidad. `contexto`: un texto que va
     entero debajo de lo pedido (ver arriba); con él, la skill y la nota son opcionales."""
     libre = libre_de(contexto)
-    if not skill and not nota.strip() and libre is None:
+    # de una tarea, lo que se le pide por defecto lo dice la configuración; de lo demás, hay que decirlo
+    sin_pedido = not skill and not nota.strip() and libre is None
+    if sin_pedido and not fila and not direccion.startswith(("tarea:", "pendiente:")):
         raise ErrorDeServicio("¿qué le pido? una skill, o lo que quieres (nota)", 422)
+    fila = completar_fila(ctx, fila)
     objeto = _objeto(ctx, direccion, fila)
+    if sin_pedido:
+        return _llevar(ctx, objeto, a=a, nuevo=nuevo, escribir=escribir, fila=fila)
     if objeto is None and not a and not nuevo:
         raise ErrorDeServicio("sin entidad, di a quién (un hilo o un agente) o pide un hilo nuevo", 422)
     texto = prompt_de(None if _de_si_mismo(objeto, a) else objeto, skill=skill, nota=nota, libre=libre)
@@ -345,16 +389,47 @@ def actuar(ctx, direccion: str = "", *, a: str = "", nuevo: bool = False, skill:
     # un hilo nuevo sin entidad y sin nombre se llama como lo que se manda (el chat)
     nombre = nombre or (libre.titulo if libre is not None else "")
     hecho = _mandar(ctx, objeto, direccion, texto, a=a, nuevo=nuevo, escribir=escribir, fila=fila, nombre=nombre)
-    if objeto is not None and objeto.get("tipo") == "tarea" and not escribir:
-        hecho.aviso = _anotar(ctx, objeto.get("id", ""), hecho, prompt_de(None, skill=skill, nota=nota))
+    if objeto is not None and not escribir:
+        hecho.aviso = _anotar(ctx, objeto, hecho, prompt_de(None, skill=skill, nota=nota))
     return hecho
 
 
-def _anotar(ctx, id: str, hecho: Actuado, pedido: str) -> str:
-    """Deja en la historia de la tarea lo que se le mandó y a quién (sin el contexto: es ella misma). "" si quedó; si
-    no, por qué: la instrucción ya se mandó, así que no se deshace por esto."""
+def _llevar(ctx, objeto: dict | None, *, a: str, nuevo: bool, escribir: bool, fila: dict | None) -> Actuado:
+    """Una tarea a su hilo (o a `a`) con lo que dice la configuración: lo que hacía `telar pendiente`
+    (hoy un alias de esto)."""
+    from telar.ordenes import pendiente
+
+    if objeto is None or not _es_tarea(objeto):
+        raise ErrorDeServicio("¿qué le pido? una skill, o lo que quieres (nota)", 422)
+    suya = _fila_de(objeto, fila)
+    datos, _ = pendiente.llevar(ctx, _ref(objeto, suya), nuevo=nuevo, enviar=not escribir,
+                                proveedor=(suya or {}).get("proveedor", ""), fila=suya, a=a)
+    hecho = Actuado(destino=datos.get("destino", ""), como=_como(datos), prompt=datos.get("texto", ""),
+                    maquina=datos.get("maquina", ""))
+    if not escribir:
+        hecho.aviso = _anotar(ctx, objeto, hecho, hecho.prompt)
+    return hecho
+
+
+def lo_de_siempre(ctx, objeto: dict) -> str:
+    """Lo que se le pide de una tarea cuando no se dice qué: la frase de la configuración (`[agente] pendiente`)."""
+    from telar.ordenes import pendiente
+
+    suya = _fila_de(objeto, None)
+    datos, _ = pendiente.llevar(ctx, _ref(objeto, suya), donde=True, proveedor=(suya or {}).get("proveedor", ""), fila=suya)
+    return datos["texto"]
+
+
+def _anotar(ctx, objeto: dict, hecho: Actuado, pedido: str) -> str:
+    """Deja en la historia de una tarea lo que se le mandó y a quién (sin el contexto: es ella misma). "" si quedó, o si
+    no hay dónde (otra entidad, una casilla, la tarea de otra fuente); si no, por qué: la instrucción ya se mandó, así
+    que no se deshace por esto."""
+    from telar.direcciones import de_archivo
     from telar.servicios import tipos
 
+    if not de_archivo(objeto.get("direccion") or ""):
+        return ""
+    id = objeto.get("id", "")
     donde = f"«{hecho.destino}»{' en ' + hecho.maquina if hecho.maquina else ''}" if hecho.destino else "un hilo"
     try:
         tipos.aplicar(ctx, id, "anotar", {"texto": f"instrucción a {donde}: {pedido}"}, clave="tarea")
@@ -365,7 +440,7 @@ def _anotar(ctx, id: str, hecho: Actuado, pedido: str) -> str:
 
 def _nuevo_sin_entidad(ctx, texto: str, nombre: str) -> Actuado:
     """Un hilo nuevo para algo que no es una entidad (un ítem de un bloque: un correo), en la carpeta del agente (la
-    raíz), que arranca con el prompt: lo de `telar bloque`/los atajos, por la instrucción."""
+    raíz), que arranca con el prompt: lo de `telar vista`/los atajos, por la instrucción."""
     import datetime as dt
 
     from telar.ordenes.atajo import abrir
@@ -387,8 +462,8 @@ def _mandar(ctx, objeto: dict | None, direccion: str, texto: str, *, a: str, nue
         return _nuevo_sin_entidad(ctx, texto, nombre)
     if not a and objeto is not None:
         tipo, oid = objeto.get("tipo", ""), objeto.get("id", "")
-        if _es_pendiente(objeto):
-            # una tarea o una casilla: al hilo de su proyecto, aquí o allá (o a uno nuevo), como `telar pendiente`
+        if _es_tarea(objeto):
+            # una tarea, con archivo o casilla: al hilo de su proyecto, aquí o allá (o a uno nuevo)
             from telar.ordenes import pendiente
 
             suya = _fila_de(objeto, fila)
@@ -491,7 +566,7 @@ def _sin_ventana(ctx, hilo, texto: str = ""):
 
 def _retomar(ctx, tel, hilo, texto: str, *, escribir: bool) -> Actuado:
     """A un hilo de aquí sin ventana (cerrado o archivado): sale del archivo y se retoma con su conversación, con lo
-    pedido como su primer mensaje (como el hilo dormido de un proyecto en `telar pendiente`), sin quitarle el foco a
+    pedido como su primer mensaje (como el hilo dormido de un proyecto al llevarle una tarea), sin quitarle el foco a
     nadie. Si su conversación no está aquí y vive en otra máquina, va allá por el bus (`_sin_ventana`); si no está en
     ninguna parte, su agente arranca de nuevo en su carpeta, con lo pedido («abierto»). Sin ventana no hay entrada
     donde dejarlo escrito: con `escribir`, 409."""

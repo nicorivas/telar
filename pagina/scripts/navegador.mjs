@@ -2,7 +2,9 @@
 // `telar serve --web`, y el catálogo de componentes (src/componentes/catalogo.ts, /componentes) en componentes.js. Y
 // arma src/telar/web/marco.css: los estilos de toda la página (media/css), que carga antes que app.js. Y los componentes
 // para el lienzo de un módulo (src/lienzo/componentes.ts): lienzo-componentes.js y su hoja, lienzo-componentes.css, que la
-// página mete en línea en el lienzo que los pide (vistas/dashboard/pagina.ts; docs/contratos.md).
+// página mete en línea en el lienzo que los pide (vistas/dashboard/pagina.ts; docs/contratos.md). Y el editor del visor de
+// documentos (src/editor/editor.ts, CodeMirror): editor.js, que la página baja la primera vez que se edita. Y lo que
+// `/api/archivos/ver` le inyecta a un .html dibujado para comentarlo (src/incrustado/comentar-html.ts): comentar-html.js.
 //
 //   node scripts/navegador.mjs --min      una vez (npm run navegador, que antes revisa los tipos)
 //   node scripts/navegador.mjs --watch    y de nuevo con cada cambio (npm run navegador:watch, con --min: el mismo
@@ -20,12 +22,12 @@ const hora = () => new Date().toTimeString().slice(0, 8);
 
 // los estilos de la página (indice.html), en un archivo que carga antes que app.js: en la capa «base», los tokens (y
 // los temas y las densidades, después: lo suyo gana) y los componentes; en «vistas», el marco y cada pantalla (cada una con su @scope)
-const BASE = ['tokens', 'temas', 'densidades', 'iconos', 'base', 'componentes', 'prosa', 'circulo', 'item', 'campo', 'tarjeta', 'casillas', 'orden', 'encabezado', 'globo', 'buscador', 'seccion', 'filtros', 'ventana', 'boton', 'mundos', 'animaciones', 'dormido', 'contestar', 'vincular', 'ventanas', 'pantalla', 'pestanas', 'mensaje', 'franja', 'pulso', 'partes', 'jornada', 'tactica', 'equipo'];
-const VISTAS = ['marco', 'web', 'hilos', 'dia', 'plan', 'proyectos', 'ahora', 'configuracion', 'periodicos', 'documento', 'objeto', 'compartir', 'lectura', 'leer', 'conversacion', 'terminal', 'catalogo', 'modos'];
+const BASE = ['tokens', 'temas', 'densidades', 'iconos', 'base', 'componentes', 'prosa', 'circulo', 'item', 'campo', 'tarjeta', 'casillas', 'orden', 'encabezado', 'tabla', 'globo', 'buscador', 'seccion', 'filtros', 'ventana', 'si-no', 'elegir-una', 'iconos-grilla', 'boton', 'mundos', 'animaciones', 'fiesta', 'estado-terminal', 'dormido', 'contestar', 'vincular', 'ventanas', 'pantalla', 'pestanas', 'mensaje', 'franja', 'pulso', 'partes', 'jornada', 'tactica', 'equipo'];
+const VISTAS = ['marco', 'web', 'hilos', 'dia', 'plan', 'proyectos', 'lado-tarea', 'configuracion', 'periodicos', 'documento', 'comentarios', 'objeto', 'compartir', 'lectura', 'leer', 'conversacion', 'terminal', 'catalogo', 'modos'];
 // los del lienzo de un módulo (src/lienzo/componentes.ts): sus hojas, sin capa (entran antes que el estilo del lienzo), y
 // la letra de íconos de la página con otro nombre, `telar-iconos`, para no tapar la del lienzo (lienzo.css); y la prosa
-// (`C.prosa`: el markdown lo dibuja la página, aquí solo va su hoja)
-const KIT = ['circulo', 'pestanas', 'buscador', 'filtros', 'orden', 'prosa', 'campo', 'lienzo'];
+// (`C.prosa`: el markdown lo dibuja la página, aquí solo va su hoja) y la barra de mensaje (`C.mensaje`)
+const KIT = ['circulo', 'pestanas', 'buscador', 'filtros', 'orden', 'prosa', 'campo', 'mensaje', 'lienzo'];
 const css = n => readFileSync(path.join(carpetaCss, `${n}.css`), 'utf8');
 function marco() {
     writeFileSync(path.join(web, 'marco.css'),
@@ -40,11 +42,16 @@ function marco() {
 
 const ctx = await context({
     entryPoints: { app: path.join(aqui, '..', 'src', 'navegador', 'app.ts'), componentes: path.join(aqui, '..', 'src', 'componentes', 'catalogo.ts'),
-        'lienzo-componentes': path.join(aqui, '..', 'src', 'lienzo', 'componentes.ts') },
+        'lienzo-componentes': path.join(aqui, '..', 'src', 'lienzo', 'componentes.ts'),
+        // el editor del visor (CodeMirror): aparte, porque la página lo baja solo cuando alguien edita (web/editar.ts)
+        editor: path.join(aqui, '..', 'src', 'editor', 'editor.ts'),
+        // lo que /api/archivos/ver le inyecta a un .html dibujado para comentarlo (web/html-protocolo.ts): va en su iframe
+        'comentar-html': path.join(aqui, '..', 'src', 'incrustado', 'comentar-html.ts') },
     outdir: web,
     bundle: true, format: 'iife', platform: 'browser', target: 'es2022',
     minify: process.argv.includes('--min'), sourcemap: false, legalComments: 'none',
-    // con --watch, cada vuelta dice cómo le fue (los errores ya los imprime esbuild)
+    // con --watch, cada vuelta dice cómo le fue (los errores ya los imprime esbuild); también editor.js, pero la línea no
+    // cambia: scripts/medir.py la reconoce por este texto
     plugins: mirar ? [{ name: 'avisar', setup(b) { b.onEnd(r => console.log(`${hora()} app.js y componentes.js ${r.errors.length ? `con ${r.errors.length} error(es)` : 'listo'}`)); } }] : [],
     logLevel: 'warning',
 });
@@ -58,6 +65,8 @@ if (!mirar) {
     console.log('src/telar/web/marco.css');
     console.log('src/telar/web/lienzo-componentes.js');
     console.log('src/telar/web/lienzo-componentes.css');
+    console.log('src/telar/web/editor.js');
+    console.log('src/telar/web/comentar-html.js');
 } else {
     marco();
     await ctx.watch();

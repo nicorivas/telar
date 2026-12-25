@@ -25,6 +25,10 @@
 // · **El ritmo**: `fps`, el de cada una (8 a 15 bastan para letras): la función se llama solo cuando cambia el cuadro.
 // · **Íconos**: una celda puede llevar un ícono de la letra de íconos de la página (`animaciones/iconos.ts`): con `poner`,
 //   chico, del ancho de una letra; con `ponerAncho`, del tamaño de la página, en dos celdas.
+// · **Un campo**: en vez de dibujar celda a celda, una animación puede dar cuánta luz hay en cada punto, y el motor la
+//   dibuja con el aspecto que se elija (letras, bloques, tramado, semitono…): componentes/campo.ts, `registrarCampo`.
+// · **El puntero**: si el elemento lo pide (`data-puntero`), `h.puntero` dice dónde está y con cuánta fuerza. Entra como
+//   un dato más (`Puntero`), así que el mismo puntero en el mismo instante da el mismo cuadro.
 // · **Dos capas**: una animación puede traer una capa de atrás (`fondo`: un campo tenue y lento) además de la suya (la
 //   figura, más brillante y más rápida), cada una con su tinta, su velocidad, sus letras y su ritmo. Se componen de tres
 //   maneras (`mezcla`): `encima` (las dos letras en la misma celda, la de atrás más tenue), `mascara` (la de atrás solo
@@ -274,6 +278,24 @@ export function valor(p: Parametro, crudo: unknown): number | string | boolean {
 
 export type Escala = 'fila' | 'panel';
 
+/** El puntero sobre una animación: dónde está (en celdas, con decimales, desde la esquina de arriba a la izquierda), desde
+ *  qué instante y, si ya se fue, hasta cuál (segundos del reloj de la animación, sin la velocidad). */
+export interface Puntero { x: number; y: number; desde: number; hasta?: number }
+/** El puntero en un instante: dónde, con cuánta fuerza (de 0 a 1: sube al llegar y baja al irse) y cuánto lleva. */
+export interface PunteroEn { x: number; y: number; fuerza: number; lleva: number }
+/** Lo que tarda el puntero en tener toda su fuerza, y en perderla: el dibujo vuelve más lento de lo que se dobla. */
+export const PUNTERO_LLEGA = .3, PUNTERO_SE_VA = .9;
+/** Cuánto del camino hacia su fuerza lleva el puntero en `t` (de 0 a 1, parejo; `fuerza` es esto, suavizado). */
+export const caminoPuntero = (p: Puntero, t: number): number => (p.hasta === undefined || t <= p.hasta
+    ? acotar((t - p.desde) / PUNTERO_LLEGA)
+    : acotar(acotar((p.hasta - p.desde) / PUNTERO_LLEGA) - (t - p.hasta) / PUNTERO_SE_VA));
+/** El puntero en el instante `t`, o nada si no tiene fuerza (no ha llegado, o ya se fue del todo). */
+export function punteroEn(p: Puntero | undefined, t: number): PunteroEn | undefined {
+    if (!p) return undefined;
+    const c = caminoPuntero(p, t);
+    return c > 0 ? { x: p.x, y: p.y, fuerza: suave(0, 1, c), lleva: t - p.desde } : undefined;
+}
+
 /** Lo que trae cada llamada a `dibujar`, además del tiempo y los valores: la escala y el azar con su semilla. */
 export interface Herramientas {
     /** la de una fila (1 de alto) o la de un panel */
@@ -282,6 +304,8 @@ export interface Herramientas {
     semilla: number;
     /** cuántas capas van: 2 si va la de atrás (la de adelante puede dejarle lugar) */
     capas: 1 | 2;
+    /** el puntero, si está encima (o se está yendo) y el elemento lo pide */
+    puntero?: PunteroEn;
     /** números entre 0 y 1, siempre los mismos para esta semilla (y `sal`: otra serie) */
     azar(sal?: number): () => number;
     /** un número entre 0 y 1 para unas coordenadas enteras: el de esa celda, ese hilo, esa partícula */
@@ -349,7 +373,9 @@ export interface DefAnimacion<P extends Record<string, Parametro> = Record<strin
     /** el cuadro del instante `t` (segundos de su reloj, ya con la velocidad) en la grilla, que llega limpia */
     dibujar(g: Grilla, t: number, p: ValoresDe<P>, h: Herramientas): void;
     /** su capa de atrás, si la trae (y sus parámetros se agregan solos: capas, mezcla, fondotinta…) */
-    fondo?: DefFondo<P>;
+    fondo?: DefFondo<NoInfer<P>>;
+    /** si se dibuja de un campo (componentes/campo.ts, `registrarCampo`, lo pone) */
+    campo?: boolean;
 }
 
 /** La capa de atrás de una animación registrada. */
@@ -369,6 +395,8 @@ export interface Animacion {
     dura?: number;
     dibujar(g: Grilla, t: number, p: Valores, h: Herramientas): void;
     fondo?: Fondo;
+    /** se dibuja de un campo: su parámetro `letras` ofrece los aspectos (componentes/campo.ts) */
+    campo: boolean;
 }
 
 /** Los parámetros que trae la capa de atrás: si va, cómo se compone, y su tinta, su velocidad, sus letras y su luz. */
@@ -384,7 +412,7 @@ function parametrosFondo(f: DefFondo<Record<string, Parametro>>): Record<string,
 }
 
 /** Los `data-*` del elemento que no son parámetros (web/animaciones.ts): ningún parámetro se llama así. */
-export const RESERVADOS: readonly string[] = ['animacion', 't', 'bucle', 'escala', 'cols', 'filas', 'lienzo'];
+export const RESERVADOS: readonly string[] = ['animacion', 't', 'bucle', 'escala', 'cols', 'filas', 'lienzo', 'puntero'];
 /** Una clave: minúsculas, números y guiones. */
 export const CLAVE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const registro = new Map<string, Animacion>();
@@ -408,7 +436,7 @@ export function registrarAnimacion<P extends Record<string, Parametro>>(clave: s
         clave, nombre: def.nombre ?? clave, que: def.que, para: def.para, porque: def.porque ?? '',
         fps: acotar(def.fps, 1, 30), escalas: def.escalas?.length ? def.escalas : ['fila', 'panel'], parametros,
         quieto: def.quieto ?? def.dura ?? 0, dura: def.dura,
-        dibujar: def.dibujar as Animacion['dibujar'],
+        dibujar: def.dibujar as Animacion['dibujar'], campo: !!def.campo,
         fondo: def.fondo ? { que: def.fondo.que, fps: acotar(def.fondo.fps, .5, 30), dibujar: def.fondo.dibujar as Fondo['dibujar'] } : undefined,
     };
     registro.set(clave, a);
@@ -444,9 +472,9 @@ export function distintos(a: Animacion, v: Readonly<Record<string, unknown>>): R
 }
 
 /** Las herramientas de una semilla y una escala. */
-export function herramientas(semilla: number, escala: Escala, capas: 1 | 2 = 1): Herramientas {
+export function herramientas(semilla: number, escala: Escala, capas: 1 | 2 = 1, puntero?: PunteroEn): Herramientas {
     return {
-        escala, semilla, capas,
+        escala, semilla, capas, puntero,
         azar: (sal = 0) => azar(Math.imul(semilla, 2654435761) + sal),
         hash: (a, b = 0, c = 0) => hash(semilla, a, b, c),
         ruido: (x, y, z = 0) => ruido(semilla, x, y, z),
@@ -476,9 +504,9 @@ export const mezclaDe = (a: Animacion, v: Valores): Mezcla => (conFondo(a, v) &&
 
 /** Dibujar el cuadro del instante `t` de una animación en una grilla (que se limpia primero). Si la función falla, la
  *  grilla queda en blanco: una animación rota no rompe la página. */
-export function dibujarEn(g: Grilla, a: Animacion, t: number, v: Valores): Grilla {
+export function dibujarEn(g: Grilla, a: Animacion, t: number, v: Valores, puntero?: PunteroEn): Grilla {
     g.limpiar();
-    try { a.dibujar(g, t, v, herramientas(v.semilla, escalaDe(g.filas), conFondo(a, v) ? 2 : 1)); } catch { g.limpiar(); }
+    try { a.dibujar(g, t, v, herramientas(v.semilla, escalaDe(g.filas), conFondo(a, v) ? 2 : 1, puntero)); } catch { g.limpiar(); }
     return g;
 }
 
@@ -514,22 +542,22 @@ export function componer(frente: Grilla, fondo: Grilla, destino: Grilla): Grilla
 
 /** Las capas de una animación en el instante `t` (segundos de su reloj, sin la velocidad: aquí se aplica): la de
  *  adelante y, si va, la de atrás; cada una una grilla nueva. */
-export function capas(a: Animacion | string, t: number, cols: number, filas: number, crudos: Readonly<Record<string, unknown>> = {}, o: { bucle?: boolean; quieto?: boolean } = {}): { frente: Grilla; fondo?: Grilla } {
+export function capas(a: Animacion | string, t: number, cols: number, filas: number, crudos: Readonly<Record<string, unknown>> = {}, o: { bucle?: boolean; quieto?: boolean; puntero?: Puntero } = {}): { frente: Grilla; fondo?: Grilla } {
     const an = typeof a === 'string' ? animacion(a) : a;
     const c = Math.max(1, Math.floor(cols)), f = Math.max(1, Math.floor(filas));
     const frente = new Grilla(c, f);
     if (!an) return { frente };
     const v = valores(an, crudos);
     const tv = o.quieto ? an.quieto : t * v.velocidad;
-    dibujarEn(frente, an, o.quieto ? an.quieto : instante(an, tv, o), v);
+    dibujarEn(frente, an, o.quieto ? an.quieto : instante(an, tv, o), v, o.quieto ? undefined : punteroEn(o.puntero, t));
     if (!conFondo(an, v)) return { frente };
     return { frente, fondo: dibujarFondoEn(new Grilla(c, f), an, instanteFondo(tv, v), v) };
 }
 
 /** El cuadro de una animación en el instante `t` (segundos de su reloj, sin la velocidad: aquí se aplica), de `cols` ×
  *  `filas` letras, con esos parámetros: una grilla nueva (con dos capas, compuestas: la de atrás donde la de adelante no
- *  tiene nada). Puro: lo mismo da siempre lo mismo. */
-export function cuadro(a: Animacion | string, t: number, cols: number, filas: number, crudos: Readonly<Record<string, unknown>> = {}, o: { bucle?: boolean } = {}): Grilla {
+ *  tiene nada). Puro: lo mismo da siempre lo mismo, también con un `puntero`. */
+export function cuadro(a: Animacion | string, t: number, cols: number, filas: number, crudos: Readonly<Record<string, unknown>> = {}, o: { bucle?: boolean; puntero?: Puntero } = {}): Grilla {
     const { frente, fondo } = capas(a, t, cols, filas, crudos, o);
     return fondo ? componer(frente, fondo, new Grilla(frente.cols, frente.filas)) : frente;
 }

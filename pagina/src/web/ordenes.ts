@@ -13,6 +13,8 @@ import { avisar } from './interfaz';
 import { elegirEntrada } from '../vistas/dashboard/equipo';
 import { fueraDe, fueraDeLinea } from './alcance';
 import { filasLlevar, type FilaLlevar } from './llevar-destinos';
+import { partirVista } from './donde-vive';
+import { trasSacar } from '../vistas/hilos-vecino';
 import type { BarraHilos } from '../vistas/hilos';
 import type { Dashboard } from '../vistas/dashboard/panel';
 
@@ -68,6 +70,9 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
                 conHijos = r === 'Con sus hijos';
             }
         }
+        // lo que se mira, si es este (aquí, o por la clave de otra máquina: una ventana que lo mira allá, «rem:servidor:X»)
+        const mirando = c.barra.mostrado ?? '';
+        const loMira = !!mirando && partirVista(mirando).hilo === hilo;
         modelo.ocupados.set(hilo, `${haciendo}…`);
         modelo.cambio.fire();
         // desde ya y hasta que deje de verse: «cerrando…», con el nombre apagado (allá tarda unos segundos)
@@ -83,9 +88,12 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
                     await new Promise(r => setTimeout(r, 2000));
                 }
             })();
-            // descartar uno archivado o dormido: deja de estar en la lista; si se lo miraba, vuelve al dashboard
-            if (ok) c.soltar(hilo);
-            if (ok && c.barra.mostrado === hilo) c.mostrar(verbo === 'archivar' ? hilo : 'dashboard');
+            // su terminal se cierra (no queda reconectando escondida, ni diciendo que no existe), también la que lo miraba en
+            // otra máquina; si se lo miraba, la página pasa a su conversación (archivado) o al que sigue en la lista
+            // (descartado; sin otro, al dashboard, en la pestaña que tenía): src/vistas/hilos-vecino.ts, `trasSacar`
+            if (ok) { c.soltar(hilo); if (loMira && mirando !== hilo) c.soltar(mirando); }
+            const ir = ok ? trasSacar(hilo, verbo, mirando, c.barra.mostrado ?? '', c.barra.vecino(mirando)) : undefined;
+            if (ir) c.mostrar(ir);
             if (ok) ui.estado(`«${hilo}» ${verbo === 'archivar' ? 'archivado' : 'descartado'}`, 4000);
         } finally {
             modelo.ocupados.delete(hilo);
@@ -347,6 +355,16 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
             void ui.estado(`telar: ${d.datos.hecho || `«${hilo}» retomado en ${maq}`}${d.datos.aviso ? ` (${d.datos.aviso})` : ''}`, 8000);
             await c.releerOtras();
             if (!d.datos.en_cola) c.mostrar(`rem:${maq}:${hilo}`);
+        },
+        // el hilo que sigue en la barra a `que` (lo que se mira), para la salida del modal de una terminal que no hay
+        // (web/terminal-falla.ts)
+        'telar.vecino': (que?: string) => c.barra.vecino(que ?? c.barra.mostrado ?? ''),
+        // salir de lo que se mira (`que`, una terminal que no hay): al que sigue en la lista, o al dashboard; y cerrarla
+        'telar.salir': (que?: string) => {
+            const de = que ?? c.barra.mostrado ?? '';
+            if (!de) return;
+            if (c.barra.mostrado === de) c.mostrar(c.barra.vecino(de) ?? 'dashboard');
+            c.soltar(de);
         },
         'telar.irRemoto': (id?: string) => { const [maq, ...resto] = String(id ?? '').split('|'); if (maq && resto.length) c.mostrar(`rem:${maq}:${resto.join('|')}`); },
         // en la web, ir a un hilo es mostrar su terminal a la derecha (no mover la ventana de tmux de nadie)

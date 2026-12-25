@@ -23,16 +23,35 @@ nada a git que pida credenciales: sin terminal, ssh y https fallan en vez de pre
 commitear y subir del repositorio (telar.git) sin esperar: dos fetch a la vez chocan en la ref, y el de un `telar commit`
 fallaba; si otro lo tiene, ese repositorio espera a la vuelta siguiente.
 
-**Traer** (`traer`), lo que la persona elige en el aviso, nunca solo:
+**Traer** (`traer`), lo que la persona elige en el aviso:
 
     solo atrás      `git merge --ff-only` de arriba: avanza la rama sin tocar lo sin commitear que no cambia. Si git se
-                    niega (un archivo sin commitear de aquí se pisaría), no se fuerza nada y se dice cuáles
+                    niega (un archivo sin commitear de aquí se pisaría), no se fuerza nada y se dice cuáles. Tampoco
+                    se pisa uno que git ignora (`--no-overwrite-ignore`: sin eso, git lo reemplaza sin decir nada), ni
+                    se aparta aunque la persona tenga `merge.autostash` (`--no-autostash`)
     divergió        atrás y con commits sin subir: no se rebasa, no se aparta nada, no se resetea. Se dice que hay que
                     sincronizar, y el aviso ofrece el atajo que lo encarga (`[al_dia] sincronizar`)
     al día          nada
 
 Al traer se toma el candado del repositorio que usan commitear y subir (telar.git), sin esperar: si otro lo tiene, se
 dice y no se trae. Después, lo guardado de los proveedores se olvida (telar.alla), para que la página vea lo nuevo.
+
+**Traer solo** (`[al_dia] traer`, apagado de fábrica: la raíz, uno de `[repos]` por su nombre, o todos). Después de cada
+fetch que salió bien, lo mismo que el botón en los que se declaren, con un cuidado más, porque nadie está mirando: no
+toca un repositorio a medias de un merge, un rebase o un cherry-pick (`a_medias`). Si el candado es de otro, queda para la vuelta siguiente. Lo último que trajo solo queda en
+`al-dia.json` (`traido_solo`), y por qué no pudo, mientras siga igual, en `intento_solo`: lo dicen el aviso y `telar
+doctor`. Cada cosa, una vez, es una línea de `<estado>/repos/traer.log` (`REGISTRO`).
+
+**Traer al aviso** (`al_aviso`). Lo que otra máquina escribe en un documento (una decisión, una tarea) y sube, aquí llega
+como un aviso por el bus en segundos (telar.reparto), pero el commit llegaba recién con la vuelta de `cada`: la persona
+oía «te dejé una decisión» y la página no la mostraba hasta minutos después. Ahora, si el aviso es de una colección de
+documentos (`DE_DOCUMENTOS`) y esta máquina trae sola, los repositorios de `[al_dia] traer` se traen como en la vuelta,
+a los 3, 15 y 60 s del aviso (`REINTENTOS`: la subida puede llegar después que el aviso), y se para apenas la rama de
+aquí avanza, o queda dicho por qué no pudo. Que otro programa haya hecho fetch entre medio no cuenta como traído. Vale
+igual para lo que la otra máquina escribió porque esta se lo pidió, que llega en la respuesta y no en el aviso.
+Diez avisos seguidos son una ronda, y nunca hay dos trayendo el mismo repositorio (un hilo por repositorio, y el
+candado del fetch). El aviso de que la otra trajo (`TRAIDO`) no cuenta: eso ya estaba arriba. Después de traer se anotan
+`tareas`, `hilos` y `preguntas` (`TRAIDO_CAMBIA`), y la página relee lo que muestra de ellas, lo que espera incluido.
 
 **Las otras máquinas.** Cada `telar serve` mide lo suyo. La página pide además lo de las otras en línea por el bus
 (`repos-al-dia`, `repos-traer`), con poca espera: la que no contesta no se dice.
@@ -41,6 +60,7 @@ dice y no se trae. Después, lo guardado de los proveedores se olvida (telar.all
     revisar(config, forzar=False)  el fetch de los que toca, en un hilo aparte (devuelve si lo lanzó)
     revisar_ya(config, forzar)     lo mismo, esperando (lo usa el ciclo de serve)
     traer(config, repo)            traer lo de arriba a uno, si se puede sin pisar nada
+    al_aviso(config, coleccion)    traer pronto los que se traen solos, porque otra máquina escribió documentos
     de_todas(config, revisar)      los de aquí y los de las otras máquinas en línea, para la página
 """
 
@@ -57,13 +77,16 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-__all__ = ["estado", "revisar", "revisar_ya", "traer", "de_todas", "repositorios", "CADA", "TOPE", "MINIMO"]
+__all__ = ["estado", "revisar", "revisar_ya", "traer", "al_aviso", "de_todas", "repositorios", "CADA", "TOPE", "MINIMO"]
 
 #: de fábrica, cada cuánto se trae lo de arriba (segundos): apagado, sin `[al_dia]` telar no sale de la máquina.
 #: Declarar la tabla lo enciende, cada 5 min si no dice `cada` (telar.config.AL_DIA_CADA)
 CADA = 0.0
 #: de fábrica, lo más que espera un fetch (segundos): `[al_dia] tope`
 TOPE = 20.0
+#: lo más que espera el merge que nadie pidió (segundos): matado a medias deja el árbol a medio escribir y el `index.lock`
+#: puesto, y en una máquina cargada un minuto puede no alcanzar
+TOPE_SOLO = 600.0
 #: lo que pide la página al abrirse no repite un fetch de hace menos de esto (segundos)
 MINIMO = 60.0
 #: cuántos títulos de commits se mandan de cada lista (la cuenta va entera)
@@ -72,9 +95,32 @@ TITULOS = 8
 ESPERA = 6
 #: donde queda lo que se sabe de cada fetch, en el estado de esta máquina
 ARCHIVO = Path("repos") / "al-dia.json"
+#: lo que se trajo solo y lo que no se pudo: una línea JSON por cada cosa nueva, las últimas LINEAS
+REGISTRO = Path("repos") / "traer.log"
+LINEAS = 200
+#: lo que git deja en su carpeta a mitad de algo, y cómo se llama
+A_MEDIAS = (("MERGE_HEAD", "un merge"), ("rebase-merge", "un rebase"), ("rebase-apply", "un rebase"),
+            ("CHERRY_PICK_HEAD", "un cherry-pick"), ("REVERT_HEAD", "un revert"), ("sequencer", "un cherry-pick"),
+            ("BISECT_LOG", "un bisect"))
+
+#: las colecciones (telar.cambios) que se anotan después de traer, sin dirección: lo que llegó pudo cambiar cualquier
+#: tarea, ficha de hilo o decisión, y la página relee lo que muestra de ellas
+TRAIDO_CAMBIA = ("tareas", "hilos", "preguntas")
+#: el «qué» de esas anotaciones: un aviso de otra máquina que solo dice esto no trae nada que no esté ya arriba
+TRAIDO = "traido"
+#: las colecciones que se escriben en documentos de un repositorio: si otra máquina numera un cambio de una, lo más
+#: probable es que lo haya commiteado y lo esté subiendo (`al_aviso`)
+DE_DOCUMENTOS = frozenset({"tareas", "preguntas", "proyectos", "ideas", "fechas", "archivos", "comentarios", "agentes"})
+#: después del aviso de otra máquina, cuándo se intenta traer (segundos desde el aviso): la subida puede llegar después
+#: que el aviso, y se para apenas llega algo
+REINTENTOS = (3.0, 15.0, 60.0)
 
 _revisando = threading.Lock()
 _candado_archivo = threading.Lock()
+#: los avisos de otra máquina, por repositorio: cuándo llegó el último (time.monotonic) y quién los atiende
+_avisos: dict[Path, float] = {}
+_atendiendo: dict[Path, threading.Thread] = {}
+_avisos_candado = threading.Lock()
 
 
 # ── la configuración ──
@@ -156,6 +202,21 @@ def repositorios(config) -> list[tuple[str, Path]]:
     return salida
 
 
+def se_traen_solos(config) -> tuple[set[Path], list[str]]:
+    """Los repositorios que `[al_dia] traer` pide traer solos (sus carpetas de git, resueltas), y los nombres que no son de
+    ninguno de `[repos]`. Por su carpeta y no por su nombre: la raíz declarada también en `[repos]` es una sola."""
+    pedidos = tuple(getattr(getattr(config, "al_dia", None), "traer", ()) or ())
+    if not pedidos:
+        return set(), []
+    if "todos" in pedidos:
+        return {r.resolve() for _, r in repositorios(config)}, []
+    rutas = {r.nombre: r.ruta for r in getattr(config, "repos", ()) or ()}
+    if getattr(config, "raiz", None):
+        rutas["raiz"] = config.raiz
+    tops = (_toplevel(Path(rutas[n]).expanduser()) for n in pedidos if n in rutas)
+    return {t.resolve() for t in tops if t is not None}, [n for n in pedidos if n not in rutas]
+
+
 # ── lo que se sabe de cada fetch ──
 
 def _ruta_archivo(config) -> Path:
@@ -170,15 +231,27 @@ def _leer(config) -> dict:
     return d if isinstance(d, dict) else {}
 
 
+#: lo que cada fetch anota aunque no haya llegado nada
+HORAS = ("intento", "intento_t", "revisado", "revisado_t")
+#: lo que un fetch no borra: lo último que se trajo, y por qué no se pudo traer solo
+QUEDA = ("traido", "traido_solo", "intento_solo")
+
+
 def _anotar(config, ruta: Path, dato: dict) -> None:
     with _candado_archivo:
         d = _leer(config)
+        antes = d.get(str(ruta)) or {}
         d[str(ruta)] = dato
         destino = _ruta_archivo(config)
         destino.parent.mkdir(parents=True, exist_ok=True)
         tmp = destino.with_name(f".{destino.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, destino)
+    from telar import cambios
+
+    # cada fetch deja su hora: solo cuenta si dice algo distinto (llegó algo, o empezó a fallar)
+    if {k: v for k, v in dato.items() if k not in HORAS} != {k: v for k, v in antes.items() if k not in HORAS}:
+        cambios.anotar(config, "repos", f"repo:{ruta.name}", "fetch", por="telar")
 
 
 def _ahora() -> str:
@@ -191,8 +264,9 @@ def _arriba(repo: Path) -> str:
     return out.strip() if c == 0 else ""
 
 
-def _fetch(config, repo: Path) -> dict:
-    """Trae la rama de arriba de `repo` (solo sus refs remotas) y anota cómo le fue."""
+def _fetch(config, repo: Path, solo: bool = False) -> dict:
+    """Trae la rama de arriba de `repo` (solo sus refs remotas) y anota cómo le fue. Con `solo` (`[al_dia] traer`), si el
+    fetch salió bien, además avanza la rama cuando se puede sin pisar nada."""
     arriba = _arriba(repo)
     dato = {"intento": _ahora(), "intento_t": time.time()}
     if not arriba:
@@ -210,7 +284,12 @@ def _fetch(config, repo: Path) -> dict:
             return {**dato, "ocupado": True}
         c, _, err = _git(repo, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", "--no-tags",
                          "--no-recurse-submodules", remoto, rama, tope_s=tope(config))
+    # antes de anotar el fetch: si no, la página alcanza a mostrar «1 atrás» de algo que ya se está trayendo
+    del_solo = _traer_solo(config, repo) if solo and c == 0 else {}
     antes = _leer(config).get(str(repo), {})
+    dato.update({k: antes[k] for k in QUEDA if k in antes}, **del_solo)
+    if not dato.get("intento_solo") or not solo:
+        dato.pop("intento_solo", None)
     if c == 0:
         dato.update(revisado=dato["intento"], revisado_t=dato["intento_t"], falla="")
     else:
@@ -235,8 +314,9 @@ def revisar_ya(config, forzar: bool = False, minimo: float | None = None) -> lis
         lista = [r for _, r in repositorios(config) if forzar or _toca(config, r, minimo)]
         if not lista:
             return []
+        solos, _ = se_traen_solos(config)
         with ThreadPoolExecutor(max_workers=min(4, len(lista))) as ex:
-            list(ex.map(lambda r: _fetch(config, r), lista))
+            list(ex.map(lambda r: _fetch(config, r, r.resolve() in solos), lista))
         return [str(r) for r in lista]
     finally:
         _revisando.release()
@@ -271,7 +351,8 @@ def de_uno(config, nombre: str, repo: Path, sabido: dict | None = None) -> dict:
     _, rama, _ = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     d = {"nombre": nombre, "ruta": str(repo), "rama": rama.strip(), "arriba": _arriba(repo), "atras": 0, "sin_subir": 0,
          "faltan": [], "propios": [], "arriba_cuando": "", "arriba_commit": "",
-         "revisado": sabido.get("revisado", ""), "intento": sabido.get("intento", ""), "falla": sabido.get("falla", "")}
+         "revisado": sabido.get("revisado", ""), "intento": sabido.get("intento", ""), "falla": sabido.get("falla", ""),
+         "traido_solo": sabido.get("traido_solo"), "intento_solo": None}
     if not d["arriba"]:
         d["estado"] = "sin-arriba"
         return d
@@ -289,6 +370,10 @@ def de_uno(config, nombre: str, repo: Path, sabido: dict | None = None) -> dict:
         d["propios"] = _commits(repo, f"{d['arriba']}..HEAD")
     d["estado"] = ("divergido" if d["atras"] and d["sin_subir"] else "atras" if d["atras"]
                    else "sin-subir" if d["sin_subir"] else "al-dia")
+    # por qué no se trajo solo vale mientras siga atrás y lo de arriba sea lo mismo
+    intento = sabido.get("intento_solo") or {}
+    if d["atras"] and intento.get("arriba") == d["arriba_commit"]:
+        d["intento_solo"] = intento
     return d
 
 
@@ -330,10 +415,19 @@ def _pisados(error: str) -> list[str]:
     return salida
 
 
-def traer(config, repo: str) -> dict:
+def a_medias(repo: Path) -> str:
+    """En qué está a medias el repositorio («un merge», «un rebase»…), o ""."""
+    c, out, _ = _git(repo, "rev-parse", "--path-format=absolute", *(x for a, _ in A_MEDIAS for x in ("--git-path", a)))
+    if c != 0:
+        return "algo que no pude leer"  # sin saberlo, no se toca
+    return next((que for ruta, (_, que) in zip(out.splitlines(), A_MEDIAS) if Path(ruta).exists()), "")
+
+
+def traer(config, repo: str, solo: bool = False) -> dict:
     """Trae lo de arriba al repositorio `repo` (su nombre o su carpeta) si va solo atrás: `git merge --ff-only`, que no
     toca lo sin commitear salvo que se pise, y entonces se niega. Nunca rebasa, aparta ni resetea. Siempre {ok, estado,
-    detalle, …}: `estado` es traido, al-dia, divergido, pisaria, ocupado, sin-arriba o fallo."""
+    detalle, …}: `estado` es traido, al-dia, divergido, pisaria, ocupado, sin-arriba o fallo. `solo`: nadie lo pidió
+    (`[al_dia] traer`), y uno a medias de un merge o un rebase es `a-medias`."""
     hallado = _buscar(config, str(repo))
     if hallado is None:
         return {"ok": False, "estado": "fallo", "detalle": f"«{str(repo)[:80]}» no es un repositorio que se mire aquí"}
@@ -354,22 +448,148 @@ def traer(config, repo: str) -> dict:
         except OSError:
             return {**base, "ok": False, "estado": "ocupado",
                     "detalle": "otro está commiteando o subiendo en ese repositorio: prueba en un rato"}
-        c, _, err = _git(ruta, "merge", "--ff-only", "--quiet", antes["arriba"], tope_s=60)
+        que = a_medias(ruta) if solo else ""
+        if que:
+            return {**base, "ok": False, "estado": "a-medias",
+                    "detalle": f"hay {que} a medias: no toqué nada. Cuando se termine o se aborte, se trae"}
+        c, _, err = _git(ruta, "merge", "--ff-only", "--quiet", "--no-overwrite-ignore", "--no-autostash",
+                         antes["arriba"], tope_s=TOPE_SOLO if solo else 60)
     if c != 0:
         pisados = _pisados(err)
         if pisados:
             return {**base, "ok": False, "estado": "pisaria", "archivos": pisados,
                     "detalle": ("no traje nada: lo que llega cambia archivos sin commitear de aquí ("
                                 + ", ".join(pisados[:6]) + (f" y {len(pisados) - 6} más" if len(pisados) > 6 else "")
-                                + "). Commitéalos o sincroniza, y vuelve a traer")}
+                                + "). Commitéalos, muévelos o sincroniza, y vuelve a traer")}
         return {**base, "ok": False, "estado": "fallo", "detalle": "git no avanzó la rama: " + (_linea(err) or f"salió con {c}")}
     from telar import alla
 
     alla.olvidar()
     despues = de_uno(config, nombre, ruta)
     _anotar(config, ruta, {**_leer(config).get(str(ruta), {}), "traido": _ahora()})
+    from telar import cambios
+
+    # lo que llegó pudo cambiar cualquier documento, y no se sabe cuál: lo que se lee de ellos se relee entero
+    for coleccion in TRAIDO_CAMBIA:
+        cambios.anotar(config, coleccion, "", TRAIDO)
     return {**base, "ok": True, "estado": "traido", "llegaron": antes["atras"] - despues["atras"],
             "detalle": f"llegaron {antes['atras'] - despues['atras']} commits de {antes['arriba']}"}
+
+
+# ── traer solo ──
+
+def _registrar(config, linea: dict) -> None:
+    """Una línea en `<estado>/repos/traer.log`, que guarda las últimas LINEAS; si no se puede, no es motivo para fallar."""
+    destino = Path(config.estado) / REGISTRO
+    with _candado_archivo:
+        try:
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            antes = destino.read_text(encoding="utf-8").splitlines() if destino.exists() else []
+            tmp = destino.with_name(f".{destino.name}.{os.getpid()}.tmp")
+            tmp.write_text("\n".join([*antes[-(LINEAS - 1):], json.dumps(linea, ensure_ascii=False)]) + "\n", encoding="utf-8")
+            os.replace(tmp, destino)
+        except (OSError, ValueError):
+            pass
+
+
+def _traer_solo(config, repo: Path) -> dict:
+    """Traer sin que nadie lo pida, recién hecho el fetch. Devuelve lo que se anota en `al-dia.json`: `traido_solo`
+    {cuando, llegaron, desde, hasta} si trajo, o `intento_solo` {cuando, estado, detalle, arriba} si no pudo. Lo que sigue
+    igual que la vuelta anterior no se anota de nuevo ni va otra vez al registro."""
+    from telar import cambios
+
+    corto = lambda ref: _git(repo, "rev-parse", "--short", ref)[1].strip()  # noqa: E731
+    desde = corto("HEAD")
+    with cambios.como("telar"):
+        r = traer(config, str(repo), solo=True)
+    if r["estado"] == "ocupado":
+        return {}  # otro está commiteando o subiendo: la vuelta siguiente
+    if r["estado"] == "al-dia":
+        return {"intento_solo": None}
+    if r["ok"]:
+        hecho = {"cuando": _ahora(), "llegaron": r["llegaron"], "desde": desde, "hasta": corto("HEAD")}
+        _registrar(config, {"repo": r["repo"], "ruta": str(repo), "estado": "traido", **hecho})
+        return {"traido_solo": hecho, "intento_solo": None}
+    intento = {"cuando": _ahora(), "estado": r["estado"], "detalle": r["detalle"], "arriba": corto("@{u}")}
+    antes = _leer(config).get(str(repo), {}).get("intento_solo") or {}
+    if {**antes, "cuando": ""} == {**intento, "cuando": ""}:
+        return {}
+    _registrar(config, {"repo": r.get("repo", repo.name), "ruta": str(repo), **intento})
+    return {"intento_solo": intento}
+
+
+# ── traer al aviso ──
+
+def al_aviso(config, coleccion: str, lista=()) -> bool:
+    """Otra máquina numeró cambios de `coleccion` (`lista`, como los guarda telar.cambios.recibir) y se supo aquí, por
+    el aviso del bus o en la respuesta de un pedido (telar.reparto). Si es de documentos (DE_DOCUMENTOS) y esta máquina
+    trae sola (`[al_dia] traer`), esos repositorios se traen pronto, sin esperar la vuelta de `cada`: en un hilo aparte, a
+    los REINTENTOS del aviso, hasta que la rama avance. Los avisos seguidos se juntan, y nunca hay más de uno trayendo a
+    la vez por repositorio. Devuelve si quedó por traer."""
+    if coleccion not in DE_DOCUMENTOS or cada(config) <= 0:
+        return False
+    lista = list(lista or ())
+    if lista and all(isinstance(c, dict) and c.get("que") == TRAIDO for c in lista):
+        return False  # la otra trajo lo de arriba: eso ya estaba arriba
+    solos, _ = se_traen_solos(config)
+    # con la carpeta como la anota la vuelta de `cada` (la de git), para que los dos hablen del mismo en al-dia.json
+    repos = [r for _, r in repositorios(config) if r.resolve() in solos]
+    if not repos:
+        return False
+    ahora = time.monotonic()
+    with _avisos_candado:
+        for repo in repos:
+            _avisos[repo] = ahora
+            if repo not in _atendiendo:
+                hilo = _atendiendo[repo] = threading.Thread(target=_atender, args=(config, repo), daemon=True,
+                                                            name=f"traer-al-aviso:{repo.name}")
+                hilo.start()
+    return True
+
+
+def _lo_dicho(config, repo: Path) -> tuple[dict, dict]:
+    """Lo último que se trajo solo a `repo` y por qué no se pudo, según al-dia.json ({} si no hay)."""
+    d = _leer(config).get(str(repo)) or {}
+    return d.get("traido_solo") or {}, d.get("intento_solo") or {}
+
+
+def _atender(config, repo: Path) -> None:
+    """Los avisos de un repositorio, una ronda tras otra, mientras lleguen avisos que la ronda anterior no cubrió."""
+    cubierto = 0.0
+    try:
+        while True:
+            with _avisos_candado:
+                aviso = _avisos.get(repo, 0.0)
+                if aviso <= cubierto:
+                    _atendiendo.pop(repo, None)
+                    return
+            cubierto = _ronda(config, repo, aviso)
+    except BaseException:
+        with _avisos_candado:
+            _atendiendo.pop(repo, None)
+        raise
+
+
+def _ronda(config, repo: Path, aviso: float) -> float:
+    """Trae `repo` a los REINTENTOS de `aviso`, hasta que la rama de aquí avance (la avanzó esta ronda o la vuelta de `cada`)
+    o quede dicho por qué no se pudo. Que `@{u}` se mueva no basta: otro programa pudo hacer fetch (un editor lo hace cada
+    pocos minutos), y eso no avanza la rama. Por eso cada intento es entero, fetch y avanzar, aunque lo de arriba ya esté
+    aquí; si el candado era de otro, no quedó nada dicho y va el siguiente. Un intento cuyo siguiente ya pasó (la ronda
+    empezó tarde) no se hace. Devuelve hasta dónde quedan cubiertos los avisos: los anteriores al intento en que se paró; si
+    no llegó nada, los anteriores al primer intento, que tuvieron todos los de la ronda."""
+    trajo, no_pudo = _lo_dicho(config, repo)
+    primero = 0.0
+    for i, segundos in enumerate(REINTENTOS):
+        if i + 1 < len(REINTENTOS) and time.monotonic() >= aviso + REINTENTOS[i + 1]:
+            continue
+        time.sleep(max(0.0, aviso + segundos - time.monotonic()))
+        inicio = time.monotonic()
+        primero = primero or inicio
+        _fetch(config, repo, solo=True)
+        trajo_ahora, no_pudo_ahora = _lo_dicho(config, repo)
+        if trajo_ahora != trajo or (no_pudo_ahora and no_pudo_ahora != no_pudo):
+            return inicio
+    return max(aviso, primero)
 
 
 # ── por el bus, y todas juntas ──

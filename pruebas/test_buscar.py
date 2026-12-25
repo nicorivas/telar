@@ -227,7 +227,7 @@ class LosBloques(Prueba):
             p.start()
             self.addCleanup(p.stop)
         datos = {"titulo": "correo", "bloques": [{"titulo": "hoy", "items": [{"titulo": "La vitrina nueva"}]}]}
-        with mock.patch("telar.ordenes.seccion.correr", return_value=(datos, "")):
+        with mock.patch("telar.paginas.correr", return_value=(datos, "")):
             bloques.pagina(ctx, "correo")  # su pestaña
         with mock.patch.object(bloques, "pagina", side_effect=AssertionError("no debía correr el comando")):
             r = servicio.buscar(ctx, "vitrina")

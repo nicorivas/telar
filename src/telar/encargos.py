@@ -1,6 +1,6 @@
 """Encargos a un agente residente: escribirle a su hilo de siempre en vez de abrir uno nuevo.
 
-Un encargo es un pedido para un agente (`telar encargar secretaria "/avanzar"`, o un proceso periódico con
+Un encargo es un pedido para un agente (`telar mensaje secretaria "/avanzar" --modo encargo`, o un proceso periódico con
 `agente = "secretaria"`). Es siempre un Encargo como objeto (`encargo:e-…`, telar.encargo): queda en la casilla
 del agente y tiene estado (pedido → corriendo → hecho | falló | cancelado), lo cierra el agente con su
 resultado y ese resultado le llega a quien lo pidió. Con bus, el mensaje va por el bus a la casilla del agente
@@ -187,11 +187,7 @@ def _abrir(ctx, agente, texto: str) -> dict:
         palabras = [*ag.retomar(mod_agente.Conversacion(id=retoma, hilo=hilo)), *([texto] if texto else [])]
     else:
         palabras, nueva = ag.nuevo_con_id(texto)
-    # después del prompt: hay banderas que se tragan lo que sigue. El modelo de su agente.toml, y los
-    # `argumentos` de esta máquina, que ganan si ya traen el modelo
-    from telar import agentes as mod_agentes
-
-    palabras = [*palabras, *mod_agentes.argumentos_de(agente, ag)]
+    palabras = lanzar.con_lo_suyo(ctx.config, hilo, palabras, ag, agente)
     if getattr(ctx.config, "agentes_abrir", "sesion") == "tab":
         # un hilo más de la lista (el laptop): se ve y se entra como a cualquiera
         from telar.mux import ErrorDeMux

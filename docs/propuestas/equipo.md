@@ -156,7 +156,7 @@ serie).
 
 ## Conexiones
 
-- [Los componentes](componentes.md) — el prototipo se arma con las piezas de la casa y vive en su catálogo.
+- [El sistema de diseño](../diseno.md) — el prototipo se arma con las piezas de la casa y vive en su taller.
 - [Orden por modos](orden-por-modos.md) — la pestaña va en un modo y se esconde fuera del mundo trabajo.
 - [Telar para otros](telar-para-otros.md) — la regla «solo la persona»: un alojado no tiene esta vista.
 - [README.md](README.md) — el plan de las propuestas.

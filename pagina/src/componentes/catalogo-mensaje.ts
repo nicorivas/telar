@@ -37,6 +37,8 @@ export function escenas(): [string, string, string][] {
             barraMensaje(base({ dijo: { estado: 'llego', destino: 'Faro', direccion: 'hilo:Faro@servidor', texto: 'en servidor · por el bus' } }))],
         ['no se envió', 'por qué, en el de peligro; lo escrito vuelve al campo',
             barraMensaje(base({ texto: 'revisa si el proveedor ya contestó', dijo: { estado: 'error', destino: 'Faro', texto: 'telar no contesta' } }))],
+        ['sin destino (la de un lienzo)', 'el lienzo de un módulo ya sabe adónde manda lo escrito (un chat): solo el campo y enviar, `C.mensaje` (lienzo/componentes.ts)',
+            barraMensaje({ llave: 'chat', placeholder: 'escribir…' })],
         ['varias líneas', '⇧⏎ es una línea nueva: el campo crece hasta ocho y después corre por dentro; el destino y enviar, al pie',
             barraMensaje(base({ texto: 'tres cosas:\n1. revisa si contestó\n2. si no, un borrador para insistir\n3. dime qué falta' }))],
     ];
@@ -62,18 +64,18 @@ export function lista(): string {
 
 /** Dónde se propone ponerla, en vez de la ventana de la instrucción (que no se quita todavía). */
 export const DONDE: { lugar: string; archivo: string; por: string }[] = [
-    { lugar: 'la ficha de una tarea', archivo: 'vistas/dashboard/tareas.ts', por: 'al pie de la ficha, como en foco: «escribirle a Claude» y la instrucción de su barra abren hoy la ventana' },
+    { lugar: 'la ficha de una tarea', archivo: 'vistas/dashboard/tareas.ts', por: 'al pie de la ficha, como en la lista de tareas: «escribirle a Claude» y la instrucción de su barra abren hoy la ventana' },
     { lugar: 'el detalle de un proyecto', archivo: 'vistas/dashboard/proyectos.ts', por: 'su hilo es el del proyecto: «escribirle a … sobre este proyecto» es hoy una ventana' },
     { lugar: 'la ventana de un chat de foco (los módulos)', archivo: 'componentes/ventana-modulo.ts', por: '«mandar a…» abre la instrucción encima de la ventana; la barra iría bajo la caja de responder, con el chat como contexto libre' },
     { lugar: 'la pestaña de un módulo (`window.lienzo.pedir("instruccion")`)', archivo: 'vistas/dashboard/panel.ts', por: 'al pie de la pestaña, con lo que muestra como contexto libre y `[instruccion] destino` de fábrica' },
-    { lugar: 'una espera en «te esperan» y en Táctica', archivo: 'vistas/dashboard/esperas.ts', por: 'para escribirle al agente que espera sin abrir «contestar»: su hilo es el de la espera' },
+    { lugar: 'una espera en Táctica', archivo: 'vistas/dashboard/tactica.ts', por: 'para escribirle al agente que espera sin abrir «contestar»: su hilo es el de la espera' },
     { lugar: 'el visor de un documento', archivo: 'web/documento-lado.ts', por: 'pedir algo sobre el archivo que se lee (el hilo de su carpeta) sin dejar el visor' },
     { lugar: 'la hoja de un agente («encargar»)', archivo: 'web/lado.ts', por: 'con el destino fijo en el agente: es la instrucción con `solo`' },
 ];
 
 export function seccionDonde(): string {
     return '<section><p class="dim">Dónde se propone usarla en vez de la ventana modal de la instrucción (<code>web/instruccion.ts</code>, que no se quita '
-        + 'todavía: la barra no tiene skill ni «dejarla escrita», y a un agente desde su hoja la ventana sigue siendo lo más claro). Hoy está solo en foco. '
+        + 'todavía: la barra no tiene skill ni «dejarla escrita», y a un agente desde su hoja la ventana sigue siendo lo más claro). Hoy está en la lista de tareas (era foco). '
         + 'Las rutas, relativas a <code>pagina/src</code>.</p>'
         + '<table class="gr-tabla cat-tabla"><tr><th>dónde</th><th>archivo</th><th>por qué</th></tr>'
         + DONDE.map(d => `<tr><td>${esc(d.lugar).replace(/`([^`]+)`/g, '<code>$1</code>')}</td><td><code>${esc(d.archivo)}</code></td><td>${esc(d.por)}</td></tr>`).join('')
@@ -83,13 +85,7 @@ export function seccionDonde(): string {
 /** «estados»: cada escena, en cada columna. */
 export function seccionEstados<C>(columnas: C[], celda: Celda<C>, titulos: string, grilla: string): string {
     const h = ['<section>',
-        '<p class="dim">Una fila para escribirle a un hilo o a un agente sobre lo que se mira, sin abrir una ventana (<code>componentes/mensaje.ts</code>, '
-        + '<code>media/css/mensaje.css</code>, tokens <code>--mensaje-…</code>; lo que hace, <code>web/mensaje.ts</code>). Por dentro es la <b>instrucción</b> '
-        + 'de siempre (<code>telar actuar</code>: el contexto de la cosa más lo escrito; su hilo lo dice telar); cambia la forma. Va <b>al pie de la '
-        + 'pantalla</b>, del alto de las barras, con su línea arriba de borde a borde. A la izquierda, <b>a quién</b>, en la tinta de lo que es: un clic '
-        + 'abre la lista (pestaña «la lista»). En el medio, el campo: <b>⏎ envía, ⇧⏎ es una línea nueva</b> (la regla de una caja en una fila, como la '
-        + 'de la terminal), ⎋ lo suelta; no toma el foco solo. Después de enviar, arriba del campo, a quién fue (su nombre abre su hilo) y cómo. '
-        + 'Aquí, enviar y elegir dicen qué harían.</p>',
+        '<p class="dim">Por dentro es la instrucción de siempre, <code>POST /actuar</code>: la cosa que se mira, como contexto, y lo escrito. Aquí, enviar y elegir dicen qué harían.</p>',
         `<div class="cat-grilla" style="${grilla}">${titulos}`];
     for (const [nombre, nota, html] of escenas()) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);

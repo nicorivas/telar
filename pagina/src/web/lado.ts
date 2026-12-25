@@ -1,27 +1,31 @@
 // La barra de la derecha (#lado), al ver un hilo. Sus hojas, cada una en su pestaña (componentes/pestanas.ts): la
 // **ficha** del hilo de un agente residente (quién es: para, modelo, si es residente, dónde vive; cuánto pesa su
-// conversación contra el tope de rotación, su último relevo y su CLAUDE.md, para leer), sus **notas** (web/borradores.ts:
-// los próximos prompts que la persona le escribe mientras su agente trabaja, para mandárselos cuando le toque), los
+// conversación contra el tope de rotación, su último relevo y su CLAUDE.md, para leer), sus **notas** (web/notas-hilo.ts:
+// lo que conviene recordar de su conversación, de la persona o de un hilo o un agente; cualquiera se manda como prompt), los
 // **códigos** que nombra el hilo (web/codigos.ts: `H3`, `PEN-07`, `T84`, con lo que es cada uno) y lo que carga su
-// **contexto** (web/carga.ts: los archivos generales, lo que leyó, lo que se repite, con lo que pesa cada cosa). Aparece
-// en todo hilo: las notas y el contexto valen para cualquiera.
+// **contexto** (web/carga.ts: los archivos generales, lo que leyó, lo que se repite, con lo que pesa cada cosa), y los
+// **comentarios** de la persona sobre las respuestas de su agente (web/respuestas.ts: los que marcó en la conversación,
+// ⌥C, o la lectura, ⌥L, y si ya le llegaron), siempre: vacía, dice cómo se comenta en la vista que se ve. Aparece en todo
+// hilo: las notas, los comentarios y el contexto valen para cualquiera.
 //
 //   ┌ #lado ─────────────────────────────────────────┐
 //   │ [◎ ficha] [✎ notas 2•] [⌗ códigos 12] [⋯]  [›] │  las pestañas, del alto de la barra de al lado; las que no caben,
-//   ├────────────────────────────────────────────────┤  al «⋯» (web/pestanas.ts). El punto en «notas»: el hilo terminó
-//   │ la hoja abierta (se desplaza)                  │  su turno con notas guardadas
+//   ├────────────────────────────────────────────────┤  al «⋯» (web/pestanas.ts). El punto en «notas», violeta: un hilo
+//   │ la hoja abierta (se desplaza)                  │  o un agente dejó una que la persona no ha visto
 //   └────────────────────────────────────────────────┘
 //
-// La hoja de las notas no se redibuja con las demás: su caja guarda lo escrito y el foco (web/borradores.ts la arma una
-// vez y la mantiene). Se pliega con su flecha (un cambio en el modo puesto, web/modos.ts); el modo también la oculta.
-// Plegada, dice cuántas notas tiene (y si el hilo terminó su turno con ellas); un clic va a la caja. En el celular no
-// está: las notas, en su ventana.
+// La hoja de las notas no se redibuja con las demás: su caja guarda lo escrito y el foco (web/notas-hilo.ts la arma una
+// vez y la mantiene); la de los comentarios, tampoco (web/respuestas.ts, por lo mismo). Se pliega con su flecha (un cambio en el modo puesto, web/modos.ts); el modo también la oculta.
+// Plegada, dice cuántas notas tiene (en violeta si hay nuevas); un clic va a la caja. En el celular no está: las notas,
+// en su ventana.
 
 import * as cli from '../cli';
-import * as borradores from './borradores';
+import * as notasHilo from './notas-hilo';
+import * as respuestas from './respuestas';
 import * as carga from './carga';
 import * as codigos from './codigos';
 import { esc, fechaCorta } from '../estilo';
+import { ayudaOperando, operandoDeFicha, textoOperando } from '../componentes/operando';
 import * as glifos from './glifos';
 import * as modos from './modos';
 import { modelo } from '../modelo';
@@ -30,7 +34,8 @@ import { I } from './iconos';
 import { pestanas, type Pestana } from '../componentes/pestanas';
 import { acomodar } from './pestanas';
 
-/** cada cuánto se relee la ficha mientras se ve el mismo hilo */
+/** cada cuánto se relee la ficha mientras se ve el mismo hilo. Deuda: el peso de la conversación y su contexto los
+ *  escribe el agente en su archivo, que nadie numera (web/cambios.ts) */
 const CADA = 30 * 1000;
 
 let actual = '';
@@ -38,18 +43,22 @@ let actual = '';
 let maquinaActual = '';
 let ficha: cli.JsonFichaAgente | undefined;
 let leida = 0;
-type Hoja = 'ficha' | 'notas' | 'codigos' | 'contexto';
+type Hoja = 'ficha' | 'notas' | 'comentarios' | 'codigos' | 'contexto';
 /** la hoja elegida (si la elegida no está en el hilo que se ve, la primera que haya) */
 let hoja: Hoja = 'ficha';
-const HOJAS: Hoja[] = ['ficha', 'notas', 'codigos', 'contexto'];
+const HOJAS: Hoja[] = ['ficha', 'notas', 'comentarios', 'codigos', 'contexto'];
 
 const lado = () => document.getElementById('lado') as HTMLElement | null;
 /** arriba, las pestañas (o, plegada, nada) */
 const cabezaEl = () => document.querySelector<HTMLElement>('#lado > .lado-cabeza');
 /** la hoja abierta (ficha, códigos o contexto), que se redibuja y se desplaza; plegada, la franja */
 const hojaEl = () => document.querySelector<HTMLElement>('#lado > .lado-hoja');
-/** la hoja de las notas: la arma web/borradores.ts una vez, y aquí solo se muestra o se esconde */
+/** la hoja de las notas: la arma web/notas-hilo.ts una vez, y aquí solo se muestra o se esconde */
 const notasEl = () => document.querySelector<HTMLElement>('#lado > .lado-notas');
+/** la de los comentarios sobre las respuestas: la arma web/respuestas.ts una vez */
+const comentariosEl = () => document.querySelector<HTMLElement>('#lado > .lado-comentarios');
+/** las hojas que no se redibujan: se muestran o se esconden */
+const FIJAS: Partial<Record<Hoja, () => HTMLElement | null>> = { notas: notasEl, comentarios: comentariosEl };
 
 /** Plegada, abierta u oculta: lo dice el modo puesto (web/modos.ts); plegarla a mano es un cambio en él. */
 const plegado = (): boolean => modos.valor('lado') === 'plegado';
@@ -64,30 +73,38 @@ const PLEGAR = `<a class="lado-pliegue i" data-lado="plegar" title="plegar la ba
 
 /** Las hojas que tiene el hilo que se ve, en orden. */
 function hojasDelHilo(): Hoja[] {
-    return HOJAS.filter(h => h === 'ficha' ? !!ficha : h === 'notas' ? true : h === 'codigos' ? codigos.hay() : carga.hay());
+    return HOJAS.filter(h => h === 'ficha' ? !!ficha : h === 'notas' ? true : h === 'comentarios' ? respuestas.hay()
+        : h === 'codigos' ? codigos.hay() : carga.hay());
 }
 
 /** Cada hoja en su pestaña (componentes/pestanas.ts): su ícono, su nombre y, tenue, lo que cuenta (cuántos códigos,
- *  cuántas notas). Las que no caben van al «⋯» (web/pestanas.ts); el peso del contexto lo dice su hoja. Las notas, si el
- *  hilo terminó su turno con guardadas, el punto de algo nuevo en el color de lo que terminó. */
+ *  cuántas notas). Las que no caben van al «⋯» (web/pestanas.ts); el peso del contexto lo dice su hoja. Las notas, si un
+ *  hilo o un agente dejó una que la persona no ha visto, el punto de algo nuevo en el violeta de los agentes. */
 const PESTANA: Record<Hoja, () => Pestana> = {
     ficha: () => ({ valor: 'ficha', nombre: 'ficha', icono: I.ficha, ayuda: 'el agente del hilo: qué es, sus datos, encargarle' }),
     notas: () => {
-        const n = borradores.cuantos(), recuerda = borradores.recordando();
-        return { valor: 'notas', nombre: 'notas', icono: I.borrador, cuenta: n || undefined, nuevo: recuerda ? 'termino' : undefined,
-            ayuda: `${recuerda ? 'terminó su turno: ¿le mandas la siguiente? · ' : ''}los próximos prompts que le guardas, para mandárselos cuando le toque (⌥B)` };
+        const n = notasHilo.cuantos(), nuevas = notasHilo.nuevas();
+        return { valor: 'notas', nombre: 'notas', icono: I.borrador, cuenta: n || undefined, nuevo: nuevas ? 'agente' : undefined,
+            ayuda: `${nuevas ? `${nuevas} ${nuevas === 1 ? 'nueva' : 'nuevas'} de un hilo o un agente · ` : ''}lo que conviene recordar de esta conversación; cualquiera se le manda como prompt (⌥B)` };
+    },
+    // como en la barra de un documento (web/documento-lado.ts): su ícono, y la cuenta de los que no se entregaron en el de
+    // cuidado (lo que espera algo: tu próximo mensaje)
+    comentarios: () => {
+        const c = respuestas.cuentaPestana();
+        return { valor: 'comentarios', nombre: 'comentarios', icono: I.escribir, ayuda: c.ayuda,
+            ...(c.n === null ? {} : { cuenta: c.n, cuentaAtencion: !!c.tinta }) };
     },
     codigos: () => ({ valor: 'codigos', nombre: 'códigos', icono: I.codigos, cuenta: codigos.cuantos(), ayuda: 'los códigos que dejó la conversación' }),
     contexto: () => ({ valor: 'contexto', nombre: 'contexto', icono: I.carga, ayuda: 'lo que carga el contexto del hilo' }),
 };
 
-/** Plegada, los borradores del hilo se dicen debajo del rótulo: cuántos, y si terminó su turno con guardados. */
-function htmlBorradoresPlegado(): string {
-    const n = borradores.cuantos();
+/** Plegada, las notas del hilo se dicen debajo del rótulo: cuántas, en violeta si hay nuevas de un hilo o un agente. */
+function htmlNotasPlegado(): string {
+    const n = notasHilo.cuantos();
     if (!n) return '';
-    const recuerda = borradores.recordando();
-    return `<a class="lado-bor${recuerda ? ' recuerda' : ''}" data-lado="borrador" title="${n} ${n === 1 ? 'borrador' : 'borradores'}`
-        + `${recuerda ? ': terminó su turno' : ''} (⌥B)"><span class="i">${I.borrador}</span>${n}</a>`;
+    const nuevas = notasHilo.nuevas();
+    return `<a class="lado-notas-cuenta${nuevas ? ' nuevas' : ''}" data-lado="notas" title="${n} ${n === 1 ? 'nota' : 'notas'}`
+        + `${nuevas ? `, ${nuevas} ${nuevas === 1 ? 'nueva' : 'nuevas'}` : ''} (⌥B)"><span class="i">${I.borrador}</span>${n}</a>`;
 }
 
 /** Las pestañas de arriba: se redibujan solo si cambiaron (el foco con el teclado no se pierde a cada relectura). */
@@ -119,20 +136,23 @@ function pintar(): void {
     if (p) {
         const rotulo = cual === 'ficha' && ficha ? ficha.agente.nombre : cual === 'codigos' ? 'códigos' : cual ?? 'notas';
         cabeza.hidden = true; notas.hidden = true; arriba.hidden = false;
+        const com = comentariosEl();
+        if (com) com.hidden = true;
         arriba.innerHTML = `<div class="lado-barra"><a class="lado-pliegue i" data-lado="abrir" title="mostrar la barra">${I.atras}</a></div>`
-            + htmlBorradoresPlegado() + `<div class="lado-vertical" data-lado="abrir">${esc(rotulo)}</div>`;
+            + htmlNotasPlegado() + `<div class="lado-vertical" data-lado="abrir">${esc(rotulo)}</div>`;
         return;
     }
     cabeza.hidden = false;
     pintarCabeza(cual, hay);
-    notas.hidden = cual !== 'notas';
-    arriba.hidden = cual === 'notas';
-    if (cual === 'notas') { borradores.alMostrar(); return; }
+    for (const [h, f] of Object.entries(FIJAS)) { const x = f(); if (x) x.hidden = cual !== h; }
+    arriba.hidden = !!cual && cual in FIJAS;
+    if (cual === 'notas') { notasHilo.alMostrar(); return; }
+    if (cual === 'comentarios') return;
     // la caja de buscar de los códigos no pierde el foco ni lo escrito cuando la hoja se redibuja (se relee sola)
     const caja = document.activeElement instanceof HTMLInputElement && arriba.contains(document.activeElement)
         ? { desde: document.activeElement.selectionStart, hasta: document.activeElement.selectionEnd } : undefined;
     if (cual === 'codigos') arriba.innerHTML = codigos.html();
-    else if (cual === 'contexto') arriba.innerHTML = `<div class="carga">${carga.html()}</div>`;
+    else if (cual === 'contexto') { arriba.innerHTML = `<div class="carga">${carga.html()}</div>`; carga.alPintar(arriba); }
     else { arriba.innerHTML = htmlFicha(); glifos.pintarEn(arriba); }
     if (caja) {
         const input = arriba.querySelector<HTMLInputElement>('.cod-buscar input');
@@ -172,10 +192,10 @@ function htmlFicha(): string {
             + (c.tope ? `<span class="barra-peso"><span style="width:${pct}%"${pct >= 90 ? ' class="lleno"' : ''}></span></span>` : '')
             + '</div>');
     }
-    if (ficha.rotacion) {
-        const fase: Record<string, string> = { relevo: 'escribiendo su relevo', limpiar: 'relevo listo: por empezar otra conversación', retomar: 'conversación nueva, por leer su relevo' };
-        h.push(`<div class="lado-rota">${I.releer} rotando: ${esc(fase[ficha.rotacion] ?? ficha.rotacion)}</div>`);
-    }
+    // rotando su conversación: las mismas palabras que la barra de su hilo (componentes/operando.ts); un telar de antes
+    // dice solo la fase
+    const op = operandoDeFicha(ficha);
+    if (op) h.push(`<div class="lado-rota" title="${esc(ayudaOperando(op))}">${I.releer} ${esc(textoOperando(op))}</div>`);
     if (!ficha.aqui) h.push('<div class="dim">vive en otra máquina: su relevo y el peso de su conversación están allá</div>');
     h.push('<div class="lado-acciones"><a data-lado="encargar" title="un encargo: queda con su estado, y el resultado te llega">encargar</a>'
         + ' · <a data-lado="rotar" title="que escriba su relevo y empiece otra conversación">rotar con relevo</a></div>');
@@ -217,7 +237,8 @@ export async function mostrar(que: string, esHilo: boolean, deFondo = false): Pr
     // el que se deja y el que se abre ya se vieron: la barra lo dice al tiro, sin esperar a que el servidor lo cuente
     if (actual && que !== actual) modelo.ver(nombreDe(actual));
     if (!esHilo) {
-        actual = ''; ficha = undefined; void codigos.cargar('', '', ''); void carga.cargar('', '', ''); void borradores.cargar('', '', '');
+        actual = ''; ficha = undefined; void codigos.cargar('', '', ''); void carga.cargar('', '', ''); void notasHilo.cargar('', '', '');
+        void respuestas.cargar('', '', '');
         pintar(); return;
     }
     const remoto = que.startsWith('rem:') ? que.slice(4) : '';
@@ -231,7 +252,8 @@ export async function mostrar(que: string, esHilo: boolean, deFondo = false): Pr
     // hilo de antes)
     const deCodigos = codigos.cargar(que, hilo, maquina).then(cambio => { if (actual === que && cambio) pintar(); });
     const deCarga = carga.cargar(que, hilo, maquina).then(cambio => { if (actual === que && cambio) pintar(); });
-    void borradores.cargar(que, hilo, maquina);
+    void notasHilo.cargar(que, hilo, maquina);
+    void respuestas.cargar(que, hilo, maquina);
     if (!deFondo) pintar();
     if (!nuevo && Date.now() - leida < CADA) { await Promise.all([deCodigos, deCarga]); return; }
     const r = await cli.fichaAgente(hilo, maquina);
@@ -286,7 +308,7 @@ async function cancelar(direccion: string): Promise<void> {
 export function montar(): void {
     modos.alCambiar(() => pintar());
     const el = lado();
-    // arriba las pestañas; debajo la hoja abierta (lo que cambia y se desplaza) o la de las notas (web/borradores.ts),
+    // arriba las pestañas; debajo la hoja abierta (lo que cambia y se desplaza) o la de las notas (web/notas-hilo.ts),
     // que se arma una vez
     const cabeza = document.createElement('div');
     cabeza.className = 'lado-cabeza';
@@ -295,17 +317,36 @@ export function montar(): void {
     const notas = document.createElement('section');
     notas.className = 'lado-notas';
     notas.hidden = true;
-    el?.replaceChildren(cabeza, arriba, notas);
-    borradores.montarEn(notas);
-    borradores.montar();
+    const comentarios = document.createElement('section');
+    comentarios.className = 'lado-comentarios';
+    comentarios.hidden = true;
+    el?.replaceChildren(cabeza, arriba, notas, comentarios);
+    respuestas.montarEn(comentarios);
+    // al comentar (o un clic en un tramo de la lectura): la barra abierta, en los comentarios, con la caja arriba
+    respuestas.alPedir(() => {
+        hoja = 'comentarios';
+        if (plegado()) plegar(false);
+        else pintar();
+    });
+    respuestas.alCambiarCuenta(() => {
+        if (!actual || el?.hidden) return;
+        if (plegado()) { pintar(); return; }
+        const hay = hojasDelHilo();
+        const cual = hay.includes(hoja) ? hoja : hay[0];
+        pintarCabeza(cual, hay);
+        // la hoja que se veía se fue (se borró el último): la que quede
+        if (comentarios.hidden !== (cual !== 'comentarios')) pintar();
+    });
+    notasHilo.montarEn(notas);
+    notasHilo.montar();
     // ⌥B, ⌘K y el botón de la barra del hilo: la barra abierta, en las notas
-    borradores.alPedir(() => {
+    notasHilo.alPedir(() => {
         hoja = 'notas';
         if (plegado()) plegar(false);   // alCambiar la redibuja
         else pintar();
     });
-    // la cuenta de las notas y el «terminó» van en su pestaña (plegada, en la franja): al cambiar, se redibuja eso
-    window.addEventListener('telar:borradores', () => {
+    // la cuenta de las notas y si hay nuevas van en su pestaña (plegada, en la franja): al cambiar, se redibuja eso
+    window.addEventListener('telar:notas-hilo', () => {
         if (!actual || el?.hidden) return;
         if (plegado()) { pintar(); return; }
         const hay = hojasDelHilo();
@@ -317,7 +358,7 @@ export function montar(): void {
         if (a.dataset.lado === 'plegar') plegar(true);
         else if (a.dataset.lado === 'hoja' && HOJAS.includes(a.dataset.hoja as Hoja)) {
             hoja = a.dataset.hoja as Hoja;
-            if (hoja === 'notas') borradores.visto();
+            if (hoja === 'notas') notasHilo.visto();
             pintar();
         }
     });
@@ -334,7 +375,7 @@ export function montar(): void {
         else if (que === 'encargar') void encargar();
         else if (que === 'rotar') void rotar();
         else if (que === 'cancelar' && a.dataset.dir) void cancelar(a.dataset.dir);
-        else if (que === 'borrador') borradores.enfocar();
+        else if (que === 'notas') notasHilo.enfocar();
     });
     // mientras se ve el mismo hilo, la ficha se mantiene al día (el peso de la conversación, la rotación), y su contexto
     setInterval(() => { if (actual && !document.hidden) void mostrar(actual, true, true); }, CADA);

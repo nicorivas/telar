@@ -18,7 +18,9 @@
 //
 // El tema (los colores) es lo único que el mundo le puede ganar al modo: si el mundo puesto declara uno (`[mundos.<n>]
 // tema`), ese, y cambia solo cuando el mundo cambia (a su hora, o a mano). Elegido a mano en ⚙ modos, el tema dura hasta
-// cambiar de modo o hasta entrar a un mundo con tema (`tema`, y la regla en componentes/temas.ts, `queRige`).
+// cambiar de modo o hasta entrar a un mundo con tema (`tema`, y la regla en componentes/temas.ts, `queRige`). Encima de
+// lo que rige, el botón claro/oscuro de la cabecera pide una luz (`alternarLuz`): se ve la pareja de la otra luz del que
+// rige (`temas.PAREJAS`), y lo recuerda este navegador, no la configuración.
 //
 // Cada mundo dice además qué modos tiene (`[mundos.<n>] modos`; sin decirlo, todos; con ambos, los de todos juntos):
 // mientras rige, solo esos se pueden poner (un clic, una tecla o el siguiente con otro no hace nada), y la banda muestra
@@ -36,6 +38,7 @@ import * as mundo from './mundo';
 import * as colores from './colores';
 import * as agentesModo from './modos-agentes';
 import { partesDeFilas } from './modos-pestanas';
+import { propia } from './teclado';
 
 export type Valor = string | number;
 export interface Ajuste { clave: string; grupo: string; nombre: string; opciones: string[]; ayuda: string }
@@ -59,7 +62,7 @@ const EN_BODY = ['barra', 'lado', 'cabecera', 'acciones', 'escribir', 'avisos', 
 export const BASE: Readonly<Record<string, Valor>> = {
     barra: 'abierta', lado: 'abierto', cabecera: 'visible', acciones: 'visible', escribir: 'oculta', pantalla_completa: 'no',
     etiquetas: '', sin_etiqueta: 'se-ven', agentes: '', proyectos: '', negocios: '', iniciativas: '', agrupar_iniciativas: '',
-    area: '', glifos: 'no', estilo: 'base', iconos: 'simbolos', campo: '', filas: 'tactica, calendario', mundo: '',
+    area: '', glifos: 'no', estilo: 'base', iconos: 'simbolos', campo: '', filas: 'tactica, decisiones, calendario', mundo: '',
     avisos: 'todos', aviso_version: 'visible', tema: 'telar', densidad: 'auto', icono: '',
 };
 /** los de fábrica (los mismos de telar.modos.DE_FABRICA, sin la terminal): sin configuración, los únicos */
@@ -120,6 +123,13 @@ let desdeModo = false;
  *  colores no salten del de siempre al del mundo */
 const CLAVE_TEMA_MUNDO = 'telar.tema.mundo';
 let mundoAntes = leerLocal<{ mundo?: string; tema?: string }>(CLAVE_TEMA_MUNDO, {});
+
+/** La luz pedida con el botón de la cabecera (☀/☾), en este navegador: claro u oscuro por encima del tema que rige, la
+ *  pareja de su familia (componentes/temas.ts, `PAREJAS`); "" ninguna, el que rige. No toca la configuración: sobrevive a
+ *  recargar y al cambio de mundo o de modo (con el mundo nuevo, la pareja de su tema) */
+const CLAVE_LUZ = 'telar.tema.luz';
+const leerLuz = (): temas.Luz | '' => { const v = leerLocal<unknown>(CLAVE_LUZ, ''); return v === 'claro' || v === 'oscuro' ? v : ''; };
+let luz: temas.Luz | '' = leerLuz();
 
 // lo que se plegaba antes de haber modos (la barra y la ficha), como cambios de este modo: no se pierde al actualizar
 for (const [vieja, clave, valor] of [['telar.barra.plegada', 'barra', 'plegada'], ['telar.lado.plegado', 'lado', 'plegado']] as const) {
@@ -299,12 +309,37 @@ export function alCambiar(f: () => void): () => void {
     return () => oyentes.delete(f);
 }
 
-/** El tema que se ve ahora y de dónde sale: el elegido a mano en este modo (si se eligió en el mundo puesto, o si este
- *  no tiene tema), el del mundo puesto si declara uno, o el del modo. */
-export function tema(): { clave: string; por: temas.Origen } {
+/** El tema que rige: el elegido a mano en este modo (si se eligió en el mundo puesto, o si este no tiene tema), el del
+ *  mundo puesto si declara uno, o el del modo. */
+function rige(): { clave: string; por: temas.Origen } {
     const m = mundo.conocidos() ? { mundo: mundo.puesto().mundo, tema: mundo.mundo()?.tema } : mundoAntes;
     const aMano = 'tema' in cambios && (!temas.existe(m.tema) || temaEn === (m.mundo ?? '')) ? String(cambios.tema) : undefined;
     return temas.queRige({ aMano, mundo: m.tema, modo: String(valor('tema') ?? '') });
+}
+
+/** El tema que se ve ahora y de dónde sale: el que rige, o su pareja de la otra luz si el botón claro/oscuro de la
+ *  cabecera la pidió (`rige` dice entonces cuál regía). */
+export function tema(): { clave: string; por: temas.Origen; rige?: string } {
+    const r = rige();
+    const l = temas.conLuz(r.clave, luz);
+    return l.rige ? { ...r, clave: l.clave, rige: l.rige } : r;
+}
+
+/** La luz que se ve: la del tema puesto. */
+export const luzVista = (): temas.Luz => (temas.esClaro(tema().clave) ? 'claro' : 'oscuro');
+
+/** El botón claro/oscuro: pasa a la otra luz (la pareja del que se ve); si esa es la del que rige, vuelve a él y deja de
+ *  pedir una. */
+export function alternarLuz(): void {
+    ponerLuz(temas.alternarLuz(tema().clave, rige().clave));
+}
+
+function ponerLuz(l: temas.Luz | ''): void {
+    if (l === luz) return;
+    luz = l;
+    if (l) guardarLocal(CLAVE_LUZ, l);
+    else try { localStorage.removeItem(CLAVE_LUZ); } catch { /* sin almacén */ }
+    if (ponerTema()) for (const f of oyentes) f();
 }
 
 /** mientras se aplica: lo que avise el mundo entretanto (aplicar lo toca) ya queda aplicado */
@@ -477,7 +512,8 @@ export function poner(clave: string, v: Valor): void {
     const esElDelModo = puesto().valores[clave] === v && !(clave === 'tema' && temas.existe(mundo.mundo()?.tema));
     if (esElDelModo) delete cambios[clave];
     else cambios[clave] = v;
-    if (clave === 'tema') temaEn = mundo.puesto().mundo;
+    // elegir un tema a mano es elegir también su luz: lo pedido con el botón se suelta
+    if (clave === 'tema') { temaEn = mundo.puesto().mundo; luz = ''; try { localStorage.removeItem(CLAVE_LUZ); } catch { /* sin almacén */ } }
     recordarCambios();
     aplicar(clave === 'pantalla_completa');
 }
@@ -554,12 +590,14 @@ export function montar(): void {
     // puede ser el que rige: se pone de nuevo
     colores.alCambiar(() => { ponerTema(); for (const f of oyentes) f(); });
     colores.montar();
+    // la luz pedida en otra pestaña de este navegador: también aquí
+    window.addEventListener('storage', e => { if (e.key === CLAVE_LUZ || e.key === null) ponerLuz(leerLuz()); });
     aplicar();
     deEntrada();
     // ⌥⇧1–9 los modos de la lista, ⌥⇧F foco y vuelta, ⌥⇧M el siguiente, ⌥⇧0 el mundo siguiente: antes que nadie (la
     // terminal se las comería)
     window.addEventListener('keydown', e => {
-        if (!e.altKey || !e.shiftKey || e.metaKey || e.ctrlKey) return;
+        if (!e.altKey || !e.shiftKey || e.metaKey || e.ctrlKey || propia(e)) return;
         const n = /^Digit([0-9])$/.exec(e.code)?.[1];
         if (e.code === 'KeyF') alternarFoco();
         else if (e.code === 'KeyM') siguiente();

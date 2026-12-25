@@ -1,7 +1,6 @@
 // Prueba del ítem (src/componentes/item.ts): sus tres secciones, que una ranura vacía ocupa su lugar, que lo escrito se
-// escapa, y dónde va cada acción (las fijas, y las que aparecen al pasar el mouse con el ⋯ al último). Y que la lámina del
-// catálogo (componentes/anatomia.ts) nombra todas sus piezas, y que la gramática visual (componentes/gramatica.ts) se
-// sostiene. Y la urgencia (vistas/dashboard/urgencia.ts), Táctica (componentes/tactica.ts, vistas/dashboard/tactica.ts), el
+// escapa, y dónde va cada acción (las fijas, y las que aparecen al pasar el mouse con el ⋯ al último). Y que la gramática
+// visual (componentes/gramatica.ts) se sostiene. Y la urgencia (vistas/dashboard/urgencia.ts), Táctica (componentes/tactica.ts, vistas/dashboard/tactica.ts), el
 // prototipo de los modos y los mundos (componentes/modos-mundos.ts, componentes/todo.ts) y las iniciativas de la
 // pantalla de proyectos (vistas/dashboard/iniciativas.ts). Corre en Node, sin página: npm run prueba:componentes
 import { build } from 'esbuild';
@@ -21,7 +20,6 @@ const armar = async (nombre) => {
     return require(outfile);
 };
 const { item } = await armar('item');
-const { SECCIONES, EJEMPLO, SECCIONES_TARJETA, EJEMPLO_TARJETA, SECCIONES_LISTA, EJEMPLO_LISTA } = await armar('anatomia');
 const { tarjeta } = await armar('tarjeta');
 const { partes } = await armar('partes');
 
@@ -78,20 +76,11 @@ assert.match(item({ variante: 'submenu', titulo: 'archivo', ancla: 'archivo', in
     /^<div class="item submenu" id="archivo"><span class="item-inicio"><span class="item-ranura"><\/span><span class="item-ranura"><\/span><span class="item-ranura"><span class="i">v<\/span><\/span><\/span>/);
 assert.equal(item({ variante: 'normal', titulo: 'x' }).startsWith('<div class="item">'), true, '«normal» no agrega clase');
 
-// 5. la lámina nombra cada pieza que dibuja item(), y su ejemplo las tiene todas: si el ítem gana una, la lámina la pide
-const dibujo = item(EJEMPLO);
-const clases = (html) => new Set([...html.matchAll(/class="([^"]*)"/g)].flatMap(m => m[1].split(' ')).filter(c => c.startsWith('item-')));
-const nombradas = new Set(SECCIONES.flatMap(x => [x.selector, ...x.partes.map(p => p.selector)]).flatMap(sel => [...sel.matchAll(/\.(item-[a-z-]+)/g)].map(m => m[1])));
-assert.deepEqual([...clases(dibujo)].sort(), [...nombradas].sort(), 'las piezas del ejemplo y las de la lámina');
-const ranuras = (dibujo.match(/class="item-ranura/g) ?? []).length;
-for (const p of SECCIONES.flatMap(x => x.partes)) {
-    assert.ok(p.nombre && p.prop && p.intencion, `${p.selector}: nombre, prop e intención`);
-    if (p.selector === '.item-ranura') assert.ok((p.n ?? 0) < ranuras, `la ranura ${p.n} está en el ejemplo`);
-}
-assert.deepEqual(SECCIONES.map(x => x.clave), ['inicio', 'texto', 'fin'], 'las tres secciones, en orden');
+// 5. las láminas (que nombren cada pieza que su componente dibuja) las revisa pruebas/sistema.mjs
 
-// 5b. la tarjeta: cabecera (inicio, título, acciones), cuerpo y pie, en ese orden; su lámina nombra cada pieza que dibuja
-const tj = tarjeta(EJEMPLO_TARJETA);
+// 5b. la tarjeta: cabecera (inicio, título, acciones), cuerpo y pie, en ese orden
+const tj = tarjeta({ inicio: [{ circulo: {} }], titulo: 'Revisar el plano', cuerpo: '<p>sus pasos</p>', datos: [{ texto: 'faro' }], meta: { texto: '12m' },
+    acciones: [{ accion: 'x', icono: 'a', ayuda: 'archivar' }], menu: { accion: 'm', icono: 'm', ayuda: 'más' } });
 const en = (s) => tj.indexOf(s);
 assert.ok(en('tarjeta-cabecera') < en('item-inicio') && en('item-inicio') < en('tarjeta-titulo') && en('tarjeta-titulo') < en('tarjeta-acciones')
     && en('tarjeta-acciones') < en('tarjeta-cuerpo') && en('tarjeta-cuerpo') < en('tarjeta-pie'), 'cabecera (inicio, título, acciones) · cuerpo · pie');
@@ -100,19 +89,6 @@ assert.ok(en('item-menu') > en('tarjeta-acciones') && en('item-menu') < en('tarj
 assert.match(tj, /^<div class="item tarjeta">/, 'lleva la clase del ítem');
 assert.ok(!tarjeta({ titulo: 'x' }).includes('tarjeta-pie') && !tarjeta({ titulo: 'x' }).includes('tarjeta-cuerpo'), 'sin datos ni cuerpo, sin pie ni cuerpo');
 assert.ok(tarjeta({ titulo: '<b>' }).includes('&lt;b&gt;'), 'el título se escapa');
-const clasesTj = new Set([...tj.matchAll(/class="([^"]*)"/g)].flatMap(m => m[1].split(' ')).filter(c => /^(item|tarjeta)-/.test(c)));
-const nombradasTj = new Set(SECCIONES_TARJETA.flatMap(x => [x.selector, ...x.partes.map(p => p.selector)])
-    .flatMap(sel => [...sel.matchAll(/\.((?:item|tarjeta)-[a-z-]+)/g)].map(m => m[1])));
-assert.deepEqual([...clasesTj].sort(), [...nombradasTj].sort(), 'las piezas de la tarjeta de ejemplo y las de su lámina');
-for (const p of SECCIONES_TARJETA.flatMap(x => x.partes)) assert.ok(p.nombre && p.prop && p.intencion, `${p.selector}: nombre, prop e intención`);
-assert.deepEqual(SECCIONES_TARJETA.map(x => x.clave), ['cabecera', 'cuerpo', 'pie'], 'las tres partes de la tarjeta, en orden');
-
-// 5c. la lámina de la sección de lista: cada parte con su selector, nombre, prop e intención, y su ejemplo tiene todo lo
-// que la lámina nombra (las props opcionales de la cabecera y las tres cosas de las herramientas)
-assert.deepEqual(SECCIONES_LISTA.map(x => x.clave), ['cabecera', 'herramientas', 'filas'], 'las tres partes de la sección, en orden');
-for (const p of SECCIONES_LISTA.flatMap(x => x.partes)) assert.ok(p.selector && p.nombre && p.prop && p.intencion, `${p.nombre}: selector, nombre, prop e intención`);
-for (const k of ['titulo', 'cuenta', 'abierta', 'acciones', 'nuevo', 'herramientas']) assert.ok(EJEMPLO_LISTA[k] !== undefined, `el ejemplo trae ${k}`);
-for (const k of ['placeholder', 'orden', 'extra']) assert.ok(EJEMPLO_LISTA.herramientas[k] !== undefined, `y en sus herramientas ${k}`);
 
 // 6. la densidad «auto»: amplia si se apunta con el dedo, compacta con mouse; una que no se conoce, la de fábrica
 let tactil = false;
@@ -151,13 +127,15 @@ for (const t of [...valores.flatMap(v => v.dibujo ?? []), ...G.DERIVADAS.flatMap
 // cómo se parte un rectángulo: cada parte una vez, con qué es, cómo se marca y un ejemplo
 assert.equal(new Set(G.PARTES.map(p => p.clave)).size, G.PARTES.length, 'cada parte, una vez');
 for (const p of G.PARTES) assert.ok(p.nombre && p.es && p.marca && p.ejemplo, `${p.clave}: qué es, cómo se marca y un ejemplo`);
-assert.ok(G.REGLAS_PARTIR.length, 'las reglas de cómo se parte');
 
 // 7. las señales (componentes/senales.ts): los estados son círculos, nunca un ícono de la letra
 const S = await armar('senales');
 assert.deepEqual(S.atencion('termino'), { circulo: { figura: 'diana' }, tono: 'termino' }, 'terminó: con algo adentro');
 assert.equal(S.atencion('termino', true), null, 'terminó y ya lo viste: nada que decir');
 assert.equal(S.atencion('ninguna'), null, 'sin atención, la ranura vacía');
+// dónde vive no pide nada: ni quieto ni viajando lleva color (destaca solo lo que requiere atención)
+assert.deepEqual(S.remoto('vive en servidor'), { circulo: { tam: 'punto' }, tono: 'tenue', ayuda: 'vive en servidor' }, 'en otra máquina: un punto tenue');
+assert.deepEqual(S.viaja(), { circulo: { tam: 'chico', mov: 'gira' }, tono: 'tenue' }, 'viajando: gira, tenue');
 assert.deepEqual([0, 1, 2, 3, 7, null].map(p => S.prioridad(p).circulo), [{ tam: 'punto' }, { tam: 'chico', lleno: 1 }, { tam: 'chico', lleno: .5 }, { tam: 'chico', lleno: 0 }, { tam: 'punto' }, { tam: 'punto' }]);
 for (const p of [S.atencion('trabajando'), S.atencion('espera'), S.prioridad(1), S.remoto(), S.viaja(), S.sale(), S.publico(), S.nuevo(), S.presente(true)]) {
     assert.ok(p.circulo && !p.icono && !p.texto, 'una señal es un círculo');
@@ -252,6 +230,12 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     p.alternar('b'); assert.deepEqual(guardado.k, { vieja: false }, 'de vuelta a como empieza, se olvida');
     assert.equal(veces, 2);
     p.alternar('nunca-preguntada'); assert.ok(!p.abierta('nunca-preguntada', true), 'una que no se ha dibujado empieza abierta');
+    // solo esta: las demás, plegadas, también una que nunca se dibujó; las que se abren después se suman, y `olvidar` las
+    // deja como empiezan
+    p.soloEsta('a'); assert.ok(p.abierta('a', true) && !p.abierta('vieja', true) && !p.abierta('nueva', true), 'solo esa');
+    p.alternar('nueva'); assert.ok(p.abierta('nueva', true) && !p.abierta('otra', true), 'otra que se abre, sin abrir las demás');
+    p.alternar('nueva'); assert.ok(!p.abierta('nueva', true)); assert.deepEqual(guardado.k, { '*': false, a: true });
+    p.olvidar(); assert.ok(p.abierta('vieja', true) && p.abierta('nueva', true)); assert.deepEqual(guardado.k, {});
     const suelto = new Plegado(() => undefined, 'k');
     suelto.alternar('a'); assert.ok(!suelto.abierta('a', true));
 }
@@ -397,9 +381,26 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
 // lo demás; dentro, lo que vence antes y lo que espera hace más). Sin nada declarado, el orden de hoy. La deuda (vencida
 // hace más de 30 días) no entra. Y lo declarado: cómo se lee de una línea [avance] y del resumen de una pregunta
 {
+    // lo de una espera que comparten Táctica, su urgencia y la ficha de «Contestar» (vistas/dashboard/espera.ts): cuánto
+    // lleva (minutos, horas, días y, desde dos semanas, semanas; una fecha sola es a medianoche de aquí), en cuántos días
+    // vence, el nombre corto de una dirección, y cuándo vuelve lo que está para después (mañana a las seis, como telar)
+    const deEspera = path.join(path.dirname(salida), 'espera.cjs');
+    await build({ entryPoints: [path.join(aqui, '..', 'src', 'vistas', 'dashboard', 'espera.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: deEspera, logLevel: 'warning' });
+    const { edad, diasA, corto, cuandoVuelve, hastaManana } = require(deEspera);
+    const A = Date.parse('2026-11-17T12:00:00');
+    assert.deepEqual(['2026-11-17T11:48:00', '2026-11-17T09:00:00', '2026-11-12', '2026-10-05T22:43:00', '', 'nunca'].map(x => edad(x, A)),
+        ['12m', '3h', '5d', '6sem', '', '']);
+    assert.deepEqual(['2026-11-17', '2026-11-20T10:00:00', '2026-11-14', 'el lunes', undefined].map(x => diasA(x, A)), [0, 3, -3, null, null]);
+    assert.deepEqual(['proyecto:trabajo/proyectos/faro', 'hilo:Telar@servidor', 'archivo:casa/a%20b.md'].map(corto), ['faro', 'Telar', 'a b.md']);
+    assert.deepEqual(['2026-11-18T06:00:00', '2026-11-17T18:00:00', '2026-11-20T06:00:00', '', 'nunca'].map(x => cuandoVuelve(x, A)),
+        ['mañana a las 06:00', 'hoy a las 18:00', 'el viernes a las 06:00', 'mañana a primera hora', 'mañana a primera hora']);
+    assert.deepEqual(['2026-11-17T12:00:00', '2026-11-17T01:00:00', '2026-11-17T05:30:00'].map(x => new Date(hastaManana(Date.parse(x))).toString().slice(4, 21)),
+        ['Nov 18 2026 06:00', 'Nov 17 2026 06:00', 'Nov 18 2026 06:00'], 'como telar.despues: de madrugada, las de hoy');
+}
+{
     const outfile = path.join(path.dirname(salida), 'urgencia.cjs');
     await build({ entryPoints: [path.join(aqui, '..', 'src', 'vistas', 'dashboard', 'urgencia.ts')], bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning' });
-    const { NIVELES, nivel, comparar, ordenar, porque, cuando, delPlan, deEspera, dePendiente, esDeudaDe, ALGUIEN_ESPERA, CAMPOS, PIDES, declarado,
+    const { NIVELES, nivel, comparar, ordenar, ordenarDecisiones, porque, cuando, delPlan, deEspera, dePendiente, esDeudaDe, ALGUIEN_ESPERA, CAMPOS, PIDES, declarado,
         declaradoEnResumen, declaradoDe, viaDe } = require(outfile);
     assert.deepEqual(NIVELES, ['espera', 'hoy', 'plan', 'semana', 'resto']);
     // el nivel del orden de hoy: el primero que cumple
@@ -409,7 +410,7 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.equal(nivel({ dias: -30 }), 'hoy', 'vencida hace 30 días todavía no es deuda');
     assert.equal(nivel({ dias: 3, plan: true }), 'plan', 'el plan gana a la semana');
     assert.equal(nivel({ dias: 1 }), 'semana');
-    assert.equal(nivel({ dias: 7 }), 'semana', 'siete días es esta semana, como el filtro de «tareas»');
+    assert.equal(nivel({ dias: 7 }), 'semana', 'siete días es esta semana');
     assert.equal(nivel({ dias: 8 }), 'resto');
     assert.equal(nivel({}), 'resto', 'sin señales: lo demás');
     assert.equal(nivel({ dias: null, desde: 1 }), 'resto');
@@ -475,7 +476,11 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.deepEqual([...delPlan(undefined)], [], 'sin plan, nada');
     assert.deepEqual([...delPlan({ tacticos: 'nada', agenda: {} })], [], 'un plan con otra forma: nada, sin romperse');
     // lo declarado: los nombres en un solo lugar
-    assert.deepEqual(CAMPOS, { pide: 'pide', peso: 'peso', persona: 'espera', dura: 'dura', opciones: 'opciones', artefacto: 'artefacto' });
+    assert.deepEqual(CAMPOS, { pide: 'pide', peso: 'peso', persona: 'espera', dura: 'dura', opciones: 'opciones', artefacto: 'artefacto',
+        destraba: 'destraba', vence: 'vence' });
+    // lo de la forma común de una decisión (lo que destraba, hasta cuándo sirve): se saca del texto, como en telar
+    assert.deepEqual(declarado('opciones=a | b* · destraba=sale la cotización · vence=2026-11-20T18:00 · ¿cuál?'),
+        { opciones: [{ texto: 'a' }, { texto: 'b', recomendada: true }], destraba: 'sale la cotización', vence: '2026-11-20T18:00', resto: '¿cuál?' });
     // las opciones de una decisión, separadas por « | », la recomendada con «*»; lo que dejó hecho, una ruta o un enlace
     assert.deepEqual(declarado('pide=decidir · opciones=el 12% | un 8%* | consultarlo · artefacto=casa/cotizacion.md · falta: ¿cuál?'),
         { pide: 'decidir', opciones: [{ texto: 'el 12%' }, { texto: 'un 8%', recomendada: true }, { texto: 'consultarlo' }], artefacto: 'casa/cotizacion.md', resto: 'falta: ¿cuál?' });
@@ -485,13 +490,14 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.deepEqual(declarado(linea), { pide: 'aprobar', peso: 'alto', porque: 'renueva el contrato', resto: '17-nov: la propuesta está lista · falta: ¿la mando?' });
     assert.deepEqual(declarado(linea.replace('preparado: ', '')), declarado(linea), 'sin la marca, igual');
     assert.match(linea, /^(\S+): pide=([\w-]+) · peso=(alto|medio|bajo)(?: \(([^)]*)\))? · /, 'la línea calza con la regex del formato acordado');
-    assert.deepEqual(PIDES, ['decidir', 'aprobar', 'hacer-tu', 'cerrar'], 'una por vía');
+    assert.deepEqual(PIDES, ['decidir', 'hacer'], 'dos');
     assert.deepEqual(declarado('cerrar:hecha: pide=cerrar · peso=bajo · ya llegó'), { pide: 'cerrar', peso: 'bajo', resto: 'ya llegó' }, 'la marca con dos puntos');
-    assert.equal(declarado('pide=hacer-tu · la firma').pide, 'hacer-tu', 'el valor puede llevar guion');
-    assert.equal(declarado('pide=hacer · x').pide, undefined, 'lo de antes (hacer, delegar, esperar) ya no es una vía');
+    assert.equal(declarado('pide=hacer-tu · la firma').pide, 'hacer', '«hacer-tu», la palabra de antes, es hacer');
+    assert.equal(declarado('pide=hacer · la firma').pide, 'hacer');
+    assert.equal(declarado('pide=delegar · x').pide, undefined, 'delegar y esperar, no');
     assert.deepEqual(declarado('pide=decidir · peso=medio · espera=el colegio · dura=2026-11-20 · ¿12%?'),
         { pide: 'decidir', peso: 'medio', persona: 'el colegio', dura: '2026-11-20', resto: '¿12%?' }, 'quién espera y la fecha dura (provisorios)');
-    assert.deepEqual(declarado('peso=alto · pide=hacer-tu · lo demás'), { peso: 'alto', pide: 'hacer-tu', resto: 'lo demás' }, 'en cualquier orden');
+    assert.deepEqual(declarado('peso=alto · pide=hacer-tu · lo demás'), { peso: 'alto', pide: 'hacer', resto: 'lo demás' }, 'en cualquier orden');
     assert.deepEqual(declarado('pide=quizás · peso=enorme · dura=pronto · resto'), { resto: 'resto' }, 'lo que no se entiende no cuenta, pero no corta');
     assert.deepEqual(declarado('16-nov 11:00: sin cambios · falta: ¿la cierro?'), { resto: '16-nov 11:00: sin cambios · falta: ¿la cierro?' }, 'sin nada declarado: todo es resto');
     assert.deepEqual(declarado('nota: x=1 · y'), { resto: 'nota: x=1 · y' }, 'un clave=valor que no es de los nuestros no es lo declarado');
@@ -504,18 +510,19 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.equal(declaradoDe(e('tarea:T1', 'avance:preparado', '', { texto: 'peso=alto · listo' })).peso, 'alto');
     assert.equal(declaradoDe(e('pregunta:r/x', 'decide', '', { secciones: { resumen: 'peso: bajo\nx' } }, { resumen: 'x' })).peso, 'bajo', 'del resumen entero');
     assert.equal(declaradoDe(e('pregunta:r/x', 'decide', '', {}, { resumen: 'peso: medio\nx' })).peso, 'medio', 'o del corto');
-    assert.equal(declaradoDe(e('mensaje:m', 'retenido', '', { texto: 'peso=alto · x' })).peso, undefined, 'un retenido no declara');
-    // la vía: la que declara el agente; sin declararla, solo lo que su forma ya dice (un cierre propuesto, una pregunta del
-    // módulo); lo demás no se adivina (null: sin clasificar)
+    // la vía, una de dos: hacer, o decidir (elegir, dar el visto bueno a un borrador y cerrar algo son todas una elección). La
+    // dice telar (`via`); si no, la que declara el agente, también con las de antes; sin declararla, su forma: lo «preparado»
+    // de antes era algo que hacer, y lo demás se decide
     assert.deepEqual(['avance:pregunta', 'avance:preparado', 'avance:cerrar', 'avance:choca', 'decide', 'archivar'].map(c => viaDe(e('x:1', c, ''))),
-        [null, null, 'cerrar', null, 'decidir', null]);
+        ['decidir', 'hacer', 'decidir', 'decidir', 'decidir', 'decidir']);
     assert.equal(viaDe(e('tarea:T1', 'avance:preparado', '', { texto: 'pide=decidir · falta: ¿a o b?' })), 'decidir', 'lo declarado manda');
-    assert.equal(viaDe(e('tarea:T1', 'avance:cerrar', '', { texto: 'pide=aprobar · x' })), 'aprobar');
-    // las señales de una espera: un hilo espera si es un hilo detenido o un retenido; lo que un agente dejó, no
-    assert.deepEqual([...ALGUIEN_ESPERA], ['permiso', 'pregunta', 'retenido']);
+    assert.equal(viaDe(e('tarea:T1', 'avance:cerrar', '', { texto: 'pide=aprobar · x' })), 'decidir', 'aprobar es decidir');
+    assert.equal(viaDe(e('tarea:T1', 'avance:pregunta', '', { texto: 'pide=hacer-tu · x' })), 'hacer', 'la palabra de antes');
+    assert.equal(viaDe(e('tarea:T1', 'avance:preparado', '', { texto: 'pide=decidir · x' }, { via: 'hacer' })), 'hacer', 'la que dice telar manda');
+    // las señales de una espera: un hilo espera si es un hilo detenido; lo que un agente dejó, no
+    assert.deepEqual([...ALGUIEN_ESPERA], ['permiso', 'pregunta']);
     const plan = new Set(['T28']);
     assert.equal(deEspera(e('permiso:Faro', 'permiso', '2026-11-17T11:00:00'), plan, AHORA).espera, true);
-    assert.equal(deEspera(e('mensaje:m1', 'retenido', '2026-11-17T11:00:00'), plan, AHORA).espera, true);
     assert.equal(deEspera(e('tarea:T3', 'avance:pregunta', '2026-11-17'), plan, AHORA).espera, false, 'una pregunta en una tarea no bloquea a nadie');
     assert.equal(deEspera(e('pregunta:casa/x', 'decide', '2026-11-17'), plan, AHORA).espera, false);
     const t28 = deEspera(e('tarea:t28@servidor', 'avance:preparado', '2026-11-16T09:00:00', { vence: '2026-11-20', prioridad: 0 }), plan, AHORA);
@@ -523,10 +530,16 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.equal(deEspera(e('tarea:T5', 'avance:pregunta', ''), plan, AHORA).desde, null, 'sin desde: no se sabe');
     const conTodo = deEspera(e('tarea:T6', 'avance:pregunta', '2026-11-16', { texto: 'pide=decidir · peso=alto (x) · espera=el colegio · dura=2026-11-19 · ¿sí?' }), plan, AHORA);
     assert.deepEqual([conTodo.peso, conTodo.persona, conTodo.dura], ['alto', 'el colegio', 2], 'lo declarado: el peso, quién espera y en cuántos días es la fecha dura');
-    // la prioridad de una tarea ni la urgencia que declara una pregunta saltan la fila: solo el peso
+    // la prioridad de una tarea no salta la fila: solo el peso; el de una decisión que no lo declara, su urgencia
     const declarada = e('pregunta:casa/nueva', 'decide', '2026-11-17T10:00:00', { urgencia: 'alta' });
     const vieja = e('tarea:T7', 'avance:pregunta', '2026-11-10T10:00:00', { prioridad: 1 });
-    assert.deepEqual(ordenar([declarada, vieja], x => deEspera(x, plan, AHORA)).map(x => x.direccion), ['tarea:T7', 'pregunta:casa/nueva']);
+    assert.deepEqual(ordenar([vieja, declarada], x => deEspera(x, plan, AHORA)).map(x => x.direccion), ['pregunta:casa/nueva', 'tarea:T7']);
+    // las decisiones, en el suyo: la fecha dura más próxima, el peso y la que espera hace más; y todas, también la deuda
+    const s = (id, campos, desde = '2026-11-16T10:00:00') => e(`pregunta:casa/${id}`, 'decide', desde, campos);
+    const enOrden = ordenarDecisiones([s('baja', { urgencia: 'baja' }), s('sin', {}), s('media-vieja', { urgencia: 'media' }, '2026-11-01T10:00:00'), s('alta', { urgencia: 'alta' }),
+        s('dura-lejos', { dura: '2026-12-01', urgencia: 'alta' }), s('dura-cerca', { dura: '2026-11-19', urgencia: 'baja' }), s('sin-fecha', { urgencia: 'media' }, ''),
+        s('deuda', { vence: '2026-08-01', urgencia: 'baja' }, '2026-07-01')], x => deEspera(x, plan, AHORA));
+    assert.deepEqual(enOrden.map(x => x.direccion.slice(14)), ['dura-cerca', 'dura-lejos', 'alta', 'media-vieja', 'sin', 'sin-fecha', 'deuda', 'baja']);
     const pesada = e('pregunta:casa/pesada', 'decide', '2026-11-17T10:00:00', {}, { resumen: 'peso: alto (x)\ny' });
     assert.deepEqual(ordenar([vieja, pesada], x => deEspera(x, plan, AHORA)).map(x => x.direccion), ['pregunta:casa/pesada', 'tarea:T7'], 'el peso, sí');
     // las de un pendiente (`telar hoy`): sus días, el plan por su código o su id, su estrella
@@ -535,82 +548,137 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.equal(dePendiente(pend('', 't28', null), plan).plan, true, 'por su id');
     assert.equal(nivel(dePendiente(pend('T1', 'T1', -60, true), plan)), 'hoy', 'con estrella, la deuda entra');
 }
-// 15. Táctica (componentes/tactica.ts): las cuatro vías (cada una con su tecla) y lo sin clasificar, por cuenta (la cabecera
-// y la primera, o todas desplegada), con su tope y «+N cuentas más»; lo de cada vía bajo su fila (las opciones, lo que dejó
-// hecho, la prueba); lo contestado que espera al agente (con la próxima pasada y «revisar ya»); el único número; Hacer, lo
-// libre, sin plan, las disposiciones y el pie
+// 15. Táctica (componentes/tactica.ts): Decidir (con su tecla), las tres primeras en una línea y «+N más en decisiones»; un
+// hilo detenido, en su tarjeta (qué pasa, por qué es suya, el material, «leer más» y una fila por opción); lo contestado que espera al agente (con la próxima pasada y «revisar ya»);
+// el único número; Hacer (lo que tiene un impedimento, con él a la vista, y lo de hoy), lo libre, sin plan, las
+// disposiciones y el pie
 {
     const T = await armar('tactica');
-    const { tactica, barraTactica, porDecidir, queCabe, filaDecision, filaCuenta, filaContestada, filaQuehacer, piezaPeso, TOPE_DECIDIR, TOPE_HACER,
-        TOPE_CONTESTADAS, CONTESTADAS, DISPOSICIONES, VIAS, SIN_CLASIFICAR, minutos } = T;
-    assert.equal(TOPE_DECIDIR, 3, 'tres cuentas por vía');
-    assert.equal(TOPE_HACER, 3);
+    const { tactica, barraTactica, porDecidir, queCabe, tarjetaDecision, filaDecision, filaContestada, filaQuehacer, piezaPeso, TOPE_DECIDIR, TOPE_PEDIDAS, TOPE_HACER,
+        TOPE_CONTESTADAS, CONTESTADAS, DESPUES, DISPOSICIONES, DECIDIR, minutos } = T;
+    assert.deepEqual([TOPE_DECIDIR, TOPE_PEDIDAS, TOPE_HACER], [3, 6, 3]);
     assert.deepEqual(DISPOSICIONES.map(d => d.clave), ['columna', 'lado', 'franja']);
-    assert.deepEqual(VIAS.map(v => `${v.clave}:${v.tecla}`), ['decidir:1', 'aprobar:2', 'cerrar:3'], 'las tres vías, cada una con su tecla');
-    assert.equal(`${T.VIA_HACER.clave}:${T.VIA_HACER.tecla}`, 'hacer-tu:4', 'lo que pide hacer, la 4: va en Hacer');
+    assert.equal(`${DECIDIR.clave}:${DECIDIR.tecla}`, 'decidir:1', 'una sola vía, con su tecla');
     const d = (i, mas = {}) => ({ id: `tarea:T${i}`, titulo: `decisión ${i}`, porque: { texto: 'vence hoy' }, ...mas });
-    const cu = (i, n = 1, mas = {}) => ({ clave: `casa/c${i}`, nombre: `cuenta ${i}`, decisiones: Array.from({ length: n }, (_, j) => d(i * 10 + j)), ...mas });
-    const vias = (decidir = [], resto = {}) => [...VIAS.map(v => ({ clave: v.clave, cuentas: v.clave === 'decidir' ? decidir : resto[v.clave] ?? [] })),
-        { clave: SIN_CLASIFICAR, cuentas: resto[SIN_CLASIFICAR] ?? [] }];
     const q = (i, mas = {}) => ({ tipo: 'tarea', id: `tarea:T${50 + i}`, titulo: `tarea ${i}`, porque: { texto: 'el plan: hoy' }, ...mas });
     const ahora = { tipo: 'reunion', titulo: 'Comité', cuando: '15:00–16:00', queda: 40, que: 'se decide: el presupuesto', datos: [{ texto: '4 personas' }] };
     const resto = [{ clave: 'tareas', nombre: 'tareas', cuenta: 54 }, { clave: 'correo', nombre: 'correos', cuenta: 0 }];
-    const base = { ahora, vias: vias([cu(1, 2), cu(2)]), hacer: [q(1)], resto };
+    const base = { ahora, decidir: [d(10), d(11), d(20)], hacer: [q(1)], resto };
     const cuenta = (html, clase) => html.split(`class="item ${clase}`).length - 1;
-    // las vías: cada una su bloque con su cabecera (cuántas y su tecla: un clic la recorre); vacía, solo la cabecera; lo sin
-    // clasificar, solo si hay, al final y sin tecla
+    // Decidir: su cabecera (cuántas y su tecla: un clic las recorre); vacío, lo dice
     const lado = tactica(base);
     assert.match(lado, /<section class="tac-bloque tac-via tac-via-decidir"><div class="tac-cab tac-via-cab" data-accion="tactica-via" data-valor="decidir"[^>]*>.*· 3<\/span><span class="tac-tope tac-tecla">1<\/span>/s);
-    assert.match(lado, /tac-via tac-via-aprobar vacia"><div class="tac-cab tac-via-cab" title="[^"]*"><span class="tac-nombre">aprobar<\/span><span class="tac-cuantas">· nada/, 'vacía: sin clic');
-    assert.ok(!lado.includes('tac-via-sin-clasificar'), 'sin nada sin clasificar, no se ve');
-    const sin = tactica({ ...base, vias: vias([], { [SIN_CLASIFICAR]: [cu(7)] }) });
-    assert.match(sin, /tac-via-sin-clasificar.*sin clasificar<\/span><span class="tac-cuantas">· 1<\/span><\/div>/s, 'sin tecla');
-    assert.ok(lado.indexOf('tac-via-decidir') < lado.indexOf('tac-via-aprobar') && lado.indexOf('tac-via-aprobar') < lado.indexOf('tac-via-cerrar'), 'en su orden');
-    assert.ok(!lado.includes('tac-via-hacer-tu'), 'lo que pide hacer no es una vía');
-    // Hacer: primero lo que un agente pide que hagas, por cuenta y con su tecla; después lo de hoy, bajo su cabecera
-    const conPedido = tactica({ ...base, hacerTu: [cu(8, 2)] });
+    assert.match(tactica({ ...base, decidir: [] }), /tac-via-decidir vacia"><div class="tac-cab"><span class="tac-nombre">decidir<\/span><\/div>.*nada por decidir/s, 'vacío: sin clic');
+    // Hacer: primero lo que es suyo por un impedimento, que va delante con su detalle tras el título; después lo de hoy
+    const conPedido = tactica({ ...base, pedidas: [q(8, { impedimento: { que: 'pago', detalle: 'con la tarjeta' }, tamano: 'rapida', donde: 'casa' }), q(9, { impedimento: { que: 'firma' }, donde: 'casa' })] });
     const hc = conPedido.slice(conPedido.indexOf('tac-hacer'));
-    assert.match(hc, /^tac-hacer"><div class="tac-cab tac-via-cab" data-accion="tactica-via" data-valor="hacer-tu"[^>]*><span class="tac-nombre">hacer<\/span><span class="tac-cuantas">· 2 te piden<\/span><span class="tac-tope tac-tecla">4</);
-    assert.ok(hc.indexOf('data-valor="hacer-tu|casa/c8"') < hc.indexOf('tac-hoy') && hc.indexOf('tac-hoy') < hc.indexOf('tarea 1'), 'lo pedido, después lo de hoy');
-    assert.ok(!lado.includes('tac-hoy') && lado.includes('<span class="tac-tope">hasta 3</span>'), 'sin nada pedido, Hacer como siempre');
-    // el tope: tres cuentas por vía, cada una con su primera; las demás en «+N cuentas más»
-    const muchas = tactica({ ...base, vias: vias(Array.from({ length: 5 }, (_, i) => cu(i, 2))), hacer: Array.from({ length: 5 }, (_, i) => q(i)) });
-    assert.equal(cuenta(muchas, 'submenu tac-cuenta'), 3, 'hasta tres cuentas');
-    assert.equal(cuenta(muchas, 'tac-decision'), 3, 'de cada una, la primera');
+    assert.match(hc, /^tac-hacer"><div class="tac-cab"[^>]*><span class="tac-nombre">hacer<\/span><span class="tac-cuantas">· 3<\/span><\/div>/, 'cuenta lo que lista: lo del impedimento y lo de hoy');
+    assert.match(hc, /item-prefijo tono-atencion"[^>]*>pago<\/span> <span class="item-titulo">tarea 8<\/span> <span class="item-sufijo tono-tenue">· con la tarjeta</, 'el impedimento, a la vista');
+    assert.match(hc, /item-prefijo tono-atencion"[^>]*>firma<\/span> <span class="item-titulo">tarea 9<\/span> <span class="item-sufijo tono-tenue">· casa</, 'sin detalle, dónde');
+    assert.ok(hc.indexOf('tarea 9') < hc.indexOf('tac-hoy') && hc.indexOf('tac-hoy') < hc.indexOf('tarea 1<'), 'lo del impedimento, después lo de hoy');
+    assert.ok(!lado.includes('tac-hoy') && /tac-hacer"><div class="tac-cab"[^>]*><span class="tac-nombre">hacer<\/span><span class="tac-cuantas">· 1</.test(lado), 'sin ninguno, lo de hoy, con su número');
+    assert.match(tactica({ ...base, hacer: [] }), /<span class="tac-nombre">hacer<\/span><\/div>/, 'sin nada, sin número');
+    const ocho = Array.from({ length: 8 }, (_, i) => q(i, { impedimento: { que: 'pago' } }));
+    assert.equal(cuenta(tactica({ ...base, hacer: [], pedidas: ocho }), 'tac-quehacer'), 6);
+    assert.match(tactica({ ...base, hacer: [], pedidas: ocho }), /data-accion="tactica-cuenta" data-valor="todas:hacer"[^>]*>.*\+2 más/s);
+    assert.equal(cuenta(tactica({ ...base, hacer: [], pedidas: ocho, abiertas: ['todas:hacer'] }), 'tac-quehacer'), 8, 'desplegadas, todas');
+    // el tope: las tres primeras, una línea cada una; las demás, en la pestaña «decisiones», adonde lleva «+N más»
+    const muchas = tactica({ ...base, decidir: Array.from({ length: 6 }, (_, i) => d(i)), hacer: Array.from({ length: 5 }, (_, i) => q(i)) });
+    assert.equal(cuenta(muchas, 'tac-decision'), 3, 'las tres primeras');
+    assert.ok(muchas.includes('· 6</span><span class="tac-tope tac-tecla">'), 'la cabecera cuenta todas');
     assert.equal(cuenta(muchas, 'tac-quehacer'), 3, 'hasta tres por hacer');
-    assert.match(muchas, /data-accion="tactica-todo" data-valor="decidir".*\+2 cuentas más/s);
-    assert.match(muchas, /data-accion="tactica-todo" data-valor="hacer".*\+2 más/s, '+2 más por hacer');
+    assert.match(muchas, /data-accion="tactica-todo" data-valor="decidir"[^>]*>.*\+3 más<\/span> <span class="item-sufijo tono-tenue">en decisiones/s);
+    assert.match(muchas, /tac-hacer"><div class="tac-cab"[^>]*>.*?· 5<.*data-accion="tactica-todo" data-valor="hacer".*\+2 más/s, '+2 más por hacer, y su número las cuenta');
+    // lo que dejaste para después («ahora no»): al final de Decidir, una línea tenue que lo despliega; cada una con cuándo
+    // vuelve y «volver a táctica»; un clic en una la contesta ahora
+    const despues = [{ id: 'tarea:T9', titulo: 'El boletín de diciembre', vuelve: 'mañana a las 06:00' }, { id: 'tarea:T10', titulo: 'La nota', vuelve: 'mañana a las 06:00', maquina: 'servidor' }];
+    const plegado = tactica({ ...base, despues });
+    const vs = plegado.slice(plegado.indexOf('tac-vias'), plegado.indexOf('tac-hacer'));
+    assert.match(vs, new RegExp(`tac-despues-bloque"><div class="item tac-mas tac-despues" data-accion="tactica-cuenta" data-valor="${DESPUES}"[^>]*>.*2 para después`, 's'), 'al final de Decidir');
+    assert.ok(!plegado.includes('tactica-volver') && !plegado.includes('El boletín de diciembre'), 'plegado: solo la línea');
+    const abiertoD = tactica({ ...base, despues, abiertas: [DESPUES] });
+    assert.match(abiertoD, /data-accion="tactica-contestar" data-valor="tarea:T9".*El boletín de diciembre.*vuelve mañana a las 06:00.*data-accion="tactica-volver" data-valor="tarea:T9"[^>]*>volver a táctica/s);
+    assert.match(abiertoD, /data-valor="tarea:T10".*en servidor/s, 'la de otra máquina lo dice');
+    assert.ok(!tactica(base).includes('para después'), 'sin nada para después, nada');
+    assert.equal(barraTactica({ ...base, despues }).ayuda, barraTactica(base).ayuda, 'lo de para después no cuenta como por decidir');
     assert.ok(!tactica(base).includes('más</span>'), 'bajo el tope, sin «+N más»');
-    // una cuenta: su cabecera (un submenú con su nombre y cuántas), y debajo la primera; desplegada (`<vía>|<cuenta>`), todas
-    assert.match(lado, /<div class="tac-grupo"><div class="item submenu tac-cuenta" data-accion="tactica-cuenta" data-valor="decidir\|casa\/c1".*cuenta 1<\/span> <span class="item-sufijo tono-tenue">· 2<\/span>/s);
-    assert.ok(lado.includes('decisión 10') && !lado.includes('decisión 11'), 'plegada, solo la primera');
-    assert.ok(tactica({ ...base, abiertas: ['decidir|casa/c1'] }).includes('decisión 11'), 'desplegada, todas');
-    assert.match(filaCuenta(cu(1, 2), false, 'aprobar'), /data-accion="tactica-contestar" data-valor="cuenta:aprobar\|casa\/c1"/, 'contestarlas una tras otra');
-    assert.match(filaCuenta(cu(2)), /^<div class="item submenu tac-cuenta" data-accion="tactica-contestar" data-valor="tarea:T20"/, 'con una sola, un clic la contesta');
-    assert.match(filaCuenta({ clave: '', nombre: 'sin cuenta', decisiones: [d(1)] }), /tac-cuenta sin-cuenta/);
-    // los hilos detenidos van arriba de las vías, en vivo, con su clase
+    // una decisión en su línea: su peso, por qué es suya en una palabra, lo que hay que decidir y la tarea; un clic la abre, y
+    // desde ella no se contesta: solo se puede decir que ya no aplica
+    const l = filaDecision(d(3, { titulo: '¿Sale así?', peso: { nivel: 'alto', porque: 'el pedido del año' }, cortos: ['terceros', 'irreversible'], motivos: ['sale a otras personas'],
+        tarea: { titulo: 'La carta', direccion: 'tarea:T80' }, de: 'Faro', escribiste: 'hace 5 min', retirable: true,
+        filas: [{ id: 'a', texto: 'Enviarla', verbo: 'contestar', accion: 'tactica-responder', valor: 'x' }] }));
+    assert.match(l, /^<div class="item tac-decision" data-accion="tactica-contestar" data-valor="tarea:T3"/);
+    assert.match(l, /title="peso alto: el pedido del año"><span class="circulo tam-chico".*item-prefijo tono-tenue">terceros · irreversible<\/span> <span class="item-titulo">¿Sale así\?<\/span> <span class="item-sufijo tono-tenue">· La carta</s);
+    assert.match(l, /class="tac-escribiste"[^>]*>le escribiste al hilo hace 5 min<.*vence hoy/s, 'el hecho, y por qué está donde está');
+    assert.ok(!l.includes('tactica-responder') && !l.includes('Enviarla'), 'desde la línea no se contesta');
+    assert.match(l, /data-accion="tactica-no-aplica" data-valor="tarea:T3".*data-accion="tactica-ver" data-valor="tarea:T80"/s, 'ya no aplica, y abrir su tarea');
+    assert.ok(!l.includes('class="tac-de"') && /class="tac-de"[^>]*>Faro</.test(filaDecision(d(3, { de: 'Faro' }), true)), 'quién la plantea, a la vista en la pestaña; en Táctica, en el globo');
+    assert.ok(!filaDecision(d(3)).includes('tactica-no-aplica'), 'la que no es de telar no se retira desde aquí');
+    assert.match(filaDecision(d(3, { sinTarea: true, sinContexto: true })), /tac-marca"[^>]*>sin tarea<.*tac-marca"[^>]*>sin contexto</s, 'una de antes, con sus marcas');
+    assert.match(filaDecision(d(3, { peso: { nivel: 'medio', urgencia: true } })), /title="urgencia media"/, 'sin peso declarado, la urgencia con que se planteó');
+    assert.match(filaDecision(d(3, { titulo: 'La carta', tarea: { titulo: 'La carta', direccion: 'tarea:T80' }, donde: 'Boletín' })), /item-sufijo tono-tenue">· Boletín</, 'la tarea no se repite');
+    const lEnvio = filaDecision(d(3, { envio: { estado: 'enviando', fila: 'x' }, retirable: true }));
+    assert.ok(/mov-gira/.test(lEnvio) && !lEnvio.includes('tactica-no-aplica'), 'mandándose: gira, y no se vuelve a apretar');
+    assert.match(filaDecision(d(3, { envio: { estado: 'falla', texto: 'sin bus' } })), /tono-peligro" title="sin bus">no salió</);
+    // los hilos detenidos van arriba de Decidir, en vivo, con su clase
     const conVivo = tactica({ ...base, vivo: [d(99, { palabra: 'permiso', tono: 'espera', porque: { texto: 'te espera', tono: 'espera' }, edad: '4m' })] });
     assert.ok(conVivo.indexOf('tac-vivo') < conVivo.indexOf('tac-via-decidir') && conVivo.includes('item-prefijo tono-espera">permiso'), 'el hilo detenido, primero');
-    // cada fila: abre «Contestar», lo que hay que decidir y su porqué; sin la palabra de su clase (la dice la vía)
-    const f = filaDecision(d(9, { edad: '2h', porque: { texto: 'te espera', tono: 'espera' } }), 'decidir');
-    assert.match(f, /^<div class="item tac-decision" data-accion="tactica-contestar" data-valor="tarea:T9"/);
-    assert.ok(!f.includes('item-prefijo'), 'sin prefijo');
-    assert.match(f, /<span class="tac-porque tono-espera">te espera<\/span><span class="tac-edad"> · 2h<\/span>/, 'si un hilo espera, también hace cuánto');
-    assert.match(filaDecision(d(9)), /<span class="tac-porque">vence hoy<\/span>/, 'sin tono: el de siempre (sin color)');
-    // de una tarea, lo de su fila antes de «abrirla donde vive» (otra fecha)
-    const conAcciones = filaDecision(d(9, { acciones: [{ accion: 'tactica-fecha', icono: 'F', datos: { valor: 'v' }, ayuda: 'otra fecha' }] }), 'decidir');
+    assert.match(conVivo, /tac-vivo.*<div class="tac-tarjetas"><div class="item tarjeta decision holgada tac-tarjeta">/s, 'también en una tarjeta');
+    // cada una, una tarjeta de decisión (tarjeta.ts, con `filas`): lo que hay que decidir, qué pasa, lo
+    // que está en juego (por qué es suya, el material, el peso, una fecha dura, de dónde viene y desde cuándo) y su porqué; «leer más»; y una
+    // fila por acción, cada una un botón: la ranura, lo que dice entero (la recomendada, lo que hará), y el verbo
+    const fila = (id, mas = {}) => ({ id, texto: `opción ${id}`, verbo: 'responder', accion: 'tactica-responder', valor: JSON.stringify(['tarea:T3', id]), ...mas });
+    const td = tarjetaDecision(d(3, {
+        contexto: 'el colegio pide 300', peso: { nivel: 'alto', porque: 'el pedido del año' }, fuente: { texto: 'T3', direccion: 'tarea:T3' }, desde: 'hace 2 d',
+        dura: 'fecha dura: vie 5', motivos: ['sale a otras personas', 'es irreversible'], material: [{ nombre: 'presupuesto.md', direccion: 'archivo:casa/presupuesto.md' }, { nombre: 'el borrador', direccion: 'https://ejemplo.org/b' }], leer: { abierto: false },
+        filas: [fila('a', { recomendada: true }), fila('b', { nota: 'corre «x»', peligro: true }), { texto: 'Otra cosa…', verbo: 'abrir', icono: '✎', accion: 'tactica-otra', valor: 'tarea:T3' }],
+    }));
+    assert.match(td, /^<div class="item tarjeta decision holgada tac-tarjeta"><div class="tarjeta-cabecera">.*title="peso alto: el pedido del año"><span class="circulo tam-chico".*<span class="item-titulo">decisión 3<\/span>/s);
+    assert.ok(!/^<div[^>]*data-accion/.test(td), 'la tarjeta entera no se aprieta: sus filas, sí');
+    assert.match(td, /<div class="tarjeta-cuerpo">el colegio pide 300<\/div><div class="tarjeta-pie">/, 'el contexto');
+    assert.match(td, /sale a otras personas · es irreversible<.*data-accion="tactica-ver" data-valor="archivo:casa\/presupuesto.md"[^>]*>.*presupuesto.md<\/a>.*data-valor="https:\/\/ejemplo.org\/b"[^>]*>.*el borrador<\/a>.*>peso alto: el pedido del año<.*tono-atencion">fecha dura: vie 5<.*data-accion="tactica-ver" data-valor="tarea:T3"[^>]*>T3<\/a>.*>hace 2 d<.*tarjeta-fin.*vence hoy/s,
+        'por qué es suya, el material, el peso, la fecha dura, de dónde viene, desde cuándo y, al final, su porqué');
+    assert.ok(!td.includes('llegó sin contexto') && tarjetaDecision(d(3, { sinContexto: true })).includes('llegó sin contexto'), 'una de antes lo dice');
+    assert.match(tarjetaDecision(d(3, { filas: [fila('a', { irreversible: true, nota: 'le llega a 340' })] })), /opción a <span class="tarjeta-fila-firme"[^>]*>no se deshace<\/span><\/span><span class="tarjeta-fila-nota">le llega a 340</, 'lo que no se deshace, marcado');
+    assert.match(td, /<div class="tarjeta-leer"><button type="button" class="tarjeta-leer-boton" data-accion="tactica-leer" data-valor="tarea:T3" aria-expanded="false"[^>]*><span class="i">[^<]*<\/span> leer más<\/button><\/div>/, 'leer más, plegado: un botón');
+    assert.match(td, /<div class="tarjeta-filas"><button type="button" class="tarjeta-fila" data-accion="tactica-responder" data-valor="\[&quot;tarea:T3&quot;,&quot;a&quot;\]">.*opción a <span class="tarjeta-fila-rec"[^>]*><span class="i">[^<]*<\/span> recomendada<\/span>.*tarjeta-fila-verbo">responder</s);
+    assert.match(td, /class="tarjeta-fila peligro"[^>]*>.*opción b<\/span><span class="tarjeta-fila-nota">corre «x»<\/span>/s, 'lo que quita, en peligro; lo que hará, debajo');
+    assert.match(td, /class="tarjeta-fila con-icono" data-accion="tactica-otra" data-valor="tarea:T3">.*<span class="i">✎<\/span>.*Otra cosa….*>abrir<\/span><\/button><\/div><\/div>$/s, 'al final, otra respuesta');
+    assert.equal(td.split('<button type="button" class="tarjeta-fila').length - 1, 3, 'una fila por acción');
+    assert.match(tarjetaDecision(d(6, { como: 'hecha' })), /item-prefijo tono-tenue">hecha<\/span> <span class="item-titulo">decisión 6/, 'cerrar: cómo, delante');
+    // «leer más» abierto, con lo que trae; mientras se manda una fila, gira y las demás esperan; si no salió, lo dice
+    const abierta = tarjetaDecision(d(4, { leer: { abierto: true, html: '<p>todo</p>' }, filas: [fila('a')] }));
+    assert.match(abierta, /<div class="tarjeta-leer abierta"><button [^>]*aria-expanded="true" title="plegarlo">.*<div class="tarjeta-leer-cuerpo"><p>todo<\/p><\/div><\/div><div class="tarjeta-filas">/s);
+    const enviando = tarjetaDecision(d(4, { filas: [fila('a'), fila('b')], envio: { estado: 'enviando', fila: 'b' } }));
+    assert.match(enviando, /class="item tarjeta decision holgada enviando /);
+    assert.match(enviando, /class="tarjeta-fila"[^>]*&quot;a&quot;\]" disabled>.*class="tarjeta-fila en-curso"[^>]*&quot;b&quot;\]" disabled><span class="item-inicio"><span class="item-ranura tarjeta-fila-marca"><span class="circulo[^"]*mov-gira/s);
+    assert.match(tarjetaDecision(d(4, { filas: [fila('a')], envio: { estado: 'falla', texto: 'sin bus' } })),
+        /<p class="tarjeta-filas-aviso falla" role="status">No se hizo: sin bus<\/p><div class="tarjeta-filas"><button type="button" class="tarjeta-fila" data-accion/, 'no salió: lo dice, y se puede volver a apretar');
+    // la de otra respuesta, escrita ahí (tarjeta.ts, `filaCampo`): no es un botón; su ícono, el campo con su placeholder y
+    // lo escrito (escapado), sin nota debajo aunque la traiga (basta el placeholder), y a la derecha abrirla en «Contestar» y
+    // enviar (en el acento si hay algo)
+    const campo = (escrito, mas = {}) => ({ id: '\u0000escrita', texto: 'considera esto…', nota: 'una nota que no se muestra', verbo: 'responder', icono: '✎',
+        accion: 'tactica-escrito', valor: 'tarea:T3', campo: { llave: 'tarea:T3', escrito, guardar: true, abrir: { accion: 'tactica-otra', valor: 'tarea:T3', ayuda: 'abrirla en «Contestar»' } }, ...mas });
+    const conCampo = tarjetaDecision(d(5, { filas: [fila('a'), campo('que diga <24>\ny nada más')] }));
+    assert.match(conCampo, /<div class="tarjeta-fila tarjeta-fila-campo"><span class="item-inicio"><span class="item-ranura tarjeta-fila-marca"><span class="i">✎<\/span>/, 'una fila, no un botón');
+    assert.match(conCampo, /<textarea class="tarjeta-campo" rows="1" data-campo="tarea:T3" data-guardar aria-label="considera esto…" placeholder="considera esto…">que diga &lt;24&gt;\ny nada más<\/textarea><\/span><span class="tarjeta-campo-pie"><span class="tarjeta-campo-fin">/,
+        'el campo y, después, solo los íconos (en el teléfono, una fila bajo el campo)');
+    assert.ok(!conCampo.includes('una nota que no se muestra'), 'sin la nota de ayuda: solo el placeholder');
+    assert.match(conCampo, /<button type="button" class="tarjeta-campo-abrir" data-accion="tactica-otra" data-valor="tarea:T3" title="abrirla en «Contestar»"/, 'abrirla entera, con su globo');
+    assert.match(conCampo, /<button type="button" class="tarjeta-campo-enviar listo" data-accion="tactica-escrito" data-valor="tarea:T3" title="responder \(⏎\)" aria-label="responder">/, 'enviar, listo con algo escrito');
+    assert.ok(!/tarjeta-campo-enviar listo/.test(tarjetaDecision(d(5, { filas: [campo('  ')] }))), 'sin nada escrito, enviar no está listo');
+    assert.ok(!/data-guardar/.test(tarjetaDecision(d(5, { filas: [campo('', { campo: { llave: 'x', abrir: { accion: 'a', valor: '', ayuda: '' } } })] }))), 'sin guardar (catálogo, ensayo)');
+    // mandándose lo escrito: gira, el campo y sus botones quietos, las demás esperan; si no salió, lo dice y lo escrito queda
+    const mandando = tarjetaDecision(d(5, { filas: [fila('a'), campo('listo')], envio: { estado: 'enviando', fila: '\u0000escrita' } }));
+    assert.match(mandando, /class="tarjeta-fila tarjeta-fila-campo en-curso apagada"><span class="item-inicio"><span class="item-ranura tarjeta-fila-marca"><span class="circulo[^"]*mov-gira/);
+    assert.match(mandando, /<textarea [^>]*disabled>listo<\/textarea>.*tarjeta-campo-abrir[^>]* disabled>.*tarjeta-campo-enviar[^>]* disabled>/s);
+    assert.match(mandando, /class="tarjeta-fila"[^>]*&quot;a&quot;\]" disabled>/, 'las demás esperan');
+    assert.match(tarjetaDecision(d(5, { filas: [campo('listo')], envio: { estado: 'falla', texto: 'sin bus' } })),
+        /No se hizo: sin bus<\/p>.*<textarea [^>]*>listo<\/textarea>/s, 'no salió: lo dice, y lo escrito queda para volver a mandarlo');
+    // si un hilo espera, su porqué dice también hace cuánto; de una tarea, otra fecha antes de «abrirla donde vive»
+    assert.match(tarjetaDecision(d(9, { edad: '2h', porque: { texto: 'te espera', tono: 'espera' } })), /<span class="tac-porque tono-espera">te espera<\/span><span class="tac-edad"> · 2h<\/span>/);
+    const conAcciones = tarjetaDecision(d(9, { acciones: [{ accion: 'tactica-fecha', icono: 'F', datos: { valor: 'v' }, ayuda: 'otra fecha' }] }));
     assert.ok(conAcciones.indexOf('data-accion="tactica-fecha"') < conAcciones.indexOf('data-accion="tactica-ver"'), 'la fecha, y abrirla');
-    // lo de cada vía: decidir, sus opciones con la recomendada; aprobar, lo que dejó hecho y enviar, editar o descartar;
-    // hacer tú, el tamaño delante; cerrar, cómo delante y su prueba con confirmar
-    const op = filaDecision(d(3, { opciones: [{ id: 'a', texto: 'En el boletín', recomendada: true }, { id: 'b', texto: 'En la página' }] }), 'decidir');
-    assert.match(op, /tac-detalle tac-opciones.*class="tac-accion recomendada" data-accion="tactica-opcion" data-valor="\[&quot;tarea:T3&quot;,&quot;a&quot;\]".*En el boletín <span class="tac-reco">recomendada/s);
-    assert.ok(!filaDecision(d(3), 'decidir').includes('tac-detalle'), 'sin opciones, nada debajo');
-    const ap = filaDecision(d(4, { artefacto: { nombre: 'presupuesto.md', direccion: 'archivo:casa/presupuesto.md' } }), 'aprobar');
-    assert.match(ap, /tac-detalle tac-aprobar.*data-accion="tactica-ver" data-valor="archivo:casa\/presupuesto.md".*presupuesto.md.*>enviar<.*>editar<.*>descartar</s);
-    assert.ok(!filaDecision(d(4), 'aprobar').includes('tac-artefacto') && filaDecision(d(4), 'aprobar').includes('>enviar<'), 'sin lo hecho a la vista, igual se aprueba');
-    assert.match(filaDecision(d(5, { tamano: 'rapida' }), 'hacer-tu'), /item-prefijo tono-tenue">rápida<\/span> <span class="item-titulo">decisión 5/);
-    const ce = filaDecision(d(6, { como: 'hecha', prueba: 'llegaron ayer' }), 'cerrar');
-    assert.match(ce, /item-prefijo tono-tenue">hecha<.*tac-detalle tac-cerrar"><span class="tac-prueba"[^>]*>llegaron ayer<\/span>.*data-accion="tactica-cerrar" data-valor="tarea:T6"/s);
     // el peso: un círculo chico en la primera ranura, sin color (alto lleno, medio a medias, bajo un aro); sin peso, nada
     assert.deepEqual(['alto', 'medio', 'bajo'].map(n => piezaPeso({ nivel: n }).circulo), [{ tam: 'chico', lleno: 1 }, { tam: 'chico', lleno: .5 }, { tam: 'chico', lleno: 0 }]);
     assert.equal(piezaPeso({ nivel: 'alto', porque: 'el pedido del año' }).ayuda, 'peso alto: el pedido del año');
@@ -635,11 +703,11 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.match(filaContestada(k(3, { encargando: true })), /class="circulo[^"]* mov-gira".*item-meta tono-tenue">encargando</s);
     const fallo = filaContestada(k(4, { fallo: 'sin bus' }));
     assert.match(fallo, /item-ranura tono-peligro" title="«revisar ya» no salió: sin bus".*item-meta tono-peligro" title="sin bus">no salió<.*tono-agente" data-accion="tactica-revisar"/s);
-    // el grupo: al final de las vías, con cuántas y la próxima pasada (su color si importa); hasta el tope, y lo demás al desplegar
+    // el grupo: al final de Decidir, con cuántas y la próxima pasada (su color si importa); hasta el tope, y lo demás al desplegar
     const pasada = { texto: 'próxima pasada 13:00', ayuda: 'la próxima vez que corre «avanzar»' };
     const conC = tactica({ ...base, contestadas: [k(1), k(2)], pasada });
     assert.match(conC, /<section class="tac-bloque tac-contestadas"><div class="tac-cab tac-contestadas-cab"[^>]*><span class="tac-nombre">contestadas<\/span><span class="tac-cuantas">· 2 esperando al agente<\/span><span class="tac-tope tac-pasada" title="la próxima vez que corre «avanzar»">próxima pasada 13:00<\/span><\/div>/);
-    assert.ok(conC.indexOf('tac-via-cerrar') < conC.indexOf('tac-contestadas') && conC.indexOf('tac-contestadas') < conC.indexOf('tac-hacer'), 'al final de las vías');
+    assert.ok(conC.indexOf('tac-via-decidir') < conC.indexOf('tac-contestadas') && conC.indexOf('tac-contestadas') < conC.indexOf('tac-hacer'), 'al final de Decidir');
     assert.match(tactica({ ...base, contestadas: [k(1)], pasada: { texto: 'pasando ahora', tono: 'agente', ayuda: 'x' } }), /tac-tope tac-pasada tono-agente"/);
     assert.ok(!tactica({ ...base, contestadas: [k(1)] }).includes('tac-pasada'), 'sin leer la pasada, no dice nada');
     assert.ok(!lado.includes('tac-contestadas'), 'sin nada contestado, no se ve');
@@ -649,13 +717,13 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     const todas = tactica({ ...base, contestadas: siete, abiertas: [CONTESTADAS] });
     assert.equal(cuenta(todas, 'tac-contestada'), TOPE_CONTESTADAS + 2, 'desplegadas, todas');
     assert.match(todas, /data-valor="contestadas".*>menos</s);
-    // el único número: todo lo de todas las vías y los hilos detenidos
-    assert.equal(porDecidir(vias([cu(1, 3)], { cerrar: [cu(2)], [SIN_CLASIFICAR]: [cu(3, 2)] }), [d(1)]), 7, 'lo que pide hacer no cuenta: no se decide');
+    // cuántas esperan: las decisiones y los hilos detenidos (lo de Hacer no cuenta: no se decide)
+    assert.equal(porDecidir([d(1), d(2)], [d(3)]), 3);
     // en el globo del título, no a la vista: la barra lleva solo el título y los botones (prueba:pantalla)
-    assert.match(barraTactica(base).ayuda, /^3 por decidir: /);
-    assert.equal(barraTactica({ ...base, vias: vias() }).ayuda, 'nada por decidir', 'sin nada, sin número');
+    assert.match(barraTactica(base).ayuda, /^3 por decidir, con los hilos detenidos$/);
+    assert.equal(barraTactica({ ...base, decidir: [] }).ayuda, 'nada por decidir', 'sin nada, sin número');
     assert.ok(!('resumenHtml' in barraTactica(base)), 'sin resumen');
-    assert.match(tactica({ ...base, vias: vias() }), /tac-nada.*nada por decidir/s, 'lo dice en una fila');
+    assert.match(tactica({ ...base, decidir: [] }), /tac-nada.*nada por decidir/s, 'lo dice en una fila');
     // Hacer: una reunión con su hora y lo que pide; una tarea con su tamaño delante (no se corta con el título)
     const reunion = filaQuehacer({ tipo: 'reunion', id: 'evento:15:00', titulo: 'Comité', hora: '15:00', nota: 'prepararla' });
     assert.match(reunion, /data-accion="tactica-evento".*item-prefijo tono-acento">15:00<\/span> <span class="item-titulo">Comité/s);
@@ -676,6 +744,39 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.match(franja, /tac-ahora en-franja.*class="item tac-franja" data-accion="tactica-franja" data-valor="abrir"/s);
     assert.ok(!franja.includes('tac-ficha'), 'cerrada, sin la ficha');
     assert.ok(tactica({ ...base, disposicion: 'franja', abierta: true }).includes('tac-ficha'), 'abierta, con la ficha');
+    // Ahora desplegada (lo que era la pestaña «ahora»): con algo que desplegar, la cabecera es un botón (Tab y ⏎) y la ficha
+    // también la alterna; plegada, nada más; desplegada, lo demás del bloque bajo la ficha, en el orden de «ahora»
+    const det = { viene: '15:00 Comité · empieza en 40min',
+        acciones: [{ texto: 'preparar o minuta', clic: { accion: 'reunion', valor: 'r' } }, { texto: 'entrar', url: 'https://x' }],
+        ficha: { llevar: ['<b>a</b>'], riesgo: 'que no llegue' }, personas: Array.from({ length: 10 }, (_, i) => `P${i}`), lugar: 'sala 2',
+        preparacion: { html: '<p>prep</p>', abrir: { accion: 'abrir-ruta', valor: 'casa/p.md' } },
+        minuta: { html: '<p>min</p>', abrir: { accion: 'abrir-ruta', valor: 'casa/m.md' } }, tareas: [q(1)],
+        proyecto: { nombre: 'Feria', abrir: { accion: 'proy-ir', valor: 'casa/feria' }, estado: '<p>est</p>', pendientes: [q(2), q(3)], total: 9 },
+        foco: { paso: 'el índice', corto: true } };
+    const plegadaA = tactica({ ...base, ahora: { ...ahora, detalle: det } });
+    assert.match(plegadaA, /<section class="tac-bloque tac-ahora"><button type="button" class="tac-cab tac-ahora-cab" data-accion="tactica-ahora" data-valor="abrir" aria-expanded="false"/);
+    assert.match(plegadaA, /tac-ficha.*data-accion="tactica-ahora"|data-accion="tactica-ahora"[^>]*tac-ficha/s, 'la ficha también la despliega');
+    assert.ok(!plegadaA.includes('tac-ahora-mas'), 'plegada, como siempre');
+    const abiertaA = tactica({ ...base, ahora: { ...ahora, detalle: det }, abierta: true });
+    assert.match(abiertaA, /tac-ahora desplegada"><button[^>]*data-valor="cerrar" aria-expanded="true"/);
+    const ordenA = ['tac-viene', 'tac-ahora-acciones', 'la ficha del plan', 'tac-personas', '>preparación<', 'de la minuta anterior', 'tareas del bloque · 1',
+        '>Feria<', 'pendientes del proyecto · 9', '+7 más', 'foco del día'];
+    const posA = ordenA.map(x => abiertaA.indexOf(x));
+    assert.ok(posA.every((x, i) => x > 0 && (i === 0 || x > posA[i - 1])), `en su orden: ${ordenA.filter((_, i) => posA[i] < 0 || (i && posA[i] < posA[i - 1])).join(', ')}`);
+    assert.match(abiertaA, /data-accion="reunion" data-valor="r"[^>]*>preparar o minuta<\/a><a data-url="https:\/\/x"/, 'prepararla y entrar');
+    assert.match(abiertaA, /con P0, P1, P2, P3, P4, P5, P6, P7 y 2 más · sala 2/);
+    assert.match(abiertaA, /tac-parte-abrir" data-accion="abrir-ruta" data-valor="casa\/p.md"/, 'la preparación, con «abrir»');
+    assert.match(abiertaA, /tac-parte-abrir" data-accion="proy-ir" data-valor="casa\/feria"/, 'el proyecto, en proyectos');
+    assert.ok(abiertaA.includes('&lt;b&gt;a') && !abiertaA.includes('<b>a'), 'lo de la ficha del plan se escapa');
+    assert.ok(abiertaA.includes('<p>prep</p>') && abiertaA.includes('<p>est</p>'), 'los documentos van ya en html');
+    assert.equal(cuenta(abiertaA.slice(abiertaA.indexOf('tac-ahora-mas'), abiertaA.indexOf('<div class="tac-par">')), 'tac-quehacer'), 3, 'la tarea del bloque y los dos pendientes, en filas como las de Hacer');
+    assert.match(tactica({ ...base, ahora: { ...ahora, detalle: { cargando: true } }, abierta: true }), /tac-cargando">leyendo el proyecto…/);
+    assert.match(tactica({ ...base, ahora: { ...ahora, detalle: {} }, abierta: true }), /nada más del bloque/);
+    const sinDet = tactica({ ...base, abierta: true });
+    assert.ok(!sinDet.includes('tac-ahora-cab') && !sinDet.includes('tac-ahora-mas') && !sinDet.includes('tactica-ahora'), 'sin nada que desplegar, como antes');
+    const franjaA = tactica({ ...base, ahora: { ...ahora, detalle: det }, disposicion: 'franja', abierta: true });
+    assert.ok(franjaA.includes('tac-ficha') && franjaA.includes('tac-ahora-mas'), 'en la franja, abierta: la ficha y lo demás');
+    assert.equal(T.TOPE_PENDIENTES_AHORA, 6);
     // lo libre: cuánto, hasta qué, y lo que cabe
     const libre = tactica({ ...base, ahora: { tipo: 'libre', queda: 45, luego: '15:00 Comité', caben: 'las 3 decisiones (≈6min)' } });
     assert.match(libre, /libre<\/span> <span class="item-titulo">45min → 15:00 Comité.*caben<\/span> las 3 decisiones/s);
@@ -691,19 +792,20 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.match(lado, /<div class="tac-pie">.*data-valor="tareas">54 tareas<\/a> · <a class="tac-ver-todo" data-accion="tactica-todo" data-valor=""/s);
     assert.ok(!lado.includes('0 correos'));
     // lo escrito se escapa
-    const raro = tactica({ ...base, vias: vias([{ clave: 'x', nombre: '<u>c</u>', decisiones: [d(1, { titulo: '<b>x</b>', opciones: [{ id: '"', texto: '<s>o</s>' }] })] }]),
-        ahora: { ...ahora, que: '<i>y</i>' } });
-    assert.ok(!raro.includes('<b>x') && !raro.includes('<i>y') && !raro.includes('<u>c') && !raro.includes('<s>o') && raro.includes('&lt;b&gt;x'),
-        'el título, la cuenta, las opciones y la ficha');
+    const raro = tactica({ ...base, decidir: [d(1, { titulo: '<b>x</b>', tarea: { titulo: '<u>c</u>', direccion: 'tarea:T1' }, de: '<em>n</em>' })],
+        vivo: [d(2, { contexto: '<q>k</q>', filas: [fila('"', { texto: '<s>o</s>', nota: '<em>n</em>' })] })], ahora: { ...ahora, que: '<i>y</i>' } });
+    assert.ok(!raro.includes('<b>x') && !raro.includes('<i>y') && !raro.includes('<u>c') && !raro.includes('<s>o') && !raro.includes('<q>k') && !raro.includes('<em>n')
+        && raro.includes('&lt;b&gt;x') && raro.includes('&lt;s&gt;o'), 'el título, la tarea, el contexto, las filas y la ficha');
 }
 // 16. táctica en la página (vistas/dashboard/tactica.ts): de qué cuenta es cada espera, lo que hay que decidir (no el
-// título), el reparto (Decidir por cuenta, los hilos detenidos arriba, lo que pide hacer a Hacer, los retenidos y lo que
-// espera a otros al pie), lo que pide una reunión antes, Hacer (la próxima reunión solo si hay algo que preparar), Ahora,
+// título), el reparto (Decidir en su orden, los hilos detenidos arriba, lo que pide hacer a Hacer),
+// lo que pide una reunión antes, Hacer (la próxima reunión solo si hay algo que preparar), Ahora,
 // el pie, y todo junto con el día de mentira del catálogo
 {
     const outfile = path.join(path.dirname(salida), 'tactica-vista.cjs');
     await build({ entryPoints: [path.join(aqui, '..', 'src', 'vistas', 'dashboard', 'tactica.ts')], bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning' });
-    const { proyectoDe, cuentaDe, pedido, artefactoDe, pruebaDe, decision, decisiones, porPreparar, quehaceres, ahoraDe, resto, SIN_CUENTA,
+    const { proyectoDe, cuentaDe, pedido, impedimentoDe, artefactoDe, pruebaDe, decision, decisiones, porPreparar, quehaceres, ahoraDe, resto,
+        referenciaAhora, detalleAhora, reunionDe, DESPLEGADA,
         contestadasDe, horaDesde, pasadaDe, pasadaVieja, procesoDePasada, PASADA, RESPALDO, REVISAR_YA, armar: armarTactica } = require(outfile);
     const e = (direccion, clase, desde, mas = {}) => ({ direccion, tipo: direccion.split(':')[0], clase, desde, titulo: `lo de ${direccion}`, resumen: '', enlaces: [], campos: {}, ...mas });
     const AHORA = Date.parse('2026-11-17T12:00:00');
@@ -731,16 +833,15 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     const rIni = decisiones([e('tarea:T7', 'avance:pregunta', '2026-11-17T09:00:00', { enlaces: ['proyecto:casa/iniciativas/club'], campos: { texto: 'pide=decidir · falta: ¿a o b?' } }),
         e('tarea:T8', 'avance:pregunta', '2026-11-17T10:00:00', { enlaces: ['tarea:T8'], campos: { texto: 'pide=decidir · falta: ¿c?' } })],
         new Set(), AHORA, INI, new Map([['tarea:T8', 'casa/iniciativas/club/canales']]));
-    const decidir = rIni.vias.find(v => v.clave === 'decidir');
-    assert.deepEqual(decidir.cuentas.map(c => [c.nombre, c.decisiones.length]), [['Club de lectura', 2]], 'las dos, en la cuenta de la iniciativa');
-    assert.deepEqual(cuentaDe('', PROY), { clave: '', nombre: SIN_CUENTA });
+    assert.deepEqual(rIni.decidir.map(c => [c.id, c.donde]), [['tarea:T7', 'Club de lectura'], ['tarea:T8', 'Club de lectura']], 'cada tarea por su lado, las dos con la cuenta de la iniciativa');
+    assert.deepEqual(cuentaDe('', PROY), { clave: '', nombre: '' });
     // lo que hay que decidir: lo que falta, o el texto sin su fecha; de una pregunta, su asunto; de un cierre, la tarea
     const av = (clase, texto, mas = {}) => e('tarea:T1', clase, '', { titulo: 'El título de la tarea', campos: { texto, ...mas } });
     assert.equal(pedido(av('avance:pregunta', '16-nov 11:00: revisé el correo · falta: ¿la mandas hoy o la descartas?')), '¿La mandas hoy o la descartas?');
     assert.equal(pedido(av('avance:preparado', '17-nov: la propuesta lista para tu revisión.')), 'La propuesta lista para tu revisión', 'sin «falta», el texto sin la fecha');
-    assert.equal(pedido(av('avance:preparado', 'pide=aprobar · 16-nov 09:00: borrador · falta: aprobar el stand doble ($2,4M)')), 'el stand doble ($2,4M)',
-        'sin repetir lo que dice su vía');
-    assert.equal(pedido(av('avance:preparado', 'pide=hacer-tu · falta: hacer la transferencia')), 'la transferencia');
+    assert.equal(pedido(av('avance:preparado', 'pide=aprobar · 16-nov 09:00: borrador · falta: aprobar el stand doble ($2,4M)')), 'Aprobar el stand doble ($2,4M)',
+        'entero: el bloque dice «decidir», no qué');
+    assert.equal(pedido(av('avance:preparado', 'pide=hacer-tu · falta: hacer la transferencia')), 'Hacer la transferencia');
     assert.equal(pedido(av('avance:preparado', 'falta: aprobar el stand')), 'Aprobar el stand', 'sin vía declarada, tal cual');
     assert.equal(pedido(av('avance:pregunta', 'pide=decidir · peso=alto (x) · falta: ¿12%?')), '¿12%?', 'sin lo declarado');
     assert.equal(pedido(av('avance:pregunta', '')), 'El título de la tarea', 'sin texto, el título');
@@ -763,33 +864,80 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         { texto: 'venció el 14-nov', tono: undefined }]);
     assert.match(una.ayuda, /^El título de la tarea\n\npeso medio: la feria lo pide\n\nfalta: ¿quién la da\?/);
     const ap = decision(av('avance:preparado', 'pide=aprobar · quedó en casa/b/diciembre.md · falta: el boletín'), new Set(), AHORA);
-    assert.deepEqual(ap.artefacto, { nombre: 'diciembre.md', direccion: 'archivo:casa/b/diciembre.md' });
-    const ht = decision(av('avance:pregunta', 'pide=hacer-tu · falta: pagar la cuota'), new Set(), AHORA, new Map([['tarea:T1', 'rapida']]));
-    assert.equal(ht.tamano, 'rapida', 'lo que pide hacer: el tamaño de su tarea');
+    assert.deepEqual(ap.material, [{ nombre: 'diciembre.md', direccion: 'archivo:casa/b/diciembre.md' }], 'de aprobar, lo que dejó hecho: es lo que hay que mirar');
     // de una tarea: otra fecha al pasar el mouse, con lo que lleva su fila (de otra máquina, por su número); si no está en
     // el día, la del proveedor de siempre. Lo de un hilo o de una pregunta del módulo, no
     const conFecha = decision({ ...av('avance:pregunta', 'falta: ¿la mando?', { vence: '2026-11-20' }), direccion: 'tarea:T1@servidor' }, new Set(), AHORA,
-        new Map(), new Map([['tarea:T1', JSON.stringify(['propio', 'T1', 'T1'])]]));
+        new Map([['tarea:T1', JSON.stringify(['propio', 'T1', 'T1'])]]));
     assert.deepEqual(conFecha.acciones.map(a => [a.accion, a.datos.valor, a.ayuda]), [['tactica-fecha', JSON.stringify(['propio', 'T1', 'T1']), 'otra fecha']]);
     const sinFecha = decision(av('avance:pregunta', 'falta: ¿la mando?'), new Set(), AHORA);
     assert.deepEqual([sinFecha.acciones[0].datos.valor, sinFecha.acciones[0].ayuda], [JSON.stringify(['tareas', 'T1', 'T1']), 'ponerle fecha']);
     assert.equal(decision(e('pregunta:r/x', 'decide', ''), new Set(), AHORA).acciones, undefined, 'una pregunta del módulo no tiene fecha que mover');
     assert.equal(decision(e('permiso:Faro', 'permiso', ''), new Set(), AHORA).acciones, undefined, 'ni un hilo detenido');
+    // sus filas, las de «Contestar» (componentes/contestar.ts, `contestable`): una por opción, que contesta de un clic, y al
+    // final otra respuesta: un campo, para escribirla ahí (⏎ la manda) y un ícono que la abre en «Contestar» con lo escrito
+    const fl = x => x.filas.map(f => [f.id ?? '', f.texto, !!f.recomendada, f.accion, f.verbo, !!f.peligro]);
     const dec = decision(av('avance:pregunta', 'pide=decidir · opciones=a | b* · falta: ¿cuál?'), new Set(), AHORA);
-    assert.deepEqual(dec.opciones, [{ id: 'a', texto: 'a' }, { id: 'b', texto: 'b', recomendada: true }], 'las que declara: su texto es lo que se contesta');
+    assert.deepEqual(fl(dec), [['a', 'a', false, 'tactica-responder', 'contestar', false], ['b', 'b', true, 'tactica-responder', 'contestar', false],
+        ['\u0000escrita', 'otra respuesta', false, 'tactica-escrito', 'contestar', false]], 'las que declara: su texto es lo que se contesta');
+    assert.deepEqual(dec.filas.map(f => f.valor), [JSON.stringify(['tarea:T1', 'a']), JSON.stringify(['tarea:T1', 'b']), 'tarea:T1']);
     const decl = decision(av('avance:preparado', 'pide=aprobar · artefacto=https://docs.ejemplo.org/d/9 · lo dejé en casa/otro.md · falta: x'), new Set(), AHORA);
-    assert.equal(decl.artefacto.direccion, 'https://docs.ejemplo.org/d/9', 'lo hecho que declara, antes que lo que nombra el texto');
-    assert.deepEqual(decision(av('avance:preparado', 'pide=aprobar · artefacto=casa/carpeta · x'), new Set(), AHORA).artefacto,
-        { nombre: 'carpeta', direccion: 'archivo:casa/carpeta' }, 'una ruta sin extensión, tal cual');
+    assert.equal(decl.material[0].direccion, 'https://docs.ejemplo.org/d/9', 'lo hecho que declara, antes que lo que nombra el texto');
+    assert.deepEqual(decision(av('avance:preparado', 'pide=aprobar · artefacto=casa/carpeta · x'), new Set(), AHORA).material,
+        [{ nombre: 'carpeta', direccion: 'archivo:casa/carpeta' }], 'una ruta sin extensión, tal cual');
     const ce = decision(av('avance:cerrar', '16-nov: llegó la factura · falta: confirmar el cierre', { como: 'hecha' }), new Set(), AHORA);
     assert.deepEqual([ce.titulo, ce.como, ce.prueba], ['El título de la tarea', 'hecha', 'llegó la factura']);
     const op = decision(e('pregunta:r/x', 'decide', '', { campos: { opciones: [{ id: 'a', texto: 'A', recomendada: true }, { id: 'b', texto: 'B', recomendada: false }, { texto: 'sin id' }] } }),
         new Set(), AHORA);
-    assert.deepEqual(op.opciones, [{ id: 'a', texto: 'A', recomendada: true }, { id: 'b', texto: 'B' }], 'decidir: sus opciones, con la recomendada');
-    const vivo = decision(e('permiso:Faro', 'permiso', '2026-11-17T11:56:00'), new Set(), AHORA);
+    assert.deepEqual(fl(op), [['a', 'A', true, 'tactica-responder', 'contestar', false], ['b', 'B', false, 'tactica-responder', 'contestar', false],
+        ['\u0000escrita', 'otra respuesta', false, 'tactica-escrito', 'contestar', false]], 'decidir: sus opciones, con la recomendada (sin id no se contesta); otra respuesta al final');
+    assert.deepEqual(fl(ap), [['aprobado: envíalo', 'Enviar', false, 'tactica-responder', 'enviar', false], ['ahora-no', 'Ahora no', false, 'tactica-responder', 'posponer', false],
+        ['\u0000escrita', 'considera esto…', false, 'tactica-escrito', 'contestar', false]], 'aprobar: enviar, «ahora no» (sin rojo) y lo que considerar');
+    const filaAhora = ap.filas[1];
+    assert.deepEqual([filaAhora.icono.codePointAt(0), filaAhora.nota], [0xf00a0, 'sale de táctica hasta mañana; la tarea y la propuesta quedan como están'], '«ahora no», con el ícono de aplazar');
+    assert.deepEqual(fl(ce), [['cerrar', 'Cerrarla: hecha', false, 'tactica-responder', 'cerrarla', false], ['\u0000escrita', 'lo que le dices (sigue abierta)', false, 'tactica-escrito', 'contestar', false]], 'cerrar: confirmarlo');
+    const vivo = decision(e('permiso:Faro', 'permiso', '2026-11-17T11:56:00', { enlaces: ['hilo:Faro'] }), new Set(), AHORA);
+    // el campo de otra respuesta: su llave es la espera, con lo escrito (de la página: `tarjetas.escrito`) y abrirla entera
+    const conEscrito = decision(av('avance:preparado', 'pide=aprobar · falta: x'), new Set(), AHORA, new Map(), { escrito: dir => `para ${dir}`, guardar: true });
+    assert.deepEqual(conEscrito.filas.at(-1).campo, { llave: 'tarea:T1', escrito: 'para tarea:T1', guardar: true,
+        abrir: { accion: 'tactica-otra', valor: 'tarea:T1', ayuda: 'abrirla en «Contestar», con todo a la vista (y lo escrito)' } });
+    assert.equal(conEscrito.filas.at(-1).nota, undefined, 'sin nota debajo: el placeholder dice para qué es');
     assert.deepEqual([vivo.palabra, vivo.tono, vivo.edad, vivo.porque.texto], ['permiso', 'espera', '4m', 'te espera'], 'un hilo detenido dice su clase y cuánto lleva');
-    // el reparto: cada una en su vía (la declarada; sin declarar, sin clasificar, salvo un cierre o una pregunta del módulo),
-    // por cuenta (cada una en el lugar de su más urgente; sin cuenta al final); hilos detenidos arriba; retenidos, contados
+    assert.deepEqual(vivo.filas.map(f => [f.texto, f.accion, f.valor, f.verbo]), [['Ir al hilo', 'tactica-ver', 'hilo:Faro', 'ir']], 'un permiso no se contesta aquí: ir al hilo');
+    assert.deepEqual([vivo.fuente, vivo.desde], [{ texto: 'hilo Faro', direccion: 'hilo:Faro' }, undefined], 'de dónde viene; cuánto lleva ya lo dice su porqué');
+    // la pregunta en vivo: una de varias se elige en «Contestar»; varias preguntas, una sola fila que la abre
+    const enVivo = (...preguntas) => decision(e('pregunta:Faro', 'pregunta', '2026-11-17T11:56:00', { enlaces: ['hilo:Faro'], campos: { hilo: 'Faro', pregunta: true, pide: 'x', preguntas } }), new Set(), AHORA);
+    assert.deepEqual(enVivo({ pregunta: '¿b?', varias: true, opciones: [{ etiqueta: 'dos' }] }).filas.map(f => [f.accion, f.verbo]), [['tactica-opcion', 'elegir'], ['tactica-escrito', 'contestar']]);
+    assert.deepEqual(enVivo({ pregunta: '¿a?', opciones: [{ etiqueta: 'uno' }] }, { pregunta: '¿b?', opciones: [] }).filas.map(f => [f.texto, f.accion, f.valor]),
+        [['Contestar las 2 preguntas', 'tactica-contestar', 'pregunta:Faro']]);
+    // lo de su tarjeta: el contexto (lo que dijo antes de lo que pide, sin lo declarado ni la fecha; de una pregunta del
+    // módulo, su resumen; de un cierre, su prueba), de dónde viene, desde cuándo, y la fecha dura si el porqué dice otra cosa
+    const ctx = decision(e('tarea:T1', 'avance:pregunta', '2026-11-15T10:00:00', { titulo: 'El título', campos: {
+        texto: 'pide=decidir · espera=el colegio · dura=2026-11-21 · 16-nov 11:00: el colegio pide un 12% · falta: ¿lo aceptamos?' } }), new Set(), AHORA);
+    assert.deepEqual([ctx.titulo, ctx.contexto, ctx.fuente, ctx.desde, ctx.dura, ctx.porque.texto],
+        ['¿Lo aceptamos?', 'El colegio pide un 12%', { texto: 'T1', direccion: 'tarea:T1' }, 'hace 2 d', 'fecha dura: 21-nov', 'espera el colegio']);
+    assert.equal(decision(av('avance:pregunta', 'pide=decidir · falta: ¿x?'), new Set(), AHORA).contexto, '', 'sin nada antes de lo que pide, sin contexto');
+    assert.equal(ce.contexto, 'Llegó la factura', 'un cierre: su prueba');
+    const dq = decision(e('pregunta:r/x', 'decide', '2026-11-15T10:00:00', { resumen: 'peso: alto (x)\nel boletín sale el viernes', enlaces: ['archivo:casa/boletin/p/x.md'],
+        campos: { de: 'agente:Boletin', archivo: 'casa/boletin/p/x.md', opciones: [{ id: 'a', texto: 'A' }] } }), new Set(), AHORA);
+    assert.deepEqual([dq.contexto, dq.fuente], ['el boletín sale el viernes', { texto: 'la plantea Boletin', direccion: 'pregunta:r/x' }], 'sin lo declarado');
+    // «leer más»: plegado, sin nada; abierto, lo de «Contestar» (la propuesta, la ficha con lo que se le sumó, dónde es), con
+    // los enlaces que abren donde viven (no los de la ventana); y lo que pasó al contestarla de un clic
+    assert.deepEqual(dq.leer, { abierto: false });
+    const abre = (x, mas = {}) => decision(x, new Set(), AHORA, new Map(), { leer: new Set([x.direccion]), ...mas });
+    const lq = abre(e('pregunta:r/x', 'decide', '2026-11-15T10:00:00', { resumen: 'el boletín sale el viernes', enlaces: ['archivo:casa/boletin/p/x.md'],
+        campos: { de: 'agente:Boletin', archivo: 'casa/boletin/p/x.md', opciones: [{ id: 'a', texto: 'A' }] } }));
+    assert.match(lq.leer.html, /^<div class="contestar-ficha">.*De qué se trata.*el boletín sale el viernes.*<a class="ficha-enlace" data-accion="tactica-ver" data-valor="archivo:casa\/boletin\/p\/x.md".*<p class="tac-leer-donde">la plantea Boletin · hace 2 d<\/p>$/s);
+    assert.ok(!lq.leer.html.includes('data-contestar'), 'nada que cierre una ventana que no está');
+    const tareaT1 = e('tarea:T1', 'avance:pregunta', '2026-11-15T10:00:00', { titulo: 'El título', campos: { texto: 'pide=decidir · 16-nov: algo · falta: ¿x?' } });
+    assert.match(abre(tareaT1).leer.html, /^<div class="contestar-resumen clase-tarea"><span class="contestar-marca-clase">decide<\/span><p>16-nov: algo · falta: ¿x\?<\/p><\/div><div class="contestar-ficha">.*leyendo la tarea…/s,
+        'la propuesta entera; la tarea, mientras llega');
+    const conTarea = abre(tareaT1, { completas: new Map([['tarea:T1', { tarea: { id: 'T1', texto: 'El título', contexto: 'el contexto largo', historia: [], enlaces: [] } }]]),
+        envios: new Map([['tarea:T1', { estado: 'falla', texto: 'sin bus' }]]) });
+    assert.ok(conTarea.leer.html.includes('<p>el contexto largo</p>') && !conTarea.leer.html.includes('leyendo la tarea'), 'con la tarea entera');
+    assert.deepEqual(conTarea.envio, { estado: 'falla', texto: 'sin bus' });
+    // el reparto: lo que se decide, una por una y en el orden de las decisiones, cada una con su tarea (una de antes, con su
+    // cuenta, y dice que no tiene); lo que se le dejó para hacer, aparte; hilos detenidos arriba
     const feria = { enlaces: ['proyecto:casa/feria'] }, charlas = { enlaces: ['proyecto:casa/feria-charlas'] }, boletin = { enlaces: ['proyecto:casa/boletin'] };
     const rep = decisiones([
         e('tarea:T1', 'avance:pregunta', '2026-11-10T10:00:00', { campos: { texto: 'pide=decidir · falta: ¿a?' } }),
@@ -797,26 +945,37 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         e('tarea:T3', 'avance:pregunta', '2026-11-16T10:00:00', { ...feria, campos: { texto: 'pide=decidir · peso=alto · falta: ¿c?' } }),
         e('tarea:T4', 'avance:preparado', '2026-11-11T10:00:00', { ...charlas, campos: { texto: 'pide=decidir · falta: ¿d?' } }),
         e('tarea:T5', 'avance:preparado', '2026-11-11T10:00:00', { ...boletin, campos: { texto: 'pide=hacer-tu · falta: firmarlo' } }),
-        e('tarea:T6', 'avance:preparado', '2026-11-11T10:00:00', { ...boletin, campos: { texto: 'falta: ¿lo mando?' } }),
+        e('tarea:T6', 'avance:preparado', '2026-11-11T10:00:00', { ...boletin, campos: { texto: 'falta: revisarlo' } }),
         e('tarea:T8', 'avance:cerrar', '2026-11-11T10:00:00', { ...feria, campos: { texto: 'listo', como: 'hecha' } }),
         e('pregunta:r/x', 'decide', '2026-11-15T10:00:00', { enlaces: ['archivo:casa/boletin/p/x.md'] }),
-        e('mensaje:m1', 'retenido', '2026-11-17T09:00:00'), e('mensaje:m2', 'retenido', '2026-11-17T09:05:00'),
+        ...['p1', 'p2', 'p3'].map((n, i) => e(`pregunta:r/${n}`, 'decide', `2026-11-1${i + 2}T11:00:00`, { titulo: `¿regla ${n}?`, via: 'decidir',
+            campos: { tarea: { direccion: 'tarea:T30', titulo: 'Las reglas del club', proyecto: 'casa/boletin' } } })),
+        e('pregunta:r/suelta', 'decide', '2026-11-17T11:30:00'),
         e('permiso:Faro', 'permiso', '2026-11-17T11:00:00', feria),
         e('tarea:T7', 'avance:pregunta', '2026-11-10T10:00:00', { ...feria, campos: { vence: '2026-09-01', texto: 'pide=decidir · x' } }),
     ], new Set(), AHORA, PROY);
-    const ver = v => rep.vias.find(x => x.clave === v).cuentas.map(c => [c.nombre, c.decisiones.map(x => x.id)]);
-    assert.deepEqual(rep.vias.map(v => v.clave), ['decidir', 'aprobar', 'cerrar', 'sin-clasificar'], 'las tres vías y lo sin clasificar, en su orden');
-    assert.deepEqual(ver('decidir'), [['Feria', ['tarea:T3', 'tarea:T4']], ['Boletín', ['tarea:T2', 'pregunta:r/x']], ['sin cuenta', ['tarea:T1']]],
-        'la de peso alto arrastra a su cuenta arriba; los dos proyectos de la feria juntos; la pregunta del módulo, por su carpeta; sin cuenta al final; la deuda no entra');
-    assert.deepEqual([ver('aprobar'), ver('cerrar'), ver('sin-clasificar')], [[], [['Feria', ['tarea:T8']]], [['Boletín', ['tarea:T6']]]],
-        'lo no declarado, sin clasificar (no se adivina)');
-    assert.deepEqual(rep.hacerTu.map(c => [c.nombre, c.decisiones.map(x => x.id)]), [['Boletín', ['tarea:T5']]], 'lo que pide hacer, aparte: va a Hacer');
-    assert.deepEqual(rep.grupos.get('via:hacer-tu').map(x => x.direccion), ['tarea:T5'], 'y se recorre con su tecla');
+    assert.deepEqual(rep.decidir.map(x => [x.id, x.tarea?.titulo ?? '', x.donde ?? '', !!x.sinTarea]), [
+        ['tarea:T3', 'lo de tarea:T3', 'Feria', false], ['tarea:T1', 'lo de tarea:T1', '', false], ['tarea:T7', 'lo de tarea:T7', 'Feria', false], ['tarea:T4', 'lo de tarea:T4', 'Feria', false], ['tarea:T8', 'lo de tarea:T8', 'Feria', false], ['tarea:T2', 'lo de tarea:T2', 'Boletín', false],
+        ['pregunta:r/p1', 'Las reglas del club', 'Boletín', false], ['pregunta:r/p2', 'Las reglas del club', 'Boletín', false], ['pregunta:r/p3', 'Las reglas del club', 'Boletín', false],
+        ['pregunta:r/x', '', 'Boletín', true], ['pregunta:r/suelta', '', '', true]],
+        'la de peso alto arriba y después la que espera hace más; la de una tarea vencida hace meses también está');
+    assert.deepEqual(rep.pedidas.map(x => x.q.id), ['tarea:T5', 'tarea:T6'], 'lo que pide hacer (declarado, o lo «preparado» de antes), aparte: va a Hacer');
     assert.deepEqual(rep.vivo.map(x => x.id), ['permiso:Faro'], 'el hilo detenido, aparte (no en su cuenta)');
-    assert.equal(rep.retenidos, 2);
-    assert.deepEqual(rep.grupos.get('cuenta:decidir|cliente:feria').map(x => x.direccion), ['tarea:T3', 'tarea:T4'], 'una cuenta se contesta una tras otra');
-    assert.deepEqual(rep.grupos.get('via:decidir').map(x => x.direccion), ['tarea:T3', 'tarea:T4', 'tarea:T2', 'pregunta:r/x', 'tarea:T1'], 'y una vía, en su orden');
-    assert.ok(!rep.grupos.has('mensaje:m1'), 'los retenidos, no: se sueltan en «te esperan»');
+    assert.deepEqual(rep.grupos.get('via:decidir').map(x => x.direccion), rep.decidir.map(x => x.id), 'se recorren como se ven');
+    // lo que la persona dejó para después («ahora no»: `despues`, que pone telar con la versión que vio) no va en Decidir
+    // hasta que vuelve; cuando la propuesta cambia, telar ya no la marca (otra versión) y vuelve sola
+    const aprob = (despues) => e('tarea:T20', 'avance:preparado', '2026-11-15T10:00:00', { ...boletin, campos: { texto: 'pide=aprobar · falta: el boletín', version: 'v2' }, ...despues === undefined ? {} : { despues } });
+    const pospuesta = decisiones([aprob('2026-11-18T06:00:00')], new Set(), AHORA, PROY);
+    assert.deepEqual([pospuesta.decidir.length, pospuesta.grupos.has('via:decidir')], [0, false], 'fuera de Decidir, y no se recorre con lo demás');
+    assert.deepEqual(pospuesta.despues.map(d => [d.id, d.vuelve]), [['tarea:T20', 'mañana a las 06:00']]);
+    assert.ok(pospuesta.grupos.has('tarea:T20'), 'pero se puede contestar ahora, de un clic en ella');
+    for (const otra of [aprob(''), aprob()]) {
+        const r2 = decisiones([otra], new Set(), AHORA, PROY);
+        assert.deepEqual([r2.despues, r2.decidir.map(x => x.id)], [[], ['tarea:T20']], 'cambió (o volvió): en Decidir');
+    }
+    // el impedimento de una tarea, como lo escribe telar: su categoría en una palabra y su detalle
+    assert.deepEqual(impedimentoDe('pago · con la tarjeta · la azul'), { que: 'pago', detalle: 'con la tarjeta · la azul' });
+    assert.deepEqual([impedimentoDe('solo-ella').que, impedimentoDe('herramienta · x').que, impedimentoDe(''), impedimentoDe(undefined)], ['solo tú', 'falta herramienta', undefined, undefined]);
     // lo contestado que espera al agente (`telar esperas`, `contestadas`): lo más reciente primero, la hora desde hoy, y si
     // se la encargó (lo dice la tarea; o, recién, lo de aquí: en camino, hecho o que no salió, mientras sea la misma respuesta)
     assert.deepEqual(['2026-11-17T11:20:00', '2026-11-16T18:30:00', '2026-11-14T09:00:00', '2026-11-17', '2026-11-16', '', 'nunca'].map(x => horaDesde(x, AHORA)),
@@ -897,10 +1056,10 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.equal(porPreparar(ev('r', '15:00', '16:00', 'Comité', { plan: { nota: 'de siempre' } })), '', 'sin nada que preparar');
     // Hacer: la próxima reunión solo si hay algo que preparar; el próximo bloque estratégico; las tareas propias de hoy
     const t = (id, mas = {}) => ({ texto: `tarea ${id}`, hecho: false, en_curso: false, id, origen: 'tareas', ref: id, hilo: '', ruta: '', proveedor: 'tareas',
-        cuando: null, url: '', ficha: true, direccion: `tarea:${id}`, ...mas });
+        cuando: null, url: '', ficha: true, direccion: `tarea:${id}`, mia: true, ...mas });
     const d = { ahora: '', fecha: '2026-11-17', nombreDia: 'martes', semana: 47, agenda: [], declarados: [], fallas: [], pendientes: [
         t('T1', { cuando: '2026-11-17' }), t('T2', { cuando: '2026-11-12' }), t('T3'), t('T4', { cuando: '2026-11-19' }), t('T5', { cuando: '2026-09-01' }),
-        t('T6', { cuando: '2026-11-17', dueno: 'Otra Persona' }), t('T7', { cuando: '2026-11-17', avance: 'pregunta 2026-11-16' }), t('T8', { hecho: true, cuando: '2026-11-17' })] };
+        t('T6', { cuando: '2026-11-17', dueno: 'Otra Persona', mia: false }), t('T7', { cuando: '2026-11-17', avance: 'pregunta 2026-11-16' }), t('T8', { hecho: true, cuando: '2026-11-17' })] };
     const sinNada = ev('c', '15:00', '16:00', 'Comité', { plan: { nota: 'de siempre' } });
     const foco = ev('f', '16:30', '17:30', 'Foco: el informe', { asistentes: [], soloPlan: true, plan: { tipo: 'bloque', clase: 'estrategico' } });
     const h1 = quehaceres(d, [sinNada, foco], { foco: { paso: 'el índice' } }, new Set(['T3']), AHORA);
@@ -909,15 +1068,23 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         ['tarea', 'tarea:T2', 'venció el 12-nov'], ['tarea', 'tarea:T1', 'vence hoy'], ['tarea', 'tarea:T3', 'el plan: hoy']],
         'sin nada que preparar, la reunión no ocupa lugar; el bloque, y las tareas de hoy en su orden');
     assert.equal(h1.resto, 2, 'quedan fuera, para el pie: la de esta semana y la deuda (no las de otros, ni las con algo de un agente, ni las hechas)');
+    assert.equal(h1.demas, 1, 'y aparte, las que no son suyas');
+    // «mía» lo dice telar (`mia`), no la falta de dueño ni el plan: sin nada suyo, Hacer no se lee como un día libre
+    const ajenas = { ...d, pendientes: [t('T1', { cuando: '2026-11-17', mia: false }), t('T3', { mia: false }), t('T9', { dueno: 'ana', cuando: '2026-11-17', mia: undefined }),
+        t('T10', { impedimento: 'firma · la notaría' }), t('T11', { decision: 'pregunta:casa/x' })] };
+    const h3 = quehaceres(ajenas, [], undefined, new Set(['T3']), AHORA);
+    assert.deepEqual([h3.lista, h3.pedidas.map(x => x.q.id), h3.resto, h3.demas], [[], ['tarea:T10'], 0, 3], 'la del impedimento, y nada más; la que espera su decisión va en Decidir');
+    const vacia = armarTactica({ dia: { ...ajenas, pendientes: ajenas.pendientes.slice(0, 3), eventos: [] }, esperas: [], ahora: AHORA, pestanas: [] }).tactica;
+    assert.deepEqual(vacia.resto.filter(r => r.cuenta).map(r => [r.cuenta, r.nombre, r.clic]), [[3, 'tareas de agentes, terceros o el equipo, o sin dueño', { accion: 'revisar', valor: 'otros' }]]);
     const conAlgo = { ...sinNada, plan: { ficha: { decision: 'el presupuesto' } } };
     const h2 = quehaceres(d, [conAlgo], undefined, new Set(), AHORA);
     assert.deepEqual([h2.lista[0].tipo, h2.lista[0].hora, h2.lista[0].nota, h2.lista[0].clic.accion], ['reunion', '15:00', 'prepararla', 'reunion'], 'con algo que preparar, primero');
     assert.deepEqual(JSON.parse(h2.lista[0].clic.valor).slice(0, 2), ['Comité', '15:00'], 'un clic la prepara, como en «ahora»');
     assert.deepEqual(h2.lista[1].clic, { accion: 'tarea', valor: JSON.stringify(['tareas', 'T2', 'T2']) }, 'una tarea: su ficha, como en su fila de siempre');
-    assert.deepEqual(h2.lista[1].acciones.map(a => a.accion), ['tactica-fecha', 'instruccion-fila', 'hecha-fila'],
-        'de su fila: otra fecha (por Táctica, que relee lo que espera), la instrucción y hecha');
-    assert.deepEqual([h2.lista[1].acciones[0].datos.valor, h2.lista[1].acciones[0].ayuda], [JSON.stringify(['tareas', 'T2', 'T2']), 'otra fecha'],
-        'la fecha: lo mismo que en la lista de tareas');
+    assert.deepEqual(h2.lista[1].acciones.map(a => a.accion), ['tactica-posponer', 'instruccion-fila', 'hecha-fila'],
+        'de su fila: posponerla (por Táctica, que relee lo que espera), la instrucción y hecha');
+    assert.deepEqual([h2.lista[1].acciones[0].datos.valor, h2.lista[1].acciones[0].ayuda], [JSON.stringify(['tareas', 'T2', 'T2']), 'posponerla: que no se muestre hasta otro día'],
+        'posponerla: lo mismo que en la lista de tareas');
     assert.equal(h2.lista[1].menu.accion, 'menu-tarea', 'su ⋯, el de la lista (en el teléfono, la fecha va ahí)');
     const pasada = { ...conAlgo, inicio: Date.parse('2026-11-17T09:00:00'), fin: Date.parse('2026-11-17T10:00:00') };
     assert.ok(!quehaceres(d, [pasada], undefined, new Set(), AHORA).lista.some(q => q.tipo === 'reunion'), 'la que ya pasó, no');
@@ -940,47 +1107,108 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         'en una reserva se está libre, hasta la próxima');
     const tarde = ahoraDe([sinNada], Date.parse('2026-11-17T16:30:00'), fin, undefined, 0, []);
     assert.deepEqual([tarde.tipo, tarde.queda, tarde.luego], ['fin', 90, undefined], 'sin nada más: libre hasta el fin de la jornada');
+    // Ahora desplegada: de qué bloque es (el que está en su ficha; en lo libre, el que viene; nunca una reserva ni una rechazada)
+    const enCurso = ev('r', '11:30', '12:30', 'Revisión', { asistentes: ['Ana <ana@x.cl>', 'beto@x.cl'], lugar: 'sala 2', url: 'https://x',
+        plan: { ficha: { decision: 'la foto', llevar: ['el boceto'] }, tareas: ['T3'] } });
+    const rech = ev('n', '11:00', '13:00', 'Otra', { respuesta: 'rechazada' });
+    assert.equal(referenciaAhora([rech, enCurso, sinNada], Date.parse('2026-11-17T11:45:00')), enCurso);
+    assert.equal(referenciaAhora([reserva, sinNada], Date.parse('2026-11-17T12:15:00')), sinNada, 'en una reserva, lo que viene');
+    assert.equal(referenciaAhora([sinNada], Date.parse('2026-11-17T16:30:00')), undefined, 'en lo libre del resto del día, ninguno');
+    const AHORA_R = Date.parse('2026-11-17T11:45:00');
+    const salidaDia = path.join(path.dirname(salida), 'dia-vista.cjs');
+    await build({ entryPoints: [path.join(aqui, '..', 'src', 'vistas', 'dashboard', 'dia.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: salidaDia, logLevel: 'warning' });
+    const pendientesDe = require(salidaDia).pendientes;
+    const leido = { proyecto: { nombre: 'Feria', ruta: 'casa/feria' }, estado: '<p>est</p>', pendientes: pendientesDe(d).slice(0, 7),
+        preparacion: { ruta: 'casa/feria/prep.md', html: '<p>p</p>' }, minuta: { ruta: 'casa/feria/min.md', html: '<p>m</p>' } };
+    const dEn = detalleAhora(enCurso, { plan: { foco: { paso: 'el índice' } }, ctx: leido, dia: d, refs: new Set(), ahora: AHORA_R });
+    assert.equal(dEn.viene, undefined, 'en la que está, nada de «lo que viene»');
+    assert.equal(dEn.acciones, undefined, 'entrar y prepararla ya van en la ficha');
+    assert.deepEqual(dEn.ficha, { decidir: undefined, resultado: undefined, llevar: ['el boceto'], pedir: undefined, riesgo: undefined, nota: undefined },
+        'lo que se decide ya está en la ficha');
+    assert.deepEqual([dEn.personas, dEn.lugar], [['Ana', 'beto@x.cl'], 'sala 2'], 'con quién, sin su correo');
+    assert.deepEqual([dEn.preparacion.abrir, dEn.minuta.abrir], [{ accion: 'abrir-ruta', valor: 'casa/feria/prep.md' }, { accion: 'abrir-ruta', valor: 'casa/feria/min.md' }]);
+    assert.deepEqual(dEn.tareas.map(x => x.id), ['tarea:T3'], 'las tareas que el plan pone en el bloque');
+    assert.deepEqual([dEn.proyecto.nombre, dEn.proyecto.abrir, dEn.proyecto.estado, dEn.proyecto.pendientes.length, dEn.proyecto.total],
+        ['Feria', { accion: 'proy-ir', valor: 'casa/feria' }, '<p>est</p>', 6, 7], 'el proyecto: su Estado y los primeros seis');
+    assert.ok(dEn.proyecto.pendientes.every(x => x.donde === undefined), 'sin decir de qué proyecto: es este');
+    assert.deepEqual(dEn.foco, { paso: 'el índice', prioridad: undefined, corto: true });
+    const dViene = detalleAhora(enCurso, { ctx: { estado: '', pendientes: [], sinProyecto: 'no sé de qué proyecto es esta reunión' }, dia: d, refs: new Set(),
+        ahora: Date.parse('2026-11-17T11:10:00') });
+    assert.equal(dViene.viene, '11:30 Revisión · empieza en 20min');
+    assert.deepEqual(dViene.acciones.map(a => [a.texto, a.clic?.accion ?? a.url]), [['preparar o minuta', 'reunion'], ['entrar', 'https://x']]);
+    assert.deepEqual(reunionDe(dViene.acciones[0].clic.valor), { titulo: 'Revisión', hora: '11:30', enlace: 'https://x', evento: 'r',
+        asistentes: ['Ana <ana@x.cl>', 'beto@x.cl'] }, 'prepararla: lo que lee la pantalla');
+    assert.equal(dViene.ficha.decidir, 'la foto', 'en la que viene, lo que se decide (la ficha es de lo libre)');
+    assert.equal(dViene.sinProyecto, 'no sé de qué proyecto es esta reunión');
+    assert.equal(detalleAhora(enCurso, { dia: d, refs: new Set(), ahora: AHORA_R }).cargando, true, 'sin leer, «leyendo»');
+    const dFoco = detalleAhora(foco, { plan: { foco: { prioridad: 'el informe', paso: 'el índice', terminado: 'aprobado', pregunta: '¿y la feria?' } },
+        ctx: { estado: '', pendientes: [] }, dia: d, refs: new Set(), ahora: Date.parse('2026-11-17T16:40:00') });
+    assert.deepEqual(dFoco.foco, { prioridad: 'el informe', bloque: undefined, pregunta: '¿y la feria?' }, 'el estratégico: lo del foco que la ficha no dice');
+    assert.equal(detalleAhora(undefined, { dia: d, refs: new Set(), ahora: AHORA_R }), undefined, 'sin bloque ni plan, nada que desplegar');
+    assert.deepEqual(detalleAhora(undefined, { plan: { resultados: [{ texto: 'el informe' }], retrospectiva: { resultados: ['a medias'] } }, dia: d, refs: new Set(), ahora: AHORA_R }).resultados,
+        [{ texto: 'el informe', como: 'a medias' }]);
+    for (const malo of ['', 'x', '[]', '["solo"]', '{"a":1}']) assert.equal(reunionDe(malo), undefined, malo);
+    assert.deepEqual(reunionDe('["C","15:00",null,null,null]'), { titulo: 'C', hora: '15:00', enlace: '', evento: '', asistentes: [] }, 'sin enlace ni id');
+    assert.equal(DESPLEGADA, 'telar.tactica.ahora');
     // el pie: cuántas tareas quedan, y las fuentes (los bloques, los feeds) con lo que dicen de sí; las fijas, no
-    assert.deepEqual(resto(4, [{ clave: 'ahora', accion: 'ahora', valor: '', nombre: 'ahora', aviso: '' },
+    assert.deepEqual(resto(4, [{ clave: 'tactica', accion: 'pantalla', valor: 'tactica', nombre: 'táctica', aviso: '' },
         { clave: 'bloque:mensajes', accion: 'bloque', valor: 'mensajes', nombre: 'mensajes', aviso: '3 sin leer' },
         { clave: 'pestana:leer', accion: 'pestana', valor: 'leer', nombre: 'leer', aviso: '' }]).map(r => [r.texto ?? `${r.cuenta} ${r.nombre}`, r.clic.accion, r.clic.valor ?? '']),
         [['4 tareas más', 'revisar', ''], ['mensajes: 3 sin leer', 'bloque', 'mensajes'], ['leer', 'pestana', 'leer']]);
-    assert.deepEqual(resto(1, [], 2).map(r => [`${r.cuenta} ${r.nombre}`, r.clic.accion, r.clic.valor]),
-        [['2 mensajes entre hilos retenidos', 'tactica-todo', 'esperas'], ['1 tarea más', 'revisar', undefined]], 'los retenidos, primero, a «te esperan»');
+
     // todo junto, con el día de mentira del catálogo (componentes/muestras-tactica.ts)
     const { ESTADOS } = await armar('muestras-tactica');
     const de = c => ESTADOS.find(x => x.clave === c).tactica('lado');
     const { porDecidir } = await armar('tactica');
     const r = de('reunion');
+    // Ahora desplegada, con lo leído de mentira: la reunión con su preparación, la minuta y su proyecto; el bloque, con su foco y su tarea
+    assert.deepEqual([r.ahora.detalle.proyecto.nombre, !!r.ahora.detalle.preparacion, !!r.ahora.detalle.minuta, r.ahora.detalle.cargando],
+        ['Vitrina', true, true, undefined]);
+    const bl = de('bloque').ahora.detalle;
+    assert.deepEqual([bl.foco.pregunta, bl.tareas.map(x => x.id), bl.proyecto, bl.cargando], ['¿las cifras de la feria entran en este informe o en el de enero?',
+        ['tarea:T44'], undefined, undefined]);
     assert.deepEqual([r.ahora.tipo, r.ahora.titulo, r.hacer[0].titulo, r.hacer[0].nota], ['reunion', 'Revisión de diseño', 'Comité', 'llevar 1 cosa']);
     assert.match(r.hacer[0].ayuda, /llevar: los tres escenarios del presupuesto/);
     assert.deepEqual(r.vivo.map(x => x.id), ['permiso:Vitrina'], 'la pregunta en vivo de un hilo, arriba');
-    const via = (t, v) => t.vias.find(x => x.clave === v).cuentas.map(c => `${c.nombre} · ${c.decisiones.length}`);
-    assert.deepEqual(via(r, 'decidir'), ['Colegio del Valle · 1', 'Inventario · 1', 'Boletín · 2', 'Feria del Libro · 1', 'sin cuenta · 1'],
-        'por peso: el colegio (alto, espera hoy) arriba; sin cuenta al final');
-    assert.deepEqual(via(r, 'aprobar'), ['Feria del Libro · 1', 'Boletín · 1', 'sin cuenta · 1']);
-    assert.deepEqual(r.hacerTu.map(c => `${c.nombre} · ${c.decisiones.length}`), ['Colegio del Valle · 1', 'Feria del Libro · 1'], 'lo que pide hacer, en Hacer');
-    assert.deepEqual(via(r, 'cerrar'), ['Distribuidora del Sur · 2', 'Tienda · 1']);
-    assert.deepEqual(via(r, 'sin-clasificar'), [], 'todo declarado');
-    assert.deepEqual(r.vias[0].cuentas[0].decisiones[0].porque, { texto: 'el colegio espera hoy', tono: 'espera' });
-    assert.deepEqual(r.vias[1].cuentas[0].decisiones[0].porque, { texto: 'vence el jue', tono: 'atencion' }, 'la fecha dura, con color');
-    assert.equal(r.hacerTu[0].decisiones[0].tamano, 'rapida', 'lo que pide hacer, con el tamaño de su tarea');
-    assert.deepEqual(r.vias[0].cuentas[0].decisiones[0].opciones.map(o => `${o.texto}${o.recomendada ? '*' : ''}`),
-        ['aceptar el 12%', 'contraofertar un 8%*', 'consultarlo con la contadora'], 'decidir, con las opciones que declara');
-    assert.deepEqual(r.vias[1].cuentas[0].decisiones[0].artefacto, { nombre: 'presupuesto.md', direccion: 'archivo:casa/feria/presupuesto.md' });
-    assert.equal(porDecidir(r.vias, r.vivo), 13);
+    assert.deepEqual(r.decidir.slice(0, 5).map(x => [x.titulo, x.tarea?.titulo ?? x.donde ?? '', x.peso?.nivel ?? '']), [
+        ['Aprobar el stand doble ($2,4M) antes del Comité', 'Feria del Libro: presupuesto del stand', 'alto'], ['¿Aceptamos el 12% ($1,8M en total) o contraofertamos un 8%?', 'Colegio del Valle: el pedido del plan lector 2027', 'alto'],
+        ['¿Renuevo igual o cotizo con otras dos?', 'Seguro del local: renovarlo', 'medio'], ['¿Dónde sale la reseña de «El libro de la feria»?', 'El boletín de diciembre', 'medio'],
+        ['¿Quién la da: tú o la encargada de la tienda?', 'Feria del Libro: el ciclo de charlas', 'medio']],
+        'la fecha dura (el stand) arriba, después el peso (el colegio) y después la que espera hace más');
+    const deLa = id => r.decidir.find(x => x.id === id);
+    const suelta = deLa('pregunta:casa/2026-10-28-cierre-de-enero');
+    assert.deepEqual([suelta.id, suelta.sinTarea, suelta.sinContexto, suelta.peso], ['pregunta:casa/2026-10-28-cierre-de-enero', true, true, { nivel: 'bajo', urgencia: true }], 'una de antes, sin tarea ni contexto, también está');
+    const dia = deLa('pregunta:casa/2026-11-16-que-dia-sale');
+    assert.deepEqual([dia.escribiste, dia.de, dia.retirable, dia.cortos], ['hace 5 min', 'boletin', true, ['criterio']], 'le escribió al hilo después de que la planteó');
+    assert.deepEqual(r.pedidas.map(q => [q.impedimento?.que ?? '', q.titulo, q.porque.texto]), [
+        ['', 'Firmar la cotización y mandarla escaneada cuando decidas el descuento', 'espera el colegio'],
+        ['', 'Pagar la cuota del stand ($180 mil) antes del viernes', 'vence el vie'],
+        ['firma', 'Firmar el contrato con la imprenta', 'vence mañana'], ['pago', 'Pagar la patente del local', 'vence el 27-nov'],
+        ['acceso', 'Bajar la cartola de noviembre', 'sin fecha']], 'en Hacer: lo preparado de antes y las tareas con impedimento, en un solo orden');
+    assert.ok(!r.hacer.concat(r.pedidas).some(q => q.id === 'tarea:T80'), 'la que espera una decisión no se hace todavía');
+    const primeras = [deLa('tarea:T70'), deLa('tarea:T25')];
+    assert.deepEqual(primeras[0].porque, { texto: 'el colegio espera hoy', tono: 'espera' });
+    assert.deepEqual(primeras[1].porque, { texto: 'vence el jue', tono: 'atencion' }, 'la fecha dura, con color');
+    assert.equal(r.pedidas[0].tamano, 'rapida', 'lo que pide hacer, con el tamaño de su tarea');
+    assert.deepEqual(primeras[0].filas.map(o => `${o.texto}${o.recomendada ? '*' : ''}`),
+        ['aceptar el 12%', 'contraofertar un 8%*', 'consultarlo con la contadora', 'otra respuesta'], 'decidir, una fila por cada opción que declara, y otra respuesta');
+    assert.deepEqual(primeras[1].material, [{ nombre: 'presupuesto.md', direccion: 'archivo:casa/feria/presupuesto.md' }]);
+    const carta = deLa('pregunta:casa/2026-11-17-carta-socios');
+    assert.deepEqual([carta.motivos, carta.material, carta.filas.map(f => [f.texto, f.nota, !!f.irreversible])],
+        [['sale a otras personas', 'no se deshace'], [{ nombre: 'el borrador', direccion: 'archivo:casa/boletin/carta-socios.md' }],
+            [['Enviarla', 'sale hoy a los 52 socios', true], ['Cambiarla antes', 'dime qué, y te la muestro de nuevo', false], [carta.filas[2].texto, carta.filas[2].nota, false]]],
+        'aprobar un borrador es una decisión: por qué es suya, el borrador y lo que cambia con cada opción');
+    assert.equal(porDecidir(r.decidir, r.vivo), 15);
     assert.deepEqual(r.contestadas.map(c => [c.id, c.cuando, c.encargada ?? '']), [['tarea:T15', '11:20', '11:42'], ['tarea:T27', '10:05', ''], ['tarea:T33', 'ayer 18:30', '']],
         'lo contestado en la mañana de mentira (una ya encargada) y ayer');
     assert.equal(r.pasada.texto, 'próxima pasada 12:00', 'a las 11:45, la de las 12:00 (pulso pasa cada hora)');
     assert.equal(ESTADOS.find(x => x.clave === 'reunion').datos.agente, 'Avances');
-    assert.equal(`${r.resto[0].cuenta} ${r.resto[0].nombre}`, '2 mensajes entre hilos retenidos');
     const hoy = de('hoy');
-    assert.deepEqual([...['decidir', 'aprobar', 'cerrar'].map(v => via(hoy, v).length), hoy.hacerTu.length], [1, 0, 2, 0],
-        'sin nada declarado: solo las preguntas del módulo (decidir) y los cierres propuestos (cerrar)');
-    assert.ok(via(hoy, 'sin-clasificar').length > 3, 'lo demás, sin clasificar');
-    assert.equal(de('libre').ahora.caben, 'las 4 decisiones (≈8min) y «Mandar el pedido de diciembre a la distribuidora» (rápida)', 'el retenido no es una decisión');
-    assert.equal(porDecidir(de('nada').vias), 0);
-    assert.ok(via(de('muchas'), 'aprobar').length > 3, 'más cuentas que el tope');
+    assert.ok(hoy.decidir.length > 5 && hoy.pedidas.length > 3, 'sin nada declarado: lo preparado, a Hacer; lo demás, a Decidir');
+    assert.ok(!hoy.vias, 'nada queda sin clasificar: hay dos bloques');
+    assert.equal(de('libre').ahora.caben, 'las 4 decisiones (≈8min) y «Mandar el pedido de diciembre a la distribuidora» (rápida)');
+    assert.equal(porDecidir(de('nada').decidir), 0);
+    assert.ok(de('muchas').decidir.length > 4, 'más que el tope');
     const sp = de('sinplan');
     assert.deepEqual([sp.sinPlan, sp.hacer.map(q => q.id)], [true, ['tarea:T40']], 'sin plan: lo que vence hoy, sin la reunión');
 }
@@ -1206,16 +1434,16 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         'arriba, los nombres de sus columnas; y cada grupo, una sección con su separador (la línea de arriba), que se pliega en la página');
     assert.match(h, /<span class="item-titulo">Club de lectura<\/span> <span class="item-sufijo tono-tenue">4<\/span>/, 'el grupo, con cuántas tiene (la que lo encabeza, también)');
     assert.ok(h.indexOf('data-id="ini:club-lectura"') < h.indexOf('ini-cabeza') && h.indexOf('ini-cabeza') < h.indexOf('casa/iniciativas/encuentros'), 'la que lo encabeza, primera en él');
-    assert.match(h, /<div class="item activa proy ini" data-accion="proy-sel" data-valor="casa\/iniciativas\/canales" data-grupo="club-lectura"[^>]*data-pend="3"/, 'la elegida, con sus pendientes');
+    assert.match(h, /<div class="item activa con-enlace proy ini" data-valor="casa\/iniciativas\/canales" data-grupo="club-lectura"[^>]*data-pend="3"/, 'la elegida, con sus pendientes');
     assert.match(h, /data-id="ini:gestion"[^>]*title="programa «gestion»: ninguna iniciativa se llama así/, 'un programa sin la suya: su nombre');
     assert.match(h, /data-id="ini:"[^>]*><span class="item-inicio">.*?<span class="item-titulo">sin programa<\/span> <span class="item-sufijo tono-tenue">2<\/span>/);
     assert.ok(h.indexOf('ini-cabeza') < h.indexOf('data-id="ini:gestion"') && h.indexOf('data-id="ini:gestion"') < h.indexOf('data-id="ini:"'), 'en su orden');
     assert.ok(h.includes('&lt;el&gt;') && !h.includes('<el>'), 'lo escrito se escapa');
     const filaDe = (html, slug) => { const i = html.indexOf(`data-valor="casa/iniciativas/${slug}"`); return html.slice(html.lastIndexOf('<div class="item', i), html.indexOf('</div>', i)); };
     assert.match(filaDe(h, 'canales'), /<span class="item-ranura" title="peso medio"><span class="circulo tam-chico" style="--lleno: 50%"><\/span><\/span>/, 'el peso, el círculo de Táctica, en su ranura');
-    assert.match(filaDe(h, 'canales'), /<span class="item-titulo">Canales<\/span> <span class="item-sufijo tono-tenue" title="próximo paso \(lo próximo por decidir\): ¿Abrimos &lt;el&gt; canal\?">¿Abrimos &lt;el&gt; canal\?<\/span>/,
+    assert.match(filaDe(h, 'canales'), /<span class="item-enlace"[^>]*><span class="item-titulo">Canales<\/span><\/span> <span class="item-sufijo tono-tenue" title="próximo paso \(lo próximo por decidir\): ¿Abrimos &lt;el&gt; canal\?">¿Abrimos &lt;el&gt; canal\?<\/span>/,
         'lo próximo por decidir, tras el nombre y tenue: se corta antes que él');
-    assert.match(filaDe(h, 'canales'), /<span class="item-meta"><span class="dueno-i" title="dueño: Ana">Ana<\/span><span class="tareas-p"[^>]*>3<\/span><\/span>/, 'al final, quién la lleva y cuántos pendientes');
+    assert.match(filaDe(h, 'canales'), /<span class="item-meta"><span class="dueno-i" title="dueño: Ana\nsu perfil no lo declara como campo: se cambia en su documento">Ana<\/span><span class="tareas-p"[^>]*>3<\/span><\/span>/, 'al final, quién la lleva y cuántos pendientes');
     assert.match(filaDe(h, 'canales'), /<span class="item-acciones"><span class="item-accion item-menu cuadrada" data-accion="proy-menu" data-valor="casa\/iniciativas\/canales"/, 'su ⋯, el menú del ítem');
     assert.ok(!h.includes('class="fila'), 'ninguna fila hecha a mano');
     assert.equal(N.htmlIniciativas([], 'programa'), '', 'sin iniciativas, nada');
@@ -1236,8 +1464,8 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         const o = { voc: VOCI, esMia: yoMismo, proximos: prox };
         const hi = N.htmlIniciativas(xs, 'programa', o);
         assert.ok(!hi.includes('casa/iniciativas/fin') && !hi.includes('casa/iniciativas/no'), 'sin las terminadas ni las descartadas');
-        assert.match(filaDe(hi, 'mia'), /<span class="dueno-i" title="mi papel: la llevo \(dueño: Yo Mismo\)">lo llevo<\/span>/, 'mi papel: la llevo');
-        assert.match(filaDe(hi, 'ajena'), /<span class="dueno-i tono-tenue" title="mi papel: la sigo; la lleva Otra Persona">Otra Persona<\/span>/, 'la sigo: quién la lleva');
+        assert.match(filaDe(hi, 'mia'), /<span class="dueno-i" title="mi papel: la llevo \(dueño: Yo Mismo\)\nsu perfil no lo declara[^"]*">lo llevo<\/span>/, 'mi papel: la llevo');
+        assert.match(filaDe(hi, 'ajena'), /<span class="dueno-i tono-tenue" title="mi papel: la sigo; la lleva Otra Persona\nsu perfil no lo declara[^"]*">Otra Persona<\/span>/, 'la sigo: quién la lleva');
         assert.match(filaDe(hi, 'huerfana'), /<span class="dueno-i tono-apagado" title="mi papel: sin definir[^"]*">sin definir<\/span>/, 'sin dueño: sin definir');
         assert.match(filaDe(hi, 'mia'), /data-papel="llevo"/);
         assert.match(filaDe(hi, 'mia'), /<span class="item-sufijo tono-tenue" title="próximo paso \(su tarea más urgente\): T12 · llamar al proveedor">/, 'el próximo paso: su tarea');
@@ -1329,12 +1557,14 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     let afuera = 0;
     for (const est of E.ESTADOS) {
         for (const d of E.DISPOSICIONES) {
-            const t = est.tactica(d.clave, ['decidir|cliente:feria']);
-            afuera += acciones(E.tactica(t)).filter(a => !E.DE_ENSAYO.has(a)).length;
-            const h = E.tactica(E.deEnsayo(t));
-            const fuera = [...new Set(acciones(h).filter(a => !E.DE_ENSAYO.has(a)))];
-            assert.deepEqual(fuera, [], `ensayo «${est.clave}» (${d.clave}): estas acciones saldrían a la API: ${fuera.join(', ')}`);
-            assert.ok(!/data-url=/.test(h), `ensayo «${est.clave}»: nada abre una dirección de verdad`);
+            for (const abierta of [false, true]) {
+                const t = { ...est.tactica(d.clave, ['decidir|cliente:feria']), abierta };
+                afuera += acciones(E.tactica(t)).filter(a => !E.DE_ENSAYO.has(a)).length;
+                const h = E.tactica(E.deEnsayo(t));
+                const fuera = [...new Set(acciones(h).filter(a => !E.DE_ENSAYO.has(a)))];
+                assert.deepEqual(fuera, [], `ensayo «${est.clave}» (${d.clave}${abierta ? ', desplegada' : ''}): estas acciones saldrían a la API: ${fuera.join(', ')}`);
+                assert.ok(!/data-url=/.test(h), `ensayo «${est.clave}»${abierta ? ', desplegada' : ''}: nada abre una dirección de verdad`);
+            }
         }
     }
     assert.ok(afuera > 0, 'sin deEnsayo, las filas sí llevan lo que sale a la API (hecha, la instrucción, el ⋯): la prueba lo vería');
@@ -1489,8 +1719,6 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         if (l.estado === 'migrada') assert.ok(/componentes\/pestanas'|'\.\/pestanas'/.test(fuente) && /pestanas\(|filaPestanas\(/.test(fuente), `${l.archivo}: dice que usa las pestañas`);
     }
     assert.ok(CMS.DONDE.every(d => readFileSync(path.join(aqui, '..', 'src', d.archivo), 'utf8').length > 0), 'dónde va: archivos que existen');
-    const catalogo = readFileSync(path.join(aqui, '..', 'src', 'componentes', 'catalogo.ts'), 'utf8');
-    assert.ok(/clave: 'pestanas', nombre: 'pestañas'/.test(catalogo) && /clave: 'mensaje', nombre: 'barra de mensaje'/.test(catalogo), 'sus páginas en el catálogo');
 }
 
 // 22. Equipo (componentes/equipo.ts, el prototipo; docs/propuestas/equipo.md): la lista (una fila por persona, con su carga,
@@ -1567,13 +1795,11 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.equal(EQ.entera(['nadie', 'ficha'], false), null);
     assert.ok(EQ.entera(['lista', 'ficha'], true).pantalla.includes('eq-lista'));
     assert.ok(apreciacionesDeMuestra('ana').every(a => EQ.entera(['ana', 'apreciaciones', 'traidas'], false).pantalla.includes(a.texto)));
-    const catalogo = readFileSync(path.join(aqui, '..', 'src', 'componentes', 'catalogo.ts'), 'utf8');
-    assert.match(catalogo, /clave: 'equipo', nombre: 'equipo \(prototipo\)'/);
     assert.match(readFileSync(path.join(aqui, '..', 'scripts', 'navegador.mjs'), 'utf8'), /'tactica', 'equipo'\]/, 'su hoja, en marco.css');
 }
 
 // 23. El encabezado de una tabla (componentes/encabezado.ts): lo que no cabe se corta o va su ícono (y el nombre, escondido,
-// para medirlo en la página), el globo con el nombre entero y su orden, sus dos formas, y su página en el catálogo
+// para medirlo en la página), el globo con el nombre entero y su orden, y sus dos formas
 {
     const { readFileSync } = await import('node:fs');
     const E = await armar('encabezado');
@@ -1598,9 +1824,199 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     const gr = E.encabezado({ forma: 'grilla', titulo: { clave: 'nombre', nombre: 'proyecto' }, columnas: [{ clave: 'plazo', nombre: 'plazo' }], inicio: '<span class="at"></span>', fin: '<span></span>' });
     assert.equal(gr, '<div class="encabezado encabezado-grilla"><span class="at"></span><span class="enc-celda" data-col="nombre" title="proyecto">proyecto</span>'
         + '<span class="enc-celda" data-col="plazo" title="plazo">plazo</span><span></span></div>', 'la grilla: una celda por columna');
-    const catalogo = readFileSync(path.join(aqui, '..', 'src', 'componentes', 'catalogo.ts'), 'utf8');
-    assert.match(catalogo, /clave: 'encabezado', nombre: 'encabezado de tabla'/, 'su página en el catálogo');
-    assert.match(readFileSync(path.join(aqui, '..', 'scripts', 'navegador.mjs'), 'utf8'), /'orden', 'encabezado', 'globo'/, 'sus hojas, en marco.css');
+    assert.match(readFileSync(path.join(aqui, '..', 'scripts', 'navegador.mjs'), 'utf8'), /'orden', 'encabezado', 'tabla', 'globo'/, 'sus hojas, en marco.css');
+}
+
+// la banda de una tarjeta de decisión (tarjeta.css, .tarjeta-filas), en un navegador de verdad: de borde a borde del
+// marco, ni un píxel más, ella y cada fila; en las tres densidades, en un ancho de columna y en el teléfono; con «leer
+// más» abierto y el aviso de que no salió; y dentro del dashboard (dia.css le pone content-box a todo: ahí se salía por
+// la derecha, con una fila de `width: 100%` y su relleno sumado) y fuera de él (el catálogo). Sin Chromium, se salta.
+{
+    const { existsSync, readFileSync } = await import('node:fs');
+    const { chromium } = await import('playwright-core');
+    // la hoja de la página como la arma scripts/navegador.mjs (marco.css): sus listas, en sus dos capas
+    const nav = readFileSync(path.join(aqui, '..', 'scripts', 'navegador.mjs'), 'utf8');
+    const lista = n => JSON.parse(nav.match(new RegExp(`const ${n} = (\\[[^\\]]*\\])`))[1].replace(/'/g, '"'));
+    const hoja = n => readFileSync(path.join(aqui, '..', 'media', 'css', `${n}.css`), 'utf8');
+    const css = `@layer base, vistas;\n@layer base {\n${lista('BASE').map(hoja).join('\n')}\n}\n@layer vistas {\n${lista('VISTAS').map(hoja).join('\n')}\n}\n`;
+    // la letra de íconos pesa y no cambia anchos que importen aquí
+    const cssSinLetra = css.replace(/@font-face\s*\{[^}]*\}/g, '');
+    const T = await armar('tactica');
+    const fila = (id, mas = {}) => ({ id, texto: `opción ${id}`, verbo: 'responder', accion: 'tactica-responder', valor: JSON.stringify(['tarea:T3', id]), ...mas });
+    // la última, el campo de otra respuesta (con lo escrito, largo: crece), o una que va a otro lado
+    const campo = i => ({ id: '\u0000escrita', texto: 'otra respuesta', verbo: 'responder',
+        icono: '✎', accion: 'tactica-escrito', valor: `tarea:T${i}`, campo: { llave: `tarea:T${i}`, escrito: i === 1 ? '' : 'una respuesta escrita en la tarjeta, larga, que parte en varias líneas para ver que el campo tampoco se sale por la derecha',
+            abrir: { accion: 'tactica-otra', valor: `tarea:T${i}`, ayuda: 'abrirla en «Contestar»' } } });
+    const filas = i => [fila('a', { recomendada: true }), fila('b', { nota: 'corre «x», que es largo para que parta en dos líneas si la tarjeta es angosta', peligro: true }),
+        i === 4 ? { texto: 'Ir al hilo', verbo: 'ir', icono: '→', accion: 'tactica-ver', valor: 'hilo:x' } : campo(i)];
+    const dec = (i, mas = {}) => T.tarjetaDecision({ id: `tarea:T${i}`, titulo: `decisión ${i}`, porque: { texto: 'vence hoy' }, contexto: 'el contexto',
+        desde: 'hace 2 d', filas: filas(i), ...mas });
+    const tarjetas = dec(1) + dec(2, { leer: { abierto: true, html: '<p>lo que se lee además, con una línea larga que llega hasta el borde derecho de la tarjeta y sigue</p>' } })
+        + dec(3, { envio: { estado: 'falla', texto: 'sin bus, y una explicación larga que parte en varias líneas para ver que no se sale por la derecha' } }) + dec(4);
+    const pagina = (densidad, angosto, enDashboard) => `<!doctype html><html data-densidad="${densidad}"><head><meta name="viewport" content="width=device-width">`
+        + `<style>${cssSinLetra}</style></head><body class="${angosto ? 'angosto' : ''}">`
+        + (enDashboard ? '<div class="v-dia" style="height:100vh">' : '<div>')
+        + `<div style="width:${angosto ? '100%' : '665px'}"><div class="tac-tarjetas">${tarjetas}</div></div></div></body></html>`;
+    if (!existsSync(chromium.executablePath())) console.log('componentes: la banda de la tarjeta, sin Chromium (npx playwright-core install chromium-headless-shell): se salta');
+    else {
+        const navegador = await chromium.launch();
+        try {
+            for (const [ancho, angosto] of [[1440, false], [390, true]]) {
+                const p = await navegador.newPage({ viewport: { width: ancho, height: 900 } });
+                for (const densidad of ['compacta', 'comoda', 'amplia']) {
+                    for (const enDashboard of [true, false]) {
+                        await p.setContent(pagina(densidad, angosto, enDashboard));
+                        const m = await p.evaluate(() => [...document.querySelectorAll('.item.tarjeta.decision')].map(t => {
+                            const r = t.getBoundingClientRect(), cs = getComputedStyle(t);
+                            const izq = r.left + parseFloat(cs.borderLeftWidth), der = r.right - parseFloat(cs.borderRightWidth);
+                            const fuera = [...t.querySelectorAll('*')].filter(e => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.right > der + .5 || q.left < izq - .5); })
+                                .map(e => `${e.className}: ${(e.getBoundingClientRect().right - der).toFixed(1)} px`);
+                            const banda = [t.querySelector('.tarjeta-filas'), ...t.querySelectorAll('.tarjeta-fila')].map(e => { const q = e.getBoundingClientRect(); return [q.left - izq, der - q.right]; });
+                            const c = t.querySelector('.tarjeta-campo')?.getBoundingClientRect();
+                            // abrir y enviar: el hueco de la casa entre ellos, y enviar termina donde los verbos de arriba
+                            const ab = t.querySelector('.tarjeta-campo-abrir')?.getBoundingClientRect(), en = t.querySelector('.tarjeta-campo-enviar');
+                            const verbo = [...t.querySelectorAll('.tarjeta-fila-verbo')].at(-1)?.getBoundingClientRect();
+                            const hueco = parseFloat(getComputedStyle(t.querySelector('.tarjeta-campo-fin') ?? t).columnGap) || 0;
+                            const iconos = ab && en ? { entre: en.getBoundingClientRect().left - ab.right, hueco, alto: [ab.height, en.getBoundingClientRect().height],
+                                derecha: en.querySelector('.i').getBoundingClientRect().right - verbo.right } : null;
+                            // en el teléfono: el campo a todo el ancho (hasta donde terminan los verbos), los íconos debajo, y el ícono de
+                            // la ranura a la altura de su primera línea
+                            const ca = t.querySelector('.tarjeta-campo'), marca = t.querySelector('.tarjeta-fila-campo .tarjeta-fila-marca .i');
+                            const forma = ca ? { derecha: c.right - verbo.right, debajo: en.getBoundingClientRect().top - c.bottom,
+                                marca: (marca.getBoundingClientRect().top + marca.getBoundingClientRect().height / 2)
+                                    - (c.top + parseFloat(getComputedStyle(ca).paddingTop) + parseFloat(getComputedStyle(ca).lineHeight) / 2) } : null;
+                            return { fuera, banda, abierta: !!t.querySelector('.tarjeta-leer.abierta'), aviso: !!t.querySelector('.tarjeta-filas-aviso.falla'), campo: c ? c.height : 0, iconos, forma };
+                        }));
+                        const donde = `${densidad}, ${angosto ? 'teléfono' : '665 px'}, ${enDashboard ? 'en el dashboard' : 'fuera'}`;
+                        assert.equal(m.length, 4, donde);
+                        assert.ok(m[1].abierta && m[2].aviso, `${donde}: «leer más» abierto y el aviso de falla`);
+                        assert.ok(m[0].campo > 0 && !m[3].campo, `${donde}: el campo de otra respuesta, donde va`);
+                        if (angosto) assert.ok(m[0].campo >= 43.5, `${donde}: el campo, un blanco táctil (${m[0].campo} px)`);
+                        const ic = m[0].iconos;
+                        assert.ok(ic.hueco > 0 && Math.abs(ic.entre - ic.hueco) < .5, `${donde}: abrir y enviar, apartados por el hueco cuarto (${ic.entre} de ${ic.hueco} px)`);
+                        assert.ok(Math.abs(ic.derecha) < 1, `${donde}: enviar, alineado a la derecha con los verbos (${ic.derecha.toFixed(1)} px)`);
+                        if (angosto) assert.ok(ic.alto.every(a => a >= 43.5), `${donde}: abrir y enviar, con su alto táctil (${ic.alto})`);
+                        for (const [i, t] of m.entries()) {
+                            if (!t.forma) continue;
+                            const f = t.forma;
+                            if (angosto) {
+                                assert.ok(Math.abs(f.derecha) < 1, `${donde}, tarjeta ${i + 1}: el campo, hasta donde terminan los verbos (${f.derecha.toFixed(1)} px)`);
+                                assert.ok(f.debajo >= -.5, `${donde}, tarjeta ${i + 1}: los íconos, debajo del campo (${f.debajo.toFixed(1)} px)`);
+                            } else assert.ok(f.debajo < 0, `${donde}, tarjeta ${i + 1}: en el escritorio, los íconos a la derecha del campo, en su línea`);
+                            assert.ok(Math.abs(f.marca) < 1.5, `${donde}, tarjeta ${i + 1}: el ícono de la ranura, a la altura de la primera línea (${f.marca.toFixed(1)} px)`);
+                        }
+                        for (const [i, t] of m.entries()) {
+                            assert.deepEqual(t.fuera, [], `${donde}, tarjeta ${i + 1}: nada se sale del marco`);
+                            for (const [l, r] of t.banda) assert.ok(Math.abs(l) < .5 && Math.abs(r) < .5, `${donde}, tarjeta ${i + 1}: la banda y sus filas, de borde a borde (${l.toFixed(1)} · ${r.toFixed(1)} px)`);
+                        }
+                    }
+                }
+                await p.close();
+            }
+            // el campo, vivo (web/tarjeta-campo.ts), con las teclas de verdad: lo que se escribe es del campo (ni las teclas de
+            // Táctica, 1 a 4, ni las letras de los atajos llegan a la página: las escucha en window, como vistas/dashboard/vista.ts);
+            // ⇧⏎ es una línea nueva; crece con lo escrito hasta su tope; ⏎ aprieta enviar (su `data-accion`), y sin nada
+            // escrito, no; ⎋ sale del campo; y lo escrito queda, por su llave, para repintar
+            const vivo = path.join(mkdtempSync(path.join(tmpdir(), 'campo-')), 'campo.js');
+            await build({ entryPoints: [path.join(aqui, '..', 'src', 'web', 'tarjeta-campo.ts')], bundle: true, format: 'iife', globalName: 'campo', outfile: vivo, logLevel: 'warning' });
+            const p = await navegador.newPage({ viewport: { width: 1440, height: 900 } });
+            await p.setContent(pagina('compacta', false, true).replace('</body>', `<script>${readFileSync(vivo, 'utf8')}</script><script>
+                campo.atender(document); window.teclas = []; window.clics = [];
+                window.addEventListener('keydown', e => teclas.push(e.key));
+                document.addEventListener('click', e => { const b = e.target.closest('[data-accion]'); if (b) clics.push([b.dataset.accion, b.dataset.valor]); });
+            </script></body>`));
+            const c = p.locator('.tarjeta-campo[data-campo="tarea:T1"]');
+            const alto0 = await c.evaluate(x => x.getBoundingClientRect().height);
+            await c.focus();
+            await p.keyboard.press('Enter');
+            assert.deepEqual(await p.evaluate(() => [clics, teclas]), [[], []], 'sin nada escrito, ⏎ no manda nada (ni llega a la página)');
+            for (const k of ['1', '2', '3', '4', 'r', 'o', 'c', 'x']) await p.keyboard.press(k);
+            await p.keyboard.press('Shift+Enter');
+            for (const [i, l] of ['dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho'].entries()) { if (i) await p.keyboard.press('Shift+Enter'); await p.keyboard.type(l); }
+            const [valor, alto, tope, teclas, guardado, listo] = await c.evaluate(x => [x.value, x.getBoundingClientRect().height, parseFloat(getComputedStyle(x).maxHeight),
+                window.teclas, campo.escrito('tarea:T1'), x.closest('.tarjeta-fila').querySelector('.tarjeta-campo-enviar').classList.contains('listo')]);
+            assert.equal(valor, '1234rocx\ndos\ntres\ncuatro\ncinco\nseis\nsiete\nocho', 'las letras y los números son del campo; ⇧⏎, una línea nueva');
+            assert.deepEqual(teclas.filter(k => k !== 'Shift'), [], 'ninguna tecla llega a los atajos de la página ni a los de Táctica');
+            assert.equal(guardado, valor, 'lo escrito queda por su llave');
+            assert.ok(listo, 'enviar, listo');
+            assert.ok(alto > alto0 * 2 && Math.abs(alto - tope) < 1, `crece con lo escrito, hasta su tope (${alto0} → ${alto}, tope ${tope})`);
+            await p.keyboard.press('Enter');
+            assert.deepEqual(await p.evaluate(() => clics), [['tactica-escrito', 'tarea:T1']], '⏎ aprieta enviar');
+            assert.ok((await c.inputValue()).endsWith('ocho'), '⏎ no agrega una línea');
+            await p.keyboard.press('Escape');
+            assert.equal(await p.evaluate(() => document.activeElement?.classList.contains('tarjeta-campo')), false, '⎋ sale del campo');
+            // repintar con el foco adentro: vuelve, con el cursor donde estaba
+            await c.focus();
+            await c.evaluate(x => x.setSelectionRange(3, 3));
+            await p.evaluate(() => { const r = document.querySelector('.tac-tarjetas'); const antes = campo.foco(r); r.innerHTML = r.innerHTML;
+                // quien pinta pone lo escrito (Táctica: `tarjetas.escrito`)
+                r.querySelector('[data-campo="tarea:T1"]').value = campo.escrito('tarea:T1'); campo.alPintar(r, antes); });
+            assert.deepEqual(await p.evaluate(() => { const a = document.activeElement; return [a?.dataset.campo, a?.selectionStart]; }), ['tarea:T1', 3], 'repintado, el foco y el cursor vuelven');
+            await p.close();
+            // en el teléfono, dentro del dashboard (content-box) y fuera: una línea mide --tactil, y cada línea más suma una
+            // (el relleno que la hace táctil no se cuenta dos veces al crecer). Con el teclado de la pantalla (el puntero de
+            // dedo, de mentira), ⏎ es una línea nueva y no aprieta enviar; el ícono y ⌘⏎, sí
+            for (const enDashboard of [true, false]) {
+                const t = await navegador.newPage({ viewport: { width: 390, height: 800 } });
+                await t.setContent(pagina('amplia', true, enDashboard).replace('</body>', `<script>${readFileSync(vivo, 'utf8')}</script><script>
+                    window.matchMedia = q => ({ matches: q === '(pointer: coarse)', addEventListener() {}, removeEventListener() {} });
+                    campo.atender(document); window.clics = [];
+                    document.addEventListener('click', e => { const b = e.target.closest('[data-accion]'); if (b) clics.push([b.dataset.accion, b.dataset.valor]); });
+                </script></body>`));
+                if (enDashboard) {
+                    const tc = t.locator('.tarjeta-campo[data-campo="tarea:T1"]');
+                    await tc.focus();
+                    await t.keyboard.type('una');
+                    await t.keyboard.press('Enter');
+                    await t.keyboard.type('dos');
+                    assert.equal(await tc.inputValue(), 'una\ndos', 'teléfono: ⏎ es una línea nueva');
+                    assert.deepEqual(await t.evaluate(() => clics), [], 'teléfono: ⏎ no aprieta enviar');
+                    await t.keyboard.press('Meta+Enter');
+                    assert.deepEqual(await t.evaluate(() => clics), [['tactica-escrito', 'tarea:T1']], 'teléfono: ⌘⏎ (un teclado conectado) sí');
+                    await tc.evaluate(x => { x.value = ''; x.dispatchEvent(new Event('input', { bubbles: true })); x.blur(); });
+                }
+                const medir = () => t.evaluate(() => { const c = document.querySelector('.tarjeta-campo[data-campo="tarea:T1"]');
+                    return [c.getBoundingClientRect().height, parseFloat(getComputedStyle(c).lineHeight), parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tactil')) || 0]; });
+                const [uno, lh] = await medir();
+                await t.evaluate(() => { const c = document.querySelector('.tarjeta-campo[data-campo="tarea:T1"]'); c.value = 'una\ndos\ntres'; c.dispatchEvent(new Event('input', { bubbles: true })); });
+                const [tres] = await medir();
+                assert.ok(uno >= 43.5 && Math.abs(tres - (uno + 2 * lh)) < 1, `teléfono, ${enDashboard ? 'en el dashboard' : 'fuera'}: una línea ${uno} px, tres ${tres} px (línea de ${lh})`);
+                await t.close();
+            }
+        } finally { await navegador.close(); }
+    }
+}
+
+// el «sí o no» (componentes/si-no.ts): un <button> que dice su estado, con la marca delante; lo escrito se escapa, y solo
+// lleva orden el que la pide
+{
+    const { siNo, marcaSiNo } = await armar('si-no');
+    const si = siNo({ si: true, texto: '<b>', id: 'x' }), no = siNo({ si: false, texto: 'activo', accion: 'a', valor: 'v' });
+    assert.match(si, /^<button type="button" class="si-no" role="switch" aria-checked="true" id="x">/);
+    assert.ok(si.includes(marcaSiNo(true) + '<span>&lt;b&gt;</span>'), 'la marca delante, el nombre escapado');
+    assert.ok(!si.includes('data-accion'), 'sin orden, la marca cambia sola (web/si-no.ts)');
+    assert.ok(no.includes('aria-checked="false"') && no.includes('data-accion="a" data-valor="v"'));
+    assert.notEqual(marcaSiNo(true), marcaSiNo(false), '✓ y punto');
+}
+
+// elegir una entre pocas (componentes/elegir-una.ts): una sola puesta, con el círculo señalado; las otras, un aro
+{
+    const { elegirUna, marcaUna, opcionUna } = await armar('elegir-una');
+    // una suelta, con los atributos de quien la arma (el formulario de un periódico)
+    assert.match(opcionUna('<b>x</b>', false, ' data-per-tipo="comando"'), /^<button type="button" class="una-opcion" aria-pressed="false" data-per-tipo="comando"><.*<span><b>x<\/b><\/span><\/button>$/);
+    const h = elegirUna({ nombre: 'posición', elegida: 'b', accion: 'poner', opciones: [{ valor: 'a', texto: '<a>' }, { valor: 'b', texto: 'be', ayuda: 'la b' }] });
+    assert.equal(h.match(/aria-pressed="true"/g).length, 1, 'una sola rige');
+    assert.ok(h.includes('role="group" aria-label="posición"') && h.includes('&lt;a&gt;'), 'dice qué se elige; lo escrito se escapa');
+    assert.match(h, /aria-pressed="true" data-accion="poner" data-valor="b" title="la b"><span class="circulo tam-grande fig-centro">/);
+    assert.deepEqual([marcaUna(true).circulo, marcaUna(false).circulo], [{ figura: 'centro' }, { lleno: 0 }]);
 }
 
 console.log('componentes: ok');
+
+// el ícono (componentes/catalogo-iconos.ts): cada dibujo con más de un nombre está declarado, y lo declarado sigue siendo cierto
+{
+    const { REPETIDOS, porGlifo } = await armar('catalogo-iconos');
+    const hay = porGlifo().filter(g => g.nombres.length > 1).map(g => [...g.nombres].sort().join(' ')).sort();
+    const declarados = REPETIDOS.map(r => [...r.nombres].sort().join(' ')).sort();
+    assert.deepEqual(hay, declarados, 'un glifo con dos nombres se declara en REPETIDOS (a propósito o por decidir)');
+}

@@ -152,3 +152,112 @@ class ComoTexto(Prueba):
         t = h.como_texto(d)
         self.assertIn("1 de 9 turno(s) · conversación abcdef12 · recortado", t)
         self.assertIn("  › Bash · ls", t)
+
+
+class Enteras(Prueba):
+    """Con `enteras` (la página, donde se comentan) la respuesta de cada turno no se corta por mensaje: lo que viene
+    después del corte no se podría comentar. Lo demás del turno, y sin `enteras`, se corta como siempre."""
+
+    def test_la_respuesta_llega_entera_y_lo_de_antes_cortado(self):
+        largo = "r" * (h.MAX_MENSAJE + 900)
+        turno = [m("usuario", "u"), m("agente", "p" * (h.MAX_MENSAJE + 50)), m("herramienta", "Bash · x"),
+                 m("agente", largo)]
+        (enteras,), _ = h.recortar([turno], 1, enteras=True)
+        self.assertEqual(enteras[3]["texto"], largo)
+        self.assertIn("50 caracteres más", enteras[1]["texto"])
+        (cortadas,), cortado = h.recortar([turno], 1)
+        self.assertTrue(cortado)
+        self.assertIn("900 caracteres más", cortadas[3]["texto"])
+
+    def test_la_respuesta_es_lo_de_despues_de_la_ultima_herramienta(self):
+        turno = [m("usuario", "u"), m("agente", "a"), m("herramienta", "Read"), m("agente", "b"), m("agente", "c")]
+        self.assertEqual(h.finales(turno), [3, 4])
+        self.assertEqual(h.finales([m("usuario", "u"), m("agente", "a"), m("herramienta", "Read")]), [1])
+        self.assertEqual(h.finales([m("usuario", "u")]), [])
+
+
+class AvisosDelArnes(Prueba):
+    """Lo que Claude Code guarda como mensaje de la persona y no escribió ella: un recordatorio solo no queda; el fin
+    de una tarea de fondo abre su turno, marcado `arnes`, en una línea; lo escrito con un recordatorio adentro, sin
+    él."""
+
+    def test_del_registro_y_del_mod(self):
+        import json
+        import tempfile
+
+        from telar.agente.claude_code import ClaudeCode, mensajes_del_mod
+
+        aviso = ("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n"
+                 "<summary>Background command \"npm test\" completed (exit code 0)</summary>\n</task-notification>")
+        textos = ["arregla esto<system-reminder>ruido</system-reminder>",
+                  "<system-reminder>solo ruido</system-reminder>", aviso]
+        esperado = [{"texto": "arregla esto"},
+                    {"texto": '[aviso: Background command "npm test" completed (exit code 0)]', "arnes": True}]
+        def limpio(ms):
+            return [{k: x[k] for k in ("texto", "arnes") if k in x} for x in ms if x["quien"] == "usuario"]
+
+        del_mod = mensajes_del_mod({"mensajes": [{"role": "user", "text": t, "tools": []} for t in textos]})
+        self.assertEqual(limpio(del_mod), esperado)
+        with tempfile.TemporaryDirectory() as tmp:
+            archivo = Path(tmp) / "c.jsonl"
+            archivo.write_text("\n".join(json.dumps({"type": "user", "uuid": f"u{i}", "message": {"content": t}})
+                                         for i, t in enumerate(textos)), encoding="utf-8")
+            agente = ClaudeCode.__new__(ClaudeCode)
+            with mock.patch.object(ClaudeCode, "archivo_de", return_value=archivo):
+                self.assertEqual(limpio(agente.mensajes("c")), esperado)
+
+    def test_un_aviso_abre_su_turno_pero_no_es_lo_que_se_pregunto(self):
+        from telar import respuestas
+
+        msgs = [m("usuario", "arma el borrador"), m("agente", "Listo."),
+                {**m("usuario", "[aviso: tarea terminada]"), "arnes": True}, m("agente", "La tarea de fondo pasó.")]
+        rs = respuestas.respuestas(msgs)
+        self.assertEqual([(r.texto, r.pregunta) for r in rs],
+                         [("Listo.", "arma el borrador"), ("La tarea de fondo pasó.", "")])
+
+
+class DeOtraMaquina(Prueba):
+    """Un hilo pedido sin máquina que no corre aquí se lee de la que lo tiene, según su foto en el espejo: leído
+    aquí, sería el texto de una pantalla («panel»), no su conversación (la página lo pedía así si se montaba antes de
+    saber la máquina)."""
+
+    def setUp(self):
+        super().setUp()
+        from telar.servicios import historias
+
+        self.historias = historias
+        self.ctx = SimpleNamespace(config=SimpleNamespace())
+        self.fotos = [{"nombre": "laptop", "en_linea": True, "hilos": [{"nombre": "Faro"}]},
+                      {"nombre": "servidor", "en_linea": True, "hilos": [{"nombre": "Telar"}]}]
+        from telar import bus, espejo
+
+        for p in (mock.patch.object(bus, "hay_bus", return_value=True),
+                  mock.patch.object(bus, "maquina", return_value="laptop"),
+                  mock.patch.object(espejo, "leer_todos", side_effect=lambda config: self.fotos)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tel(self, *hilos):
+        return SimpleNamespace(hilos=[SimpleNamespace(nombre=n, id=f"@{i}", remoto=r)
+                                      for i, (n, r) in enumerate(hilos)])
+
+    def test_de_que_maquina(self):
+        donde = self.historias.maquina_del_hilo
+        self.assertEqual(donde(self.ctx, self.tel(), "Telar"), "servidor", "no está aquí: la del espejo")
+        self.assertEqual(donde(self.ctx, self.tel(("Telar", "?")), "Telar"), "servidor",
+                         "aquí, solo la ventana que mira allá")
+        self.assertEqual(donde(self.ctx, self.tel(("Telar", "")), "Telar"), "", "corre aquí: aquí")
+        self.assertEqual(donde(self.ctx, self.tel(("Telarcito", "")), "Telar"), "servidor", "un nombre parecido no es él")
+        self.assertEqual(donde(self.ctx, self.tel(), "Faro"), "", "la foto de esta máquina no cuenta")
+        self.assertEqual(donde(self.ctx, self.tel(), "Nadie"), "")
+
+    def test_leer_sin_maquina_pide_por_el_bus_a_la_que_lo_tiene(self):
+        from telar import bus
+        from telar.ordenes import _comun
+
+        conv = {"hilo": "Telar", "fuente": "conversacion", "turnos": [], "conversacion": "c"}
+        with mock.patch.object(_comun, "tejer", return_value=self.tel(("Telar", "?"))), \
+                mock.patch.object(bus, "pedir", return_value={"ok": True, "historia": conv}) as pedir:
+            d = self.historias.leer(self.ctx, "Telar", ultimos=20, enteras=True)
+        self.assertEqual((d.fuente, d.maquina), ("conversacion", "servidor"))
+        self.assertEqual(pedir.call_args.args[1:4], ("servidor", "leer", {"hilo": "Telar", "ultimos": 20, "enteras": True}))

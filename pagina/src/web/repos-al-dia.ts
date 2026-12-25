@@ -8,19 +8,23 @@
 //     no trae nada y lo dice). Después, el dashboard se relee (`Ganchos.traido`).
 //   - divergió (atrás y con commits sin subir), o solo sin subir: el atajo que sincroniza, el mismo que se
 //     lanza desde ⌘K (`Ganchos.sincronizar`). Traer nunca rebasa.
-// Nada se trae ni se sube solo.
+// Nada se sube solo, y solo se trae solo lo que declara `[al_dia] traer`: lo hace telar después de cada fetch, sin página.
+// El aviso dice por qué no pudo (`intento_solo`) y lo último que trajo; cuando trae, el dashboard se relee como con el
+// botón, pero nunca debajo de las manos (`Ganchos.ocupada`): espera a la lectura siguiente.
 //
 // `avisosDeRepos` arma los avisos sin DOM ni red (lo prueba `npm run prueba:avisos`); `vigilar` los lee (GET
 // /repos/al-dia) al cargar y al volver a la página (pidiendo que traiga lo de arriba si hace rato que no), con cada aviso
-// «repos» de `/eventos` y cada minuto si la página se ve.
+// «repos» de `/eventos` (web/cambios.ts) y cada minuto si la página se ve.
 
 import * as cli from '../cli';
 import * as avisos from './avisos';
 import { I } from './iconos';
+import * as cambios from './cambios';
 import * as ui from './ui';
 
-/** Lo que el aviso le pide a la página: encargar el atajo que sincroniza, y releer lo que muestra después de traer. */
-export interface Ganchos { sincronizar: (tecla: string) => unknown; traido: () => unknown }
+/** Lo que el aviso le pide a la página: encargar el atajo que sincroniza, releer lo que muestra después de traer, y si
+ *  hay algo a medio escribir que releer sola podría perder. */
+export interface Ganchos { sincronizar: (tecla: string) => unknown; traido: () => unknown; ocupada: () => boolean }
 
 /** Lo que pasó la última vez que se trajo un repositorio y no se pudo, mientras lo de arriba siga siendo lo mismo. */
 export interface Intento { arriba: string; detalle: string }
@@ -49,6 +53,12 @@ function titulos(lista: readonly cli.JsonCommitRepo[], total: number): string {
     return mas > 0 ? `${l.join(', ')} y ${mas} más` : l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}` : l.join('');
 }
 
+/** Si entre dos lecturas telar trajo algo solo. Uno que antes no estaba (una máquina que volvió) no cuenta. */
+export function trajoSolo(antes: cli.JsonReposAlDia | undefined, ahora: cli.JsonReposAlDia): boolean {
+    const de = new Map((antes?.repos ?? []).map(r => [claveDe(r), r.traido_solo?.cuando ?? '']));
+    return ahora.repos.some(r => !!r.traido_solo && de.has(claveDe(r)) && de.get(claveDe(r)) !== r.traido_solo.cuando);
+}
+
 /** Los avisos de la franja: uno por repositorio que va atrás, divergió o tiene commits sin subir. `traer` y
  *  `sincronizar` hacen lo de sus botones; `intentos`, lo que dijo el último traer que no pudo; `trayendo`, las claves
  *  que se están trayendo ahora (el aviso, con su círculo). */
@@ -74,6 +84,8 @@ export function avisosDeRepos(datos: cli.JsonReposAlDia, traer: (r: cli.JsonRepo
         }
         const intento = intentos.get(clave);
         if (intento && intento.arriba === r.arriba_commit) detalle.push(`Al traer: ${intento.detalle}.`);
+        else if (r.intento_solo && !divergido) detalle.push(`No se trajo solo: ${r.intento_solo.detalle}.`);
+        if (r.traido_solo) detalle.push(`Se trae solo; lo último, ${r.traido_solo.llegaron === 1 ? '1 commit' : `${r.traido_solo.llegaron} commits`}, ${cuandoFue(r.traido_solo.cuando, ahora)}.`);
         const lugar = r.maquina ? ` en ${r.maquina}` : '';
         const hacer = divergido
             ? `Tiene commits de aquí y de arriba: juntarlos pide rebasar, y eso no se hace desde aquí. ${atajo ? `«${atajo.nombre}» lo junta y lo sube` : 'Júntalo y súbelo con la sincronización'}.`
@@ -104,12 +116,16 @@ let ultimo: cli.JsonReposAlDia | undefined;
 let leyendo: Promise<void> | null = null;
 const intentos = new Map<string, Intento>();
 const trayendo = new Set<string>();
-let ganchos: Ganchos = { sincronizar: () => undefined, traido: () => undefined };
+let ganchos: Ganchos = { sincronizar: () => undefined, traido: () => undefined, ocupada: () => false };
+/** telar trajo algo solo y el dashboard todavía no se relee */
+let porReleer = false;
 
 function pintar(): void {
     if (!ultimo) return;
     avisos.soloEstos('repos:', avisosDeRepos(ultimo, r => void traer(r), tecla => void ganchos.sincronizar(tecla), intentos, trayendo));
 }
+
+let leido: cambios.Numeros | undefined;
 
 /** Leerlos ahora; con `revisar`, pidiendo además que se traiga lo de arriba de los que hace rato no. Sin respuesta de
  *  telar, lo que se sabía sigue (lo dice el aviso de la conexión). */
@@ -117,7 +133,11 @@ export function leer(revisar = false): Promise<void> {
     leyendo ??= (async () => {
         try {
             const r = await cli.reposAlDia(revisar);
-            if (r.datos) { ultimo = r.datos; pintar(); }
+            if (r.datos) {
+                porReleer ||= trajoSolo(ultimo, r.datos);
+                ultimo = r.datos; leido = r.numeros ?? {}; pintar();
+                if (porReleer && !ganchos.ocupada()) { porReleer = false; void ganchos.traido(); }
+            }
         } finally { leyendo = null; }
     })();
     return leyendo;
@@ -145,11 +165,13 @@ async function traer(r: cli.JsonRepoAlDia): Promise<void> {
     }
 }
 
-/** Al cargar y al volver a la página, pidiendo que traiga lo de arriba; cada minuto mientras se ve, sin pedirlo (el
- *  aviso «repos» de `/eventos` lo trae al tiro cuando llega un fetch). */
+/** Al cargar y al volver a la página, pidiendo que traiga lo de arriba; y cuando telar trae algo («repos», en
+ *  `/eventos`). Deuda: un commit o un push hecho con git, por fuera de telar, no se numera; por eso se relee cada minuto,
+ *  mientras se ve, sin pedir que traiga. */
 export function vigilar(g: Ganchos): void {
     ganchos = g;
     void leer(true);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void leer(true); });
+    cambios.seguir({ coleccion: 'repos', leido: () => leido, leer: () => leer() });
     setInterval(() => { if (!document.hidden) void leer(); }, 60 * 1000);
 }

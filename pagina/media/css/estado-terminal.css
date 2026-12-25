@@ -1,0 +1,93 @@
+/* El estado de una terminal (componentes/estado-terminal.ts): lo que la página pone sobre la terminal de un hilo cuando no
+   hay terminal que mirar (dormido, dormido.css; no existe, no se pudo abrir, su máquina no responde). Una capa que tapa el
+   área entera de la terminal: de fondo, una animación del motor en panel (animaciones.css), sobre el fondo del tema;
+   encima, una ventana de la casa (ventana.css), centrada en horizontal y a un tercio del alto: lo que sobra arriba es la
+   mitad de lo que sobra abajo, así cae alta en una pantalla grande y no se sale en una chica. Sin esquinas redondeadas. */
+
+.estado-capa {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* la animación llena la capa (un canvas del tamaño de su grilla: web/animaciones.ts lo mide) */
+.estado-fondo { position: absolute; inset: 0; }
+
+.estado-lugar {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  padding: var(--ventana-margen);
+  overflow: auto;
+
+  &::before { content: ""; flex: 1 1 0; }
+  &::after { content: ""; flex: 2 1 0; }
+  & > .ventana { flex: none; }
+}
+
+.ventana-estado {
+  & .ventana-cabecera { padding-bottom: var(--e-1); }
+  & p { margin: 0; }
+  /* lo importante primero, en una línea: «nombre» y lo que le pasa. Si no cabe, se corta el nombre con «…» (entero, en el
+     globo); lo de antes, las comillas y lo de después se ven siempre. Justo debajo, tenue, el porqué, en una línea que se
+     parte por palabras (y por donde sea, si una no cabe): nada se sale de la ventana ni se arma en columna */
+  & .ventana-titulo { overflow: hidden; container: estado-titulo / inline-size; }
+  & .estado-nombre-linea { display: flex; min-width: 0; white-space: nowrap; }
+  & .estado-antes { flex: none; white-space: pre; }
+  & .estado-comilla { flex: none; }
+  & .estado-nombre { flex: 0 1 auto; min-width: 1ch; overflow: hidden; text-overflow: ellipsis; }
+  & .estado-verbo { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+  & .ventana-ayuda { overflow-wrap: anywhere; }
+  /* en una ventana angosta (un panel de terminal chico), lo de antes y lo de después largos no caben junto al nombre:
+     antes que cortarlos, pasan a su propia línea (partida por palabras si hace falta) y el nombre se queda con la suya */
+  @container estado-titulo (width < 36ch) {
+    &.largo .estado-nombre-linea { flex-wrap: wrap; }
+    &.largo .estado-antes { flex-basis: 100%; white-space: normal; }
+    &.largo .estado-nombre { max-width: calc(100% - 1ch); }
+    &.largo .estado-verbo { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+  }
+  & .estado-icono { display: inline-flex; align-items: center; }
+}
+
+/* una falla: el borde de siempre de la ventana; el ícono, en el tono de alerta del tema (o el de lo que vive en otra
+   parte, si es su máquina), tenue: lo que no está no grita */
+.ventana-falla {
+  & .estado-icono { opacity: .8; }
+}
+
+/* en el teléfono: la ventana, del ancho con el margen de las ventanas; los botones, del alto táctil. Cuatro no caben en una
+   fila para el pulgar (la de una máquina que no responde): van de a dos, con su línea entre las filas */
+.angosto {
+  & .ventana-estado { width: 100%; }
+  & .ventana-estado .boton { min-height: var(--tactil); }
+  & .ventana-estado .botonera:has(> .boton:nth-of-type(4)) > .boton {
+    flex: 1 1 50%;
+    &:nth-of-type(odd) { border-left: 0; }
+    &:nth-of-type(n + 3) { border-top: var(--borde); }
+  }
+}
+
+/* el estado de un documento que no se pudo mostrar (componentes/estado-documento.ts): la misma capa, en el lugar del
+   archivo dentro del visor (web/carpeta.ts), y bajo el porqué, la ruta entera como se pidió, tenue y seleccionable (para
+   copiarla a mano), partida donde sea si no cabe */
+.ventana-falla-documento {
+  & .ventana-cuerpo { flex: none; padding: 0 var(--item-pad-x) var(--e-1); }
+  /* la banda, solo con sus botones: se reparten el ancho (como en el teléfono), sin el hueco de la izquierda que deja una
+     banda alineada a la derecha cuando son pocos */
+  & .botonera > .boton { flex: 1 1 auto; justify-content: center; }
+  & .botonera > .boton:first-of-type { border-left: 0; }
+  & .estado-ruta {
+    display: block;
+    color: var(--texto-tenue);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+}
+
+/* el candado de lo secreto no es una falla: va en el tono tenue, entero (atenuado otra vez no se vería) */
+.ventana-falla-documento.caso-secreto .estado-icono { opacity: 1; }

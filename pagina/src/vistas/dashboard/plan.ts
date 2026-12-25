@@ -1,6 +1,5 @@
 // El calendario del dashboard: la agenda con las notas de cada evento (`telar evento`) y los bloques del plan del día
-// que deja una skill de planificación (`telar resultado plan`; el plan como texto no tiene pestaña: lo usan táctica y
-// «ahora»). Tiene dos vistas, el día y la semana (semana.ts), con el mismo dibujo: una cita va llena, un bloque propio
+// que deja una skill de planificación (`telar vista plan`; el plan como texto no tiene pestaña: lo usa táctica). Tiene dos vistas, el día y la semana (semana.ts), con el mismo dibujo: una cita va llena, un bloque propio
 // rayado y del color de su clase (clases.ts).
 // Arriba se dibuja; abajo, PantallaCalendario, el estado y las acciones de la pestaña, y el plan leído.
 
@@ -78,12 +77,12 @@ export function htmlCalendario(d: Dia, evs: EventoCal[], notas: cli.JsonNotas | 
     // otro día que hoy: lo dice su primera línea (la barra no lleva la fecha); hoy no hace falta
     if (d.fecha !== hoyIso) h.push(`<div class="cal-dia-fecha">${esc(diaLegible(d.fecha))}</div>`);
     if (aviso) h.push(`<div class="vacio falla">${esc(aviso)}</div>`);
-    if (d.error) h.push(`<div class="vacio falla">${esc(d.error)}</div>`);
+    if (d.error && !d.sinRespuesta) h.push(`<div class="vacio falla">${esc(d.error)}</div>`);
     const completos = (d.agenda ?? []).filter(e => e.todo_el_dia);
     for (const e of completos) h.push(`<div class="cal-dia-completo">todo el día: ${esc(e.texto)}</div>`);
     if (!evs.length) {
         const nada = d.fecha === hoyIso ? 'nada con hora hoy' : 'nada con hora ese día';
-        h.push(`<div class="vacio">${cargando ? 'cargando…' : d.agenda === null ? 'sin calendario consultado · <kbd>r</kbd>' : nada}</div></section>`);
+        h.push(`<div class="vacio">${cargando || d.sinRespuesta && d.agenda === null ? 'cargando…' : d.agenda === null ? 'sin calendario consultado · <kbd>r</kbd>' : nada}</div></section>`);
         return h;
     }
     const elegido = evs.find(e => e.id === sel) ?? evs.find(e => e.fin > ahora.getTime()) ?? evs[0];
@@ -91,10 +90,10 @@ export function htmlCalendario(d: Dia, evs: EventoCal[], notas: cli.JsonNotas | 
     return h;
 }
 
-/** La columna del día: las horas, la línea de «ahora» y los eventos en su alto. Un clic en un evento
- *  manda `accion` con su id (el calendario lo muestra al lado; «ahora» mueve el reloj a ese momento). */
-export function columnaCalendario(d: Dia, evs: EventoCal[], sel: string, ahora: Date, notas?: cli.JsonNotas,
-    accion = 'evento-sel'): string {
+/** La columna del día: las horas, la línea de la hora de ahora y los eventos en su alto. Un clic en un evento lo elige
+ *  (`evento-sel`, con su id): el calendario lo muestra al lado. */
+function columnaCalendario(d: Dia, evs: EventoCal[], sel: string, ahora: Date, notas?: cli.JsonNotas): string {
+    const accion = 'evento-sel';
     if (!evs.length) return '<div class="vacio">nada con hora ese día</div>';
     const base = new Date(`${d.fecha}T00:00:00`).getTime();
     const horaDe = (ms: number) => (ms - base) / 3600000;
@@ -206,12 +205,12 @@ function numeroSemana(iso: string): number {
     return 1 + Math.round(((f.getTime() - enero.getTime()) / 86400000 - 3 + ((enero.getDay() + 6) % 7)) / 7);
 }
 
-/** La pestaña del calendario: el plan leído (lo usan también táctica y «ahora»), las notas de los eventos, el día al
+/** La pestaña del calendario: el plan leído (lo usa también táctica), las notas de los eventos, el día al
  *  que se navegó y la semana que se mira. */
 export class PantallaCalendario implements Pantalla {
     readonly pantallas = ['calendario'] as const;
     readonly conReloj = ['calendario'] as const;
-    /** el último plan de un día que se leyó (`telar resultado plan`) */
+    /** el último plan de un día que se leyó (`telar vista plan`) */
     plan?: cli.JsonResultado;
     /** las notas de los eventos del día del calendario, y el evento elegido */
     private notas?: cli.JsonNotas;
@@ -310,7 +309,7 @@ export class PantallaCalendario implements Pantalla {
         this.calCargando = false;
         if (plan.datos?.ok) this.plan = plan.datos;
         this.notas = notas.datos?.ok ? notas.datos : undefined;
-        this.notasAviso = notas.datos?.aviso ?? (notas.datos?.ok ? '' : (notas.datos?.error ?? notas.error ?? ''));
+        this.notasAviso = notas.datos?.aviso ?? (notas.datos?.ok ? '' : (notas.datos?.error ?? cli.motivo(notas, '')));
         if (this.t.pantalla === 'calendario') this.pintarCalendario();
     }
 
@@ -394,7 +393,7 @@ export class PantallaCalendario implements Pantalla {
         this.semMostrado = elegido ? this.semSel : '';
         const general = this.t.general()?.nombre ?? '';
         const detalle = elegido ? htmlDetalle(elegido.e, elegido.d.notas, elegido.d.fecha) + htmlEscribir(elegido.e, general) : '';
-        const fallas = [...new Set(dias.map(d => d.dia?.error ?? '').filter(Boolean))];
+        const fallas = [...new Set(dias.map(d => d.dia?.sinRespuesta ? '' : d.dia?.error ?? '').filter(Boolean))];
         this.t.pintar([cuerpo('azul'),
             ...fallas.map(f => `<div class="vacio falla">${esc(f)}</div>`),
             this.semCargando && !this.semana ? '<div class="vacio">leyendo la semana…</div>' : '',

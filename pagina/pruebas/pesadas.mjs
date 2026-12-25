@@ -60,7 +60,9 @@ const { cli } = P;
     assert.equal(cli.esPesada('/bloques/correo'), true);
     assert.equal(cli.esPesada('/bloques/correo/items/abc'), false, 'el detalle de un ítem es un clic: no espera');
     assert.equal(cli.esPesada('/hilos?orden=mux'), false);
-    assert.equal(cli.esPesada('/tipos/tarea/T84'), false, 'la ficha de una tarea es un clic: no espera');
+    assert.equal(cli.esPesada('/objetos/tarea:?lugar=casilla'), true, 'una colección lee el repositorio entero');
+    assert.equal(cli.esPesada('/objetos/tarea:T84'), false, 'una tarea es un clic: no espera');
+    assert.equal(cli.esPesada('/objetos/tarea:T84/ficha?proveedor=tareas'), false, 'su ficha, tampoco');
     assert.equal(cli.esPesada('/hoyx'), false);
 
     const pesadas = ['correo', 'registro', 'productos', 'whatsapp', 'tablero'].map(b => cli.bloque(b));

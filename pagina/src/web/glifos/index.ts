@@ -37,7 +37,7 @@ export const enLaBarra = (): boolean => prendidos() && modos.valor('iconos') ===
 export type Lugar = 'banda' | 'fondo' | 'nada';
 export interface Ubicacion { lugar: Lugar; intensidad: number }
 
-/** Lo que dice `campo` para una pantalla (su clave: «ahora», «revisar», «pestana:leer», «conversacion»…; `*` vale para
+/** Lo que dice `campo` para una pantalla (su clave: «tactica», «revisar», «pestana:leer», «conversacion»…; `*` vale para
  *  las que no se nombran). */
 export function campoPara(pantalla: string, texto = String(modos.valor('campo') ?? '')): Ubicacion | null {
     let comodin: Ubicacion | null = null;

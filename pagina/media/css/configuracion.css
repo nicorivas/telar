@@ -1,5 +1,5 @@
-/* La configuración (vistas/dashboard/config/): a la izquierda un menú vertical, como la barra de hilos; a la
-   derecha la sección elegida, con su título. scripts/navegador.mjs la junta en src/telar/web/marco.css, con @scope
+/* La configuración (vistas/dashboard/config/): a la izquierda sus asuntos, una lista como la barra de hilos; a la
+   derecha el elegido, con su título. scripts/navegador.mjs la junta en src/telar/web/marco.css, con @scope
    en el dashboard (`.v-dia`). */
 
 @scope (.v-dia) {
@@ -10,27 +10,14 @@
     align-items: start;
   }
 
+  /* los asuntos: ítems de una lista (item.css), uno por asunto, y el elegido encendido */
   .config-menu {
     position: sticky;
     top: 0;
-    display: flex;
-    flex-direction: column;
-    padding-right: 1ch;
     border-right: var(--borde);
   }
 
-  .config-op {
-    padding: 0 var(--h-1);
-    color: var(--fg);
-    white-space: nowrap;
-
-    &:hover { background: var(--hover); text-decoration: none; }
-    &.activa { background: var(--sel); }
-  }
-
   .config-cuerpo { min-width: 0; }
-  /* la opción elegida de una fila de opciones (el motor, la posición de la terminal…) */
-  .config-cuerpo a.si { color: var(--violeta); }
 
   .config-cab {
     display: flex;
@@ -42,30 +29,57 @@
     & b { color: var(--amarillo); text-transform: uppercase; }
   }
 
-  /* en el teléfono, el menú es una fila de pestañas táctil, de borde a borde, y las que no caben van a su «⋯»
-     (componentes/pestanas.ts); el menú de la izquierda no está. En otra parte, las pestañas no están */
-  .config-pestanas { display: none; }
-  .config-pestanas:is(.angosto *) { display: flex; margin: calc(-1 * var(--e-1)) calc(-1 * var(--pantalla-margen)) var(--e-2); }
-  .config:is(.angosto *) .config-menu { display: none; }
+  /* lo que no cabe en el globo de una fila: un párrafo, en la columna de los nombres (item.css) */
+  .config-nota {
+    margin: 0;
+    padding: var(--e-1) var(--item-pad-x) var(--e-1) calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria));
+    color: var(--texto-tenue);
+    overflow-wrap: anywhere;
 
-  /* angosto (un celular): el menú arriba, en una fila */
+    & code { color: var(--exito); }
+    & a { color: var(--acento); cursor: pointer; }
+    &.tono-peligro,
+    & .tono-peligro { color: var(--peligro); }
+    & .tono-atencion { color: var(--atencion); }
+  }
+
+  /* varias que se prenden cada una por su lado (si-no.css): una tras otra desde la columna de los nombres, y bajan si no caben */
+  .config-varias {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--h-2);
+    padding-inline: calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria)) var(--item-pad-x);
+    line-height: var(--item-alto);
+
+    & > .si-no { line-height: inherit; }
+    & > [aria-checked="false"] { color: var(--texto-tenue); }
+    & > .nula,
+    & > .nula[aria-checked="true"] > .i { color: var(--texto-apagado); }
+  }
+
+  .config-log { white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* la configuración de un módulo, que es una página suya: en el teléfono, con el margen de toda pantalla */
+  .config-pagina { margin-block-start: var(--e-2); }
+  .config-pagina:is(.angosto *) { margin-inline: var(--pantalla-margen); }
+
+  /* en el teléfono, uno a la vez y de borde a borde: la lista de los asuntos, o el elegido («‹» de la barra vuelve) */
+  .config:is(.angosto *) {
+    grid-template-columns: minmax(0, 1fr);
+
+    & > .config-menu { display: none; border-right: 0; margin-inline: calc(-1 * var(--pantalla-margen)); }
+    &.en-lista > .config-menu { display: block; }
+    &.en-lista > .config-cuerpo { display: none; }
+  }
+
+  /* una columna angosta en el escritorio: los asuntos arriba, en las filas que hagan falta */
   @container (max-width: 620px) {
-    .config { grid-template-columns: 1fr; }
+    .config:not(:is(.angosto *)) {
+      grid-template-columns: minmax(0, 1fr);
 
-    .config-menu {
-      position: static;
-      flex-flow: row wrap;
-      margin-bottom: var(--e-2);
-      padding: 0 0 var(--e-1);
-      border-right: 0;
-      border-bottom: var(--borde);
+      & > .config-menu { position: static; display: flex; flex-wrap: wrap; margin-bottom: var(--e-2); border-right: 0; border-bottom: var(--borde); }
     }
   }
 }
-
-/* ⚙ módulos: las dos pestañas (instalados, disponibles) */
-.modos-mod a { cursor: pointer; color: var(--dim); }
-.modos-mod a.si { color: var(--violeta); }
 
 /* ⚙ glifos (vistas/dashboard/config/glifos.ts): el campo por pantalla, la vista previa y los parámetros del estilo */
 @scope (.v-dia) {
@@ -75,10 +89,8 @@
     grid-template-columns: 24ch minmax(0, 1fr) minmax(0, 18ch) 5ch;
     gap: .15lh 2ch;
     align-items: center;
-    margin: var(--e-1) 0 var(--e-2);
+    padding: var(--e-1) var(--item-pad-x) var(--e-1) calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria));
 
-    & a { cursor: pointer; color: var(--dim); }
-    & a.si { color: var(--violeta); }
     & output { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
     & input[type="range"] { width: 100%; margin: 0; accent-color: var(--azul); }
   }
@@ -88,17 +100,23 @@
 
     & label { color: var(--fg); }
     & label.cambiado { color: var(--azul); }
-    & select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--linea); border-radius: 0; padding: 0 .5ch; }
   }
 
-  .gl-grupo { margin-top: var(--e-2); }
   .gl-afinado { color: var(--amarillo); }
 
-  .gl-previa {
-    margin: var(--e-1) 0 var(--e-2);
-    border: var(--borde);
+  /* en el teléfono, cada pantalla en dos líneas (o tres, con su intensidad): su nombre, y debajo las opciones */
+  .gl-pantallas:is(.angosto *) {
+    grid-template-columns: minmax(0, 1fr) 5ch;
 
-    & #gl-campo { display: block; width: 100%; height: 150px; background: #11111b; }
+    & > span:empty { display: none; }
+    & > :is(span, .elegir-una) { grid-column: 1 / -1; }
+  }
+
+  .gl-previa {
+    margin: 0 0 var(--e-1);
+    border-bottom: var(--borde);
+
+    & #gl-campo { display: block; width: 100%; height: 150px; background: var(--bg); }
     & .gl-estados { display: flex; flex-wrap: wrap; gap: 3ch; padding: var(--e-2) 2ch; border-top: var(--borde); }
     & .gl-estados > div { display: grid; justify-items: center; gap: .25lh; }
     & .gl-estados .azul { color: var(--azul); }
@@ -113,8 +131,8 @@
 /* ⚙ modos, qué agentes salen en cada modo (vistas/dashboard/config/modos.ts): una grilla con un agente por fila y un
    modo por columna; cada marca, un ícono en su celda cuadrada, bajo el ícono de su modo. Cada fila llega de borde a
    borde (la columna del último modo se lleva lo que sobra: `--fijas` son las de los otros) y se marca al pasar el
-   mouse. En el teléfono no cabe: se elige el modo arriba y debajo van sus agentes, uno por fila, toda la fila para el
-   dedo. */
+   mouse. En el teléfono no cabe: se elige el modo arriba, en la fila de pestañas de la casa, y debajo van sus agentes,
+   uno por fila, toda la fila para el dedo. */
 @scope (.v-dia) {
   .ma-grilla {
     display: grid;
@@ -138,30 +156,16 @@
   .ma-modo.si { color: var(--pantalla-vista-si); }
   .ma-agente { white-space: nowrap; }
 
-  :is(.ma-modo, .ma-celda, .ma-modos a, .ma-linea) > .i { display: inline-block; inline-size: 2ch; text-align: center; }
-  :is(.ma-modo, .ma-modos a) > .i { margin-inline-end: .5ch; }
+  :is(.ma-modo, .ma-celda) > .i { display: inline-block; inline-size: 2ch; text-align: center; }
+  .ma-modo > .i { margin-inline-end: .5ch; }
   .ma-celda { justify-self: start; color: var(--acento); cursor: pointer; }
-  :is(.ma-celda, .ma-linea).no { color: var(--texto-tenue); }
+  .ma-celda.no { color: var(--texto-tenue); }
 
   .ma-telefono { display: none; }
 
   @container (max-width: 620px) {
     .ma-grilla { display: none; }
     .ma-telefono { display: block; margin: var(--e-1) 0; }
-
-    .ma-modos {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0 var(--h-2);
-      padding: 0 var(--h-1) var(--e-1);
-
-      & a { color: var(--texto-tenue); cursor: pointer; white-space: nowrap; }
-      & a.si { color: var(--pantalla-vista-si); }
-    }
-
-    .ma-linea { color: var(--texto); cursor: pointer; }
-    .ma-linea > .i { color: var(--acento); }
-    .ma-linea.no > .i { color: var(--texto-tenue); }
   }
 }
 
@@ -182,40 +186,56 @@
     text-align: center;
   }
 
+  /* los mundos para elegir: la fila de pestañas de la casa; la abierta en el color de su mundo (ambos, en el del texto), y
+     la raya de cada uno, en el lugar del ícono, en su tinta */
   .mu-elegir {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--h-2);
     margin-top: var(--e-1);
-    padding: 0 var(--h-1);
 
-    & a { color: var(--texto-tenue); cursor: pointer; white-space: nowrap; }
-    & a.si { color: var(--mundo-c, var(--texto)); }
+    & .pestana.si[data-color] { color: var(--pestana-c); }
+    & .mundo-raya { background: currentColor; }
   }
 
-  :is(.ma-agente, .ma-celda, .ma-linea).fuera,
-  .ma-linea.fuera > .i { color: var(--texto-apagado); }
+  :is(.ma-agente, .ma-celda).fuera { color: var(--texto-apagado); }
 
   .mu-mundo { color: var(--mundo-c); }
   .mu-grilla .ma-celda { cursor: default; color: var(--texto); }
   .mu-grilla .ma-celda.no { color: var(--texto-tenue); }
-  .ma-celda.suyo,
-  .mu-marca.suyo > .i { color: var(--mundo-c); }
+  .ma-celda.suyo { color: var(--mundo-c); }
 
   /* la grilla de ⚙ mundos lleva una columna más al final: qué pasa con el agente fuera de su mundo */
   .mu-grilla { grid-template-columns: max-content repeat(var(--fijas), max-content) minmax(max-content, 1fr) max-content; }
 
-  /* qué pasa con un agente fuera de su mundo: las tres, la elegida con su ✓ y en el color del texto, las otras tenues */
-  .mu-fuera {
-    display: inline-flex;
-    gap: 0 var(--h-2);
+  /* en el teléfono, qué pasa con él fuera de su mundo: bajo su fila, en la columna de los nombres */
+  .mu-fuera { padding-inline: calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria)) var(--item-pad-x); }
+
+  /* las carpetas de la raíz (mundos-carpetas.ts): una por fila, con su círculo en la columna de cada mundo; las de adentro, corridas */
+  .mc-grilla { grid-template-columns: minmax(20ch, max-content) repeat(var(--fijas), max-content) minmax(0, 1fr) max-content; }
+
+  .mc-abrir {
+    all: unset;
+    padding-inline-start: calc(var(--hondo, 0) * var(--h-2));
     white-space: nowrap;
 
-    & a { color: var(--texto-tenue); cursor: pointer; }
-    & a.si { color: var(--texto); }
-    & a > .i { display: inline-block; inline-size: 2ch; color: var(--acento); text-align: center; }
+    & > .i { display: inline-block; inline-size: calc(var(--item-alto) * 1em); color: var(--texto-tenue); text-align: center; }
   }
-  .mu-linea > .mu-fuera { margin-inline-start: auto; padding-inline-start: var(--h-2); }
+
+  button.mc-abrir { cursor: pointer; }
+  button:is(.mc-abrir, .mc-celda):focus-visible { outline: 1px solid var(--acento); outline-offset: -1px; }
+
+  .mc-celda {
+    all: unset;
+    justify-self: stretch;
+    color: var(--texto-tenue);
+    text-align: center;
+
+    &.suya { color: var(--mundo-c); }
+  }
+
+  button.mc-celda { cursor: pointer; }
+  button.mc-celda:hover { color: var(--mundo-c); }
+
+  .mc-por { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mc-telefono { padding-inline-start: calc(var(--hondo, 0) * var(--h-2)); }
 
   .mu-por {
     overflow: hidden;
@@ -226,21 +246,10 @@
     & > .i { display: inline-block; inline-size: calc(var(--item-alto) * 1em); margin-inline-end: .5ch; text-align: center; }
   }
 
-  .mu-linea { cursor: default; }
-  .mu-linea > .mu-por { margin-inline-start: auto; padding-inline-start: var(--h-2); }
-  .mu-marca { color: var(--texto); white-space: nowrap; }
-  .mu-marca.no { color: var(--texto-tenue); }
-
-  .mu-marca > .i {
-    display: inline-block;
-    inline-size: 2ch;
-    margin-inline-end: .5ch;
-    text-align: center;
-  }
 }
 
 /* El tema de un mundo (⚙ mundos, `selectorTemas`): cada tema es un rectángulo con su propio fondo, su texto y sus tintas
-   (lleva `data-tema`, así que dentro rigen sus tokens), para verlo antes de elegirlo; el elegido lleva ✓ en su ranura.
+   (lleva `data-tema`, así que dentro rigen sus tokens), para verlo antes de elegirlo; el elegido, su círculo señalado.
    «el del modo», sin `data-tema`, en los colores de ahora. En una grilla de anchos iguales, que baja si no caben. */
 @scope (.v-dia) {
   .mu-temas {
@@ -262,12 +271,8 @@
 
     &:hover { text-decoration: none; border-color: var(--fg); }
 
-    & > .i {
-      display: inline-block;
-      inline-size: calc(var(--item-alto) * 1em);
-      color: var(--acento);
-      text-align: center;
-    }
+    & > .circulo { align-self: center; margin-inline: var(--h-1); color: var(--texto-tenue); }
+    &.si > .circulo { color: var(--acento); }
   }
 
   .mu-tintas {
@@ -284,12 +289,7 @@
    uno y otro; el que está puesto, con un marco del color del texto), y el campo para escribir otro; y lo que se lee mal,
    en una línea por aviso, con su ícono. Sin esquinas redondeadas, ni en el selector. */
 @scope (.v-dia) {
-  .te-caja {
-    margin: var(--e-1) 0 var(--e-2);
-    color: var(--fg);
-    background: var(--bg);
-    border-block: var(--borde);
-  }
+  .te-caja { color: var(--fg); background: var(--bg); }
 
   .te-tinta {
     padding: var(--e-1) var(--h-1);
@@ -375,7 +375,8 @@
     & > .i { margin-inline-end: 1ch; }
   }
 
-  /* en la grilla de temas: el que se ve, y el que tiene colores propios */
+  /* en la grilla de temas: cuál se ve y cuál tiene colores propios, en palabras */
+  .te-temas { grid-template-columns: repeat(auto-fill, minmax(34ch, 1fr)); }
   .te-marca { margin-inline-start: 1ch; color: var(--dim); }
 
   /* el de fábrica, al lado del que está: su cuadrado y su número, tenues; si el que está es propio, el lápiz */
@@ -434,47 +435,9 @@
   .te-p-acento { color: var(--acento); }
 }
 
-/* Los modos de un mundo (⚙ mundos, `selectorModos`): cada modo con su ícono, los que tiene con ✓; «todos» al final. Como
-   los temas, en una grilla de anchos iguales que baja si no caben; el que no tiene, tenue. */
-@scope (.v-dia) {
-  .mu-modos {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(16ch, 1fr));
-    gap: var(--e-1) var(--h-1);
-    padding: var(--e-1) var(--h-1) var(--e-2) calc(var(--h-2) + var(--h-1));
-  }
-
-  .mu-modo {
-    display: inline-flex;
-    align-items: baseline;
-    padding: 0 var(--h-1) 0 0;
-    color: var(--dim);
-    white-space: nowrap;
-    cursor: pointer;
-    border: var(--borde);
-
-    &.si { color: var(--fg); }
-    &:hover { text-decoration: none; border-color: var(--fg); }
-
-    & > .i {
-      display: inline-block;
-      inline-size: calc(var(--item-alto) * 1em);
-      text-align: center;
-    }
-    & > .i:first-child { color: var(--acento); }
-  }
-}
-
-/* Las pestañas de cada modo (⚙ modos, `pestanasDeModos`): la misma fila que los modos de un mundo. La que oculta
-   ⚙ pestañas no se ve en ningún modo: apagada, con su ✓ si el modo la nombra. */
-@scope (.v-dia) {
-  .mu-modo.oculta,
-  .mu-modo.oculta > .i:first-child { color: var(--texto-apagado); }
-}
-
 /* El horario de los mundos (⚙ mundos › horario, componentes/horario-editor.ts). La semana: un renglón por día, con su
    nombre y su franja de 0 a 24 h, partida por líneas a las 6, 12 y 18 (del color de las líneas, de arriba abajo); cada
-   pedazo, en la tinta de su mundo; el hueco (rige el de fuera), esa tinta apagada; el choque, rayado en el de peligro; la
+   pedazo, en la tinta de su mundo; el hueco (rige el de fuera), esa tinta apagada; el choque, la de peligro apagada con su contorno; la
    hora de ahora, una línea del color del texto. Debajo, la escala y la leyenda. El editor de cada mundo: sus tramos (los
    días, una celda cada uno con su borde; el prendido, en la tinta del mundo), sus horas en un selector sin esquinas, y el
    pie de botones de la casa. Nada se distingue por tamaño de letra: por color. */
@@ -513,13 +476,12 @@
 
   .hs-mundo { background: var(--mundo-c); }
   .hs-hueco { background: color-mix(in srgb, var(--mundo-c, var(--linea)) 22%, transparent); }
-  .hs-choque { background: repeating-linear-gradient(135deg, var(--rojo) 0 3px, transparent 3px 6px); }
+  .hs-choque { background: color-mix(in srgb, var(--peligro) 35%, transparent); box-shadow: inset 0 0 0 1px var(--peligro); }
 
   .hs-ahora {
     position: absolute;
     inset-block: -2px;
-    inline-size: 2px;
-    margin-inline-start: -1px;
+    inline-size: 1px;
     background: var(--fg);
   }
 
@@ -552,14 +514,11 @@
   }
 
   .hs-error { color: var(--rojo); }
-  /* lo que se dice en una fila (un choque, lo de la raíz) baja si no cabe: en el teléfono no se corta */
-  .fila:is(.hs-error, .hs-aviso, .hs-envuelve) { white-space: normal; }
-  .hs-aviso { color: var(--amarillo); }
-  :is(.hs-error, .hs-aviso) > .i { display: inline-block; inline-size: 2ch; margin-inline-end: .5ch; text-align: center; }
+  .hs-error > .i { display: inline-block; inline-size: 2ch; margin-inline-end: .5ch; text-align: center; }
 
   /* los tramos van corridos bajo el nombre del mundo; el pie no, para que su línea vaya de borde a borde */
   .hs-editor { margin: 0 0 var(--e-2); }
-  .hs-editor > :not(.botonera) { padding-inline-start: calc(var(--h-2) + var(--h-1)); }
+  .hs-editor > :not(.botonera) { padding-inline-start: calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria)); }
 
   .hs-tramo {
     display: flex;
@@ -607,4 +566,29 @@
   .hs-nota { color: var(--dim); }
   .hs-nota.mal { color: var(--rojo); }
   .hs-pie code { color: var(--fg); }
+}
+
+/* ⚙ proyectos (vistas/dashboard/config/proyectos.ts): la fila de sus pestañas, del ancho del cuerpo, y debajo las secciones de
+   la elegida, que son las de toda lista (seccion.css, item.css): aquí solo lo que el dashboard no les da. */
+@scope (.v-dia) {
+  .config-partes { margin-block-end: var(--e-1); }
+  /* en el teléfono, de borde a borde */
+  .config-lista:is(.angosto *) { margin-inline: calc(-1 * var(--pantalla-margen)); }
+  /* sus cabeceras miden lo de las barras, con su relleno y su línea adentro (seccion.css), como en las demás listas (dia.css) */
+  .config-lista .item.cabecera { box-sizing: border-box; }
+  /* la marca de un sí o no (si-no.css), en la columna de los íconos, y su nombre en la de los nombres (item.css) */
+  .config-lista .item-titulo > .si-no { display: inline-grid; grid-template-columns: var(--item-ranura) auto; gap: 0 var(--item-texto-sangria); padding: 0;
+    margin-inline-start: calc(-1 * var(--item-texto-sangria)); }
+  .config-lista .item-titulo > .si-no > .i { inline-size: auto; }
+  .config-lista .item-titulo > .si-no:hover { background: none; }
+  /* una que se mueve y no se quita (el nombre, entre las columnas): sin marca, en la misma columna */
+  .config-fijo { padding-inline-start: 2ch; }
+  /* lo que se explica de cada una, apartado de su nombre */
+  .config-lista .item-sufijo { margin-inline-start: 1ch; }
+  /* un campo que se cambia ahí mismo (campo.css), en la columna de los nombres de las filas */
+  .config-lista > .campos > .campo { padding-inline-start: calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria)); }
+  /* los de algo que se abrió dentro de una carpeta (⚙ proyectos › campos), en la columna de sus demás filas (`hondo: 2`) */
+  .config-hondo > .campos > .campo { padding-inline-start: calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria) + 2 * var(--item-hondo)); }
+  /* una fila de opciones (elegir-una.css): el primer círculo, en la columna de los íconos */
+  .config-lista > .elegir-una { padding-inline: var(--item-pad-x); }
 }

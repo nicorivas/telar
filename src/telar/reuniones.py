@@ -100,6 +100,9 @@ def recordar_local(config, titulo: str, destino: str) -> None:
     tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, f)
+    from telar import cambios
+
+    cambios.anotar(config, "reuniones", "", "recordar")
 
 
 def _asistente(texto: str) -> tuple[str, str]:

@@ -1,0 +1,59 @@
+/* El detalle de la tarea elegida, a la derecha de la lista de «tareas» (vistas/dashboard/lado-tarea.ts). Dos columnas como
+   las de proyectos (proyectos.css: su cabecera, `.det-cab`; su markdown, `.det-md`; sus secciones, `.det-r`), con la lista
+   corriendo con la pantalla y el pie de la elegida abajo de las dos (dia.css, `#tareas-pie`). */
+
+@scope (.v-dia) {
+  .tareas-dos { display: grid; flex: 1; grid-template-columns: minmax(44ch, 1.25fr) 1px minmax(40ch, 1fr); align-items: start; }
+  .tareas-lista { min-width: 0; }
+  #dia:has(.tareas-dos) { max-width: none; }
+  /* arriba, pegadas a la barra de la pantalla, como la barra del buscador en las demás listas */
+  #dia > #revisar:first-child > .tareas-dos { margin-top: calc(-1 * var(--e-1)); }
+  /* el divisor, de alto completo aunque la lista sea corta */
+  .lado-divisor { align-self: stretch; background: var(--linea); }
+  /* quieto mientras la lista corre, entre la barra de la pantalla y el pie, con su propio scroll si no cabe */
+  #tarea-lado { position: sticky; top: var(--pantalla-barra-alto); min-width: 0; overflow-y: auto; white-space: normal;
+    max-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+  /* cerrado, sin elegida, o con la lista vacía por un filtro: la lista a todo el ancho */
+  .tareas-dos:is(:not(:has(#tarea-lado > .det-cab)), :not(:has(#tareas-t > .tarea:not([hidden])))) {
+    grid-template-columns: minmax(0, 1fr);
+
+    & > :is(.lado-divisor, #tarea-lado) { display: none; }
+  }
+  #tarea-lado .pantalla-acciones { flex: none; }
+  #tarea-lado .pantalla-barra > [data-accion="lado-volver"] { display: none; }
+
+  .lado-titulo { padding: var(--e-1) var(--pantalla-margen); color: var(--titulo); overflow-wrap: anywhere; }
+  /* sus acciones: botones de palabra en una fila, que baja si no caben; el primero, sobre el título */
+  .lado-acciones { display: flex; flex-wrap: wrap; margin-inline: calc(var(--pantalla-margen) - var(--boton-celda-x)); }
+  /* el cuerpo, con el aire de la pantalla adentro: las líneas de las secciones llegan a los bordes */
+  .lado-cuerpo { padding: 0 var(--pantalla-margen) var(--e-3); }
+  .lado-cuerpo > .det-r:first-child { margin-top: var(--e-1); }
+  .lado-cuerpo :is(.vacio) { padding: 0; box-shadow: none; }
+  .lado-cuerpo .det-md > :last-child { margin-bottom: 0; }
+  .lado-sub, .lado-item .dim { color: var(--texto-tenue); }
+  /* los campos: cada uno entero, en las líneas que ocupe (el hecho que la cierra es una frase), con el interlineado del texto
+     y sin su candado: aquí ninguno se cambia */
+  .lado-campos > .campos { margin-inline: calc(-1 * var(--pantalla-margen)); }
+  .lado-campos .campo { padding-block: .1lh; line-height: inherit; }
+  .lado-campos .campo-fin { display: none; }
+  .lado-campos .campo-valor { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+  /* un enlace de su archivo, en el acento */
+  .lado-cuerpo :is(.campo-valor, .det-pie, .lado-item) a { color: var(--acento); cursor: pointer; }
+  .lado-cuerpo .det-pie { overflow-wrap: anywhere; }
+  /* la historia (contestar.css, `.contestar-ficha`): el aire ya lo pone el cuerpo; en esta columna, cuándo y quién en una
+     línea y lo que dice debajo, como en el teléfono */
+  .lado-cuerpo .contestar-ficha { padding-inline: 0; }
+  .lado-cuerpo .ficha-hito { grid-template-columns: auto minmax(0, 1fr); padding-block: .2lh; }
+  .lado-cuerpo .ficha-hito .ficha-texto { grid-column: 1 / -1; overflow-wrap: anywhere; }
+
+  /* una columna (media pantalla, el teléfono): la lista o el detalle, nunca los dos (vista.ts, `viendo-detalle`). Va al
+     final: con la misma especificidad gana la que va después */
+  @container (max-width: 780px) {
+    .tareas-dos { grid-template-columns: minmax(0, 1fr); }
+    .lado-divisor, .tareas-dos:not(.viendo-detalle) > #tarea-lado, .tareas-dos.viendo-detalle:has(#tarea-lado > .det-cab) > .tareas-lista { display: none; }
+    #tarea-lado { position: static; max-height: none; overflow: visible; }
+    #tarea-lado .pantalla-barra > [data-accion="lado-volver"] { display: inline-block; }
+    #tarea-lado .pantalla-barra > [data-accion="lado-volver"]:is(.angosto *) { display: inline-flex; }
+    #tarea-lado .pantalla-acciones > [data-accion="lado-cerrar"] { display: none; }
+  }
+}

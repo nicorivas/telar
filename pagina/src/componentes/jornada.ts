@@ -27,7 +27,7 @@
 // catálogo, /componentes#jornada.
 //
 // La barra se eligió el 17-nov entre tres (una franja con las horas adentro y una en letras, de terminal):
-// docs/propuestas/componentes.md, «El día en una línea». El 27-nov dejó el pasado y la palabra «libre».
+// docs/propuestas/componentes.md, «Lo que se eligió». El 27-nov dejó el pasado y la palabra «libre».
 
 import { esc } from '../estilo';
 

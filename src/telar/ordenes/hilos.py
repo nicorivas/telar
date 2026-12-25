@@ -71,7 +71,10 @@ def _imprimir(r: servicio.Hilos, red: bool, *, hay_bus: bool = False) -> None:
         cabecera += f" · {len(sin_ventana)} sin ventana"
     if archivados:
         cabecera += f" · {len(archivados)} archivados"
-    if not r.viva:
+    if r.ciego:
+        # tejer levantaría un segundo servidor en el lugar del primero, que sigue vivo con sus ventanas
+        cabecera += " · no veo tmux: los sin ventana pueden estar vivos (no lo levantes de nuevo)"
+    elif not r.viva:
         cabecera += " · la sesión no está viva (telar tejer)"
     print(_comun.fuerte(cabecera))
     if not r.hilos:

@@ -1,4 +1,14 @@
-"""`telar pendiente` — llevar un pendiente al hilo donde se trabaja.
+"""`telar pendiente` — llevar un pendiente al hilo donde se trabaja. **Alias** (docs/contratos.md): hace lo mismo de
+siempre y avisa, en una línea, por stderr, qué orden lo reemplaza.
+
+    telar mensaje tarea:faro:2 --escribir     llevarla a su hilo, escrita y sin mandar (o `--nuevo`, a uno nuevo)
+    telar mensaje tarea:faro:2 --donde        adónde iría
+    telar objeto tarea:faro:2                 la casilla: su texto, en qué archivo y línea está, quién la hace
+    telar objeto tarea:faro:2 completar       marcarla hecha en su documento
+    telar objeto tarea:faro:2 asignar --params '{"persona": "Ana"}'
+
+Este módulo sigue siendo el que lleva una tarea a su hilo (`llevar`) y el que escribe una casilla en su documento
+(`en_su_documento`): lo usan `telar mensaje`, `telar objeto` y las acciones de una ficha.
 
 Un pendiente no se «abre»: se va a trabajar donde ese trabajo ya vive. Por eso
 esta orden no crea un hilo por tarea; busca el hilo del proyecto al que le toca, le
@@ -12,18 +22,19 @@ enviarla**: quien decide apretar Enter es la persona.
     telar pendiente faro:2 --hecho              marca la casilla en su documento ([ ] → [x])
     telar pendiente faro:2 --responsable "Ana"  dice quién la hace (@owner(Ana)); «none» lo quita
     telar pendiente faro:2 --linea              en qué archivo y línea está
-    telar pendiente c-1a2b3c --hecho            una casilla con id, por su id (o `pendiente:c-1a2b3c`)
+    telar pendiente c-1a2b3c --hecho            una casilla con id, por su id (o `tarea:c-1a2b3c`)
 
 Abrir siempre un hilo nuevo dejaba dos agentes trabajando el mismo proyecto sin
 saber uno del otro. Esa es la razón de que el destino se busque antes de crear
 nada. Si el hilo del proyecto está dormido (archivado, o sin ventana), se **retoma** con su
 conversación y la frase como primer mensaje, aquí o en la máquina donde vive; y un pendiente
 sin proyecto, con `[agentes] sin_proyecto = "secretaria"`, se le encarga a ese agente residente
-(`telar encargar`) en vez de abrir un hilo.
+(un encargo) en vez de abrir un hilo.
 
 La primera vez que telar escribe una casilla (`--hecho`, `--responsable`) le pone un id al final de la línea,
 `<!-- id: c-1a2b3c -->` (telar.vinetas): desde ahí se la encuentra por ese id aunque el documento cambie, y
-su dirección es `pendiente:c-1a2b3c` (`telar objeto`).
+su dirección es `tarea:c-1a2b3c` (`telar objeto`). Uno puesto a mano (`<!-- id: T84 -->`) no se cambia, y la
+dirección lleva además su documento (`tarea:proyectos/faro:T84`): no es la tarea T84.
 """
 
 from __future__ import annotations
@@ -37,11 +48,28 @@ from telar.modelo import Hilo
 from telar.mux import ErrorDeMux
 from telar.ordenes import _comun, pendientes as orden_pendientes
 
-AYUDA = "Llevar un pendiente al hilo donde se trabaja."
+AYUDA = "Alias de telar mensaje tarea:… --escribir (llevar un pendiente al hilo donde se trabaja)."
+
+
+def _lo_nuevo(o) -> str:
+    """La orden que hace hoy lo mismo."""
+    from telar.direcciones import direccion_de, vigente
+
+    direccion = vigente(o.ref) if o.ref.startswith(("tarea:", "pendiente:")) else direccion_de("tarea", o.ref)
+    if o.hecho:
+        return f"telar objeto {direccion} completar"
+    if o.responsable is not None:
+        return f"telar objeto {direccion} asignar --params '{{\"persona\": …}}'"
+    if o.linea:
+        return f"telar objeto {direccion}"
+    if o.donde:
+        return f"telar mensaje {direccion} --donde"
+    return " ".join([f"telar mensaje {direccion}", *(['"…"'] if o.texto else []),
+                     "--nuevo" if o.nuevo else "--modo pedido" if o.enviar else "--escribir"])
 
 
 def main(argv: list[str], ctx, *, fila: dict | None = None) -> int:
-    """`fila`: el pendiente ya encontrado (lo pasa `telar tarea` cuando la acción lo cierra antes de
+    """`fila`: el pendiente ya encontrado (lo pasa una ficha cuando su acción lo cierra antes de
     llevar el mensaje: cerrado, su proveedor ya no lo lista y no se lo encontraría)."""
     p = _comun.analizador("pendiente", AYUDA)
     p.epilog = __doc__
@@ -61,6 +89,7 @@ def main(argv: list[str], ctx, *, fila: dict | None = None) -> int:
     o, codigo = _comun.parsear(p, argv)
     if o is None:
         return codigo
+    _comun.alias("telar pendiente", _lo_nuevo(o))
 
     from telar.servicios import ErrorDeServicio
 
@@ -84,7 +113,7 @@ def _encontrar(ctx, tel, ref: str, proveedor: str, fila: dict | None) -> dict:
 
     fila = fila or _buscar(ctx, tel, ref, proveedor=proveedor)
     if fila is None:
-        raise ErrorDeServicio(f"no encuentro el pendiente «{ref}». `telar pendientes` los lista con su referencia.", 404)
+        raise ErrorDeServicio(f"no encuentro la tarea «{ref}». `telar objeto tarea:` las lista con su dirección.", 404)
     return fila
 
 
@@ -183,6 +212,18 @@ def _buscar(ctx, tel: _comun.Telar, ref: str, *, proveedor: str = "") -> dict | 
 
     Los proveedores se consultan de a uno (el que se nombró, primero) y se para en el primero que
     lo tiene: consultarlos todos juntos bajaba el calendario entero para encontrar una tarea."""
+    from telar.direcciones import CASILLA_ANTES, es_casilla
+
+    if ref.startswith(("tarea:", f"{CASILLA_ANTES}:")):
+        # por su dirección: la de una casilla se busca solo en los documentos; la de una tarea, por su id
+        from telar import objetos
+
+        d = objetos.leer(ref)
+        if es_casilla(d):
+            filas = orden_pendientes.juntar(ctx, tel, repo=True, hechos=True)
+            return por_direccion(filas, ref) if d.tipo == CASILLA_ANTES and ":" not in d.id else casilla_de(filas, d.id)
+        ref = d.id
+
     def calza(f):
         return ref in (f["ref"], f["id"]) or (f["id"] and f["id"].casefold() == ref.casefold())
 
@@ -192,51 +233,69 @@ def _buscar(ctx, tel: _comun.Telar, ref: str, *, proveedor: str = "") -> dict | 
         if hallado is not None:
             return hallado
     filas = orden_pendientes.juntar(ctx, tel, repo=True, hechos=True)
-    directo = next((f for f in filas if f["ref"] == ref), None)
-    if directo is not None:
-        return directo
-    # una ref por lugar (`faro:2`) de una casilla que desde entonces tiene id, y por eso se llama `faro:c-1a2b3c`:
-    # la que sigue estando en ese lugar del documento (las filas vienen en su orden, hechas incluidas)
-    if (m := re.fullmatch(r"(.+):(\d+)", ref)):
-        de_ahi = [f for f in filas if not f.get("proveedor") and f["ref"].rsplit(":", 1)[0] == m.group(1)]
-        if 0 < int(m.group(2)) <= len(de_ahi):
-            return de_ahi[int(m.group(2)) - 1]
-    # una casilla con id, por su dirección (`pendiente:c-1a2b3c`) o por el id solo, si tiene la forma de los
-    # que pone telar (`c-1a2b3c`): uno puesto a mano (`<!-- id: T84 -->`) no le gana a la tarea T84 de un
-    # proveedor; se lo nombra con su dirección, o se llega a él al final, si ningún proveedor lo tiene
-    from telar import vinetas
-
-    if ref.startswith("pendiente:") or vinetas.FORMA_ID.fullmatch(ref):
-        pordireccion = por_direccion(filas, ref)
-        if pordireccion is not None:
-            return pordireccion
+    # una casilla, por su lugar o por el id que le puso telar (`c-1a2b3c`): uno puesto a mano (`<!-- id: T84 -->`)
+    # no le gana a la tarea T84 de un proveedor; se lo nombra con su documento, o se llega a él al final, si ningún
+    # proveedor lo tiene
+    casilla = casilla_de(filas, ref)
+    if casilla is not None:
+        return casilla
     porid = next((f for f in filas if f["id"] and f["id"].casefold() == ref.casefold()), None)
     if porid is not None:
         return porid
-    for p in ctx.config.proveedores_activos():
-        if p.nombre == proveedor:
+    from telar import tareas_de_carpeta
+    from telar.proveedores.tareas import nombre_de
+
+    nombres = [p.nombre for p in ctx.config.proveedores_activos()]
+    if tareas_de_carpeta.lugares(ctx.config)[0]:  # las que viven junto a lo suyo salen aunque no haya proveedor de tareas
+        nombres.append(nombre_de(ctx.config))
+    for nombre in dict.fromkeys(nombres):
+        if nombre == proveedor:
             continue
-        externos, _ = orden_pendientes.de_proveedores(ctx, tel, dt.date.today(), solo=(p.nombre,))
+        externos, _ = orden_pendientes.de_proveedores(ctx, tel, dt.date.today(), solo=(nombre,))
         hallado = next((f for f in externos if calza(f)), None)
         if hallado is not None:
             return hallado
     return por_direccion(filas, ref)
 
 
+def casilla_de(filas: list[dict], id: str) -> dict | None:
+    """La fila de la casilla que nombra el `id` de una dirección `tarea:` (telar.direcciones): su `ref` (`faro:2`,
+    `faro:c-1a2b3c`), su lugar o su id en la carpeta de su documento (`proyectos/faro:2`, `proyectos/faro:T84`), o el id
+    que le puso telar, solo (`c-1a2b3c`). None si no hay."""
+    from telar.direcciones import FORMA_CASILLA
+
+    casillas = [f for f in filas if not f.get("proveedor")]
+    directo = next((f for f in casillas if f["ref"] == id), None)
+    if directo is not None:
+        return directo
+    if FORMA_CASILLA.fullmatch(id):
+        return por_direccion(filas, id)
+    donde, dos, cual = id.rpartition(":")
+    if not dos:
+        return None
+    # una ref por lugar (`faro:2`) de una casilla que desde entonces tiene id, y por eso se llama `faro:c-1a2b3c`:
+    # la que sigue estando en ese lugar del documento (las filas vienen en su orden, hechas incluidas)
+    de_ahi = [f for f in casillas if donde in (f["ref"].rsplit(":", 1)[0], f.get("ruta") or "")]
+    if cual.isdigit():
+        return de_ahi[int(cual) - 1] if 0 < int(cual) <= len(de_ahi) else None
+    return next((f for f in de_ahi if id_casilla(f) == cual), None)
+
+
 def por_direccion(filas: list[dict], ref: str) -> dict | None:
-    """La fila de la casilla con id que nombra `ref` (su dirección, `pendiente:c-1a2b3c`, o el id solo); None
+    """La fila de la casilla con id que nombra `ref` (el id solo, o como se escribía antes, `pendiente:c-1a2b3c`); None
     si no hay. El id es único dentro de un documento, no entre documentos: una línea copiada con su comentario
     a otro proyecto (o un README de plantilla) deja dos con el mismo. Esas no se adivinan —escribir la primera
     que aparece podía marcar la del documento equivocado—: `ErrorDeServicio` 409, con dónde está cada una."""
     from telar import objetos
+    from telar.direcciones import CASILLA_ANTES
     from telar.servicios import ErrorDeServicio
 
-    estable = ref if ref.startswith("pendiente:") else objetos.direccion_de("pendiente", ref)
-    halladas = [f for f in filas if f.get("direccion") and not f.get("proveedor") and f["direccion"] == estable]
+    ident = objetos.leer(ref).id if ref.startswith(f"{CASILLA_ANTES}:") else ref
+    halladas = [f for f in filas if not f.get("proveedor") and id_casilla(f) == ident]
     if len(halladas) > 1:
-        donde = ", ".join(sorted({f.get("ruta") or f["ref"] for f in halladas}))
-        raise ErrorDeServicio(f"hay {len(halladas)} casillas con la dirección {estable} (en {donde}): el id se copió "
-                              "con la línea. Nómbrala por su ref (`telar pendientes --repo`) o bórrale el id a la copia", 409)
+        cuales = " o ".join(sorted({f"tarea:{f.get('ruta') or f['ref'].rsplit(':', 1)[0]}:{ident}" for f in halladas}))
+        raise ErrorDeServicio(f"hay {len(halladas)} casillas con el id {ident}: se copió con la línea. Nómbrala con su "
+                              f"documento ({cuales}) o bórrale el id a la copia", 409)
     return halladas[0] if halladas else None
 
 
@@ -319,7 +378,7 @@ def mensaje(plantilla: str, fila: dict) -> str:
     documento, o el ítem de un proveedor que no es del tipo `tarea`. Con los dos, basta que falte uno: no
     se llena a medias (`/tarea X1 ()`).
 
-    Una casilla con id llena {direccion} con la suya (`pendiente:c-1a2b3c`): quien recibe el mensaje la abre
+    Una casilla con id llena {direccion} con la suya (`tarea:c-1a2b3c`): quien recibe el mensaje la abre
     con `telar objeto`. Sin id, no tiene, y la plantilla cae a {texto}."""
     direccion = fila.get("direccion", "")
     if ("{id}" in plantilla and not fila.get("id")) or ("{direccion}" in plantilla and not direccion):
@@ -332,13 +391,14 @@ def mensaje(plantilla: str, fila: dict) -> str:
 def en_su_documento(ctx, ref: str, *, hecho: bool = False, responsable: str | None = None, linea: bool = False,
                     esperado: str = "", proveedor: str = "", fila: dict | None = None) -> tuple[dict, str]:
     """Marcar hecha, cambiar el responsable o ubicar una casilla en el documento de donde salió."""
-    from telar import vinetas
+    from telar import cambios, vinetas
+    from telar.direcciones import direccion_casilla
     from telar.servicios import ErrorDeServicio
 
     tel = _comun.tejer(ctx)
     fila = _encontrar(ctx, tel, ref, proveedor, fila)
     if fila.get("proveedor"):
-        raise ErrorDeServicio(f"«{fila['ref']}» es de {fila['proveedor']}: eso se cambia con sus acciones (telar tarea)", 409)
+        raise ErrorDeServicio(f"«{fila['ref']}» es de {fila['proveedor']}: eso se cambia con sus acciones (telar objeto)", 409)
     unidad = tel.unidades.get(fila.get("ruta", ""))
     if unidad is None:
         raise ErrorDeServicio(f"no sé de qué documento es «{fila['ref']}»", 404)
@@ -347,27 +407,29 @@ def en_su_documento(ctx, ref: str, *, hecho: bool = False, responsable: str | No
     if esperado.strip() and esperado.strip() != fila["texto"]:
         raise ErrorDeServicio(f"«{fila['ref']}» ya no dice «{esperado.strip()[:60]}»: el documento cambió, vuelve a mirarlo", 409)
     # con id, la casilla se busca por él (no se mueve con el documento); sin id, por su texto, y al escribirla
-    # recibe uno (telar.vinetas): desde ahí su dirección es `pendiente:<id>`. Sin id y con otras que dicen lo
+    # recibe uno (telar.vinetas): desde ahí su dirección es `tarea:<id>`. Sin id y con otras que dicen lo
     # mismo, la fila dice cuál es de ellas (`repetida`), y se le escribe a esa
     ident = id_casilla(fila)
     lugar = lugar_casilla(fila)
+    # una casilla es una tarea que vive en un documento: se numera con las tareas
+    donde = fila.get("ruta") or fila.get("hilo", "")
+    anota = cambios.anotador(ctx.config, "tareas", lambda i: direccion_casilla(i, donde))
     try:
         if linea:
             que, n = "", vinetas.linea(documento, texto, id=ident, **lugar)
         elif hecho:
             que = "marcada hecha"
-            n, ident = vinetas.escribir(documento, vinetas.hecha, texto=texto, id=ident, **lugar)
+            n, ident = vinetas.escribir(documento, vinetas.hecha, texto=texto, id=ident, anota=anota,
+                                        que="completar", **lugar)
         else:
             nombre = (responsable or "").strip()
             que = "sin responsable" if nombre.lower() in ("", "none") else f"responsable: {nombre}"
             n, ident = vinetas.escribir(documento, lambda l: vinetas.con_responsable(l, nombre), texto=texto,
-                                        id=ident, **lugar)
+                                        id=ident, anota=anota, que="asignar", **lugar)
     except (vinetas.ErrorDeVineta, OSError) as e:
         raise ErrorDeServicio(str(e), 409) from e
-    from telar import objetos
-
     relativa = _comun.ruta_relativa(documento, tel.raiz)
-    direccion = objetos.direccion_de("pendiente", ident) if ident else ""
+    direccion = direccion_casilla(ident, donde) if ident else ""
     return ({"ref": fila["ref"], "archivo": str(documento), "relativa": relativa, "linea": n, "hecho": que,
              "direccion": direccion}, f"{relativa}:{n}" + (f" · {que}" if que else ""))
 
@@ -385,13 +447,15 @@ def lugar_casilla(fila: dict) -> dict:
 
 
 def id_casilla(fila: dict) -> str:
-    """El id de la casilla de una fila de documento, si tiene (lo dice su dirección, `pendiente:c-1a2b3c`); ""."""
+    """El id de la casilla de una fila de documento, si tiene: lo dice su dirección (`tarea:c-1a2b3c`; con su documento,
+    `tarea:proyectos/faro:T84`, si lo puso una persona; o la de antes, `pendiente:T84`). ""."""
     direccion = fila.get("direccion") or ""
-    if fila.get("proveedor") or not direccion.startswith("pendiente:"):
+    if fila.get("proveedor") or not direccion:
         return ""
     from telar import objetos
 
-    return objetos.leer(direccion).id
+    d = objetos.leer(direccion)
+    return d.id.removeprefix(f"{(fila.get('ruta') or fila.get('hilo', '')).strip('/')}:")
 
 
 def _llevar(
@@ -424,14 +488,7 @@ def _llevar(
     lanz = None
     try:
         if ctx.config.agente.nombre:
-            from telar import agente as mod_agente
-
-            palabras, sid = mod_agente.obtener(ctx.config.agente.nombre, ctx.config).nuevo_con_id(primero)
-            lanz = lanzar.Lanzamiento(
-                comando=lanzar.envolver(palabras, nombre),
-                carpeta=lanzar.carpeta(ctx.config, carpeta_hilo),
-                nueva=sid,
-            )
+            lanz = lanzar.nuevo(ctx.config, nombre, carpeta_hilo, primero)
         abierto = tel.mux.crear(nombre, ruta=lanz.carpeta if lanz else ruta,
                                 comando=lanz.comando if lanz else None)
     except (ErrorDeMux, ErrorDeAgente) as e:
@@ -515,18 +572,6 @@ def _agente_general(ctx):
     from telar import agentes as mod_agentes
 
     return next((a for a in mod_agentes.descubrir(ctx.config) if clave in (a.clave, a.nombre)), None)
-
-
-def encargar_y_ir(ctx, agente, texto: str) -> tuple[int, dict]:
-    """Le encarga `texto` al agente y lleva a su hilo (telar.servicios.encargos). (0, lo que respondió), o
-    (2, {}) con la queja dicha. Lo usa `telar reunion`."""
-    from telar.servicios import ErrorDeServicio
-    from telar.servicios import encargos
-
-    try:
-        return 0, encargos.encargar_y_ir(ctx, agente, texto).model_dump(mode="json")
-    except ErrorDeServicio as e:
-        return _comun.queja(str(e)), {}
 
 
 def _nombre_libre(tel: _comun.Telar, destino: Hilo | None, fila: dict, *, nuevo: bool) -> str:

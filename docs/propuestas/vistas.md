@@ -1,9 +1,12 @@
 # Vistas
 
-Estado: **primer paso hecho** (22-oct-2026): la configuración lee `[vistas.<clave>]` y lo traduce, al leerla, a
-lo de hoy (`[bloques]`, `[apps]`, `[secciones]`, `[resultados]`), que se sigue leyendo; un nombre en las dos
-formas es un error, y `telar doctor` sugiere la forma nueva. **Por decidir**: las preguntas de abajo, las vistas
-de un objeto y cómo la declara un módulo. Es el paso 6 de [primitivas.md](primitivas.md).
+Estado: **hecho** (22-oct y 16-dic-2026), salvo retirar la forma de antes y las vistas de un objeto. `[vistas]` es la
+forma de la que telar parte, en la configuración y en un `modulo.toml`; las cuatro tablas y las tres secciones de antes
+se leen traducidas a ella (`telar.vistas`), avisan en `telar doctor`, y `telar vista --migrar` las reescribe. Cómo se usa:
+[configuracion.md](../configuracion.md), `[vistas]`. Es el paso 6 de [primitivas.md](primitivas.md) y el 5 de
+[primitivas-revision.md](primitivas-revision.md).
+
+Lo que sigue es el diseño del primer paso; donde el segundo lo cambió, lo dice.
 
 ## Por qué
 
@@ -91,17 +94,16 @@ dice siempre.
 
 ## Cómo convive con lo de hoy
 
-- **Se traduce al leer.** `telar.config` arma, con cada `[vistas.x]`, la entrada de la tabla de antes y la pasa
-  por la misma validación. Lo que sale es la misma `Config` que daría la forma de antes: `cfg.bloques`,
-  `cfg.apps`, `cfg.secciones` y `cfg.resultados` no cambian, así que el resto de telar (las órdenes, la API, la
-  página, `telar config --json`) no se entera. Las pruebas comparan cada forma de antes con su equivalente.
+- **Se traduce al leer, de la forma de antes a la nueva.** (En el primer paso era al revés: cada `[vistas.x]` se volvía la
+  entrada de la tabla de antes, y traducir la forma nueva a la vieja no es restar.) `telar.vistas` lee una vista y da
+  lo que pide su lugar; lo de antes se vuelve una vista y pasa por la misma lectura. `cfg.bloques`, `cfg.apps`,
+  `cfg.secciones` y `cfg.resultados` siguen siendo las listas de cada lugar, así que el resto de telar no se entera.
 - **Las tablas de antes se siguen leyendo**, sin aviso al cargar. `telar doctor` dice cuáles quedan y escribe
   la `[vistas.x]` que las reemplaza, en TOML que se copia tal cual (con la clave entre comillas si lleva un
   punto o un espacio, y las rutas con `~` como se escribieron).
-- **Una clave en dos tablas de antes** (`[bloques.x]` y `[apps.x]`, lo que hace un módulo con pestaña y app)
-  no cabe en una vista: una vista es una fuente en un lugar. Se queda en la forma de antes, y `telar doctor`
-  lo dice sin aviso, porque no tiene arreglo. Cuando una vista pueda aparecer en más de un lugar (o un módulo
-  declare las suyas), esto se vuelve a mirar.
+- **Una clave en dos tablas de antes** (`[bloques.x]` y `[apps.x]`) no cabe en una vista: una vista es una fuente en un
+  lugar. `telar doctor` pide cambiarle el nombre a una. Un módulo sí puede tener una pestaña y una app que se llaman
+  como él: cada una es la principal de su lugar (abajo).
 - **Un nombre en las dos formas es un error**: `[vistas.correo]` y `[bloques.correo]` no se juntan ni se
   adivina cuál gana. Lo mismo un módulo que aporta algo con el nombre de una vista, aunque lo aporte a otro
   lugar (una pestaña `faro` del módulo y una `[vistas.faro]` que es una app). Al revés, `[vistas.x]` choca con
@@ -109,8 +111,13 @@ dice siempre.
 - **El orden.** En cada lugar van primero las de antes, después las vistas, en el orden del archivo, y al final
   lo de los módulos. Quien pasa todo a `[vistas]` tiene el orden de sus vistas.
 - **Los errores nombran la vista** (`vistas.correo.color: …`), no la tabla a la que se tradujo.
-- **Los módulos siguen igual** por ahora: `modulo.toml` declara `[pestana]`, `[app]` y `[resultado]`.
-- **Las órdenes siguen igual**: `telar bloque`, `telar app`, `telar seccion` y `telar resultado`.
+- **Los módulos declaran las suyas** (16-dic): `[vistas.<clave>]` en su `modulo.toml`. La principal de un lugar lleva ese
+  lugar de clave (`[vistas.pestana]`) y se llama como el módulo; otra, `<módulo>-<clave>`. Así lo que existe conserva su
+  nombre al migrar (`bloque:nino34`), y el manifiesto no depende de cómo se llame el módulo donde se instala.
+- **Una sola orden**, `telar vista` (16-dic): `bloque`, `app`, `seccion` y `resultado` son alias que avisan y entregan su
+  mismo JSON.
+- **El interruptor** (16-dic): `[vistas] antes = "leer" | "no"`. Con `"no"`, la forma de antes no se lee, ni la de la
+  configuración ni la de los módulos: es cómo se prueba que no queda nada antes de borrar el código.
 
 ## Las decisiones abiertas
 
@@ -142,18 +149,15 @@ Cada una con la opción que tomé por ahora y por qué.
    instaló desde PyPI.
 8. **`en` (la máquina) con un `comando`, un `archivo` o una `url`.** Por ahora no vale: hoy ninguna de esas
    fuentes corre en otra máquina. Cuando una lo haga, la clave ya tiene nombre.
-9. **Escribirlo solo.** `telar doctor` muestra la vista nueva, pero no reescribe el archivo. Un `telar doctor
-   --arreglar` (o `telar config --migrar-vistas`) que cambie las tablas por sus vistas, conservando los
-   comentarios, es fácil con lo que ya hace `escribir_clave`, pero toca la configuración de alguien y prefiero
-   que lo pida.
+9. **Escribirlo solo.** Hecho (16-dic), como orden aparte y no en doctor, porque toca la configuración de alguien: `telar
+   vista --migrar` muestra la diferencia y solo escribe con `--si`. Cambia el texto (la cabecera, `aparece` y la clave que
+   cambió de nombre) en vez de volver a generarlo, y antes de escribir lee los dos y comprueba que se vea lo mismo.
 
 ## Lo que queda
 
 - **Las vistas de un objeto**: cómo se muestra un `tarea:`, un `encargo:` o un objeto de un módulo (una página
   declarativa o una app aislada, según primitivas.md), con `muestra = "<tipo>"` en vez de una fuente.
-- **Los módulos**: que `modulo.toml` declare `[vistas.x]` (una o varias) y que `[pestana]`, `[app]` y
-  `[resultado]` se traduzcan igual.
-- **Una sola orden**, `telar vista [clave]`, con `bloque`, `app`, `seccion` y `resultado` como alias.
-- **La configuración en la forma nueva** en `telar config --json` y `GET /config` (un campo `vistas`), para que
-  la página deje de leer cuatro listas. Hoy salen las cuatro de antes.
-- **Escribir la migración** (decisión 9) y retirar las tablas de antes (decisión 7).
+- **La forma nueva hacia la página**: `telar config --json` y `GET /config` siguen dando cuatro listas, y la API, cuatro
+  rutas (`/bloques`, `/apps`, `/secciones`, `/resultados`).
+- **Retirar la forma de antes** (decisión 7): cuando ninguna configuración ni módulo la use, `antes = "no"` y después borrar
+  su lectura, la migración y los alias.

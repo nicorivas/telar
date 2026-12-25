@@ -5,7 +5,9 @@
 // · la página: el mismo logo que el componente, las partes en el mismo orden, y al medio nada (ni la máquina);
 // · su script, corrido en un DOM (happy-dom) con una API de mentira: la máquina y la versión de /api/salud, lo que dice
 //   `window.telar.donde` (la pantalla, un hilo de otra máquina en su color y con su globo), y en el teléfono, en la
-//   lista, «hilos».
+//   lista, «hilos»;
+// · los botones de la derecha, con el de claro u oscuro entre las máquinas y la configuración (lo que hace al apretarlo y
+//   lo que recuerda: prueba:temas, 6).
 // Corre en Node: npm run prueba:cabecera
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -52,6 +54,10 @@ const indice = readFileSync(path.join(aqui, '..', '..', 'src', 'telar', 'web', '
     assert.ok(!fila.includes('cab-donde'), 'al medio, nada');
     assert.deepEqual([...fila.matchAll(/<div (?:id="[^"]*" )?class="([^"]*)"/g)].map(m => m[1]), ['cab-fila', 'cab-izq', 'cab-jornada', 'cab-der'],
         'la fila: la izquierda, el día y los botones');
+    // los botones de la derecha: las apps, las máquinas, claro u oscuro y la configuración, todos de la misma familia
+    const der = fila.slice(fila.indexOf('class="cab-der"'));
+    assert.deepEqual([...der.matchAll(/<a [^>]*id="([^"]*)"/g)].map(m => m[1]), ['apps-sel', 'ir-maquinas', 'ir-luz', 'ir-config']);
+    assert.match(der, /<a id="ir-luz" class="config i" title="claro" role="button"><\/a>/, 'claro u oscuro: un ícono sin texto, como sus vecinos');
 }
 
 // 3. su script, en un DOM, con una API de mentira

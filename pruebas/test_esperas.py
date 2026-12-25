@@ -456,25 +456,25 @@ class LosRetenidos(Prueba):
         super().setUp()
         self.ctx = SimpleNamespace(config=SimpleNamespace(bus=SimpleNamespace(url="nats://x")))
 
-    def test_los_que_nadie_solto(self):
+    def test_no_esperan_a_la_persona(self):
         from telar import bus as mod_bus
 
-        with mock.patch.object(mod_bus, "registro_al_dia", return_value=REGISTRO) as registro:
-            (e,) = objetos.Mensaje().esperando(self.ctx)
-        self.assertEqual(registro.call_args.args[1], objetos.Mensaje.REGISTRO)  # lo mismo que mira --soltar
+        with mock.patch.object(mod_bus, "registro_al_dia", return_value=REGISTRO):
+            # un retenido es un mecanismo, no una decisión: no está en lo que espera a la persona
+            self.assertEqual(objetos.Mensaje().esperando(self.ctx), [])
+        e = objetos.Mensaje()._espera(REGISTRO[2])  # su forma, para contestarlo por su dirección
         self.assertEqual((e.direccion, e.tipo, e.clase, e.desde), ("mensaje:m3", "mensaje", "retenido", "2026-11-15T08:00:00"))
         self.assertEqual((e.titulo, e.resumen), ("«Viento» → «Faro»", "nadie lo soltó"))
         self.assertEqual(e.enlaces, ["hilo:Faro", "hilo:Viento", "encargo:e-1a2b3c4d"])
         self.assertEqual((e.campos["motivo"], e.campos["modo"]), ("demasiados por hora", "encargo"))
         self.assertEqual(e.campos["texto"], "nadie lo soltó")  # entero: el resumen se corta
 
-    def test_sin_bus_no_hay_y_si_el_bus_falla_se_dice(self):
+    def test_si_el_bus_falla_se_dice(self):
         from telar import bus as mod_bus
 
-        self.assertEqual(objetos.Mensaje().esperando(SimpleNamespace(config=SimpleNamespace(bus=None))), [])
         with mock.patch.object(mod_bus, "registro_al_dia", side_effect=mod_bus.ErrorDeBus("no responde")):
             with self.assertRaises(ErrorDeServicio) as e:
-                objetos.Mensaje().esperando(self.ctx)
+                objetos.ver(self.ctx, "mensaje:m3")
         self.assertEqual(e.exception.codigo, 502)
 
     def test_el_objeto_mensaje(self):
@@ -489,7 +489,7 @@ class LosRetenidos(Prueba):
             with self.assertRaises(ErrorDeServicio):
                 objetos.hacer(self.ctx, "mensaje:m3", "soltar", {})  # de solo lectura: se suelta con la orden
         self.assertEqual((retenido.estado, retenido.titulo, retenido.campos["soltar"]),
-                         ("retenido", "«Viento» → «Faro»", "telar mensaje --soltar m3"))
+                         ("retenido", "«Viento» → «Faro»", "telar contestar mensaje:m3 soltar"))
         self.assertEqual((soltado.estado, soltado.resumen), ("enviado", "uno retenido y soltado"))
         self.assertNotIn("motivo", soltado.campos)
         self.assertIn("mensaje", objetos.tipos(self.ctx))
@@ -580,9 +580,10 @@ class ElRegistroPorPartes(Prueba):
         from telar import bus as mod_bus
 
         ctx = SimpleNamespace(config=SimpleNamespace(bus=SimpleNamespace(url="nats://x")))
-        with mock.patch.object(mod_bus, "registro", return_value=REGISTRO) as registro:
+        with mock.patch.object(mod_bus, "registro", return_value=REGISTRO) as registro, \
+                mock.patch.object(mod_bus, "registro_al_dia", return_value=REGISTRO) as al_dia:
             r = mensajes.registro(ctx, 40, retenidos=True)
-            self.assertEqual(registro.call_args.args[1], VENTANA_RETENIDOS)
+            self.assertEqual(al_dia.call_args.args[1], VENTANA_RETENIDOS)
             self.assertEqual([m["id"] for m in r.mensajes], ["m3"])
             mensajes.registro(ctx, 40)
             self.assertEqual(registro.call_args.args[1], 40)  # sin --retenidos, lo de siempre
@@ -689,7 +690,10 @@ class LaOrden(Prueba):
             j = json.loads(texto)
             self.assertEqual([e["direccion"] for e in j["esperas"]], ["tarea:T1", "permiso:Faro"])
             self.assertEqual(set(j["esperas"][0]), {"direccion", "tipo", "clase", "desde", "titulo", "resumen", "enlaces",
-                                                    "maquina", "campos", "mundo", "agente"})
+                                                    "maquina", "campos", "mundo", "agente", "despues", "via",
+                                                    # la forma común de una decisión
+                                                    "opciones", "recomendada", "libre", "destraba", "vence", "sobre",
+                                                    "contestable"})
             self.assertEqual(j["mundos"], [])  # sin [mundos], ninguno
             self.assertEqual(j["fallas"], {"mensaje": "el bus no responde"})
             codigo, texto = self.correr()

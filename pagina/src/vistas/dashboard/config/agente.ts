@@ -1,77 +1,59 @@
-// Qué se le dice al agente al pinchar una reunión y al abrir un proyecto de la lista (`[agente] reunion` y
-// `proyecto`): cambiarlo, o volver al de fábrica. Se guarda con `telar config --reunion` / `--proyecto`.
+// Con qué se abren los hilos y los agentes (el motor) y qué se le dice al agente al pinchar una reunión (`[agente] reunion`):
+// un texto que se cambia donde se ve, con sus marcadores abajo; vacío, vuelve al de fábrica. Se guarda con `telar config --reunion`. Lo que se le dice al abrir un proyecto está en
+// ⚙ proyectos › agente (proyectos-agente.ts).
 
 import * as cli from '../../../cli';
-import { esc } from '../../../estilo';
-import * as ui from '../../../web/ui';
-import type { FabricaSeccion } from './seccion';
+import { elegirUna } from '../../../componentes/elegir-una';
+import { item } from '../../../componentes/item';
+import { secciones } from '../../../componentes/seccion';
+import { I } from '../../../web/iconos';
+import { camposDeConfig, porque } from './campos-config';
+import { grupo } from './grupos';
+import { falla, LEYENDO, nota, type FabricaSeccion } from './seccion';
+
+const MARCADORES: [string, string][] = [['{titulo}', 'el título de la reunión'], ['{hora}', 'a qué hora parte'], ['{fecha}', 'su día'], ['{enlace}', 'la videollamada'],
+    ['{proyecto}', 'la carpeta que comparte palabras con el título; sin ninguna, la cola «· proyecto:» se quita']];
 
 export const agente: FabricaSeccion = ctx => {
     let aviso = '';
 
-    /** Cambiar (o restablecer, con `restablecer`) uno de los dos mensajes. */
-    const cambiar = async (cual: 'reunion' | 'proyecto', restablecer: boolean) => {
-        let texto = '';
-        if (!restablecer) {
-            const actual = ctx.config()?.agente[cual] ?? '';
-            const nuevo = await ui.campo(cual === 'reunion'
-                ? { titulo: 'Qué decirle al agente al preparar una reunión', valor: actual,
-                    ayuda: 'Marcadores: {titulo} {hora} {fecha} {enlace} {proyecto}. Una skill (/nombre …) o una instrucción en prosa.' }
-                : { titulo: 'Qué decirle al agente al abrir un proyecto', valor: actual,
-                    ayuda: 'Marcadores: {nombre} {ruta} {carpeta} {documento}. Una skill (/nombre …) o una instrucción en prosa.' });
-            if (nuevo === undefined || nuevo.trim() === actual) return;
-            texto = nuevo.trim();
-        }
-        const r = await (cual === 'reunion' ? cli.plantillaReunion(texto) : cli.plantillaProyecto(texto));
-        aviso = r.ok ? '' : (r.err.trim().split('\n').pop() || 'no pude guardar el mensaje');
-        await ctx.releerConfig();
-        seccion.pintar();
-    };
+    const campos = camposDeConfig({
+        direccion: 'config:reunion', titulo: 'al pinchar una reunión', seVe: () => ctx.seVe('agente'), pintar: () => seccion.pintar(),
+        declarados: () => ({ reunion: { editable: { tipo: 'texto', nombre: 'se le dice', vacio: 'el de fábrica' }, valor: () => ctx.config()?.agente.reunion ?? '',
+            guardar: async texto => { const r = await cli.plantillaReunion(texto); await ctx.releerConfig(); return porque(r, 'no pude guardar el mensaje'); } } }),
+    });
 
     const seccion = {
         clave: 'agente',
         nombre: 'agente',
-        ayuda: 'con qué se abren los hilos y los agentes (el motor), y qué se le dice al pinchar una reunión o abrir un proyecto',
+        ayuda: 'con qué se abren los hilos y los agentes (el motor), y qué se le dice al pinchar una reunión',
         abrir: async () => seccion.pintar(),
         pintar(): void {
             const a = ctx.config()?.agente;
-            const h = aviso ? [`<div class="fila falla">${esc(aviso)}</div>`] : [];
-            if (a) {
-                h.push('<h2>Motor<small>con qué se abren los hilos y los agentes</small></h2>');
-                h.push(`<div class="fila">${['claude-code', 'ninguno'].map(m => `<a class="${(a.nombre || 'ninguno') === m ? 'si' : ''}" data-accion="motor" data-valor="${m}">${m}</a>`).join(' · ')}`
-                    + `${a.nombre ? '' : '<span class="falla"> · sin motor: los hilos quedan con una shell y los agentes no se abren</span>'}</div>`);
-                h.push('<div class="fila dim">Al elegirlo, los agentes que están para siempre se abren solos; a uno que quedó en una shell, '
-                    + '⋯ › abrir el agente lo abre ahí.</div>');
-                const propia = a.reunion !== a.reunion_por_defecto;
-                h.push('<h2>Reuniones<small>al pinchar una reunión</small></h2>');
-                h.push(`<div class="fila"><code>${esc(a.reunion)}</code>`
-                    + '<span class="der"><a data-accion="plantilla" data-valor="cambiar">cambiar…</a>'
-                    + (propia ? ' · <a data-accion="plantilla" data-valor="restablecer">volver a la de flow</a>' : '') + '</span></div>');
-                h.push('<div class="fila dim">Se abre un tab «◷ hora reunión» con '
-                    + `<b>${esc(a.nombre || 'ningún agente')}</b> y se le escribe esto. Marcadores: `
-                    + '<code>{titulo}</code> <code>{hora}</code> <code>{fecha}</code> <code>{enlace}</code> <code>{proyecto}</code>. '
-                    + 'El proyecto es la carpeta que comparte palabras con el título; si no hay, la cola «· proyecto:» se quita.</div>');
-                if (!propia) h.push('<div class="fila dim">Es la de flow: supone la skill <code>/preparar-reunion</code> instalada en Claude Code.</div>');
-
-                const propiaP = a.proyecto !== a.proyecto_por_defecto;
-                h.push('<h2>Proyectos<small>al abrir un proyecto de la lista</small></h2>');
-                h.push(`<div class="fila"><code>${esc(a.proyecto)}</code>`
-                    + '<span class="der"><a data-accion="plantilla-proyecto" data-valor="cambiar">cambiar…</a>'
-                    + (propiaP ? ' · <a data-accion="plantilla-proyecto" data-valor="restablecer">volver a la de fábrica</a>' : '') + '</span></div>');
-                h.push('<div class="fila dim">Se abre un tab con el nombre de la carpeta, vinculado a ella, y se le escribe esto. Marcadores: '
-                    + '<code>{nombre}</code> <code>{ruta}</code> <code>{carpeta}</code> <code>{documento}</code>.</div>');
-            }
-            ctx.pintar(h);
+            if (!a) { ctx.pintar([...falla(aviso), LEYENDO]); return; }
+            campos.usar();
+            const propia = a.reunion !== a.reunion_por_defecto;
+            ctx.pintar([...falla(aviso), secciones([
+                grupo({ clave: 'agente:motor', titulo: 'motor', ayuda: 'con qué se abren los hilos y los agentes', filas: () =>
+                    elegirUna({ nombre: 'motor', elegida: a.nombre || 'ninguno', accion: 'motor', opciones: [{ valor: 'claude-code', texto: 'claude-code' },
+                        { valor: 'ninguno', texto: 'ninguno', ayuda: 'los hilos quedan con una shell y los agentes no se abren' }] })
+                    + (a.nombre ? '' : falla('Sin motor, los hilos quedan con una shell y los agentes no se abren.').join(''))
+                    + nota('Al elegirlo, los agentes que están para siempre se abren solos. A uno que quedó en una shell, ⋯ › abrir el agente lo abre ahí.') }),
+                grupo({ clave: 'agente:reunion', titulo: 'al pinchar una reunión', ayuda: 'se abre un tab con su hora y su nombre, y se le escribe esto al agente',
+                    acciones: propia ? [{ accion: 'reunion-fabrica', icono: I.deshacer, ayuda: `volver al de fábrica: ${a.reunion_por_defecto}` }] : [],
+                    filas: () => campos.filas(['reunion'])
+                        + MARCADORES.map(([m, que]) => item({ titulo: m, inicio: [null], sufijo: [{ texto: que, tono: 'tenue' }], apagada: true, ayuda: `en el texto, ${m} es ${que}` })).join('')
+                        + (propia ? '' : nota('Es el de fábrica: supone la skill <code>/preparar-reunion</code> instalada en Claude Code.')) }),
+            ])]);
+            campos.enfocar();
         },
         async accion(accion: string, valor: string): Promise<boolean> {
-            if (accion === 'plantilla') await cambiar('reunion', valor === 'restablecer');
-            else if (accion === 'plantilla-proyecto') await cambiar('proyecto', valor === 'restablecer');
-            else if (accion === 'motor') {
-                const r = await cli.motorAgentes(valor);
-                aviso = r.ok ? '' : (r.err.trim().split('\n').pop() || 'no pude guardar el motor');
-                await ctx.releerConfig();
-                seccion.pintar();
-            } else return false;
+            if (accion === 'reunion-fabrica') { await campos.poner('reunion', ''); return true; }
+            if (accion !== 'motor') return false;
+            if (valor === (ctx.config()?.agente.nombre || 'ninguno')) return true;
+            aviso = porque(await cli.motorAgentes(valor), 'no pude guardar el motor');
+            await ctx.releerConfig();
+            seccion.pintar();
             return true;
         },
     };

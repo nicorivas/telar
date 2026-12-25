@@ -56,9 +56,11 @@ acciones:
 
 areas: [Norte, Sur, Interno]         # el orden de las áreas (el `area:` del frontmatter) en el dashboard
 internos: [Taller, Interno]          # los «clientes» que son la casa misma: en el dashboard va el nombre
+montaje: "clones/{nombre}"           # dónde monta este repositorio los clones de otros (abajo, «Productos»)
 ```
 
-`areas` y `internos` son opcionales. Un área que `areas` no nombra va después, por cuántos proyectos tiene. Un
+`areas`, `internos` y `montaje` son opcionales. Las `areas` pueden salir de un archivo del repositorio (abajo, «Los valores de un
+archivo del repositorio»). Un área que `areas` no nombra va después, por cuántos proyectos tiene. Un
 proyecto cuyo cliente (el `{campo:Cliente}` de su etiqueta) está en `internos`, o que no tiene, se muestra por su
 nombre sin ese prefijo: «Taller · Plan anual» es «Plan anual», no «Taller». Así lo arma telar mismo (el `nombre`
 de `telar proyectos --json`, los hilos, los productos): la casa no va delante, y si el título también la nombra
@@ -137,8 +139,9 @@ proyecto:
 Un programa es una colección de proyectos (o de iniciativas): tiene su carpeta, su documento y su dirección
 (`proyecto:<ruta>`), pero no es un proyecto. Lo declara su arquetipo con `programa: true`: sus unidades no salen en la
 lista de proyectos, ni en su tabla, ni en sus cuentas (`telar proyectos` los cuenta aparte, y `--json` los trae en
-`programas`), y siguen siendo objetos: `telar objeto`, su ficha y ⌘K los abren como a cualquiera. Por ahora no hay una
-vista de programas.
+`programas`), y siguen siendo objetos: `telar objeto`, su ficha y ⌘K los abren como a cualquiera. La página todavía no
+tiene una vista de programas; `telar objeto` trae los proyectos de cada uno en `campos.apuntan` (abajo, «La vista
+inversa»).
 
 Para que una sola carpeta sea un programa sin moverla de donde está (entre las iniciativas, por ejemplo), un arquetipo
 cuya `ruta` es esa carpeta, declarado **antes** del que también la abarca (gana el primero que la reconoce):
@@ -154,6 +157,16 @@ arquetipos:
     campos:
       programa: { tipo: referencia, vacio: sin programa }
 ```
+
+### Lo que no es un proyecto: la ficha de un producto
+
+Hay unidades que tienen carpeta, documento y dirección, y a las que otras apuntan, pero que no son trabajo con un plazo:
+la ficha de un producto (abajo, «Productos»). El perfil no lo dice: lo dice `.telar/productos.yaml`, que declara qué
+arquetipos son productos. En la pantalla de proyectos van en un tipo que se muestra como productos (forma `productos`:
+por su tipo de producto, con lo que los usa, sus repositorios y sus ideas). Sin tipos declarados
+([configuracion.md](configuracion.md), `[dashboard.listas]`), los que se derivan de los modos suman uno, «productos», con
+sus carpetas, y ellas no van en ningún otro; con tipos declarados, mandan sus carpetas, como siempre. Cada unidad que es
+la ficha de un producto dice de qué tipo de producto es (`producto` en `telar proyectos`).
 
 Cada proyecto dice a qué programa pertenece con un campo `referencia` (abajo): se ve como la columna «programa» en el
 menú de columnas y se cambia en su celda y en su detalle, con el mismo editor. Lo que se escribe en su frontmatter es la
@@ -183,22 +196,130 @@ iniciativa:
 |---|---|
 | `tipo` | `lista`, `persona`, `fecha` (AAAA-MM-DD), `texto`, `numero` o `referencia`. De fábrica, `texto`; `paso: texto` basta. |
 | `nombre` | su etiqueta, en minúscula («próximo paso»); sin ella, la clave |
-| `valores` | los de una lista, en su orden: textos, o `{valor, nombre, clase}` cuando lo escrito y lo que se lee no son lo mismo; `clase` es la señal (`idea`, `preparacion`, `curso`, `pausa`, `terminada`, `descartada`). En una persona, las que se ofrecen siempre. |
+| `valores` | los de una lista, en su orden: textos, o `{valor, nombre, clase}` cuando lo escrito y lo que se lee no son lo mismo; `clase` es la señal (`idea`, `preparacion`, `curso`, `pausa`, `terminada`, `descartada`). En una persona, las que se ofrecen siempre. O `{ de: ruta, lista: clave }`: los de una lista de un YAML del repositorio (abajo, «Los valores de un archivo del repositorio») |
+| `abierta` | `true`, en una lista: además de `valores` (que entonces pueden faltar) ofrece los que ya se usan en ese campo, lo más usado primero, en todo arquetipo que lo declara igual, y deja escribir uno nuevo. Escribir uno que ya está con otras mayúsculas o sin tildes pone el que ya está |
 | `sinonimos` | lo escrito que vale como uno de los valores (`{ activo: en curso }`): se muestra como el suyo, y elegirlo escribe el suyo |
 | `vacio` | cómo se lee sin valor («sin responsable»). Con esto se puede quitar; sin esto, es obligatorio |
-| `en` | dónde vive: `{frontmatter:x}`, una línea del frontmatter (de fábrica, la de su nombre), o `{campo:X}`, la celda de al lado de `X` en la tabla de campos del documento. Otra cosa (`{ruta:-2}`) se ve, no se cambia |
+| `en` | dónde vive: `{frontmatter:x}`, una línea del frontmatter (de fábrica, la de su nombre), o `{campo:X}`, la celda de al lado de `X` en la tabla de campos del documento: la fila `X` de las tablas que declaran las secciones `tabla` del arquetipo, las mismas de donde `telar proyectos` lee sus campos, y de ninguna otra (abajo, «Qué tabla es»); si esa tabla no tiene la fila `X`, se agrega al escribirlo (abajo). O `{ruta:N}`, la parte N de la carpeta de la unidad, contada desde su repositorio (-1 es la última): abajo, «Un campo que sale de la carpeta». Otra cosa se ve, no se cambia |
 | `manda` | otra fuente lo manda («el PMO»): se ve, no se cambia, y su globo dice «lo manda el PMO: se cambia allá» |
 | `min`, `max`, `entero`, `unidad` | de un número |
-| `largo` | de un texto: cuántas letras, como mucho (de fábrica, 200) |
+| `largo` | de un texto: cuántas letras, como mucho (de fábrica, 200); de un valor nuevo de una lista `abierta`, 60 |
 | `desde` | la clave del frontmatter que anota el día del cambio (`estado_desde`) |
 | `a` | de una `referencia`: los arquetipos de las unidades a que apunta (un nombre o una lista). Sin `a`, los programas |
 | `vacios` | lo escrito que cuenta como sin valor (`[Pendiente, Por asignar, —]`): se lee como vacío, en todas las vistas |
-| `columna` | `antes`: su columna en la lista de proyectos se ve de fábrica, antes del nombre (un código). Sin esto, no se ve hasta elegirla |
+| `columna` | `antes`: su columna en la lista de proyectos se ve de fábrica, antes del nombre (un código). `despues`: se ve de fábrica después del nombre y de las de siempre, en toda vista que la tenga (la de los negocios, también). Sin esto, no se ve hasta elegirla |
+| `al_cambiar` | la orden que se corre al cambiarlo, antes de escribirlo, como una **lista de palabras** (no una línea de shell): si no sale bien, no se escribe. Ver abajo, «Un campo que manda afuera» |
+
+**Las `areas`.** La lista `areas` de un perfil es un campo declarado más, en todos los arquetipos: el de abajo, con sus
+valores. Se ofrece, se escribe, se ve en su columna y en el detalle como cualquier otro, sin nada propio:
+
+```yaml
+area: { tipo: lista, nombre: área, plural: áreas, abierta: true, vacio: sin área, valores: [Taller, Huerto] }
+```
+
+Es abierta porque `areas` dice un orden y no un vocabulario cerrado: se puede escribir una que no está, y la página la
+ofrece aparte («valor nuevo: no está en la lista»), para que no nazca por un error de tecleo. Un arquetipo que declara su
+`area` (u otro campo en esa línea, `en: "{frontmatter:area}"`) manda: así se cierra (sin `abierta`) o se deja de solo
+lectura (`manda`). Un perfil sin `areas` no tiene ese campo. Con varios repositorios, cada unidad tiene las
+del suyo: una de un repositorio cuyo perfil no las declara no tiene área ni ofrece las de otro.
+
+#### Un campo que sale de la carpeta
+
+Cuando un dato ya lo dice la carpeta de la unidad (el área de un servicio que vive en `servicios/<área>/<servicio>/`), el
+campo lo lee de ahí y nadie lo escribe dos veces: `en: "{ruta:N}"`, la parte N de su carpeta, contada desde el repositorio
+del perfil (0 es la primera; -1, la última, el nombre de la carpeta de la unidad; -2, la de arriba).
+
+```yaml
+areas: { de: docs/vocabularios.yaml, lista: areas }
+arquetipos:
+  servicio:
+    ruta: "servicios/*/*/"
+    campos:
+      area: { tipo: lista, nombre: área, valores: { de: docs/vocabularios.yaml, lista: areas }, en: "{ruta:-2}", sinonimos: { datos: Analítica } }
+```
+
+`telar proyectos` lo lee con los demás, y una lista lo entrega como el valor que dice: la carpeta `analitica` se lee
+«Analítica» (su valor, sin tildes ni mayúsculas), y `datos`, por su sinónimo, también; una carpeta que no dice ninguno va
+tal cual. Así se filtra, se agrupa y se ve en su columna como cualquier otro, y en la misma lista convive con el mismo
+campo escrito en el frontmatter de otro arquetipo (el `area` de las `areas`, en un producto). Se ve y no se cambia: su
+globo dice «sale de su carpeta». Los sinónimos pueden ir en el campo o, si valen para todo el repositorio, en el archivo de
+sus valores (abajo).
+
+#### Los valores de un archivo del repositorio
+
+Cuando un repositorio ya tiene sus listas (las áreas, los estados) en un archivo, porque sus scripts las validan sin telar, el
+perfil las nombra en vez de repetirlas: dos copias a mano se separan. Vale para los `valores` de un campo y para las `areas`:
+
+```yaml
+areas: { de: docs/vocabularios.yaml, lista: areas }
+arquetipos:
+  charla:
+    ruta: "charlas/*/"
+    campos:
+      estado: { tipo: lista, valores: { de: docs/vocabularios.yaml, lista: estados }, sinonimos: { hecha: dada }, vacio: sin estado }
+```
+
+`de` es la ruta del archivo desde el repositorio del perfil, sin salir de él, y `lista`, una clave de su primer nivel. Van las
+dos siempre. `excepto`, si va, son los valores de esa lista que ahí no se ofrecen (`{ de: …, lista: estados, excepto: [dada] }`).
+Se dice lo que queda afuera y no lo que va, para no repetir la lista: un valor nuevo del archivo se ofrece sin tocar el
+perfil. Lo demás del campo (`sinonimos`, `vacio`, `abierta`…) sigue en el perfil. El archivo:
+
+```yaml
+areas:
+  - valor: Norte
+    nombre: Cerros del norte
+    descripcion: la ladera, con sombra      # de los scripts del repositorio: telar no la lee ni la toca
+estados: [idea, agendada, dada]
+turnos:
+  - { valor: mañana, sinonimos: [am, temprano] }
+  - { valor: tarde, sinonimos: [pm] }
+fases:
+  - prueba
+  - { valor: uso, fijo: lo usan los scripts de índices por su nombre }
+```
+
+Cada elemento es un texto, o un mapa con `valor` y, si hace falta, `nombre` y `clase`, que son los de arriba, `sinonimos` y
+`fijo`. `sinonimos` es una lista de otras formas de escribirlo. Se suman a los `sinonimos` del perfil; si los dos dicen el
+mismo, vale el del perfil.
+
+**Un valor fijo** (`fijo: true`, o el porqué en un texto) es uno que el código del repositorio usa por su nombre: si
+cambiara, ese código se detendría. Desde telar no se quita ni se renombra: ⚙ proyectos › campos lo muestra con un candado, y
+`telar campos cambiar` y la API se niegan con el porqué. Sí se ordena, y se le cambian el `nombre` con que se lee y la `clase`.
+Vale para todos los campos que toman esa lista. En el archivo se edita a mano como siempre, y un `excepto` puede nombrarlo.
+
+- **Si no se lee** (no está el archivo o la lista, está vacía, o un elemento no calza), telar no inventa nada: el campo se ve
+  con lo que dice cada documento, no ofrece valores y no se cambia, con el porqué; `telar doctor` lo dice con la ruta. El
+  resto del perfil sirve igual. Una ruta que sale del repositorio o una clave de más en la fuente sí es un error del
+  perfil.
+- **Si cambia**, la página se relee, como cuando cambia el perfil.
+- **Un `excepto` que nombra algo que ya no está** en el archivo no deja afuera a nadie: si el valor cambió de nombre, se
+  ofrece con el nuevo. `telar doctor` lo dice.
+- **Cambiar los valores** desde ⚙ proyectos › campos o con `telar campos cambiar` toca las líneas de esos valores en ese
+  archivo, y no el perfil, con un commit de ese solo archivo. Vale para todos los campos que nombran esa lista.
+  Los que un campo deja afuera (`excepto`) siguen en el archivo.
+- **Renombrar uno** cambia solo el archivo: los documentos que dicen el de antes no cambian, y el aviso dice cuántos son. Para
+  que se sigan leyendo, se le agrega un sinónimo, en el perfil o en el archivo. Uno del perfil que apunta a un valor que ya no está en el archivo no vale, y
+  `telar doctor` lo nombra.
+
+Solo vale en un perfil, no en `.telar/productos.yaml` ni en el manifiesto de un módulo.
+
+Como todo campo que se elige entre valores (una lista, una persona o una referencia), filtra y agrupa las listas de
+proyectos del dashboard ([configuracion.md](configuracion.md), «Filtrar y agrupar por un campo»).
+
+De la misma forma son campos, sin declararlos, la `proxima_decision` (un texto) y el `peso` (alto, medio o bajo) de la
+ficha de una iniciativa, como su `estado` (abajo).
 
 Una **`referencia`** apunta a otra unidad del perfil: sus valores no se declaran, son las unidades de los arquetipos de
 `a` (o los programas, sin `a`), cada una con su clave (el nombre de su carpeta, o su ruta en su repositorio si dos se
 llaman igual) y su nombre. Se elige como una lista: se ve el nombre y se escribe la clave. Una que ya no existe se ve tal
 cual, marcada. Solo vale en los campos de un arquetipo.
+
+**La vista inversa.** Una referencia se escribe en la unidad que apunta, no en la apuntada: así no hay una lista de
+lugares que se desactualiza. Telar arma lo de vuelta: para cualquier unidad, las que la nombran en un campo
+`referencia`, agrupadas por su arquetipo y con el campo que lo dice (`campos.apuntan` en `telar objeto
+proyecto:<ruta> --json`, y `apuntan` de cada producto en `telar productos --json`). Lo escrito se entiende igual que al
+cambiar el campo: su clave, su ruta o su nombre; lo que no nombra ninguna unidad no cuenta. Sirve igual para los
+proyectos de un programa y para lo que usa un producto: sus servicios, sus negocios, sus proyectos, sus iniciativas.
 
 **El estado propio.** Un `estado` que el arquetipo declara como lista en el frontmatter, sin `manda`, es el estado propio
 de cada unidad: el que la persona escribe cuando la otra fuente (un gestor de proyectos) está atrasada. Si el documento
@@ -224,11 +345,107 @@ El `estado` de una iniciativa (una unidad que un modo llama así) sale de `[inic
 declarar nada: una lista con su vocabulario, sus sinónimos y sus clases, que anota `estado_desde`, y que no se cambia
 en una ficha con `estado_fuente:`. Si el arquetipo declara su propio `estado`, vale ese.
 
+**Qué tabla es.** `{campo:X}` se lee con una sola regla, la de la ficha (telar.lectura, `tablas_de_campos`), y con ella
+se lee, se escribe y se agrega la fila que falta, y lee la lista de proyectos: así lo que muestra el editor es lo que
+lee `telar proyectos`. Si el arquetipo declara secciones `tabla` (`info: {tipo: tabla, encabezado: '^##\s+Info'}`),
+`{campo:X}` es la fila `X` de esas tablas, y nada más: la primera tabla bajo el encabezado de cada una (sin
+`encabezado`, la primera tabla del documento), en el orden en que las declara. Si el documento no tiene esa tabla bajo
+su encabezado, o tiene la fila `X` en otra tabla, el campo queda de solo lectura y su globo dice por qué («su tabla de
+campos no está bajo el encabezado de la sección `info` de su arquetipo: se cambia a mano»; «su fila «Estado» está en otra
+tabla, no en la de la sección `info` de su arquetipo: se cambia a mano»). telar no crea el encabezado ni mueve la tabla:
+eso se arregla a mano en el documento. Un campo que manda otra fuente (`manda`) nunca se escribe, así que se muestra aunque
+su fila esté en otra tabla (la que genera esa fuente en una sección que no es `tabla`). Si el arquetipo no declara ninguna sección `tabla`, vale la tabla de campos que
+se reconozca, como en «La fila que falta».
+
+**La fila que falta.** Un campo `en: "{campo:X}"` se puede llenar aunque el documento todavía no tenga la fila `X`: se ve
+vacío, y al escribirlo telar agrega `| X | valor |` al final de la tabla de campos, con las negritas, el relleno y el
+final de línea de las otras filas. Esa tabla es la de la primera sección `tabla` del arquetipo que tenga el documento
+(arriba); si el arquetipo no declara ninguna, la de dos columnas del documento (no cuentan las de un bloque de código ni
+las de un comentario):
+
+1. que ya tiene la fila de otro campo `{campo:…}` de su arquetipo;
+2. si ninguna la tiene, que se titula «Campo» en su primera columna (o «Dato», «Clave», «Atributo», «Propiedad»).
+
+Si dos calzan igual, o no hay ninguna, telar no adivina ni crea la tabla: el campo queda de solo lectura y su globo dice por
+qué. También si el documento tiene dos filas `X` (en las tablas de sus secciones, si las declara). Vaciar el campo
+después deja la fila con su celda vacía; deshacer dentro de la ventana sí se la lleva, porque deja el archivo como estaba.
+
 Escribir cambia esa línea (o esa celda) y nada más del documento: los comentarios, las comillas y el orden quedan. Un
 valor de bloque o una lista no se toca. Las personas que se ofrecen son las que declara el campo, las que ya están en
 ese campo en las unidades del mismo arquetipo, las de `personas:` en `.telar/equipo.yaml` del repositorio y las de
 `[equipo.personas]` de la configuración; la página ofrece además «otra persona…», escrita a mano. En un repositorio de
 equipo, lo que espera la confirmación de alguien no se declara (o se declara con `manda`).
+
+### Declararlos sin abrir el perfil
+
+Los campos de un arquetipo se agregan, se cambian y se quitan también con clics, en **⚙ proyectos › campos**
+([configuracion.md](configuracion.md)), o con una orden que, sin `--si`, solo dice qué líneas cambiaría:
+
+```sh
+telar campos                                                       # qué declara cada perfil
+telar campos agregar charla estado tipo=lista "valores=idea, en curso, dada" "vacio=sin estado"
+telar campos agregar charla estado --como proyecto --si            # igual al de otro arquetipo de ese repositorio
+telar campos cambiar charla estado "nombre=cómo va" vacio= --si    # una clave vacía se quita
+telar campos quitar charla estado --si                             # lo escrito en los documentos queda
+telar campos cambiar charla estado "valores={de: docs/vocabularios.yaml, lista: estados}" --si   # los de un archivo
+telar campos cambiar charla estado "valores=idea, agendada, contada" --renombrar dada=contada --si
+```
+
+La última, si los valores salen de un archivo, lo cambia a él; `--renombrar` dice cuál de los de antes es, para que conserve
+lo demás que el archivo dice de él. Los valores van solos: lo demás del campo, que está en el perfil, va en otra orden.
+
+Cambian solo las líneas de ese campo: los comentarios, el orden, las comillas y las anclas del resto quedan como estaban. El
+perfil nuevo se lee entero antes de escribirlo, y si no se entiende no se escribe. Si cambió desde que se miró, tampoco. Un
+campo que usa un ancla de otro (`campos: *campos`) no se cambia así: cambiaría los dos, y se edita a mano.
+
+**Dónde queda.** telar commitea solo ese archivo. En el repositorio de la raíz (y en uno de `[repos]` con `subir = true`)
+lo sube solo, como los campos de una unidad. En los demás queda commiteado en esta máquina y lo sube la próxima
+sincronización: cambiar el perfil de un equipo les cambia las columnas a todos, y entre medio se puede mirar o deshacer. Si el
+perfil ya tenía cambios sin commitear, se escribe y no se commitea, para no mezclarlos. El aviso dice cuál de los casos fue.
+
+**Lo que se escribe a mano.** `al_cambiar` (es una orden que corre en la máquina de todos), lo de `local.yaml`, las `areas` (si
+salen de un archivo, sus valores sí se cambian) y `[iniciativas]`. Un campo con `manda` se ve y se puede quitar, pero no se cambia.
+
+### Un campo que manda afuera
+
+Cuando el dato de un campo tiene su verdad en otro sistema (un CRM, una planilla) y ese sistema deja escribirlo, el
+campo declara la orden que lo lleva allá, `al_cambiar`. Cambiarlo desde telar es entonces un solo gesto: telar corre la
+orden y, solo si sale bien, escribe el documento; la línea del cambio dice entonces la última línea que escribió la
+orden («en el CRM (deal 4818)»), para que se vea que llegó allá y no solo aquí. Si la orden falla, no está o no contesta en 15 segundos, el documento
+queda como estaba y la página lo dice con lo último que dijo la orden («no se guardó: …»), con «reintentar». Bajar el
+dato de allá al documento (que la otra fuente gane si difieren) no es de telar: lo hace el programa que la sincroniza,
+y telar lee lo que quedó. Lo que no tiene un lugar allá (una unidad sin llave al otro sistema) lo decide la orden: puede
+salir bien sin hacer nada, y el dato vive solo en el documento.
+
+```yaml
+deal:
+  ruta: "negocios/*/"
+  campos:
+    propuesta_responsable:
+      tipo: persona
+      nombre: quién la escribe
+      vacio: sin asignar
+      columna: despues
+      al_cambiar: [python3, scripts/crm.py, ficha, "{documento}", "{campo}", "{valor}"]
+```
+
+La orden corre sin shell, en el repositorio del documento (si no está en uno, en su carpeta), con estos marcadores en
+cada palabra:
+
+| marcador | qué pone |
+|---|---|
+| `{valor}` | lo que se va a escribir, ya revisado contra la declaración (`""` si se quita) |
+| `{antes}` | lo que decía |
+| `{campo}` | la clave del campo |
+| `{documento}` | la ruta entera del documento |
+| `{carpeta}` | la carpeta del documento |
+| `{frontmatter:x}` | lo que dice ahora la clave `x` de su frontmatter (`""` si no la tiene): la llave al otro sistema, por ejemplo |
+
+Sale bien si termina con 0; su última línea va en lo que responde el cambio (`orden`). Si no, lo que dijo al último
+(su error, o su salida) es el porqué. Deshacer pasa por la misma orden, con lo de antes: la otra fuente vuelve también.
+Un `{otro}` que telar no conoce es un error del perfil, y `al_cambiar` con `manda` también (lo que manda otra fuente no
+se cambia aquí). Si la orden sale bien y escribir el documento falla después, la otra fuente ya cambió: lo trae de
+vuelta la próxima sincronización.
 
 El título se lee como se ve, sin las barras con que markdown escapa la puntuación:
 `# 01\. Reconocimiento` (la barra evita que el número abra una lista) es «01.
@@ -266,6 +483,35 @@ El nombre de una sección es libre, pero tres significan algo:
 
 Todo lo demás se lee y se guarda igual, y lo dibuja quien sepa qué significa. Un
 `esperando` o un `ficha` valen lo mismo para telar: datos con nombre.
+
+### El formato de una casilla
+
+Una casilla de `pendientes` dice de quién es y qué hay que hacer, y si tiene fecha, cuál:
+
+```markdown
+---
+responsable: Ana Pérez
+---
+## Pendientes
+
+- [ ] @Leo Ruiz: revisar el contrato @deadline(2026-12-20)
+- [ ] medir el alcance en una noche de niebla
+```
+
+- **Quién**: `@Nombre Apellido:` al comienzo (también `@owner(Nombre Apellido)`, en cualquier parte). Una casilla sin
+  marca es del `responsable:` del frontmatter de su documento, el de la unidad: la segunda de arriba es de Ana Pérez.
+  La marca de la línea manda sobre lo heredado.
+- **Cuándo**: `@deadline(AAAA-MM-DD)`, si tiene fecha.
+- **Una tarea no se copia como casilla.** Lo que ya es una tarea (`tarea:T84`) se trabaja en su ficha; una casilla que
+  empieza con el código de una que existe («T84: …», «T84, T85: …»), o que lleva su id (`<!-- id: T84 -->`), es una
+  copia. No se pasa a un archivo: se marca, si la tarea ya se cerró, o se une a ella (`unir`), y lo que decía de más va
+  a su historia.
+
+telar no adivina el dueño desde la prosa («Ana: …», «(Leo; …)»). Lo que no cumple el formato (no se sabe de quién es,
+o copia una tarea) no se esconde: `telar objeto tarea:` dice por qué (`campos.fuera_de_formato`), la página lo muestra
+aparte, en el filtro «fuera de formato», y no lo cuenta como de nadie. Para corregirlo, `telar objeto tarea:
+--fuera-de-formato` las lista con su motivo, y `--sin-marca`, las que heredan su responsable, para escribirles la marca
+propia ([contratos.md](contratos.md), «Las tareas: dos lugares, un tipo»).
 
 ### La regex es contra el encabezado, no contra el cuerpo
 
@@ -307,6 +553,7 @@ Lo que un repositorio le dice a telar vive en una carpeta, `.telar/`, en su raí
 | `local.yaml` | lo de cada persona, encima del perfil | no: agrégalo a `.gitignore` |
 | `fechas.yaml` | los mapas de fechas: cómo se leen los cronogramas que no tienen la forma de por defecto (abajo, «Mapas de fechas») | sí |
 | `productos.yaml` | qué unidades son productos (lo que se vende) y cómo son sus ideas: el backlog y el tablero del módulo productos (abajo, «Productos») | sí |
+| `tareas.yaml` | en qué carpetas van las tareas de archivo de cada proyecto (abajo, «Las tareas de cada proyecto») | sí |
 | `compilados.yaml` | cómo se vuelve a generar lo compilado (lo que `.gitattributes` marca con `merge=telar-compilado`) y de qué fuentes sale: `telar hilo fusionar` lo corre cuando la rama de un hijo lo toca o toca sus fuentes, en vez de negarse por un choque en lo que sale de un comando, y `telar desplegar` avisa si no corresponde (abajo, «Lo compilado») | sí |
 | `despliegue.yaml` | cómo se despliega en cada máquina donde vive: qué preparar, qué servicios reiniciar, qué hacer después y qué comprobar (`telar desplegar`; abajo, «El despliegue») | sí |
 | `changelog.yaml` | que el CHANGELOG va por fragmentos: cada hijo con rama escribe su entrada en un archivo propio y `telar hilo fusionar` la pasa a `[Unreleased]` (abajo, «El CHANGELOG por fragmentos») | sí |
@@ -440,6 +687,132 @@ que falta se crea en el orden de `secciones`, y `[Unreleased]`, arriba de la pri
 fragmento mal formado (otra sección, texto antes de la primera, una línea que no es entrada, más ancho que `ancho`)
 hace que fusionar se niegue antes de tocar nada. Sin la declaración, fusionar hace lo de siempre.
 
+## Las tareas de cada proyecto: `.telar/tareas.yaml`
+
+Un repositorio que escriben varias personas puede guardar sus tareas en archivos, cada una junto a lo suyo:
+`proyectos/faro/tareas/far-3f9a.md`. Lo declara; sin declararlo, un `tareas/` es una carpeta cualquiera.
+
+```yaml
+version: 1
+carpetas: ["**/tareas"]        # rutas o globs desde la raíz del repositorio; el último tramo, un nombre sin comodín
+fuera: [archivo/tareas]        # opcional: las que calzan y no son de tareas
+rige: true                     # opcional: una tarea nueva tiene que decir quién la tiene y qué la cierra
+solo_con_impedimento: [Ana Pérez]   # opcional: a quiénes una tarea activa solo se les deja con su impedimento
+```
+
+Y cada carpeta dice con qué empiezan sus ids, en el frontmatter de su `README.md`. Las de adentro lo heredan del más
+cercano hacia arriba que lo diga:
+
+```yaml
+prefijo_tareas: far            # de 2 a 5 letras minúsculas: sus tareas son far-3f9a, far-02c1…
+```
+
+Con las dos cosas, las tareas nuevas que tratan de algo de ahí (`sobre`) nacen ahí. Sin prefijo no se crea ninguna: van a la
+carpeta de `[tipos.tarea]`, y telar dice por qué. Las que ya están se leen igual. Vale para la raíz y los `[repos]`. Una
+clave que telar no conoce se ignora.
+
+Una tarea es la de siempre (su formato, en `telar.tipos.tarea`), con estos campos más, opcionales mientras el repositorio no
+diga `rige: true`:
+
+```
+---
+titulo: Pintar la torre
+estado: activa
+quien_la_tiene: agente
+cierra_cuando: hay una foto de la torre pintada en la carpeta
+dueno: Faro
+sobre: proyectos/faro, https://ejemplo.invalid/pintura
+creada: 2026-12-01
+prioridad: 2
+---
+La pintura está comprada.
+
+## Historia
+- 2026-12-01 [creada] del acta
+```
+
+| campo | qué dice |
+| --- | --- |
+| `quien_la_tiene` | quién puede moverla hoy: `agente`, `persona` (con su `impedimento`, esperando una decisión suya, o el trabajo propio de una persona del equipo), `tercero` (y a quién espera) o `nadie` (algún día, o espera a otra tarea) |
+| `cierra_cuando` | qué hecho la da por terminada |
+| `sobre` | de qué trata: rutas del repositorio, URL o identificadores con tipo, con comas (una coma dentro de una URL, `%2C`). La primera ruta es la de la carpeta donde vive |
+| `desde` | desde qué día se muestra (AAAA-MM-DD, a más tardar el de `vence`). Antes no sale en las listas ni es de la persona |
+| `clase` | `contingencia`, la de siempre, o `cadencia`: nace del ritmo del proyecto, y `sobre` nombra su evento o su hito (`fecha:<id>`), que así se ve preparado |
+| `prioridad` | de 0, la más urgente, a 3; al nacer, 2. Si `sobre` nombra una fecha y nadie la cambió, sube sola al acercarse ese día ([contratos.md](contratos.md#la-prioridad-que-sube-sola)) |
+| `revisada` | la última vez que alguien comprobó que sigue viva (AAAA-MM-DD) |
+| `antes` | los ids que tuvo antes de mudarse, con comas (`T672`): `tarea:T672` la sigue nombrando |
+
+`desde` y `clase` valen también en la carpeta de `[tipos.tarea]`, y ningún repositorio los exige
+([contratos](contratos.md#desde-cuándo-se-muestra-y-de-qué-clase-es)). Para lo que se repite, la tarea de cada vez se crea con
+anticipación y con su `desde`: está escrita, y no pide atención antes de su día.
+
+Una acción de telar que cambia el estado pone al día `quien_la_tiene`, aunque el archivo no lo traiga. Quién es del
+equipo lo dice `personas:` en `.telar/equipo.yaml`, si el repositorio lo tiene; si no, es del equipo quien no es la
+persona de la instalación ni un agente.
+
+**A quién no le vale el trabajo propio.** Una persona del equipo tiene en `activa` lo que hace ella, sin impedimento. Para
+algunas eso no basta: lo que es suyo sin más no se distingue de lo que nadie miró, y una tarea se les deja con lo que le
+impide a un agente hacerla, o esperando una decisión. `solo_con_impedimento` dice quiénes son, con el nombre que llevan en
+`dueno` («Ana» también es «Ana Pérez»; «Ana Soto», no), y vale en todas las máquinas. Con la lista vacía (`[]`), el trabajo
+propio vale para todas. Sin la clave, es la persona de cada instalación: en un repositorio de equipo conviene decirla, o
+nadie que use telar podrá tener trabajo propio en su máquina.
+
+En la máquina de una que sí lo tiene, esas tareas salen en «mías», y un agente se las puede asignar sin impedimento.
+
+Cuando se cierra una tarea, las que la esperaban (`espera: tarea:far-3f9a`) vuelven a estar activas, con una línea en su historia que dice por qué.
+
+**Exigirlos al crear.** Con `rige: true`, telar no crea en ese repositorio una tarea abierta que no diga `cierra_cuando` y una
+de estas filas:
+
+| `quien_la_tiene` | qué más lleva |
+| --- | --- |
+| `agente` | `dueno`: el agente que la hace |
+| `persona` | `impedimento` (`<categoría> · <cuál>`) y `dueno`: la persona |
+| `persona` | `dueno`: alguien del equipo, si es trabajo propio suyo. No vale para las de `solo_con_impedimento` |
+| `tercero` | `espera`: a quién de afuera |
+| `nadie` | `estado: algun-dia`; o `espera: tarea:<id>`, la que tiene que cerrarse antes |
+
+(La que espera una decisión también la tiene una persona, pero nace a nombre de quien la trabaja: la decisión se plantea
+después, sobre ella.) Rige para quien sea, por cualquier camino: `crear`, `a_archivo`, `mover` desde otro repositorio o desde la
+carpeta única, la tarea que nace de una idea, y la página, que pregunta lo que falta. El rechazo dice qué falta, qué vale y la
+orden entera para repetirla ([contratos](contratos.md#lo-que-un-repositorio-exige-al-crear)). Una casilla que ya estaba hecha
+pasa igual: no la tiene nadie. Lo escrito a mano no se puede rechazar: lo dice `telar tareas validar`. Sin `rige`, o con
+`rige: false`, nada se rechaza; con otro valor tampoco, y telar lo avisa.
+
+En una carpeta de tareas solo se leen los archivos que se llaman como una: `<prefijo>-<4 cifras hexadecimales>.md`. Un
+`T672.md` (los números son de la carpeta de `[tipos.tarea]`) u otro `.md` que no sea el README no se lee, y telar lo
+dice (en la lista de tareas y en `telar tareas validar`). Para traer una de la carpeta de `[tipos.tarea]`, se le da un
+id del proyecto y el viejo va en `antes`.
+
+La sección `## Pendientes` del `README.md` de la carpeta es su índice: una línea por tarea abierta, `- [Pintar la
+torre](tareas/far-3f9a.md) · Faro · vence 2026-12-30`. telar escribe la de la tarea que crea, cambia o cierra, y ninguna
+otra. Una nueva entra en la lista ordenada por id: antes de la primera línea con un id mayor, o al final. Los ids son al
+azar, así que dos que escriben a la vez casi nunca tocan la misma línea. Si la lista no está ordenada, se inserta igual,
+sin reordenar lo que ya está, y nada exige el orden. Un agente la cierra diciendo con qué se sabe que está hecha o por qué no
+se hizo ([contratos](contratos.md#quién-cierra)); a la persona no se le exige. Al cerrarse, la tarea sale del índice y su archivo se queda donde
+está. Un README sin la sección no lleva índice, y nada se lo exige.
+
+Dos copias que agregan una tarea a la vez escriben la misma zona del README, y git choca. Para que no, el repositorio
+marca sus README en `.gitattributes`:
+
+```
+README.md   merge=telar-indice
+```
+
+Con eso, lo que telar sube (`telar commit`, `telar repos traer`) fusiona el índice solo: queda lo que agregó cada lado y
+sale lo que cerró cualquiera, y lo demás del README choca como siempre (contratos, `telar tareas indice`). telar define
+el driver en cada orden que rebasa, sin escribir en la configuración de nadie; quien no tiene telar fusiona como
+siempre. Para que también lo haga un `git pull` a mano, se define una vez en esa copia: `git config
+merge.telar-indice.driver "telar tareas indice --fusionar %O %A %B %L %P %S %X %Y"`. `telar doctor` avisa si un
+repositorio con tareas no marca sus README. `telar tareas indice [carpeta]` rehace el índice desde los archivos, y
+resuelve un choque que quedó dentro de él.
+
+`telar tareas validar [carpeta]` dice qué le falta a cada una, sin cambiar nada
+([contratos](contratos.md#telar-tareas-validar-carpeta---json)). Una casilla se pasa a su archivo con `telar objeto
+tarea:<id> a_archivo`. Una tarea se muda a otra carpeta, de este repositorio o de otro, con `telar objeto tarea:<id>
+mover --params '{"a": "<carpeta>"}'`: lleva el prefijo de allá, y si su id cambia, el de antes queda en `antes` y la
+sigue nombrando. En el origen no queda nada.
+
 ## Mapas de fechas: `.telar/fechas.yaml`
 
 `telar fechas` ([contratos](contratos.md#telar-fechas---json)) lee sin que nadie lo diga la tabla `## Cronograma` de
@@ -492,7 +865,7 @@ trae el suyo, con sus rutas relativas a sí mismo.
 
 Qué unidades del perfil son **productos** (lo que el equipo vende: servicios, cursos, productos de software) y cómo
 son sus **ideas**: las mejoras y expansiones que todavía no son trabajo comprometido. Lo leen `telar productos` y el
-módulo productos (una lista, un backlog y un tablero kanban):
+módulo productos (una lista, un backlog y un tablero kanban). La forma corta, de un solo tipo:
 
 ```yaml
 productos:
@@ -508,8 +881,53 @@ ideas:                           # todo opcional: estos son los valores de fábr
   tablero: [priorizada, en-curso, lanzada]   # las columnas del tablero
   campos: [valor, esfuerzo, origen, responsable]
   opciones: { valor: [alto, medio, bajo], esfuerzo: [alto, medio, bajo] }
-  area_tareas: ""                # el `area` de las tareas que nacen de una idea ("" la de fábrica)
+  mundo_tareas: ""               # el `mundo` de las tareas que nacen de una idea ("": el de la carpeta de su
+                                 #   producto). `area_tareas`, la de antes, se traduce
 ```
+
+**Varios tipos.** Lo que se vende no son solo servicios: también hay productos de software, que se construyen una vez y
+sirven a varios clientes. `productos:` puede ser una lista de tipos, cada uno con su `arquetipo`, su `nombre` y sus
+`campos` (un arquetipo, en un solo tipo); las ideas valen igual para todos. `telar productos` dice de qué tipo es cada
+uno (`arquetipo` y `tipo`, el `nombre` de su tipo) y la pestaña los separa:
+
+```yaml
+productos:
+  - arquetipo: servicio
+    nombre: servicios
+    campos: { area: "{ruta:-2}" }
+  - arquetipo: producto          # su ficha no es un proyecto: va en el tipo de los productos
+    nombre: productos
+    campos: { estado: "{frontmatter:estado}", dueno: "{frontmatter:dueno}" }
+```
+
+**La ficha de un producto** es su casa: su carpeta (`negocio/productos/<producto>/README.md`, con su `backlog/` como la
+de un servicio) dice qué es, su estado, quién lo lleva y sus repositorios. Lo demás de un producto está repartido: el
+servicio que lo vende, los negocios que lo ofrecen, los proyectos que lo implementan, las iniciativas que lo usan. Cada
+uno apunta al producto con un campo `referencia` (`producto: {tipo: referencia, a: producto}`, que escribe
+`producto: <carpeta>` en su frontmatter) y telar arma la vista inversa (arriba, «La vista inversa»): cada producto trae
+`apuntan`, por arquetipo.
+
+**Sus repositorios** son la excepción: los nombra la ficha, en su frontmatter, con la clave `repositorios` (vale en el
+documento de cualquier unidad). Una línea separada por comas, o una lista; cada uno es un remoto (`dueño/repo`, de
+GitHub, o una URL: `https://…`, `git@…`), una ruta de su repositorio donde se monta un clon aparte (escrita suelta, una
+que no tiene la forma `dueño/repo`: `clones/radar/`, `./x/y`), o un mapa con lo que haga falta (`remoto`, `ruta`,
+`nombre`):
+
+```yaml
+repositorios: "acme/observatorio, acme/radar"            # la forma corta: remotos, separados por comas
+repositorios:                                            # o una lista
+  - acme/observatorio
+  - { remoto: acme/radar, ruta: otros/radar-viejo }      # montado en otra carpeta que la del montaje
+  - https://git.example.org/acme/observatorio-api
+```
+
+Un clon no está en cada máquina: si está montado se decide en cada una. Dónde se monta un remoto lo dice el `montaje`
+del perfil de su repositorio (arriba, «El archivo entero»), un patrón con `{nombre}`, el nombre del repositorio remoto:
+con `montaje: "clones/{nombre}"`, `acme/radar` está montado si `clones/radar` existe, no está vacía y su `origin` es
+ese remoto (o no tiene); otro repositorio que se llame igual no cuenta. Con una `ruta` declarada, basta que su carpeta
+exista y no esté vacía. Telar dice de cada uno por dónde se abre: su carpeta, si está montado; si no, su sitio remoto
+(el declarado o, montado, el `origin` de su git). En `telar productos --json` y en `telar objeto`
+(`campos.repositorios`): `[{nombre, ruta, montado, remoto, abre}]`, con `abre` `carpeta`, `remoto` o `""`.
 
 `campos` puede ser también un mapa, con la forma de los campos de un arquetipo (arriba, «Los campos que se cambian»):
 `responsable: {tipo: persona, vacio: sin responsable}`, `valor: {tipo: lista, valores: [alto, medio, bajo]}`. Entonces
@@ -568,9 +986,15 @@ secciones.
 
 ## Errores
 
-Igual que la configuración: telar prefiere quejarse a adivinar. Una clave que no
-existe en este documento, un `tipo` desconocido, una regex inválida, un `comando`
-que es una cadena en vez de una lista, o una `ruta` que se sale de la raíz son
-`ErrorDePerfil`, con la ruta de la clave en el mensaje (`arquetipos.proyecto.ruta:
-…`). Un perfil a medias rompe todos los hilos a la vez, así que no se tolera a
-medias.
+Igual que la configuración: telar prefiere quejarse a adivinar. Un `tipo` desconocido, una regex inválida, un `comando`
+que es una cadena en vez de una lista, una `ruta` que se sale de la raíz o un valor que no sirve en una clave que telar
+conoce (`programa: "no"`) son `ErrorDePerfil`, con la ruta de la clave en el mensaje (`arquetipos.proyecto.ruta: …`). Un
+perfil a medias rompe todos los hilos a la vez, así que no se tolera a medias.
+
+**Una clave que este telar no conoce** en un arquetipo, en una sección o arriba del perfil no es un error: es un aviso, y
+el perfil carga igual, sin ella. El perfil de un equipo lo leen telares de varias versiones (cada máquina actualiza cuando
+puede), y una clave que llegó en una versión nueva (`montaje`) no puede dejar sin perfil a las que todavía no la
+tienen: en esas, el arquetipo se lee entero menos lo que no entienden. `telar doctor` y `telar perfil` (también en
+`--json`, `avisos`) dicen cuál es, dónde y de qué repositorio; si no es de un telar más nuevo, está mal escrita. En una
+acción, en cambio, una clave de más sigue siendo un error: una acción corre un comando, y un `confirmar` mal escrito no
+se deja pasar callado. En un campo, también (su forma la valida `telar.campos`).

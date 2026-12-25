@@ -76,7 +76,8 @@ def fuente(ini, frontmatter: dict) -> str:
 
 
 def arquetipos(config) -> set[str]:
-    """Los arquetipos que algún modo llama iniciativas (`iniciativas` de `[modos.<n>]`, con lo heredado), en minúsculas."""
+    """Los arquetipos que algún modo llama iniciativas (`iniciativas` de `[modos.<n>]`, con lo heredado), en minúsculas: la
+    forma de antes, que vale si no hay tipos declarados (telar.listas.es_iniciativa)."""
     from telar import modos
 
     salida: set[str] = set()

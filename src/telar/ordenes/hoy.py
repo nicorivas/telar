@@ -95,7 +95,14 @@ def _imprimir(r: servicio.Hoy, limite: int) -> None:
         ref = fila.ref[:18]
         print(f"  {_comun.tenue(f'{ref:<18}')} {casilla} {fila.texto[:ancho - 30]}")
     if len(r.pendientes) > limite:
-        print(_comun.tenue(f"  … y {len(r.pendientes) - limite} más (telar pendientes)"))
+        print(_comun.tenue(f"  … y {len(r.pendientes) - limite} más (telar objeto tarea:)"))
+    if r.proximas:
+        print(_comun.tenue(f"  {len(r.proximas)} {'próxima' if len(r.proximas) == 1 else 'próximas'}: todavía no toca "
+                           "(telar objeto tarea: --proximas)"))
+
+    if r.cierres:
+        print(_comun.tenue(f"  {len(r.cierres)} {'cierre inferido' if len(r.cierres) == 1 else 'cierres inferidos'} por confirmar "
+                           "(telar objeto tarea: --inferidas)"))
 
     if r.tiempo.hilos:
         arriba = sorted(r.tiempo.hilos.items(), key=lambda kv: -kv[1])[:4]

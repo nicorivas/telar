@@ -4,7 +4,7 @@
 //
 // De arriba abajo: de qué se habla (la entidad, que va como contexto), a quién (su hilo, uno nuevo para ella, un agente
 // o un hilo que ya existe: abierto, cerrado o, plegados al final, los archivados, que se retoman al mandarles), la skill (opcional: las de quien la recibe) y la instrucción escrita; abajo, lo que le va a
-// llegar, tal cual. ⌘⏎ la manda (`telar actuar`, POST /actuar); la casilla de abajo la deja escrita en la entrada del
+// llegar, tal cual. ⌘⏎ la manda (`POST /actuar`); la casilla de abajo la deja escrita en la entrada del
 // hilo, sin mandar. Adónde iría «su hilo» lo dice telar (POST /actuar/adonde), y llega después de abrirse la ventana.
 // Lo escrito y no mandado queda como borrador de esa entidad: abrirla otra vez, desde donde sea, lo trae de vuelta.
 // En vez de una entidad (o además), lo que se habla puede ser un texto: el contexto libre que manda la pestaña de un
@@ -15,6 +15,8 @@
 import * as cli from '../cli';
 import { modelo } from '../modelo';
 import { barraDeBuscar } from './buscadores';
+import { marcado } from './si-no';
+import { siNo } from '../componentes/si-no';
 import { guardar as guardarEscrito, leer as leerEscrito } from './guardado';
 import { C, I } from './iconos';
 import * as ui from './ui';
@@ -170,7 +172,7 @@ function deCerrado(nombre: string): cli.JsonAdonde | undefined {
     return g && Date.now() - g.hora < 5 * 60_000 ? g.r : undefined;
 }
 
-/** Un hilo sin ventana (cerrado o archivado), en palabras: dónde se retoma, según telar (lo que hace `telar actuar`):
+/** Un hilo sin ventana (cerrado o archivado), en palabras: dónde se retoma, según telar (lo que hace `POST /actuar`):
  *  aquí con su conversación, de nuevo si su conversación ya no está, o en la máquina donde vive, por el bus. */
 function retoma(cual: string, a: cli.JsonAdonde): string {
     if (a.falta) return `${cual}: ${a.falta}`;
@@ -234,10 +236,8 @@ export async function abrir(p: Pedido, alMandar?: () => void): Promise<cli.JsonA
     // a la izquierda; «⌘⏎ mandar» y «⎋ cancelar», en celdas
     const pie = el('div', 'ventana-pie botonera');
     const izq = el('span', 'botonera-izq');
-    const solo = el('label', 'solo');
-    const caja = el('input'); caja.type = 'checkbox';
-    solo.append(caja, el('span', '', 'dejarla escrita, sin mandar'));
-    izq.append(solo);
+    izq.insertAdjacentHTML('beforeend', siNo({ si: false, texto: 'dejarla escrita, sin mandar', clases: ['solo'] }));
+    const solo = izq.querySelector<HTMLButtonElement>('.solo')!;
     pie.append(izq);
     pie.insertAdjacentHTML('beforeend', boton({ texto: 'mandar', tecla: '⌘⏎', datos: { mandar: '' }, ayuda: 'mandarla a quien elegiste' })
         + boton(botonCancelar('cancelar', null)));
@@ -408,7 +408,7 @@ export async function abrir(p: Pedido, alMandar?: () => void): Promise<cli.JsonA
         cerrar();
         alMandar?.();
         const pedido: cli.PedidoInstruccion = {
-            direccion, skill, nota: nota.value.trim(), escribir: !solo.hidden && caja.checked,
+            direccion, skill, nota: nota.value.trim(), escribir: !solo.hidden && marcado(solo),
             ...(p.fila ? { fila: p.fila } : {}), ...(d === NUEVO ? { nuevo: true } : d ? { a: d } : {}),
             ...(d === NUEVO && !conEntidad && p.nombre ? { nombre: p.nombre } : {}),
             ...(libre ? { contexto: libre } : {}),

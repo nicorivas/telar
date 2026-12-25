@@ -244,14 +244,15 @@ class ElRegistroYLaCasillaViajan(Prueba):
         aqui.publicar("Aspas")
         r = mudanza.registro_de(aqui, "Aspas")
         self.assertEqual(r, {"padre": "Taller", "etiquetas": ["cliente", "urgente"], "prioridad": 1, "esfuerzo": "high",
-                             "publico": True, "borradores": []})
+                             "publico": True, "notas": [], "borradores": []})
         # allá había un registro viejo del mismo hilo: queda el que trae
         alla.colgar("Aspas", "Otro")
         alla.etiquetar("Aspas", ["vieja"])
         self.assertEqual(mudanza.aplicar_registro(alla, "Aspas", json.loads(json.dumps(r))), [])
         self.assertEqual(mudanza.registro_de(alla, "Aspas"), r)
         # sin padre ni etiquetas allá tampoco
-        sin = {"padre": "", "etiquetas": [], "prioridad": None, "esfuerzo": "", "publico": False, "borradores": []}
+        sin = {"padre": "", "etiquetas": [], "prioridad": None, "esfuerzo": "", "publico": False, "notas": [],
+               "borradores": []}
         mudanza.aplicar_registro(alla, "Aspas", sin)
         self.assertEqual(mudanza.registro_de(alla, "Aspas"), sin)
 

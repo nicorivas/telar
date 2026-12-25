@@ -1,77 +1,69 @@
 // Táctica: la vista de partida, la que contesta «¿qué hago ahora?» (docs/propuestas/orden-por-modos.md, paso 3). Se ve
 // en el catálogo (/componentes#tactica) con datos inventados, y en la página como la pestaña «táctica» con lo de
-// verdad. Absorbe «ahora», el foco de tareas y «te esperan»:
+// verdad. Absorbe «ahora» y «te esperan» (que ya se fueron: 3-dic-2026) y el foco de tareas:
 //
-//   TÁCTICA  12 por decidir                                             ≡ ↻   ← el único número de la página
-//   AHORA                                                                      el bloque en curso: una reunión con su
-//   ● Revisión de diseño                                        quedan 45min    ficha, un bloque del plan con su paso,
-//     se decide: la paleta del sitio · preparación · 4 personas                 o lo libre y lo que cabe en ello
-//   EN VIVO                                    │ HACER · 2 te piden       4  ← un hilo detenido en su turno
-//     pregunta ¿Qué foto va en la vitrina?     │ Colegio del Valle · 1          a la derecha, Hacer: primero lo que un
-//   DECIDIR · 2                            1   │ ● rápida Firmar la cotización   agente pide que hagas (destraba a alguien),
-//   Colegio del Valle · 1                      │ hoy · hasta 3                   por cuenta y por peso; después lo de hoy
-//   ● ¿Aceptamos el 12% o un 8%?  el colegio…  │ ▢ 15:00 Comité · prepararla     (la reunión si hay algo que preparar, el
-//     ○ el 12%  ● un 8% recomendada            │   rápida Mandar el pedido       plan, lo que vence), con su tamaño
-//   APROBAR · 1                            2   │                              ← a la izquierda, lo que un agente espera de
-//   Feria del Libro · 1                        │                                la persona en tres vías (VIAS, cada una con
-//   ● el stand doble ($2,4M)      vence el jue │                                su tecla: la recorre en «Contestar»), por
-//     ▤ presupuesto.md · enviar · editar · descartar                            cuenta y por peso: decidir, con sus
-//   CERRAR · 2                             3   │                                opciones; aprobar, con lo que dejó hecho;
-//   SIN CLASIFICAR · 3                         │                                cerrar, con su prueba. Lo que el agente no
-//   CONTESTADAS · 2 esperando   pasada 15:00   │                                dijo qué pide, sin clasificar, al final; y
-//   ○ El boletín · el lunes 1         11:20 ▷  │                                lo que contestaste y espera al agente (sale
-//   ◐ Papel de regalo  encargada 11:42 ▷       │                                de cada tarea), con «revisar ya» (▷)
-//   todo lo demás: 2 mensajes entre hilos retenidos · 54 tareas · ver todo
+//   TÁCTICA  12 por decidir                                                   ≡ ↻   ← el único número de la página
+//   AHORA                                                                            el bloque en curso: una reunión con su
+//   ● Revisión de diseño                                              quedan 45min    ficha, un bloque del plan con su paso,
+//     se decide: la paleta del sitio · preparación · 4 personas                       o lo libre y lo que cabe en ello
+//   DECIDIR · 14                              1  │ HACER · 5            ← a la izquierda, lo que solo ella puede elegir:
+//   ● compromiso  ¿Aceptamos el 12%? · El pedido…  │ pago   La cuota del stand · clave      las tres primeras, una línea
+//                                  el colegio hoy  │ firma  La cotización · el colegio      cada una; un clic la abre en
+//   ◐ terceros    ¿Sale así la carta? · El boletín │ hoy · hasta 3                          «Contestar» (con su contexto y
+//             le escribiste hace 5 min · vence hoy │ ▢ 15:00 Comité · …                     su tarea al lado): desde la
+//   ○ criterio    ¿Qué día sale? · El boletín      │   rápida Mandar…                       línea no se contesta. Todas,
+//   +11 más en decisiones                          │                                        en la pestaña «decisiones»
+//   ▸ 1 para después                               │                                        (decisiones.ts). Arriba, los
+//   CONTESTADAS · 2 esperando      pasada 15:00    │                                        hilos detenidos (en vivo, en su
+//   ○ El boletín · el lunes 1            11:20 ▷   │                                        tarjeta); al final, lo dejado
+//   todo lo demás: 54 tareas · ver todo                                                     para después y lo contestado que
+//                                                                                   espera al agente («revisar ya»)
+//                                                                                   A la derecha, Hacer: primero las tareas
+//                                                                                   que son suyas por un impedimento (un
+//                                                                                   pago, una firma…), con él a la vista, y
+//                                                                                   después lo de hoy, con su tamaño. Su
+//                                                                                   número cuenta lo que lista
 //
-// El orden de las vías y de Hacer lo da la urgencia (vistas/dashboard/urgencia.ts), y cada fila dice por qué está donde
-// está («espera el colegio», «vence el vie», «venció el 14-nov»): el componente no ordena, solo pone los topes. El color de
-// ese porqué lo dicen solo una fecha dura y una persona que espera hoy. Cada fila dice lo que hay que decidir, no el título
-// de la tarea (ese va en el globo); su peso, si el agente lo declaró, es el círculo de su primera ranura (alto lleno, medio
-// a medias, bajo un aro). Lo que no cabe en un tope queda en «+N más»; el pie lleva a todo lo demás.
+// El orden de Decidir y de Hacer lo da la urgencia (vistas/dashboard/urgencia.ts), y cada fila dice por qué está donde está
+// («espera el colegio», «vence el vie», «venció el 14-nov»): el componente no ordena, solo pone los topes. El color de ese
+// porqué lo dicen solo una fecha dura y una persona que espera hoy. Cada decisión dice lo que hay que decidir, y después su
+// tarea; su peso (o su urgencia) es el círculo de su primera ranura (alto lleno, medio a medias, bajo un aro). Lo que no
+// cabe en un tope queda en «+N más»; el pie lleva a todo lo demás.
 //
-// Tres disposiciones para elegir (DISPOSICIONES): en columna; con las vías y Hacer lado a lado donde caben; y con Ahora en
-// una franja de una línea. Lo que se ve es de los componentes de siempre: el ítem (cada fila; la cabecera de una cuenta,
-// un submenú), la tarjeta (la ficha de ahora), las señales (los círculos), y la barra de la pantalla; lo que va bajo una
-// fila (las opciones, lo que dejó hecho, la prueba), una línea propia (`tac-detalle`). Da HTML; los
-// clics llevan `data-accion` (`tactica-…`) y `data-valor`, como las filas del dashboard (las de fábrica, `tactica-…`, las
-// atiende quien la usa; una fila puede traer las suyas: la de una tarea, las de su fila de siempre). Cómo se ve:
-// media/css/tactica.css. En la página la dibuja vistas/dashboard/tactica.ts, con lo que espera de verdad, el día y el plan.
+// Tres disposiciones para elegir (DISPOSICIONES): en columna; con Decidir y Hacer lado a lado donde caben; y con Ahora en
+// una franja de una línea. Lo que se ve es de los componentes de siempre: el ítem (cada fila),
+// la tarjeta (la ficha de ahora; la de decisión, de un hilo detenido), las señales (los círculos), y la barra de la
+// pantalla. Da HTML; los clics llevan `data-accion` (`tactica-…`) y `data-valor`, como las filas del dashboard (las de
+// fábrica, `tactica-…`, las atiende quien la usa; una fila puede traer las suyas: la de una tarea, las de su fila de
+// siempre). Cómo se ve: media/css/tactica.css. En la página la dibuja vistas/dashboard/tactica.ts, con lo que espera de
+// verdad, el día y el plan.
 
 import { esc } from '../estilo';
 import { I } from '../web/iconos';
-import { circulo } from './circulo';
 import { item, type Accion, type Pieza, type Tono } from './item';
+import * as S from './senales';
 import type { Barra } from './pantalla';
+import { tarjetaDeDecision } from './decision';
 import { tarjeta } from './tarjeta';
+import type { FilaTarjeta } from './tarjeta';
 
 /** Cómo se reparten los tres bloques. */
 export type Disposicion = 'columna' | 'lado' | 'franja';
 export const DISPOSICIONES: readonly { clave: Disposicion; nombre: string; que: string }[] = [
-    { clave: 'columna', nombre: 'en columna', que: 'Ahora, las vías y Hacer uno debajo del otro, en todos los anchos' },
-    { clave: 'lado', nombre: 'lado a lado', que: 'Ahora arriba, de borde a borde, con su ficha; las vías y Hacer lado a lado donde caben (en el teléfono, en columna)' },
-    { clave: 'franja', nombre: 'Ahora en una franja', que: 'Ahora en una sola línea: qué es, lo que se decide o lo que cabe, y cuánto queda (la ficha se abre con un clic); las vías y Hacer lado a lado donde caben' },
+    { clave: 'columna', nombre: 'en columna', que: 'Ahora, Decidir y Hacer uno debajo del otro, en todos los anchos' },
+    { clave: 'lado', nombre: 'lado a lado', que: 'Ahora arriba, de borde a borde, con su ficha; Decidir y Hacer lado a lado donde caben (en el teléfono, en columna)' },
+    { clave: 'franja', nombre: 'Ahora en una franja', que: 'Ahora en una sola línea: qué es, lo que se decide o lo que cabe, y cuánto queda (la ficha se abre con un clic); Decidir y Hacer lado a lado donde caben' },
 ];
 
-/** Cuántas cuentas se ven en cada vía y cuántas filas en Hacer; lo demás, en «+N más». */
+/** Cuántas decisiones se ven en Decidir, y cuántas filas en Hacer de lo que tiene un impedimento y de lo de
+ *  hoy; lo demás, en «+N más». */
 export const TOPE_DECIDIR = 3;
+export const TOPE_PEDIDAS = 6;
 export const TOPE_HACER = 3;
 
-/** Las vías de lo que espera a la persona, en su orden: qué le pide cada una y su tecla (recorrerla en «Contestar»). La
- *  clave es el valor de `pide=` que declara el agente (urgencia.ts, CAMPOS). Lo que pide hacer (`hacer-tu`) no es una vía:
- *  va primero en Hacer, con la suya (VIA_HACER). */
-export type Via = 'decidir' | 'aprobar' | 'cerrar' | 'hacer-tu';
-export const VIAS: readonly { clave: Via; nombre: string; tecla: string; que: string }[] = [
-    { clave: 'decidir', nombre: 'decidir', tecla: '1', que: 'elegir entre opciones' },
-    { clave: 'aprobar', nombre: 'aprobar', tecla: '2', que: 'lo que el agente dejó hecho: enviarlo, editarlo o descartarlo' },
-    { clave: 'cerrar', nombre: 'cerrar', tecla: '3', que: 'lo que ya pasó: confirmarlo con su prueba' },
-];
-/** Lo que un agente pide que haga la persona (un pago, una firma, una llamada, estar): primero en Hacer, con su tecla. */
-export const VIA_HACER = { clave: 'hacer-tu', nombre: 'hacer', tecla: '4', que: 'lo que solo tú puedes, y lo de hoy' } as const;
-/** Lo que el agente no dijo qué pide: va aparte, al final, sin adivinar. */
-export const SIN_CLASIFICAR = 'sin-clasificar';
-
-/** Una vía armada: sus cuentas, ya en su orden. */
-export interface Carril { clave: Via | typeof SIN_CLASIFICAR; cuentas: Cuenta[] }
+/** Los dos bloques: Decidir, con su tecla (las recorre en «Contestar»), y Hacer. */
+export const DECIDIR = { clave: 'decidir', nombre: 'decidir', tecla: '1', que: 'lo que solo tú puedes elegir: cada una detiene una tarea' } as const;
+export const HACER = { clave: 'hacer', nombre: 'hacer', que: 'lo que solo tú puedes hacer, con su impedimento, y lo de hoy' } as const;
 
 /** Por qué una fila está donde está (lo da la urgencia: `porque`, vistas/dashboard/urgencia.ts): va al final de la fila. */
 export interface Porque { texto: string; tono?: Tono }
@@ -80,7 +72,7 @@ export interface Porque { texto: string; tono?: Tono }
 export interface Decision {
     /** su dirección (`pregunta:…`, `tarea:T12`, `permiso:Hilo`): lo que abre «Contestar» */
     id: string;
-    /** de un hilo detenido, su clase (permiso, pregunta) y su color; en una vía no va: la vía ya lo dice */
+    /** de un hilo detenido, su clase (permiso, pregunta) y su color; en Decidir no va */
     palabra?: string;
     tono?: Tono;
     /** lo que hay que decidir: la pregunta o la propuesta del agente (no el título de la tarea: ese, en `ayuda`); de un
@@ -89,24 +81,71 @@ export interface Decision {
     /** de otra máquina */
     maquina?: string;
     /** cuánto pesa, si el agente lo declaró, y por qué */
-    peso?: { nivel: 'alto' | 'medio' | 'bajo'; porque?: string };
+    peso?: { nivel: 'alto' | 'medio' | 'bajo'; porque?: string; /** no lo declaró: es la urgencia con que se planteó */ urgencia?: boolean };
     porque?: Porque;
     /** cuánto lleva esperando (de un hilo detenido): «4m» */
     edad?: string;
     /** lo que dice al pasar el mouse: el título, el peso, lo que dejó el agente */
     ayuda?: string;
-    /** decidir: las opciones cerradas, si vienen (una pregunta del módulo), con la recomendada */
-    opciones?: { id: string; texto: string; recomendada?: boolean }[];
-    /** aprobar: lo que dejó hecho (un archivo, un enlace) y dónde se abre */
-    artefacto?: { nombre: string; direccion: string };
-    /** lo que pide hacer: cuánto toma (el tamaño de su tarea) */
-    tamano?: '' | 'rapida' | 'larga';
-    /** cerrar: cómo se cierra (hecha, caduca, descartada) y su prueba (lo que dice el agente) */
+    /** lo que hay que mirar para decidir (el documento, el borrador, el diff) y dónde se abre cada cosa */
+    material?: { nombre: string; direccion: string }[];
+    /** por qué es de la persona: «sale a otras personas», «es irreversible»; y en una palabra, para su línea («terceros») */
+    motivos?: string[];
+    cortos?: string[];
+    /** llegó sin el contexto entero (es de antes de que telar lo exigiera): lo dice */
+    sinContexto?: boolean;
+    /** de un cierre propuesto (de antes): cómo se cierra (hecha, caduca, descartada) y su prueba (lo que dice el agente) */
     como?: string;
     prueba?: string;
     /** de una tarea: lo de su fila de siempre al pasar el mouse (otra fecha), antes de «abrirla donde vive» */
     acciones?: Accion[];
+
+    // ── lo de su línea (`filaDecision`: la de Decidir y la de la pestaña «decisiones») ──
+    /** la tarea que detiene; sin ella, de dónde es (su cliente, su proyecto) */
+    tarea?: { titulo: string; direccion: string };
+    donde?: string;
+    /** una decisión de antes, que no cuelga de ninguna tarea: lo dice */
+    sinTarea?: boolean;
+    /** quién la plantea («Faro») */
+    de?: string;
+    /** la persona le escribió a ese hilo después de que la planteó: «hace 5 min». Es un hecho: no dice que se resolvió */
+    escribiste?: string;
+    /** se puede decir que ya no aplica (`tactica-no-aplica`) */
+    retirable?: boolean;
+
+    // ── lo de su tarjeta (`tarjetaDecision`: la de un hilo detenido) ──
+    /** lo que dice el agente además de lo que pide (lo de antes de «falta:»; de un cierre, su prueba): unas líneas */
+    contexto?: string;
+    /** de dónde viene (la tarea, la pregunta, el hilo): un clic lo abre donde vive */
+    fuente?: { texto: string; direccion: string };
+    /** desde cuándo espera: «hace 2 d» */
+    desde?: string;
+    /** la fecha dura, si el porqué no la dice (lo dice una persona que espera): «fecha dura: 19-nov» */
+    dura?: string;
+    /** las acciones, una fila cada una: un clic contesta (o abre «Contestar» con ella elegida); la última, otra respuesta */
+    filas?: FilaTarjeta[];
+    /** «leer más»: si está abierto, y lo que dice (la propuesta entera y la ficha de «Contestar»: HTML de confianza) */
+    leer?: { abierto: boolean; html?: string };
+    /** mandándose (con qué fila) o lo que no salió */
+    envio?: Envio;
+    /** lo de toda decisión (componentes/decision.ts): qué destraba contestarla y hasta cuándo sirve; conversarla con quien
+     *  preguntó, si se conversa */
+    destraba?: string;
+    vence?: string;
+    /** el momento contra el que se mide cuánto le queda (el de la vista que la armó) */
+    ahora?: number;
+    conversar?: Accion;
 }
+
+/** Lo que la persona dejó para después («ahora no» en una tarjeta): no está en Decidir hasta que vuelve (`vuelve`: «mañana
+ *  a las 06:00»), o hasta que el agente deje otra cosa. */
+export interface ParaDespues { id: string; titulo: string; vuelve: string; maquina?: string; ayuda?: string }
+
+/** La clave con que se despliega «N para después» (como una cuenta: `tactica-cuenta`). */
+export const DESPUES = 'despues';
+
+/** Lo que pasa al apretar una fila de una tarjeta: se está mandando (la opción), o no salió (por qué). */
+export type Envio = { estado: 'enviando'; fila: string } | { estado: 'falla'; texto: string };
 
 /** Una tarea que contestaste y que espera al agente (`telar esperas`, `contestadas`: sale de su historia, así que
  *  sobrevive a recargar): lo que contestaste y cuándo, y si se la encargaste ya («hazte cargo ya» en «Contestar», o
@@ -134,10 +173,6 @@ export interface Contestada {
  *  su color si importa (pasando ahora; pausada o sin pasada, un cuidado) y lo demás en su globo. */
 export interface Pasada { texto: string; tono?: Tono; ayuda: string }
 
-/** Las decisiones de una cuenta (un cliente o un proyecto), ya en su orden: la primera se ve, las demás al desplegar. La
- *  clave vacía es «sin cuenta». */
-export interface Cuenta { clave: string; nombre: string; decisiones: Decision[] }
-
 /** Lo que hace un clic en una fila: su acción y su valor (`data-accion`, `data-valor`). */
 export interface Clic { accion: string; valor?: string }
 
@@ -155,6 +190,8 @@ export interface Quehacer {
     tamano?: '' | 'rapida' | 'larga';
     /** lo que pide antes, en pocas letras (va al final de la fila): «prepararla», «el foco del día» */
     nota?: string;
+    /** de una tarea de la persona, por qué no la hace un agente: su categoría en una palabra («pago») y su detalle */
+    impedimento?: { que: string; detalle?: string };
     porque?: Porque;
     /** lo que dice al pasar el mouse (si no, el título y la nota) */
     ayuda?: string;
@@ -183,11 +220,51 @@ export interface Ahora {
     datos?: Pieza[];
     /** lo que se le hace: entrar, ver la preparación */
     acciones?: Accion[];
-    /** lo que hace un clic en la ficha (de fábrica, `tactica-ahora`) */
-    clic?: Clic;
     /** en lo libre: lo que cabe, ya dicho (`queCabe`) */
     caben?: string;
+    /** lo demás del bloque, para desplegar (un clic en la cabecera de Ahora o en su ficha: `tactica-ahora`); sin él, Ahora
+     *  no se despliega */
+    detalle?: DetalleAhora;
 }
+
+/** Un documento que Ahora muestra desplegada (la preparación, lo que dejó la minuta anterior): su ruta, que abre un clic
+ *  (`abrir`), y lo que dice, en HTML de confianza (markdown ya dibujado). */
+export interface DocAhora { html: string; abrir: Clic }
+
+/** Ahora desplegada: lo que la pestaña «ahora» mostraba del bloque y la ficha no dice (la pestaña se fue el 3-dic-2026).
+ *  Se dibuja en este orden, que es el de importancia que tenía allá: en una reunión, la ficha del plan, con quién, la
+ *  preparación, la minuta anterior, las tareas del bloque, el proyecto y el foco en una línea; en un bloque estratégico,
+ *  el foco entero, las tareas y el proyecto; en el cierre del día, sus resultados. */
+export interface DetalleAhora {
+    /** en lo libre, el bloque que viene, del que es lo demás: «15:00 Comité · empieza en 45min» */
+    viene?: string;
+    /** lo que se le hace al que viene (en el que está, van en la ficha): prepararla, entrar (un enlace: `url`) */
+    acciones?: { texto: string; clic?: Clic; url?: string; ayuda?: string }[];
+    /** de una reunión, la ficha que deja el plan (lo que se decide ya va en la ficha, salvo en la que viene) */
+    ficha?: { decidir?: string; resultado?: string; llevar?: string[]; pedir?: string[]; riesgo?: string; nota?: string };
+    /** con quiénes (sus nombres) y dónde */
+    personas?: string[];
+    lugar?: string;
+    /** el foco del día: entero en un bloque estratégico; en los demás, una línea al final (`corto`) */
+    foco?: { prioridad?: string; bloque?: string; paso?: string; terminado?: string; pregunta?: string; corto?: boolean };
+    /** de una reunión: la preparación más reciente y lo que la minuta anterior dejó «para la próxima» */
+    preparacion?: DocAhora;
+    minuta?: DocAhora;
+    /** las tareas que el plan pone en el bloque, como las de Hacer */
+    tareas?: Quehacer[];
+    /** su proyecto: su nombre (un clic lo abre en proyectos), su «## Estado» (HTML de confianza), sus primeros pendientes y
+     *  cuántos tiene */
+    proyecto?: { nombre: string; abrir: Clic; estado?: string; pendientes: Quehacer[]; total: number };
+    /** de una reunión, por qué no hay proyecto: «no sé de qué proyecto es…» */
+    sinProyecto?: string;
+    /** del cierre del día: los resultados del plan, con lo que dijo de cada uno la retrospectiva */
+    resultados?: { texto: string; como?: string }[];
+    /** se está leyendo lo del proyecto (la preparación, la minuta, sus pendientes) */
+    cargando?: boolean;
+}
+
+/** Cuántos pendientes del proyecto se ven en Ahora desplegada; los demás, en «+N más en proyectos». */
+export const TOPE_PENDIENTES_AHORA = 6;
 
 /** Todo lo demás, que no es de ahora: cada fuente con su cuenta (o lo que dice de sí: «3 chats sin leer»), y lleva a
  *  Todo (o a su pestaña: `clic`). Sin cuenta ni texto, va su nombre. */
@@ -195,14 +272,17 @@ export interface Resto { clave: string; nombre: string; cuenta?: number; texto?:
 
 export interface Tactica {
     ahora: Ahora;
-    /** lo que espera de la persona, en sus vías (VIAS, y al final lo sin clasificar), cada una por cuenta y ya en su orden */
-    vias: Carril[];
-    /** lo que un agente pide que haga la persona, por cuenta y en su orden: primero en Hacer */
-    hacerTu?: Cuenta[];
-    /** los hilos detenidos en su turno (un permiso, una pregunta en vivo): arriba de las vías */
+    /** lo que la persona tiene que decidir, ya en su orden */
+    decidir: Decision[];
+    /** las tareas que son suyas por un impedimento (y lo que un agente le dejó preparado, de antes), en su orden: primero
+     *  en Hacer */
+    pedidas?: Quehacer[];
+    /** los hilos detenidos en su turno (un permiso, una pregunta en vivo): arriba de Decidir */
     vivo?: Decision[];
-    /** las cuentas desplegadas (`<vía>|<cuenta>`) */
+    /** lo desplegado: un bloque entero (`todasDe`), lo de abajo */
     abiertas?: readonly string[];
+    /** lo que dejaste para después («ahora no»): al final de Decidir, en una línea que lo despliega */
+    despues?: ParaDespues[];
     /** lo que contestaste y espera al agente, lo más reciente primero; cuándo pasa; y quién es (para los globos) */
     contestadas?: Contestada[];
     pasada?: Pasada;
@@ -213,7 +293,7 @@ export interface Tactica {
     sinPlan?: boolean;
     resto: Resto[];
     disposicion?: Disposicion;
-    /** con Ahora en una franja: la franja abierta, con la ficha */
+    /** Ahora desplegada (con su `detalle`); en una franja, además, la ficha abierta */
     abierta?: boolean;
 }
 
@@ -222,12 +302,8 @@ export const MIN_POR_DECISION = 2;
 /** Cuánto toma una tarea rápida: media hora o menos. */
 export const MIN_RAPIDA = 30;
 
-/** Cuántas decisiones tiene una vía (o unas cuentas). */
-export const cuantas = (cuentas: readonly Cuenta[]): number => cuentas.reduce((n, c) => n + c.decisiones.length, 0);
-
-/** Cuántas cosas esperan a la persona: el único número de la página. Todas las de todas las vías, y los hilos detenidos. */
-export const porDecidir = (vias: readonly Carril[], vivo: readonly Decision[] = []): number =>
-    vias.reduce((n, v) => n + cuantas(v.cuentas), vivo.length);
+/** Cuántas esperan a la persona: las decisiones y los hilos detenidos. */
+export const porDecidir = (ds: readonly Decision[], vivo: readonly Decision[] = []): number => ds.length + vivo.length;
 
 /** «45min», «1h», «1h 20». */
 export function minutos(m: number): string {
@@ -272,66 +348,83 @@ export const LLENO_PESO = { alto: 1, medio: .5, bajo: 0 } as const;
 /** El peso de una decisión, en su ranura: un círculo chico en el color del texto (el color es para la urgencia); sin
  *  peso declarado, nada. */
 export function piezaPeso(p: Decision['peso']): Pieza | null {
-    return p ? { circulo: { tam: 'chico', lleno: LLENO_PESO[p.nivel] }, ayuda: `peso ${p.nivel}${p.porque ? `: ${p.porque}` : ''}` } : null;
+    return p ? { circulo: { tam: 'chico', lleno: LLENO_PESO[p.nivel] }, ayuda: dicePeso(p) } : null;
 }
+const URGENCIA = { alto: 'alta', medio: 'media', bajo: 'baja' } as const;
+/** El peso, dicho: «peso alto: el pedido del año», o «urgencia media» si es la que trae la decisión. */
+export const dicePeso = (p: NonNullable<Decision['peso']>): string =>
+    (p.urgencia ? `urgencia ${URGENCIA[p.nivel]}` : `peso ${p.nivel}${p.porque ? `: ${p.porque}` : ''}`);
 
-/** Lo que va bajo una fila de una vía, en una línea: de decidir, sus opciones (la recomendada marcada; un clic la abre
- *  en «Contestar»); de aprobar, lo que dejó hecho y enviar, editar o descartar; de cerrar, su prueba y confirmarlo. */
-function detalle(d: Decision, via: Carril['clave']): string {
-    const enlace = (accion: string, valor: string, html: string, ayuda: string, clase = '') =>
-        `<a class="tac-accion${clase ? ` ${clase}` : ''}" data-accion="${esc(accion)}" data-valor="${esc(valor)}" title="${esc(ayuda)}">${html}</a>`;
-    if (via === 'decidir' && d.opciones?.length) {
-        return `<div class="tac-detalle tac-opciones">${d.opciones.map(o => enlace('tactica-opcion', JSON.stringify([d.id, o.id]),
-            `${circulo({ tam: 'chico', lleno: o.recomendada ? 1 : 0 })} ${esc(o.texto)}${o.recomendada ? ' <span class="tac-reco">recomendada</span>' : ''}`,
-            `elegir «${o.texto}»${o.recomendada ? ' (la recomienda el agente)' : ''}`, o.recomendada ? 'recomendada' : '')).join('')}</div>`;
-    }
-    if (via === 'aprobar') {
-        const hecho = d.artefacto ? enlace('tactica-ver', d.artefacto.direccion, `<span class="i">${I.documento}</span> ${esc(d.artefacto.nombre)}`,
-            `abrir lo que dejó hecho: ${d.artefacto.direccion}`, 'tac-artefacto') : '';
-        const que = ([['enviar', 'aprobarlo: el agente lo manda'], ['editar', 'cambiarlo antes: dile qué'], ['descartar', 'no va: el agente lo deja']] as const)
-            .map(([k, ayuda]) => enlace('tactica-aprobar', JSON.stringify([d.id, k]), k, ayuda, `tac-${k}`)).join('');
-        return `<div class="tac-detalle tac-aprobar">${hecho}${que}</div>`;
-    }
-    if (via === 'cerrar') {
-        return `<div class="tac-detalle tac-cerrar">${d.prueba ? `<span class="tac-prueba" title="${esc(d.prueba)}">${esc(d.prueba)}</span>` : ''}`
-            + `${enlace('tactica-cerrar', d.id, 'confirmar', `cerrarla${d.como ? ` como ${d.como}` : ''}`, 'tac-confirmar')}</div>`;
-    }
-    return '';
-}
-
-/** Una fila de lo que espera: su peso (si lo tiene), lo que hay que decidir y por qué está ahí; delante, de un hilo
- *  detenido su clase, de lo que pide hacer el tamaño y de cerrar cómo; y debajo, lo de su vía (`detalle`). Un clic abre
- *  «Contestar». */
-export function filaDecision(d: Decision, via: Carril['clave'] | 'vivo' = 'vivo'): string {
-    const prefijo: Pieza[] = d.palabra ? [{ texto: d.palabra, tono: d.tono }]
-        : via === 'hacer-tu' && d.tamano ? [{ texto: d.tamano === 'rapida' ? 'rápida' : 'larga', tono: 'tenue' }]
-            : via === 'cerrar' && d.como ? [{ texto: d.como, tono: 'tenue' }] : [];
+/** Una decisión en una línea, la de Decidir y la de la pestaña «decisiones»: su peso, por qué es suya en una palabra, lo que
+ *  hay que decidir y la tarea que detiene; al final, si le falta la tarea o el contexto (una de antes), si ella le escribió
+ *  al hilo después de que la planteó, quién la plantea (`conQuien`: en la pestaña, donde cabe) y por qué está donde está.
+ *  Un clic la abre en «Contestar»; desde aquí no se contesta: decidir pide verla. Lo que sí se hace desde la línea es decir
+ *  que ya no aplica, otra fecha de su tarea y abrirla. Mientras se manda, su círculo gira; si no salió, lo dice. */
+export function filaDecision(d: Decision, conQuien = false): string {
+    const enviando = d.envio?.estado === 'enviando';
+    const falla = d.envio?.estado === 'falla' ? d.envio.texto : '';
+    const pieza = (texto: string, clase: string, ayuda = '') => `<span class="${clase}"${ayuda ? ` title="${esc(ayuda)}"` : ''}>${esc(texto)}</span>`;
+    const porque = meta(d.porque)?.html ?? '';
+    const fin = falla ? [pieza('no salió', 'tac-porque tono-peligro', falla)] : [
+        d.sinTarea ? pieza('sin tarea', 'tac-marca', 'es de antes de que telar exigiera una: no cuelga de ninguna') : '',
+        d.sinContexto ? pieza('sin contexto', 'tac-marca', 'llegó sin el contexto entero: al abrirla puedes decir qué faltó') : '',
+        d.escribiste ? pieza(`le escribiste al hilo ${d.escribiste}`, 'tac-escribiste', `le escribiste a ${d.de || 'quien la plantea'} después de que la planteó. Si ahí la resolviste, dilo: «ya no aplica»`) : '',
+        conQuien && d.de ? pieza(d.de, 'tac-de', `la plantea ${d.de}`) : '',
+        porque,
+    ].filter(Boolean);
+    const donde = d.tarea && d.tarea.titulo !== d.titulo ? d.tarea.titulo : d.donde ?? '';
     return item({
         accion: 'tactica-contestar', datos: { valor: d.id }, clases: ['tac-decision'],
-        ayuda: `${d.ayuda ?? d.titulo}\n\nclic: contestar`,
-        inicio: [piezaPeso(d.peso), d.maquina ? { circulo: { figura: 'satelite' }, tono: 'remoto', ayuda: `en ${d.maquina}` } : null],
-        prefijo,
+        ayuda: [d.titulo, d.motivos?.length ? `es tuya porque: ${d.motivos.join('; ')}` : '', d.peso ? dicePeso(d.peso) : '',
+            [d.tarea ? `la tarea: ${d.tarea.titulo}` : '', d.donde ?? '', d.de ? `la plantea ${d.de}` : '', d.maquina ? `en ${d.maquina}` : ''].filter(Boolean).join('\n'), 'clic: abrirla y contestar'].filter(Boolean).join('\n\n'),
+        inicio: [enviando ? { circulo: { tam: 'chico', mov: 'gira' }, ayuda: 'mandándolo' } : piezaPeso(d.peso)],
+        prefijo: d.cortos?.length ? [{ texto: d.cortos.join(' · '), tono: 'tenue' }] : d.como ? [{ texto: d.como, tono: 'tenue' }] : [],
         titulo: d.titulo,
-        meta: meta(d.porque, d.edad),
-        acciones: [...d.acciones ?? [], { accion: 'tactica-ver', datos: { valor: d.id }, icono: I.ver, ayuda: 'abrirla donde vive' }],
-    }) + (via === 'vivo' ? '' : detalle(d, via));
+        sufijo: donde ? [{ texto: `· ${donde}`, tono: 'tenue' }] : [],
+        meta: fin.length ? { html: fin.join('<span class="tac-sep"> · </span>') } : undefined,
+        acciones: [...d.retirable && !enviando ? [{ accion: 'tactica-no-aplica', datos: { valor: d.id }, icono: I.descartar, ayuda: 'ya no aplica, o ya la resolviste conversando: se retira sin elegir nada, y se le avisa a quien la planteó' }] : [],
+            ...d.acciones ?? [],
+            ...d.tarea ? [{ accion: 'tactica-ver', datos: { valor: d.tarea.direccion }, icono: I.ver, ayuda: `abrir la tarea: ${d.tarea.direccion}` }]
+                : [{ accion: 'tactica-ver', datos: { valor: d.id }, icono: I.ver, ayuda: 'abrirla donde vive' }]],
+    });
 }
 
-/** La cabecera de una cuenta, un submenú: su nombre y cuántas tiene. Con más de una, la flecha (un clic la despliega o la
- *  pliega) y, al pasar el mouse, contestarlas una tras otra; con una, un clic la contesta. `via`: de qué vía es (sus
- *  claves de desplegar y de contestar son `<vía>|<cuenta>`). */
-export function filaCuenta(c: Cuenta, abierta = false, via = ''): string {
-    const n = c.decisiones.length;
-    const varias = n > 1;
-    const clave = `${via}|${c.clave}`;
-    return item({
-        variante: 'submenu', clases: ['tac-cuenta', ...c.clave ? [] : ['sin-cuenta']],
-        accion: varias ? 'tactica-cuenta' : 'tactica-contestar', datos: { valor: varias ? clave : c.decisiones[0]?.id ?? '' },
-        ayuda: varias ? `${c.nombre}: ${n}\n\nclic: ${abierta ? 'plegarla' : 'ver todas'}` : `${c.nombre}\n\nclic: contestar`,
-        inicio: [varias ? { icono: abierta ? I.abierto : I.plegado, tono: 'tenue' } : null],
-        titulo: c.nombre,
-        sufijo: [{ texto: `· ${n}`, tono: 'tenue' }],
-        acciones: varias ? [{ accion: 'tactica-contestar', datos: { valor: `cuenta:${clave}` }, icono: I.adelante, ayuda: `contestar las ${n}, una tras otra` }] : [],
+/** La tarjeta de un hilo detenido en su turno (componentes/tarjeta.ts, la de decisión): para contestarle
+ *  ahí mismo, sin abrir nada: bloquea ahora, y lo que pide es una sola cosa. Arriba, su peso, lo que hay que decidir entero y su porqué; debajo, el contexto en unas
+ *  líneas; en el pie, por qué es suya, el material para mirar, lo que está en juego, de dónde viene y desde cuándo; «leer más» (la propuesta entera
+ *  y la ficha de «Contestar»); y la banda: una fila por acción, cada una con la opción entera (un clic contesta, por el
+ *  mismo camino que «Contestar»), y al final la de otra respuesta (un campo: se escribe ahí, y ⏎ la manda). Mientras se manda, la fila apretada
+ *  gira y las demás esperan; si no salió, lo dice sobre la banda. */
+export function tarjetaDecision(d: Decision): string {
+    const enlace = (texto: string, direccion: string, ayuda: string, icono = '') =>
+        `<a class="tac-enlace" data-accion="tactica-ver" data-valor="${esc(direccion)}" title="${esc(ayuda)}">${icono ? `<span class="i">${icono}</span> ` : ''}${esc(texto)}</a>`;
+    const datos: Pieza[] = [
+        ...d.sinContexto ? [{ texto: 'llegó sin contexto', tono: 'atencion' as const, ayuda: 'es de antes de que telar exigiera el contexto entero: puedes decir qué faltó en «Contestar»' }] : [],
+        ...d.motivos?.length ? [{ icono: I.persona, texto: d.motivos.join(' · '), ayuda: `por qué es tuya: ${d.motivos.join('; ')}` }] : [],
+        ...(d.material ?? []).map(m => ({ html: enlace(m.nombre, m.direccion, `lo que hay que mirar: ${m.direccion}`, I.documento) })),
+        ...d.peso ? [{ texto: dicePeso(d.peso) }] : [],
+        ...d.dura ? [{ texto: d.dura, tono: 'atencion' as const }] : [],
+        ...d.fuente ? [{ html: enlace(d.fuente.texto, d.fuente.direccion, `abrirla donde vive: ${d.fuente.direccion}`) }] : [],
+        ...d.desde ? [{ texto: d.desde }] : [],
+    ];
+    // la tarjeta de una decisión (componentes/decision.ts), con lo de Táctica encima: el peso, la máquina, cómo se cierra,
+    // lo que dejó hecho, por qué está donde está y «leer más»
+    return tarjetaDeDecision({
+        clases: ['tac-tarjeta'],
+        inicio: [piezaPeso(d.peso), d.maquina ? S.remoto(`en ${d.maquina}`) : null],
+        prefijo: d.palabra ? [{ texto: d.palabra, tono: d.tono }] : d.como ? [{ texto: d.como, tono: 'tenue' }] : [],
+        titulo: d.titulo,
+        acciones: d.acciones ?? [],
+        conversar: d.conversar,
+        ver: { accion: 'tactica-ver', datos: { valor: d.id }, icono: I.ver, ayuda: 'abrirla donde vive' },
+        cuerpo: d.contexto,
+        datos,
+        destraba: d.destraba, vence: d.vence, ahora: d.ahora,
+        meta: meta(d.porque, d.edad),
+        leer: { abierto: !!d.leer?.abierto, html: d.leer?.html, accion: 'tactica-leer', valor: d.id },
+        filas: d.filas ?? [],
+        enviando: d.envio?.estado === 'enviando' ? d.envio.fila : undefined,
+        falla: d.envio?.estado === 'falla' ? d.envio.texto : undefined,
     });
 }
 
@@ -393,88 +486,94 @@ const RANURA: Record<Quehacer['tipo'], Pieza | null> = {
     tarea: null,
 };
 
-/** Una fila de Hacer: qué es, su hora si la tiene, el título, lo que pide antes, y por qué está ahí. */
+/** Una fila de Hacer: qué es, su hora si la tiene o su impedimento (la categoría delante, el detalle tras el título), el
+ *  título, lo que pide antes, y por qué está ahí. */
 export function filaQuehacer(q: Quehacer): string {
     return item({
         accion: q.clic?.accion ?? (q.tipo === 'tarea' ? 'tactica-tarea' : 'tactica-evento'), datos: { valor: q.clic ? q.clic.valor ?? '' : q.id },
         clases: ['tac-quehacer'],
         ayuda: q.ayuda ?? `${q.titulo}${q.nota ? `\n${q.nota}` : ''}`,
         inicio: [RANURA[q.tipo]],
-        // la hora de una reunión o un bloque; el tamaño de una tarea, delante: se ve aunque el título se corte
-        prefijo: q.hora ? [{ texto: q.hora, tono: 'acento' }] : q.tamano ? [{ texto: q.tamano === 'rapida' ? 'rápida' : 'larga', tono: 'tenue' }] : [],
+        // la hora de una reunión o un bloque; el impedimento o el tamaño de una tarea, delante: se ve aunque el título se corte
+        prefijo: q.impedimento ? [{ texto: q.impedimento.que, tono: 'atencion', ayuda: `por qué no la hace un agente: ${q.impedimento.que}${q.impedimento.detalle ? ` · ${q.impedimento.detalle}` : ''}` }]
+            : q.hora ? [{ texto: q.hora, tono: 'acento' }] : q.tamano ? [{ texto: q.tamano === 'rapida' ? 'rápida' : 'larga', tono: 'tenue' }] : [],
         titulo: q.titulo,
-        sufijo: q.donde ? [{ texto: `· ${q.donde}`, tono: 'tenue' }] : [],
+        sufijo: q.impedimento?.detalle ? [{ texto: `· ${q.impedimento.detalle}`, tono: 'tenue' }] : q.donde ? [{ texto: `· ${q.donde}`, tono: 'tenue' }] : [],
         meta: q.nota && !q.porque ? { texto: q.nota, tono: 'atencion' } : meta(q.porque),
         acciones: q.acciones ?? (q.tipo === 'tarea' ? [{ accion: 'tactica-hecha', datos: { valor: q.id }, icono: I.hecha, tono: 'exito', ayuda: 'hecha' }] : []),
         menu: q.menu,
     });
 }
 
-/** «+N más»: lo que no cabe en el tope, que lleva a Todo con ese bloque. */
-const mas = (n: number, de: string, que: string, cuantos = `+${n} más`): string => (n > 0
-    ? item({ accion: 'tactica-todo', datos: { valor: de }, clases: ['tac-mas'], inicio: [null], titulo: cuantos, sufijo: [{ texto: que, tono: 'tenue' }],
-        ayuda: `verlas todas, en Todo (sin tope)` })
+/** «+N más»: lo que no cabe en el tope, que lleva adonde están todas. */
+const mas = (n: number, de: string, que: string, ayuda: string): string => (n > 0
+    ? item({ accion: 'tactica-todo', datos: { valor: de }, clases: ['tac-mas'], inicio: [null], titulo: `+${n} más`, sufijo: [{ texto: que, tono: 'tenue' }],
+        ayuda })
     : '');
 
 /** Una fila que dice que no hay nada. */
-const nada = (texto: string): string => item({ clases: ['tac-nada'], inicio: [null], titulo: texto, apagada: true });
+export const nada = (texto: string): string => item({ clases: ['tac-nada'], inicio: [null], titulo: texto, apagada: true });
 
-/** Una vía: su cabecera (su nombre, cuántas, y su tecla: un clic o la tecla la recorren en «Contestar»), y sus cuentas
- *  hasta el tope, cada una con su cabecera y su primera (o todas, desplegada); las demás cuentas, en «+N más». Vacía, solo
- *  su cabecera. Lo sin clasificar, sin tecla. */
-function carril(c: Carril, abiertas: ReadonlySet<string>): string {
-    const v = VIAS.find(x => x.clave === c.clave);
-    const n = cuantas(c.cuentas);
-    const nombre = v?.nombre ?? 'sin clasificar';
-    const que = v?.que ?? 'el agente no dijo qué pide: falta que lo declare';
-    const cab = `<div class="tac-cab tac-via-cab"${n ? ` data-accion="tactica-via" data-valor="${esc(c.clave)}"` : ''} title="${esc(`${nombre}: ${que}${n ? '\n\nclic: recorrerlas en «Contestar»' : ''}`)}">`
-        + `<span class="tac-nombre">${esc(nombre)}</span><span class="tac-cuantas">${n ? `· ${n}` : '· nada'}</span>`
-        + `${v ? `<span class="tac-tope tac-tecla">${esc(v.tecla)}</span>` : ''}</div>`;
-    return `<section class="tac-bloque tac-via tac-via-${esc(c.clave)}${n ? '' : ' vacia'}">${cab}${cuentasDe(c.clave, c.cuentas, abiertas)}</section>`;
-}
-
-/** Lo que espera a la persona: los hilos detenidos (en vivo), las tres vías y lo sin clasificar; y al final, lo que
- *  contestaste y espera al agente. */
-function vias(t: Tactica): string {
+/** Decidir: los hilos detenidos (en vivo); su cabecera (cuántas y su tecla: un clic o la tecla las recorren en
+ *  «Contestar») y las primeras, una línea cada una; las demás, en la pestaña «decisiones»; y al final, lo dejado para
+ *  después y lo que contestaste y espera al agente. */
+function decidir(t: Tactica): string {
     const abiertas = new Set(t.abiertas ?? []);
-    const vivo = t.vivo?.length ? `<section class="tac-bloque tac-vivo">${cabecera('en vivo', 'un hilo espera en su turno')}${t.vivo.map(d => filaDecision(d)).join('')}</section>` : '';
-    const carriles = t.vias.filter(c => c.clave !== SIN_CLASIFICAR || cuantas(c.cuentas)).map(c => carril(c, abiertas));
-    const nadaHay = !t.vivo?.length && !porDecidir(t.vias);
-    return `<div class="tac-vias">${vivo}${nadaHay ? `<section class="tac-bloque tac-via">${cabecera('decidir')}${nada('nada por decidir')}</section>` : carriles.join('')}`
-        + `${contestadas(t, abiertas)}</div>`;
+    const vivo = t.vivo?.length ? `<section class="tac-bloque tac-vivo">${cabecera('en vivo', 'un hilo espera en su turno')}`
+        + `<div class="tac-tarjetas">${t.vivo.map(tarjetaDecision).join('')}</div></section>` : '';
+    const n = t.decidir.length;
+    const cab = n ? `<div class="tac-cab tac-via-cab" data-accion="tactica-via" data-valor="${DECIDIR.clave}" title="${esc(`${DECIDIR.que}\n\nclic: recorrerlas en «Contestar»`)}">`
+        + `<span class="tac-nombre">${DECIDIR.nombre}</span><span class="tac-cuantas">· ${n}</span><span class="tac-tope tac-tecla">${DECIDIR.tecla}</span></div>` : cabecera(DECIDIR.nombre);
+    const filas = n ? t.decidir.slice(0, TOPE_DECIDIR).map(d => filaDecision(d)).join('')
+        + mas(n - TOPE_DECIDIR, DECIDIR.clave, 'en decisiones', 'verlas todas, en la pestaña «decisiones»') : nada('nada por decidir');
+    const bloque = n || !t.vivo?.length ? `<section class="tac-bloque tac-via tac-via-decidir${n ? '' : ' vacia'}">${cab}${filas}</section>` : '';
+    return `<div class="tac-vias">${vivo}${bloque}${paraDespues(t.despues ?? [], abiertas)}${contestadas(t, abiertas)}</div>`;
 }
 
-/** Las cuentas de una vía hasta el tope, cada una con su cabecera y su primera (o todas, desplegada), y las demás en
- *  «+N cuentas más». */
-function cuentasDe(via: Carril['clave'], cuentas: readonly Cuenta[], abiertas: ReadonlySet<string>): string {
-    const vistas = cuentas.slice(0, TOPE_DECIDIR).map(cu => {
-        const abierta = abiertas.has(`${via}|${cu.clave}`);
-        return `<div class="tac-grupo">${filaCuenta(cu, abierta, via)}${(abierta ? cu.decisiones : cu.decisiones.slice(0, 1)).map(d => filaDecision(d, via)).join('')}</div>`;
-    });
-    const resto = cuentas.length - vistas.length;
-    return vistas.join('') + mas(resto, 'decidir', 'en «te esperan»', `+${resto} ${resto === 1 ? 'cuenta' : 'cuentas'} más`);
+/** Lo que dejaste para después, al final de Decidir: una línea tenue, «N para después», que lo despliega; cada una con
+ *  cuándo vuelve y «volver a táctica» (`tactica-volver`: vuelve ya). Un clic en una la contesta ahora. */
+export function paraDespues(ds: readonly ParaDespues[], abiertas: ReadonlySet<string>): string {
+    if (!ds.length) return '';
+    const abierta = abiertas.has(DESPUES);
+    const linea = item({ accion: 'tactica-cuenta', datos: { valor: DESPUES }, clases: ['tac-mas', 'tac-despues'],
+        inicio: [{ icono: abierta ? I.abierto : I.plegado, tono: 'tenue' }], titulo: `${ds.length} para después`,
+        ayuda: `lo que dejaste para después («ahora no»): vuelve solo mañana a primera hora, o antes si el agente deja otra cosa\n\nclic: ${abierta ? 'plegarlo' : 'verlo'}` });
+    const filas = abierta ? ds.map(d => item({
+        accion: 'tactica-contestar', datos: { valor: d.id }, clases: ['tac-despues-fila'], ayuda: `${d.ayuda ?? d.titulo}\n\nclic: contestarla ahora`,
+        inicio: [d.maquina ? S.remoto(`en ${d.maquina}`) : null],
+        titulo: d.titulo, meta: { texto: `vuelve ${d.vuelve}`, tono: 'tenue' },
+        fijas: [{ accion: 'tactica-volver', datos: { valor: d.id }, texto: 'volver a táctica', ayuda: 'que vuelva ahora' }],
+    })).join('') : '';
+    return `<section class="tac-bloque tac-despues-bloque">${linea}${filas}</section>`;
 }
 
-/** Hacer: primero lo que un agente pide que haga la persona (destraba a alguien), por cuenta y por peso, con su tecla
- *  (la recorre en «Contestar»); después lo de hoy (la reunión si hay algo que preparar, el bloque del plan, las tareas),
- *  hasta el tope y con su tamaño delante; sin plan, lo dice. */
+/** La clave (en `abiertas`) de un bloque con todo a la vista, no solo lo del tope. */
+export const todasDe = (bloque: string): string => `todas:${bloque}`;
+
+/** «+N más» que despliega un bloque ahí mismo, y «menos», que lo vuelve a plegar. */
+const masAqui = (n: number, bloque: string, todas: boolean, que: string): string => (n > 0
+    ? item({ accion: 'tactica-cuenta', datos: { valor: todasDe(bloque) }, clases: ['tac-mas'], inicio: [null],
+        titulo: todas ? 'menos' : `+${n}${que ? ` ${que}` : ''} más`, ayuda: todas ? 'ver solo las primeras' : 'verlas todas, aquí' }) : '');
+
+/** Hacer: primero lo que es de la persona por un impedimento (destraba a alguien), con él a la vista; después lo de hoy
+ *  (la reunión si hay algo que preparar, el bloque del plan, las tareas), hasta el tope y con su tamaño delante; sin plan,
+ *  lo dice. Su número cuenta las dos partes, como el de Decidir: lo que se ve y lo de «+N más». */
 function hacer(t: Tactica): string {
-    const tu = t.hacerTu ?? [];
-    const n = cuantas(tu);
-    const cab = n
-        ? `<div class="tac-cab tac-via-cab" data-accion="tactica-via" data-valor="${VIA_HACER.clave}" title="${esc(`lo que un agente pide que hagas: ${n}\n\nclic: recorrerlo en «Contestar»`)}">`
-            + `<span class="tac-nombre">${esc(VIA_HACER.nombre)}</span><span class="tac-cuantas">· ${n} te piden</span><span class="tac-tope tac-tecla">${VIA_HACER.tecla}</span></div>`
-        : cabecera('hacer', `hasta ${TOPE_HACER}`);
+    const tu = t.pedidas ?? [];
+    const n = tu.length;
+    const todas = (t.abiertas ?? []).includes(todasDe(HACER.clave));
+    const total = n + t.hacer.length;
+    const cab = `<div class="tac-cab" title="${esc(HACER.que)}"><span class="tac-nombre">${HACER.nombre}</span>${total ? `<span class="tac-cuantas">· ${total}</span>` : ''}</div>`;
     const filas = t.hacer.slice(0, TOPE_HACER).map(filaQuehacer);
     const resto = t.hacer.length - filas.length;
     const sinPlan = t.sinPlan ? item({ clases: ['tac-sin-plan'], inicio: [{ icono: I.plan, tono: 'tenue' }],
         titulo: 'sin plan de hoy', sufijo: [{ texto: '· solo lo que vence hoy y las reuniones', tono: 'tenue' }],
         ayuda: 'el día no tiene plan: lo arma la skill de planificación, cada noche' }) : '';
-    // lo de hoy, bajo lo que te piden: con su propia cabecera de grupo, para que no parezca de la última cuenta
-    const hoy = n && filas.length ? item({ variante: 'submenu', clases: ['tac-cuenta', 'tac-hoy'], inicio: [null], titulo: 'hoy',
+    // lo de hoy, bajo lo que tiene un impedimento: con su propia cabecera de grupo
+    const hoy = n && filas.length ? item({ variante: 'submenu', clases: ['tac-hoy'], inicio: [null], titulo: 'hoy',
         sufijo: [{ texto: `· hasta ${TOPE_HACER}`, tono: 'tenue' }] }) : '';
-    return `<section class="tac-bloque tac-hacer">${cab}${n ? cuentasDe(VIA_HACER.clave, tu, new Set(t.abiertas ?? [])) : ''}`
-        + `${hoy}${filas.length ? filas.join('') : n ? '' : nada('nada para hoy')}${mas(resto, 'hacer', 'en Todo')}${sinPlan}</section>`;
+    return `<section class="tac-bloque tac-hacer">${cab}${(todas ? tu : tu.slice(0, TOPE_PEDIDAS)).map(filaQuehacer).join('')}${masAqui(n - TOPE_PEDIDAS, HACER.clave, todas, '')}`
+        + `${hoy}${filas.length ? filas.join('') : n ? '' : nada('nada que te toque hoy')}${mas(resto, HACER.clave, 'en tareas', 'verlas todas, en la lista de tareas')}${sinPlan}</section>`;
 }
 
 /** Lo que dice la línea de ahora (la franja, y el título de la ficha). */
@@ -489,12 +588,29 @@ const circuloAhora = (a: Ahora): Pieza => (a.tipo === 'reunion' ? { circulo: {},
     : a.tipo === 'bloque' ? { circulo: {}, tono: 'agente', ayuda: 'en un bloque del plan' }
         : { circulo: { lleno: 0 }, tono: 'exito', ayuda: 'tiempo libre' });
 
-/** La ficha de ahora, en una tarjeta: la reunión o el bloque con lo que se decide y sus datos; o lo libre y lo que cabe. */
-function ficha(a: Ahora): string {
+/** Lo que hace un clic en Ahora (su cabecera, su ficha, su franja): desplegarla o plegarla. */
+const alternarAhora = (abierta: boolean) => ({ accion: 'tactica-ahora', valor: abierta ? 'cerrar' : 'abrir' });
+const AYUDA_ABRIR = 'ver lo demás del bloque: la ficha entera, la preparación, la minuta anterior, el proyecto';
+
+/** La cabecera de Ahora: con algo que desplegar, un botón entero (se llega con Tab y se abre con ⏎) con la flecha de
+ *  plegar delante, como la cabecera de una sección; sin nada, la de siempre. */
+function cabeceraAhora(a: Ahora, abierta: boolean): string {
+    if (!a.detalle) return cabecera('ahora');
+    const c = alternarAhora(abierta);
+    return `<button type="button" class="tac-cab tac-ahora-cab" data-accion="${c.accion}" data-valor="${c.valor}" aria-expanded="${abierta}" `
+        + `title="${esc(abierta ? 'plegar lo demás del bloque' : AYUDA_ABRIR)}"><span class="tac-flecha i">${abierta ? I.abierto : I.plegado}</span>`
+        + '<span class="tac-nombre">ahora</span></button>';
+}
+
+/** La ficha de ahora, en una tarjeta: la reunión o el bloque con lo que se decide y sus datos; o lo libre y lo que cabe.
+ *  Un clic en ella despliega Ahora (o la pliega), si tiene algo que desplegar. */
+function ficha(a: Ahora, abierta: boolean): string {
     const l = lineaAhora(a);
     const libre = a.tipo === 'libre' || a.tipo === 'fin';
+    const c = a.detalle ? alternarAhora(abierta) : undefined;
     return tarjeta({
-        accion: a.clic?.accion ?? 'tactica-ahora', datosHtml: { valor: a.clic ? a.clic.valor ?? '' : a.titulo ?? a.tipo }, clases: ['tac-ficha'],
+        accion: c?.accion, datosHtml: c ? { valor: c.valor } : undefined, clases: ['tac-ficha'],
+        ayuda: c ? `clic: ${abierta ? 'plegar lo demás del bloque' : AYUDA_ABRIR}` : undefined,
         inicio: [circuloAhora(a)],
         prefijo: [{ texto: l.prefijo, tono: libre ? 'exito' : a.tipo === 'reunion' ? 'acento' : 'agente' }],
         titulo: l.titulo,
@@ -507,19 +623,88 @@ function ficha(a: Ahora): string {
 }
 
 /** Ahora en una franja: una línea con lo que la cabecera no dice (de una reunión, qué se decide; de lo libre, lo que
- *  cabe), y la ficha abajo si está abierta. */
+ *  cabe), y abierta, la ficha y lo demás del bloque debajo. */
 function franja(a: Ahora, abierta: boolean): string {
     const l = lineaAhora(a);
     const libre = a.tipo === 'libre' || a.tipo === 'fin';
     const dice = libre ? (a.caben ? `caben ${a.caben}` : 'no cabe nada de lo que espera') : a.que ?? '';
+    const c = alternarAhora(abierta);
     return item({
-        accion: 'tactica-franja', datos: { valor: abierta ? 'cerrar' : 'abrir' }, clases: ['tac-franja'], ayuda: abierta ? 'cerrar la ficha' : 'abrir la ficha',
+        accion: 'tactica-franja', datos: { valor: c.valor }, clases: ['tac-franja'], ayuda: abierta ? 'cerrar la ficha' : 'abrir la ficha',
         inicio: [circuloAhora(a)],
         prefijo: [{ texto: l.prefijo, tono: libre ? 'exito' : a.tipo === 'reunion' ? 'acento' : 'agente' }],
         tituloHtml: `${esc(l.titulo)}${dice ? ` <span class="tac-dice">· ${esc(dice)}</span>` : ''}`,
         meta: libre ? undefined : { texto: l.meta, tono: 'acento' },
-        fijas: [{ accion: 'tactica-franja', datos: { valor: abierta ? 'cerrar' : 'abrir' }, icono: abierta ? I.abierto : I.plegado, ayuda: abierta ? 'cerrar la ficha' : 'abrir la ficha' }],
-    }) + (abierta ? ficha(a) : '');
+        fijas: [{ accion: 'tactica-franja', datos: { valor: c.valor }, icono: abierta ? I.abierto : I.plegado, ayuda: abierta ? 'cerrar la ficha' : 'abrir la ficha' }],
+    }) + (abierta ? ficha(a, abierta) + (a.detalle ? detalle(a.detalle) : '') : '');
+}
+
+/** Una parte de Ahora desplegada: su nombre (tenue, como un dato), lo que abre un clic a su derecha, y lo suyo. */
+function parte(nombre: string, cuerpo: string, abrir?: { clic: Clic; texto: string; ayuda: string }, clase = ''): string {
+    const enlace = abrir ? `<a class="tac-parte-abrir" data-accion="${esc(abrir.clic.accion)}" data-valor="${esc(abrir.clic.valor ?? '')}" `
+        + `title="${esc(abrir.ayuda)}">${esc(abrir.texto)}</a>` : '';
+    return `<section class="tac-parte${clase ? ` ${clase}` : ''}"><div class="tac-parte-cab"><span class="tac-parte-nombre">${esc(nombre)}</span>`
+        + `${enlace}</div>${cuerpo}</section>`;
+}
+
+const lista = (xs: readonly string[]): string => `<ul>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+
+/** El foco del día: entero (su prioridad y su bloque, el paso, cuándo está terminado y lo que pregunta) o en una línea. */
+function focoAhora(f: NonNullable<DetalleAhora['foco']>): string {
+    if (f.corto) return parte('foco del día', `<p class="tac-parte-linea">${esc(f.paso ?? f.prioridad ?? '')}</p>`, undefined, 'tac-foco corto');
+    return parte('foco del día', (f.prioridad ? `<p class="tac-parte-dim">${esc(f.prioridad)}${f.bloque ? ` · ${esc(f.bloque)}` : ''}</p>` : '')
+        + (f.paso ? `<p class="tac-paso">${esc(f.paso)}</p>` : '')
+        + (f.terminado ? `<p><span class="tac-parte-dim">terminado si:</span> ${esc(f.terminado)}</p>` : '')
+        + (f.pregunta ? `<p class="tac-parte-dim">${esc(f.pregunta)}</p>` : ''), undefined, 'tac-foco');
+}
+
+/** Ahora desplegada: lo demás del bloque, en el orden de `DetalleAhora`, donde empieza el título de la ficha. */
+export function detalle(d: DetalleAhora): string {
+    const h: string[] = [];
+    if (d.viene) h.push(`<p class="tac-viene"><span class="tac-parte-dim">lo que viene:</span> ${esc(d.viene)}</p>`);
+    if (d.acciones?.length) {
+        h.push(`<p class="tac-ahora-acciones">${d.acciones.map(a => `<a ${a.clic ? `data-accion="${esc(a.clic.accion)}" data-valor="${esc(a.clic.valor ?? '')}"`
+            : `data-url="${esc(a.url ?? '')}"`}${a.ayuda ? ` title="${esc(a.ayuda)}"` : ''}>${esc(a.texto)}${a.url ? ` <span class="i">${I.externo}</span>` : ''}</a>`).join('')}</p>`);
+    }
+    const f = d.ficha;
+    if (f) {
+        const filas = [
+            f.decidir ? `<p><span class="tac-parte-dim">se decide:</span> ${esc(f.decidir)}</p>` : '',
+            f.resultado ? `<p><span class="tac-parte-dim">resultado buscado:</span> ${esc(f.resultado)}</p>` : '',
+            f.llevar?.length ? `<div><span class="tac-parte-dim">llevar</span>${lista(f.llevar)}</div>` : '',
+            f.pedir?.length ? `<div><span class="tac-parte-dim">pedir</span>${lista(f.pedir)}</div>` : '',
+            f.riesgo ? `<p><span class="tac-parte-dim">riesgo:</span> ${esc(f.riesgo)}</p>` : '',
+            f.nota ? `<p class="tac-parte-dim">${esc(f.nota)}</p>` : '',
+        ].join('');
+        if (filas) h.push(parte('la ficha del plan', filas, undefined, 'tac-ficha-plan'));
+    }
+    if (d.personas?.length || d.lugar) {
+        const MAX = 8;
+        const con = d.personas?.length ? `con ${d.personas.slice(0, MAX).join(', ')}${d.personas.length > MAX ? ` y ${d.personas.length - MAX} más` : ''}` : '';
+        h.push(`<p class="tac-parte-dim tac-personas">${esc([con, d.lugar ?? ''].filter(Boolean).join(' · '))}</p>`);
+    }
+    if (d.foco && !d.foco.corto) h.push(focoAhora(d.foco));
+    if (d.preparacion) h.push(parte('preparación', `<div class="tac-doc">${d.preparacion.html}</div>`,
+        { clic: d.preparacion.abrir, texto: 'abrir', ayuda: 'abrir la preparación entera' }));
+    if (d.minuta) h.push(parte('de la minuta anterior', `<div class="tac-doc">${d.minuta.html}</div>`,
+        { clic: d.minuta.abrir, texto: 'abrir', ayuda: 'abrir la minuta anterior' }));
+    if (d.tareas?.length) h.push(parte(`tareas del bloque · ${d.tareas.length}`, d.tareas.map(filaQuehacer).join(''), undefined, 'tac-filas'));
+    const p = d.proyecto;
+    if (p) {
+        const mas = p.total - p.pendientes.length;
+        h.push(parte(p.nombre, (p.estado ? `<div class="tac-doc tac-estado">${p.estado}</div>` : '')
+            + (p.pendientes.length ? `<p class="tac-parte-dim">pendientes del proyecto · ${p.total}</p>${p.pendientes.map(filaQuehacer).join('')}` : '')
+            + (mas > 0 ? item({ accion: p.abrir.accion, datos: { valor: p.abrir.valor ?? '' }, clases: ['tac-mas'], inicio: [null], titulo: `+${mas} más`,
+                sufijo: [{ texto: 'en proyectos', tono: 'tenue' }], ayuda: 'verlos todos, en el proyecto' }) : ''),
+        { clic: p.abrir, texto: 'ver en proyectos', ayuda: 'abrir el proyecto en la pestaña de proyectos' }, 'tac-proyecto tac-filas'));
+    } else if (d.cargando) h.push('<p class="tac-parte-dim tac-cargando">leyendo el proyecto…</p>');
+    else if (d.sinProyecto) h.push(`<p class="tac-parte-dim">${esc(d.sinProyecto)}</p>`);
+    if (d.resultados?.length) {
+        h.push(parte('los resultados del día', d.resultados.map(r => `<p>${esc(r.texto)}${r.como ? ` <span class="tac-parte-dim">· ${esc(r.como)}</span>` : ''}</p>`).join('')));
+    }
+    if (d.foco?.corto) h.push(focoAhora(d.foco));
+    if (!h.length) h.push('<p class="tac-parte-dim">nada más del bloque: ni ficha, ni tareas, ni proyecto</p>');
+    return `<div class="tac-ahora-mas">${h.join('')}</div>`;
 }
 
 /** El pie: todo lo demás, con su cuenta, y ver todo. */
@@ -534,19 +719,22 @@ function pie(resto: readonly Resto[]): string {
 /** Táctica, en HTML: el cuerpo de su pantalla (la barra, `barraTactica`). */
 export function tactica(t: Tactica): string {
     const d = t.disposicion ?? 'lado';
+    // desplegada, lo demás del bloque bajo su ficha (una franja abierta, también)
+    const abierta = !!t.abierta && !!t.ahora.detalle;
     const ahora = d === 'franja'
         ? `<section class="tac-bloque tac-ahora en-franja">${franja(t.ahora, !!t.abierta)}</section>`
-        : `<section class="tac-bloque tac-ahora">${cabecera('ahora')}${ficha(t.ahora)}</section>`;
-    return `<div class="tactica disp-${d}">${ahora}<div class="tac-par">${vias(t)}${hacer(t)}</div>${pie(t.resto)}</div>`;
+        : `<section class="tac-bloque tac-ahora${abierta ? ' desplegada' : ''}">${cabeceraAhora(t.ahora, abierta)}${ficha(t.ahora, abierta)}`
+            + `${abierta ? detalle(t.ahora.detalle!) : ''}</section>`;
+    return `<div class="tactica disp-${d}">${ahora}<div class="tac-par">${decidir(t)}${hacer(t)}</div>${pie(t.resto)}</div>`;
 }
 
-/** La barra de su pantalla: su nombre y sus acciones. Cuántas decisiones esperan, en el globo del título: a la vista,
- *  cada vía dice las suyas. */
+/** La barra de su pantalla: su nombre y sus acciones. Cuántas decisiones esperan, en el globo del título: a la vista, lo
+ *  dice Decidir. */
 export function barraTactica(t: Tactica): Barra {
-    const n = porDecidir(t.vias, t.vivo);
+    const n = porDecidir(t.decidir, t.vivo);
     return {
         nombre: 'táctica', color: 'amarillo',
-        ayuda: n ? `${n} por decidir: lo de las tres vías, lo sin clasificar y los hilos detenidos` : 'nada por decidir',
+        ayuda: n ? `${n} por decidir, con los hilos detenidos` : 'nada por decidir',
         acciones: [{ accion: 'tactica-todo', valor: '', icono: I.lista, ayuda: 'ver todo: sin filtros ni topes' },
             { accion: 'tactica-releer', icono: I.releer, ayuda: 'volver a leer (r)' }],
     };

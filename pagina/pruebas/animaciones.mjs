@@ -56,6 +56,9 @@ const de = r => JSON.stringify(path.join(src, r));
 writeFileSync(entrada, [
     `export * as M from ${de('componentes/animacion.ts')};`,
     `import ${de('componentes/animaciones/index.ts')};`,
+    `export * as C from ${de('componentes/campo.ts')};`,
+    `export * as Q from ${de('web/puntero.ts')};`,
+    `export * as K from ${de('componentes/catalogo-animaciones.ts')};`,
     `export * as V from ${de('web/animaciones.ts')};`,
     `export * as L from ${de('web/latido.ts')};`,
     `export * as A from ${de('componentes/arte.ts')};`,
@@ -64,7 +67,7 @@ writeFileSync(entrada, [
 ].join('\n'));
 const salida = path.join(dir, 'animaciones.cjs');
 await build({ entryPoints: [entrada], bundle: true, platform: 'node', format: 'cjs', outfile: salida, logLevel: 'warning' });
-const { M, V, L, A, AV } = require(salida);
+const { M, C, Q, K, V, L, A, AV } = require(salida);
 
 // ── 1. el motor puro ──
 {
@@ -161,7 +164,7 @@ const { M, V, L, A, AV } = require(salida);
 }
 
 // ── 2. la colección ──
-const COLECCION = ['dormido', 'tejiendo', 'bordado', 'esperando', 'cargando', 'vacio', 'constelacion', 'cortado', 'hecho', 'trama'];
+const COLECCION = ['dormido', 'tejiendo', 'bordado', 'esperando', 'cargando', 'traspaso', 'vacio', 'constelacion', 'cortado', 'hecho', 'fiesta', 'trama', 'seda', 'bastidor', 'madeja'];
 {
     assert.deepEqual(M.animaciones().map(a => a.clave).filter(k => !k.startsWith('prueba-')), COLECCION, 'las de fábrica, en su orden');
     const tamanos = [[24, 1], [61, 1], [3, 1], [48, 12], [83, 27], [9, 3], [1, 1]];
@@ -169,7 +172,9 @@ const COLECCION = ['dormido', 'tejiendo', 'bordado', 'esperando', 'cargando', 'v
     const resumen = [];
     for (const a of M.animaciones().filter(x => !x.clave.startsWith('prueba-'))) {
         assert.ok(a.nombre && a.que && a.para && a.porque, `${a.clave}: qué es, para qué y por qué, para el catálogo`);
-        assert.ok(a.fps >= 4 && a.fps <= 20, `${a.clave}: ${a.fps} fps, lo justo para letras`);
+        // de 4 a 20 cuadros por segundo, lo justo para letras; hasta 30 una de una vez corta, con un golpe que pide más
+        // (fiesta: docs/animaciones.md, «Lo que gasta»)
+        assert.ok(a.fps >= 4 && a.fps <= (a.dura && a.dura <= 1.5 ? 30 : 20), `${a.clave}: ${a.fps} fps, lo justo para letras`);
         assert.ok(a.parametros.semilla && a.parametros.velocidad, `${a.clave}: semilla y velocidad`);
         for (const [cols, filas] of tamanos) {
             const vistos = new Set();
@@ -196,18 +201,19 @@ const COLECCION = ['dormido', 'tejiendo', 'bordado', 'esperando', 'cargando', 'v
         const q = M.cuadroQuieto(a, 60, 14);
         assert.ok(q.texto().replace(/\s/g, '').length > 20, `${a.clave}: el cuadro quieto dibuja algo`);
         assert.deepEqual(q.letras, M.cuadro(a, a.quieto, 60, 14).letras);
-        // una de una vez: después de durar, siempre el mismo (y el quieto es el último)
+        // una de una vez: después de durar, siempre el mismo (y el quieto es el último, salvo que diga otro: el de fiesta
+        // es el de después del golpe, porque al final ya no queda la fila)
         if (a.dura) {
             assert.deepEqual(M.cuadro(a, a.dura + 3, 60, 14).letras, M.cuadro(a, a.dura, 60, 14).letras, `${a.clave}: se queda en su último cuadro`);
-            assert.equal(a.quieto, a.dura);
+            assert.equal(a.quieto, a.clave === 'fiesta' ? .42 : a.dura);
             assert.equal(M.instante(a, a.dura + 3), a.dura);
             assert.ok(M.instante(a, a.dura + .5, { bucle: true }) <= a.dura && M.instante(a, 50, { bucle: true }) < a.dura + .01, 'en bucle, vuelve a empezar');
         }
         // sus letras: cada juego dibuja, y el de íconos, con íconos
         if (a.parametros.letras?.tipo === 'opcion') {
-            assert.deepEqual([...a.parametros.letras.opciones], [...M.LETRAS], `${a.clave}: letras ascii, bloques, íconos o mezcla`);
+            assert.deepEqual([...a.parametros.letras.opciones], [...(a.campo ? C.ASPECTOS.filter(l => l !== 'trazos' || a.clave === 'seda') : M.LETRAS)], `${a.clave}: letras ascii, bloques, íconos o mezcla (y las de un campo, sus aspectos)`);
             const conIconos = l => M.cuadro(a, 3.1, 80, 20, { letras: l, capas: 'una' }).letras.some(M.esIcono);
-            for (const l of M.LETRAS) assert.ok(M.cuadro(a, 3.1, 80, 20, { letras: l }).texto().trim(), `${a.clave}: con letras ${l}, dibuja`);
+            for (const l of a.parametros.letras.opciones) assert.ok(M.cuadro(a, 3.1, 80, 20, { letras: l }).texto().trim(), `${a.clave}: con letras ${l}, dibuja`);
             assert.ok(conIconos('iconos'), `${a.clave}: con íconos, íconos`);
             assert.ok(!conIconos('ascii') && !conIconos('bloques'), `${a.clave}: en ascii y bloques, ninguno`);
             assert.ok(M.cuadro(a, 3.1, 80, 20, { letras: 'ascii', capas: 'una' }).letras.every(x => x.charCodeAt(0) < 128), `${a.clave}: ascii es ASCII`);
@@ -246,6 +252,95 @@ const COLECCION = ['dormido', 'tejiendo', 'bordado', 'esperando', 'cargando', 'v
     assert.equal(M.codigoJs(d, {}), "animacion(el, 'dormido');");
     assert.equal(M.codigoJs(d, { semilla: '7', respiracion: 6 }), "animacion(el, 'dormido', { semilla: 7 });");
     assert.equal(M.codigoHtml(d, { semilla: 7, tinta: 'exito' }), '<div data-animacion="dormido" data-semilla="7" data-tinta="exito"></div>');
+}
+
+// ── 2b. los campos y sus aspectos (componentes/campo.ts) ──
+const igual = (a, b) => assert.deepEqual([a.letras, [...a.tintas], [...a.niveles]], [b.letras, [...b.tintas], [...b.niveles]]);
+const distinto = (a, b, que) => assert.notDeepEqual([a.letras, [...a.niveles]], [b.letras, [...b.niveles]], que);
+{
+    // la matriz de Bayer: los 64 umbrales, cada uno una vez, y en cada cuarto la misma densidad
+    assert.deepEqual([...C.BAYER].map(v => v * 64 - .5).sort((a, b) => a - b), Array.from({ length: 64 }, (_, i) => i));
+    assert.deepEqual([0, 1, 8, 9].map(i => C.BAYER[i] < .5), [true, false, false, true], 'en damero');
+
+    // una luz pareja: la parte de los puntos que se enciende es esa luz, en cada aspecto de puntos finos
+    const plano = M.registrarAnimacion && C.registrarCampo('prueba-plano', { que: 'q', para: 'p', fps: 5, letras: 'tramado',
+        parametros: { luz: { tipo: 'numero', de: .5, min: 0, max: 1 } }, campo: (t, p) => () => p.luz });
+    assert.ok(plano.campo && !M.animacion('trama').campo, 'un campo se sabe campo');
+    for (const k of ['letras', 'contraste', 'doblez']) assert.ok(plano.parametros[k], `a un campo se le agrega solo: ${k}`);
+    const densidad = (letras, luz, cols = 80, filas = 24) => {
+        let n = 0;
+        for (const c of M.cuadro(plano, 0, cols, filas, { letras, luz }).letras) for (let b = Math.max(0, C.puntosFinos(c)); b; b &= b - 1) n++;
+        return n / (cols * filas * 8);
+    };
+    for (const l of ['tramado', 'semitono', 'grabado', 'difusion']) {
+        const d = [0, .25, .5, .75, 1].map(x => densidad(l, x));
+        assert.equal(d[0], 0, `${l}: sin luz, nada`);
+        assert.ok(d[4] > .97, `${l}: con toda la luz, lleno (${d[4]})`);
+        for (let i = 1; i < 5; i++) assert.ok(d[i] > d[i - 1], `${l}: más luz, más puntos (${d})`);
+        assert.ok(Math.abs(d[2] - .5) < .1, `${l}: con la mitad de la luz, la mitad de los puntos (${d[2]})`);
+    }
+    // cada aspecto se ve distinto, y ninguno se sale de la grilla
+    const vistos = new Set(C.ASPECTOS.map(l => { const g = M.cuadro('seda', 9, 60, 20, { letras: l }); assert.equal(g.letras.length, 1200); return g.texto(); }));
+    assert.equal(vistos.size, C.ASPECTOS.length, 'nueve aspectos, nueve dibujos');
+    // las letras finas: 2 × 4 en un panel (braille), 2 × 2 en una fila (cuadrantes, que la letra de la página trae)
+    assert.ok(M.cuadro('seda', 9, 60, 20).letras.some(c => C.puntosFinos(c) > 0));
+    const enFila = M.cuadro('seda', 9, 60, 1);
+    assert.ok(enFila.letras.every(c => C.puntosFinos(c) < 0) && /[▘▖▌▝▀▞▛▗▚▄▙▐▜▟█]/.test(enFila.texto()), 'en una fila, sin braille');
+    assert.deepEqual([C.puntosFinos('⠁'), C.puntosFinos('⡀'), C.puntosFinos('⠈'), C.puntosFinos('⢀'), C.puntosFinos('⣿'), C.puntosFinos('a')], [1, 8, 16, 128, 255, -1], 'qué punto es cada uno');
+
+    // el lugar va en líneas desde el centro: un círculo sale redondo (una letra es la mitad de ancha)
+    C.registrarCampo('prueba-disco', { que: 'q', para: 'p', fps: 5, letras: 'bloques', campo: () => (x, y) => (Math.hypot(x, y) < 8 ? 1 : 0) });
+    const disco = M.cuadro('prueba-disco', 0, 80, 24).texto().split('\n');
+    const anchoDisco = Math.max(...disco.map(l => l.trim().length)), altoDisco = disco.filter(l => l.trim()).length;
+    assert.ok(Math.abs(anchoDisco * .51 / altoDisco - 1) < .12, `redondo (${anchoDisco} × ${altoDisco})`);
+
+    // la tinta de cada celda, del campo; y lo que falla o no es un número, en blanco
+    C.registrarCampo('prueba-tinta', { que: 'q', para: 'p', fps: 5, letras: 'bloques', campo: () => ({ luz: () => 1, tinta: (v, x) => (x < 0 ? 'peligro' : 'exito') }) });
+    const tt = M.cuadro('prueba-tinta', 0, 10, 2);
+    assert.deepEqual([tt.tinta(0, 0), tt.tinta(9, 1)], ['peligro', 'exito']);
+    C.registrarCampo('prueba-rota', { que: 'q', para: 'p', fps: 5, letras: 'tramado', campo: () => () => { throw new Error('rota'); } });
+    C.registrarCampo('prueba-nan', { que: 'q', para: 'p', fps: 5, letras: 'difusion', campo: () => () => NaN });
+    for (const k of ['prueba-rota', 'prueba-nan']) assert.equal(M.cuadro(k, 0, 12, 4).texto().trim(), '', `${k}: en blanco, y no rompe nada`);
+}
+{
+    // el puntero, como un dato: su fuerza sube al llegar, baja más lento al irse, y no salta si vuelve
+    const q = { x: 30, y: 10, desde: 2 };
+    assert.equal(M.punteroEn(undefined, 3), undefined);
+    assert.equal(M.punteroEn(q, 2), undefined, 'recién llega: todavía nada');
+    assert.equal(M.punteroEn(q, 5).fuerza, 1);
+    assert.equal(M.punteroEn(q, 5).lleva, 3);
+    const ido = { ...q, hasta: 5 }, f = [5, 5.2, 5.5, 5.8].map(t => M.punteroEn(ido, t).fuerza);
+    assert.ok(f.every((x, i) => !i || x < f[i - 1]) && f[0] === 1, `al irse, baja de a poco (${f})`);
+    assert.equal(M.punteroEn(ido, 5 + M.PUNTERO_SE_VA), undefined, 'y después, nada');
+    assert.ok(M.punteroEn({ ...q, hasta: 2.1 }, 2.1).fuerza < .5, 'el que pasa rápido no alcanza toda su fuerza');
+
+    for (const k of ['seda', 'bastidor', 'madeja']) {
+        const c = (t, puntero, crudos = {}) => M.cuadro(k, t, 80, 30, crudos, { puntero });
+        const p = { x: 40, y: 12, desde: 1 };
+        igual(c(3, p), c(3, { ...p }));
+        distinto(c(3, p), c(3), `${k}: el puntero lo dobla`);
+        distinto(c(3, p), c(3, { ...p, x: 30 }), `${k}: y según dónde está`);
+        igual(c(3, p, { doblez: 0 }), c(3, undefined, { doblez: 0 }));
+        igual(c(3, { ...p, hasta: 1.8 }), c(3));
+        igual(c(.5, p), c(.5));
+        igual(M.capas(k, 0, 80, 30, {}, { quieto: true, puntero: { ...p, desde: -9 } }).frente, M.cuadroQuieto(M.animacion(k), 80, 30));
+    }
+    // dobla cerca y no lejos (la esquina de abajo a la izquierda, con el puntero arriba a la derecha)
+    const con = M.cuadro('seda', 3, 120, 40, {}, { puntero: { x: 110, y: 4, desde: 0 } }), sin = M.cuadro('seda', 3, 120, 40);
+    for (let y = 25; y < 40; y++) assert.equal(con.texto().split('\n')[y].slice(0, 50), sin.texto().split('\n')[y].slice(0, 50));
+}
+{
+    // la madeja: cada figura es otra, el giro y la inclinación la mueven, y una vuelta entera es la misma
+    const c = o => M.cuadro('madeja', 2, 80, 30, o);
+    distinto(c({ figura: 'nudo' }), c({ figura: 'ovillo' }), 'otra figura');
+    distinto(c({ figura: 'nudo' }), c({ figura: 'helice' }), 'otra figura');
+    distinto(c({}), c({ giro: 40 }), 'girada');
+    distinto(c({}), c({ inclinacion: 60 }), 'inclinada');
+    const a = c({ giro: -180 }), b = c({ giro: 180 });
+    assert.ok(a.letras.filter((l, i) => l !== b.letras[i]).length < 12, 'media vuelta para un lado o para el otro es lo mismo');
+    // el ovillo es una bola sin agujeros: cada fila del medio, llena de lado a lado
+    for (const l of M.cuadro('madeja', 2, 80, 30, { figura: 'ovillo', letras: 'ascii', contraste: .4 }).texto().split('\n').slice(8, 22))
+        assert.ok(!/\S {3,}\S/.test(l), `sin agujeros («${l.trim()}»)`);
 }
 
 // ── 3. lo vivo ──
@@ -524,6 +619,112 @@ const enDom = g => Array.from({ length: g.filas }, (_, y) => M.filaHtml(g, y).re
     assert.equal(pedidos.size, 0, 'y cuando no queda nadie, ninguno');
     assert.equal(L.cuantos(), 0, 'nadie suscrito al latido');
     caja.remove();
+}
+
+{
+    // el puntero en la página: solo escucha si alguna lo pide, la sigue mientras está encima y vuelve sola a su forma
+    const oidos = new Map(), antes = [w.addEventListener, w.removeEventListener];
+    w.addEventListener = (n, f) => { oidos.set(n, f); };
+    w.removeEventListener = n => { oidos.delete(n); };
+    const rect = w.HTMLElement.prototype.getBoundingClientRect;
+    w.HTMLElement.prototype.getBoundingClientRect = function () {
+        return this.textContent === '0'.repeat(20) ? { width: 160, height: 16 } : { left: 100, top: 50, width: 480, height: 320 };
+    };
+    const atr = { 'data-cols': '60', 'data-filas': '20', 'data-escala': 'panel', 'data-lienzo': 'dom', style: 'line-height: 16px' };
+    const sorda = V.animacion(nuevo(atr), 'seda');
+    assert.equal(oidos.size, 0, 'sin data-puntero, nadie escucha');
+    const el = nuevo({ ...atr, 'data-puntero': '' });
+    const a = V.animacion(el, 'seda');
+    assert.ok(oidos.has('pointermove'), 'con data-puntero, sí');
+    cuadros(20, 30);
+    assert.equal(a.estado().puntero, undefined);
+    oidos.get('pointermove')({ clientX: 100 + 240, clientY: 50 + 160 });
+    cuadros(40, 30);
+    const q = a.estado().puntero;
+    assert.ok(Math.abs(q.x - 30) < .1 && Math.abs(q.y - 10) < .1 && q.hasta === undefined, `en su celda (${q.x}, ${q.y})`);
+    assert.equal(sorda.estado().puntero, undefined, 'la que no lo pide no se entera');
+    distinto(M.cuadro('seda', a.estado().t, 60, 20, {}, { puntero: { ...q, desde: -1 } }), M.cuadro('seda', a.estado().t, 60, 20), 'doblada');
+    assert.equal(filasDe(el).join('\n'), enDom(M.cuadro('seda', a.estado().t, 60, 20, {}, { puntero: { ...q, desde: -9 } })), 'lo dibujado es el cuadro de ese puntero');
+    // afuera: empieza a irse, y al rato no queda nada
+    oidos.get('pointermove')({ clientX: 5, clientY: 5 });
+    cuadros(3, 30);
+    assert.ok(a.estado().puntero.hasta > 0, 'se está yendo');
+    // si vuelve antes, sigue desde la fuerza que le quedaba
+    cuadros(8, 30);
+    const quedaba = M.punteroEn(a.estado().puntero, a.estado().reloj).fuerza;
+    oidos.get('pointermove')({ clientX: 100 + 200, clientY: 50 + 160 });
+    cuadros(1, 30);
+    const vuelve = M.punteroEn(a.estado().puntero, a.estado().reloj);
+    assert.ok(Math.abs(vuelve.fuerza - quedaba) < .15, `sin salto (${quedaba.toFixed(2)} → ${vuelve.fuerza.toFixed(2)})`);
+    oidos.get('pointerout')({ relatedTarget: null });
+    cuadros(60, 30);
+    assert.equal(a.estado().puntero, undefined, 'fuera de la ventana, se va');
+    assert.equal(filasDe(el).join('\n'), enDom(M.cuadro('seda', a.estado().t, 60, 20)), 'y el dibujo vuelve a su forma');
+    a.parar();
+    assert.equal(oidos.size, 0, 'parada: nadie escucha');
+    // con «reducir movimiento» o quieta en un instante, tampoco
+    V.animacion(nuevo({ ...atr, 'data-puntero': '' }), 'seda', {}, { reducido: true });
+    V.animacion(nuevo({ ...atr, 'data-puntero': '' }), 'seda', {}, { t: 3 });
+    assert.equal(oidos.size, 0, 'quieta: no responde');
+    sorda.parar();
+    [w.addEventListener, w.removeEventListener] = antes;
+    w.HTMLElement.prototype.getBoundingClientRect = rect;
+}
+{
+    // el catálogo: un campo se muestra con cada uno de sus aspectos, responde al puntero, y lo que tiene giro se toma
+    const html = K.seccionColeccion(null, (_, dentro) => dentro);
+    const ficha = k => html.slice(html.indexOf(`id="an-${k}"`)).split('id="an-')[1];
+    for (const a of M.animaciones().filter(x => x.campo)) {
+        const f = ficha(a.clave), vistos = [...f.matchAll(/data-letras="(\w+)"/g)].map(m => m[1]);
+        for (const l of a.parametros.letras.opciones) assert.ok(vistos.includes(l), `${a.clave}: se ve con ${l}`);
+        assert.match(f, /data-puntero/, `${a.clave}: responde al puntero`);
+    }
+    assert.match(ficha('madeja'), /an-gira/);
+    assert.doesNotMatch(ficha('seda'), /an-gira/);
+    assert.doesNotMatch(ficha('tejiendo'), /data-puntero/);
+    // arrastrar: medio grado por píxel, la vuelta entera hacia el lado y topes al inclinar
+    assert.deepEqual(K.girada(0, 20, 100, 0), { giro: 50, inclinacion: 20 });
+    assert.deepEqual(K.girada(170, 0, 40, -20), { giro: -170, inclinacion: 10 });
+    assert.deepEqual(K.girada(-170, 0, -40, 400), { giro: 170, inclinacion: -90 });
+}
+{
+    // los puntos finos en un canvas: un píxel por punto en una imagen chica, y un dibujo por fila que cambió
+    const anota = [];
+    const ctxDe = () => ({
+        font: '', textBaseline: '', fillStyle: '', globalAlpha: 1, imageSmoothingEnabled: true,
+        setTransform() {}, save() {}, restore() {}, beginPath() {}, clip() {}, rect() {}, clearRect() {}, fillRect() {},
+        measureText: () => ({ fontBoundingBoxAscent: 11, fontBoundingBoxDescent: 3 }),
+        createImageData: (a, b) => ({ width: a, height: b, data: new Uint8ClampedArray(a * b * 4) }),
+        getImageData: () => ({ data: new Uint8ClampedArray([1, 2, 3, 255]) }),
+        putImageData(i) { anota.push({ imagen: i }); },
+        drawImage(c, sx, sy, sw, sh, dx, dy, dw, dh) { anota.push({ dibujo: [sy, sw, sh, dy, dw, dh], suave: this.imageSmoothingEnabled }); },
+        fillText(texto) { anota.push({ texto }); },
+    });
+    const antesCtx = w.HTMLCanvasElement.prototype.getContext, antesRect = w.HTMLElement.prototype.getBoundingClientRect;
+    w.HTMLCanvasElement.prototype.getContext = function () { return (this.ctxDePrueba ??= ctxDe()); };
+    w.HTMLElement.prototype.getBoundingClientRect = function () { return this.textContent === '0'.repeat(20) ? { width: 160, height: 16 } : { width: 0, height: 0 }; };
+    const el = nuevo({ 'data-cols': '30', 'data-filas': '6', 'data-escala': 'panel', style: 'line-height: 16px' });
+    const a = V.animacion(el, 'seda', {}, { t: 9 });
+    const g = M.cuadro('seda', 9, 30, 6), { imagen } = anota.find(x => x.imagen);
+    assert.deepEqual([imagen.width, imagen.height], [60, 24], '2 × 4 puntos por celda');
+    let mal = 0;
+    for (let y = 0; y < 24; y++) for (let x = 0; x < 60; x++) {
+        const b = Math.max(0, C.puntosFinos(g.leer(x >> 1, y >> 2))), va = b >> ((x & 1) * 4 + (y & 3)) & 1;
+        if (!!imagen.data[(y * 60 + x) * 4 + 3] !== !!va) mal++;
+    }
+    assert.equal(mal, 0, 'cada punto, en su píxel');
+    const filas = anota.filter(x => x.dibujo);
+    assert.ok(filas.length <= 6 && filas.every(x => x.suave === false), 'un dibujo por fila, sin suavizar');
+    assert.deepEqual(filas[1].dibujo, [4, 60, 4, 16, 240, 16], 'la fila 1, en su lugar');
+    assert.ok(!anota.some(x => x.texto && [...x.texto].some(c => C.puntosFinos(c) >= 0)), 'ninguna se escribe con la letra');
+    // el mismo cuadro otra vez: nada que dibujar
+    anota.length = 0;
+    a.poner({});
+    assert.equal(anota.filter(x => x.dibujo).length, 0, 'lo que no cambió no se vuelve a pintar');
+    a.parar();
+    el.remove();
+    w.HTMLCanvasElement.prototype.getContext = antesCtx;
+    w.HTMLElement.prototype.getBoundingClientRect = antesRect;
 }
 
 // ── 4. el CSS ──

@@ -1,6 +1,6 @@
 """El atajo de teclado de una pestaña del dashboard: `atajo = "⌥W"` en la tabla donde vive la pestaña.
 
-    [bloques.correo]           # o [vistas.correo] con aparece = "pestana"
+    [vistas.correo]            # con aparece = "pestana"
     atajo = "⌥E"
     [proveedores.lecturas]     # una pestaña de proveedor (`pestana = "leer"`)
     atajo = "⌥R"
@@ -10,7 +10,7 @@
 La página lo escucha desde cualquier lugar (la terminal, un campo de texto, nada) y abre esa pestaña. Va siempre
 con modificador: una tecla sola nunca más abre nada (las pestañas perdieron su letra porque una tecla suelta cambiaba
 de pantalla sin querer). Tampoco vale uno que el navegador se reserva (⌘W, ⌘T…: la página nunca lo recibe) ni uno
-que ya es de telar (⌥B, ⌘K, ⌥⇧ con un número…). `telar doctor` dice cuál está mal, y la página solo recibe los
+que ya es de telar (⌥B, ⌘K, ⌘M, ⌥M, ⌥⇧ con un número…). `telar doctor` dice cuál está mal, y la página solo recibe los
 buenos (`para_la_pagina`).
 
 La forma: los modificadores (⌃ ⌥ ⇧ ⌘, en cualquier orden) y una letra o un número. Se escribe en el orden de macOS
@@ -37,6 +37,9 @@ DE_TELAR: dict[str, str] = {
     "⌥C": "la conversación del hilo",
     "⌘K": "el buscador",
     "⌘M": "los mundos",
+    "⌥M": "los modos",
+    "⌥⇧F": "foco y vuelta",
+    "⌥⇧M": "el modo siguiente",
     **{f"⌥⇧{n}": "cambiar de modo" for n in range(10)},
 }
 
@@ -80,7 +83,9 @@ def problema(texto: object) -> str:
 def declarados(cfg) -> list[Declarado]:
     """Los atajos de las pestañas, en el orden de la configuración: los bloques (que traen los de las vistas y los
     módulos) y las pestañas de los proveedores."""
-    salida = [Declarado(f"bloques.{b.clave}", f"bloque:{b.clave}", b.atajo)
+    # dónde se escribe: en la vista, o en el [modulos.x] de la persona si la trae un módulo
+    donde = {v.clave: f"modulos.{v.modulo}" if v.modulo else v.donde for v in getattr(cfg, "vistas", ()) if v.aparece == "pestana"}
+    salida = [Declarado(donde.get(b.clave, f"vistas.{b.clave}"), f"bloque:{b.clave}", b.atajo)
               for b in getattr(cfg, "bloques", ()) if getattr(b, "atajo", "")]
     for p in cfg.proveedores_activos() if hasattr(cfg, "proveedores_activos") else ():
         atajo = p.opciones.get("atajo")

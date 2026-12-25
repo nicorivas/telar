@@ -50,7 +50,7 @@ const FILAS: Fila[] = [
         titulo: 'lo que no cabe',
     },
     {
-        sel: 'body.enfoque:not(.enfoque-detalle) #vistas > .v-dia:not([hidden]) > #barra-dia > nav.pantalla-barra, body.enfoque-detalle #vistas > .v-dia:not([hidden]) #proy-det .det-cab > nav.pantalla-barra',
+        sel: 'body.enfoque:not(.enfoque-detalle) #vistas > .v-dia:not([hidden]) > #barra-dia > nav.pantalla-barra, body.enfoque-detalle #vistas > .v-dia:not([hidden]) :is(#proy-det, #tarea-lado) .det-cab > nav.pantalla-barra',
         piezas: botonesDeBarra,
         clase: 'pantalla-boton pantalla-accion cuadrada pantalla-mas',
         titulo: 'lo que no cabe',
@@ -144,7 +144,7 @@ function enfocar(): void {
     const enDashboard = telefono() && b.classList.contains('en-detalle') && !!v
         && (!acciones || acciones.hidden || getComputedStyle(acciones).display === 'none');
     const ficha = enDashboard && !!nav?.querySelector(':scope > .pantalla-boton:not(.juntar-mas)');
-    const detalle = enDashboard && !ficha && !!v?.querySelector('.proy-dos.viendo-detalle #proy-det > .det-cab');
+    const detalle = enDashboard && !ficha && !!v?.querySelector('.proy-dos.viendo-detalle #proy-det > .det-cab, .tareas-dos.viendo-detalle #tarea-lado > .det-cab');
     b.classList.toggle('enfoque', ficha || detalle);
     b.classList.toggle('enfoque-detalle', detalle);
     if (!ficha && !detalle) b.classList.remove('barra-escondida');

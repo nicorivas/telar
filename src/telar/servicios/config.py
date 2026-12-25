@@ -91,6 +91,8 @@ class ConfigResuelta(BaseModel):
     #: haya declarado por su carpeta; sin declarar, no están) y `procesar`, la línea que le llega al agente con un
     #: contexto libre y nada pedido
     instruccion: dict[str, str] = Field(default_factory=dict)
+    #: a quién se le pide registrar una decisión al contestarla (`[decisiones]`): {a, ayuda}; vacío, no se ofrece
+    registrar: dict[str, str] = Field(default_factory=dict)
     #: las partes de la vida (`[mundos]`), en su orden: [{nombre, areas, rutas, etiquetas, color, horario, tema, modos}]
     #: (telar.mundos, `para_la_pagina`; `modos` vacío: todos); vacío si no se declaran
     mundos: list[dict[str, Any]] = Field(default_factory=list)
@@ -159,6 +161,10 @@ def resuelta(ctx) -> ConfigResuelta:
         "dashboard": {"orden": list(cfg.dashboard_orden), "ocultas": list(cfg.dashboard_ocultas)},
         # las columnas elegidas de cada lista (`[dashboard.columnas]`); la que no viene, la de fábrica
         "columnas": {k: list(v) for k, v in cfg.dashboard_columnas.items()},
+        # y por qué campo se agrupa cada una (`[dashboard.agrupar]`); la que no viene, como siempre
+        "agrupar": dict(cfg.dashboard_agrupar),
+        # los filtros de la barra de cada una (`[dashboard.filtros]`); la que no viene, los que parten la lista
+        "filtros": {k: list(v) for k, v in cfg.dashboard_filtros.items()},
         "mundos": mod_mundos.para_la_pagina(cfg),
         "mundos_fuera": getattr(cfg, "mundos_fuera", ""),
         "temas": mod_temas.para_la_pagina(cfg),
@@ -182,13 +188,14 @@ def resuelta(ctx) -> ConfigResuelta:
         # el agente que recibe lo que no tiene proyecto (`[agentes] sin_proyecto`): a quién le escribe el
         # dashboard sobre una reunión
         "agente_general": _general(ctx),
-        # quién es la persona de esta máquina (`[bus] persona`, o el usuario): una tarea sin dueño es suya
+        # quién es la persona de esta máquina (`[bus] persona`, o el usuario). Qué tareas son suyas: telar.mias
         "persona": _persona(cfg),
         # cómo más la nombran en un documento («Ana Pérez», de git): un pendiente a ese nombre es suyo
         "persona_nombres": _nombres(cfg),
         # la bandeja del equipo: la página en el navegador la lee de aquí (en VS Code, el ajuste equipoRemoto)
         "equipo": _equipo(cfg),
         "instruccion": _instruccion(cfg),
+        "registrar": _registrar(cfg),
     })
 
 
@@ -370,7 +377,7 @@ def _agentes_de_otras(cfg, aqui: list[dict]) -> list[dict]:
         mundo = str(a.get("mundo") or "")
         fuera = str(a.get("fuera_de_su_mundo") or mod_agentes.FUERAS[0])
         salida.append({"clave": clave, "nombre": nombre, "hilos": [nombre], "home": False, "grupo": "agentes",
-                       "maquina": maquina, **({"mundo": mundo if mundo in nombres else "", "fuera_de_su_mundo": fuera}
+                       "maquina": maquina, **({"mundo": mundos.vigente(cfg, mundo), "fuera_de_su_mundo": fuera}
                                               if nombres else {})})
     # y los que esta máquina acaba de pedirle crear a otra, antes de que llegue la foto de allá (`recien`: la página
     # dice que su carpeta llega al sincronizar, no que falte algo)
@@ -390,17 +397,9 @@ def _agentes_de_otras(cfg, aqui: list[dict]) -> list[dict]:
 
 
 def _nombres(cfg) -> list[str]:
-    import subprocess
+    from telar import mias
 
-    nombres = [n for n in [_persona(cfg)] if n]
-    try:
-        git = subprocess.run(["git", "config", "--get", "user.name"], capture_output=True, text=True, timeout=5,
-                             cwd=str(cfg.raiz)).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        git = ""
-    if git and git not in nombres:
-        nombres.append(git)
-    return nombres
+    return list(dict.fromkeys(n for n in [_persona(cfg), *mias.nombres(cfg)] if n))
 
 
 def _persona(cfg) -> str:
@@ -410,6 +409,13 @@ def _persona(cfg) -> str:
         return mod_bus.persona(cfg)
     except Exception:  # noqa: BLE001 - sin usuario conocido, el dashboard dice «tú»
         return ""
+
+
+def _registrar(cfg) -> dict:
+    """`[decisiones] registrar` (a quién se le pide) y su ayuda (cuándo marcarla), para la casilla de la ventana
+    «Contestar»; {} si no hay a quién: no se ofrece."""
+    a = getattr(cfg, "decisiones_registrar", "")
+    return {"a": a, "ayuda": getattr(cfg, "decisiones_registrar_ayuda", "")} if a else {}
 
 
 def _instruccion(cfg) -> dict:
@@ -475,23 +481,72 @@ class Columnas(BaseModel):
 
 
 def columnas(ctx, lista: str, claves: list[str] | None) -> Columnas:
-    """Las columnas de una lista del dashboard (`proyectos`, `proyectos_tabla`), en su orden, escritas en
-    `[dashboard.columnas]`; None vuelve a las de fábrica (borra la línea). Toca solo esa línea."""
-    import tomllib
-
-    from telar.config import LISTAS_CON_COLUMNAS, ErrorDeConfig, _columnas_dashboard, escribir_clave
+    """Las columnas de una lista del dashboard (`proyectos`, `proyectos_tabla`…), en su orden, escritas en
+    `[dashboard.columnas]` de la raíz, para todas las máquinas (telar.columnas_raiz), y sacadas de la configuración de esta;
+    sin `raiz`, en la de esta. None vuelve a las de fábrica (borra la línea). Lo escrito en la raíz se commitea y se sube al
+    rato, solo ese archivo."""
+    from telar import columnas_raiz
+    from telar.config import LISTAS_CON_COLUMNAS, ErrorDeConfig
     from telar.servicios import ErrorDeServicio
 
     if lista not in LISTAS_CON_COLUMNAS:
         raise ErrorDeServicio(f"no hay una lista «{lista}» con columnas: {', '.join(LISTAS_CON_COLUMNAS)}", 422)
     valor = None if claves is None else list(dict.fromkeys(c.strip() for c in claves if c.strip()))
     try:
-        destino = escribir_clave("dashboard.columnas", lista, valor, ctx.config.origen)
-        tabla = tomllib.loads(destino.read_text(encoding="utf-8")).get("dashboard", {}).get("columnas", {})
-        ahora = _columnas_dashboard(tabla)
+        ahora, destino = columnas_raiz.cambiar(ctx.config, lista, valor)
     except ErrorDeConfig as e:
         raise ErrorDeServicio(str(e), 422) from e
+    columnas_raiz.subir_luego(ctx.config)
     return Columnas(columnas={k: list(v) for k, v in ahora.items()}, archivo=str(destino))
+
+
+class Agrupar(BaseModel):
+    """Por qué campo se agrupa cada lista del dashboard, como quedó, y en qué archivo."""
+
+    agrupar: dict[str, str]
+    archivo: str
+
+
+def agrupar(ctx, lista: str, por: str | None) -> Agrupar:
+    """Por qué campo se agrupa una lista del dashboard (`campo:area`, `mundo`; `nada`, sin agrupar), en `[dashboard.agrupar]`, donde
+    van sus columnas (`columnas`). None vuelve a lo de siempre (borra la línea)."""
+    from telar import columnas_raiz
+    from telar.config import LISTAS_CON_COLUMNAS, ErrorDeConfig
+    from telar.servicios import ErrorDeServicio
+
+    if lista not in LISTAS_CON_COLUMNAS:
+        raise ErrorDeServicio(f"no hay una lista «{lista}» que se agrupe: {', '.join(LISTAS_CON_COLUMNAS)}", 422)
+    try:
+        ahora, destino = columnas_raiz.cambiar(ctx.config, lista, por.strip() if por is not None else None, "agrupar")
+    except ErrorDeConfig as e:
+        raise ErrorDeServicio(str(e), 422) from e
+    columnas_raiz.subir_luego(ctx.config)
+    return Agrupar(agrupar=ahora, archivo=str(destino))
+
+
+class Filtros(BaseModel):
+    """Los filtros elegidos de cada lista del dashboard, como quedaron, y en qué archivo."""
+
+    filtros: dict[str, list[str]]
+    archivo: str
+
+
+def filtros(ctx, lista: str, claves: list[str] | None) -> Filtros:
+    """Los filtros de la barra de una lista del dashboard (`campo:area`, `mundo`, `cerrados`…), en su orden, en
+    `[dashboard.filtros]`, donde van sus columnas (`columnas`). None vuelve a los de siempre (borra la línea); [], ninguno."""
+    from telar import columnas_raiz
+    from telar.config import LISTAS_CON_FILTROS, ErrorDeConfig
+    from telar.servicios import ErrorDeServicio
+
+    if lista not in LISTAS_CON_FILTROS:
+        raise ErrorDeServicio(f"no hay una lista «{lista}» con filtros: {', '.join(LISTAS_CON_FILTROS)}", 422)
+    valor = None if claves is None else list(dict.fromkeys(c.strip() for c in claves if c.strip()))
+    try:
+        ahora, destino = columnas_raiz.cambiar(ctx.config, lista, valor, "filtros")
+    except ErrorDeConfig as e:
+        raise ErrorDeServicio(str(e), 422) from e
+    columnas_raiz.subir_luego(ctx.config)
+    return Filtros(filtros={k: list(v) for k, v in ahora.items()}, archivo=str(destino))
 
 
 class Escrito(BaseModel):

@@ -5,8 +5,9 @@
     hecho = tareas.accion(ctx, "T203", rol="hecha")          # la acción por su rol
     hecho = tareas.accion(ctx, "T203", n=2, texto="sigue viva")
 
-Lo usan `telar tarea` (telar.ordenes.tarea) y `/tareas/{id}` (telar.api). Las reglas (que el comando
-lo da siempre el proveedor, nunca quien pide; `mensaje`, `al_hilo`) están en telar.ordenes.tarea.
+Lo usan `telar objeto tarea:<id> ficha`, el pedido `tarea` de otra máquina (telar.pedidos) y los alias, `telar tarea` y
+`/tareas/{id}` (telar.api). Las reglas (que el comando lo da siempre el proveedor, nunca quien pide; `mensaje`, `al_hilo`)
+están en docs/contratos.md, «La ficha de una tarea».
 """
 
 from __future__ import annotations
@@ -53,26 +54,45 @@ def _alla(ctx, proveedor: str) -> str:
     return alla.donde(ctx.config, p) if p is not None else ""
 
 
-def _pedir_alla(ctx, en: str, argv: list[str]) -> dict:
-    """Corre `telar tarea …` en la máquina donde viven las tareas y devuelve su JSON: aquí hay una copia, y
-    una acción corrida aquí la cambiaría a ella y no a las tareas (ver telar.alla)."""
+def _pedir_alla(ctx, en: str, argv: list[str], *, escribe: str | None = None) -> dict:
+    """Le manda el pedido `tarea` (telar.pedidos) a la máquina donde viven las tareas y devuelve su JSON: aquí hay una
+    copia, y una acción corrida aquí la cambiaría a ella y no a las tareas (ver telar.alla). `escribe`: la dirección de
+    la que cambia, si cambia algo ("" si no tiene)."""
     from telar import alla
     from telar import bus as mod_bus
 
-    r = mod_bus.pedir(ctx.config, en, "tarea", {"argv": [*argv, "--json"]}, espera=alla.ESPERA * 2 + 10)
+    r = mod_bus.pedir(ctx.config, en, "tarea", {"argv": [*argv, "--json"]}, espera=alla.ESPERA * 2 + 10,
+                      escribe=None if escribe is None else ("tareas", escribe))
     if not r.get("ok"):
         raise ErrorDeServicio(f"las tareas viven en {en} y no respondió: {r.get('error', '')}", 502)
     if int(r.get("codigo", 1)) != 0:
+        # el error entero, del JSON (uno de varias líneas trae la orden que lo arregla); sin él, la última línea de stderr
         linea = (r.get("error_salida", "").strip().splitlines() or [f"{en} no pudo"])[-1]
         try:
-            codigo = int(json.loads(r.get("salida", "")).get("codigo", 400))
+            datos = json.loads(r.get("salida", ""))
+            dicho, codigo = str(datos.get("error") or ""), int(datos.get("codigo", 400))
         except (ValueError, AttributeError, TypeError):
-            codigo = 400
-        raise ErrorDeServicio(linea.removeprefix("telar: "), codigo)
+            dicho, codigo = "", 400
+        raise ErrorDeServicio(dicho or linea.removeprefix("telar: "), codigo)
     try:
         return json.loads(r.get("salida", ""))
     except ValueError as e:
         raise ErrorDeServicio(f"{en} no devolvió JSON", 502) from e
+
+
+def _junto_a_lo_suyo(ctx, proveedor: str, id: str):
+    """El que arma la ficha de una tarea que vive junto a lo suyo (telar.tareas_de_carpeta), o None si ese id no es de una.
+    Se atiende en la copia de aquí, viva donde viva la carpeta única. Un proveedor que no es de las tareas de telar tiene
+    sus propios ids: uno que se parezca es de él."""
+    config = getattr(ctx, "config", None)
+    if config is None:
+        return None
+    from telar import tareas_de_carpeta
+    from telar.proveedores import tareas as mod_prov
+
+    if proveedor != mod_prov.nombre_de(config) and any(p.nombre == proveedor for p in config.proveedores_activos()):
+        return None
+    return mod_prov.DeCarpeta(ctx, id) if tareas_de_carpeta.buscar(config, id) else None
 
 
 def _de_tipo(ctx, proveedor: str):
@@ -83,13 +103,15 @@ def _de_tipo(ctx, proveedor: str):
         return None
     from telar.proveedores import tareas as mod_prov
 
-    return mod_prov.DeTipo(p)
+    return mod_prov.DeTipo(p, config)
 
 
 def ficha(ctx, id: str, proveedor: str = "tareas") -> Pagina:
     """La ficha de la tarea: la arma el proveedor del tipo `tarea` (con la versión del archivo), o la
     imprime el `detalle` de un proveedor `comando`. La de una tarea del tipo trae su `direccion`
     (`tarea:<id>`, telar.objetos), la arme quien la arme."""
+    if (propio := _junto_a_lo_suyo(ctx, proveedor, id)) is not None:
+        return Pagina(**propio.ficha(id)[0])
     pagina = _ficha(ctx, id, proveedor)
     if _del_tipo(ctx, proveedor) and not getattr(pagina, "direccion", ""):
         from telar import objetos
@@ -107,8 +129,16 @@ def _del_tipo(ctx, proveedor: str) -> bool:
     return p is not None and p.opciones.get("tipo") == "tipo"
 
 
+def _direccion(ctx, proveedor: str, id: str) -> str:
+    """La dirección con que se numera lo que se le hace a una tarea: `tarea:<id>` si es del tipo; "" la de un programa, que
+    no tiene dirección (y quien lo lea sabe que tiene que releerlas todas)."""
+    from telar import objetos
+
+    return objetos.direccion_de("tarea", id) if _del_tipo(ctx, proveedor) else ""
+
+
 def _ficha(ctx, id: str, proveedor: str) -> Pagina:
-    from telar.ordenes.seccion import correr
+    from telar.paginas import correr
 
     en = _alla(ctx, proveedor)
     if en:
@@ -257,17 +287,17 @@ def accion(ctx, id: str, proveedor: str = "tareas", *, n: int | None = None, rol
     hilo va a ese (por su nombre, de aquí o de otra máquina, o un agente) y no al de la tarea: se comprueba
     que exista antes de correr nada."""
     from telar.ordenes import _comun
-    from telar.ordenes.seccion import ESPERA
+    from telar.paginas import ESPERA
 
     if n is None and not rol:
         raise ErrorDeServicio("¿cuál acción? un número o un rol")
-    en = _alla(ctx, proveedor)
+    en = _alla(ctx, proveedor) if _junto_a_lo_suyo(ctx, proveedor, id) is None else ""
     if en:
         argv = [id, "--proveedor", proveedor, *(["--rol", rol] if rol else ["--accion", str(n)]),
                 *(["--texto", texto] if texto else []), *(["--version", version] if version else []),
                 *(["--hilo", hilo] if hilo else []),
                 *(["--conexiones", __import__("json").dumps(conexiones, ensure_ascii=False)] if conexiones is not None else [])]
-        return AccionHecha(**_pedir_alla(ctx, en, argv))
+        return AccionHecha(**_pedir_alla(ctx, en, argv, escribe=_direccion(ctx, proveedor, id)))
     pagina = ficha(ctx, id, proveedor).model_dump()
     acciones = pagina.get("acciones") or []
     if rol:
@@ -309,6 +339,10 @@ def accion(ctx, id: str, proveedor: str = "tareas", *, n: int | None = None, rol
         raise ErrorDeServicio(f"«{a['nombre']}» no corrió: {e}", 502) from e
     if r.returncode != 0:
         raise ErrorDeServicio(f"«{a['nombre']}» salió con {r.returncode}: {r.stderr.strip()[-300:]}", 502)
+    # el programa del proveedor escribió lo suyo: aquí es donde telar lo sabe, y lo numera
+    from telar import cambios
+
+    cambios.anotar(ctx.config, "tareas", _direccion(ctx, proveedor, id), a.get("rol") or a["nombre"])
     hecho = AccionHecha(tipo="comando", hecho=a["nombre"], salida=r.stdout.strip()[-500:])
     if a.get("mensaje") and a.get("al_hilo"):
         hecho.hilo = _al_hilo(ctx, id, proveedor, a["mensaje"].replace("{texto}", texto), fila, a["nombre"], hilo)
@@ -344,7 +378,12 @@ def _accion_del_tipo(ctx, id: str, proveedor: str, a: dict, texto: str, version:
     for k in ("persona", "quien"):
         if isinstance(valores.get(k), str) and valores[k].strip().lower() == "none":
             valores[k] = ""
-    proveedor_tipo = _de_tipo(ctx, proveedor)
+    propio = _junto_a_lo_suyo(ctx, proveedor, id)
+    if propio is None and a["accion"] == "editar":
+        from telar import mundos
+
+        valores = mundos.params_de_tarea(ctx.config, valores)
+    proveedor_tipo = propio or _de_tipo(ctx, proveedor)
     fila = None
     if a.get("mensaje") and a.get("al_hilo"):
         # adónde va el mensaje se busca ANTES de la acción: si la cierra, después no se la encontraría
@@ -353,8 +392,18 @@ def _accion_del_tipo(ctx, id: str, proveedor: str, a: dict, texto: str, version:
 
         fila = pendiente._buscar(ctx, _comun.tejer(ctx), id, proveedor=proveedor)
     try:
-        indice = compartido(proveedor_tipo.carpeta, tipo.ARCHIVO)
-        indice.aplicar(id, fn, version=version, **valores)
+        from telar.servicios import tipos as servicio
+
+        if a["accion"] in ("cerrar", "completar"):
+            servicio.exigir_razon(id, str(valores.get("como") or "hecha"), str(valores.get("nota") or ""))
+        if propio is not None:
+            # además del archivo, su línea en el índice de la carpeta y un commit de los dos
+            servicio.aplicar(ctx, id, a["accion"], valores, version=version)
+        else:
+            indice = compartido(proveedor_tipo.carpeta, tipo.ARCHIVO, anota=servicio.anotador(ctx.config))
+            hecha = indice.aplicar(id, servicio.con_lo_de_aqui(ctx, a["accion"], fn), version=version, **valores)
+            if a["accion"] in ("cerrar", "completar"):
+                servicio._despertar(ctx, servicio._con_version(hecha))  # las que la esperaban vuelven
     except NoExiste as e:
         raise ErrorDeServicio(str(e), 404) from e
     except ErrorDeVersion as e:
@@ -363,7 +412,8 @@ def _accion_del_tipo(ctx, id: str, proveedor: str, a: dict, texto: str, version:
         raise ErrorDeServicio(str(e), 409) from e
     except (TypeError, ErrorDeFormato) as e:
         raise ErrorDeServicio(f"«{a['nombre']}» no se pudo: {e}", 422) from e
-    _subir(proveedor_tipo.carpeta / f"{id}.md", f"tareas: {id} {a['accion']}")
+    if propio is None:
+        _subir(proveedor_tipo.carpeta / f"{id}.md", f"tareas: {id} {a['accion']}")
     hecho = AccionHecha(tipo="comando", hecho=a["nombre"])
     if a.get("mensaje") and a.get("al_hilo"):
         hecho.hilo = _al_hilo(ctx, id, proveedor, a["mensaje"].replace("{texto}", texto), fila, a["nombre"], hilo)
@@ -385,7 +435,7 @@ def _hilo_existe(ctx, hilo: str) -> None:
 
 def _al_hilo(ctx, id: str, proveedor: str, mensaje: str, fila, nombre: str, hilo: str = "") -> str:
     """Al hilo donde se trabaja la tarea, no a uno nuevo: el de su proyecto (retomándolo si duerme) o,
-    sin proyecto, el agente de `[agentes] sin_proyecto` (ver `telar pendiente`). Con `hilo`, a ese."""
+    sin proyecto, el agente de `[agentes] sin_proyecto` (ver telar.ordenes.pendiente). Con `hilo`, a ese."""
     from telar.ordenes import pendiente
 
     try:

@@ -16,8 +16,12 @@ una shell) o a los `--inactiva` minutos sin uso (15). Con `--captura` se esconde
 solas y tapan (la de un chat de WhatsApp): `--con-modal` las deja. `--esperar-carga 8` espera a que la carga de la
 máquina baje de 8 antes de empezar.
 
-Levanta la página con `scripts/dev.py` en un puerto libre propio (el código de esta copia, con los datos de verdad),
-entra con la llave sin imprimirla, abre una sola sesión de agent-browser con nombre propio y recorre las pantallas
+Levanta la página con `scripts/dev.py --juguete` en un puerto libre propio: el código de esta copia con **datos de
+juguete**, aislado como las pruebas (sin la configuración, los hilos, los agentes ni los archivos de la persona; una
+raíz con un README, que la salida nombra). `arch:` y `ver:` abren solo lo de esta copia o del temporal (donde se dejan
+los archivos de juguete). Con `--datos-reales`, la página de la persona: sus hilos, sus agentes, su pulso y sus
+archivos se ven en las capturas, y lo que se aprieta ahí pasa; solo si se lo pidieron, y nunca para fotografiar algo
+que va a otra persona. Entra con la llave sin imprimirla, abre una sola sesión de agent-browser con nombre propio y recorre las pantallas
 pedidas, en orden: el estado pasa de una a la otra (un modo puesto sigue puesto). En cada una espera lo justo (a que
 la pantalla esté y la página se calme: nada cambia en el DOM y no hay pedidos en vuelo), y devuelve lo pedido. Al
 terminar, pase lo que pase (un error, ⌃C, un tope), cierra el navegador y apaga la página; y lo que dejó una corrida
@@ -25,17 +29,21 @@ que murió sin poder limpiar (un `kill -9`), lo limpia la siguiente.
 
 Las pantallas, por su nombre (sin tildes ni mayúsculas que importen):
 
-    todo foco, modo:<clave>          un modo: el clic en la banda de modos. Los de fábrica, por su nombre; los de la
+    todo foco, modo:<clave>          un modo: lo que hace elegirlo en la ventana de modos. Los de fábrica, por su nombre; los de la
                                      configuración, con modo:<clave> (modo:tactica: «tactica» sola es la pestaña)
-    calendario, te esperan…          una pestaña del dashboard por su nombre, su clave o su acción (o pestana:<x>);
+    calendario, proyectos…           una pestaña del dashboard por su nombre, su clave o su acción (o pestana:<x>);
                                      si el modo puesto no la muestra, pone «todo» primero
     pestanas                         todas las pestañas que tiene el dashboard (en el modo todo)
     config, config:<sección>         la configuración (el ⚙), en una sección (pestanas, modos, mundos…)
     hilo:<nombre>[/term|lectura|conv]  un hilo; sin vista, la conversación: la terminal se engancha a la ventana
                                      de tmux del hilo y le cambia el tamaño, así que solo si se pide
     arch:<ruta>                      un archivo en el visor (la ventana encima de lo que se mira)
+    ver:<ruta>                       un archivo en su pestaña propia (/ver?ruta=…: el visor a todo el ancho, lo que abre
+                                     `telar abrir`)
     obj:<dirección>                  un objeto (tarea:T84, proyecto:…)
     dashboard                        volver al dashboard
+    componentes:<página>[/<pestaña>]  una página del catálogo (/componentes#contexto), con sus datos de mentira:
+                                     para fotografiar un componente sin datos de verdad
     todas                            todo, cada pestaña, config, un archivo (el README) y, si corre en un hilo
                                      (TELAR_HILO), su conversación; foco al final
 
@@ -63,6 +71,8 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 DEV = RAIZ / "scripts" / "dev.py"
+#: la llave de la página de juguete (scripts/dev.py, LLAVE_JUGUETE)
+LLAVE_JUGUETE = "llave-de-juguete"
 
 #: los modos de fábrica (componentes/modos-mundos.ts, MODOS): la prueba revisa que sean los mismos. Los de la
 #: configuración van con modo:<clave>
@@ -70,7 +80,7 @@ MODOS = ("todo", "foco")
 CLAVE_MODO = re.compile(r"^[a-z][a-z0-9-]{0,23}$")
 #: las pestañas de fábrica del dashboard, por su clave (vistas/dashboard/panel.ts, `todasLasPestanas`); las de los
 #: bloques, los módulos y los proveedores se leen de la página
-PESTANAS_DE_FABRICA = ("todo", "tactica", "ahora", "esperas", "revisar", "proyectos", "calendario")
+PESTANAS_DE_FABRICA = ("todo", "tactica", "decisiones", "revisar", "proyectos", "calendario")
 #: las vistas de un hilo (web/vistas-hilo.ts, VISTAS)
 VISTAS_HILO = ("term", "lectura", "conv")
 #: la cookie de la llave (telar.api_web.COOKIE)
@@ -102,7 +112,7 @@ def normal(texto: str) -> str:
 
 @dataclass(frozen=True)
 class Pantalla:
-    tipo: str  # modo, pestana, pestanas, config, hilo, arch, obj, dashboard
+    tipo: str  # modo, pestana, pestanas, config, hilo, arch, ver, obj, dashboard, componentes
     valor: str = ""
     sub: str = ""  # la sección de config, la vista de un hilo
 
@@ -125,7 +135,7 @@ def resolver(nombres: list[str], hilo_propio: str = "", raiz: Path = RAIZ) -> li
             continue
         tipo, _, resto = n.partition(":")
         t = normal(tipo)
-        if not _ or t not in ("modo", "pestana", "config", "hilo", "arch", "archivo", "obj"):
+        if not _ or t not in ("modo", "pestana", "config", "hilo", "arch", "archivo", "ver", "obj", "componentes"):
             t, resto = "", n
         if t == "" and normal(n) == "todas":
             out += todas(hilo_propio, raiz)
@@ -153,6 +163,14 @@ def resolver(nombres: list[str], hilo_propio: str = "", raiz: Path = RAIZ) -> li
             if not resto.strip():
                 raise ValueError(f"«{crudo}»: falta la ruta (arch:README.md)")
             out.append(Pantalla("arch", str(Path(resto.strip()).expanduser().resolve())))
+        elif t == "ver":
+            if not resto.strip():
+                raise ValueError(f"«{crudo}»: falta la ruta (ver:plan.html)")
+            out.append(Pantalla("ver", str(Path(resto.strip()).expanduser().resolve())))
+        elif t == "componentes":
+            if not resto.strip():
+                raise ValueError(f"«{crudo}»: falta la página del catálogo (componentes:contexto)")
+            out.append(Pantalla("componentes", resto.strip()))
         elif t == "obj":
             if ":" not in resto:
                 raise ValueError(f"«{crudo}»: una dirección es tipo:id (obj:tarea:T84)")
@@ -224,7 +242,12 @@ def analizador() -> argparse.ArgumentParser:
     a.add_argument("--json", action="store_true", help="la salida en JSON")
     a.add_argument("--lista", action="store_true", help="las pantallas que tiene la página (los modos, las pestañas, "
                    "las secciones de config, las vistas de un hilo) y salir")
-    a.add_argument("--url", help="medir una página que ya corre (http://ip:puerto), sin levantar otra")
+    a.add_argument("--datos-reales", action="store_true",
+                   help="OJO: la página con la configuración y los datos de verdad de la persona (scripts/dev.py sin "
+                   "--juguete): se ven sus hilos, sus agentes, su pulso y sus archivos, en las capturas también, y lo "
+                   "que se aprieta ahí pasa. Solo si te lo pidieron; de fábrica, datos de juguete")
+    a.add_argument("--url", help="medir una página que ya corre (http://ip:puerto), sin levantar otra: entra con la "
+                   "llave de la persona, así que va con --datos-reales")
     a.add_argument("--puerto", type=int, help="el puerto de la página que se levanta (de fábrica, uno libre entre "
                    f"{PUERTOS.start} y {PUERTOS.stop - 1})")
     viva = a.add_argument_group("la sesión viva (la página y el navegador, de una corrida a la otra)")
@@ -257,6 +280,8 @@ def analizar(argv: list[str]) -> argparse.Namespace:
             a.error(f"«{n}»: el nombre de una sesión es de letras, números, - . y _ (la rama)")
     if o.sesion and o.url:
         a.error("--sesion levanta su página: sin --url")
+    if o.url and not o.datos_reales:
+        a.error("--url entra con la llave de la persona a una página que ya corre, con sus datos: va con --datos-reales")
     if o.sin_modal is None:
         o.sin_modal = o.captura is not None
     if o.cerrar:
@@ -267,10 +292,24 @@ def analizar(argv: list[str]) -> argparse.Namespace:
     if not o.lista and not (o.selector or o.captura is not None or o.js):
         a.error("¿qué medir? -s <css> (y -e <estilos>), --captura o --js")
     try:
-        o.recorrido = resolver(o.pantallas, os.environ.get("TELAR_HILO", ""))
+        # con datos de juguete, el hilo propio no está
+        o.recorrido = resolver(o.pantallas, os.environ.get("TELAR_HILO", "") if o.datos_reales else "")
     except ValueError as e:
         a.error(str(e))
+    if not o.datos_reales:
+        for p in o.recorrido:
+            if p.tipo in ("arch", "ver") and not de_juguete(Path(p.valor)):
+                a.error(f"«{p.nombre}»: con datos de juguete, {p.tipo}: abre lo de esta copia ({RAIZ}) o del temporal, "
+                        "donde se dejan los archivos de juguete; lo de la persona, solo con --datos-reales")
     return o
+
+
+def de_juguete(p: Path) -> bool:
+    """Si un archivo se puede abrir en la página de juguete: el de esta copia (el repositorio, que es público) o uno
+    del temporal (donde un agente deja sus archivos de juguete, y la raíz de juguete)."""
+    p = p.expanduser().resolve()
+    bases = {RAIZ, Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
+    return any(p == b or b in p.parents for b in bases)
 
 
 # ── los procesos: la página y el navegador, y limpiarlos siempre ──────────────
@@ -406,7 +445,9 @@ def puerto_libre(prefiere: int | None = None) -> int:
     raise Falla(f"no hay un puerto libre entre {PUERTOS.start} y {PUERTOS.stop - 1}")
 
 
-def llave() -> str:
+def llave(juguete: bool = False) -> str:
+    if juguete:
+        return LLAVE_JUGUETE
     base = os.environ.get("XDG_CONFIG_HOME")
     ruta = (Path(base) if base else Path.home() / ".config") / "telar" / "panel.llave"
     try:
@@ -429,6 +470,8 @@ class Pagina:
         #: que se editó esté compilado antes de recargar
         self.marcas: dict[str, float] = {}
         self.errores_app = 0
+        #: la raíz de juguete, si la página es de juguete (lo dice dev.py --juguete)
+        self.raiz_juguete = ""
         self._cambio = threading.Condition()
 
     def arrancar(self) -> None:
@@ -443,6 +486,8 @@ class Pagina:
                 self.lineas.append(linea.rstrip("\n"))
                 if (m := re.search(r"la página en (http://\S+)", linea)):
                     self.url = m[1]
+                if (m := re.search(r"dev: datos de juguete, la raíz en (\S+)", linea)):
+                    self.raiz_juguete = m[1]
                 if "app.js y componentes.js" in linea:
                     self.marcas["app"] = time.time()
                     m = re.search(r"con (\d+) error", linea)
@@ -666,7 +711,7 @@ def guardian(nombre: str, estado: Path, ab: str, dev: list[str], puerto: int, du
     s = Sesion(nombre, estado)
     pagina = Pagina([*dev, "--puerto", str(puerto)])
     datos = {"nombre": nombre, "guardian": os.getpid(), "dueno": dueno, "dueno_nombre": padre_y_nombre(dueno)[1] if dueno else "",
-             "raiz": str(RAIZ), "puerto": puerto, "url": "", "procesos": [], "inactiva_min": inactiva_min,
+             "raiz": str(RAIZ), "juguete": "--juguete" in dev, "raiz_juguete": "", "puerto": puerto, "url": "", "procesos": [], "inactiva_min": inactiva_min,
              "creada": time.time(), "marcas": {}, "errores_app": 0}
 
     def decir(texto: str) -> None:
@@ -690,6 +735,7 @@ def guardian(nombre: str, estado: Path, ab: str, dev: list[str], puerto: int, du
             motivo = str(e)
             return 1
         datos["procesos"] = pagina.procesos()
+        datos["raiz_juguete"] = pagina.raiz_juguete
         s.escribir(datos)
         decir(f"la sesión {nombre}: {datos['url']}" + (f", con su dueño {datos['dueno_nombre']} ({dueno})" if dueno else ""))
         vuelta = 0
@@ -796,12 +842,12 @@ const norm = s => String(s ?? '').normalize('NFD').replace(/[\\u0300-\\u036f]/g,
 const filas = () => [...document.querySelectorAll('[data-accion="dash"]')].map(a => {
   let id = []; try { id = JSON.parse(a.dataset.id || '[]'); } catch {}
   return { a, accion: id[0] || '', valor: id[1] || '', nombre: (a.title || a.textContent || '').split(' · ')[0].trim() }; });
-const ALIAS = { revisar: 'foco', esperas: 'esperas' };
-const fila = q => { const n = norm(q), alias = ALIAS[n];
-  return filas().find(f => [f.nombre, f.accion, f.valor, `${f.accion}:${f.valor}`].some(x => norm(x) === n) || (alias && f.accion === alias && !f.valor)); };
+const fila = q => { const n = norm(q);
+  return filas().find(f => [f.nombre, f.accion, f.valor, `${f.accion}:${f.valor}`].some(x => norm(x) === n)); };
 const seccion = p => [...document.querySelectorAll('#vistas > [data-p]')].find(x => x.dataset.p === p);
 const aLaVista = p => { const s = seccion(p); return !!s && !s.hidden; };
-const modoBoton = m => document.querySelector(`#modos-fila [data-accion="modos-modo"][data-id="${m}"]`);
+const modoPuesto = () => document.querySelector('#modos-fila .modos-puesto')?.dataset.id || '';
+const ponerModo = m => !!window.telar?.ponerModo?.(m);
 const hiloALaVista = h => [...document.querySelectorAll('#vistas > [data-p]')].some(x => !x.hidden && x.dataset.p.endsWith(':' + h));
 const visorListo = () => !!document.querySelector('dialog.ventana-documento[open] .v-documento[data-listo]');
 """
@@ -843,16 +889,17 @@ def pasos(p: Pantalla, telefono: bool, ventana: tuple[int, int], tope_pestana: f
     ventana). Con `tope`, ese paso espera hasta ahí aunque pase el de cada paso; si no llega, `si_no` (JS) dice por qué."""
     j = json.dumps
     if p.tipo == "modo":
-        # puesto (su botón en violeta) y, salvo uno de actitud foco (que se queda donde estaba), con el dashboard a la vista
-        listo = (f"modoBoton({j(p.valor)})?.classList.contains('si') && "
+        # puesto (el de la banda, que muestra solo el puesto: `window.telar.ponerModo`, lo que hace elegirlo en la ventana de
+        # modos) y, salvo uno de actitud foco (que se queda donde estaba), con el dashboard a la vista
+        listo = (f"modoPuesto() === {j(p.valor)} && "
                  f"(document.body.dataset.modo === 'foco' || {DASH_A_LA_VISTA})")
-        return [("js", f"const b = modoBoton({j(p.valor)}); if (!b) return {{ error: 'no está el botón del modo {p.valor}: el mundo puesto no lo tiene, o no existe' }}; b.click();",
+        return [("js", f"if (!ponerModo({j(p.valor)})) return {{ error: 'no se pudo poner el modo {p.valor}: el mundo puesto no lo tiene, o no existe' }};",
                  listo)]
     if p.tipo == "pestana":
         n = j(p.valor)
         return [
             # si el modo puesto no la muestra, el modo todo (que las muestra todas)
-            ("js", f"if (!fila({n}) && document.body.dataset.modo !== 'todo') modoBoton('todo')?.click();",
+            ("js", f"if (!fila({n}) && document.body.dataset.modo !== 'todo') ponerModo('todo');",
              f"!!fila({n}) || document.body.dataset.modo === 'todo'"),
             # la de un proveedor o un módulo (leer, tablero, decisiones) llega cuando él contesta: se la espera
             ("js", "", f"!!fila({n})",
@@ -890,6 +937,16 @@ def pasos(p: Pantalla, telefono: bool, ventana: tuple[int, int], tope_pestana: f
         # un archivo se abre en el visor, una ventana encima de lo que se mira (web/carpeta.ts); un objeto puede abrirse en
         # su vista, en el dashboard (una tarea, una pestaña), en un hilo o en el visor: se espera la calma
         return [("js", f"window.telar.mostrar({d});", "visorListo()" if p.tipo == "arch" else "true")]
+    if p.tipo == "ver":
+        # otra dirección de la misma página (src/telar/web/indice.html en /ver): solo el visor de ese archivo
+        return [("js", f"location.assign('/ver?ruta=' + encodeURIComponent({j(p.valor)}));",
+                 "location.pathname === '/ver' && !!document.querySelector('section[data-p=\"ver\"] .v-documento[data-listo]')")]
+    if p.tipo == "componentes":
+        # otra página (src/telar/web/componentes.html), con la misma llave: lo que muestra es de mentira. Una página
+        # entera del catálogo (`#<modo>/ver/…`, body.cat-entera) no tiene grilla ni secciones en el teléfono: la lista
+        return [("js", f"location.assign('/componentes#' + {j(p.valor)});",
+                 f"location.pathname === '/componentes' && location.hash === {j('#' + p.valor)}"
+                 " && !!document.querySelector('#catalogo .cat-grilla, #catalogo section, body.cat-entera #catalogo > *')")]
     if p.tipo == "dashboard":
         # (y cierra el visor, si quedó abierto)
         return [("js", "window.telar.mostrar('dashboard');", DASH_A_LA_VISTA)]
@@ -960,7 +1017,10 @@ class Corrida:
     def __init__(self, o: argparse.Namespace, ab: str = "agent-browser", dev: list[str] | None = None,
                  estado: Path | None = None):
         self.o, self.ab = o, ab
-        self.dev = dev or [sys.executable, str(DEV)]
+        self.dev = [*(dev or [sys.executable, str(DEV)]), *([] if o.datos_reales else ["--juguete"])]
+        self.juguete = not o.datos_reales
+        #: la raíz de la página de juguete, donde se pueden dejar archivos para abrirlos (la dice la salida)
+        self.raiz_juguete = ""
         self.estado = estado or carpeta_estado()
         self.sesion = f"medir-{os.getpid()}"
         self.hasta = time.monotonic() + o.total
@@ -998,6 +1058,7 @@ class Corrida:
                 self.pagina.arrancar()
                 self._anotar()
                 self.url = self.pagina.esperar(min(self.hasta, time.monotonic() + 45))
+                self.raiz_juguete = self.pagina.raiz_juguete
                 self._anotar()
             if not self.viva:
                 self._entrar()
@@ -1045,6 +1106,7 @@ class Corrida:
         s = self.viva
         d, nueva = self._levantar_sesion()
         self.url = d["url"].rstrip("/")
+        self.raiz_juguete = d.get("raiz_juguete", "")
         self.sesion = f"medir-{s.nombre}-{'telefono' if self.o.telefono else 'escritorio'}"
         self.nav = Navegador(self.ab, self.sesion, self.o.paso, self.hasta)
         ya = self.sesion in s.lista_navegadores() and ab_vivo(self.sesion)
@@ -1065,6 +1127,9 @@ class Corrida:
         if d and s.viva():
             if d.get("raiz") != str(RAIZ):
                 raise Falla(f"la sesión «{s.nombre}» sirve otra copia ({d.get('raiz')}): usa otro nombre, o --cerrar {s.nombre}")
+            if bool(d.get("juguete")) != self.juguete:
+                cual = "datos de juguete" if d.get("juguete") else "los datos reales de la persona"
+                raise Falla(f"la sesión «{s.nombre}» sirve {cual}: usa otro nombre, o --cerrar {s.nombre}")
             nueva = False
         else:
             if s.existe():
@@ -1138,14 +1203,14 @@ class Corrida:
         if not llave_ya:
             # la llave, sin que aparezca en ninguna parte: en una página que no la pide, la cookie por la entrada estándar
             nav.orden("open", f"{self.url}/manifest.webmanifest")
-            nav.js(f"document.cookie = {json.dumps(f'{COOKIE}={llave()}; path=/')}; 1")
+            nav.js(f"document.cookie = {json.dumps(f'{COOKIE}={llave(self.juguete)}; path=/')}; 1")
         # con la sesión viva, recargar: lo de antes se olvida y se ve lo recién compilado
         nav.orden("open", f"{self.url}/")
         try:
-            # solo que esté: la calma la espera cada pantalla antes de medir. El botón de un modo cualquiera: un mundo
-            # puede no tener táctica (`[mundos.<n>] modos`). Las filas del dashboard, o «sin hilos» en la barra: una
+            # solo que esté: la calma la espera cada pantalla antes de medir. El modo puesto en la banda (cualquiera: un
+            # mundo puede no tener táctica, `[mundos.<n>] modos`). Las filas del dashboard, o «sin hilos» en la barra: una
             # máquina sin su sesión de tmux (una configuración de prueba) no las tiene, y la página igual cargó
-            nav.esperar(condicion("!!document.querySelector('#modos-fila [data-accion=\"modos-modo\"]')"
+            nav.esperar(condicion("!!modoPuesto()"
                                   " && (filas().length > 0 || !!document.querySelector('#barra .nota'))", tope=0))
         except FallaPantalla as e:
             try:
@@ -1291,6 +1356,8 @@ def texto(c: Corrida, total: float, error: str = "") -> str:
         return "\n".join(lineas)
     malas = sum(not r.ok for r in c.resultados)
     pie = f"{c.url or '(sin página)'} · {tam} · {len(c.resultados)} pantallas en {total:.1f} s"
+    pie += (f" · datos de juguete (la raíz en {c.raiz_juguete})" if c.juguete and c.raiz_juguete
+            else " · datos de juguete" if c.juguete else " · DATOS REALES de la persona")
     if malas:
         pie += f" · {malas} sin llegar"
     if c.info_sesion:
@@ -1314,6 +1381,7 @@ def texto(c: Corrida, total: float, error: str = "") -> str:
 def salida_json(c: Corrida, total: float, error: str = "") -> str:
     return json.dumps({"url": c.url, "ventana": TELEFONO if c.o.telefono else list(c.o.ventana), "segundos": round(total, 2),
                        "error": error, "capturas": c.capturas, **({"lista": c.lista} if c.lista else {}),
+                       "datos": "juguete" if c.juguete else "reales", "raiz_juguete": c.raiz_juguete,
                        "sesion": c.info_sesion or None, "carga": c.carga, "avisos": c.avisos, "sin_modal": c.o.sin_modal,
                        "pantallas": [r.__dict__ for r in c.resultados]}, ensure_ascii=False, indent=1)
 

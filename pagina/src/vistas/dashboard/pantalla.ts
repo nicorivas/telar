@@ -15,24 +15,23 @@ import type { PantallaTareas } from './tareas';
 import type { MensajeDia, VistaDia } from './vista';
 
 /** Qué se ve en el dashboard. */
-export type NombrePantalla = 'ahora' | 'bloque' | 'config' | 'proyectos' | 'seccion' | 'conversacion' | 'equipo' | 'agentes' | 'tarea' | 'esperas'
-    | 'revisar' | 'pestana' | 'calendario' | 'foco' | 'tactica' | 'todo' | 'esperando';
+export type NombrePantalla = 'bloque' | 'config' | 'proyectos' | 'seccion' | 'conversacion' | 'equipo' | 'agentes' | 'tarea'
+    | 'revisar' | 'pestana' | 'calendario' | 'tactica' | 'decisiones' | 'todo' | 'esperando';
 
 /** De qué pestaña fija (`dentro` de un bloque, config.DENTRO_DE) es cada pantalla, y con qué acción se vuelve a ella. */
 export const SECCION_DE_PANTALLA: Partial<Record<NombrePantalla, string>> = {
-    ahora: 'ahora', revisar: 'tareas', foco: 'tareas', esperando: 'tareas', proyectos: 'proyectos', calendario: 'calendario',
+    revisar: 'tareas', esperando: 'tareas', proyectos: 'proyectos', calendario: 'calendario',
 };
 /** Las subpestañas de fábrica de una sección, antes de las de los bloques (`dentro`): [acción que la abre, nombre,
- *  pantalla]. «tareas» abre en foco (decidir de a una), «lista» es la lista entera y «esperando», lo que otros le deben
- *  a la persona (esperando.ts). */
+ *  pantalla]. «tareas» abre en «pendientes», todas por importancia (lista-tareas.ts: juntó a foco y a la lista el
+ *  14-dic-2026), y «esperando» es lo que otros le deben a la persona (esperando.ts). */
 export const SUBPESTANAS: Record<string, [string, string, NombrePantalla][]> = {
-    tareas: [['foco', 'foco', 'foco'], ['revisar', 'lista', 'revisar'], ['esperando', 'esperando', 'esperando']],
+    tareas: [['revisar', 'pendientes', 'revisar'], ['esperando', 'esperando', 'esperando']],
 };
 /** El ícono de cada vista de fábrica en la barra de su pantalla (por su nombre), y lo que dice su globo. La de un
  *  módulo (`dentro`) no trae ícono: va con su nombre. */
 export const ICONO_VISTA: Record<string, [string, string]> = {
-    foco: [I.foco, 'de a cinco, para decidir cada una'],
-    lista: [I.lista, 'todas, con sus filtros'],
+    pendientes: [I.lista, 'todas las pendientes, por importancia: elige una y abajo están sus acciones'],
     esperando: [I.reloj, 'lo que otros te deben, por persona: lo que espera a alguien y lo delegado'],
     proyectos: [I.tabla, 'la lista de los proyectos, con su estado y su plazo'],
 };
@@ -40,8 +39,9 @@ export const ICONO_VISTA: Record<string, [string, string]> = {
 /** La barra de cada pantalla (componentes/pantalla.ts): su nombre y su tinta, cuando no los dice la pestaña que se ve
  *  (un bloque, la pestaña de un proveedor, una sección: esos los ponen ellos). */
 export const BARRA_DE: Partial<Record<NombrePantalla, [string, string]>> = {
-    ahora: ['ahora', 'amarillo'], foco: ['tareas', 'cian'], revisar: ['tareas', 'cian'], esperando: ['tareas', 'cian'], tarea: ['tareas', 'cian'],
+    revisar: ['tareas', 'cian'], esperando: ['tareas', 'cian'], tarea: ['tareas', 'cian'],
     proyectos: ['proyectos', 'verde'], calendario: ['calendario', 'azul'],
+    decisiones: ['decisiones', 'amarillo'],
     config: ['configuración', 'dim'], agentes: ['agentes', 'violeta'], equipo: ['equipo', 'cian'],
 };
 
@@ -65,7 +65,7 @@ export interface EnBarra {
     sinReleer?: boolean;
 }
 export const PESTANA_DE_SECCION: Record<string, string> = {
-    ahora: 'ahora', tareas: 'revisar', proyectos: 'proyectos', calendario: 'calendario',
+    tareas: 'revisar', proyectos: 'proyectos', calendario: 'calendario',
 };
 /** La clave de la pestaña fija de una sección (`dentro`): la barra marca esa fila mientras se ve una subpestaña. */
 export const pestanaDeSeccion = (seccion: string): string => PESTANA_DE_SECCION[seccion] ?? seccion;
@@ -95,6 +95,8 @@ export interface Tablero {
     montar(): void;
     /** se le avisa a la página cuando el dashboard gana el foco o cambia la app que muestra (la barra marca su fila) */
     readonly alCambiarFoco?: (activo: boolean) => void;
+    /** el pie con la barra de mensaje sobre una dirección (la pestaña de un módulo, con lo elegido en su lienzo) */
+    pieDeMensaje?(direccion: string, sobre: string): string;
     /** traerlo al frente si otra pestaña del navegador lo tapa, sin releer */
     alFrente(): void;
     /** la vista montada (vista.ts), para lo que es de una sola pantalla: las cuentas de los proyectos */
@@ -105,6 +107,8 @@ export interface Tablero {
     /** dibujar la pantalla: su barra (con lo que ella pone en ella) y su cuerpo (con lo que va arriba de todas); y
      *  cambiar un pedazo sin repintar */
     pintar(h: string[], barra?: EnBarra): void;
+    /** la barra de nuevo, con lo que la pantalla puso la última vez, sin tocar el cuerpo (un lienzo no se rehace) */
+    repintarBarra(): void;
     parcial(id: string, html: string): void;
     /** redibujar la que se ve con lo que hay (si cambia con el reloj o es del núcleo) */
     render(): void;
@@ -129,14 +133,20 @@ export interface Tablero {
     readonly tareas: PantallaTareas;
     readonly planes: PantallaCalendario;
     readonly paginas: Paginas;
+    /** la ventana de «Contestar» sobre una decisión que espera, con la cola de Decidir: false si ya no está entre las que
+     *  esperan. `salir`: qué cerrar antes de ir a otra parte desde ella */
+    contestar(direccion: string, salir: (despues: () => void) => void): Promise<boolean>;
     /** el agente que recibe lo que no tiene proyecto (`[agentes] sin_proyecto`), si hay */
     general(): { clave: string; nombre: string } | undefined;
     /** la configuración resuelta, leída al abrir el dashboard */
     config(): cli.JsonConfig | undefined;
 }
 
+/** La dirección de algo de telar que una página nombra como enlace (`pregunta:casa/x`, la decisión que espera una tarea). */
+const DIRECCION = /^(pregunta|tarea|hilo|agente|proyecto|archivo):\S/;
+
 /** Abre un enlace de una página: una URL en una pestaña nueva, una ruta de la máquina en la vista de
- *  carpeta de la página. */
+ *  carpeta de la página, una dirección de telar donde vive. */
 export async function abrirEnlace(enlace: string): Promise<void> {
     if (/^https?:\/\//.test(enlace)) {
         await ui.abrirExterno(enlace);
@@ -144,6 +154,10 @@ export async function abrirEnlace(enlace: string): Promise<void> {
     }
     if (enlace.startsWith('/')) {
         await ui.abrirArchivo(enlace);
+        return;
+    }
+    if (DIRECCION.test(enlace)) {
+        await ui.abrirDireccion(enlace);
         return;
     }
     void ui.aviso(`telar: no sé abrir ${enlace}`);

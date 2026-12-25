@@ -16,7 +16,9 @@ Eso es el estado, y vive fuera de los dos.
 ├── sesiones.json            hilo → [conversación, …]
 ├── paneles.json             panel → conversación
 ├── dormidos.json            hilo → {desde, panel, conversacion, atencion}: los que duermen
+├── avisos/                  los avisos de telar mismo para la franja: seguidos.json, tmux.json (con su informe .md)
 ├── mirando.json             página → {hilo, maquina, cuando}: lo que muestra cada página abierta
+├── notas-hilos.json         hilo → [nota, …]: lo que conviene recordar de su conversación (docs/notas-del-hilo.md)
 ├── orden                    una palabra
 └── foco.log                 ISO<TAB>hilo, una línea por cambio
 ```
@@ -149,7 +151,17 @@ solo la próxima vez que cada agente arranque.
 Los hilos de esta máquina cuyo agente se cerró por estar quietos (`telar.dormir`): su ventana sigue, con el panel que
 espera (`panel`). Lo escribe quien duerme o despierta, bajo el candado `dormir.lock`. `atencion` es la que tenía al
 dormirse: el gancho de cierre del agente la borra, y el nodo se la devuelve, para que la lista siga diciendo «terminó,
-sin ver». Si su ventana ya no está, o su panel ya no corre lo que espera, el nodo lo saca de aquí.
+sin ver». Si su ventana ya no está, o su panel ya no corre lo que espera, el nodo lo saca de aquí. Y al revés: un panel
+que corre lo que espera de un hilo que no está aquí lo anota de nuevo (`reanotado: true`, con `desde` el arranque de su
+programa): la verdad es el panel, y lo anotado se rehace solo cada 30 s. Sin ver a tmux (su servidor vivo sin socket,
+telar.mux.base.Ciego) no se toca nada: «su ventana ya no está» no se sabe.
+
+### `avisos/` — los avisos de telar mismo
+
+`avisos/seguidos.json` (lo que se cedió al volver, telar.seguir) y `avisos/tmux.json` (que no ve a tmux, telar.ceguera),
+cada uno con su informe `.md` al lado: archivos de aviso como los de `[avisos.<clave>]` (docs/configuracion.md) que
+telar escribe sin que se declaren. `tmux.json` dice `mal` mientras no lo ve, con `problemas: ["tmux-ciego-<desde>"]` (el
+mismo mientras sea la misma vez, para que se pueda dar por visto), y `ok` cuando lo vuelve a ver.
 
 ### `mirando.json` — lo que muestran las páginas
 

@@ -1,6 +1,6 @@
 // Los eventos de un día para el calendario: los del calendario de la persona cruzados con lo que dice el plan del
 // día (un bloque del plan que no está en el calendario es un evento más), sus notas, y cómo se reparten en carriles
-// los que se pisan. Lo usan el día y la semana del calendario (plan.ts, semana.ts) y «ahora».
+// los que se pisan. Lo usan el día y la semana del calendario (plan.ts, semana.ts) y táctica.
 
 import type * as cli from '../../cli';
 import type { Dia } from './dia';

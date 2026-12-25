@@ -1,14 +1,17 @@
 // Las pestañas del dashboard (las filas del grupo DASHBOARD de la barra): cuáles se ven y en qué orden, con ✓ para
-// mostrar u ocultar y ↑↓ para mover. Se guarda en `[dashboard]` (`telar config --pestanas`). Vale para todos los modos:
+// mostrar u ocultar y ↑ ↓ para mover (en el teléfono, en su ⋯). Se guarda en `[dashboard]` (`telar config --pestanas`). Vale para todos los modos:
 // una oculta aquí no se ve en ninguno, y este es el orden de un modo que las ve todas. Cuáles ve cada modo lo dice su
 // fila en ⚙ modos (`filas`, web/modos-pestanas.ts), y un modo que nombra las suyas las muestra en su orden.
 
 import * as cli from '../../../cli';
-import { esc } from '../../../estilo';
-import type { Contexto, FabricaSeccion } from './seccion';
+import { item, type Accion } from '../../../componentes/item';
+import { siNo } from '../../../componentes/si-no';
+import { C, I } from '../../../web/iconos';
 import { elegidas } from '../../../web/modos-pestanas';
+import * as ui from '../../../web/ui';
 import { ordenarPestanas } from '../orden-pestanas';
-import { I } from '../../../web/iconos';
+import type { MensajeDia } from '../vista';
+import { falla, nota, type Contexto, type FabricaSeccion } from './seccion';
 
 /** Las pestañas que hay, en el orden de ⚙ pestañas (`[dashboard] orden`), con su nombre y si ⚙ pestañas la oculta. */
 export function pestanasEnOrden(ctx: Contexto): { clave: string; nombre: string; oculta: boolean }[] {
@@ -54,23 +57,34 @@ export const pestanas: FabricaSeccion = ctx => {
         pintar(): void {
             const ocultas = ctx.dashboard.orden().ocultas;
             const deModulo = new Set((ctx.config()?.modulos ?? []).map(m => `bloque:${m.nombre}`));
-            const h = aviso ? [`<div class="fila falla">${esc(aviso)}</div>`] : [];
-            for (const { clave, nombre } of enOrden()) {
-                const ve = !ocultas.includes(clave);
-                h.push(`<div class="fila${ve ? '' : ' dim'}"><a data-accion="pest-ver" data-valor="${esc(clave)}" title="${ve ? 'ocultarla' : 'mostrarla'}">${ve ? I.hecha : I.punto}</a> `
-                    + `${esc(nombre)}${deModulo.has(clave) ? ' <span class="dim">· módulo</span>' : ''}<span class="der">`
-                    + `<a data-accion="pest-subir" data-valor="${esc(clave)}" title="un lugar antes">↑</a> `
-                    + `<a data-accion="pest-bajar" data-valor="${esc(clave)}" title="un lugar después">↓</a></span></div>`);
-            }
-            h.push('<div class="fila dim">Una pestaña oculta sigue respondiendo a su tecla.</div>');
+            const todas = enOrden();
+            const hacer = (accion: string, valor: string, icono: string, ayuda: string): Accion => ({ accion, icono, ayuda, datos: { valor } });
+            const h = [...falla(aviso), ...todas.map(({ clave, nombre }, i) => {
+                const si = !ocultas.includes(clave);
+                return item({ tituloHtml: siNo({ si, texto: nombre, accion: 'pest-ver', valor: clave }), accion: 'pest-ver', datos: { valor: clave },
+                    ayuda: si ? 'clic: ocultarla en todos los modos; su tecla sigue respondiendo' : 'clic: mostrarla', apagada: !si,
+                    ...deModulo.has(clave) ? { sufijo: [{ texto: 'de un módulo', tono: 'tenue' as const }] } : {},
+                    acciones: [...i > 0 ? [hacer('pest-subir', clave, I.subir, 'un lugar antes')] : [],
+                        ...i < todas.length - 1 ? [hacer('pest-bajar', clave, I.bajar, 'un lugar después')] : []],
+                    menu: hacer('pest-menu', clave, I.menu, 'moverla u ocultarla') });
+            })];
             // cómo se combina con los modos: aquí, el orden y lo que no se ve en ninguno; en ⚙ modos, cuáles ve cada uno
-            h.push('<div class="fila dim">Esto vale para todos los modos: una oculta aquí no se ve en ninguno, y este es el orden de un modo '
-                + 'que las ve todas. Cuáles ve cada modo, en <a data-accion="config" data-valor="modos">⚙ modos › pestañas</a>; un modo que '
-                + 'nombra las suyas las muestra en el orden en que las nombra.</div>');
+            h.push(nota('Vale para todos los modos: una oculta aquí no se ve en ninguno, pero su tecla sigue respondiendo. El orden es el de un modo que '
+                + 'las ve todas. Cuáles ve cada modo se elige en <a data-accion="config" data-valor="modos">⚙ modos</a>.'));
             ctx.pintar(h);
         },
-        async accion(accion: string, valor: string): Promise<boolean> {
+        async accion(accion: string, valor: string, m?: MensajeDia): Promise<boolean> {
             if (!accion.startsWith('pest-') || !valor) return false;
+            if (accion === 'pest-menu') {
+                const todas = enOrden(), i = todas.findIndex(x => x.clave === valor), si = !ctx.dashboard.orden().ocultas.includes(valor);
+                const e = await ui.menu([
+                    ...i > 0 ? [{ label: 'un lugar antes', icono: I.subir, color: C.cambiar, como: 'subir' }] : [],
+                    ...i < todas.length - 1 ? [{ label: 'un lugar después', icono: I.bajar, color: C.cambiar, como: 'bajar' }] : [],
+                    { label: si ? 'ocultarla' : 'mostrarla', icono: si ? I.privado : I.ver, color: C.cambiar, como: 'ver' },
+                ], m?.donde, todas[i]?.nombre ?? '');
+                if (e) await cambiar(e.como, valor);
+                return true;
+            }
             await cambiar(accion.slice(5), valor);
             return true;
         },

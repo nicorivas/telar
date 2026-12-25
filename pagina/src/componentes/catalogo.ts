@@ -1,62 +1,81 @@
-// El catálogo de componentes (/componentes, src/telar/web/componentes.html): la vista de desarrollo de la página.
+// El catálogo del sistema de diseño (/componentes, src/telar/web/componentes.html): la vista de desarrollo de la página.
 // Cada componente en todos sus estados, con cada tema y cada densidad al lado, para cambiar un token o una regla y
-// verlo al tiro (con `scripts/dev.py` se recarga sola). A la izquierda, la lista de componentes en orden jerárquico
-// (PAGINAS: de lo que se arma con nada a lo que se arma con todo); cada uno tiene su página, con las mismas pestañas
-// en todos: «estados» (el componente, en cada estado) y «anatomía» (sus partes nombradas, y para qué está cada una).
-// La dirección dice cuál: #item, #item/anatomia. Los que faltan hacer están en la lista, con su paso del orden de
-// trabajo y dónde se usan hoy; una pestaña que falta sale apagada.
+// verlo al tiro (con `scripts/dev.py` se recarga sola). Qué páginas hay, en qué nivel, qué dice cada una y de qué está
+// hecha son datos (componentes/sistema/); sus láminas, también (componentes/laminas/). Aquí solo se dibujan: la lista, la
+// página de cada nivel y la de cada cosa, con sus pestañas (DIBUJOS).
+// La dirección dice cuál: sin nada, el sistema entero; #componentes, un nivel; #item, #item/anatomia, una página y su
+// pestaña. Una pestaña que falta sale apagada.
 //
 // Arriba se eligen los temas y las densidades que se comparan (una columna por cada par), el ancho (el de la barra, o
 // el de un teléfono, donde no hay mouse) y si se dibujan los bordes de cada sección del ítem sobre las muestras. Lo
 // que se aprieta aquí no hace nada: dice qué haría.
 
+import { elegirUna, marcaUna } from './elegir-una';
+import { siNo } from './si-no';
+import { propsVentanaIconos } from './iconos-grilla';
 import { modelo } from '../modelo';
 import { BarraHilos, type Guardado, type PestanaDashboard } from '../vistas/hilos';
 import { esc } from '../estilo';
-import { item, type Accion, type Item, type Pieza } from './item';
+import { accion, item, type Accion, type Item, type Pieza } from './item';
 import { BARRA, HISTORIAS } from './muestras';
 import { ATENCION_I, C, ETAPA_I, I, PRIO_I } from '../web/iconos';
 import { MINIMO, TEMAS, TEXTOS, medir, todos as todosLosTemas, type Tema } from './temas';
 import * as colores from '../web/colores';
 import { DENSIDADES, type Densidad } from './densidades';
-import { EJEMPLO, EJEMPLO_LISTA, EJEMPLO_TARJETA, SECCIONES, SECCIONES_LISTA, SECCIONES_TARJETA, type Parte, type Seccion } from './anatomia';
+import { FICHAS, NIVELES, RAIZ, delNivel, deudas, ficha as fichaDe, nivel as nivelDe, texto, usadaEn, type ClaveNivel, type Ficha, type Nivel } from './sistema/index';
+import { LAMINAS } from './laminas/index';
+import { hecha as laminaHecha, type Lamina, type Parte } from './laminas/comun';
 import { circulo, FIGURAS, MOVIMIENTOS, TAMANOS, type Circulo } from './circulo';
-import { DERIVADAS, PARTES, RECTO, REDONDO, REGLAS, REGLAS_PARTIR, SIGNOS, type Trazo, type Valor, type Variable } from './gramatica';
+import { DERIVADAS, PARTES, RECTO, REDONDO, SIGNOS, type Trazo, type Valor, type Variable } from './gramatica';
 import * as S from './senales';
 import * as A from './acciones';
 import { orden, type OpcionOrden } from './orden';
+import { MUESTRA_TABLA } from './muestras-tabla';
 import { encabezado, type ColumnaEncabezado, type PropsEncabezado } from './encabezado';
 import * as globo from '../web/globo';
 import { BORDES, barraBuscar } from './buscador';
 import * as BU from './catalogo-buscador';
 import { cabecera as cabeceraDeSeccion, herramientas, seccion, secciones, separador, submenu } from './seccion';
 import { ventana, paleta, pieVentana } from './ventana';
-import { APROBAR, contestable, estadoInicial, ventanaContestar, type EstadoContestar } from './contestar';
-import { detallesDeMuestra, esperasDeMuestra } from './muestras-contestar';
+import { contestable, estadoInicial, ventanaContestar, type EstadoContestar } from './contestar';
+import { detallesDeMuestra, entregablesDeMuestra, esperasDeMuestra } from './muestras-contestar';
+import { entregasDe } from './entregable';
 import { filtros, type GrupoFiltro } from './filtros';
-import { barra as barraPantalla } from './pantalla';
+import { accionDePantalla, barra as barraPantalla } from './pantalla';
+import { enCursoDe } from './operando';
 import { pestanas as filaPestanas } from './pestanas';
-import { listaTarjetas, tarjeta, type Tarjeta } from './tarjeta';
+import { listaTarjetas, tarjeta, type FilaTarjeta, type Tarjeta } from './tarjeta';
+import { fichaHtml } from './ficha-contestar';
 import { casillas, type Casilla } from './casillas';
 import { partes, type Parte as ParteDeTotal } from './partes';
 import { jornada } from './jornada';
 import { izquierda } from './cabecera';
 import { DIA_EJEMPLO, JORNADA_EJEMPLO, MOMENTOS } from './muestras';
-import { DISPOSICIONES, TOPE_DECIDIR, TOPE_HACER, barraTactica, tactica, type Disposicion, type Tactica } from './tactica';
+import { DISPOSICIONES, TOPE_DECIDIR, TOPE_HACER, barraTactica, tactica, type Disposicion, type Envio, type Tactica } from './tactica';
 import { ESTADOS as ESTADOS_TACTICA, esperaDe, tablaUrgencia } from './muestras-tactica';
+import { CERRADAS, barraDecisiones, decisiones, type VistaDecisiones } from './decisiones';
+import { armarDecisiones } from '../vistas/dashboard/decisiones';
+import { repartir } from '../vistas/dashboard/tactica';
 import * as MM from './catalogo-modos';
 import * as AV from './catalogo-avisos';
 import * as BT from './catalogo-botones';
 import * as CM from './catalogo-mundos';
+import * as CMV from './catalogo-modos-ventana';
 import * as CA from './catalogo-animaciones';
+import * as CI from './catalogo-iconos';
+import * as CF from './catalogo-campo';
 import * as CP from './catalogo-pestanas';
 import * as CMS from './catalogo-mensaje';
 import * as CD from './catalogo-dormido';
+import * as CDE from './catalogo-decision';
+import * as CC from './catalogo-carga';
+import * as CR from './catalogo-respuestas';
 import * as RU from './catalogo-rutinas';
 import * as EQ from './catalogo-equipo';
 import * as CE from './catalogo-campos';
 import * as VI from './catalogo-vincular';
 import { alPintar as mensajesAlPintar } from '../web/mensaje';
+import * as campoTarjeta from '../web/tarjeta-campo';
 import { atender as atenderPestanas, acomodarTodas } from '../web/pestanas';
 
 interface Opciones { temas: string[]; densidades: string[]; ancho: 'barra' | 'telefono'; anatomia: boolean }
@@ -97,7 +116,7 @@ const barras: BarraHilos[] = [];
 function cabecera(): string {
     const chip = (activo: boolean, datos: string, texto: string, ayuda = '') =>
         `<a class="chip${activo ? ' si' : ''}" ${datos}${ayuda ? ` title="${esc(ayuda)}"` : ''}>${esc(texto)}</a>`;
-    return '<header class="cat-cabecera"><span><b>telar</b> <span class="dim">componentes</span></span>'
+    return '<header class="cat-cabecera"><span><b>telar</b> <span class="dim">sistema de diseño</span></span>'
         + '<span class="cat-controles"><span class="dim">temas</span>'
         + todosLosTemas().map(t => chip(op.temas.includes(t.clave), `data-tema-sel="${t.clave}"`, t.nombre, t.descripcion)).join('')
         + '<span class="dim">densidad</span>'
@@ -136,87 +155,120 @@ function props(p: object): string {
 
 // ── la lámina: el componente grande, sus secciones arriba y cada pieza nombrada abajo ──
 
-/** Las láminas que hay: qué dibuja cada una y con qué partes (componentes/anatomia.ts). */
-const LAMINAS: Record<string, { dibujo: () => string; secciones: Seccion[]; funcion: string; apiladas?: boolean }> = {
-    item: { dibujo: () => item(EJEMPLO), secciones: SECCIONES, funcion: 'item()' },
-    // las de la tarjeta van una debajo de otra: su corchete, a la izquierda
-    tarjeta: { dibujo: () => tarjeta(EJEMPLO_TARJETA), secciones: SECCIONES_TARJETA, funcion: 'tarjeta()', apiladas: true },
-    // la sección no es un elemento sino varios hermanos: `lamina-entero` los junta, y es el contorno del que salen las guías
-    seccion: { dibujo: () => `<div class="lamina-entero">${seccion({ ...EJEMPLO_LISTA,
-        filas: () => item({ inicio: [S.prioridad(1), S.atencion('trabajando'), null], titulo: 'faro', meta: { texto: '3m' } })
-            + submenu({ clave: 'archivo', titulo: 'archivo', cuenta: 4, ayuda: 'los archivados', abierta: false, filas: () => '' }) })}</div>`,
-        secciones: SECCIONES_LISTA, funcion: 'seccion()', apiladas: true },
-};
-
-function seccionAnatomia(de = 'item'): string {
+/** La lámina de una página, con lo que no se dibuja y los tokens abajo. */
+function seccionAnatomia(de: string): string {
     const c = columnasElegidas()[0];
-    const l = LAMINAS[de];
+    const l = LAMINAS[de] as Lamina;
+    const partes = l.secciones.flatMap(s => s.partes);
+    const sueltas = partes.filter(p => !p.selector), conToken = partes.filter(p => p.token);
+    const tabla = (titulo: string, filas: string) => `<h3>${titulo}</h3><table class="gr-tabla cat-tabla">${filas}</table>`;
     return '<section>'
-        + `<p class="dim">Sus partes, separadas: arriba las tres secciones; abajo cada pieza, con la prop de <code>${l.funcion}</code> que la pone y `
-        + `para qué está. Con ${esc(nombreColumna(c))} (la primera columna elegida); lo que dice sale de <code>componentes/anatomia.ts</code>.</p>`
-        + '<div class="lamina-marco">'
-        + `<div class="muestra lamina ver-anatomia" data-de="${de}" data-tema="${c.tema.clave}" data-densidad="${c.densidad.clave}"><div class="lamina-dibujo">${l.dibujo()}</div></div>`
-        + '</div><div class="lamina-leyenda">'
-        + l.secciones.map(s => `<div><b class="sec-${s.clave}">${esc(s.nombre)}</b> · ${esc(s.pregunta)}<p class="dim">${esc(s.intencion)}</p></div>`).join('')
-        + '</div></section>';
+        + `<div class="lamina-marco"><div class="muestra lamina ver-anatomia" data-de="${de}" data-tema="${c.tema.clave}" data-densidad="${c.densidad.clave}">`
+        + `<div class="lamina-dibujo" style="${l.ancho ? `width: ${l.ancho}; ` : ''}font-size: ${l.escala ?? 1.5}em">${l.dibujo()}</div></div></div>`
+        + '<div class="lamina-leyenda">'
+        + l.secciones.map((s, i) => `<div><b class="sec-${i + 1}">${esc(s.nombre)}</b> · ${esc(s.pregunta)}<p class="dim">${texto(s.intencion)}</p></div>`).join('')
+        + '</div>'
+        + (sueltas.length ? tabla('lo que no se dibuja', sueltas.map(p => `<tr><td>${esc(p.nombre)}</td><td><code>${esc(p.prop)}</code></td><td class="dim">${texto(p.intencion)}</td></tr>`).join('')) : '')
+        + (conToken.length ? tabla('sus tokens', conToken.map(p => `<tr><td>${esc(p.nombre)}</td><td><code>${esc(p.token!)}</code></td></tr>`).join('')) : '')
+        + `<p class="dim">Con ${esc(nombreColumna(c))}, la primera columna elegida. La dibuja <code>${esc(l.funcion)}</code>; lo que dice está en <code>componentes/laminas/${de}.ts</code>.</p></section>`;
 }
 
 type Caja = { x: number; y: number; w: number; h: number };
 
 /** Dónde está una pieza en el dibujo, relativo a la lámina: la que dice `n`, o todas juntas. */
-function caja(dibujo: HTMLElement, base: DOMRect, p: Pick<Parte, 'selector' | 'n' | 'todas'>): Caja | null {
+function caja(dibujo: HTMLElement, base: DOMRect, p: { selector: string; n?: number; todas?: boolean }): Caja | null {
     const els = [...dibujo.querySelectorAll<HTMLElement>(p.selector)];
     const rs = (p.todas ? els : els.slice(p.n ?? 0, (p.n ?? 0) + 1)).map(e => e.getBoundingClientRect());
-    if (!rs.length) return null;
+    if (!rs.length || rs.every(r => !r.width && !r.height)) return null;  // sin dibujar ahora: escondida por su CSS
     const izq = Math.min(...rs.map(r => r.left)), der = Math.max(...rs.map(r => r.right));
     const arr = Math.min(...rs.map(r => r.top)), aba = Math.max(...rs.map(r => r.bottom));
     return { x: izq - base.left, y: arr - base.top, w: der - izq, h: aba - arr };
+}
+
+/** Dónde hay algo escrito en el dibujo: una guía que baja no lo tacha, pasa por debajo. */
+function escrito(dibujo: HTMLElement): DOMRect[] {
+    const rs: DOMRect[] = [], nodos = document.createTreeWalker(dibujo, NodeFilter.SHOW_TEXT), rango = document.createRange();
+    while (nodos.nextNode()) {
+        const n = nodos.currentNode;
+        if (!n.textContent?.trim() || getComputedStyle(n.parentElement!).visibility === 'hidden') continue;
+        rango.selectNodeContents(n);
+        rs.push(...[...rango.getClientRects()].filter(r => r.width));
+    }
+    // lo escrito en un campo no es un nodo de texto: se mide por sus letras, todas del mismo ancho
+    for (const c of dibujo.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
+        const r = c.getBoundingClientRect(), letras = (c.value || c.placeholder).length;
+        if (r.width && letras) rs.push(new DOMRect(r.x, r.y, Math.min(r.width, letras * parseFloat(getComputedStyle(c).fontSize) * .6), r.height));
+    }
+    return rs;
 }
 
 /** Las secciones, con un corchete arriba de cada una; las piezas, cada una con su guía hasta su rótulo, en escalera: la
  *  de más a la derecha en el primer renglón, así ninguna guía cruza un rótulo. */
 function trazar(lamina: HTMLElement): void {
     for (const t of lamina.querySelectorAll('.lamina-traza')) t.remove();
-    lamina.style.paddingBottom = '';
-    lamina.style.width = '';
+    lamina.style.paddingBottom = lamina.style.minWidth = '';
     const dibujo = lamina.querySelector<HTMLElement>('.lamina-dibujo');
-    const fila = dibujo?.querySelector<HTMLElement>('.lamina-entero') ?? dibujo?.querySelector<HTMLElement>('.item');
-    if (!dibujo || !fila) return;
-    const l = LAMINAS[lamina.dataset.de ?? 'item'] ?? LAMINAS.item;
+    const fila = dibujo?.querySelector<HTMLElement>('.lamina-entero') ?? dibujo?.firstElementChild as HTMLElement | null;
+    const l = LAMINAS[lamina.dataset.de ?? ''];
+    if (!dibujo || !fila || !laminaHecha(l)) return;
     const lh = parseFloat(getComputedStyle(lamina).lineHeight) || 17;
     // secciones una debajo de otra: el corchete a la izquierda, con su nombre al lado (hace falta lugar)
     const largo = Math.max(...l.secciones.map(s => s.nombre.length));
     lamina.style.paddingLeft = l.apiladas ? `max(${6 * lh}px, ${largo + 4}ch)` : '';
+    // una al lado de otra: si un nombre no cabe sobre su corchete, sube un renglón para no pisar el de al lado
+    const ch = parseFloat(getComputedStyle(lamina).fontSize) * .62;
+    lamina.style.paddingTop = l.apiladas ? `${.8 * lh}px` : '';
+    const cabe = l.secciones.map((s, i) => {
+        const r = l.apiladas ? null : caja(dibujo, lamina.getBoundingClientRect(), s);
+        return r && { i, x: r.x, fin: r.x + (s.nombre.length + 1) * ch };
+    }).filter(r => !!r).sort((a, b) => b.x - a.x);
+    // de derecha a izquierda: sube sobre los que pisaría, y así su línea baja sin cruzar el nombre de otro
+    const sube: number[] = l.secciones.map(() => 0);
+    cabe.forEach((r, k) => { sube[r.i] = Math.max(0, ...cabe.slice(0, k).filter(o => o.x < r.fin).map(o => sube[o.i] + 1)); });
+    const alto = Math.max(...sube);
+    if (alto) lamina.style.paddingTop = `${(2.2 + alto) * lh}px`;
     const base = lamina.getBoundingClientRect();
     const trazos: string[] = [];
-    const secciones = l.secciones;
     const borde = fila.getBoundingClientRect().left - base.left;  // el corchete de una apilada, afuera del componente
-    for (const s of secciones) {
-        const r = caja(dibujo, base, { selector: s.selector, todas: s.todas });
-        if (!r) continue;
+    l.secciones.forEach((s, i) => {
+        const r = caja(dibujo, base, s);
+        if (!r) return;
         trazos.push(l.apiladas
-            ? `<div class="lamina-traza lamina-seccion apilada sec-${s.clave}" style="left: ${borde - .7 * lh}px; top: ${r.y}px; width: ${.4 * lh}px; height: ${r.h}px">`
+            ? `<div class="lamina-traza lamina-seccion apilada sec-${i + 1}" style="left: ${borde - .7 * lh}px; top: ${r.y}px; width: ${.4 * lh}px; height: ${r.h}px">`
                 + `<span>${esc(s.nombre)}</span></div>`
-            : `<div class="lamina-traza lamina-seccion sec-${s.clave}" style="left: ${r.x}px; top: ${r.y - .55 * lh}px; width: ${r.w}px; height: ${.4 * lh}px">`
-                + `<span>${esc(s.nombre)}</span></div>`);
-    }
-    const piezas: { clave: string; p: Parte; r: Caja }[] = [];
-    for (const s of secciones) for (const p of s.partes) {
-        const r = caja(dibujo, base, p);
-        if (r) piezas.push({ clave: s.clave, p, r });
-    }
-    piezas.sort((a, b) => (b.r.x + b.r.w / 2) - (a.r.x + a.r.w / 2));
-    const bajo = fila.getBoundingClientRect().bottom - base.top;
-    piezas.forEach(({ clave, p, r }, i) => {
-        const x = r.x + r.w / 2, desde = r.y + r.h + 2, medio = bajo + (i + 1.2) * lh;
-        trazos.push(`<div class="lamina-traza lamina-guia sec-${clave}" style="left: ${x}px; top: ${desde}px; height: ${medio - desde}px"></div>`
-            + `<div class="lamina-traza lamina-rotulo" style="left: calc(${x}px + 1.5ch); top: ${medio - lh / 2}px">`
-            + `<b class="sec-${clave}">${esc(p.nombre)}</b> <code>${esc(p.prop)}</code> <span class="dim">${esc(p.intencion)}</span></div>`);
+            : `<div class="lamina-traza lamina-seccion sec-${i + 1}" style="left: ${r.x}px; top: ${r.y - .55 * lh}px; width: ${r.w}px; height: ${.4 * lh}px">`
+                + `<span${sube[i] ? ` style="padding-bottom: ${sube[i] * lh}px; border-left: 1px solid; margin-left: 0; padding-left: .5ch"` : ''}>${esc(s.nombre)}</span></div>`);
     });
+    const piezas: { sec: number; p: Parte; r: Caja; x: number }[] = [];
+    l.secciones.forEach((s, i) => {
+        for (const p of s.partes) {
+            const r = p.selector ? caja(dibujo, base, p as Parte & { selector: string }) : null;
+            if (r) piezas.push({ sec: i + 1, p, r, x: r.x + r.w * (p.en ?? .5) });
+        }
+    });
+    piezas.sort((a, b) => b.x - a.x);
+    const bajo = fila.getBoundingClientRect().bottom - base.top;
+    trazos.push(...piezas.map(({ sec, p, x }) => `<div class="lamina-traza lamina-rotulo" style="left: calc(${x}px + 1.5ch)">`
+        + `<b class="sec-${sec}">${esc(p.nombre)}</b> <code>${esc(p.prop)}</code> <span class="dim">${texto(p.intencion)}</span></div>`));
     lamina.insertAdjacentHTML('beforeend', trazos.join(''));
-    lamina.style.paddingBottom = `${(piezas.length + 1.4) * lh}px`;
-    const der = Math.max(base.width, ...[...lamina.querySelectorAll('.lamina-rotulo')].map(e => e.getBoundingClientRect().right - base.left));
-    lamina.style.width = `${Math.ceil(der + 2 * lh)}px`;
+    // cada rótulo, hasta el borde de la página: el que no cabe se parte en renglones, y el siguiente baja lo que haga falta
+    const hasta = Math.max(lamina.parentElement!.clientWidth, base.width);
+    const letras = escrito(dibujo);
+    let y = bajo + .7 * lh;
+    lamina.querySelectorAll<HTMLElement>('.lamina-rotulo').forEach((e, i) => {
+        const { sec, r, x } = piezas[i], desde = r.y + r.h + 2;
+        e.style.top = `${y}px`;
+        e.style.width = `max(${Math.floor(hasta - x - 2 * lh)}px, 48ch)`;
+        // la guía se corta donde hay algo escrito, y sigue después
+        const cortes = letras.filter(t => t.left - 1 < base.left + x && t.right + 1 > base.left + x && t.bottom - base.top > desde + 2)
+            .map(t => [Math.max(0, t.top - base.top - desde), t.bottom - base.top - desde]).sort((a, b) => a[0] - b[0]);
+        const mascara = cortes.length ? `; mask-image: linear-gradient(to bottom, #000 0, ${cortes.map(([a, b]) => `#000 ${a}px, #0000 ${a}px, #0000 ${b}px, #000 ${b}px`).join(', ')})` : '';
+        e.insertAdjacentHTML('beforebegin', `<div class="lamina-traza lamina-guia sec-${sec}" style="left: ${x}px; top: ${desde}px; height: ${y + lh / 2 - desde}px${mascara}"></div>`);
+        y += e.getBoundingClientRect().height;
+    });
+    lamina.style.paddingBottom = `${y - bajo + .7 * lh}px`;
+    // el fondo es el de su tema: llega hasta donde llegan los rótulos, también cuando hay que correrla de lado
+    lamina.style.minWidth = `max(100%, ${lamina.scrollWidth}px)`;
 }
 
 const trazarLaminas = () => { for (const l of document.querySelectorAll<HTMLElement>('.lamina')) trazar(l); };
@@ -230,11 +282,9 @@ function seccionCirculo(): string {
     ].join('');
     const varios = (cs: Circulo[], tono = '') => `<span class="cat-circulos${tono ? ` tono-${tono}` : ''}">${cs.map(circulo).join('')}</span>`;
     const llenados = [0, .25, .5, .75, 1];
-    const TONO: Record<string, string> = { vacia: 'tenue', llena: 'exito', gira: 'remoto' };
+    const TONO: Record<string, string> = { vacia: 'tenue', llena: 'exito', gira: 'tenue' };
     const h = ['<section>',
-        '<p class="dim">La firma de los estados (<code>componentes/circulo.ts</code>, <code>media/css/circulo.css</code>): quieto, dice con '
-        + 'su tamaño y cuánto está lleno; en curso, se mueve en su ranura de a cuartos y nada más se mueve (ni el texto, ni el color). '
-        + 'Se vacía lo que se va, se llena lo que se completa, gira lo que va en camino.</p>',
+        '<p class="dim">Quieto y en curso, en los tres tamaños.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`,
         '<div class="cat-grupo">quieto</div>',
         fila('tamaños', 'punto, chico, grande', varios(TAMANOS.map(tam => ({ tam })))),
@@ -244,7 +294,6 @@ function seccionCirculo(): string {
         ...MOVIMIENTOS.map(m => fila(m.nombre, m.cuando, varios(TAMANOS.map(tam => ({ tam, mov: m.mov })), TONO[m.mov]))),
         '<div class="cat-grupo">figuras: lo que dicen, en fundamentos › composición</div>',
         fila('compuestas', FIGURAS.map(f => f.nombre).join(', '), varios(FIGURAS.map(f => ({ figura: f.figura })))),
-        fila('satélite girando', 'va en camino', varios([{ figura: 'satelite', mov: 'gira' }], 'remoto')),
         '</div></section>',
     ];
     return h.join('');
@@ -287,11 +336,8 @@ function seccionForma(): string {
         + xs.map(x => `<tr><td><a href="#${pagina}">${esc(x.nombre)}</a></td><td class="gr-pregunta">${esc(x.pregunta)}</td>`
             + `<td>${x.valores.map(v => `${esc(v.nombre)} <span class="gr-dice">${esc(v.dice)}</span>`).join(' · ')}</td></tr>`).join('');
     return '<section class="gr">'
-        + intro('telar se dibuja con dos figuras: el <b>rectángulo</b> y el <b>círculo</b>. Lo recto ordena: dice dónde va cada cosa. '
-            + 'Lo redondo dice cómo está. El diseño es el juego entre los dos.')
-        + intro('Funciona como una lengua. Cada clase de signo hace un solo trabajo; lo redondo y lo recto se describen por sus '
-            + '<b>variables</b>, y cada variable responde una sola pregunta, con valores que tienen un solo concepto cada uno. Lo que '
-            + 'una vista necesita decir se arma combinándolos (las <a href="#derivadas">derivadas</a>): no se inventa un signo aparte.')
+        + intro('Se lee como una lengua: cada signo hace un trabajo, y lo que una vista necesita decir se arma combinando valores. Las combinaciones que ya se '
+            + 'usan son las <a href="#senal/derivadas">señales</a>.')
         + '<h3>las clases de signos</h3><table class="gr-tabla gr-signos"><tbody>'
         + SIGNOS.map(s => `<tr><td><b>${esc(s.nombre)}</b></td><td class="gr-dice">${esc(s.dice)}</td><td class="dim">${esc(s.ejemplo)}</td></tr>`).join('')
         + '</tbody></table>'
@@ -303,15 +349,13 @@ function seccionForma(): string {
         + '<div><h3>el juego</h3><p>El círculo vive dentro de un rectángulo: cada ranura del ítem es un cuadro de ancho fijo con su círculo '
         + `adentro, y por eso los títulos de una lista empiezan todos en la misma columna.</p>${enTema(juego, 'ver-anatomia gr-juego')}</div>`
         + '</div>'
-        + `<h3>las reglas</h3><ol class="gr-reglas">${REGLAS.map(r => `<li>${esc(r)}</li>`).join('')}</ol>`
         + '</section>';
 }
 
 function seccionRedondo(): string {
     return '<section class="gr">'
-        + intro('Las seis variables del círculo. Un círculo tiene siempre un valor de cada una (aunque sea el de siempre: sola, quieto, '
-            + 'pleno), y lo que dice es la suma: un hilo que terminó y no has visto es <i>dentro: algo lleno</i> · <i>grande</i> · '
-            + '<i>de estado</i> · <i>pleno</i>.')
+        + intro('Un círculo tiene siempre un valor de cada una, aunque sea el de siempre. Un hilo que terminó y no has visto es <i>dentro: algo lleno</i> · '
+            + '<i>grande</i> · <i>de estado</i> · <i>pleno</i>.')
         + REDONDO.map(x => variable(x, v => dibujo(v.dibujo ?? []))).join('')
         + '</section>';
 }
@@ -323,7 +367,7 @@ function demoRecto(v: Valor): string {
         case 'en-ranura': return `<div class="gr-demo ver-anatomia">${item({ inicio: [S.atencion('trabajando')], titulo: 'faro', meta: { texto: '3m' } })}</div>`;
         case 'en-esquina': return `<div class="gr-demo"><span class="gr-esquina">mensajes<span class="gr-sobre">${t[0]}</span></span></div>`;
         case 'en-linea': return `<div class="gr-demo"><div class="gr-linea">${['abrió', 'trabajó', 'falta'].map((x, i) => `<div><span class="gr-sobre">${t[i]}</span>${x}</div>`).join('')}</div></div>`;
-        case 'en-riel': return `<div class="gr-demo gr-rieles"><span class="gr-riel">${t[0]}</span><span class="dim">no</span><span class="gr-riel si">${t[1]}</span><span class="dim">sí</span></div>`;
+        case 'en-riel': return `<div class="gr-demo gr-rieles"><span class="gr-riel">${t[1]}</span><span class="dim">el primero</span><span class="gr-riel medio">${t[1]}</span><span class="dim">el segundo</span><span class="gr-riel si">${t[1]}</span><span class="dim">el tercero</span></div>`;
     }
     return `<div class="gr-demo"><div class="gr-r gr-r-${v.clave}">${v.clave === 'ranura' ? '' : 'faro'}</div></div>`;
 }
@@ -350,17 +394,10 @@ function seccionPartida(): string {
 function seccionRecto(): string {
     const filas = PARTES.map(p => `<tr><td><b>${esc(p.nombre)}</b></td><td>${esc(p.es)}</td><td class="gr-dice-simple">${esc(p.marca)}</td><td class="dim">${esc(p.ejemplo)}</td></tr>`).join('');
     return '<section class="gr">'
-        + intro('Las variables de lo recto: qué es un rectángulo, qué separa una línea según su lado, y de qué habla un círculo según '
-            + 'dónde esté en ellos. Y abajo, cómo se parte un rectángulo en otros.')
         + RECTO.map(x => variable(x, demoRecto)).join('')
         + '<h3 id="partir">cómo se parte <span class="gr-pregunta">¿qué es esta parte respecto de las de al lado?</span></h3>'
-        + '<p>Cada parte se marca según lo que es frente a sus vecinas y a la que la contiene, con un solo medio, y el fondo es '
-        + 'escaso: en una lista lo lleva solo la selección. La barra de filtros de una lista, por ejemplo, es una <b>banda</b>: no '
-        + 'lleva marca propia, la dicen su campo y sus íconos; adentro, el grupo de ordenar es un <b>grupo</b>, entre dos líneas '
-        + 'cortas en su púrpura.</p>'
         + `<table class="gr-tabla gr-partes"><thead><tr><th>parte</th><th>qué es</th><th>cómo se marca</th><th>ejemplo</th></tr></thead><tbody>${filas}</tbody></table>`
         + `<div class="cat-grilla gr-partida" style="${columnas(false)}">${titulos(false)}${columnasElegidas().map(c => celda(c, seccionPartida(), 'pt-celda')).join('')}</div>`
-        + `<ol class="gr-reglas">${REGLAS_PARTIR.map(r => `<li>${esc(r)}</li>`).join('')}</ol>`
         + '</section>';
 }
 
@@ -374,15 +411,13 @@ function seccionDerivadas(): string {
         + `<td>${d.conceptos.map(concepto).join(' · ')}</td><td>${esc(d.por)}</td><td class="dim">${esc(d.antes)}</td></tr>`).join('');
     const cab = '<thead><tr><th>uso</th><th>señal</th><th>conceptos</th><th>por qué</th><th>antes</th></tr></thead>';
     return '<section class="gr">'
-        + intro('Lo que telar dice, armado con los conceptos: para qué, con qué valores y por qué esos. Las de arriba ya están en la '
-            + 'página (su código, en <code>componentes/senales.ts</code>: la <a href="#barra">barra de hilos</a>, el <a href="#item">ítem</a>, '
-            + 'el dashboard); las de abajo, apagadas, son para cuando se hagan sus componentes.')
+        + intro('Para qué es cada señal, con qué valores se arma y por qué esos. Las de abajo son para cuando se hagan sus componentes.')
         + `<h3>en uso</h3><table class="gr-tabla">${cab}<tbody>${filas(DERIVADAS.filter(d => !d.explorar))}</tbody></table>`
         + `<h3>por hacer</h3><table class="gr-tabla">${cab}<tbody>${filas(DERIVADAS.filter(d => d.explorar))}</tbody></table>`
         + '</section>';
 }
 
-// ── contestar lo que te espera: la ventana de «te esperan» (componentes/contestar.ts) ──
+// ── contestar lo que te espera: la ventana que abre Táctica (componentes/contestar.ts) ──
 
 function seccionContestar(): string {
     const M = esperasDeMuestra();
@@ -401,45 +436,61 @@ function seccionContestar(): string {
         const d = detallesDeMuestra()[e.direccion];
         return d ? { ...e, campos: { ...e.campos, tarea: d.tarea, proyecto_ficha: d.proyecto, otras: d.otras } } : e;
     };
+    // una decisión, cuando llega la tarea que detiene
+    const deDecision = (e: typeof M.decide) => {
+        const d = detallesDeMuestra()['tarea:T80'];
+        return { ...e, campos: { ...e.campos, tarea_entera: d.tarea, proyecto_ficha: d.proyecto, otras: d.otras } };
+    };
+    // lo que se entrega de una decisión, ya leído: con algo corregido, y sobre qué versión
+    const conEntregas = (escrito: Record<string, string> = {}, base = 'v7') => (s: EstadoContestar): EstadoContestar => {
+        const datos = entregablesDeMuestra();
+        return { ...s, entregas: entregasDe(contestable(M['decide-correo']).material).map((x, i) => ({ ...x, datos: datos[x.direccion], base, escrito: i ? {} : escrito, abierto: !i })) };
+    };
     const muestra: [string, string, string, string][] = [
-        ['tarea, una decisión con historia', 'a la izquierda la ficha: de qué se trata (su contexto entero), cómo llegamos aquí (la creación y '
+        ['tarea, una decisión con historia', 'a la derecha la ficha: de qué se trata (su contexto entero), cómo llegamos aquí (la creación y '
             + 'las últimas cuatro; lo del medio, plegado con su conteo; tú, el agente, lo que aplicó y una reunión, por ícono y color), qué '
-            + 'está en juego y qué hay relacionado (enlaces que se abren en la página); a la derecha, lo que se pide y las opciones enteras',
+            + 'está en juego y qué hay relacionado (enlaces que se abren en la página); a la izquierda, lo que se pide y las opciones enteras',
             'decision', con('decision', undefined, leida)],
         ['tarea, para aprobar', 'lo que dejó hecho, en lo relacionado; la fecha dura y el peso, en lo que está en juego', 'aprobar', con('aprobar', undefined, leida)],
         ['tarea, sin contexto escrito', 'su título y «sin contexto escrito»; el proyecto sin estado escrito y sin otras tareas', 'sin-contexto',
             con('sin-contexto', undefined, leida)],
         ['tarea, leyendo', 'recién abierta: lo que trajo la espera, mientras se lee la tarea entera', '', con('decision')],
-        ['decide', 'la pregunta de un módulo: a la izquierda su resumen entero, su porqué, su detalle y su archivo; a la derecha las '
-            + 'opciones con la recomendada y lo que hará cada una, «Otra cosa…»', 'decide', con('decide')],
+        ['decide', 'una decisión de telar, en tres secciones: qué se decide (sus datos, qué pasa, por qué es suya, qué '
+            + 'mirar), las opciones (con «Otra cosa…» siempre abierto) y lo que no es elegir; a la derecha, la tarea que detiene. La '
+            + 'explicación de cada ícono, en su globo', 'decide', con('decide', undefined, deDecision)],
+        ['decide, larga', 'cinco líneas de contexto, dos opciones que no se deshacen y el porqué de la recomendada; vence hoy', 'decide-larga', con('decide-larga', undefined, deDecision)],
+        ['decide, con lo que se entrega', 'el borrador de un correo, para corregirlo ahí mismo: se guarda con un botón, o con lo que se elija; debajo, plegado, '
+            + 'uno que solo se lee', 'decide-correo', con('decide-correo', conEntregas(), deDecision)],
+        ['decide, corregido', 'con algo sin guardar: lo dice bajo los campos, y lo que se elija lo guarda primero', '', con('decide-correo', s => ({ ...conEntregas({ asunto: 'Las 500 bolsas' })(s), elegidas: [['enviar']] }), deDecision)],
+        ['decide, corregido y cambió', 'lo editaron en otro lado mientras se corregía: no se pisa, y se elige con cuál seguir', '', con('decide-correo', conEntregas({ asunto: 'Las 500 bolsas' }, 'v6'), deDecision)],
+        ['decide, corta', 'una línea y dos opciones: lo que no trae no deja hueco', 'decide-corta', con('decide-corta', undefined, deDecision)],
+        ['decide, con la tarea', 'en una columna, la tarea es una línea; aquí, desplegada: de qué se trata, cómo se llegó aquí, qué está en juego y qué hay relacionado', '',
+            con('decide-corta', s => ({ ...s, tarea: true }), deDecision)],
+        ['decide, otra cosa', 'escribir en el campo lo elige; al elegir después una opción, lo escrito sigue ahí, sin su marca', '',
+            con('decide-corta', s => ({ ...s, otras: ['El de siempre para los socios y reciclado para el resto.'] }), deDecision)],
+        ['decide, con feedback', 'lo que la persona dice de cómo se la plantearon: sale con la respuesta, o solo (y entonces la decisión sigue '
+            + 'esperando)', '', con('decide', s => ({ ...s, feedback: { que: 'falto-contexto', texto: 'cuántas personas abren el boletín' } }), deDecision)],
+        ['decide, de antes', 'una de antes de que telar exigiera el contexto: sin tarea, con su detalle plegado y su archivo entre lo que hay '
+            + 'que mirar, y lo dice', 'decide-antes', con('decide-antes')],
         ['decide, elegida', 'un clic elige (el círculo, con su centro) y el botón de abajo se enciende: el segundo clic responde', '', con('decide', elegida('boletin'))],
         ['decide, cambió', 'la contestaron o la editaron mientras la mirabas (409): se relee, se dice y no se manda nada', 'decide',
             con('decide', s => ({ ...elegida('boletin')(s), aviso: { tono: 'falla', texto: 'Cambió mientras la mirabas: esto es lo de ahora. No se mandó nada; míralo y vuelve a responder.' } }))],
         ['decide, mandando', 'mientras se manda: nada se aprieta y el círculo del botón gira', '', con('decide', s => ({ ...elegida('boletin')(s), enviando: true }))],
         ['tarea, propone cerrarla', 'el avance de una tarea: cerrarla como propone el agente, u «Otra cosa…» (responder; no le avisa)', 'tarea', con('tarea', undefined, leida)],
-        ['tarea, otra cosa', 'lo escrito es la respuesta: queda en la historia de la tarea', '', con('tarea', s => ({ ...s, abierta: 0, otras: ['Espera: falta pagar la factura; la cierro yo el viernes.'] }), leida)],
+        ['tarea, otra cosa', 'lo escrito es la respuesta: queda en la historia de la tarea', '', con('tarea', s => ({ ...s, otras: ['Espera: falta pagar la factura; la cierro yo el viernes.'] }), leida)],
         ['tarea, para el agente', 'plegado bajo la respuesta, lo que se le deja al agente (una nota para esta tarea, para la próxima '
             + 'revisión o «hazte cargo ya», y cómo trabajar las de este tipo), y a quién le llega; se manda con la respuesta, o solo', 'tarea',
             con('tarea', s => ({ ...s, elegidas: [['cerrar']], agente: { cuando: 'ya', abierto: true, nota: 'Antes de cerrarla, pídele a la imprenta la factura con el RUT nuevo.',
                 meta: 'En las de compras, pon el número de la factura en el resumen: así se cierra sin abrir la carpeta.' } }),
             e => leida({ ...e, campos: { ...e.campos, de: 'agente:compras' } }))],
-        ['tarea, pregunta', 'sin opciones: la respuesta escrita, abierta de entrada', '',
+        ['tarea, pregunta', 'sin opciones: el campo es la respuesta, con el foco de entrada', '',
             con('tarea', undefined, e => ({ ...e, clase: 'avance:pregunta', campos: { texto: '¿La parto en dos: pedir y pagar?', version: 'v' } }))],
-        ['retenido', 'un mensaje que el freno de cadenas retuvo: entero, tal cual; soltarlo o descartarlo (pregunta antes)', 'retenido', con('retenido')],
-        ['retenido, descartarlo', 'elegido descartarlo: el botón de abajo va en el rojo de quitar; al hacerlo, pregunta con el foco en «cancelar»', '',
-            con('retenido', elegida('descartar'))],
         ['en vivo', 'la pregunta en vivo de un hilo: sus opciones con lo que dicen de sí, otra respuesta e ir al hilo', 'en-vivo', con('en-vivo', elegida('La de la feria'))],
         ['en vivo, dos preguntas', 'varias preguntas, una de varias opciones: cada una con su enunciado', '', con('en-vivo', s => ({ ...s, elegidas: [[], []] }), dos)],
         ['permiso', 'un permiso de la terminal: no se contesta aquí, y se ofrece ir al hilo', 'permiso', con('permiso')],
     ];
     const h = ['<section class="cat-contestar">',
-        '<p class="dim">Contestar lo que te espera, desde «te esperan» (<code>componentes/contestar.ts</code>, <code>media/css/contestar.css</code>; '
-        + 'la abre <code>web/contestar.ts</code> con <code>abrirVentana</code>). Una sola ventana para todas las clases de espera: arriba el resumen, '
-        + 'después lo que se pliega, las opciones como filas que se eligen y «Otra cosa…»; de una tarea o una pregunta de un módulo, su <b>ficha</b> '
-        + 'a la izquierda (<code>componentes/ficha-contestar.ts</code>: de qué se trata, cómo llegamos aquí, qué está en juego, qué hay relacionado); '
-        + 'abajo, <b>conversarlo</b> (la instrucción, de entrada al que '
-        + 'preguntó) o <b>ir al hilo</b>, cancelar y el botón que hace lo elegido. <b>Dos clics</b>: uno elige, el otro responde. Con datos de mentira; '
-        + '«abrir» la abre de verdad, sin contestar nada (dice qué haría).</p>',
+        '<p class="dim">Una por cada clase de espera. «abrir» la abre de verdad, con datos de mentira: no contesta nada, dice qué haría.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, abrir, html] of muestra) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}`
@@ -451,7 +502,7 @@ function seccionContestar(): string {
     return h.join('');
 }
 
-// ── la ventana: el marco de lo que se abre aparte (docs/propuestas/componentes.md, «Las ventanas») ──
+// ── la ventana: el marco de lo que se abre aparte ──
 
 function seccionVentana(): string {
     const filas = (n: number) => ['abrir el hilo faro', 'nueva tarea', 'ir a proyectos', 'cambiar de tema'].slice(0, n)
@@ -466,12 +517,7 @@ function seccionVentana(): string {
         ['con detalle', 'la marcada, entera, bajo la lista (elegir una skill)', paleta({ lugar: 'arriba', filas: filas(3), sel: 2, detalle: 'cambiar de tema: pone el tema y la densidad de la página, sin recargar' })],
     ];
     const h = ['<section>',
-        '<p class="dim">Lo que se abre aparte, encima de la página, para decidir o elegir (<code>componentes/ventana.ts</code>, '
-        + '<code>media/css/ventana.css</code>). Es el <b>marco</b>, no el <code>&lt;dialog&gt;</code>: cabecera (título y ayuda), campo, cuerpo y pie, cada '
-        + 'parte solo si se pide; abrirlo, el foco, ⎋ y el clic fuera los atiende quien la usa. Es lo <b>único con marco</b> de la gramática visual '
-        + '(un marco es de lo que se abre aparte), con el fondo de las barras. Tres lugares (<code>centrada</code>, <code>arriba</code>, <code>junto</code>) '
-        + 'que solo cambian dónde cae y cuánto ocupa. <code>paleta()</code> es la ventana de campo + filas (ítems): ⌘K, «elegir» y el menú ⋯ son ese mismo patrón '
-        + 'con CSS distinto. La abre de verdad <code>abrirVentana</code> (<code>web/ventana.ts</code>); la primera que la usa es <a href="#contestar">contestar</a>, y las de antes se migran aparte.</p>',
+        '<p class="dim">El marco con sus partes, en sus tres lugares. <code>paleta()</code> es la de campo y filas: ⌘K, «elegir» y el menú ⋯.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, html] of muestra) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -493,13 +539,7 @@ const probarBoton = (cual: string, texto = 'probar') =>
 
 function seccionBotones(): string {
     const h = ['<section class="cat-botones">',
-        '<p class="dim">Los botones con texto: lo que se aprieta para contestar una ventana (borrar, archivar, cancelar). Es <b>la tecla en el pie</b> '
-        + '(<code>componentes/boton.ts</code>, <code>media/css/boton.css</code>, tokens <code>--boton-…</code>), la forma que se eligió el 22-nov de las '
-        + 'cuatro propuestas: el pie de la ventana es una banda, a una línea vacía del contenido y tras una línea de borde a borde, partida en '
-        + 'celdas; cada celda dice la tecla que la hace y la palabra, y se aprieta entera; en el teléfono (el ancho «teléfono» de arriba) se reparten '
-        + 'el ancho y la tecla se calla. El color es el de lo que hace (lo que destruye, el de peligro; archivar, el amarillo de «cambiar», como en el '
-        + 'menú ⋯; cancelar, el del texto). La usan todas las confirmaciones (<code>preguntar</code>, <code>pieVentana</code>, contestar, escribir, la '
-        + 'instrucción, la mudanza, soltar en la terminal) y ⚙ temas. Cada escena, con «probar» si es una ventana de <code>preguntar</code>: la abre de verdad.</p>',
+        '<p class="dim">Cada escena es el pie de una ventana de la página. «probar» abre la ventana de verdad, sin hacer nada. En el ancho «teléfono», las celdas se reparten la fila y la tecla se calla.</p>',
         `<div class="cat-grilla" style="${columnasBotones()}">${titulos()}`];
     const probables: Record<string, string> = { borrar: 'borrar', archivar: 'archivar', varias: 'varias' };
     for (const e of BT.ESCENAS) {
@@ -513,9 +553,7 @@ function seccionBotones(): string {
 
 function seccionBotonesEstados(): string {
     const h = ['<section class="cat-botones">',
-        '<p class="dim">Sus estados, con los tres colores al lado: lo que destruye (borrar), lo que hace sin destruir (archivar, en el color de su '
-        + 'clase) y lo que no hace nada (cancelar). Al pasar el mouse y con el foco van puestos a mano (<code>es-hover</code>, <code>es-foco</code>); en '
-        + '«normal» se pueden probar de verdad, con el mouse y con ⇥. Apagado es un <code>&lt;button disabled&gt;</code>.</p>',
+        '<p class="dim">El mouse y el foco van puestos a mano, salvo en «normal», donde se prueban de verdad, con el mouse y con ⇥.</p>',
         `<div class="cat-grilla" style="${columnasBotones()}">${titulos()}`];
     for (const e of BT.filasEstados()) {
         h.push(`<div class="cat-nombre" title="${esc(e.nota)}">${esc(e.nombre)}<span class="dim"> · ${esc(e.nota)}</span></div>`);
@@ -526,8 +564,7 @@ function seccionBotonesEstados(): string {
 }
 
 function seccionBotonesFoco(): string {
-    return '<section class="cat-botones"><p class="dim">En una ventana de confirmar, ⏎ es lo más rápido y lo más peligroso: lo que se aprieta sin mirar. '
-        + 'Así quedó (lo atiende <code>web/botonera.ts</code> en cada ventana; lo revisa <code>npm run prueba:confirmar</code>).</p>'
+    return '<section class="cat-botones"><p class="dim">⏎ es lo más rápido y lo que se aprieta sin mirar. Por eso el foco tiene reglas. Las revisa <code>npm run prueba:confirmar</code>.</p>'
         + '<table class="gr-tabla cat-tabla"><tr><th>regla</th><th>por qué</th></tr>'
         + BT.REGLAS_FOCO.map(r => `<tr><td>${esc(r.regla)}</td><td>${esc(r.por).replace(/`([^`]+)`/g, '<code>$1</code>')}</td></tr>`).join('')
         + '</table></section>';
@@ -538,16 +575,66 @@ function seccionBotonesHoy(): string {
     const tabla = (titulo: string, cabeza: string[], filas: string[][]) =>
         `<h3>${esc(titulo)}</h3><table class="gr-tabla cat-tabla"><tr>${cabeza.map(c => `<th>${esc(c)}</th>`).join('')}</tr>`
         + filas.map(f => `<tr>${f.map(x => `<td>${esc(x).replace(/`([^`]+)`/g, '<code>$1</code>')}</td>`).join('')}</tr>`).join('') + '</table>';
-    return '<section class="cat-botones"><p class="dim">Qué confirmaciones destruyen, y qué hace cada una (22-nov-2026). Las rutas, relativas a '
-        + '<code>pagina/src</code>; <code>npm run prueba:confirmar</code> revisa que cada archivo con una confirmación esté aquí, y que cada una que dice '
-        + 'un verbo que destruye lo trate como tal.</p>'
+    return '<section class="cat-botones"><p class="dim">Cada confirmación de la página y de qué clase es. Las rutas, relativas a <code>pagina/src</code>; la lista la revisa <code>npm run prueba:confirmar</code>.</p>'
         + tabla('las confirmaciones', ['dónde', 'qué pregunta', 'botones', 'clase', 'por qué'],
             BT.CONFIRMACIONES.map(c => [c.archivo, c.que, c.botones, clase[c.clase], c.por]))
-        + tabla('las formas descartadas', ['forma', 'cómo era', 'por qué no'], BT.DESCARTADAS.map(f => [f.nombre, f.como, f.por]))
         + `<p class="dim">${esc(BT.NOTA_HOY)}</p></section>`;
 }
 
+/** Las tres formas del botón que no quedaron. */
+const seccionBotonesFormas = (): string => '<section class="cat-botones"><table class="gr-tabla cat-tabla"><tr><th>forma</th><th>cómo era</th><th>por qué no</th></tr>'
+    + BT.DESCARTADAS.map(f => `<tr><td>${esc(f.nombre)}</td><td>${esc(f.como)}</td><td>${esc(f.por)}</td></tr>`).join('') + '</table></section>';
+
 // ── nuevo: el + de crear uno, y su lugar en la cabecera ──
+
+/** El «sí o no»: en sí y en no, en cada tema y densidad, y dónde está. */
+function seccionSiNo(): string {
+    const filas: [string, string, string][] = [
+        ['sí', 'la ✓ en el acento', siNo({ si: true, texto: 'corre solo' })],
+        ['no', 'el punto, tenue; el nombre no cambia', siNo({ si: false, texto: 'corre solo' })],
+    ];
+    const h = ['<section>',
+        '<p class="dim">Lo usan ⚙ glifos, un proceso periódico («corre solo») y la instrucción. La marca sola, las grillas de agentes de ⚙ modos y ⚙ mundos.</p>',
+        `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
+    for (const [nombre, nota, html] of filas) {
+        h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
+        for (const c of columnasElegidas()) h.push(celda(c, html));
+    }
+    h.push('</div></section>');
+    return h.join('');
+}
+
+/** Elegir una entre pocas: con dos y tres opciones, y con cada opción en su fila cuando se explica. */
+function seccionElegirUna(): string {
+    const o = (...xs: string[]) => xs.map(x => ({ valor: x, texto: x }));
+    const filas: [string, string, string][] = [
+        ['tres opciones', 'el círculo señalado es la que rige', elegirUna({ nombre: 'posición', elegida: 'centro', accion: 'x', opciones: o('izquierda', 'centro', 'derecha') })],
+        ['dos opciones', 'que se excluyen: no es un sí o no', elegirUna({ nombre: 'orden', elegida: 'fecha', accion: 'x', opciones: o('fecha', 'nombre') })],
+        ['en filas', 'cada opción se explica: su círculo va en la ranura', [['el mes', 'de corrido'], ['la semana', 'con sus horas'], ['nada', 'solo la lista']]
+            .map(([titulo, texto], i) => item({ titulo, inicio: [marcaUna(i === 1)], sufijo: [{ texto, tono: 'tenue' }], accion: 'x' })).join('')],
+    ];
+    const h = ['<section>', `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
+    for (const [nombre, nota, html] of filas) {
+        h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
+        for (const c of columnasElegidas()) h.push(celda(c, html));
+    }
+    h.push('</div></section>');
+    return h.join('');
+}
+
+/** #campo: las tres formas de hoy (catalogo-campo.ts), de una línea y de varias, quietas y con el foco, en cada tema. */
+function seccionCampo(): string {
+    const h = ['<section>',
+        '<p class="dim">Las tres formas que tiene hoy la página, de una línea y de varias. La que rige es la primera. La barra a la izquierda queda para lo que cuelga de otra cosa; la caja se va.</p>',
+        `<div class="cat-grilla cat-campos" style="${columnas()}">${titulos()}`];
+    for (const f of CF.FORMAS) for (const alta of [false, true]) for (const foco of [false, true]) {
+        const nombre = `${f.clave === 'izquierda' ? 'barra' : f.clave}${alta ? ' · varias' : ''}${foco ? ' · foco' : ''}`;
+        h.push(`<div class="cat-nombre" title="${esc(f.nota)}">${esc(nombre)}</div>`);
+        for (const c of columnasElegidas()) h.push(celda(c, CF.muestra(f.clave, alta, foco)));
+    }
+    h.push('</div></section>');
+    return h.join('');
+}
 
 function seccionNuevo(): string {
     const verTodos: Accion = { accion: 'cmd', id: 'telar.agentesVer', icono: I.lista, ayuda: 'todos los agentes' };
@@ -559,9 +646,7 @@ function seccionNuevo(): string {
         ['con otras', 'las suyas antes, el + al final (el ‹ que pliega la barra entera no va aquí: es de la barra, y va en su franja de avisos)', cab('agentes', 0, [verTodos, agente])],
     ];
     const h = ['<section>',
-        '<p class="dim">Crear uno nuevo en una sección (<code>componentes/acciones.ts</code>): el <b>+</b> de la letra, sin la palabra '
-        + '«nuevo»; lo que crea lo dice su ayuda. Va en la cabecera de su sección, como su última acción: en el borde derecho, en la '
-        + 'misma columna en todas las cabeceras. Es una acción, así que es un ícono de la letra y no un círculo.</p>',
+        '',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, html] of filas) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -585,11 +670,7 @@ function seccionPartes(): string {
         ['sin nada', 'todavía no hay qué partir: la franja, en la línea', partes({ partes: [] })],
     ];
     const h = ['<section>',
-        '<p class="dim">Las <b>partes</b> de un total, en una franja (<code>componentes/partes.ts</code>, <code>media/css/partes.css</code>): '
-        + 'cada parte es un rectángulo con el ancho de lo que pesa y el color de lo que es (el color dice el tipo), en el orden en que se '
-        + 'nombran abajo, con una raya del fondo entre dos. Sin esquinas: es un rectángulo partido. Un clic en una parte lleva '
-        + '<code>data-accion</code> y <code>data-id</code>, como el ítem. Su alto es <code>--partes-alto</code> (tokens.css). '
-        + 'La usa la hoja «contexto» de la barra de la derecha.</p>',
+        '<p class="dim">El ejemplo es el contexto de un hilo. Un clic en una parte la abre.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, html] of filas) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -619,17 +700,13 @@ function cabeceraInterna(html: string, visto: string, detalle: boolean, punto = 
         + `<div class="cab-izq"><a class="cab-volver"><span class="i">${I.atras}</span><span class="txt"> hilos</span>${punto ? `<span class="franja-punto-lugar">${punto}</span>` : ''}</a>`
         + `${izquierda({ version: '0.16.0', maquina: 'laptop', pantalla: visto || 'proyectos' })}</div>`
         + `<div class="cab-jornada">${html}</div>`
-        + `<div class="cab-der"><a class="config i">${I.apps}</a><a class="config i">${I.modo}</a><a class="config i">${I.maquinas}</a><a class="config i">${I.config}</a></div>`
+        + `<div class="cab-der"><a class="config i">${I.apps}</a><a class="config i">${I.modo}</a><a class="config i">${I.maquinas}</a><a class="config i">${I.sol}</a><a class="config i">${I.config}</a></div>`
         + '</div></header>';
 }
 
 function seccionJornadaEnCabecera(): string {
     const h = ['<section>',
-        '<p class="dim">En la cabecera de la página (<code>web/jornada.ts</code> le pone la agenda de hoy), a la derecha, antes de los '
-        + 'botones. Es lo primero que cede: pide su ancho y, si no cabe, se resume antes que la pantalla de la izquierda, hasta '
-        + 'quedar en cuánto falta («1h 20m»); eso no lo suelta. El logo, la máquina y los botones, nunca. Un clic lleva al calendario. '
-        + 'A la izquierda, dónde se está (<code>componentes/cabecera.ts</code>): el logo, la versión, la máquina y la pantalla. Con el '
-        + 'día de mentira de «estados»: antes de una reunión a las 10:10, en una a las 11:45.</p>'];
+        '<p class="dim">Un día de mentira, antes de una reunión y en una, a lo ancho de un laptop y de un teléfono.</p>'];
     for (const [nombre, ahora] of [['antes de una reunión', MOMENTOS[0].ahora], ['en una reunión', MOMENTOS[2].ahora]] as [string, number][]) {
         h.push(`<h3>${esc(nombre)}</h3><div class="cat-cabs">`
             + `<div class="cat-tema">laptop · 1440px, viendo un hilo</div>${cabeceraDeMuestra(1440, diaDeMuestra(ahora), 'Informe')}`
@@ -644,18 +721,7 @@ function seccionJornada(): string {
     const c = columnasElegidas()[0];
     const anchos: [string, string][] = [['con holgura', '84ch'], ['menos', '50ch'], ['poco', '30ch'], ['muy poco', '16ch'], ['lo mínimo', '7ch']];
     const h = ['<section>',
-        '<p class="dim">El día en una línea (<code>componentes/jornada.ts</code>, <code>media/css/jornada.css</code>), de ahora en '
-        + 'adelante: una barra fina que va de ahora al fin de la jornada (las reuniones en su azul, lo propio tenue; lo que ya pasó no '
-        + 'está), y cuánto falta para la próxima reunión con su nombre cortado a 20 caracteres («en 1h 20m Revisión de diseño»), o, en '
-        + 'una, cuánto le queda («queda 45m …»). La que viene después no se nombra. La hora y el nombre entero, en el globo del texto. '
-        + 'Cuenta como reunión lo que es con otras personas; lo propio y el almuerzo no se nombran. De una invitación importa lo que la '
-        + 'persona respondió (<code>respuesta</code>, de <code>telar hoy</code>): la rechazada no se dibuja ni cuenta; la aceptada, la '
-        + 'tentativa y la que organiza ella son reuniones; y la que no ha respondido también, pero va solo con su borde y el texto dice '
-        + '«(sin responder)». Lo que se ve lo decide su ancho: con menos, la barra se angosta, después se va el nombre, después la '
-        + 'barra, después «en». Un día de mentira: Daily a las 9:00, un bloque propio, Revisión de diseño a las 11:30, el '
-        + 'almuerzo, Comité a las 15:00 pegado a una llamada y el cierre a las 17:15, en una jornada de 8:30 a 18:00. Los cinco '
-        + 'últimos, con las respuestas: el Daily aceptado, una revisión del trimestre rechazada a las 10:30, la Revisión de diseño '
-        + 'tentativa, una presentación al equipo sin responder a las 14:00, el Comité que organiza ella y la llamada aceptada.</p>',
+        '<p class="dim">Un día de mentira, de 8:30 a 18:00, a distintas horas y en cinco anchos. Los últimos cinco, con lo que la persona respondió a cada invitación: aceptada, rechazada, tentativa, sin responder.</p>',
         `<div class="cat-grilla" style="grid-template-columns: minmax(18ch, 24ch) ${anchos.map(([, w]) => w).join(' ')}">`,
         `<div></div>${anchos.map(([n, w]) => `<div class="cat-tema">${esc(n)} · ${w}</div>`).join('')}`];
     for (const m of MOMENTOS) {
@@ -679,11 +745,7 @@ function seccionOrden(): string {
         ['dos opciones', 'el grupo se ajusta a lo que ordena', orden({ grupo: 'muestra', opciones: opciones.slice(0, 2), activa: 'urgencia' })],
     ];
     const h = ['<section>',
-        '<p class="dim">El grupo que ordena una lista (<code>componentes/orden.ts</code>, <code>media/css/orden.css</code>): un ícono '
-        + '<b>padre</b> (<code>I.ordenar</code>) que dice «lo que sigue ordena», y sus opciones, cada una un ícono en su celda cuadrada, '
-        + 'entre dos cortes en el púrpura del orden (<code>--orden-linea</code>). En la gramática visual es un <b>grupo</b> dentro de la banda '
-        + 'de herramientas (la barra de hilos, en su página); sus opciones son acciones (íconos de la letra), no círculos. Lo usa la barra de hilos; las columnas del '
-        + 'dashboard (proyectos, tareas) aún ordenan a su manera.</p>',
+        '',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, html] of filas) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -720,12 +782,7 @@ function seccionEncabezado(): string {
         ['en una grilla', 'la tabla a lo ancho: cada nombre, una celda de la grilla, que su nombre no ensancha', grilla()],
     ];
     const h = ['<section class="cat-enc">',
-        '<p class="dim">La fila de los nombres de las columnas de una tabla (<code>componentes/encabezado.ts</code>, <code>media/css/encabezado.css</code>), '
-        + 'alineada con sus celdas: del alto de las filas con línea, con su línea abajo de borde a borde y en tinta tenue. <b>El encabezado no '
-        + 'ensancha su columna</b>: si el nombre no cabe, se corta con «…»; si la columna tiene un ícono obvio (tareas, hilo, aviso, una persona, '
-        + 'una fecha), va el ícono. El nombre entero y lo que dice la columna, en el globo. Dos formas: <b>ítem</b>, sobre una lista de ítems '
-        + '(sus ranuras vacías, el nombre donde empieza el de las filas y los demás donde va la meta), y <b>grilla</b>, una fila de la grilla '
-        + 'que comparten las filas. Lo usan las cuatro listas de proyectos.</p>',
+        '<p class="dim">Dos formas: sobre una lista de ítems, o como una fila más de la grilla que comparten las filas.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, html] of casos) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -735,17 +792,21 @@ function seccionEncabezado(): string {
     return h.join('');
 }
 
+/** La tabla que corre de lado: la misma, donde cabe y donde no. */
+function seccionTabla(): string {
+    const casos: [string, string, string][] = [
+        ['no caben', 'las columnas guardan su ancho y la tabla corre; el nombre y el encabezado quedan fijos', MUESTRA_TABLA()],
+        ['caben', 'con lugar, nada corre', MUESTRA_TABLA(1)],
+    ];
+    return `<section class="cat-enc"><p class="dim">Una lista con columnas en su marco. Se prueba corriéndola.</p>`
+        + `<div class="cat-grilla" style="${columnas()}">${titulos()}${casos.map(([nombre, nota, html]) =>
+            `<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`
+            + columnasElegidas().map(c => celda(c, `<div class="barra-de-muestra">${html}</div>`)).join('')).join('')}</div></section>`;
+}
+
 function seccionBuscador(): string {
     const h = ['<section>',
-        '<p class="dim">El campo con que se busca o se filtra una lista (<code>componentes/buscador.ts</code>, <code>media/css/buscador.css</code>, '
-        + 'tokens <code>--buscador-…</code>), uno solo para toda la página. <b>Una regla</b>: delante, la lupa, que dice «aquí se busca», y nada '
-        + 'escrito adentro (sin placeholder). <b>En qué</b> se busca, sin el verbo («hilos», «tareas», «lo que te espera»), va en el '
-        + '<code>aria-label</code> y, con por qué campos y qué hacen ⏎ y ⎋, al pasar el mouse. Entre la lupa y el primer carácter, un carácter '
-        + '(<code>--buscador-lupa-hueco</code>, 1ch), igual en todos. La tecla que lo enfoca, al final y tenue; lo que el filtro dejó, al final; con algo escrito, el ✕ que lo borra. '
-        + 'Los estados se ven solo con color. Cuando es una <b>fila propia</b> (bajo HILOS, arriba de una lista del dashboard, en lo alto de una '
-        + 'ventana) va en su <b>barra</b> (<code>barraBuscar()</code>): del alto de las demás barras, con el aire de una pantalla y su línea abajo '
-        + 'de borde a borde, con lo que lo acompaña a la derecha. El campo no lleva borde: «bordes» muestra por qué. Lo que hace (filtrar, ⎋, ⏎, '
-        + 'la tecla) lo atiende la vista; el ✕, <code>web/buscadores.ts</code>. Aquí no se escribe: lo escrito y el foco van puestos.</p>',
+        '<p class="dim">Aquí no se escribe: lo escrito y el foco van puestos.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const f of BU.filasEstados()) {
         h.push(`<div class="cat-nombre" title="${esc(f.nota)}">${esc(f.nombre)}<span class="dim"> · ${esc(f.nota)}</span></div>`);
@@ -774,16 +835,15 @@ function seccionBordesBuscador(): string {
     return h.join('');
 }
 
-/** Sus partes, en una tabla: qué dice cada una, la prop que la pone y su token. */
-function seccionAnatomiaBuscador(): string {
-    const c = columnasElegidas()[0];
-    const grande = barraBuscar({ placeholder: 'hilos', ayuda: 'buscar por nombre', valor: 'far', enfocado: true, cuenta: { texto: '2 de 14' },
-        herramientas: orden({ grupo: 'muestra', activa: '', opciones: [{ clave: 'nombre', icono: I.alfabetico, ayuda: 'nombre' }] }) });
-    return '<section><p class="dim">El buscador escribiendo, en su barra, y lo que es cada parte.</p>'
-        + `<div class="muestra barra-de-muestra cat-buscador-grande" data-tema="${c.tema.clave}" data-densidad="${c.densidad.clave}">${grande}</div>`
-        + '<table class="gr-tabla cat-tabla"><tr><th>parte</th><th>qué dice</th><th>la pone</th><th>sus tokens</th></tr>'
-        + BU.PARTES.map(p => `<tr><td>${esc(p.parte)}</td><td>${esc(p.dice)}</td><td><code>${esc(p.prop)}</code></td><td><code>${esc(p.token)}</code></td></tr>`).join('')
-        + '</table></section>';
+/** Elegir un ícono: la ventana con todos, filtrada, y sin ninguno que calce. */
+function seccionElegirIcono(): string {
+    const filas: [string, string, string][] = [['todos', 'el de ahora, marcado', ''], ['buscando', 'solo los que calzan', 'venta'], ['ninguno', 'lo dice', 'zzz']];
+    const h = ['<section><p class="dim">Lo usa ⚙ proyectos, para el ícono de cada pestaña de proyectos.</p>', `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
+    for (const [nombre, nota, texto] of filas) {
+        h.push(`<div class="cat-nombre">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
+        for (const c of columnasElegidas()) h.push(celda(c, ventana(propsVentanaIconos({ titulo: 'el ícono de «ventas»', elegido: 'etiqueta', texto }))));
+    }
+    return [...h, '</div></section>'].join('');
 }
 
 /** Dónde se usa: cada buscador de la página, cómo era antes y cómo es ahora. */
@@ -796,21 +856,21 @@ function seccionDondeBuscador(): string {
 }
 
 /** Los filtros de mentira: los de la pestaña «tareas», con nombres que no son de nadie. */
-function gruposMuestra(o: { modo?: string; area?: string; dueno?: string; plegar?: string[] } = {}): GrupoFiltro[] {
+function gruposMuestra(o: { modo?: string; mundo?: string; dueno?: string; plegar?: string[] } = {}): GrupoFiltro[] {
     const pl = (k: string) => o.plegar?.includes(k) ?? false;
     return [
-        { clave: 'modo', nombre: 'cuáles', activa: o.modo ?? 'semana', siempre: 'semana', plegado: pl('modo'), opciones: [
-            { clave: 'semana', nombre: 'esta semana', cuenta: 67 }, { clave: 'todas', nombre: 'todas', cuenta: 159 },
+        { clave: 'modo', nombre: 'cuáles', activa: o.modo ?? 'todas', siempre: 'todas', plegado: pl('modo'), opciones: [
+            { clave: 'todas', nombre: 'todas', cuenta: 159 },
             { clave: 'revisar', nombre: 'por revisar', cuenta: 51 }, { clave: 'vencidas', nombre: 'vencidas', cuenta: 42 },
             { clave: 'deuda', nombre: 'deuda', cuenta: 31 },
             { clave: 'estrella', nombre: I.estrella, cuenta: 0, ayuda: 'con estrella' }, { clave: 'encurso', nombre: 'en curso', cuenta: 0 },
             { clave: 'sinfecha', nombre: 'sin fecha', cuenta: 86 }] },
-        { clave: 'area', nombre: 'área', activa: o.area ?? '', plegado: pl('area'), opciones: [
+        { clave: 'mundo', nombre: 'mundo', activa: o.mundo ?? '', plegado: pl('mundo'), opciones: [
             { clave: 'trabajo', nombre: 'trabajo', cuenta: 52 }, { clave: 'personal', nombre: 'personal', cuenta: 13 },
-            { clave: 'cliente', nombre: 'cliente', cuenta: 2 }, { clave: 'estudio', nombre: 'estudio', cuenta: 0 }] },
+            { clave: 'voluntariado', nombre: 'voluntariado', cuenta: 2 }, { clave: 'estudio', nombre: 'estudio', cuenta: 0 }] },
         { clave: 'dueno', nombre: 'responsable', activa: o.dueno ?? '', plegado: pl('dueno'), opciones: [
-            { clave: 'mias', nombre: 'mías', cuenta: 39 }, { clave: 'otros', nombre: 'de otros', cuenta: 13 },
-            { clave: 'sin', nombre: 'sin responsable', cuenta: 15 }] },
+            { clave: 'mias', nombre: 'mías', cuenta: 13 }, { clave: 'otros', nombre: 'las demás', cuenta: 39 },
+            { clave: 'fuera', nombre: 'fuera de formato', cuenta: 15 }] },
     ];
 }
 
@@ -828,29 +888,32 @@ function gruposIconos(): GrupoFiltro[] {
     ];
 }
 
+/** Los de «tareas» que salen del proyecto: dos grupos plegados de varias, uno con dos elegidas. */
+const gruposVarias = (): GrupoFiltro[] => [
+    { clave: 'area', nombre: 'área', activa: '', activas: ['taller', 'obras'], plegado: true, opciones: [
+        { clave: 'taller', nombre: 'taller', cuenta: 64 }, { clave: 'obras', nombre: 'obras', cuenta: 53 }, { clave: '-', nombre: 'sin área', cuenta: 21 }] },
+    { clave: 'estado', nombre: 'estado', activa: '', activas: [], plegado: true, opciones: [
+        { clave: 'curso', nombre: 'en ejecución', cuenta: 88, marca: ETAPA_I.desarrollo }, { clave: 'partir', nombre: 'por partir', cuenta: 29, marca: ETAPA_I.inicio }] },
+];
+
 function seccionFiltros(): string {
     const filas: [string, string, string][] = [
-        ['como abre', 'como en «tareas»: «esta semana» a la vista; área y responsable plegados, sin filtrar',
-            filtros({ grupos: gruposMuestra({ plegar: ['area', 'dueno'] }) })],
+        ['como abre', 'como en «tareas»: «todas» a la vista; mundo y responsable plegados, sin filtrar',
+            filtros({ grupos: gruposMuestra({ plegar: ['mundo', 'dueno'] }) })],
         ['dos rigen', 'la de cada grupo en el acento, también plegada; un clic en ella la suelta',
-            filtros({ grupos: gruposMuestra({ modo: 'vencidas', area: 'trabajo', plegar: ['area', 'dueno'] }) })],
+            filtros({ grupos: gruposMuestra({ modo: 'vencidas', mundo: 'trabajo', plegar: ['mundo', 'dueno'] }) })],
         ['a la vista', 'sin plegar: todas las opciones con su cuenta; si no cabe, baja el grupo entero',
-            filtros({ grupos: gruposMuestra({ area: 'personal' }) })],
+            filtros({ grupos: gruposMuestra({ mundo: 'personal' }) })],
         ['plegados', 'todo plegado, para una columna angosta: lo que rige, o el nombre del grupo; un clic abre su menú',
-            filtros({ grupos: gruposMuestra({ area: 'personal', plegar: ['modo', 'area', 'dueno'] }) })],
+            filtros({ grupos: gruposMuestra({ mundo: 'personal', plegar: ['modo', 'mundo', 'dueno'] }) })],
+        ['de varias', 'las que rigen se leen todas, cada una con su cuenta; el menú sigue abierto mientras se eligen, y cada clic suma o suelta una',
+            filtros({ grupos: gruposVarias() })],
         ['de íconos', 'cada opción, solo un ícono en su tinta con su cuenta (la palabra, en su globo), como en el tablero y en '
             + 'proyectos; lo que no tiene un ícono obvio, plegado en su grupo. Rige «no calza»',
             filtros({ grupos: gruposIconos() })],
     ];
     const h = ['<section>',
-        '<p class="dim">Los grupos de opciones que eligen qué filas de una lista se ven (<code>componentes/filtros.ts</code>, '
-        + '<code>media/css/filtros.css</code>): cada opción, una palabra con su cuenta (cuántas filas dejaría, con lo demás que está '
-        + 'filtrado); la que rige, en el acento, y otro clic en ella la suelta. En una fila tras el ícono padre (<code>I.filtro</code>), '
-        + 'los grupos apartados por más aire que sus opciones; si no cabe, baja el grupo entero. Una cuenta en cero, apagada. '
-        + 'Un grupo plegado dice solo lo que rige (o su nombre) y un ⌄, y sus opciones van en un menú: se pliega lo que se elige '
-        + 'una vez y se deja (el área), y queda a la vista lo que se cambia seguido (el modo). Una opción puede ser solo un ícono '
-        + '(<code>icono</code>, en su <code>tinta</code>) con su cuenta, y su palabra en el globo: así caben más en la barra del '
-        + 'buscador sin otro renglón.</p>',
+        '<p class="dim">Una cuenta en cero va apagada. Una opción puede ser un ícono con su cuenta, y entonces su palabra va en el globo.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, html] of filas) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -861,7 +924,7 @@ function seccionFiltros(): string {
 }
 
 /** Cómo van en «tareas», bajo su barra: las herramientas (buscar y ordenar), los filtros y las primeras filas, en tres
- *  anchos. Se eligió entre tres maneras (docs/propuestas/componentes.md, «Las listas de tareas»). */
+ *  anchos. Se eligió entre tres maneras (docs/propuestas/componentes.md, «Lo que se eligió»). */
 function seccionFiltrosEnTareas(): string {
     const c = columnasElegidas()[0];
     const herram = barraBuscar({ grupo: 'muestra', placeholder: 'tareas', atajo: '/', cuenta: { texto: '67 de 159' }, ayuda: 'buscar', claseBarra: 'cat-herram',
@@ -873,11 +936,9 @@ function seccionFiltrosEnTareas(): string {
     const filas = ['T375 · Preparar la propuesta del taller y mandarla a revisión', 'T433 · Revisar el informe de octubre con el equipo',
         'T454 · Pagar la cuenta de la luz']
         .map(t => `<div class="cat-tarea">${esc(t)}</div>`).join('');
-    const lista = `${herram}<div class="cat-filtros">${filtros({ grupos: gruposMuestra({ area: 'trabajo', plegar: ['area', 'dueno'] }) })}</div>${filas}`;
+    const lista = `${herram}<div class="cat-filtros">${filtros({ grupos: gruposMuestra({ mundo: 'trabajo', plegar: ['mundo', 'dueno'] }) })}</div>${filas}`;
     const anchos: [string, number][] = [['el dashboard en el computador', 1100], ['media pantalla', 620], ['teléfono', 390]];
-    const h = ['<section><p class="dim">En la lista de «tareas», bajo sus herramientas: el modo a la vista, en palabras con su cuenta, '
-        + 'porque se cambia seguido; el área y el responsable plegados, porque se eligen una vez y se dejan. Una fila en el computador; '
-        + 'en el teléfono se parte por grupos. Aquí, «área: trabajo» está elegida.</p><div class="cat-anchos">'];
+    const h = ['<section><p class="dim">El modo a la vista; el mundo y el responsable, plegados. Aquí, «mundo: trabajo» está elegida.</p><div class="cat-anchos">'];
     for (const [que, px] of anchos) h.push(`<div><div class="cat-tema">${esc(que)} · ${px}px</div>`
         + `<div class="muestra cat-lista-tareas" style="width:${px}px" data-tema="${c.tema.clave}" data-densidad="${c.densidad.clave}">${lista}</div></div>`);
     h.push('</div></section>');
@@ -886,10 +947,7 @@ function seccionFiltrosEnTareas(): string {
 
 function seccionItem(): string {
     const h: string[] = ['<section>',
-        '<p class="dim">La fila de una lista (<code>componentes/item.ts</code>, <code>media/css/item.css</code>): '
-        + '<b class="sec-inicio">inicio</b> con ranuras de íconos de ancho fijo, <b class="sec-texto">texto</b> (prefijo, título, sufijo) '
-        + 'y <b class="sec-fin">fin</b> (aviso, meta, acciones fijas y las que aparecen al pasar el mouse). Un clic en el nombre de un '
-        + 'estado muestra sus props.</p>',
+        '<p class="dim">Un clic en el nombre de un estado muestra sus props.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     let grupo = '';
     HISTORIAS.forEach((x, i) => {
@@ -903,7 +961,7 @@ function seccionItem(): string {
 }
 
 function seccionTarjeta(): string {
-    // tareas de mentira, como las de foco
+    // tareas de mentira, como las de «tareas»
     const corto = 'Revisar con Ana el borrador del informe mensual antes de mandarlo';
     const medio = 'Contestarle a Ana cómo seguimos con las plataformas de generación de cursos y coordinar la reunión para acordar la recomendación';
     const largo = `${medio} entre las dos que quedaron, con lo que cuesta cada una en un año, lo que pide soporte para operarla y qué pasa con los cursos que ya están hechos en la otra`;
@@ -935,16 +993,12 @@ function seccionTarjeta(): string {
             tarjeta({ ...base, activa: true, ...espera }),
             tarjeta({ ...base, inicio: [S.prioridad(3), null], titulo: 'Pagar la factura vencida antes de que corten el servicio', datos: datos('T503', 'casa', { texto: 'sin tamaño', tono: 'atencion' }), meta: { texto: 'hoy', tono: 'atencion' } }),
         ])],
+        ...escenasDecision(),
     ];
     const ancho = op.ancho === 'telefono' ? ANCHOS.telefono : 480;
     const h = ['<section>',
-        '<p class="dim">Una cosa entera que se mira y se decide de a una, entre pocas; hoy, las tareas de foco (<code>componentes/tarjeta.ts</code>, '
-        + '<code>media/css/tarjeta.css</code>). Es un <b>ítem que no se corta</b>: las mismas ranuras de círculos al inicio, las mismas acciones al '
-        + 'pasar el mouse y el ⋯, pero en tres partes: la <b>cabecera</b> (los círculos, el título entero en varias líneas y las acciones arriba a la '
-        + 'derecha, en su columna), el <b>cuerpo</b> si tiene, y el <b>pie</b> con sus datos y la meta. En la gramática es una '
-        + '<b>fila</b> más alta, no una caja: <b>sin marco</b> (un marco es de lo que se abre aparte, una ventana) <b>ni fondo propio</b>; las tarjetas '
-        + 'se apartan con aire (<code>--tarjeta-aire</code>), la elegida lleva el fondo de la selección, y lo que dice cada una (su estado, cuánto importa, '
-        + 'lo que no cuadra) lo dicen sus piezas, nunca un borde o una raya de color.</p>',
+        '<p class="dim">El ejemplo es una tarea.</p>'
+        + '<p class="dim">La de decisión lleva marco, porque termina en filas y sin un borde se leerían como el comienzo de la siguiente. Nada adentro lleva otro.</p>',
         `<div class="cat-grilla" style="grid-template-columns: minmax(18ch, 24ch) repeat(${columnasElegidas().length}, ${ancho}px)">${titulos()}`];
     for (const [nombre, nota, html] of filas) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -954,13 +1008,73 @@ function seccionTarjeta(): string {
     return h.join('');
 }
 
-// ── las casillas de foco (docs/propuestas/componentes.md, «Las casillas») ──
+/** La tarjeta de decisión (tarjeta.ts, con `filas`), de mentira: lo que espera en Táctica, con dos, tres y cinco opciones
+ *  largas, aprobar (lo que destruye, en peligro), «leer más» abierto, mandándose y lo que no salió. */
+function escenasDecision(): [string, string, string][] {
+    const fila = (texto: string, mas: Partial<FilaTarjeta> = {}): FilaTarjeta => ({ id: texto, texto, verbo: 'responder', accion: 'x', valor: texto, ...mas });
+    const enlace = (texto: string) => `<a class="tac-enlace" title="abrirla donde vive">${esc(texto)}</a>`;
+    /** la de otra respuesta, escrita ahí (tarjeta.ts, `campo`): su placeholder (lo único que dice) y lo que se le escribió */
+    const campo = (placeholder: string, escrito: string): FilaTarjeta => ({
+        id: 'escrita', texto: placeholder, verbo: 'responder', icono: I.escribir, accion: 'x', valor: '', ayuda: 'responder (⏎; ⇧⏎, una línea nueva)',
+        campo: { llave: `muestra:${placeholder}:${escrito.length}`, escrito, abrir: { accion: 'x', valor: '', ayuda: 'abrirla en «Contestar», con todo a la vista (y lo escrito)' } } });
+    const otra = () => campo('otra respuesta', '');
+    const considerar = (escrito = '') => campo('considera esto…', escrito);
+    const d: Tarjeta = {
+        clases: ['tac-tarjeta'], holgada: true, inicio: [{ circulo: { tam: 'chico', lleno: 1 }, ayuda: 'peso alto: el pedido del año' }, null],
+        titulo: '¿Aceptamos el 12% de descuento o contraofertamos un 8%?',
+        cuerpo: 'El colegio pide 300 ejemplares de los ocho títulos del plan lector y un 12% de descuento; con el 12% el margen queda en 9%.',
+        datos: [{ texto: 'peso alto: el pedido del año' }, { html: enlace('T70') }, { texto: 'hace 19 h' }],
+        meta: { texto: 'el colegio espera hoy', tono: 'espera' },
+        acciones: [{ accion: 'x', icono: I.ver, ayuda: 'abrirla donde vive' }],
+        leer: { abierto: false, accion: 'x', valor: '' },
+        filas: [fila('aceptar el 12%'), fila('contraofertar un 8%', { recomendada: true }), otra()],
+    };
+    const tres = [
+        fila('Aceptar el 12% y entregar los 300 en dos partes, la mitad antes del 15 de diciembre y el resto en marzo', { nota: 'corre «pedido confirmar»: le avisa al colegio y reserva el stock' }),
+        fila('Contraofertar un 8% con despacho gratis a las dos sedes, que les cuesta más que el descuento', { recomendada: true }),
+        fila('Consultarlo con la contadora antes de contestar, aunque el colegio espera la respuesta hoy', { nota: 'se queda esperando: el colegio no sabe nada hasta mañana' }),
+    ];
+    const cinco = [...tres,
+        fila('Ofrecer el 10% solo si pagan por adelantado la primera mitad del pedido'),
+        fila('No hacer descuento y ofrecer a cambio dos talleres de lectura en el colegio durante el año')];
+    const ficha = fichaHtml({ estado: 'lista', historia: [],
+        trata: { texto: 'El colegio pide 300 ejemplares de los ocho títulos del plan lector para marzo, con un 12% de descuento sobre el precio de lista. Es el pedido más grande del año y el primero de este colegio.', escrito: true, partes: [] },
+        juego: [{ icono: I.fecha, texto: 'el colegio espera la respuesta hoy', tono: 'atencion' }, { icono: I.documento, texto: 'margen con el 12%: 9%; con el 8%: 13%' }],
+        relacion: [{ icono: I.documento, texto: 'la cotización', enlace: { texto: 'cotizacion.md', direccion: 'archivo:casa/colegio/cotizacion.md' } }] }, {}, 'data-accion="x"');
+    const leer = '<div class="contestar-resumen clase-tarea"><span class="contestar-marca-clase">decide</span>'
+        + '<p>Revisé el correo del colegio y la lista de precios: con el 12% el margen queda en 9%, con el 8% en 13%. Falta: ¿aceptamos el 12% o contraofertamos un 8%?</p></div>'
+        + `${ficha}<p class="tac-leer-donde">tarea:T70 · colegio · hace 19 h</p>`;
+    const aprobar: Tarjeta = { ...d, inicio: [{ circulo: { tam: 'chico', lleno: .5 }, ayuda: 'peso medio' }, null], titulo: 'El texto de la vitrina de diciembre',
+        cuerpo: 'Lo dejé listo para imprimir: cuatro líneas y la lista de los diez libros.',
+        datos: [{ html: `<a class="tac-enlace"><span class="i">${I.documento}</span> vitrina.md</a>` }, { html: enlace('T41') }, { texto: 'hace 2 d' }], meta: { texto: 'vence el jue', tono: 'atencion' },
+        filas: [fila('Enviar', { verbo: 'enviar', nota: 'lo apruebas: el agente lo manda como está' }), fila('Ahora no', { verbo: 'posponer', icono: I.aplazar, nota: 'sale de táctica hasta mañana; la tarea y la propuesta quedan como están' }),
+            considerar()] };
+    return [
+        ['de decisión', 'lo que espera en Táctica: con un marco (sus acciones, en una banda abajo, una fila por acción, de borde a borde), el contexto, lo que está en juego, «leer más» y, al final, otra respuesta', tarjeta(d)],
+        ['de decisión, tres largas', 'cada fila dice la opción entera, con lo que hará debajo; la recomendada, con su estrella', tarjeta({ ...d, filas: [...tres, otra()] })],
+        ['de decisión, cinco largas', 'todas a la vista: la banda crece, nada se pliega', tarjeta({ ...d, filas: [...cinco, otra()] })],
+        ['de decisión: aprobar', 'lo que dejó hecho, para abrirlo; «ahora no», en el color de siempre: no contesta, la saca de táctica hasta mañana', tarjeta(aprobar)],
+        ['de decisión, leer más', 'abierto: la propuesta entera y la ficha de «Contestar» (de qué se trata, qué está en juego, qué hay relacionado), sin abrir nada', tarjeta({ ...d, leer: { abierto: true, html: leer, accion: 'x', valor: '' } })],
+        ['de decisión, mandándose', 'la fila apretada gira; las demás esperan', tarjeta({ ...d, clases: ['tac-tarjeta'], filas: d.filas!.map((f, i) => ({ ...f, enCurso: i === 1, apagada: true })) })],
+        ['de decisión, no salió', 'lo dice sobre la banda, y se puede volver a apretar', tarjeta({ ...d, avisoFilas: { tono: 'falla', texto: 'No se hizo: el servidor no contestó' } })],
+        ['de decisión: otra respuesta, escrita', 'la última fila es un campo, ahí mismo (sin escribir, una línea con lo que se espera): crece con lo escrito '
+            + '(hasta seis líneas, después corre por dentro), sin nota debajo (el placeholder dice para qué es), y enviar va en el acento. ⏎ la manda '
+            + '(tal cual: el agente lo lee como una indicación), ⇧⏎ es una línea nueva; el ícono de antes la abre en «Contestar», con lo escrito',
+            tarjeta({ ...aprobar, filas: [...aprobar.filas!.slice(0, 2),
+                considerar('Que la tercera línea diga «hasta el 24 de diciembre» en vez de «todo diciembre».\nY saca el título que está repetido en la lista.')] })],
+        ['de decisión: otra respuesta, mandándose', 'gira, el campo queda quieto con lo escrito, y las demás esperan',
+            tarjeta({ ...d, filas: [...d.filas!.slice(0, 2).map(f => ({ ...f, apagada: true })), { ...campo('otra respuesta', 'Ninguna: que lo decida la contadora el lunes.'), enCurso: true, apagada: true }] })],
+    ];
+}
 
-/** Las casillas de una tarea de foco, como las arma foco.ts: en grupos, por lo que hacen. */
+// ── las casillas de la elegida en «tareas» ──
+
+/** Las casillas de la tarea elegida, como las arma lista-tareas.ts: en grupos, por lo que hacen. */
 function casillasDeMentira(o: { concentracion?: boolean; vencida?: boolean; sinTamano?: boolean }): Casilla[][] {
-    const fecha: Casilla = { valor: 'fecha', nombre: 'nueva fecha', icono: I.fecha, color: 'amarillo', ayuda: 'hoy, mañana, el lunes…: cuándo de verdad',
+    const fecha: Casilla = { valor: 'fecha', nombre: 'cuándo vence', icono: I.fecha, color: 'amarillo', ayuda: 'cambiarle el plazo: hoy, mañana, el lunes…',
+        rapidas: o.vencida ? [{ valor: 'hoy', texto: 'hoy', nombre: 'va hoy', ayuda: 'la haces hoy: su plazo pasa a hoy' }] : [] };
+    const posponer: Casilla = { valor: 'posponer', nombre: 'posponer', icono: I.aplazar, color: 'amarillo', ayuda: 'que no se muestre hasta otro día; cuándo vence no cambia',
         rapidas: [
-            ...(o.vencida ? [{ valor: 'hoy', texto: 'hoy', nombre: 'va hoy', ayuda: 'la haces hoy: su fecha pasa a hoy' }] : []),
             { valor: 'aplazar:+1', texto: '+1 · sáb 14', nombre: 'un día más', ayuda: '2026-11-14' },
             { valor: 'aplazar:vie', texto: 'vie 20', nombre: 'el viernes', ayuda: '2026-11-20' },
             { valor: 'aplazar:lun', texto: 'lun 16', nombre: 'el lunes', ayuda: '2026-11-16' },
@@ -979,7 +1093,7 @@ function casillasDeMentira(o: { concentracion?: boolean; vencida?: boolean; sinT
     return [
         [{ valor: 'ver', nombre: 'ver el detalle', icono: I.documento, color: 'azul', ayuda: 'su ficha entera: el contexto, la historia y todas sus acciones' }],
         [{ valor: 'hecha', nombre: 'hecha', icono: I.hecha, color: 'verde', ayuda: 'ya está: se marca hecha' }],
-        [fecha, tamano],
+        [posponer, fecha, tamano],
         [instruccion, { valor: 'asignar', nombre: 'de otra persona', icono: I.persona, color: 'amarillo', ayuda: 'asignarla: sale de tu foco' }],
         [...(o.concentracion ? [{ valor: 'paso', nombre: 'sacar el primer paso', icono: I.nuevo, color: 'verde', ayuda: 'una tarea rápida que la empieza: va a gestión; esta espera su bloque' }] : []),
             { valor: 'unir', nombre: 'es la misma que…', icono: I.unir, color: 'cian', ayuda: 'otra tarea dice lo mismo: esta se le une y se descarta' }],
@@ -990,7 +1104,7 @@ function casillasDeMentira(o: { concentracion?: boolean; vencida?: boolean; sinT
 function seccionCasillas(): string {
     const t = (pri: number, titulo: string, codigo: string, proyecto: string, meta: Pieza, mas: Partial<Tarjeta> = {}): Tarjeta => ({
         inicio: [S.prioridad(pri), null], titulo, datos: [{ texto: codigo }, { texto: proyecto, tono: 'acento' }], meta,
-        acciones: [{ accion: 'x', icono: I.sinEstrella, ayuda: 'ponerle estrella' }, { accion: 'x', icono: I.fecha, ayuda: 'otra fecha' },
+        acciones: [{ accion: 'x', icono: I.sinEstrella, ayuda: 'ponerle estrella' }, { accion: 'x', icono: I.aplazar, ayuda: 'posponerla' },
             { accion: 'x', icono: I.instruccion, tono: 'agente', ayuda: 'instrucción' }, { accion: 'x', icono: I.hecha, ayuda: 'marcarla hecha' }],
         menu: { accion: 'x', icono: I.menu, ayuda: 'más' }, ...mas });
     const gestion = (o: { activa?: number; arrastrada?: number } = {}) => listaTarjetas([
@@ -1006,9 +1120,9 @@ function seccionCasillas(): string {
         tarjeta({ ...t(2, 'Preparar el taller de la próxima semana: el temario, los ejercicios y la invitación', 'T375', 'academia', { texto: '6d' }), holgada: true }),
     ]);
     const gira = `${circulo({ mov: 'gira' })} marcándola hecha…`;
-    const base = { accion: 'foco-soltar' };
+    const base = { accion: 'tareas-soltar' };
     const filas: [string, string, string][] = [
-        ['gestión, vencida', 'la elegida venció: «hoy» va con los aplazamientos, junto a nueva fecha; «larga» junto al tamaño',
+        ['gestión, vencida', 'la elegida venció: «hoy» va junto a cuándo vence, y los aplazamientos junto a posponer; «larga», junto al tamaño',
             casillas({ ...base, grupos: casillasDeMentira({ vencida: true }) }) + gestion()],
         ['sin tamaño', 'el reloj del tamaño trae las dos: rápida y larga',
             casillas({ ...base, grupos: casillasDeMentira({ sinTamano: true }) }) + gestion({ activa: 2 })],
@@ -1023,15 +1137,7 @@ function seccionCasillas(): string {
     ];
     const ancho = op.ancho === 'telefono' ? ANCHOS.telefono : 760;
     const h = ['<section>',
-        '<p class="dim">Las acciones de foco (<code>componentes/casillas.ts</code>, <code>media/css/casillas.css</code>): lo que se le hace a la '
-        + 'tarjeta elegida, y donde se suelta una arrastrada. Van en una <b>banda arriba de las tarjetas</b>, como la de herramientas de una lista; '
-        + 'en el celular, la misma fila, abajo (elige «teléfono» arriba). Cada una, un <b>ícono en el color de lo que hace</b> (ir azul, cambiar '
-        + 'amarillo, el agente violeta, hecho verde, quitar rojo, lo demás cian), <b>sin marco</b>, y su nombre en el <b>globo</b>. Van en grupos '
-        + 'por lo que hacen, apartados por un corte, en el mismo orden en los dos modos (la mano aprende dónde está cada una): ver · hecha · '
-        + 'la fecha y el tamaño · pasarla (instrucción, otra persona) · el primer paso y unirla · descartar. Las <b>rápidas</b> van junto a la '
-        + 'suya, a un clic: hoy (si venció) y los aplazamientos junto a nueva fecha; rápida o larga junto al reloj del tamaño (el de la ficha), '
-        + 'que solo dice de qué son (un <b>padre</b>, como el del orden: no se aprieta); junto a la instrucción, trabajarla (a su hilo, y te '
-        + 'lleva a él) y, en concentración, bloquear tiempo, porque es una instrucción hecha. Arrastrando no hay globo: mientras dura, cada casilla dice su nombre.</p>',
+        '<p class="dim">Las de una tarea, en su orden: verla, darla por hecha, la fecha y el tamaño, pasarla a otro, partirla o unirla, descartarla. En el teléfono, la misma fila, abajo.</p>',
         `<div class="cat-grilla" style="grid-template-columns: minmax(18ch, 24ch) repeat(${columnasElegidas().length}, ${ancho}px)">${titulos()}`];
     for (const [nombre, nota, html] of filas) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -1085,10 +1191,7 @@ function seccionGrupo(): string {
                 seccion({ ...base, titulo: 'pedidos', nuevo: undefined, abierta: true, filas: () => '', vacia: { ...vacia, titulo: 'nada esperando' } })])],
     ];
     const h = ['<section>',
-        '<p class="dim">Un grupo de una lista, entero (<code>componentes/seccion.ts</code>): <code>seccion({ clave, titulo, cuenta?, ayuda, abierta, '
-        + 'acciones?, nuevo?, herramientas?, filas, vacia? })</code>. Cómo dejó la persona cada cabecera lo lleva <code>Plegado</code> '
-        + '(<code>plegado.abierta(clave, comoEmpieza)</code>, <code>plegado.alternar(clave)</code>), que recuerda solo las que están al revés de como '
-        + 'empiezan. Da HTML plano, sin un elemento que envuelva el grupo. La barra de hilos arma así todas sus secciones. Aquí no se pliegan.</p><div class="cat-anchos">'];
+        '<p class="dim">Aquí no se pliegan: cómo dejó la persona cada cabecera lo lleva <code>Plegado</code>, en la página.</p><div class="cat-anchos">'];
     for (const [nombre, nota, html] of muestras) {
         h.push(`<div><div class="cat-tema">${esc(nombre)} · ${esc(nota)}</div>`
             + `<div class="muestra barra-de-muestra" style="width:${ANCHOS.barra}px" data-tema="${c.tema.clave}" data-densidad="${c.densidad.clave}">${html}</div></div>`);
@@ -1109,9 +1212,7 @@ function seccionHerramientas(): string {
             item({ inicio: [null], titulo: 'la última fila de un grupo' }) + separador() + item({ variante: 'cabecera', inicio: [{ icono: I.plegado }], titulo: 'equipo' })],
     ];
     const h = ['<section>',
-        '<p class="dim">Lo que va entre la cabecera de un grupo y sus filas (<code>componentes/seccion.ts</code>, <code>media/css/seccion.css</code>): '
-        + 'la <b>banda de herramientas</b> (la barra del buscador, con el orden y lo que se le sume a la derecha), la fila <b>«nada calza»</b> que la vista muestra al filtrar, y el '
-        + '<b>separador</b>. Lo usa la barra de hilos. Aquí no se escribe: la página real guardaría lo buscado.</p><div class="cat-anchos">'];
+        '<p class="dim">Lo que va entre la cabecera y las filas: la barra del buscador, la fila que sale cuando nada calza y el separador. Aquí no se escribe.</p><div class="cat-anchos">'];
     for (const [nombre, nota, html] of muestras) {
         h.push(`<div><div class="cat-tema">${esc(nombre)} · ${esc(nota)}</div>`
             + `<div class="muestra barra-de-muestra" style="width:${ANCHOS.barra}px" data-tema="${c.tema.clave}" data-densidad="${c.densidad.clave}">${html}</div></div>`);
@@ -1131,11 +1232,7 @@ function seccionSubmenu(): string {
         { que: 'teléfono, abierto', px: ANCHOS.telefono, abierto: true, densidad: 'amplia', angosto: true },
     ];
     const h = ['<section class="submenu-pagina">',
-        '<p class="dim">Un <b>submenú</b> es una sección dentro de otra, con su cabecera plegable: ARCHIVO dentro de HILOS, porque los '
-        + 'archivados también son hilos (<code>item({ variante: \'submenu\' })</code>, <code>.item.submenu</code> en <code>item.css</code>, '
-        + 'el token <code>--item-submenu</code>). Su cabecera es <b>una fila más</b> de la lista: la flecha de plegar en la última ranura, '
-        + 'justo antes de los nombres, y su nombre en la columna de los nombres, en la tinta de las cabeceras, en minúscula y sin '
-        + 'negrita. Ni línea ni sangría nuevas: se ve que es parte de la sección porque está en su grilla.</p><ul class="dim">'
+        '<p class="dim">La flecha va en la última ranura, justo antes de los nombres, y el nombre en la columna de los nombres, en la tinta de las cabeceras.</p><ul class="dim">'
         + '<li><b>sus filas</b> van en la misma grilla que las de arriba (la prioridad, el estado, dónde vive y el nombre, en las mismas '
         + 'columnas): son hilos. Los archivados, tenues. No se sangran: la sangría con ↳ sigue queriendo decir «hijo de».</li>'
         + '<li><b>su cuenta</b>, tenue, después del título, como en las cabeceras grandes.</li>'
@@ -1145,7 +1242,7 @@ function seccionSubmenu(): string {
         + 'sección confundían). Con algo escrito, se ve abierto con solo lo que calza, y esa cuenta; al borrarlo, vuelve a como '
         + 'lo dejó la persona. La cuenta de HILOS es la de los abiertos.</li>'
         + '<li><b>un solo nivel</b>: un submenú no lleva submenús adentro.</li></ul>'
-        + '<p class="dim">Se eligió entre tres maneras (docs/propuestas/componentes.md, «Los submenús»); las otras eran una cabecera como las '
+        + '<p class="dim">Se eligió entre tres maneras; las otras eran una cabecera como las '
         + `grandes, en gris y un paso adentro, y una fila con el ícono de lo que es y la flecha al final. Aquí, con el tema «${esc(c.tema.nombre)}» `
         + '(el primero elegido arriba).</p><div class="cat-anchos">'];
     for (const a of anchos) {
@@ -1159,18 +1256,14 @@ function seccionSubmenu(): string {
 
 function seccionBarra(): string {
     return '<section>'
-        + '<p class="dim">La de verdad (<code>vistas/hilos.ts</code>) con hilos de mentira: agentes con y sin hilo, hijos, de otra máquina, '
-        + 'viajando, abierto en dos, cerrándose, archivados. Las cabeceras se pliegan; lo demás dice qué haría.</p>'
+        + '<p class="dim">La de verdad, con hilos de mentira: agentes con y sin hilo, hijos, de otra máquina, viajando, cerrándose, archivados. Las cabeceras se pliegan; lo demás dice qué haría.</p>'
         + `<div class="cat-grilla" style="${columnas(false)}">${titulos(false)}`
         + `${columnasElegidas().map(c => celda(c, '<div class="lista-de-muestra"></div>', 'barra-completa')).join('')}</div></section>`;
 }
 
 function seccionAvisos(): string {
     const h = ['<section>',
-        '<p class="dim">La franja de avisos (<code>componentes/franja.ts</code>, <code>media/css/franja.css</code>; en la página, '
-        + '<code>web/franja.ts</code>): arriba de la barra de hilos, del alto de la barra de una pantalla, así que su línea de abajo calza con la de '
-        + 'la pantalla de al lado. El estado del sistema y de los hilos, no el trabajo: lo más grave en su color (rojo solo sin conexión) y con su '
-        + 'ícono, «+N» los demás, y un clic abre la lista. Los avisos de mentira, en <code>componentes/muestras-avisos.ts</code>.</p>',
+        '<p class="dim">Los avisos son de mentira (<code>componentes/muestras-avisos.ts</code>).</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const f of AV.filasEstados()) {
         h.push(`<div class="cat-nombre" title="${esc(f.nota)}">${esc(f.nombre)}<span class="dim"> · ${esc(f.nota)}</span></div>`);
@@ -1189,7 +1282,7 @@ function seccionPantalla(): string {
     const filas: [string, string, string][] = [
         ['una app', 'su nombre en su tinta a la izquierda; a la derecha sus vistas (la que se ve, en violeta) y sus acciones', barraPantalla({
             nombre: 'tareas', color: 'cian', ayuda: '56 tareas',
-            vistas: [{ accion: 'x', icono: I.foco, nombre: 'foco', si: true }, { accion: 'x', icono: I.lista, nombre: 'lista' }],
+            vistas: [{ accion: 'x', icono: I.lista, nombre: 'pendientes', si: true }, { accion: 'x', icono: I.persona, nombre: 'esperando' }],
             acciones: [{ accion: 'x', icono: I.filtro, ayuda: 'un filtro', tono: 'amarillo' }, { accion: 'x', icono: I.config, ayuda: 'configurar' },
                 { accion: 'x', icono: I.releer, ayuda: 'releer (r)' }] })],
         ['la de un módulo', 'una vista sin ícono propio va con su nombre; un atajo, con el ícono del agente', barraPantalla({
@@ -1206,15 +1299,19 @@ function seccionPantalla(): string {
             vistas: [{ accion: 'x', icono: I.terminal, nombre: 'terminal', si: true }, { accion: 'x', icono: I.lectura, nombre: 'lectura' },
                 { accion: 'x', icono: I.conversacion, nombre: 'conversación' }],
             acciones: [{ accion: 'x', icono: I.carpeta, texto: 'proyectos/faro', tono: 'azul', ayuda: 'la carpeta del hilo' }] })],
+        // en curso (componentes/operando.ts): telar opera la terminal del hilo; datos de juguete
+        ['un hilo, en curso', 'telar opera su terminal (un /relevo): a la izquierda lo que hace, la animación en lo que queda, y nada más',
+            barraPantalla({ enCurso: enCursoDe({ operacion: 'relevo', origen: 'persona', paso: 'limpiar', espera: '',
+                desde: '2026-12-12T10:02:11', paso_desde: '2026-12-12T10:03:40' }, { semilla: 7 }) })],
+        ['en curso, esperando la caja', 'el paso está listo y la persona tiene algo escrito: telar espera a que la vacíe',
+            barraPantalla({ enCurso: enCursoDe({ operacion: 'relevo', origen: 'persona', paso: 'retomar', espera: 'caja',
+                desde: '2026-12-12T10:02:11', paso_desde: '2026-12-12T10:04:02' }, { semilla: 31 }) })],
+        ['una rotación, en curso', 'la conversación de un residente rota con relevo: las mismas palabras, con «rotación»',
+            barraPantalla({ enCurso: enCursoDe({ operacion: 'rotacion', origen: 'tope', paso: 'escribiendo', espera: '',
+                desde: '2026-12-12T09:40:00', paso_desde: '2026-12-12T09:40:00' }, { semilla: 113 }) })],
     ];
     const h = ['<section>',
-        '<p class="dim">Lo que llena la columna de la derecha, sea un hilo o una app del dashboard (<code>componentes/pantalla.ts</code>, '
-        + '<code>pantalla.css</code>): siempre una barra arriba y su cuerpo abajo. La barra, de borde a borde con el fondo de barra y una '
-        + 'línea abajo, lleva a la izquierda solo el nombre de la app en su tinta, y a la derecha sus vistas y sus acciones, con íconos en '
-        + 'su celda cuadrada y una palabra solo donde un ícono no alcanza (una ruta). Nada más: ni una cuenta, ni la fecha, ni un estado '
-        + '(lo que resume va en el globo del título; lo que se necesita ver, en la pantalla). El cuerpo no tiene margen propio: el aire va dentro de cada '
-        + 'fila (<code>--pantalla-margen</code>, el mismo de la barra de hilos) y las líneas llegan a los bordes. La página de un módulo '
-        + 'va en el cuerpo, de borde a borde, y recibe los tokens del tema (<code>docs/contratos.md</code>).</p>',
+        '<p class="dim">La barra cambia con lo que sostiene; el cuerpo es siempre el mismo. En curso, telar opera la terminal y la barra dice solo eso.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, barra] of filas) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
@@ -1229,21 +1326,24 @@ const TOKENS: [string, string[]][] = [
     ['semánticos', ['superficie', 'texto', 'texto-tenue', 'texto-apagado', 'acento', 'titulo', 'exito', 'atencion', 'peligro', 'remoto', 'agente',
         'estado-trabajando', 'estado-espera', 'estado-termino', 'prioridad-alta', 'prioridad-media', 'prioridad-baja', 'linea', 'hover', 'sel', 'seleccion']],
     ['ítem', ['item-fondo', 'item-fondo-hover', 'item-fondo-activa', 'item-enlace', 'item-agente', 'item-meta', 'item-accion', 'item-cabecera', 'item-submenu', 'item-destino']],
-    ['pantalla', ['pantalla-barra-fondo', 'pantalla-nombre', 'pantalla-boton', 'pantalla-boton-hover', 'pantalla-vista-si', 'pantalla-literal']],
-    ['medidas (la densidad)', ['item-alto', 'item-pad-x', 'item-ranura', 'item-texto-sangria', 'item-hondo', 'item-hueco', 'item-accion-pad', 'pantalla-margen']],
+    ['pantalla', ['pantalla-barra-fondo', 'pantalla-nombre', 'pantalla-boton', 'pantalla-boton-hover', 'pantalla-vista-si', 'pantalla-literal', 'pantalla-curso']],
 ];
-const MEDIDAS = new Set(TOKENS[TOKENS.length - 1][1]);
 
-function seccionTokens(): string {
-    const h = ['<section><p class="dim">Los colores de cada tema (<code>media/css/tokens.css</code>, '
-        + '<code>temas.css</code>): los primitivos, lo que significa cada uno, y los del ítem; y las medidas del ítem, que son de la densidad '
-        + '(<code>densidades.css</code>). El valor es el que resuelve cada columna.</p>',
-        `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
-    for (const [grupo, nombres] of TOKENS) {
+const MEDIDAS: [string, string[]][] = [
+    ['a lo alto: partes de una línea', ['e-1', 'e-2', 'e-3']],
+    ['a lo ancho: letras', ['h-1', 'h-2']],
+    ['la fila: lo que cambia la densidad', ['item-alto', 'item-pad-x', 'item-ranura', 'item-texto-sangria', 'item-hondo', 'item-hueco', 'item-accion-pad']],
+    ['la pantalla', ['pantalla-margen', 'pantalla-barra-alto', 'entre-iconos']],
+];
+
+/** Una tabla de tokens, con el valor que resuelve cada columna; los de color, con su muestra. */
+function tablaTokens(grupos: [string, string[]][], color: boolean): string {
+    const h = [`<section><div class="cat-grilla" style="${columnas()}">${titulos()}`];
+    for (const [grupo, nombres] of grupos) {
         h.push(`<div class="cat-grupo">${esc(grupo)}</div>`);
         for (const n of nombres) {
             h.push(`<div class="cat-nombre"><code>--${n}</code></div>`);
-            const muestra = MEDIDAS.has(n) ? '' : `<span class="color" style="background: var(--${n})"></span>`;
+            const muestra = color ? `<span class="color" style="background: var(--${n})"></span>` : '';
             for (const c of columnasElegidas()) h.push(celda(c, `${muestra}<span class="valor" data-token="${n}"></span>`, 'token'));
         }
     }
@@ -1251,19 +1351,36 @@ function seccionTokens(): string {
     return h.join('');
 }
 
+/** Filas de muestra: su nombre, su nota y lo mismo en cada columna. */
+function filasDeMuestra(filas: [string, string, string][]): string {
+    return `<section class="cat-filas"><div class="cat-grilla" style="${columnas()}">${titulos()}`
+        + filas.map(([nombre, nota, html]) => `<div class="cat-nombre entero">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`
+            + columnasElegidas().map(c => celda(c, html)).join('')).join('') + '</div></section>';
+}
+
+const seccionLetra = (): string => filasDeMuestra([
+    ['cabecera', 'el nombre de una parte: la única negrita', item({ variante: 'cabecera', titulo: 'tareas' })],
+    ['texto', 'todo lo demás', item({ titulo: 'Revisar el plano' })],
+    ['tenue', 'lo que acompaña', item({ titulo: 'Revisar el plano', meta: { texto: '12m' } })],
+    ['cortado', 'lo que no cabe', item({ titulo: 'Revisar la propuesta del faro de la costa con el equipo' })],
+    ['serifa', 'solo para leer con calma', '<p style="margin: 0; padding: 0 var(--item-pad-x); font-family: var(--serifa); font-size: var(--prosa-tam); line-height: var(--prosa-alto)">La costa se ve de noche por sus faros.</p>'],
+]);
+
+/** Las acciones de la página: las de una fila y las de una barra, que todavía son dos funciones. */
+const seccionAccion = (): string => filasDeMuestra([
+    ['en una fila', 'accion(), del ítem: el ícono en su celda', accion({ accion: 'x', icono: I.archivar, ayuda: 'archivar' }) + accion({ accion: 'x', icono: I.menu, ayuda: 'más' })],
+    ['que quita', 'en rojo al pasar el mouse', accion({ accion: 'x', icono: I.descartar, peligro: true, ayuda: 'descartar' })],
+    ['con palabra', 'mide lo que la palabra', accion({ accion: 'x', texto: 'home', ayuda: 'su casa' })],
+    ['en una barra', 'accionDePantalla(): la tinta de lo que hace, al pasar el mouse', accionDePantalla({ accion: 'x', icono: I.releer, ayuda: 'releer (r)' }) + accionDePantalla({ accion: 'x', icono: I.config, ayuda: 'configurar', tono: 'amarillo' })],
+    ['encendida', 'algo que quedó puesto', accionDePantalla({ accion: 'x', icono: I.filtro, ayuda: 'un filtro', tono: 'amarillo', si: true })],
+].map(([a, b, c]) => [a, b, `<div class="lm-fila">${c}</div>`] as [string, string, string]));
+
 // ── el contraste de cada tema: lo que mide `npm run prueba:temas`, con las mismas cuentas (componentes/temas.ts) ──
 
 const FONDOS_CONTRASTE = ['bg', 'bg-barra', 'fila activa'];
 
 function seccionContraste(): string {
-    const h = ['<section><p class="dim">Cuánto se lee cada color de texto sobre los fondos donde va: el de la página (<code>--bg</code>), el de '
-        + 'las barras y las ventanas (<code>--bg-barra</code>) y la fila activa (el acento al 16% sobre el fondo). Es el contraste de WCAG, '
-        + `de 1 a 21; el texto normal pide ${String(MINIMO).replace('.', ',')}:1 o más (✓; si no, ✗ en rojo). Debajo, las tintas con significado `
-        + '(el peligro, la atención, el éxito, el acento, lo remoto, lo de un agente, y las de los mundos y las acciones) más parecidas '
-        + 'entre sí: su distancia en OKLab, por 100 (bajo 2 no se distinguen; las más cercanas del de fábrica, el verde y el cian, '
-        + 'están a 7). Y cuánto de la luz del fondo y del texto es azul (un gris, un tercio). Los temas de la noche (brasa, rescoldo, '
-        + 'ámbar) tienen que cumplir todo esto: lo revisa <code>npm run prueba:temas</code>, con las mismas cuentas '
-        + '(<code>componentes/temas.ts</code>, <code>medir</code>).</p>',
+    const h = ['<section><p class="dim">Cuánto se lee cada texto sobre el fondo de la página, el de las barras y la fila activa: el contraste de WCAG, de 1 a 21 (✓ desde 4,5). Debajo, las tintas con significado más parecidas entre sí, por su distancia en OKLab (bajo 2 no se distinguen), y cuánto de la luz es azul: los temas de la noche tienen que bajarla. Lo mide <code>npm run prueba:temas</code>, con las mismas cuentas.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     const fila = (nombre: string, muestra: string, dato: string) => {
         h.push(`<div class="cat-nombre">${nombre}</div>`);
@@ -1310,28 +1427,35 @@ const RECOMENDADA: Disposicion = 'lado';
 /** Los anchos que se comparan: la columna de la derecha de un laptop de 1440 (la barra de hilos ocupa 22vw) y un
  *  teléfono. */
 const ANCHO_LAPTOP = 1120, ANCHO_TELEFONO = 412;
-/** Lo que se eligió en el catálogo: la disposición de «estados» y si la franja está abierta (solo mientras dura la página). */
+/** Lo que se eligió en el catálogo: la disposición de «estados» y si Ahora está desplegada (en la franja, abierta), solo
+ *  mientras dura la página. */
 let dispEstados: Disposicion = RECOMENDADA;
-let franjaAbierta = false;
-/** Las cuentas de Decidir desplegadas en el catálogo (sus claves; las mismas en todas las muestras). */
+let ahoraAbierta = false;
+/** Lo desplegado en el catálogo (sus claves; las mismas en todas las muestras). */
 const cuentasAbiertas = new Set<string>();
+/** Lo de las tarjetas de los hilos detenidos en el catálogo, como en la página (vistas/dashboard/tactica.ts): los «leer más» abiertos y
+ *  lo que se les sumó (la tarea de mentira), y la que se está contestando (de mentira) o no salió. */
+const tarjetasCat = { leer: new Set<string>(), completas: new Map<string, Record<string, unknown>>(), envios: new Map<string, Envio>(),
+    // lo escrito en el campo de otra respuesta (web/tarjeta-campo.ts), solo aquí: nunca en lo guardado de la página
+    escrito: (d: string) => campoTarjeta.escrito(d) };
 
 /** Táctica en un marco: su pantalla (la barra con el número y el cuerpo), con el primer tema elegido; en el teléfono, la
  *  densidad amplia (la que pone «auto» con el dedo), y en el laptop la compacta. */
-function marcoTactica(t: Tactica, px: number): string {
+function marcoTactica(t: Tactica, px: number, abierta = ahoraAbierta): string {
     const c = columnasElegidas()[0];
     const tel = px <= 700;
     return `<div class="muestra cat-tac-marco${tel ? ' angosto' : ''}" style="width: ${px}px" data-tema="${c.tema.clave}" data-densidad="${tel ? 'amplia' : 'compacta'}">`
-        + `${barraPantalla(barraTactica(t))}${tactica({ ...t, abierta: franjaAbierta })}</div>`;
+        + `${barraPantalla(barraTactica(t))}${tactica({ ...t, abierta })}</div>`;
 }
 
-/** Una fila de muestras: el laptop y el teléfono, cada uno con su rótulo y su enlace a pantalla completa. */
-function parDeMarcos(disp: Disposicion, estado: string): string {
+/** Una fila de muestras: el laptop y el teléfono, cada uno con su rótulo y su enlace a pantalla completa; con `abierta`,
+ *  Ahora desplegada (o plegada) sin mirar lo que se eligió con un clic. */
+function parDeMarcos(disp: Disposicion, estado: string, abierta = ahoraAbierta): string {
     const e = ESTADOS_TACTICA.find(x => x.clave === estado) ?? ESTADOS_TACTICA[0];
-    const t = e.tactica(disp, [...cuentasAbiertas]);
+    const t = e.tactica(disp, [...cuentasAbiertas], tarjetasCat);
     const fig = (px: number, nombre: string) => `<figure class="cat-tac-fig"><figcaption class="dim">${esc(nombre)} · ${px}px · `
-        + `<a href="#tactica/ver/${disp}/${e.clave}" target="_blank" title="la página entera, con la cabecera${px > 700 ? ' y la barra de hilos' : ''}: abrirla en una ventana de ${px}px de ancho">pantalla completa</a></figcaption>`
-        + `${marcoTactica(t, px)}</figure>`;
+        + `<a href="#tactica/ver/${disp}/${e.clave}${abierta ? '/desplegada' : ''}" target="_blank" title="la página entera, con la cabecera${px > 700 ? ' y la barra de hilos' : ''}: abrirla en una ventana de ${px}px de ancho">pantalla completa</a></figcaption>`
+        + `${marcoTactica(t, px, abierta)}</figure>`;
     return `<div class="cat-tac-par">${fig(ANCHO_LAPTOP, 'laptop')}${fig(ANCHO_TELEFONO, 'teléfono')}</div>`;
 }
 
@@ -1340,23 +1464,43 @@ const parrafo = (html: string) => `<p class="dim">${html}</p>`;
 function seccionTactica(): string {
     const h = ['<section class="cat-tactica">',
         parrafo('<b>Prototipo.</b> Táctica es la vista de partida: contesta «¿qué hago ahora?» (<code>componentes/tactica.ts</code>, '
-            + '<code>media/css/tactica.css</code>; la propuesta, <code>docs/propuestas/orden-por-modos.md</code>, paso 3). Absorbe «ahora», el foco de '
-            + 'tareas y «te esperan»: <b>Ahora</b> (el bloque en curso: una reunión con su ficha, un bloque del plan con su paso, o lo libre y lo que '
-            + 'cabe en ello); lo que un agente espera de la persona en <b>tres vías</b>, cada una con su tecla (1 a 3: la recorre en «Contestar»): '
-            + '<b>decidir</b> (con las opciones a la vista y la recomendada marcada), <b>aprobar</b> (lo que dejó hecho, y enviar, editar o '
-            + 'descartar) y <b>cerrar</b> (con su prueba); lo que el agente no dijo qué pide, <b>sin clasificar</b>, al final. En cada vía, por '
-            + `cuenta (hasta ${TOPE_DECIDIR}) y por peso, con la más pesada de cada cuenta a la vista y las demás al desplegar; cada fila dice lo que `
-            + 'hay que decidir, no el título. Debajo, lo contestado y lo que hizo el agente con eso. Al lado, <b>Hacer</b> (4): primero lo que un '
-            + `agente pide que hagas (destraba a alguien), por cuenta y por peso; después lo de hoy (hasta ${TOPE_HACER}: la reunión si hay algo `
-            + 'que preparar, el bloque del plan y las tareas, con su tamaño). Al pie, los mensajes retenidos entre hilos y todo lo demás. En toda la '
-            + 'página hay <b>un solo número</b>, en la barra. El orden lo da la urgencia (pestaña «la urgencia»); el color, solo una fecha dura y '
+            + '<code>media/css/tactica.css</code>; la propuesta, <code>docs/propuestas/orden-por-modos.md</code>, paso 3). Absorbe «ahora» y «te esperan» '
+            + '(que ya se fueron) y el foco de tareas: <b>Ahora</b> (el bloque en curso: una reunión con su ficha, un bloque del plan con su paso, o lo libre y lo que '
+            + 'cabe en ello; un clic la despliega: pestaña «Ahora desplegada»); <b>Decidir</b> (tecla 1: las recorre en «Contestar»), lo que solo ella puede '
+            + 'elegir: '
+            + `las ${TOPE_DECIDIR} primeras, <b>una línea</b> cada una (por qué es suya en una palabra, lo que hay que decidir y la tarea que detiene), y «+N más en `
+            + 'decisiones», que abre su pestaña. Un clic la abre en «Contestar», con su contexto: desde la línea no se contesta, solo se puede decir que «ya no '
+            + 'aplica». Un hilo detenido en su turno va arriba, en su <b>tarjeta</b>, y sí se contesta ahí. Debajo, lo contestado y lo que hizo el agente con eso. Al lado, <b>Hacer</b>: primero las tareas que '
+            + `son suyas por un impedimento (un pago, una firma, un acceso…), con él a la vista; después lo de hoy (hasta ${TOPE_HACER}: la reunión si hay algo `
+            + 'que preparar, el bloque del plan y las tareas, con su tamaño). Al pie, todo lo demás. En toda la '
+            + 'página, cada cabecera cuenta lo que lista. El orden lo da la urgencia (pestaña «la urgencia»); el color, solo una fecha dura y '
             + 'una persona que espera hoy.'),
-        parrafo('Con un día inventado, a las 11:45, en una reunión. Un clic en una fila abre la ventana de «Contestar» de verdad, sin '
-            + 'contestar nada (dice qué haría); lo demás solo dice qué haría. «pantalla completa» abre la página entera (con la cabecera y su '
+        parrafo('Con un día inventado, a las 11:45, en una reunión. Una fila de la tarjeta de un hilo contesta de mentira (pregunta lo que preguntaría, '
+            + 'gira y dice qué haría); una línea de Decidir o de Hacer abre la ventana de «Contestar» de verdad, sin contestar nada; '
+            + '«leer más» trae la tarea de mentira; lo demás solo dice qué haría. «pantalla completa» abre la página entera (con la cabecera y su '
             + 'línea del día): para verla como se vería, en una ventana de ese ancho.')];
     for (const d of DISPOSICIONES) {
         h.push(`<h3 class="cat-tac-h">${esc(d.nombre)}${d.clave === RECOMENDADA ? ' <span class="cat-tac-reco">· la que recomiendo</span>' : ''}</h3>`,
             parrafo(esc(d.que)), parDeMarcos(d.clave, 'reunion'));
+    }
+    h.push('</section>');
+    return h.join('');
+}
+
+/** Ahora plegada y desplegada, en una reunión y en un bloque estratégico: lo que era la pestaña «ahora» (se fue el
+ *  3-dic-2026), debajo de la ficha. */
+function seccionTacticaAhora(): string {
+    const h = ['<section class="cat-tactica">',
+        parrafo('<b>Ahora desplegada.</b> Un clic en la cabecera de Ahora o en su ficha (o Tab hasta la cabecera y ⏎) despliega lo demás del '
+            + 'bloque: lo que mostraba la pestaña «ahora», que se fue el 3-dic-2026. En el orden de «ahora»: lo que viene (en lo libre), '
+            + 'prepararla y entrar, la ficha entera del plan (llevar, pedir, el riesgo), con quién y dónde, el foco del día (entero en un bloque '
+            + 'estratégico), la última preparación y lo que la minuta anterior dejó para la próxima (cada una con «abrir»), las tareas que el '
+            + 'plan pone en el bloque, y el proyecto: su Estado y sus pendientes (los primeros seis; el resto, en proyectos). Lo del proyecto se '
+            + 'lee la primera vez que se despliega (mientras, «leyendo el proyecto…»). La página recuerda si quedó desplegada (en este navegador). '
+            + 'Con el día inventado: la reunión de las 11:45 y el bloque estratégico de las 10:10.')];
+    for (const [estado, nombre] of [['reunion', 'en una reunión'], ['bloque', 'en un bloque estratégico']] as const) {
+        h.push(`<h3 class="cat-tac-h">${esc(nombre)} · plegada</h3>`, parDeMarcos(RECOMENDADA, estado, false),
+            `<h3 class="cat-tac-h">${esc(nombre)} · desplegada</h3>`, parDeMarcos(RECOMENDADA, estado, true));
     }
     h.push('</section>');
     return h.join('');
@@ -1375,6 +1519,28 @@ function seccionTacticaEstados(): string {
     return h.join('');
 }
 
+/** La pestaña «decisiones» con el día inventado, armada como en la página (vistas/dashboard/decisiones.ts). */
+function vistaDecisiones(estado: string, abiertas: readonly string[] = [...cuentasAbiertas]): VistaDecisiones {
+    const d = (ESTADOS_TACTICA.find(x => x.clave === estado) ?? ESTADOS_TACTICA[0]).datos;
+    return armarDecisiones({ reparto: repartir(d), abiertas, ahora: d.ahora, cerradas: d.cerradas, franjas: d.franjas });
+}
+
+function seccionDecisiones(): string {
+    const c = columnasElegidas()[0];
+    const marco = (v: VistaDecisiones, px: number, nombre: string) => `<figure class="cat-tac-fig"><figcaption class="dim">${esc(nombre)} · ${px}px</figcaption>`
+        + `<div class="muestra cat-tac-marco${px <= 700 ? ' angosto' : ''}" style="width: ${px}px" data-tema="${c.tema.clave}" data-densidad="${px <= 700 ? 'amplia' : 'compacta'}">`
+        + `${barraPantalla(barraDecisiones(v))}${decisiones(v)}</div></figure>`;
+    const par = (v: VistaDecisiones) => `<div class="cat-tac-par">${marco(v, ANCHO_LAPTOP, 'laptop')}${marco(v, ANCHO_TELEFONO, 'teléfono')}</div>`;
+    return '<section class="cat-tactica">'
+        + parrafo('<b>Decisiones</b> (<code>componentes/decisiones.ts</code>) es todo lo que espera a la persona y es elegir, una línea cada una: su peso, por qué es suya en una '
+            + 'palabra, lo que hay que decidir, la tarea que detiene, quién la plantea y cuándo vence. Una de antes dice que no tiene tarea o que llegó sin contexto; y si ella le '
+            + 'escribió al hilo después de que la planteó, va el hecho, sin suponer que se resolvió. Arriba, lo que un módulo tiene para mirar, en una línea. Plegadas, las de '
+            + 'los últimos siete días, con cómo terminó cada una.')
+        + `<h3 class="cat-tac-h">las que esperan</h3>${par(vistaDecisiones('reunion'))}`
+        + `<h3 class="cat-tac-h">con las cerradas a la vista</h3>${par(vistaDecisiones('reunion', [CERRADAS]))}`
+        + `<h3 class="cat-tac-h">nada por decidir</h3>${par(vistaDecisiones('nada'))}</section>`;
+}
+
 function seccionTacticaUrgencia(): string {
     const si = (x: boolean | undefined) => (x ? '<span class="tono-espera">sí</span>' : '<span class="dim">—</span>');
     const o = (x: string | number | null | undefined) => (x === null || x === undefined || x === '' ? '<span class="dim">—</span>' : esc(String(x)));
@@ -1391,8 +1557,8 @@ function seccionTacticaUrgencia(): string {
             + '<b>0.</b> un hilo detenido en su turno · <b>1.</b> el peso (alto, medio, bajo; sin peso, como medio) · <b>2.</b> una persona espera · '
             + '<b>3.</b> la fecha dura más próxima · <b>4.</b> el orden de siempre: vence hoy (o venció hace 30 días o menos), el plan la puso hoy, '
             + 'vence esta semana, lo demás; y a igual cosa, lo que espera hace más. Sin nada declarado, queda el orden de siempre. Ni la prioridad de '
-            + 'una tarea ni la <code>urgencia</code> de una pregunta cuentan. Lo vencido hace más de 30 días es deuda y no entra (va al filtro «deuda» de tareas), '
-            + 'salvo con estrella, si alguien espera, con peso alto o con fecha dura.')
+            + 'una tarea cuenta; la <code>urgencia</code> con que se plantea una decisión es su peso si no declara otro. Lo vencido hace más de 30 días es deuda y no entra (va al filtro «deuda» de tareas), '
+            + 'salvo con estrella, si alguien espera, con peso alto o con fecha dura. <b>Las decisiones</b> van en su propio orden, más corto (<code>compararDecision</code>): la fecha dura más próxima, el peso y la que espera hace más; y entran todas, también las viejas.')
         + parrafo('Las esperas del día inventado a las 11:45, con lo que declaran sus agentes, en el orden que salen:')
         + '<div class="cat-tac-tabla"><b>qué</b><b>clase</b><b>un hilo espera</b><b>peso</b><b>persona</b><b>días a la dura</b><b>días al vence</b>'
         + `<b>el plan, hoy</b><b>desde</b><b>por qué</b>${filas}</div></section>`;
@@ -1435,21 +1601,18 @@ function paginaDeModo(m: ModoEntero, tel: boolean): string {
         + `${lista ? '' : `<div class="cat-tac-columna">${m.pantalla}</div>`}</div></div>`;
 }
 
-/** La pestaña de Táctica en DASHBOARD, la primera: absorbe «ahora» y «te esperan». */
-const PESTANA_TACTICA: PestanaDashboard = { clave: 'tactica', accion: 'pantalla', valor: 'tactica', nombre: 'táctica' };
-const pestanasSin = (...fuera: string[]) => BARRA.pestanas.filter(x => !fuera.includes(x.clave));
 
 /** Los modos que se ven a pantalla completa: cada uno arma lo suyo con lo que sigue a #<modo>/ver/ (`null`, si no le
  *  sirve). */
 const MODOS_ENTEROS: Record<string, (resto: string[]) => ModoEntero | null> = {
-    // #tactica/ver/<disposición>/<estado>
-    tactica: ([disp, estado]) => {
+    // #tactica/ver/<disposición>/<estado>[/desplegada]
+    tactica: ([disp, estado, extra]) => {
         if (!DISPOSICIONES.some(d => d.clave === disp)) return null;
         const e = ESTADOS_TACTICA.find(x => x.clave === estado) ?? ESTADOS_TACTICA[0];
-        const t = { ...e.tactica(disp as Disposicion, [...cuentasAbiertas]), abierta: franjaAbierta };
+        const t = { ...e.tactica(disp as Disposicion, [...cuentasAbiertas], tarjetasCat), abierta: extra === 'desplegada' || ahoraAbierta };
         const hora = new Date(e.datos.ahora);
         return { nombre: 'táctica', ahora: hora.getHours() * 60 + hora.getMinutes(), pantalla: `${barraPantalla(barraTactica(t))}${tactica(t)}`,
-            titulo: `táctica · ${disp} · ${e.clave}`, pestanas: [PESTANA_TACTICA, ...pestanasSin('ahora', 'esperas')], activa: 'tactica' };
+            titulo: `táctica · ${disp} · ${e.clave}`, pestanas: BARRA.pestanas, activa: 'tactica' };
     },
 };
 
@@ -1492,42 +1655,103 @@ function modoEntero(): ModoEntero | null {
 
 /** Lo que dice un clic en Táctica que no abre nada de verdad. */
 const DICE_TACTICA: Record<string, (id: string) => string> = {
-    'tactica-todo': id => `iría a Todo${id ? ` (${id})` : ''}: sin filtros ni topes, con un buscador`,
+    'tactica-todo': id => (id === 'decidir' ? 'abriría la pestaña «decisiones», con todas' : `iría a Todo${id ? ` (${id})` : ''}: sin filtros ni topes, con un buscador`),
     'tactica-ver': id => `abriría ${id} donde vive`,
+    'tactica-conversar': id => `abriría la instrucción con ${id} como contexto, para conversarla con quien preguntó`,
     'tactica-tarea': id => `abriría la ficha de ${id}`,
     'tactica-hecha': id => `marcaría ${id} hecha`,
     'tactica-evento': () => 'abriría la reunión en el calendario, con su preparación',
-    'tactica-ahora': () => 'abriría lo de ahora: la reunión en el calendario, con su ficha entera',
     'tactica-entrar': () => 'entraría a la llamada',
     'tactica-preparacion': () => 'abriría la preparación',
     'tactica-minuta': () => 'abriría la minuta anterior',
     'tactica-trabajar': () => 'llevaría el bloque a su hilo, con el paso escrito',
     'tactica-releer': () => 'volvería a leer',
+    'decisiones-releer': () => 'volvería a leer',
+    bloque: v => `abriría la pestaña de «${v}»`,
+    'tactica-posponer': v => `pospondría ${(/"([A-Za-z]+\d+)"/.exec(v) ?? [])[1] ?? 'la tarea'}`,
     'tactica-fecha': v => `elegiría otra fecha para ${(/"([A-Za-z]+\d+)"/.exec(v) ?? [])[1] ?? 'la tarea'} (la lista de siempre)`,
     'tactica-ensayo': () => 'ensayo: no se hizo nada',
     'tactica-revisar': id => `le encargaría ${id} ahora al agente que escribe los avances, sin esperar la próxima pasada (en la tarea queda «prompt: revisar ya»)`,
-    'tactica-via': via => `recorrería ${via === 'sin-clasificar' ? 'lo sin clasificar' : via === 'hacer-tu' ? 'lo que te piden hacer' : `la vía «${via}»`} en «Contestar», una tras otra (también con su tecla)`,
+    'tactica-via': via => `recorrería ${via === 'decidir' ? 'lo que tienes que decidir' : via} en «Contestar», una tras otra (también con su tecla)`,
 };
 
-/** Lo que llega elegido en «Contestar» desde lo que va bajo una fila de Táctica (una opción, enviar/editar/descartar,
- *  confirmar un cierre), como en la página. */
-function inicialDe(accion: string, valor: string): { id: string; inicial: { opcion?: string; otra?: boolean } } | null {
-    const [id, que] = accion === 'tactica-cerrar' ? [valor, 'cerrar'] : (JSON.parse(valor) as string[]);
-    if (accion === 'tactica-opcion' || accion === 'tactica-cerrar') return { id, inicial: { opcion: que } };
-    if (accion === 'tactica-aprobar') return { id, inicial: que === 'editar' ? { otra: true } : { opcion: que === 'descartar' ? APROBAR.descartar : APROBAR.enviar } };
-    return null;
+/** Lo que llega elegido en «Contestar» desde una fila de una tarjeta de Táctica (una opción que no se contesta de un clic,
+ *  otra respuesta), como en la página. */
+function inicialDe(accion: string, valor: string): { id: string; inicial: { opcion?: string; otra?: boolean; texto?: string } } | null {
+    if (accion === 'tactica-otra') return { id: valor, inicial: { otra: true, texto: campoTarjeta.escrito(valor) } };
+    if (accion !== 'tactica-opcion') return null;
+    const [id, opcion] = JSON.parse(valor) as string[];
+    return { id, inicial: { opcion } };
 }
 
-/** Un clic en Táctica: una fila de una vía abre «Contestar» de verdad, en ensayo (no contesta nada); la franja se abre y
- *  se cierra, y una cuenta se despliega; lo demás dice qué haría. */
+/** Una fila de una tarjeta, de un clic: por el camino de la página (web/contestar.ts, `contestarDeUnClic`), de mentira
+ *  (pregunta lo que pregunta, gira mientras «se manda» y dice qué haría). */
+async function responderEnCatalogo(valor: string): Promise<void> {
+    const [id, opcion] = JSON.parse(valor) as string[];
+    const e = esperaDe(id);
+    if (!e || tarjetasCat.envios.get(id)?.estado === 'enviando') return;
+    const m = await import('../web/contestar');
+    tarjetasCat.envios.delete(id);
+    const r = await m.contestarDeUnClic(e, opcion, m.hacerDeEnsayo({ decir: avisar }), Date.now(),
+        () => { tarjetasCat.envios.set(id, { estado: 'enviando', fila: opcion }); pintar(); });
+    tarjetasCat.envios.delete(id);
+    pintar();
+    if (r) avisar(r.ok ? r.dice : r.error);
+}
+
+/** Lo escrito en el campo de una tarjeta, por el camino de la página (web/contestar.ts, `contestarConTexto`), de mentira:
+ *  gira mientras «se manda», dice qué haría y lo escrito se olvida. Sin nada escrito, nada. */
+async function escritoEnCatalogo(id: string): Promise<void> {
+    const texto = campoTarjeta.escrito(id)?.trim();
+    const e = esperaDe(id);
+    if (!texto || !e || tarjetasCat.envios.get(id)?.estado === 'enviando') return;
+    const m = await import('../web/contestar');
+    const { CAMPO } = await import('../vistas/dashboard/tactica');
+    tarjetasCat.envios.delete(id);
+    const r = await m.contestarConTexto(e, texto, m.hacerDeEnsayo({ decir: avisar }), Date.now(),
+        () => { tarjetasCat.envios.set(id, { estado: 'enviando', fila: CAMPO }); pintar(); });
+    tarjetasCat.envios.delete(id);
+    if (r?.ok) campoTarjeta.escribir(id, undefined);
+    pintar();
+    if (r) avisar(r.ok ? r.dice : r.error);
+}
+
+/** «ya no aplica» desde una línea, de mentira: pregunta por qué y dice qué haría. */
+async function noAplicaEnCatalogo(id: string): Promise<void> {
+    const e = esperaDe(id);
+    if (!e) return;
+    const m = await import('../web/contestar');
+    const r = await m.yaNoAplica(e, m.hacerDeEnsayo({ decir: avisar }));
+    if (r) avisar(r.ok ? r.dice : r.error);
+}
+
+/** «leer más» de una tarjeta en el catálogo: se pliega, o se abre y su tarea de mentira llega como de verdad (al rato). */
+async function leerEnCatalogo(id: string): Promise<void> {
+    if (tarjetasCat.leer.delete(id)) { pintar(); return; }
+    tarjetasCat.leer.add(id);
+    pintar();
+    const e = esperaDe(id);
+    if (!e || e.tipo !== 'tarea' || tarjetasCat.completas.has(id)) return;
+    tarjetasCat.completas.set(id, {});
+    const { hacerDeEnsayo } = await import('../web/contestar');
+    const sumar = (mas: Record<string, unknown> | undefined) => { if (mas) { tarjetasCat.completas.set(id, { ...tarjetasCat.completas.get(id), ...mas }); pintar(); } };
+    await hacerDeEnsayo().completar?.(e, sumar).then(sumar);
+}
+
+/** Un clic en Táctica: una fila de una tarjeta contesta de mentira (o abre «Contestar» de verdad, en ensayo: no contesta
+ *  nada); «leer más» se abre con la tarea de mentira; la franja se abre y se cierra, y una cuenta se despliega; lo demás
+ *  dice qué haría. */
 function atenderTactica(el: HTMLElement): void {
     const accion = el.dataset.accion ?? '', id = el.dataset.id ?? el.dataset.valor ?? '';
-    if (accion === 'tactica-franja') { franjaAbierta = id === 'abrir'; pintar(); return; }
+    if (accion === 'tactica-franja' || accion === 'tactica-ahora') { ahoraAbierta = id === 'abrir'; pintar(); return; }
     if (accion === 'tactica-cuenta') { if (cuentasAbiertas.has(id)) cuentasAbiertas.delete(id); else cuentasAbiertas.add(id); pintar(); return; }
+    if (accion === 'tactica-responder') { void responderEnCatalogo(id); return; }
+    if (accion === 'tactica-escrito') { void escritoEnCatalogo(id); return; }
+    if (accion === 'tactica-leer') { void leerEnCatalogo(id); return; }
+    if (accion === 'tactica-no-aplica') { void noAplicaEnCatalogo(id); return; }
     const desdeFila = inicialDe(accion, id);
     if (accion === 'tactica-contestar' || desdeFila) {
         const dir = desdeFila?.id ?? id;
-        if (dir.startsWith('cuenta:')) { avisar('abriría «Contestar» con las de la cuenta, una tras otra'); return; }
         if (dir.startsWith('via:')) { avisar(DICE_TACTICA['tactica-via'](dir.slice(4))); return; }
         const e = esperaDe(dir);
         if (!e) { avisar(`abriría «Contestar» con ${dir}`); return; }
@@ -1538,163 +1762,189 @@ function atenderTactica(el: HTMLElement): void {
     avisar(DICE_TACTICA[accion]?.(id) ?? `haría «${accion}»${id ? ` con ${id}` : ''}`);
 }
 
-// ── la lista de componentes, en orden jerárquico: cada uno se arma con los de arriba ──
+// ── las páginas: qué hay en cada una, además de lo que dice su ficha (componentes/sistema/) ──
 
-/** Una pestaña de la página de un componente; sin `dibujar`, está por hacer (`falta` dice qué mostrará). */
+/** Una pestaña de una página; sin `dibujar`, está por hacer (`falta` dice qué mostrará). */
 interface Pestana { clave: string; nombre: string; dibujar?: () => string; falta?: string }
-interface Pagina {
-    clave: string; nombre: string; grupo: string;
-    /** dentro de qué página va en la lista (se ve con sangría) */
-    padre?: string;
-    /** lo que hay: sus pestañas (se abre la primera que está hecha). Sin esto, el componente está por hacer. */
-    pestanas?: Pestana[];
-    /** por hacer: el paso del «Orden de trabajo» (docs/propuestas/componentes.md) y lo que hoy hace su trabajo */
-    paso?: number; hoy?: string;
-}
-/** Las de todo componente: él en cada estado, y sus partes. */
-const estados = (dibujar: () => string): Pestana => ({ clave: 'estados', nombre: 'estados', dibujar });
-const anatomia = (dibujar?: () => string, falta?: string): Pestana => ({ clave: 'anatomia', nombre: 'anatomía', dibujar, falta });
-const GRUPOS: [string, string][] = [
-    ['fundamentos', 'de qué está hecho el diseño: la gramática visual (rectángulos y círculos, qué dice cada forma), el círculo y los valores'],
-    ['piezas', 'lo más chico con función propia'],
-    ['compuestos', 'piezas juntas: el ítem, y lo que se arma con él'],
-    ['secciones', 'un trozo de lista, con su fondo y su separador'],
-    ['contenedores', 'lo que sostiene secciones: la barra, la pantalla (un hilo, una app), las ventanas'],
-];
-const PAGINAS: Pagina[] = [
-    { clave: 'forma', nombre: 'gramática visual', grupo: 'fundamentos', pestanas: [{ clave: 'forma', nombre: 'forma', dibujar: seccionForma }] },
-    { clave: 'redondo', nombre: 'lo redondo', grupo: 'fundamentos', padre: 'forma', pestanas: [{ clave: 'redondo', nombre: 'lo redondo', dibujar: seccionRedondo }] },
-    { clave: 'recto', nombre: 'lo recto', grupo: 'fundamentos', padre: 'forma', pestanas: [{ clave: 'recto', nombre: 'lo recto', dibujar: seccionRecto }] },
-    { clave: 'derivadas', nombre: 'derivadas', grupo: 'fundamentos', padre: 'forma', pestanas: [{ clave: 'derivadas', nombre: 'derivadas', dibujar: seccionDerivadas }] },
-    { clave: 'circulo', nombre: 'círculo', grupo: 'fundamentos', pestanas: [estados(seccionCirculo), anatomia(undefined, 'tamaño, llenado, figura y movimiento: cómo se dibuja cada uno')] },
-    { clave: 'tokens', nombre: 'tokens', grupo: 'fundamentos', pestanas: [{ clave: 'valores', nombre: 'valores', dibujar: seccionTokens },
-        { clave: 'contraste', nombre: 'contraste', dibujar: seccionContraste }] },
-    { clave: 'animaciones', nombre: 'animaciones', grupo: 'fundamentos', pestanas: [
-        { clave: 'coleccion', nombre: 'la colección', dibujar: () => CA.seccionColeccion(columnasElegidas()[0], celda) },
-        { clave: 'capas', nombre: 'las capas', dibujar: () => CA.seccionCapas(columnasElegidas()[0], celda) },
-        { clave: 'barra', nombre: 'en la barra', dibujar: () => CA.seccionBarra(columnasElegidas(), celda, nombreColumna) },
-        { clave: 'temas', nombre: 'en cada tema', dibujar: () => CA.seccionTemas(columnasElegidas(), celda, nombreColumna) },
-        { clave: 'motor', nombre: 'el motor', dibujar: CA.seccionMotor }] },
-    { clave: 'icono', nombre: 'ícono', grupo: 'piezas', paso: 2, hoy: 'la letra de íconos de `web/iconos.ts`; sin página propia todavía' },
-    { clave: 'accion', nombre: 'acción', grupo: 'piezas', paso: 5, hoy: 'las acciones del ítem (`.item-accion`) y los enlaces `data-accion` de las hojas' },
-    { clave: 'botones', nombre: 'botones', grupo: 'piezas', pestanas: [{ clave: 'forma', nombre: 'la tecla en el pie', dibujar: seccionBotones },
-        estados(seccionBotonesEstados), { clave: 'foco', nombre: 'el foco y ⏎', dibujar: seccionBotonesFoco },
-        { clave: 'hoy', nombre: 'las que destruyen', dibujar: seccionBotonesHoy }] },
-    { clave: 'chip', nombre: 'chip', grupo: 'piezas', paso: 2, hoy: '`.chip` del propio catálogo; falta ver si las pestañas del dashboard son lo mismo' },
-    { clave: 'campo', nombre: 'campo', grupo: 'piezas', paso: 4, hoy: 'el input subrayado repetido seis veces en `dia.css`, `hilos.css` y `configuracion.css`' },
-    { clave: 'interruptor', nombre: 'interruptor', grupo: 'piezas', paso: 2, hoy: 'por revisar en la configuración' },
-    { clave: 'nuevo', nombre: 'nuevo (+)', grupo: 'piezas', pestanas: [estados(seccionNuevo), anatomia(undefined, 'el + y su lugar en la cabecera')] },
-    { clave: 'partes', nombre: 'partes', grupo: 'piezas', pestanas: [estados(seccionPartes), anatomia(undefined, 'la franja, cada parte, su raya y la abierta')] },
-    { clave: 'jornada', nombre: 'el día en una línea', grupo: 'compuestos', pestanas: [estados(seccionJornada),
-        { clave: 'cabecera', nombre: 'en la cabecera', dibujar: seccionJornadaEnCabecera }, anatomia(undefined, 'la barra, la raya de ahora y el texto')] },
-    { clave: 'item', nombre: 'ítem', grupo: 'compuestos', pestanas: [estados(seccionItem), anatomia(seccionAnatomia)] },
-    { clave: 'tarjeta', nombre: 'tarjeta', grupo: 'compuestos', pestanas: [estados(seccionTarjeta), anatomia(() => seccionAnatomia('tarjeta'))] },
-    { clave: 'buscador', nombre: 'buscador', grupo: 'compuestos', pestanas: [estados(seccionBuscador),
-        { clave: 'bordes', nombre: 'bordes', dibujar: seccionBordesBuscador }, anatomia(seccionAnatomiaBuscador),
-        { clave: 'donde', nombre: 'dónde está', dibujar: seccionDondeBuscador }] },
-    { clave: 'casillas', nombre: 'casillas', grupo: 'compuestos', pestanas: [estados(seccionCasillas)] },
-    { clave: 'pestanas', nombre: 'pestañas', grupo: 'compuestos', pestanas: [estados(() => CP.seccionEstados(columnasElegidas(), celda, titulos(), anchas())),
-        { clave: 'donde', nombre: 'dónde está', dibujar: CP.seccionDonde }, anatomia(undefined, 'la fila, cada pestaña (ícono, nombre, cuenta, lo nuevo) y su extremo')] },
-    { clave: 'mensaje', nombre: 'barra de mensaje', grupo: 'compuestos', pestanas: [estados(() => CMS.seccionEstados(columnasElegidas(), celda, titulos(), anchas())),
-        { clave: 'lista', nombre: 'la lista', dibujar: () => CMS.seccionLista(columnasElegidas(), celda, titulos(), anchas()) },
-        { clave: 'donde', nombre: 'dónde va', dibujar: CMS.seccionDonde }, anatomia(undefined, 'el destino, el campo, enviar y lo último que pasó')] },
-    { clave: 'orden', nombre: 'orden', grupo: 'compuestos', pestanas: [estados(seccionOrden), anatomia(undefined, 'el ícono padre, las opciones y los dos cortes')] },
-    { clave: 'encabezado', nombre: 'encabezado de tabla', grupo: 'compuestos', pestanas: [estados(seccionEncabezado),
-        anatomia(undefined, 'sus ranuras vacías, el nombre de la columna del nombre y los de las columnas, cada uno de su ancho')] },
-    { clave: 'campo-editable', nombre: 'campo editable (prototipo)', grupo: 'compuestos', pestanas: [
-        estados(() => CE.seccionEstados(columnasElegidas(), celda, titulos(), anchas(), op.ancho === 'telefono')),
-        { clave: 'editores', nombre: 'editores', dibujar: () => CE.seccionEditores(columnasElegidas(), celda, titulos(), anchas()) },
-        { clave: 'probar', nombre: 'probar', dibujar: () => CE.seccionProbar(html => celda(columnasElegidas()[0], html), op.ancho === 'telefono', avisar) },
-        { clave: 'teclado', nombre: 'teclado', dibujar: CE.seccionTeclado },
-        { clave: 'declaracion', nombre: 'la declaración', dibujar: CE.seccionDeclaracion },
-        { clave: 'donde', nombre: 'dónde está', dibujar: CE.seccionDonde }] },
-    { clave: 'filtros', nombre: 'filtros', grupo: 'compuestos', pestanas: [estados(seccionFiltros),
-        { clave: 'tareas', nombre: 'en «tareas»', dibujar: seccionFiltrosEnTareas }, anatomia(undefined, 'el ícono padre, los grupos y sus opciones')] },
-    { clave: 'seccion', nombre: 'sección de lista', grupo: 'secciones', pestanas: [{ clave: 'grupo', nombre: 'el grupo', dibujar: seccionGrupo },
-        anatomia(() => seccionAnatomia('seccion')), { clave: 'submenu', nombre: 'submenú', dibujar: seccionSubmenu },
-        { clave: 'herramientas', nombre: 'herramientas', dibujar: seccionHerramientas }] },
-    { clave: 'avisos', nombre: 'franja de avisos', grupo: 'secciones', pestanas: [estados(seccionAvisos),
-        { clave: 'pagina', nombre: 'en la página', dibujar: AV.seccionPagina }, { clave: 'fuentes', nombre: 'de dónde sale', dibujar: AV.seccionFuentes }] },
-    { clave: 'barra', nombre: 'barra de hilos', grupo: 'contenedores', pestanas: [estados(seccionBarra), anatomia(undefined, 'sus secciones, una tras otra (cada una, en «sección de lista»)')] },
-    { clave: 'pantalla', nombre: 'pantalla', grupo: 'contenedores', pestanas: [estados(seccionPantalla)] },
-    { clave: 'ventana', nombre: 'ventana (modal)', grupo: 'contenedores', pestanas: [estados(seccionVentana), anatomia(undefined, 'cabecera, campo, cuerpo y pie; los tres lugares')] },
-    { clave: 'vincular', nombre: 'vincular (prototipo)', grupo: 'contenedores', padre: 'ventana', pestanas: [
-        { clave: 'dos', nombre: 'las dos', dibujar: () => VI.seccionDos(columnasElegidas()[0], celda) },
-        estados(() => VI.seccionEstados(columnasElegidas(), celda, titulos(), anchas())),
-        { clave: 'ficha', nombre: 'en la ficha', dibujar: () => VI.seccionFicha(columnasElegidas(), celda, titulos(), columnas()) },
-        { clave: 'porque', nombre: 'por qué', dibujar: VI.seccionPorQue }] },
-    { clave: 'mundos', nombre: 'ventana de mundos', grupo: 'contenedores', padre: 'ventana', pestanas: [
-        estados(() => CM.seccionEstados(columnasElegidas(), celda, nombreColumna)),
-        { clave: 'artes', nombre: 'los artes', dibujar: () => CM.seccionArtes(columnasElegidas()[0], celda) },
-        { clave: 'probar', nombre: 'probar uno', dibujar: () => CM.seccionProbar(columnasElegidas()[0], celda) }] },
-    { clave: 'dormido', nombre: 'hilo dormido', grupo: 'contenedores', padre: 'ventana', pestanas: [
-        estados(() => CD.seccionEstados(columnasElegidas(), celda, titulos(), anchas()))] },
-    { clave: 'contestar', nombre: 'contestar', grupo: 'contenedores', padre: 'ventana', pestanas: [estados(seccionContestar), anatomia(undefined, 'resumen, lo plegado, las opciones, «Otra cosa…» y el pie')] },
-    { clave: 'tactica', nombre: 'táctica (prototipo)', grupo: 'contenedores', pestanas: [{ clave: 'disposiciones', nombre: 'disposiciones', dibujar: seccionTactica },
-        estados(seccionTacticaEstados), { clave: 'urgencia', nombre: 'la urgencia', dibujar: seccionTacticaUrgencia }] },
-    { clave: 'rutinas', nombre: 'rutinas (prototipo)', grupo: 'contenedores', pestanas: [
-        { clave: 'vista', nombre: 'la vista', dibujar: () => RU.seccionVista(marcoRutinas) },
-        { clave: 'calculo', nombre: 'cómo se calcula', dibujar: RU.seccionCalculo },
-        { clave: 'archivo', nombre: 'el archivo', dibujar: RU.seccionArchivo }] },
-    { clave: 'equipo', nombre: 'equipo (prototipo)', grupo: 'contenedores', pestanas: [
-        { clave: 'vista', nombre: 'la vista', dibujar: () => conEquipo(EQ.seccionVista) },
-        estados(() => conEquipo(EQ.seccionEstados)),
-        { clave: 'privacidad', nombre: 'privacidad', dibujar: () => conEquipo(EQ.seccionPrivacidad) },
-        { clave: 'fuentes', nombre: 'de dónde sale', dibujar: () => conEquipo(EQ.seccionFuentes) },
-        { clave: 'donde', nombre: 'dónde vive', dibujar: () => conEquipo(EQ.seccionDonde) }] },
-    { clave: 'modos-mundos', nombre: 'modos y mundos (prototipo)', grupo: 'contenedores', pestanas: [
-        { clave: 'controles', nombre: 'dónde se cambian', dibujar: () => conModos(MM.seccionControles) },
-        { clave: 'cambia', nombre: 'qué cambia cada modo', dibujar: () => conModos(MM.seccionCambia) },
-        { clave: 'todo', nombre: 'todo', dibujar: () => conModos(MM.seccionTodo) },
-        { clave: 'mundo', nombre: 'el mundo', dibujar: () => conModos(MM.seccionMundo) },
-        { clave: 'migracion', nombre: 'los modos de hoy', dibujar: () => conModos(MM.seccionMigracion) }] },
-];
-// las direcciones de antes de las pestañas
-const ANTES: Record<string, string> = {
-    anatomia: 'item/anatomia', 'circulo/decidir': 'derivadas', palabras: 'redondo', composicion: 'redondo', modos: 'redondo', rectangulos: 'recto',
-    'filtros/propuesta': 'filtros/tareas', 'jornada/propuesta': 'jornada/cabecera',
+const pes = (clave: string, nombre: string, dibujar: () => string): Pestana => ({ clave, nombre, dibujar });
+const estados = (dibujar: () => string): Pestana => pes('estados', 'estados', dibujar);
+
+/** Lo que muestra cada página: sus estados y lo demás. La lámina va sola, primero; una página sin nada aquí tiene solo eso. */
+const DIBUJOS: Record<string, Pestana[]> = {
+    forma: [pes('signos', 'los signos', seccionForma)],
+    redondo: [pes('valores', 'los valores', seccionRedondo)],
+    recto: [pes('valores', 'los valores', seccionRecto)],
+    color: [pes('valores', 'las tintas', () => tablaTokens(TOKENS, true)), pes('contraste', 'contraste', seccionContraste)],
+    letra: [estados(seccionLetra)],
+    medida: [pes('valores', 'los valores', () => tablaTokens(MEDIDAS, false))],
+    movimiento: [
+        pes('coleccion', 'la colección', () => CA.seccionColeccion(columnasElegidas()[0], celda)),
+        pes('capas', 'las capas', () => CA.seccionCapas(columnasElegidas()[0], celda)),
+        pes('barra', 'en la barra', () => CA.seccionBarra(columnasElegidas(), celda, nombreColumna)),
+        pes('temas', 'en cada tema', () => CA.seccionTemas(columnasElegidas(), celda, nombreColumna)),
+        pes('motor', 'el motor', CA.seccionMotor)],
+    icono: [pes('letra', 'la letra', CI.seccionLetra), pes('repetidos', 'repetidos', CI.seccionRepetidos)],
+    circulo: [estados(seccionCirculo)],
+    senal: [pes('derivadas', 'las señales', seccionDerivadas)],
+    accion: [estados(seccionAccion)],
+    nuevo: [estados(seccionNuevo)],
+    botones: [pes('forma', 'en su pie', seccionBotones), estados(seccionBotonesEstados), pes('foco', 'el foco y ⏎', seccionBotonesFoco), pes('hoy', 'las que destruyen', seccionBotonesHoy)],
+    campo: [pes('formas', 'las formas de hoy', seccionCampo), pes('donde', 'dónde está', CF.seccionDonde)],
+    'si-no': [estados(seccionSiNo)],
+    'elegir-una': [estados(seccionElegirUna)],
+    item: [estados(seccionItem)],
+    tarjeta: [estados(seccionTarjeta)],
+    decision: [estados(() => CDE.seccionEstados(columnasElegidas(), celda, titulos(), anchas())), pes('queda', 'cuánto le queda', CDE.seccionQueda), pes('donde', 'dónde está', CDE.seccionDonde)],
+    partes: [estados(seccionPartes)],
+    jornada: [estados(seccionJornada)],
+    buscador: [estados(seccionBuscador), pes('donde', 'dónde está', seccionDondeBuscador)],
+    'elegir-icono': [estados(seccionElegirIcono)],
+    orden: [estados(seccionOrden)],
+    filtros: [estados(seccionFiltros), pes('tareas', 'en «tareas»', seccionFiltrosEnTareas)],
+    pestanas: [estados(() => CP.seccionEstados(columnasElegidas(), celda, titulos(), anchas())), pes('donde', 'dónde está', CP.seccionDonde)],
+    encabezado: [estados(seccionEncabezado)],
+    tabla: [estados(seccionTabla)],
+    casillas: [estados(seccionCasillas)],
+    mensaje: [estados(() => CMS.seccionEstados(columnasElegidas(), celda, titulos(), anchas())),
+        pes('lista', 'la lista', () => CMS.seccionLista(columnasElegidas(), celda, titulos(), anchas())), pes('donde', 'dónde va', CMS.seccionDonde)],
+    'campo-editable': [estados(() => CE.seccionEstados(columnasElegidas(), celda, titulos(), anchas(), op.ancho === 'telefono')),
+        pes('editores', 'editores', () => CE.seccionEditores(columnasElegidas(), celda, titulos(), anchas())),
+        pes('probar', 'probar', () => CE.seccionProbar(html => celda(columnasElegidas()[0], html), op.ancho === 'telefono', avisar)),
+        pes('teclado', 'teclado', CE.seccionTeclado), pes('declaracion', 'la declaración', CE.seccionDeclaracion), pes('donde', 'dónde está', CE.seccionDonde)],
+    'modo-mundo': [pes('mundo', 'el mundo', () => conModos(MM.seccionMundo))],
+    seccion: [pes('grupo', 'el grupo', seccionGrupo), pes('submenu', 'submenú', seccionSubmenu), pes('herramientas', 'herramientas', seccionHerramientas)],
+    avisos: [estados(seccionAvisos), pes('pagina', 'en la página', AV.seccionPagina), pes('fuentes', 'de dónde sale', AV.seccionFuentes)],
+    cabecera: [estados(seccionJornadaEnCabecera)],
+    barra: [estados(seccionBarra)],
+    pantalla: [estados(seccionPantalla)],
+    ventana: [estados(seccionVentana)],
+    contestar: [estados(seccionContestar)],
+    vincular: [estados(() => VI.seccionEstados(columnasElegidas(), celda, titulos(), anchas())), pes('ficha', 'en la ficha', () => VI.seccionFicha(columnasElegidas(), celda, titulos(), columnas()))],
+    mundos: [estados(() => CM.seccionEstados(columnasElegidas(), celda, nombreColumna)),
+        pes('artes', 'los artes', () => CM.seccionArtes(columnasElegidas()[0], celda)), pes('probar', 'probar uno', () => CM.seccionProbar(columnasElegidas()[0], celda))],
+    'modos-ventana': [estados(() => CMV.seccionEstados(columnasElegidas(), celda, nombreColumna))],
+    contexto: [estados(() => CC.seccionEstados(columnasElegidas(), celda, titulos(), columnas()))],
+    'comentarios-respuestas': [estados(() => CR.seccionEstados(columnasElegidas(), celda, titulos(), columnas()))],
+    dormido: [estados(() => CD.seccionEstados(columnasElegidas(), celda, titulos(), anchas()))],
+    tactica: [estados(seccionTacticaEstados), pes('ahora', 'Ahora desplegada', seccionTacticaAhora), pes('urgencia', 'la urgencia', seccionTacticaUrgencia)],
+    decisiones: [estados(seccionDecisiones)],
+    todo: [estados(() => conModos(MM.seccionTodo))],
+    // el taller
+    'por-hacer': [pes('lista', 'lo que falta', seccionPorHacer)],
+    rutinas: [pes('vista', 'la vista', () => RU.seccionVista(marcoRutinas)), pes('calculo', 'cómo se calcula', RU.seccionCalculo), pes('archivo', 'el archivo', RU.seccionArchivo)],
+    equipo: [pes('vista', 'la vista', () => conEquipo(EQ.seccionVista)), estados(() => conEquipo(EQ.seccionEstados)), pes('privacidad', 'privacidad', () => conEquipo(EQ.seccionPrivacidad)),
+        pes('fuentes', 'de dónde sale', () => conEquipo(EQ.seccionFuentes)), pes('donde', 'dónde vive', () => conEquipo(EQ.seccionDonde))],
+    'modos-mundos': [pes('controles', 'los tres lugares', () => conModos(MM.seccionControles)), pes('cambia', 'qué cambiaba cada modo', () => conModos(MM.seccionCambia)),
+        pes('migracion', 'los modos de antes', () => conModos(MM.seccionMigracion))],
+    'tactica-disposiciones': [pes('tres', 'las tres', seccionTactica)],
+    'buscador-bordes': [pes('cuatro', 'los cuatro', seccionBordesBuscador)],
+    'botones-formas': [pes('tres', 'las tres', seccionBotonesFormas)],
+    'vincular-variantes': [pes('dos', 'las dos', () => VI.seccionDos(columnasElegidas()[0], celda)), pes('porque', 'lo que confundía', VI.seccionPorQue)],
 };
 
-/** Lo que pide la dirección: #componente o #componente/pestaña (sin pestaña, o una por hacer: la primera hecha). */
-function elegida(): { pag: Pagina; pes?: Pestana } {
-    const h = decodeURIComponent(location.hash.slice(1));
-    const [k, p] = (ANTES[h] ?? h).split('/');
-    const pag = PAGINAS.find(x => x.clave === k) ?? PAGINAS.find(x => x.clave === 'item')!;
-    const hechas = pag.pestanas?.filter(x => x.dibujar) ?? [];
-    return { pag, pes: hechas.find(x => x.clave === p) ?? hechas[0] };
+/** Las pestañas de una página: la lámina primero (apagada si falta) y lo suyo. Las del taller no llevan lámina. */
+function pestanasDe(f: Ficha): Pestana[] {
+    const l = LAMINAS[f.clave];
+    const lamina: Pestana[] = !l ? [] : [{ clave: 'anatomia', nombre: 'lámina', ...(laminaHecha(l) ? { dibujar: () => seccionAnatomia(f.clave) } : { falta: l.falta }) }];
+    return [...lamina, ...DIBUJOS[f.clave] ?? []];
 }
 
-function lista(actual: Pagina): string {
-    return '<nav class="cat-lista">' + GRUPOS.map(([g, que]) =>
-        `<div class="cat-lista-grupo" title="${esc(que)}">${esc(g)}</div>`
-        + PAGINAS.filter(x => x.grupo === g).map(x =>
-            `<a href="#${x.clave}" class="${x === actual ? 'si' : ''}${x.pestanas ? '' : ' falta'}${x.padre ? ' n2' : ''}"${x.pestanas ? '' : ` title="por hacer: paso ${x.paso}"`}>${esc(x.nombre)}</a>`).join('')
+// las direcciones de antes, enteras o por su página: lo que sigue a la página se conserva (#tokens/contraste)
+const ANTES: Record<string, string> = {
+    anatomia: 'item/anatomia', 'circulo/decidir': 'senal/derivadas', palabras: 'redondo', composicion: 'redondo', modos: 'redondo', rectangulos: 'recto',
+    'jornada/propuesta': 'cabecera', 'jornada/cabecera': 'cabecera', 'filtros/propuesta': 'filtros/tareas', derivadas: 'senal/derivadas',
+    'buscador/bordes': 'buscador-bordes', 'vincular/dos': 'vincular-variantes', 'vincular/porque': 'vincular-variantes/porque',
+    'tactica/disposiciones': 'tactica-disposiciones', 'modos-mundos/mundo': 'modo-mundo/mundo', 'modos-mundos/todo': 'todo',
+    tokens: 'color', animaciones: 'movimiento',
+};
+function deAntes(h: string): string {
+    if (ANTES[h]) return ANTES[h];
+    const [k, ...resto] = h.split('/');
+    return resto.length && ANTES[k] && !ANTES[k].includes('/') ? [ANTES[k], ...resto].join('/') : h;
+}
+
+/** Lo que pide la dirección: el sistema entero, un nivel, o una página y su pestaña (sin decirla, la primera hecha). */
+type Elegida = { f: Ficha; p?: Pestana } | { n?: Nivel };
+function elegida(): Elegida {
+    const [k, cual] = deAntes(decodeURIComponent(location.hash.slice(1))).split('/');
+    const f = fichaDe(k);
+    if (!f) return { n: nivelDe(k) };
+    const hechas = pestanasDe(f).filter(x => x.dibujar);
+    return { f, p: hechas.find(x => x.clave === cual) ?? hechas[0] };
+}
+
+const enlaceA = (f: Ficha): string => `<a href="#${f.clave}">${esc(f.nombre)}</a>`;
+
+function lista(e: Elegida): string {
+    const actual = 'f' in e ? e.f.clave : e.n?.clave ?? '';
+    return `<nav class="cat-lista"><a href="#" class="cat-lista-raiz${actual ? '' : ' si'}">el sistema</a>` + NIVELES.map(n =>
+        `<a href="#${n.clave}" class="cat-lista-grupo${n.clave === actual ? ' si' : ''}" title="${esc(n.que)}">${esc(n.nombre)}</a>`
+        + delNivel(n.clave).map(f => `<a href="#${f.clave}" class="${f.clave === actual ? 'si' : ''}${f.padre ? ' n2' : ''}">${esc(f.nombre)}</a>`).join('')
     ).join('') + '</nav>';
 }
 
-/** Las pestañas de un componente, si tiene más de una (componentes/pestanas.ts, la de la página); las por hacer,
- *  apagadas. */
-function pestanas(pag: Pagina, actual: Pestana): string {
-    if ((pag.pestanas?.length ?? 0) < 2) return '';
-    return filaPestanas({ nombre: `pestañas de ${pag.nombre}`, activa: actual.clave, clases: ['cat-pestanas'],
-        pestanas: pag.pestanas!.map(p => ({ valor: p.clave, nombre: p.nombre, href: `#${pag.clave}/${p.clave}`,
-            ...(p.dibujar ? {} : { apagada: true, ayuda: `por hacer${p.falta ? `: ${p.falta}` : ''}` }) })) });
+/** Dónde está una página: el sistema, su nivel, la página de la que cuelga. En el teléfono reemplaza a la lista. */
+const migas = (partes: string[]): string => `<p class="cat-migas">${['<a href="#">el sistema</a>', ...partes].join(' <span class="dim">›</span> ')}</p>`;
+
+/** Las páginas de un nivel, cada una con su línea. */
+const indice = (clave: ClaveNivel): string => `<dl class="cat-indice">${delNivel(clave).map(f =>
+    `<dt class="${f.padre ? 'n2' : ''}">${enlaceA(f)}</dt><dd>${texto(f.pregunta ?? f.que)}</dd>`).join('')}</dl>`;
+const parrafos = (ps: readonly string[]): string => ps.map(x => `<p class="cat-abre">${texto(x)}</p>`).join('');
+const puntos = (xs: readonly string[]): string => `<ul class="cat-reglas">${xs.map(x => `<li>${texto(x)}</li>`).join('')}</ul>`;
+
+/** El sistema entero: lo que es, y los niveles con lo que tiene cada uno. */
+const paginaSistema = (): string => `<h2>${esc(RAIZ.nombre)}</h2>${parrafos(RAIZ.abre)}`
+    + NIVELES.map(n => `<section class="cat-nivel"><h3><a href="#${n.clave}">${esc(n.nombre)}</a> <span class="dim">${esc(n.que)}</span></h3>${indice(n.clave)}</section>`).join('');
+
+/** La página de un nivel: qué es, de qué se hace, qué puede y qué no. */
+const paginaNivel = (n: Nivel): string => `${migas([])}<h2>${esc(n.nombre)}</h2>${parrafos(n.abre)}`
+    + `<h3>de qué se hace</h3><p class="cat-abre">${texto(n.de)}</p>`
+    + `<div class="cat-puede"><div><h3>puede</h3>${puntos(n.puede)}</div><div><h3>no puede</h3>${puntos(n.no)}</div></div>`
+    + `<section><h3>lo que hay</h3>${indice(n.clave)}</section>`;
+
+/** La página de una cosa: lo que dice su ficha, y abajo sus pestañas. */
+function pagina(f: Ficha, p?: Pestana): string {
+    const n = nivelDe(f.nivel)!, padre = f.padre ? fichaDe(f.padre) : undefined;
+    const usan = usadaEn(f.clave), de = FICHAS.filter(x => f.hecho.includes(x.clave)).map(enlaceA);  // de abajo arriba
+    const dato = (nombre: string, html: string) => `<dt>${nombre}</dt><dd>${html}</dd>`;
+    const ps = pestanasDe(f);
+    const falta = ps.find(x => !x.dibujar);
+    return migas([`<a href="#${n.clave}">${esc(n.nombre)}</a>`, ...(padre ? [enlaceA(padre)] : [])])
+        + `<h2>${esc(f.nombre)}</h2>`
+        + (f.pregunta ? `<p class="cat-pregunta">${esc(f.pregunta)}</p>` : '')
+        + parrafos([f.abre])
+        + (f.reglas ? puntos(f.reglas) : '')
+        + '<dl class="cat-ficha">'
+        + (f.descarte ? dato('por qué no', texto(f.descarte.por)) + dato('qué quedó', texto(f.descarte.quedo)) : '')
+        + (de.length ? dato(f.nivel === 'taller' ? 'usa' : 'se hace de', de.join(' · ')) : '')
+        + (f.nivel === 'taller' ? '' : dato('se usa en', usan.length ? usan.map(enlaceA).join(' · ') : f.nivel === 'vistas' ? 'nada: se abre' : 'ninguna página todavía'))
+        + (f.archivos.length ? dato('su código', f.archivos.map(a => `<code>${esc(a)}</code>`).join(' · ')) : '')
+        + (f.deudas ?? []).map(d => dato('debe', `usa ${enlaceA(fichaDe(d.de)!)}, que es de más arriba: ${texto(d.por)}`)).join('')
+        + '</dl>'
+        + (ps.length > 1 && p ? filaPestanas({ nombre: `pestañas de ${f.nombre}`, activa: p.clave, clases: ['cat-pestanas'],
+            pestanas: ps.map(x => ({ valor: x.clave, nombre: x.nombre, href: `#${f.clave}/${x.clave}`,
+                ...(x.dibujar ? {} : { apagada: true, ayuda: `por hacer${x.falta ? `: ${x.falta}` : ''}` }) })) }) : '')
+        + (p?.dibujar?.() ?? (falta ? `<section><p class="dim">Su lámina está por hacer. Tendrá ${esc(falta.falta ?? '')}.</p></section>` : ''));
 }
 
-/** La página de un componente: su nombre, sus pestañas y la elegida; o, si falta, lo que se sabe de él. */
-const pagina = (pag: Pagina, pes?: Pestana): string => pes?.dibujar
-    ? `<h2>${esc(pag.nombre)}</h2>${pestanas(pag, pes)}${pes.dibujar()}`
-    : porHacer(pag);
-
-/** La página de un componente que falta: qué es, en qué paso se hace y qué hace hoy su trabajo. */
-function porHacer(p: Pagina): string {
-    return `<section><h2>${esc(p.nombre)}</h2><p class="dim">Por hacer: paso ${p.paso} del orden de trabajo (<code>docs/propuestas/componentes.md</code>).</p>`
-        + `<p>Hoy: ${esc(p.hoy ?? '').replace(/`([^`]+)`/g, '<code>$1</code>')}.</p>`
-        + `<p class="dim">Su inventario completo, con dónde aparece cada variante, está en la sección «Inventario» de la propuesta.</p></section>`;
+/** Lo que falta, sacado de los datos: las láminas, las páginas que no muestran nada suyo y las reglas rotas. */
+function seccionPorHacer(): string {
+    const orden = FICHAS.filter(f => f.nivel !== 'taller');
+    const laminas = orden.filter(f => !laminaHecha(LAMINAS[f.clave])), sin = orden.filter(f => !DIBUJOS[f.clave]);
+    return `<section><h3>láminas · faltan ${laminas.length} de ${orden.length}</h3>`
+        + NIVELES.map(n => {
+            const de = laminas.filter(f => f.nivel === n.clave);
+            return de.length ? `<p class="dim">${esc(n.nombre)} · ${de.length}</p><dl class="cat-indice">${de.map(f =>
+                `<dt>${enlaceA(f)}</dt><dd>${esc((LAMINAS[f.clave] as { falta: string }).falta)}</dd>`).join('')}</dl>` : '';
+        }).join('')
+        + `<h3>sin sus estados · ${sin.length}</h3><p class="cat-abre">${sin.map(enlaceA).join(' · ')}</p>`
+        + `<h3>reglas rotas · ${deudas().length}</h3><dl class="cat-indice">${deudas().map(d => `<dt>${enlaceA(d.en)}</dt><dd>usa ${enlaceA(d.de)}: ${texto(d.por)}</dd>`).join('')}</dl></section>`;
 }
 
 function pintar(): void {
     const raiz = document.getElementById('catalogo')!;
+    // escribiendo en el campo de una tarjeta: el foco y el cursor vuelven ahí después (web/tarjeta-campo.ts)
+    const enCampo = campoTarjeta.foco(raiz);
     // la barra lleva a la vista su fila marcada: aquí eso movería la página entera, así que se vuelve adonde estaba
     const y = window.scrollY;
     barras.length = 0;
@@ -1717,14 +1967,13 @@ function pintar(): void {
         raiz.innerHTML = `${paginaDeModo(entera, window.innerWidth <= 700)}<div id="cat-aviso" hidden></div>`;
         document.title = `telar · ${entera.titulo}`;
     } else {
-        const { pag, pes } = elegida();
+        const e = elegida();
         raiz.innerHTML = cabecera()
-            + `<div class="cat-cuerpo">${lista(pag)}<main class="${op.anatomia ? 'ver-anatomia' : ''}">${pagina(pag, pes)}</main></div>`
+            + `<div class="cat-cuerpo">${lista(e)}<main class="${op.anatomia ? 'ver-anatomia' : ''}">${'f' in e ? pagina(e.f, e.p) : e.n ? paginaNivel(e.n) : paginaSistema()}</main></div>`
             + '<div id="cat-aviso" hidden></div>';
-        document.title = `telar · componentes · ${pag.nombre}${pes && (pag.pestanas?.length ?? 0) > 1 ? ` · ${pes.nombre}` : ''}`;
+        document.title = `telar · sistema de diseño${'f' in e ? ` · ${e.f.nombre}${e.p ? ` · ${e.p.nombre}` : ''}` : e.n ? ` · ${e.n.nombre}` : ''}`;
     }
-    // las barras de verdad, una por tema; la de un modo a pantalla completa, con su pestaña a la vista en DASHBOARD (la de
-    // Táctica absorbe «ahora» y «te esperan»)
+    // las barras de verdad, una por tema; la de un modo a pantalla completa, con su pestaña a la vista en DASHBOARD
     for (const el of raiz.querySelectorAll<HTMLElement>('.lista-de-muestra')) {
         const b = new BarraHilos();
         b.estado = memoria();
@@ -1744,6 +1993,7 @@ function pintar(): void {
     // las pestañas que no caben (las de la página y las de muestra que no las fuerzan) y el alto de cada barra de mensaje
     acomodarTodas(raiz);
     mensajesAlPintar(raiz);
+    campoTarjeta.alPintar(raiz, enCampo);
     // la lámina se traza con el ítem ya dibujado, y de nuevo cuando llega la letra de los íconos (cambia los anchos)
     trazarLaminas();
     void document.fonts?.ready.then(trazarLaminas);
@@ -1828,7 +2078,9 @@ document.addEventListener('click', e => {
         avisar(AV.dice(fr));
         return;
     }
-    // la ventana de mundos: una tarjeta o un botón de muestra dicen qué harían; «probar» la abre de verdad
+    // las ventanas de modos y de mundos: una fila, una tarjeta o un botón de muestra dicen qué harían; «probar» la abre de
+    // verdad (la de modos primero: sus filas también son `.mt-tarjeta`)
+    if (CMV.atender(t, avisar)) { e.stopPropagation(); e.preventDefault(); return; }
     if (CM.atender(t, avisar)) { e.stopPropagation(); e.preventDefault(); return; }
     // una barra de mensaje de muestra: enviar, elegir a quién y abrir a quién fue dicen qué harían
     const ms = CMS.dice(t);
@@ -1837,7 +2089,9 @@ document.addEventListener('click', e => {
     if (vi) { e.stopPropagation(); e.preventDefault(); avisar(vi); return; }
     const eq = t.closest<HTMLElement>('[data-accion^="eq-"]');
     if (eq?.closest('.muestra') && conEquipo(() => EQ.atender(eq))) { e.stopPropagation(); e.preventDefault(); return; }
-    const tac = t.closest<HTMLElement>('[data-accion^="tactica-"]');
+    // una decisión de muestra: contesta de mentira o dice qué haría
+    if (CDE.atender(t, avisar)) { e.stopPropagation(); e.preventDefault(); return; }
+    const tac = t.closest<HTMLElement>('[data-accion^="tactica-"], [data-accion="decisiones-releer"], .dec-franja');
     if (tac?.closest('.muestra')) { e.stopPropagation(); e.preventDefault(); atenderTactica(tac); return; }
     // las rutinas (prototipo): una sección se pliega y el filtro rige; lo demás dice qué haría
     if (t.closest('.muestra') && RU.atender(t, avisar, pintar)) { e.stopPropagation(); e.preventDefault(); return; }
@@ -1874,6 +2128,8 @@ colores.alCambiar(() => pintar());
 colores.montar({ soloPropios: true });
 // las pestañas de cada componente, con ← → (web/pestanas.ts, el mismo de la página)
 atenderPestanas();
+// el campo de otra respuesta de las tarjetas: escribir, ⏎ (sin guardar nada: es de mentira)
+campoTarjeta.atender();
 // las teclas y lo escrito del campo editable vivo (catalogo-campos.ts), que el catálogo no deja pasar a sus muestras
 CE.montar();
 pintar();

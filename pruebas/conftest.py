@@ -78,3 +78,12 @@ def pytest_unconfigure(config: pytest.Config) -> None:
     if _turno is not None:
         os.close(_turno)
         _turno = None
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _sin_servicios_reales_al_cerrar():
+    """Lo que se lanzó después de la última prueba (un `tearDownClass`, un proceso que seguía vivo) también falla: lo
+    de cada prueba lo mira `comun`, también con `unittest`."""
+    yield
+    if quiso := comun.intentos():
+        pytest.fail(comun.reproche(quiso), pytrace=False)

@@ -30,6 +30,7 @@ Lo usan `GET`, `POST` y `DELETE /conversar` (la página).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -181,12 +182,10 @@ def _abrir(ctx, titulo: str, texto: str, carpeta: str) -> str:
     raiz = Path(ctx.config.raiz)
     donde = raiz / carpeta if carpeta and ".." not in carpeta.split("/") else None
     try:
-        from telar import agente as mod_agente
-
-        palabras, sid = mod_agente.obtener(ctx.config.agente.nombre, ctx.config).nuevo_con_id(texto)
-        lanz = lanzar.Lanzamiento(comando=lanzar.envolver(palabras, nombre),
-                                  carpeta=lanzar.carpeta(ctx.config, donde if donde is not None and donde.is_dir() else None),
-                                  nueva=sid)
+        # en la casa de un residente corre con lo suyo (sus permisos), pero no se anota como hilo de él: es una
+        # conversación aparte, y uno anotado sale en el directorio si el agente es público
+        lanz = replace(lanzar.nuevo(ctx.config, nombre, donde if donde is not None and donde.is_dir() else None, texto),
+                       agente="")
         tel.mux.crear_tab(nombre, ruta=lanz.carpeta, comando=lanz.comando, foco=False)
         lanzar.anotar(ctx.config, nombre, lanz, tel.mux)
     except (ErrorDeMux, ErrorDeAgente) as e:

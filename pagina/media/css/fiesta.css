@@ -1,0 +1,56 @@
+/* La fiesta de una tarea hecha (web/fiesta.ts; la animación, componentes/animaciones/fiesta.ts). Lo que se mueve por CSS
+   es la copia de la fila que se va (el fantasma) y la capa de sus chispas, no las letras. Los tiempos son los de la
+   animación (TIEMPOS: el nudo se recoge hasta 0,09 s, el golpe a los 0,25 s, la fila se cierra desde los 0,5 s): si
+   cambian allá, cambian aquí.
+
+   · la anticipación: la copia se corre 3 px hacia atrás y vuelve de golpe cuando sale el tajo;
+   · el golpe: la copia se sacude uno o dos píxeles, la fila destella (un velo del color del éxito) y la copia se apaga;
+   · el cierre: la fila se cierra hacia arriba acelerando y la copia sube con ella, como succionada.
+   Nada cambia de tamaño salvo la fila que se cierra. Sin esquinas redondeadas, sin sombras. Fuera de toda vista (sin
+   @scope): la usa «tareas» y el catálogo. */
+
+.fiesta-fila { position: relative; overflow: hidden; height: var(--fiesta-alto, auto); pointer-events: none;
+  animation: fiesta-cierra .2s cubic-bezier(.7, 0, .9, .45) .5s forwards; }
+/* apurada (llegó otra): se cierra de una vez */
+.fiesta-fila.fiesta-prisa { animation: fiesta-cierra .13s cubic-bezier(.7, 0, .9, .45) forwards; }
+.fiesta-fila::before { content: ''; position: absolute; inset: 0; z-index: 1; opacity: 0;
+  background: color-mix(in srgb, var(--exito) 22%, transparent); animation: fiesta-destello .45s ease-out .25s; }
+.fiesta-copia { animation: fiesta-gesto .45s linear, fiesta-apaga .3s ease-out .25s forwards,
+  fiesta-succion .2s cubic-bezier(.7, 0, .9, .45) .5s forwards; }
+
+/* la capa de las chispas: fija sobre toda la página (por debajo de las ventanas), sin captar el mouse y sin mover nada.
+   Cada fiesta es un panel de letras en ella, puesto por web/fiesta.ts sobre su fantasma: un cuarto de letra más arriba,
+   porque el ─ de la letra va al medio de la celda, más abajo que el medio de las minúsculas, y así tacha */
+#fiesta-capa { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; contain: strict; }
+.fiesta-chispas { position: absolute; top: 0; left: 0; margin-top: -.25em; animation: fiesta-sacudon .12s linear .25s; }
+
+@keyframes fiesta-gesto {
+  0% { translate: 0 0; }
+  12%, 20% { translate: -3px 0; }
+  24% { translate: 1px 0; }
+  30%, 55.5% { translate: 0 0; }
+  59% { translate: 1px 2px; }
+  65% { translate: -1px -1px; }
+  72% { translate: 1px 1px; }
+  80%, 100% { translate: 0 0; }
+}
+@keyframes fiesta-sacudon {
+  30% { translate: 1px 2px; }
+  60% { translate: -1px -1px; }
+  100% { translate: 0 0; }
+}
+@keyframes fiesta-destello { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fiesta-apaga { to { opacity: .3; } }
+@keyframes fiesta-succion { to { transform: translateY(-40%); } }
+@keyframes fiesta-cierra { to { height: 0; opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fiesta-fila, .fiesta-fila.fiesta-prisa, .fiesta-fila::before, .fiesta-copia, .fiesta-chispas { animation: none; }
+  .fiesta-fila::before { opacity: .5; }
+  .fiesta-copia { opacity: .3; }
+}
+
+/* el ensayo sin «tareas» a la vista (web/ensayo-fiesta.ts): una lista de juguete al medio de la pantalla, debajo de la
+   capa de las chispas */
+.fiesta-ensayo { position: fixed; top: 30%; left: 50%; translate: -50% 0; z-index: 29; box-sizing: border-box;
+  width: min(80ch, 90vw); padding: var(--e-1, 4px) 0; background: var(--superficie); border: var(--borde); }

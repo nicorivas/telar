@@ -1,8 +1,8 @@
 // ⚙ temas: los colores principales de un tema y los temas propios (`[temas.<tema>]`, telar.temas; web/colores.ts). Lo
 // que se cambia aquí queda en la raíz (`<raiz>/.telar/temas.toml`) y vale en todas las máquinas; lo que la configuración de
 // esta máquina pisa se dice «solo aquí» (`textoDonde`, `marcaDonde`). Arriba, los temas (los de fábrica y los propios), cada uno pintado con sus colores: el que
-// se ve va marcado y un clic elige cuál se cambia (de entrada, el que se ve); «nuevo tema…» arma uno propio con un nombre
-// y el tema del que parte. Debajo, sobre el fondo de ese tema, una vista previa (una barra, filas con sus líneas, la fila
+// se ve lo dice y un clic elige cuál se cambia (de entrada, el que se ve); el «+» arma uno propio con un nombre y el tema
+// del que parte. Debajo, sobre el fondo de ese tema, una vista previa (una barra, filas con sus líneas, la fila
 // activa, la seleccionada y cada tinta) y cada color que se nota: los fondos y las líneas (el fondo, las barras, las
 // líneas, la selección: componentes/temas.ts, FONDOS) y las tintas de letra (el texto, lo tenue, los títulos, el acento…:
 // EDITABLES), con lo que pinta, su color, el de fábrica al lado y cómo se lee, y para cambiarlo: el selector de color del
@@ -11,26 +11,32 @@
 // campo se ve mientras se elige (`colores.probar`, sin escribir: en la vista previa y, si es el tema que se ve, en toda la
 // página) y se escribe al soltarlo o con ⏎. «de fábrica» vuelve un color; «todo de fábrica», el tema entero (de uno de
 // fábrica quita la tabla; de uno propio, sus colores: queda igual a su base). Uno propio se borra con «borrar tema», salvo
-// que un modo o un mundo lo tenga puesto.
+// que un modo o un mundo lo tenga puesto: las dos, en el ⋯ del tema.
 //
 // Lo que se lee mal no se prohíbe: se avisa. Una letra bajo 4,5:1 sobre el fondo, las barras o la fila activa, o tan cerca
 // de otra tinta que se confunden (`temas.avisos`); un fondo que deja mal letras que de fábrica se leían bien; el texto que
 // no se lee sobre la selección; una línea que no se ve: la fila lo dice en ese momento, mientras se elige, y al escribirlo
 // un aviso.
 //
-// Los botones con texto son los de componentes/boton.ts («la tecla en el pie»): los del pie de la lista de temas y del
-// tema, en una banda partida en celdas; los sueltos (volver una tinta, ponerte el tema), una celda sola.
+// Cada parte es una sección de lista que se pliega (grupos.ts); lo que se hace con un tema va en su cabecera, en íconos.
 
 import { esc } from '../../../estilo';
-import { boton, pieBotones, type Boton } from '../../../componentes/boton';
+import { nuevo as botonNuevo } from '../../../componentes/acciones';
+import { boton } from '../../../componentes/boton';
+import { circulo } from '../../../componentes/circulo';
+import { marcaUna } from '../../../componentes/elegir-una';
+import type { Accion } from '../../../componentes/item';
+import { secciones } from '../../../componentes/seccion';
 import * as temas from '../../../componentes/temas';
 import * as cli from '../../../cli';
 import * as colores from '../../../web/colores';
 import * as modos from '../../../web/modos';
 import * as mundo from '../../../web/mundo';
 import * as ui from '../../../web/ui';
-import { I } from '../../../web/iconos';
-import type { FabricaSeccion } from './seccion';
+import { C, I } from '../../../web/iconos';
+import type { MensajeDia } from '../vista';
+import { grupo } from './grupos';
+import { nota, type FabricaSeccion } from './seccion';
 
 /** Un color escrito como `#rrggbb` (también `#rgb`, o sin `#`), en minúsculas; undefined si no es uno. */
 export function leerColor(texto: string): string | undefined {
@@ -94,14 +100,16 @@ function porQue(por: temas.Origen): string {
     return `el del modo «${modos.puesto().nombre}» (⚙ modos)`;
 }
 
-/** La fila de temas para elegir cuál se cambia: cada uno pintado con sus colores (lleva `data-tema`), el elegido con ✓,
- *  el que se ve con un ojo, el que tiene colores propios con un lápiz; los propios después de los de fábrica. */
+/** La fila de temas para elegir cuál se cambia: cada uno pintado con sus colores (lleva `data-tema`), el elegido con
+ *  su círculo señalado; del que se ve y del que tiene colores propios, se dice; los propios después de los de fábrica. */
 export function grillaTemas(elegido: string, visto: string, conPropios: (clave: string) => boolean): string {
     const tintas = `<span class="mu-tintas">${temas.TINTAS.map(x => `<span style="color: var(--${x})">■</span>`).join('')}</span>`;
-    return `<div class="mu-temas">${temas.todos().map(x => `<a class="mu-tema${x.clave === elegido ? ' si' : ''}${x.base ? ' propio' : ''}" data-tema="${esc(x.clave)}"`
-        + ` data-accion="tema-elegir" data-valor="${esc(x.clave)}" title="${esc(x.descripcion)}"><span class="i">${x.clave === elegido ? I.hecha : ''}</span>`
-        + `${esc(x.nombre)}${x.clave === visto ? `<span class="i te-marca" title="el que ves">${I.ver}</span>` : ''}`
-        + `${conPropios(x.clave) ? `<span class="i te-marca" title="con colores propios">${I.editar}</span>` : ''}${tintas}</a>`).join('')}</div>`;
+    return `<div class="mu-temas te-temas">${temas.todos().map(x => {
+        const marca = [x.clave === visto ? 'el que ves' : '', conPropios(x.clave) ? 'retocado' : ''].filter(Boolean).join(' · ');
+        return `<a class="mu-tema${x.clave === elegido ? ' si' : ''}${x.base ? ' propio' : ''}" data-tema="${esc(x.clave)}" data-accion="tema-elegir" data-valor="${esc(x.clave)}"`
+            + ` title="${esc(x.descripcion)}${conPropios(x.clave) ? ' · con colores propios' : ''}">${circulo(marcaUna(x.clave === elegido).circulo)}${esc(x.nombre)}`
+            + `${marca ? `<span class="te-marca">${marca}</span>` : ''}${tintas}</a>`;
+    }).join('')}</div>`;
 }
 
 /** La vista previa de un tema: lo que más se ve de la página, en pequeño, con sus colores (los propios y lo que se prueba):
@@ -227,7 +235,7 @@ export const temasSeccion: FabricaSeccion = ctx => {
         const opciones = [muestra({ nombre: 'de fábrica', color: deFabrica }, true),
             ...(fondo ? [] : temas.paleta(fabrica, e.tinta, noche, ahora).filter(o => o.color !== deFabrica).map(o => muestra(o)))];
         const vuelta = propio
-            ? ` · <span class="i te-propio" title="propio: cambiado">${I.editar}</span>${marcaDonde(colores.donde(tema), colores.raiz(), e.tinta)}`
+            ? ` · <span class="te-propio">propio</span>${marcaDonde(colores.donde(tema), colores.raiz(), e.tinta)}`
                 + boton({ texto: 'volver', accion: 'tema-tinta', valor: `${tema} ${e.tinta} `, icono: I.deshacer, ayuda: `volver al de fábrica, ${deFabrica}` })
             : '';
         return `<div class="te-tinta${fondo ? ' te-fondo' : ''}" data-tinta-fila="${esc(e.tinta)}">`
@@ -262,6 +270,14 @@ export const temasSeccion: FabricaSeccion = ctx => {
         void ui.estado(`telar: «${nombre}», un tema propio que parte de ${temas.nombre(base.id)}: ya se puede elegir en ⚙ modos y ⚙ mundos`, 5000);
     };
 
+    const deFabrica = async (tema: string) => {
+        enPrueba.clear();
+        const e = await colores.deFabrica(tema);
+        if (ctx.seVe('temas')) seccion.pintar();
+        if (e) void ui.falla(`telar: no se pudo: ${e}`);
+        else void ui.estado(`telar: ${temas.nombre(tema)}, todo de fábrica`, 3000);
+    };
+
     const borrarTema = async (tema: string) => {
         const detalle = colores.raiz()
             ? `Se quita [temas.${tema}] de ${cli.nombreRaiz(colores.raiz())} y de esta máquina, con sus colores: deja de existir en todas las máquinas.`
@@ -294,35 +310,29 @@ export const temasSeccion: FabricaSeccion = ctx => {
             const tema = temas.de(t) ?? temas.TEMAS[0];
             const ahora = colores.resueltos(t), fabrica = colores.resueltos(t, true), propios = colores.de(t);
             const n = Object.keys(propios).length;
-            const h: string[] = [`<div class="fila dim">ves ${esc(temas.nombre(visto.clave))}: ${esc(porQue(visto.por))}`
-                + `${t !== visto.clave ? `<span class="der">${boton({ texto: `ponerte ${tema.nombre}`, accion: 'tema-usar', valor: t, icono: I.ver, ayuda: 'en este modo, a mano (como ⚙ modos › tema): hasta cambiar de modo' })}</span>` : ''}</div>`];
-            h.push(`<h2>temas<small>un clic elige cuál cambiar abajo · <span class="i">${I.ver}</span> el que ves · <span class="i">${I.editar}</span> con colores propios</small></h2>`);
-            h.push(grillaTemas(t, visto.clave, x => Object.keys(colores.de(x)).length > 0));
-            h.push(pieBotones([{ texto: 'nuevo tema…', accion: 'tema-nuevo', icono: I.nuevo, ayuda: 'uno propio: un nombre y el tema del que parte' }],
-                { izq: '<span class="dim">uno propio: parte de otro, y se elige donde se elige un tema</span>', clase: 'te-pie' }));
+            // con la luz del botón de la cabecera, la pareja del que rige: se dice cuál regía y de dónde sale
+            const luz = visto.rige ? `la pareja ${temas.esClaro(visto.clave) ? 'clara' : 'oscura'} de ${temas.nombre(visto.rige)} (el botón ${temas.esClaro(visto.clave) ? 'claro' : 'oscuro'} de arriba); ${temas.nombre(visto.rige)}: ` : '';
             const de = tema.base ? `propio, parte de ${temas.nombre(tema.base)}: su de fábrica es el de ${temas.nombre(tema.base)}` : 'de fábrica';
-            h.push(`<h2>${esc(tema.nombre)}<small>${esc(de)} · ${esc(textoDonde(colores.donde(t), colores.raiz(), t))}, y se ve aquí mientras lo eliges</small></h2>`);
-            h.push(vistaPrevia(t));
-            h.push(`<h2>fondos y líneas<small>lo demás sale de ellos: el hover, la fila activa</small></h2>`);
-            h.push(`<div class="te-caja" data-tema="${esc(t)}">`);
-            for (const e of temas.FONDOS) h.push(fila(e, t, ahora, fabrica, propios, !!tema.noche));
-            h.push('</div>');
-            h.push(`<h2>tintas de letra<small>un clic en la paleta la cambia al tiro; se lee bien desde 4,5:1</small></h2>`);
-            h.push(`<div class="te-caja" data-tema="${esc(t)}">`);
-            for (const e of temas.EDITABLES) h.push(fila(e, t, ahora, fabrica, propios, !!tema.noche));
-            h.push('</div>');
-            // el pie del tema: cuántos colores propios tiene, y lo que se le hace (volverlo de fábrica; borrarlo, si es propio)
-            const pie: Boton[] = [];
-            if (n) pie.push({ texto: 'todo de fábrica', accion: 'tema-fabrica', valor: t, icono: I.deshacer,
-                ayuda: tema.base ? `sus colores, los de ${temas.nombre(tema.base)}` : `quitar [temas.${t}]` });
-            if (tema.base) pie.push({ texto: 'borrar tema', accion: 'tema-borrar', valor: t, tono: 'peligro', icono: I.descartar,
-                ayuda: `quitar [temas.${t}]: si un modo o un mundo lo tiene puesto, no se puede` });
-            const cuenta = n ? `${n} propio${n === 1 ? '' : 's'}` : `todo de fábrica: [temas.${esc(t)}] no cambia ningún color`;
-            h.push(pieBotones(pie, { izq: `<span class="dim">${cuenta}</span>`, clase: 'te-pie' }));
-            ctx.pintar(h);
+            const cuenta = n ? `${n} color${n === 1 ? ' propio' : 'es propios'}` : 'ningún color propio';
+            const suyas: Accion[] = [
+                ...t !== visto.clave ? [{ accion: 'tema-usar', icono: I.ver, ayuda: `ponerte ${tema.nombre}: en este modo, a mano (como ⚙ modos › tema), hasta cambiar de modo`, datos: { valor: t } }] : [],
+                ...n || tema.base ? [{ accion: 'tema-menu', icono: I.menu, ayuda: `lo que se puede hacer con ${tema.nombre}`, datos: { valor: t } }] : []];
+            const caja = (es: readonly temas.Editable[]) => `<div class="te-caja" data-tema="${esc(t)}">${es.map(e => fila(e, t, ahora, fabrica, propios, !!tema.noche)).join('')}</div>`;
+            ctx.pintar([secciones([
+                grupo({ clave: 'temas:lista', titulo: 'temas', ayuda: 'los de fábrica y los propios; un clic elige cuál se cambia abajo',
+                    nuevo: botonNuevo({ accion: 'tema-nuevo' }, 'un tema propio: un nombre y el tema del que parte; se elige donde se elige un tema'),
+                    filas: () => nota(`Ves ${esc(temas.nombre(visto.clave))}: ${esc(luz + porQue(visto.por))}.`) + grillaTemas(t, visto.clave, x => Object.keys(colores.de(x)).length > 0) }),
+                grupo({ clave: 'temas:uno', titulo: tema.nombre, ayuda: 'el tema que se cambia, en pequeño', acciones: suyas,
+                    filas: () => nota(`${esc(de)} · ${cuenta} · ${esc(textoDonde(colores.donde(t), colores.raiz(), t))}, y se ve aquí mientras lo eliges`) }),
+            ])
+                // fuera de las secciones: queda pegada arriba mientras se bajan los colores
+                + vistaPrevia(t) + secciones([
+                grupo({ clave: 'temas:fondos', titulo: 'fondos y líneas', ayuda: 'lo demás sale de ellos: el hover, la fila activa', filas: () => caja(temas.FONDOS) }),
+                grupo({ clave: 'temas:tintas', titulo: 'tintas de letra', ayuda: 'un clic en la paleta la cambia al tiro; se lee bien desde 4,5:1', filas: () => caja(temas.EDITABLES) }),
+            ])]);
             atar(t);
         },
-        async accion(accion: string, valor: string): Promise<boolean> {
+        async accion(accion: string, valor: string, msg?: MensajeDia): Promise<boolean> {
             switch (accion) {
                 case 'tema-elegir': elegido = temas.existe(valor) ? valor : undefined; colores.soltar(); enPrueba.clear(); seccion.pintar(); return true;
                 case 'tema-tinta': {
@@ -331,16 +341,17 @@ export const temasSeccion: FabricaSeccion = ctx => {
                     if (tema && tinta) await guardar(tema, tinta, color ? color : null);
                     return true;
                 }
-                case 'tema-fabrica': {
-                    enPrueba.clear();
-                    const e = await colores.deFabrica(valor);
-                    if (ctx.seVe('temas')) seccion.pintar();
-                    if (e) void ui.falla(`telar: no se pudo: ${e}`);
-                    else void ui.estado(`telar: ${temas.nombre(valor)}, todo de fábrica`, 3000);
+                case 'tema-menu': {
+                    const base = temas.de(valor)?.base, propios = Object.keys(colores.de(valor)).length;
+                    const e = await ui.menu([
+                        ...propios ? [{ label: 'todo de fábrica', description: base ? `sus colores, los de ${temas.nombre(base)}` : `quitar [temas.${valor}]`, icono: I.deshacer, color: C.cambiar, como: 'fabrica' }] : [],
+                        ...base ? [{ label: 'borrar el tema…', description: 'si un modo o un mundo lo tiene puesto, no se puede', icono: I.descartar, color: C.quitar, como: 'borrar' }] : [],
+                    ], msg?.donde, temas.nombre(valor));
+                    if (e?.como === 'fabrica') await deFabrica(valor);
+                    if (e?.como === 'borrar') await borrarTema(valor);
                     return true;
                 }
                 case 'tema-nuevo': await nuevo(); return true;
-                case 'tema-borrar': if (valor) await borrarTema(valor); return true;
                 case 'tema-usar': if (temas.existe(valor)) modos.poner('tema', valor); return true;
             }
             return false;

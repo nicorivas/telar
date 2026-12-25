@@ -45,6 +45,13 @@ export function lunesDe(iso: string): string {
 const entre = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
 const hm = (min: number) => `${dos(Math.floor(min / 60))}:${dos(min % 60)}`;
 
+/** Los cambios que lo hacen correr, en palabras: «tareas · qué: completar · quién: !hilo:Faro». "" si solo tiene horario. */
+export function alCambiar(p: cli.JsonPeriodico): string {
+    if (!p.al) return '';
+    const filtros: [string, string[] | undefined][] = [['qué', p.que], ['a qué', p.direccion], ['quién', p.quien]];
+    return [p.al.replace(/^cambio:/, ''), ...filtros.filter(([, v]) => v?.length).map(([k, v]) => `${k}: ${v!.join(', ')}`)].join(' · ');
+}
+
 /** Un grupo de filas: a quién le llegan sus corridas. */
 export interface Grupo {
     clave: string;
@@ -131,7 +138,7 @@ function ayudaCorrida(p: cli.JsonPeriodico, c: cli.JsonCorrida, junta: Junta | u
         falto: 'le tocaba y no hay rastro de que corriera', 'sin-registro': 'en su horario; de antes de que se anotara',
         proxima: 'viene', pausado: 'en su horario, pero está pausado',
     };
-    return [`${p.nombre} · ${fechaCorta(c.dia, false)} ${hm(c.min)}${c.manual ? ' · a mano, fuera de su horario' : ''}`,
+    return [`${p.nombre} · ${fechaCorta(c.dia, false)} ${hm(c.min)}${c.manual ? ' · a mano, fuera de su horario' : ''}${c.por ? ` · por ${c.por}` : ''}`,
         que[c.estado] ?? c.estado, c.resultado ?? '',
         junta ? `llega ${junta.antes} min después de ${junta.con}: si ${agente} sigue trabajando, espera su turno en la casilla` : '',
     ].filter(Boolean).join('\n');
@@ -223,9 +230,9 @@ export function htmlCalendario(cal: Calendario, modo: Modo, sel: string): string
             const cs = (p.corridas ?? []).map(c => {
                 const junta = cal.juntas.get(`${p.nombre}|${c.en}`);
                 const pieza = S.corrida(c.estado, !!junta && c.estado === 'proxima', ayudaCorrida(p, c, junta, agente));
-                return `<span class="cr-c${c.manual ? ' manual' : ''}" style="left:${pos(tDe(d.desde, c), total)}">${S.enLinea(pieza)}</span>`;
+                return `<span class="cr-c${c.manual || c.por ? ' manual' : ''}" style="left:${pos(tDe(d.desde, c), total)}">${S.enLinea(pieza)}</span>`;
             });
-            const nota = !cs.length ? `<span class="cr-nota">${p.activo ? (p.proxima ? `la próxima: ${esc(fechaCorta(p.proxima.slice(0, 10)))} ${esc(p.proxima.slice(11, 16))}` : 'no le toca') : 'pausado'}</span>` : '';
+            const nota = !cs.length ? `<span class="cr-nota">${p.activo ? (p.proxima ? `la próxima: ${esc(fechaCorta(p.proxima.slice(0, 10)))} ${esc(p.proxima.slice(11, 16))}` : p.al ? `al cambiar ${esc(alCambiar(p))}` : 'no le toca') : 'pausado'}</span>` : '';
             const tras = p.despues?.length ? `<span class="cr-tras" title="usa lo que dejan: ${esc(p.despues.join(', '))}">tras ${esc(p.despues.join(', '))}</span>` : '';
             const clases = ['cr-fila', p.nombre === sel ? 'sel' : '', rel.has(p.nombre) ? 'rel' : '', p.activo ? '' : 'pausado'].filter(Boolean).join(' ');
             cuerpo.push(`<div class="${clases}" data-accion="per-sel" data-valor="${esc(p.nombre)}" title="${esc(`${p.descripcion || p.nombre}\nclic: lo que es, de qué depende y qué hacer con él`)}">`
@@ -246,7 +253,7 @@ export function htmlLeyenda(): string {
 
 /** Sus horas en palabras, de lo que se ve en la ventana: «07:00 · 09:00 · 11:00, lun a vie». */
 export function horasDe(cal: Calendario, p: cli.JsonPeriodico): string {
-    const cs = (p.corridas ?? []).filter(c => !c.manual);
+    const cs = (p.corridas ?? []).filter(c => !c.manual && !c.por);
     if (!cs.length) return '';
     const mins = [...new Set(cs.map(c => c.min))].sort((a, b) => a - b);
     const dias = [...new Set(cs.map(c => new Date(`${c.dia}T12:00:00`).getDay()))];

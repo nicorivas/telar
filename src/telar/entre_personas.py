@@ -9,7 +9,7 @@ Cada persona tiene su cuenta en el bus (telar.cuentas) y entre cuentas cruza sol
     directorio.<persona>   sus hilos, que publica su nodo cada tanto: a quién se le puede escribir.
 
 Este módulo es lo que no depende de la conexión: qué se publica, cómo se guarda lo de los demás y qué se
-acepta de un correo que llega. El nodo (telar.ordenes.nodo) y `telar correo enviar` lo usan.
+acepta de un correo que llega. El nodo (telar.ordenes.nodo) y `telar mensaje` a otra persona (telar.ordenes.correo.enviar) lo usan.
 """
 
 from __future__ import annotations

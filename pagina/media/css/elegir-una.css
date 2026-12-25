@@ -1,0 +1,29 @@
+/* Elegir una entre pocas (componentes/elegir-una.ts): las opciones en una línea, que baja si no caben; cada una, su círculo
+   (señalado en el acento, o un aro tenue) y su nombre, sin marco ni fondo propio, como el «sí o no» (si-no.css). La que
+   rige, en el color del texto; las otras, tenues. */
+.elegir-una {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--h-2);
+  line-height: var(--item-alto);
+}
+
+.una-opcion {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0 var(--h-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--texto-tenue);
+  font: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+
+  & > .circulo { align-self: center; }
+  &[aria-pressed="true"] { color: var(--texto); }
+  &[aria-pressed="true"] > .circulo { color: var(--acento); }
+  &:hover { color: var(--texto); }
+  &:focus-visible { outline: none; box-shadow: inset 0 -1px 0 var(--acento); }
+}

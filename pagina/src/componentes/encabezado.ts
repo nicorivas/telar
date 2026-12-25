@@ -36,6 +36,9 @@ export interface ColumnaEncabezado {
     clases?: string[];
     /** su ancho, si sus celdas lo llevan en línea (`width: 12ch`): el mismo */
     ancho?: string;
+    /** en una grilla que corre de lado (componentes/tabla.ts), una de antes del nombre: lo que miden las que van antes que
+     *  ella, para quedar fija después de ellas */
+    previas?: string;
     /** lo que ordena un clic en su nombre (`data-orden-<grupo>`); sin esto, no ordena */
     orden?: string;
 }
@@ -81,7 +84,7 @@ export function celdaEncabezado(c: ColumnaEncabezado, o?: PropsEncabezado['orden
     const icono = !!c.icono && !cabe(c);
     const si = !!c.orden && !!o && c.orden === o.activa;
     const clases = ['enc-celda', ...c.clases ?? [], ...icono ? ['con-icono'] : [], ...c.orden && o ? ['ordena'] : [], ...si ? ['si'] : []];
-    return `<span class="${clases.join(' ')}" data-col="${esc(c.clave)}"${c.icono ? ' data-icono="1"' : ''}${c.ancho ? ` style="width: ${esc(c.ancho)}"` : ''}`
+    return `<span class="${clases.join(' ')}" data-col="${esc(c.clave)}"${c.icono ? ' data-icono="1"' : ''}${c.ancho ? ` style="width: ${esc(c.ancho)}"` : c.previas ? ` style="--tabla-previas: ${esc(c.previas)}"` : ''}`
         + `${c.orden && o ? ` data-orden-${esc(o.grupo)}="${esc(c.orden)}"` : ''} title="${esc(globoEncabezado(c, o))}">`
         + `${c.icono ? `<span class="enc-nombre">${esc(c.nombre)}</span><span class="i enc-icono">${c.icono}</span>` : esc(c.nombre)}</span>`;
 }

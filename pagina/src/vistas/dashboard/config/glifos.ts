@@ -7,11 +7,21 @@
 //     y sus estados (`[glifos.<estilo>]`, telar.glifos). Se afina con los controles y se ve al tiro, en la vista previa
 //     y en la página; «guardar el estilo» lo escribe.
 
+import { nuevo as botonNuevo } from '../../../componentes/acciones';
+import { pieBotones } from '../../../componentes/boton';
+import { elegirUna } from '../../../componentes/elegir-una';
+import { item } from '../../../componentes/item';
+import { secciones } from '../../../componentes/seccion';
+import { siNo } from '../../../componentes/si-no';
 import { esc } from '../../../estilo';
 import * as glifos from '../../../web/glifos';
 import * as modos from '../../../web/modos';
 import * as ui from '../../../web/ui';
-import type { FabricaSeccion } from './seccion';
+import type { MensajeDia } from '../vista';
+import { camposDeConfig } from './campos-config';
+import { grupo, subgrupo } from './grupos';
+import { nota, type FabricaSeccion } from './seccion';
+import { C, I } from '../../../web/iconos';
 
 const { estilo } = glifos;
 
@@ -48,117 +58,110 @@ export const glifosSeccion: FabricaSeccion = ctx => {
     let afinando = '';
     const cual = () => (afinando && estilo.lista().includes(afinando) ? afinando : estilo.puesto());
 
-    const opcion = (accion: string, valor: string, texto: string, activa: boolean, ayuda = '') =>
-        `<a class="${activa ? 'si' : ''}" data-accion="${accion}" data-valor="${esc(valor)}"${ayuda ? ` title="${esc(ayuda)}"` : ''}>${esc(texto)}</a>`;
+    /** Lo que se elige de una lista (la paleta, el gesto de una pieza): un campo, que la abre. Se prueba, como los rangos. */
+    const campos = camposDeConfig({
+        get direccion() { return `config:glifos/${cual()}`; }, titulo: 'el estilo de los glifos', seVe: () => ctx.seVe('glifos'), pintar: () => seccion.pintar(),
+        declarados: () => Object.fromEntries(estilo.parametros().filter(p => p.opciones).map(p => [p.clave, {
+            editable: { tipo: 'lista' as const, nombre: p.nombre, ayuda: p.ayuda, valores: (p.opciones ?? []).map(o => ({ valor: o, nombre: o })) },
+            valor: () => String(estilo.valores(cual())[p.clave] ?? p.base),
+            guardar: async v => { estilo.probar(cual(), p.clave, v); return ''; } }])),
+    });
 
     /** Lo de los glifos que se cambió a mano en el modo puesto (el resto de sus cambios, ⚙ modos). */
     const cambiados = () => Object.keys(modos.cambiosAMano()).filter(k => DEL_MODO.includes(k));
 
-    const delModo = (h: string[]) => {
+    /** Una cosa por fila: su nombre, sus opciones y, si se ajusta, su rango con lo que vale. */
+    const fila = (nombre: string, opciones: string, rango = '', clase = '') => `<span class="${clase}">${esc(nombre)}</span>${opciones}${rango || '<span></span><span></span>'}`;
+
+    const delModo = (): string => {
         const m = modos.puesto();
         const prendidos = glifos.prendidos();
-        h.push(`<h2>en el modo «${esc(m.nombre)}»<small>cada modo dice lo suyo; el modo se elige con su ícono, arriba</small></h2>`);
-        h.push(`<div class="fila">glifos<span class="der">${opcion('gl-modo', 'glifos=no', 'apagados', !prendidos, 'la página como siempre')} · `
-            + `${opcion('gl-modo', 'glifos=si', 'prendidos', prendidos)}</span></div>`);
-        if (!prendidos) {
-            h.push('<div class="fila dim">apagados: ni campo ni glifos en la barra. Lo de abajo se puede afinar igual, y se ve en la vista previa</div>');
-        } else {
-            const iconos = modos.valor('iconos') === 'glifos';
-            h.push(`<div class="fila">íconos de los hilos<span class="der">${opcion('gl-modo', 'iconos=simbolos', 'símbolos', !iconos, 'los de siempre')} · `
-                + `${opcion('gl-modo', 'iconos=glifos', 'glifos', iconos, 'el glifo de cada hilo, con su estado; y su sello en la ficha')}</span></div>`);
-            h.push(`<div class="fila">estilo<span class="der">${estilo.lista().map(e => opcion('gl-modo', `estilo=${e}`, e, estilo.puesto() === e)).join(' · ')}</span></div>`);
+        const n = cambiados().length;
+        const filas = () => {
+            const h = [item({ tituloHtml: siNo({ si: prendidos, texto: 'glifos', accion: 'gl-modo', valor: `glifos=${prendidos ? 'no' : 'si'}`,
+                ayuda: prendidos ? 'un clic los apaga: la página como siempre' : 'un clic los prende' }) })];
+            if (n) h.push(nota(`<span class="tono-atencion">${n === 1 ? 'Un cambio' : `${n} cambios`} en «${esc(m.nombre)}», hasta cambiar de modo.</span>`));
+            if (!prendidos) {
+                h.push(nota('Apagados: ni campo ni glifos en la barra. El estilo, abajo, se puede afinar igual, y se ve en la vista previa.'));
+                return h.join('');
+            }
+            h.push('<div class="gl-pantallas">', fila('íconos de los hilos', elegirUna({ nombre: 'íconos de los hilos', accion: 'gl-modo',
+                elegida: `iconos=${modos.valor('iconos') === 'glifos' ? 'glifos' : 'simbolos'}`, opciones: [{ valor: 'iconos=simbolos', texto: 'símbolos', ayuda: 'los de siempre' },
+                    { valor: 'iconos=glifos', texto: 'glifos', ayuda: 'el glifo de cada hilo, con su estado; y su sello en la ficha' }] })),
+            fila('estilo', elegirUna({ nombre: 'estilo', accion: 'gl-modo', elegida: `estilo=${estilo.puesto()}`, opciones: estilo.lista().map(e => ({ valor: `estilo=${e}`, texto: e })) })), '</div>');
             // el campo, pantalla por pantalla: dónde va y con qué intensidad
-            const m2 = partir(String(modos.valor('campo') ?? ''));
-            const comodin = m2.get('*');
+            const puestas = partir(String(modos.valor('campo') ?? ''));
+            const comodin = puestas.get('*');
             const pantallas: [string, string][] = [...ctx.dashboard.pestanas().map(p => [p.clave, p.nombre] as [string, string]),
                 ['config', 'configuración'], ['conversacion', 'conversación de un hilo'], ['lectura', 'lectura de un hilo'], ['*', 'las demás']];
-            h.push('<div class="fila dim">el campo, por pantalla: una banda arriba, detrás de todo, o nada; y su intensidad</div>');
-            h.push('<div class="gl-pantallas">');
-            for (const [clave, nombre] of pantallas) {
-                const propio = m2.get(clave);
-                const u = propio ?? (clave === '*' ? undefined : comodin) ?? { lugar: 'nada' as glifos.Lugar, intensidad: 1 };
-                const heredado = !propio && clave !== '*' && !!comodin;
-                h.push(`<span class="${heredado ? 'dim' : ''}">${esc(nombre)}${heredado ? ' · como las demás' : ''}</span>`
-                    + `<span>${LUGARES.map(l => opcion('gl-campo', `${clave}=${l}`, l, u.lugar === l)).join(' · ')}</span>`
-                    + (u.lugar !== 'nada'
-                        ? `<input type="range" min="0.05" max="1" step="0.01" value="${u.intensidad}" data-pantalla="${esc(clave)}" title="intensidad">`
-                            + `<output>${u.intensidad.toFixed(2)}</output>`
-                        : '<span></span><span></span>'));
-            }
-            h.push('</div>');
-        }
-        const n = cambiados().length;
-        if (n) {
-            h.push(`<div class="fila gl-afinado">${n === 1 ? 'un cambio' : `${n} cambios`} en «${esc(m.nombre)}», hasta cambiar de modo<span class="der">`
-                + '<a data-accion="gl-modo-guardar" title="dejarlos escritos en este modo">guardar en este modo</a> · '
-                + '<a data-accion="gl-modo-descartar" title="volver a lo que dice el modo">descartar</a></span></div>');
-        }
+            h.push(subgrupo({ clave: 'glifos:pantallas', titulo: 'el campo, por pantalla', ayuda: 'una banda arriba, detrás de todo, o nada; y su intensidad', filas: () => '<div class="gl-pantallas">'
+                + pantallas.map(([clave, nombre]) => {
+                    const propio = puestas.get(clave);
+                    const u = propio ?? (clave === '*' ? undefined : comodin) ?? { lugar: 'nada' as glifos.Lugar, intensidad: 1 };
+                    const heredado = !propio && clave !== '*' && !!comodin;
+                    return fila(`${nombre}${heredado ? ' · como las demás' : ''}`,
+                        elegirUna({ nombre: `el campo en ${nombre}`, accion: 'gl-campo', elegida: `${clave}=${u.lugar}`, opciones: LUGARES.map(l => ({ valor: `${clave}=${l}`, texto: l })) }),
+                        u.lugar === 'nada' ? '' : `<input type="range" min="0.05" max="1" step="0.01" value="${u.intensidad}" data-pantalla="${esc(clave)}" title="intensidad">`
+                            + `<output>${u.intensidad.toFixed(2)}</output>`, heredado ? 'dim' : '');
+                }).join('') + '</div>' }));
+            return h.join('');
+        };
+        return grupo({ clave: 'glifos:modo', titulo: `en el modo «${m.nombre}»`, ayuda: 'cada modo dice lo suyo; el modo se elige con su ícono, arriba', filas,
+            acciones: n ? [{ accion: 'gl-modo-descartar', icono: I.deshacer, ayuda: 'descartar: volver a lo que dice el modo' },
+                { accion: 'gl-modo-guardar', icono: I.guardar, tono: 'atencion', ayuda: 'guardar en este modo: dejarlos escritos' }] : [] });
     };
 
-    const delEstilo = (h: string[]) => {
+    const delEstilo = (): string => {
         const e = cual();
         const vs = estilo.valores(e);
-        const borrador = estilo.enBorrador() === e;
-        h.push(`<h2>estilo «${esc(e)}»<small>${e === estilo.puesto() ? 'el del modo puesto' : 'no es el del modo puesto'}; lo que mueves se ve al tiro</small></h2>`);
-        if (estilo.lista().length > 1) {
-            h.push(`<div class="fila">afinar<span class="der">${estilo.lista().map(x => opcion('gl-afinar', x, x, x === e)).join(' · ')}</span></div>`);
-        }
-        // la vista previa: un trozo del campo y el glifo de un nombre en cada estado
-        h.push('<div class="gl-previa"><canvas id="gl-campo" aria-hidden="true"></canvas><div class="gl-estados">'
-            + ESTADOS.map(([est, nombre, color]) => `<div>${glifos.htmlHilo(muestra, est, 38, e)}<span class="${color}">${esc(nombre)}</span></div>`).join('')
-            + `</div><div class="fila dim">el glifo de <input id="gl-muestra" type="text" value="${esc(muestra)}" spellcheck="false" autocomplete="off" title="el nombre de un hilo: su glifo">`
-            + '</div></div>');
-        h.push(`<div class="fila" id="gl-estado">${filaEstado(e, borrador)}</div>`);
-        // los parámetros, por grupo
-        let grupo = '';
-        for (const p of estilo.parametros()) {
-            if (p.grupo !== grupo) {
-                if (grupo) h.push('</div>');
-                grupo = p.grupo;
-                h.push(`<div class="fila dim gl-grupo">${esc(grupo)}</div><div class="gl-params">`);
-            }
+        const ps = estilo.parametros();
+        const rango = (p: ReturnType<typeof estilo.parametros>[number]) => {
             const v = vs[p.clave] ?? p.base;
-            const fuera = v !== p.base ? ' cambiado' : '';
-            if (p.opciones) {
-                h.push(`<label for="gl-${p.clave}" class="${fuera}" title="${esc(p.ayuda)}">${esc(p.nombre)}</label>`
-                    + `<select id="gl-${p.clave}" data-param="${p.clave}">${p.opciones.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select><span></span>`);
-            } else {
-                const d = decimales(p.paso ?? .01);
-                h.push(`<label for="gl-${p.clave}" class="${fuera}" title="${esc(p.ayuda)}">${esc(p.nombre)}</label>`
-                    + `<input id="gl-${p.clave}" type="range" min="${p.minimo}" max="${p.maximo}" step="${p.paso}" value="${v}" data-param="${p.clave}">`
-                    + `<output>${Number(v).toFixed(d)}</output>`);
-            }
-        }
-        if (grupo) h.push('</div>');
-        if (!estilo.parametros().length) h.push('<div class="fila dim">leyendo los parámetros…</div>');
+            return `<label for="gl-${p.clave}" class="${v !== p.base ? 'cambiado' : ''}" title="${esc(p.ayuda)}">${esc(p.nombre)}</label>`
+                + `<input id="gl-${p.clave}" type="range" min="${p.minimo}" max="${p.maximo}" step="${p.paso}" value="${v}" data-param="${p.clave}">`
+                + `<output>${Number(v).toFixed(decimales(p.paso ?? .01))}</output>`;
+        };
+        const deGrupo = (g: string) => {
+            const suyos = ps.filter(p => p.grupo === g), listas = suyos.filter(p => p.opciones).map(p => p.clave), rangos = suyos.filter(p => !p.opciones);
+            return subgrupo({ clave: `glifos:${g}`, titulo: g, ayuda: `${g}, en el estilo «${e}»`,
+                filas: () => (listas.length ? campos.filas(listas) : '') + (rangos.length ? `<div class="gl-params">${rangos.map(rango).join('')}</div>` : '') });
+        };
+        return grupo({ clave: 'glifos:estilo', titulo: `estilo «${e}»`, ayuda: `${e === estilo.puesto() ? 'el del modo puesto' : 'no es el del modo puesto'}; lo que mueves se ve al tiro`,
+            acciones: [{ accion: 'gl-menu', icono: I.menu, ayuda: 'lo que se puede hacer con este estilo' }],
+            nuevo: botonNuevo({ accion: 'gl-nuevo' }, 'otro estilo, con estos valores'),
+            filas: () => (estilo.lista().length > 1 ? elegirUna({ nombre: 'el estilo que se afina', accion: 'gl-afinar', elegida: e, opciones: estilo.lista().map(x => ({ valor: x, texto: x })) }) : '')
+                // la vista previa: un trozo del campo y el glifo de un nombre en cada estado
+                + '<div class="gl-previa"><canvas id="gl-campo" aria-hidden="true"></canvas><div class="gl-estados">'
+                + ESTADOS.map(([est, nombre, color]) => `<div>${glifos.htmlHilo(muestra, est, 38, e)}<span class="${color}">${esc(nombre)}</span></div>`).join('')
+                + `</div><div class="fila dim">el glifo de <input id="gl-muestra" type="text" value="${esc(muestra)}" spellcheck="false" autocomplete="off" title="el nombre de un hilo: su glifo">`
+                + `</div></div><div id="gl-estado">${estadoDelEstilo(estilo.enBorrador() === e)}</div>`
+                + ([...new Set(ps.map(p => p.grupo))].map(deGrupo).join('') || nota('leyendo los parámetros…')) });
     };
 
-    /** Si el estilo está afinado sin guardar, y lo que se puede hacer con él. */
-    const filaEstado = (e: string, borrador: boolean) =>
-        `${borrador ? '<span class="gl-afinado">afinado, sin guardar</span>' : '<span class="dim">guardado</span>'}<span class="der">`
-        + `${borrador ? '<a data-accion="gl-guardar" title="escribirlo en la configuración">guardar el estilo</a> · <a data-accion="gl-descartar">descartar</a> · ' : ''}`
-        + '<a data-accion="gl-fabrica" title="sus valores, los de fábrica (se ve al tiro; guardar lo deja)">de fábrica</a> · '
-        + '<a data-accion="gl-nuevo" title="otro estilo, con estos valores">estilo nuevo…</a>'
-        + `${e !== 'base' ? ` · <a data-accion="gl-borrar" title="quitar [glifos.${esc(e)}]">borrar</a>` : ''}</span>`;
+    /** Si el estilo está afinado sin guardar, se dice, con qué hacer: nada, si está como está escrito. */
+    const estadoDelEstilo = (borrador: boolean) => !borrador ? '' : pieBotones([
+        { texto: 'guardar el estilo', accion: 'gl-guardar', icono: I.guardar, ayuda: 'escribirlo en la configuración' },
+        { texto: 'descartar', accion: 'gl-descartar', icono: I.deshacer, tono: 'callado', ayuda: 'volver a como está escrito' }],
+    { izq: '<span class="gl-afinado">afinado, sin guardar</span>' });
 
-    /** Lo que no son clics: los rangos, las listas y el nombre de muestra. */
+    /** Lo que no son clics: los rangos y el nombre de muestra. */
     const atar = () => {
-        const raiz = document.getElementById('gl-raiz');
+        const raiz = document.querySelector<HTMLElement>('.v-dia .config-lista');
         if (!raiz) return;
         const cv = raiz.querySelector<HTMLCanvasElement>('#gl-campo');
         if (cv) glifos.muestra(cv, cual());
         glifos.pintarEn(raiz);
-        for (const inp of raiz.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-param]')) {
+        for (const inp of raiz.querySelectorAll<HTMLInputElement>('input[data-param]')) {
             const p = estilo.parametros().find(x => x.clave === inp.dataset.param);
             if (!p) continue;
             const salida = inp.nextElementSibling;
             inp.addEventListener('input', () => {
-                const v = p.opciones ? inp.value : Number(inp.value);
-                if (salida?.tagName === 'OUTPUT') salida.textContent = Number(v).toFixed(decimales(p.paso ?? .01));
+                const v = Number(inp.value);
+                if (salida?.tagName === 'OUTPUT') salida.textContent = v.toFixed(decimales(p.paso ?? .01));
                 estilo.probar(cual(), p.clave, v);
-                // sin repintar la sección (se perdería el control que se arrastra): solo la fila de su estado y la marca
+                // sin repintar la sección (se perdería el control que se arrastra): solo lo que dice su estado y la marca
                 const fila = raiz.querySelector('#gl-estado');
-                if (fila) fila.innerHTML = filaEstado(cual(), true);
+                if (fila && !fila.firstChild) fila.innerHTML = estadoDelEstilo(true);
                 inp.previousElementSibling?.classList.toggle('cambiado', v !== p.base);
             });
         }
@@ -182,20 +185,26 @@ export const glifosSeccion: FabricaSeccion = ctx => {
         });
     };
 
+    const borrar = async (e: string) => {
+        if (await ui.aviso(`¿Borrar el estilo «${e}»? Los modos que lo usen vuelven a «base».`, 'Borrar', { destruye: true }) !== 'Borrar') return;
+        const error = await estilo.borrar(e);
+        if (error) void ui.falla(`telar: no se pudo: ${error}`);
+        afinando = '';
+        pintarSiSeVe();
+    };
+
     const seccion = {
         clave: 'glifos',
         nombre: 'glifos',
         ayuda: 'los glifos de risografía: si hay, dónde va el campo, y su estilo (tintas, vida, gestos, el glifo de cada hilo)',
         abrir: async () => { seccion.pintar(); await estilo.leer(true); pintarSiSeVe(); },
         pintar(): void {
-            const h: string[] = ['<div id="gl-raiz">'];
-            delModo(h);
-            delEstilo(h);
-            h.push('</div>');
-            ctx.pintar(h);
+            campos.usar();
+            ctx.pintar([secciones([delModo(), delEstilo()])]);
+            campos.enfocar();
             atar();
         },
-        async accion(accion: string, valor: string): Promise<boolean> {
+        async accion(accion: string, valor: string, msg?: MensajeDia): Promise<boolean> {
             switch (accion) {
                 case 'gl-modo': {
                     const [k, v] = valor.split('=');
@@ -226,9 +235,13 @@ export const glifosSeccion: FabricaSeccion = ctx => {
                     return true;
                 }
                 case 'gl-descartar': estilo.descartar(); pintarSiSeVe(); return true;
-                case 'gl-fabrica': {
-                    estilo.probarTodos(cual(), Object.fromEntries(estilo.parametros().map(p => [p.clave, p.base])));
-                    pintarSiSeVe();
+                case 'gl-menu': {
+                    const e = await ui.menu([
+                        { label: 'los valores de fábrica', description: 'se ve al tiro; guardar lo deja', icono: I.deshacer, color: C.cambiar, como: 'fabrica' },
+                        ...cual() !== 'base' ? [{ label: 'borrarlo…', description: `quitar [glifos.${cual()}]`, icono: I.descartar, color: C.quitar, como: 'borrar' }] : [],
+                    ], msg?.donde, `estilo «${cual()}»`);
+                    if (e?.como === 'fabrica') { estilo.probarTodos(cual(), Object.fromEntries(estilo.parametros().map(p => [p.clave, p.base]))); pintarSiSeVe(); }
+                    if (e?.como === 'borrar') await borrar(cual());
                     return true;
                 }
                 case 'gl-nuevo': {
@@ -241,15 +254,6 @@ export const glifosSeccion: FabricaSeccion = ctx => {
                     const error = await estilo.guardar(cual(), nombre);
                     if (error) void ui.falla(`telar: no se pudo: ${error}`);
                     else { afinando = nombre; void ui.estado(`telar: estilo «${nombre}» guardado`, 4000); }
-                    pintarSiSeVe();
-                    return true;
-                }
-                case 'gl-borrar': {
-                    const e = cual();
-                    if (await ui.aviso(`¿Borrar el estilo «${e}»? Los modos que lo usen vuelven a «base».`, 'Borrar', { destruye: true }) !== 'Borrar') return true;
-                    const error = await estilo.borrar(e);
-                    if (error) void ui.falla(`telar: no se pudo: ${error}`);
-                    afinando = '';
                     pintarSiSeVe();
                     return true;
                 }

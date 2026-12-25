@@ -1,4 +1,4 @@
-// Los filtros: los grupos de opciones que eligen qué filas de una lista se ven (las de esta semana, las de un área, las
+// Los filtros: los grupos de opciones que eligen qué filas de una lista se ven (las vencidas, las de un área, las
 // mías). Cada opción es una palabra con su cuenta (cuántas filas quedarían si se la eligiera, con lo demás que está
 // filtrado), y la que rige va en el acento. Un clic en la que rige la suelta: el grupo vuelve a lo de siempre (su
 // `siempre`, o ninguna), como el orden. Todo en una fila, tras el ícono padre (`I.filtro`) que dice «lo que sigue filtra»;
@@ -16,7 +16,8 @@
 //
 // Un grupo de varias (`activas`) deja elegir más de una a la vez: rigen todas las que están en el acento, y un clic prende
 // o apaga una sin tocar las demás. Quién lo usa decide qué
-// pasa si no queda ninguna; su `siempre` es la opción que las suelta todas («todas»).
+// pasa si no queda ninguna; su `siempre` es la opción que las suelta todas («todas»). Plegado, su menú queda abierto mientras
+// se eligen (`data-varias`), y en la barra se leen todas las que rigen.
 //
 // Este componente es la marca; lo que hace (esconder filas, recontar, recordar lo elegido) lo atiende la vista que lo
 // usa: le llega `data-accion` (`filtro`) con `data-id` (`grupo:clave`), y con `marcarFiltros` y `contarFiltro` pone la
@@ -36,6 +37,8 @@ export interface OpcionFiltro {
     icono?: string;
     /** la tinta del ícono, un color de la paleta (verde, amarillo, violeta…); sin ella, la de la opción */
     tinta?: string;
+    /** el ícono con que va en el menú de un grupo plegado; en la barra sigue siendo su palabra */
+    marca?: string;
 }
 
 export interface GrupoFiltro {
@@ -70,7 +73,7 @@ const opcion = (g: GrupoFiltro, o: OpcionFiltro, accion: string): string => {
         ? `<span class="filtros-op-nombre i"${o.tinta ? ` style="--filtros-tinta: var(--${esc(o.tinta)})"` : ''}>${o.icono}</span>`
         : `<span class="filtros-op-nombre">${esc(o.nombre)}</span>`;
     return `<button type="button" class="filtros-op${o.icono ? ' con-icono' : ''}${si ? ' si' : ''}${o.cuenta === 0 ? ' cero' : ''}" data-accion="${esc(accion)}"`
-        + ` data-id="${esc(`${g.clave}:${o.clave}`)}" aria-pressed="${si}"${o.icono ? ` data-nombre="${esc(o.nombre)}"` : ''} title="${esc(`${globo}${suelta}`)}">`
+        + ` data-id="${esc(`${g.clave}:${o.clave}`)}" aria-pressed="${si}"${o.icono ? ` data-nombre="${esc(o.nombre)}"` : ''}${o.marca ? ` data-marca="${esc(o.marca)}"` : ''} title="${esc(`${globo}${suelta}`)}">`
         + `${nombre}${o.cuenta === undefined ? '' : ` <span class="filtros-cuenta">${o.cuenta}</span>`}</button>`;
 };
 
@@ -85,31 +88,38 @@ export function filtros(p: PropsFiltros): string {
             + g.opciones.map(o => opcion(g, o, accion)).join('') + (g.plegado ? `<span class="filtros-abrir i">${I.abierto}</span>` : '');
         if (!g.plegado) return `<span class="filtros-grupo" data-grupo="${esc(g.clave)}">${ops}</span>`;
         return `<span class="filtros-grupo plegado" data-grupo="${esc(g.clave)}" data-accion="filtro-abrir" data-id="${esc(g.clave)}"`
-            + ` title="${esc(`${g.nombre}: elegir`)}">${ops}</span>`;
+            + `${g.activas ? ' data-varias="1"' : ''} title="${esc(`${g.nombre}: elegir${g.activas ? ' una o varias' : ''}`)}">${ops}</span>`;
     };
     return `<div class="filtros${p.clase ? ` ${esc(p.clase)}` : ''}">${grupos.map(grupo).join('')}</div>`;
 }
 
-/** Pone la que rige en un grupo, sin redibujar: la marca, `aria-pressed` y lo que dice su globo. */
-export function marcarFiltros(raiz: ParentNode, grupo: string, activa: string, siempre = ''): void {
+/** Lo que el globo dice que hace un clic, al final: se quita para poner lo de ahora, y no va en un menú. */
+const HACE_EL_CLIC = / \(clic: (?:soltarlo|sumarlo)\)$/;
+
+/** Pone la que rige en un grupo (en uno de varias, las que rigen), sin redibujar: la marca, `aria-pressed` y lo que dice su
+ *  globo. */
+export function marcarFiltros(raiz: ParentNode, grupo: string, activa: string | readonly string[], siempre = ''): void {
+    const varias = typeof activa !== 'string';
     for (const b of raiz.querySelectorAll<HTMLElement>(`.filtros-grupo[data-grupo="${CSS.escape(grupo)}"] .filtros-op`)) {
-        const k = (b.dataset.id ?? '').slice(grupo.length + 1), si = k === activa;
+        const k = (b.dataset.id ?? '').slice(grupo.length + 1), si = varias ? activa.includes(k) : k === activa;
         b.classList.toggle('si', si);
         b.setAttribute('aria-pressed', String(si));
-        b.title = b.title.replace(/ \(clic: soltarlo\)$/, '') + (si && k !== siempre ? ' (clic: soltarlo)' : '');
+        b.title = b.title.replace(HACE_EL_CLIC, '') + (k === siempre ? '' : si ? ' (clic: soltarlo)' : varias ? ' (clic: sumarlo)' : '');
     }
 }
 
 /** Lo que dice un grupo ahora (su nombre, sus opciones con la que rige y sus cuentas al día): lo que muestra el menú
- *  de uno plegado. */
-export function leerGrupo(g: HTMLElement): { nombre: string; opciones: { id: string; nombre: string; cuenta?: number; ayuda: string; si: boolean }[] } {
+ *  de uno plegado. `varias`: se puede elegir más de una. */
+export function leerGrupo(g: HTMLElement): { nombre: string; varias: boolean; opciones: { id: string; nombre: string; cuenta?: number; ayuda: string; si: boolean; marca?: string }[] } {
     return {
+        varias: !!g.dataset.varias,
         nombre: g.querySelector('.filtros-nombre')?.textContent ?? '',
         opciones: [...g.querySelectorAll<HTMLElement>('.filtros-op')].map(b => {
             const c = b.querySelector('.filtros-cuenta')?.textContent;
             // la de ícono, por su palabra (`data-nombre`): un menú no dibuja el glifo suelto
             return { id: b.dataset.id ?? '', nombre: b.dataset.nombre ?? b.querySelector('.filtros-op-nombre')?.textContent ?? '', cuenta: c ? Number(c) : undefined,
-                ayuda: b.title.replace(/ \(clic: soltarlo\)$/, ''), si: b.classList.contains('si') };
+                ayuda: b.title.replace(HACE_EL_CLIC, ''), si: b.classList.contains('si'),
+                ...b.dataset.marca ? { marca: b.dataset.marca } : {} };
         }),
     };
 }

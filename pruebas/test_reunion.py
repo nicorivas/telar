@@ -1,4 +1,4 @@
-"""`telar reunion`: el mensaje, el proyecto, el nombre del tab y la plantilla configurable."""
+"""Una reunión (telar.servicios.reuniones): el mensaje, el proyecto, el nombre del tab y la plantilla configurable."""
 
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ from comun import Prueba  # noqa: E402  (pone src/ en el camino)
 
 from telar import config as mod_config
 from telar.config import REUNION_POR_DEFECTO, ErrorDeConfig, escribir_clave
-from telar.ordenes import reunion
+from telar.servicios import reuniones as reunion
 
 UNIDADES = [
-    "operacion/proyectos/arrayan-adopcion-ia",
+    "operacion/proyectos/aurora-adopcion-ia",
     "operacion/proyectos/cordillera-adopcion-ia",
-    "conocimiento/proyectos/arrayan-diagnostico",
+    "conocimiento/proyectos/aurora-diagnostico",
     "negocio/pipeline/tienda-c3",
 ]
 
@@ -26,13 +26,13 @@ class ElProyecto(Prueba):
                          "operacion/proyectos/cordillera-adopcion-ia")
 
     def test_entre_empates_gana_la_primera_del_perfil(self):
-        self.assertEqual(reunion.proyecto_para("Coordinación interna ARRAYAN", UNIDADES),
-                         "operacion/proyectos/arrayan-adopcion-ia")
+        self.assertEqual(reunion.proyecto_para("Coordinación interna AURORA", UNIDADES),
+                         "operacion/proyectos/aurora-adopcion-ia")
 
     def test_y_antes_la_que_tiene_hilo_vivo(self):
         self.assertEqual(
-            reunion.proyecto_para("ARRAYAN", UNIDADES, {"arrayan-diagnostico"}),
-            "conocimiento/proyectos/arrayan-diagnostico",
+            reunion.proyecto_para("AURORA", UNIDADES, {"aurora-diagnostico"}),
+            "conocimiento/proyectos/aurora-diagnostico",
         )
 
     def test_las_palabras_de_siempre_no_encuentran_nada(self):
@@ -63,7 +63,7 @@ class ElMensaje(Prueba):
 
 class ElNombreDelTab(Prueba):
     def test_se_queda_con_lo_que_distingue(self):
-        self.assertEqual(reunion.nombre_del_tab("Coordinación interna ARRAYAN", "12:00"), "◷ 12:00 ARRAYAN")
+        self.assertEqual(reunion.nombre_del_tab("Coordinación interna AURORA", "12:00"), "◷ 12:00 AURORA")
 
     def test_si_no_queda_nada_usa_el_titulo(self):
         self.assertEqual(reunion.nombre_del_tab("Daily", "9:00"), "◷ 9:00 Daily")
