@@ -3,7 +3,9 @@
 Todo lo que se le hace a un hilo suelto vive aquí, con un verbo por operación:
 
     telar hilo vincular proyectos/faro     asociarlo a una carpeta del repositorio
-    telar hilo desvincular                 soltar esa asociación
+    telar hilo vincular --propuesto        a la carpeta que telar le propone (la dice `telar hilo ver`), colgado del
+                                           hilo de esa unidad si ya tiene uno (telar.vinculo_solo)
+    telar hilo desvincular                 soltar esa asociación; telar no lo vuelve a vincular solo
     telar hilo renombrar «Faro»            renombrarlo, y mover con él lo que telar sabía
     telar hilo adoptar [«faro»]            recoger el estado que quedó en otro nombre
     telar hilo prioridad 1|2|3|ninguna     prioridad manual, para ordenar
@@ -16,7 +18,8 @@ Todo lo que se le hace a un hilo suelto vive aquí, con un verbo por operación:
     telar hilo hijo «Mobile» --esfuerzo low|medium|high|xhigh …   su agente arranca con ese esfuerzo (también
                                            al retomarlo); sin la opción, el de siempre
     telar hilo hijo «Mobile» --efimero …   el hijo se cierra solo, archivado, cuando terminó su trabajo
-                                           (telar.efimeros): para una tarea de una vez
+                                           (telar.efimeros): para una tarea de una vez. Desde el hilo de un
+                                           proyecto es lo de fábrica, salvo con --rama; --no-efimero, que quede
     telar hilo fusionar «Mobile» [--seguir] [--mensaje "…"]   fusionar la rama de ese hijo en la de este hilo
                                            (prueba antes, sin tocar nada) y cerrarlo, archivarlo y borrar su
                                            worktree; con --seguir, fusiona lo commiteado y lo deja trabajando
@@ -44,8 +47,10 @@ Todo lo que se le hace a un hilo suelto vive aquí, con un verbo por operación:
     telar hilo olvidar                     borrar lo que telar sabía de él
     telar hilo dormir [--seco]             cerrar su agente y dejar su ventana esperando, en su lugar de la lista
                                            (el nodo lo hace solo tras `[hilos] dormir_tras` sin actividad: telar.dormir);
-                                           con --seco, por qué cada hilo de aquí se dormiría o no, y cada efímero se
-                                           cerraría o no
+                                           con --seco, por qué cada hilo de aquí se dormiría o no, si se archivaría
+                                           solo (`[hilos] archivar_tras`: telar.archivar) y cada efímero se cerraría o
+                                           no; además, qué carpeta se le pondría o propondría a cada uno sin carpeta
+                                           (telar.vinculo_solo) y qué entradas muertas del registro se archivarían
     telar hilo efimero [no]                que se cierre solo, archivado, cuando termine su trabajo (telar.efimeros);
                                            «no» lo deja de ser. Escribirle (la persona) también lo deja de ser
     telar hilo despertar [--texto "…"] [--maquina M]   retomar su agente con ese primer mensaje: el de uno dormido,
@@ -64,6 +69,10 @@ Todo lo que se le hace a un hilo suelto vive aquí, con un verbo por operación:
                                            no llega, aquí sigue como estaba). Pedido por el agente
                                            del hilo, se va cuando termina su turno. Con --sesion, esa
                                            conversación aunque telar no la tenga anotada
+    telar hilo migrar [--si] [--salvo «Faro»]… [--deshacer]   los hijos de los agentes residentes, que no tienen subhilos
+                                           (telar.jerarquia): cuáles pasan a ser el hilo de su proyecto, cuáles a colgar
+                                           de él y cuáles al archivo, uno por uno y por qué. Sin --si (o con --seco) solo
+                                           lo dice; --salvo deja uno como está; --deshacer devuelve lo que tenían
     telar hilo ver                         lo mismo que `telar hilos` para uno solo
     telar hilo leer [«Faro»] [--ultimos N] [--maquina M]   lo último que pasó en ese hilo (de esa máquina, por el bus): lo que se le pidió y
                                            lo que respondió su agente (5 turnos si no se dice)
@@ -93,12 +102,13 @@ arriba» le toca al hilo equivocado más seguido de lo que parece.
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-from telar import lectura
+from telar import hilo_unidad, lectura
 from telar.modelo import Hilo, Prioridad
 from telar.agente import ErrorDeAgente
 from telar.agente.base import panel_del_entorno
@@ -140,6 +150,7 @@ VERBOS = (
     "contexto",
     "borradores",
     "caidos",
+    "migrar",
 )
 
 
@@ -168,9 +179,11 @@ def main(argv: list[str], ctx) -> int:
         help="la carpeta, el nombre nuevo, el hilo que se adopta, la prioridad o las etiquetas; en los verbos sin valor, el hilo",
     )
     p.add_argument("--hilo", default="", help="sobre cuál actuar (por defecto, este)")
+    p.add_argument("--propuesto", action="store_true", help="con vincular: a la carpeta que telar le propone (telar.vinculo_solo)")
     p.add_argument("--cerrar", action="store_true", help="al archivar, cerrar además el hilo")
     p.add_argument("--si", action="store_true", help="con llevar: seguir aunque haya trabajo sin subir; con seguir: "
-                                                     "tomarlo y abrirlo aquí (sin --si, solo dice lo que falta)")
+                                                     "tomarlo y abrirlo aquí (sin --si, solo dice lo que falta); con "
+                                                     "migrar: hacerlo (sin --si, solo dice qué haría)")
     p.add_argument("--subir", action="store_true", help="con llevar: commitear lo suyo sin commitear (solo eso) y "
                                                         "subirlo antes de llevarlo")
     p.add_argument("--sesion", default="",
@@ -187,7 +200,12 @@ def main(argv: list[str], ctx) -> int:
     p.add_argument("--json", action="store_true", help="el hilo resultante, en una línea")
     p.add_argument("--horas", type=float, default=6, help="con caidos: vistos vivos en estas últimas horas")
     p.add_argument("--seco", action="store_true",
-                   help="con caidos: solo decir cuáles reabriría; con dormir: por qué cada hilo de aquí se dormiría o no")
+                   help="con caidos: solo decir cuáles reabriría; con dormir: por qué cada hilo de aquí se dormiría o no; "
+                        "con migrar: solo decir qué haría (es lo de siempre, sin --si)")
+    p.add_argument("--deshacer", action="store_true",
+                   help="con migrar: devolverle a cada hilo migrado lo que tenía (con --seco, solo decirlo)")
+    p.add_argument("--salvo", action="append", default=[], metavar="HILO",
+                   help="con migrar: dejar ese hilo como está (se puede repetir)")
     p.add_argument("--aqui", action="store_true",
                    help="con despertar: lo que corre el ⏎ en la ventana de un hilo dormido (despierta aunque no esté anotado)")
     p.add_argument("--ruta", action="store_true", help="con relevo: solo decir dónde va el relevo de este hilo")
@@ -201,8 +219,9 @@ def main(argv: list[str], ctx) -> int:
                    help="con hijo: que trabaje en su propia rama y su worktree (sin nombre, el del hijo)")
     p.add_argument("--esfuerzo", choices=ESFUERZOS, default="",
                    help="con hijo: el esfuerzo con que arranca su agente (sin la opción, el de siempre)")
-    p.add_argument("--efimero", action="store_true",
-                   help="con hijo: que se cierre solo, archivado, cuando termine su trabajo (telar.efimeros)")
+    p.add_argument("--efimero", action=argparse.BooleanOptionalAction, default=None,
+                   help="con hijo: que se cierre solo, archivado, cuando termine su trabajo (telar.efimeros), o que no. Sin "
+                        "la opción: sí, si este es el hilo de un proyecto y el hijo no lleva --rama")
     p.add_argument("--seguir", action="store_true", help="con fusionar: fusionar lo commiteado y dejar al hijo trabajando")
     p.add_argument("--mensaje", default="", help="con fusionar: el mensaje del commit de fusión")
     p.add_argument("--forzar", action="store_true", help="con descartar: aunque pierda trabajo sin fusionar")
@@ -228,6 +247,8 @@ def main(argv: list[str], ctx) -> int:
         return _borradores(ctx, o)
     if o.verbo == "caidos":
         return _caidos(ctx, o)
+    if o.verbo == "migrar":
+        return _migrar(ctx, o)
     if o.verbo == "despertar" and o.aqui:
         # el ⏎ en la ventana de un hilo dormido: lo despierta reemplazando ese panel (y con él, este proceso)
         from telar import dormir
@@ -238,6 +259,8 @@ def main(argv: list[str], ctx) -> int:
         return dormir.despertar_aqui(ctx.config, nombre, o.texto)
     if o.verbo == "dormir" and o.seco:
         return _dormir_seco(ctx, o)
+    if o.propuesto and (o.verbo != "vincular" or o.valor):
+        return _comun.queja("--propuesto va con vincular, sin carpeta: telar hilo vincular --propuesto [--hilo «Faro»]")
     if o.valor and o.verbo in SIN_VALOR:
         # `telar hilo olvidar X` actuaba sobre el hilo actual e ignoraba X: lo suelto es el hilo
         if o.hilo:
@@ -293,11 +316,24 @@ def main(argv: list[str], ctx) -> int:
         _adelantar(est, o, hilo.nombre, ctx.config.raiz)
     if o.verbo == "ver":
         pass
+    elif o.verbo == "vincular" and o.propuesto and dueno:
+        pass  # lo hizo su dueño, y lo dijo: aquí llega con lo próximo que publique
+    elif o.verbo == "vincular" and o.propuesto:
+        from telar import vinculo_solo
+
+        try:
+            print(vinculo_solo.aceptar(ctx, tel, hilo.nombre))
+        except RuntimeError as e:
+            return _comun.queja(str(e))
     elif o.verbo == "vincular":
         relativa, problema = _ruta_en_raiz(o.valor or ".", ctx.config.raiz)
         if relativa is None:
             return _comun.queja(problema)
         est.vincular(hilo.nombre, relativa)
+        if not dueno:
+            from telar import vinculo_solo
+
+            vinculo_solo.al_vincular(est, hilo.nombre, relativa)
         arquetipo, _ = lectura.ubicar(ctx.perfil, ctx.config.raiz, relativa, mapa=tel.unidades)
         print(f"«{hilo.nombre}» → {relativa}")
         if arquetipo is None:
@@ -311,7 +347,12 @@ def main(argv: list[str], ctx) -> int:
             print(_comun.tenue(f"  arquetipo: {arquetipo.nombre}"))
     elif o.verbo == "desvincular":
         est.desvincular(hilo.nombre)
-        print(f"«{hilo.nombre}» queda sin carpeta")
+        suelto = ""
+        if not dueno:
+            from telar import vinculo_solo
+
+            suelto = vinculo_solo.al_desvincular(est, hilo.nombre)
+        print(f"«{hilo.nombre}» queda sin carpeta" + (f", y ya no cuelga de «{suelto}»" if suelto else ""))
     elif o.verbo == "renombrar":
         if not o.valor:
             return _comun.queja("telar hilo renombrar <nombre nuevo>")
@@ -352,6 +393,10 @@ def main(argv: list[str], ctx) -> int:
         valor = o.valor.strip()
         if not valor:
             return _comun.queja("¿de cuál? «telar hilo padre Telar», o «ninguno» para soltarlo")
+        from telar import jerarquia
+
+        if valor not in ("ninguno", "ninguna") and (motivo := jerarquia.sin_subhilos(ctx.config, est, valor)):
+            return _comun.queja(motivo)
         try:
             est.colgar(hilo.nombre, "" if valor in ("ninguno", "ninguna") else valor)
         except ValueError as e:
@@ -369,8 +414,13 @@ def main(argv: list[str], ctx) -> int:
             for hijo in est.hijos(hilo.nombre):
                 if hijo not in est.archivados():
                     main(["archivar", "--con-hijos", "--sin-avisar", *(["--cerrar"] if o.cerrar else []), "--hilo", hijo], ctx)
+        # antes de cerrarlo: la copia de su conversación, si puede ser el de su unidad (si es de otra máquina, la guarda
+        # ella, que es la que corre esto allá)
+        guardada = "" if dueno or hilo.remoto else _guardar_copia(ctx, tel, hilo)
         est.archivar(hilo.nombre)
         print(f"archivado «{hilo.nombre}»" + _sesiones(hilo))
+        if guardada:
+            print(_comun.tenue(f"  {guardada}"))
         if not o.sin_avisar:
             _avisar_al_padre(ctx, est, hilo.nombre, "se archivó: terminó lo suyo, o lo dejó para después")
         if o.cerrar and dueno:
@@ -450,7 +500,15 @@ def main(argv: list[str], ctx) -> int:
 
 def _ver(hilo, tel: _comun.Telar) -> None:
     print(_comun.fuerte(hilo.nombre) + "  " + _comun.tenue(f"id {hilo.id}"))
-    print(f"  carpeta: {_comun.ruta_relativa(hilo.ruta, tel.raiz) or '— sin vincular'}")
+    perdida = hilo.vinculado and hilo.vinculo is not None and not hilo.remoto and not hilo.vinculo.exists()
+    print(f"  carpeta: {_comun.ruta_relativa(hilo.ruta, tel.raiz) or '— sin vincular'}" + ("  (ya no existe)" if perdida else ""))
+    from telar import vinculo_solo
+
+    anotado = tel.solos.get(hilo.nombre) or {}
+    if propuesta := vinculo_solo.json_propuesta(anotado, hilo.vinculado):
+        print(f"  carpeta propuesta: {propuesta['unidad']}, porque {propuesta['motivo']}" + _comun.tenue("  (telar hilo vincular --propuesto)"))
+    for x in anotado.get("historia") or ():
+        print(_comun.tenue(f"  {str(x.get('cuando') or '').replace('T', ' ')[:16]}  {x.get('que')}"))
     print(f"  vivo: {'sí' if tel.vivo(hilo) else 'no'}" + ("  ·  archivado" if hilo.archivado else ""))
     print(f"  atención: {hilo.atencion.value}")
     if hilo.prioridad:
@@ -648,16 +706,15 @@ def padre_de(est, hilo: str) -> str:
     return est.padre(hilo)
 
 
-#: cómo anota un periódico que abrió un hilo (telar.periodicos, `por=`): quien lo abrió, pero no un hilo
-POR_PERIODICO = "periódico "
-
 
 def padre_que_lee(est, hilo: str) -> str:
-    """El padre de `hilo` al que se le puede avisar: el de `padre_de`, salvo que sea el periódico que lo abrió
-    («periódico a-solas»). Ese no es un hilo y nadie lee su casilla: los avisos de cada turno quedaban ahí, huérfanos.
+    """El padre de `hilo` al que se le puede avisar: el de `padre_de`, salvo que sea el periódico o la tarea que lo abrió
+    («periódico a-solas»). Eso no es un hilo y nadie lee su casilla: los avisos de cada turno quedaban ahí, huérfanos.
     Si el periódico declara un padre (`padre` en su definición), el hilo cuelga de ese y el aviso le llega."""
+    from telar import estado as mod_estado
+
     padre = padre_de(est, hilo)
-    return "" if padre.startswith(POR_PERIODICO) else padre
+    return padre if mod_estado.es_un_hilo(padre) else ""
 
 
 def _avisar_al_padre(ctx, est, hilo: str, que: str) -> None:
@@ -683,6 +740,12 @@ def _hijo(ctx, tel, padre, o) -> int:
     nombre = " ".join(o.valor.split())
     if not nombre:
         return _comun.queja("¿cómo se llama? telar hilo hijo «Mobile» --texto \"…\"")
+    from telar import jerarquia
+
+    pedida = (_ruta_en_raiz(o.carpeta, ctx.config.raiz)[0] or "") if o.carpeta else ""
+    unidad = pedida if pedida and pedida in lectura.indice(ctx.perfil, ctx.config.raiz) else ""
+    if motivo := jerarquia.sin_subhilos(ctx.config, tel.estado, padre.nombre, unidad):
+        return _comun.queja(motivo)
     if any(h.nombre == nombre and tel.vivo(h) for h in tel.hilos):
         return _comun.queja(f"ya hay un hilo «{nombre}» abierto: colgarlo es `telar hilo padre {padre.nombre} --hilo {nombre}`")
     if problema := _choca(ctx, tel, nombre):
@@ -697,7 +760,7 @@ def _hijo(ctx, tel, padre, o) -> int:
         if relativa is None:
             return _comun.queja(problema)
     else:
-        relativa = est.vinculos().get(padre.nombre, "")
+        relativa = hilo_unidad.relativa_de_trabajo(ctx.config, est.vinculos().get(padre.nombre, ""))
     carpeta = None
     if relativa:
         carpeta = Path(relativa) if Path(relativa).is_absolute() else Path(ctx.config.raiz) / relativa
@@ -730,8 +793,12 @@ def _hijo(ctx, tel, padre, o) -> int:
                                     f"/ramas dicen cómo.\n\n" if lugar else "")
                                  + texto.strip())
     lanz = lanzar.para_hilo(ctx.config, nombre, carpeta, encargo or "")
-    efimero = bool(getattr(o, "efimero", False))
     from telar import efimeros
+
+    # los subhilos de un hilo de proyecto hacen un encargo y se van; el que trabaja en una rama se archiva al fusionarla
+    efimero = getattr(o, "efimero", None)
+    if efimero is None:
+        efimero = not o.rama and bool(hilo_unidad.es_de_proyecto(ctx, tel, padre.nombre))
 
     if efimero:
         # antes de abrir su ventana: su primer prompt (el encargo) puede llegar al gancho antes de que esto termine
@@ -923,7 +990,7 @@ def _adelantar(est, o, nombre: str, raiz) -> None:
             pass
     elif o.verbo in ("publicar", "privar") and "publico" in publica:
         est.adelantar_ajeno(nombre, publico=o.verbo == "publicar")
-    elif o.verbo in ("vincular", "desvincular") and "vinculo" in publica:
+    elif o.verbo in ("vincular", "desvincular") and "vinculo" in publica and not getattr(o, "propuesto", False):
         relativa = _ruta_en_raiz(o.valor or ".", raiz)[0] if o.verbo == "vincular" else ""
         if relativa is not None:
             est.adelantar_ajeno(nombre, vinculo=relativa)
@@ -934,6 +1001,7 @@ def _al_dueno(ctx, dueno: str, o, nombre: str) -> str:
     from telar import bus as mod_bus
 
     argv = [o.verbo, *([o.valor] if o.valor else []), "--hilo", nombre, *(["--cerrar"] if o.cerrar else []),
+            *(["--propuesto"] if getattr(o, "propuesto", False) else []),
             *(["--texto", o.texto] if o.verbo == "despertar" and getattr(o, "texto", "") else [])]
     r = mod_bus.pedir(ctx.config, dueno, "hilo", {"argv": argv}, espera=60)
     if not r.get("ok"):
@@ -944,6 +1012,24 @@ def _al_dueno(ctx, dueno: str, o, nombre: str) -> str:
         ultima = (r.get("error_salida", "").strip().splitlines() or ["falló"])[-1].removeprefix("telar: ")
         return f"en {dueno}: {ultima}"
     return ""
+
+
+def _guardar_copia(ctx, tel: _comun.Telar, hilo) -> str:
+    """Al archivar un hilo que puede ser el de su unidad: la copia de sus conversaciones (telar.copias), para retomarlo
+    aunque su agente las borre. Lo que pasó, en una línea; "" si no hay nada que guardar. Que falle no impide archivar."""
+    from telar import copias
+    from telar.replica import mb
+
+    if not hilo_unidad.puede(tel, hilo):
+        return ""
+    try:
+        hechas = copias.del_hilo(ctx.config, tel.estado, hilo.nombre)
+    except copias.ErrorDeCopia as e:
+        return f"{e}: si su agente la borra, no se podrá retomar"
+    if not hechas:
+        return ""
+    return (f"copia de {'su conversación' if len(hechas) == 1 else f'sus {len(hechas)} conversaciones'}: "
+            f"{mb(sum(d['comprimida'] for d in hechas))} (de {mb(sum(d['bytes'] for d in hechas))})")
 
 
 def _cerrar(ctx, tel: _comun.Telar, hilo, aparte: bool = False) -> int:
@@ -1754,7 +1840,8 @@ def _caidos(ctx, o) -> int:
     fallas = 0
     for h in lista:
         # cada uno con el telar al día: retomar abre ventanas y cambia lo que está vivo
-        fallas += _retomar(ctx, _comun.tejer(ctx, con_ficha=False), h) != 0
+        # sin la nota de lo que cambió (telar.novedades): son varios a la vez, y cada una le abriría un turno a su agente
+        fallas += _retomar(ctx, _comun.tejer(ctx, con_ficha=False), h, con_nota=False) != 0
     print(f"reabiertos {len(lista) - fallas} de {len(lista)}")
     return 1 if fallas else 0
 
@@ -1799,6 +1886,85 @@ def _despertar(ctx, tel: _comun.Telar, hilo, o) -> tuple[int, dict]:
     return 0, r
 
 
+#: cómo se titula cada propuesta de la migración
+_MIGRAR = {"pm": "pasan a ser el hilo de su proyecto", "subhilo": "pasan a colgar del hilo de su proyecto",
+           "archivo": "al archivo", "no-calza": "no calzan: hay que preguntarlo",
+           "alla": "lo que les toca lo dice su máquina", "despues": "después: ahora no se tocan"}
+
+
+def _migrar(ctx, o) -> int:
+    """`telar hilo migrar`: los hijos de los agentes residentes, a donde les toca (telar.jerarquia)."""
+    from telar import bus as mod_bus
+    from telar import jerarquia
+
+    if o.valor or o.hilo:
+        return _comun.queja("migrar los recorre todos: para dejar uno como está, --salvo «hilo»")
+    if o.si and (o.seco or o.deshacer):
+        return _comun.queja("--si va sin --seco ni --deshacer")
+    if o.deshacer and o.salvo:
+        return _comun.queja("--deshacer los devuelve todos: --salvo no va")
+    try:
+        if o.deshacer:
+            return _deshacer_migracion(o, jerarquia.deshacer(ctx, seco=o.seco))
+        filas = jerarquia.aplicar(ctx, salvo=o.salvo) if o.si else jerarquia.proponer(ctx, salvo=o.salvo)
+    except jerarquia.ErrorDeMigracion as e:
+        return _comun.queja(str(e))
+    fallas = sum(1 for f in filas if f.error)
+    for nombre in o.salvo:
+        if not any(f.hilo == nombre for f in filas):
+            print(f"telar: --salvo «{nombre}»: no es hijo de ningún agente residente", file=sys.stderr)
+    if o.json:
+        maquina = mod_bus.maquina(ctx.config) if mod_bus.hay_bus(ctx.config) else ""
+        _comun.escribir_json(jerarquia.json_filas(filas, aplicado=o.si, maquina=maquina))
+        return 1 if fallas else 0
+    if not filas:
+        print(_comun.tenue("ningún hilo cuelga de un agente residente: no hay nada que migrar"))
+        return 0
+    for maquina in dict.fromkeys(f.maquina for f in filas):
+        if maquina:
+            print(_comun.fuerte(f"en {maquina}") + _comun.tenue(" · se migran allá (telar hilo migrar, en esa máquina)"))
+        for propuesta in jerarquia.PROPUESTAS:
+            suyas = [f for f in filas if f.maquina == maquina and f.propuesta == propuesta]
+            if not suyas:
+                continue
+            print(_comun.fuerte(f"{_MIGRAR[propuesta]} ({len(suyas)})"))
+            for f in suyas:
+                marca = "✕" if f.error else "✓" if f.hecho else "→" if f.cambia else "·"
+                sera = f" · le tocaría: {_MIGRAR[f.seria]}" if f.seria else ""
+                print(f"  {marca} {f.hilo}  " + _comun.tenue(f"({f.estado}, de {f.padre}) {f.razon}{sera}"))
+                if f.error:
+                    print(_comun.rojo(f"    no se hizo: {f.error}"))
+    cambian = sum(1 for f in filas if f.cambia and not f.maquina)
+    if o.si:
+        print(f"{_comun.plural(sum(1 for f in filas if f.hecho), 'hilo migrado', 'hilos migrados')}"
+              + (f", {fallas} sin poder" if fallas else "") + _comun.tenue(" · telar hilo migrar --deshacer los devuelve"))
+    else:
+        print(_comun.tenue(f"nada cambió · telar hilo migrar --si mueve {cambian} de aquí" if cambian
+                           else "nada cambió · aquí no hay nada que mover ahora"))
+    return 1 if fallas else 0
+
+
+def _deshacer_migracion(o, hechos: list[dict]) -> int:
+    fallas = sum(1 for x in hechos if x["error"])
+    if o.json:
+        _comun.escribir_json({"seco": o.seco, "hilos": hechos})
+        return 1 if fallas else 0
+    if not hechos:
+        print(_comun.tenue("no hay ninguna migración que deshacer"))
+        return 0
+    nombres = {"padre": "su padre", "vinculo": "su carpeta", "archivado": "si estaba archivado"}
+    for x in hechos:
+        partes = [nombres[c] for c in x["vuelve"]] + (["su ventana, dormida"] if x["ventana"] else [])
+        print(f"{'✕' if x['error'] else '→' if o.seco else '✓'} {x['hilo']}: "
+              + (("vuelve " if partes else "nada que devolver") + ", ".join(partes))
+              + (f" · cambió después, no se toca: {', '.join(nombres[c] for c in x['quedan'])}" if x["quedan"] else ""))
+        if x["error"]:
+            print(_comun.rojo(f"    {x['error']}"))
+    if o.seco:
+        print(_comun.tenue("nada cambió · sin --seco, se devuelve"))
+    return 1 if fallas else 0
+
+
 def _efimero(est, hilo, valor: str) -> int:
     """`telar hilo efimero [no]`: que se cierre solo cuando termine su trabajo (telar.efimeros), o ya no. Declarado así
     en medio de una conversación, lo que la persona le escriba después lo deja de ser, como siempre."""
@@ -1823,10 +1989,10 @@ def _efimero(est, hilo, valor: str) -> int:
 
 
 def _dormir_seco(ctx, o) -> int:
-    """Por qué cada hilo de aquí se dormiría ahora o no (las reglas de telar.dormir, la primera que no se cumple)."""
-    from telar import dormir
-
-    from telar import efimeros
+    """Por qué cada hilo de aquí se dormiría ahora o no (las reglas de telar.dormir, la primera que no se cumple), y si se
+    archivaría (telar.archivar). Y de los que no tienen carpeta, la que se le pondría (telar.vinculo_solo); y las entradas
+    muertas del registro, que se archivarían."""
+    from telar import archivar, dormir, efimeros, lectura, vinculo_solo
 
     tel = _comun.tejer(ctx, con_ficha=False)
     tras = ctx.config.hilos.dormir_tras
@@ -1834,21 +2000,43 @@ def _dormir_seco(ctx, o) -> int:
     obs = dormir.observar(ctx.config, tel, completo=True)
     # los efímeros (telar.efimeros): si se cerrarían, y si no, por qué. Uno que se cerraría no se duerme
     cierre = efimeros.explicar(ctx.config, tel, observaciones=obs)
+    archivo = archivar.explicar(ctx.config, tel, obs, unidades=lambda: lectura.indice(ctx.perfil, ctx.config.raiz))
+    archivar_tras = ctx.config.hilos.archivar_tras
     for ob in obs:
         motivo = dormir.por_que_no(ob, tras)
         efimero = cierre.get(ob.nombre)
-        filas.append({"hilo": ob.nombre, "dormiria": not motivo and not (efimero and efimero["cerraria"]),
-                      "motivo": motivo, "pid": ob.agente.pid if ob.agente else None, "efimero": efimero})
+        sale = bool(efimero and efimero["cerraria"]) or archivo[ob.nombre]["archivaria"]
+        filas.append({"hilo": ob.nombre, "dormiria": not motivo and not sale, "motivo": motivo,
+                      "pid": ob.agente.pid if ob.agente else None, "efimero": efimero, "archivo": archivo[ob.nombre]})
+    vinculos = vinculo_solo.explicar(ctx, tel)
+    muertas = [{"hilo": h, "archivaria": not motivo, "motivo": motivo} for h, motivo in sorted(archivar.muertas(ctx.config, tel).items())]
     if o.json:
-        return _comun.escribir_json({"dormir_tras": tras, "efimero_tras": efimeros.TRAS, "hilos": filas})
-    print(_comun.tenue(f"dormir_tras = {tras / 60:g} min" if tras else "dormir_tras = 0: nunca"))
+        return _comun.escribir_json({"dormir_tras": tras, "efimero_tras": efimeros.TRAS, "archivar_tras": archivar_tras,
+                                     "hilos": filas, "vincular_solo": ctx.config.hilos.vincular_solo,
+                                     "vinculos": [d.json() for d in vinculos], "muertas": muertas})
+    print(_comun.tenue(f"dormir_tras = {tras / 60:g} min" if tras else "dormir_tras = 0: nunca")
+          + _comun.tenue(f" · archivar_tras = {archivar_tras / 86400:g} días" if archivar_tras else " · archivar_tras = 0: nunca"))
     for f in filas:
         e = f["efimero"]
         if e and e["cerraria"]:
             print(f"✕ {f['hilo']}: efímero, se cerraría")
             continue
+        if f["archivo"]["archivaria"]:
+            print(f"⏸ {f['hilo']}: se archivaría")
+            continue
         print(f"{'◌' if f['dormiria'] else '·'} {f['hilo']}: {'se dormiría' if f['dormiria'] else f['motivo']}"
-              + (_comun.tenue(f" · efímero, no se cierra: {e['motivo']}") if e else ""))
+              + (_comun.tenue(f" · efímero, no se cierra: {e['motivo']}") if e else "")
+              + (_comun.tenue(f" · no se archiva: {f['archivo']['motivo']}") if archivar_tras else ""))
+    if vinculos:
+        print(_comun.fuerte("sin proyecto"))
+    for d in vinculos:
+        donde = f" (colgaría de «{d.padre}»)" if d.padre else " (sería el hilo de la unidad)"
+        print({"vincular": f"→ {d.hilo}: se vincularía a {d.unidad}{donde}: {d.motivo}",
+               "proponer": f"? {d.hilo}: se le propondría {d.unidad}{donde}: {d.motivo}"}.get(d.accion, f"· {d.hilo}: {d.motivo}"))
+    if muertas:
+        print(_comun.fuerte("sin ventana, ni conversación en disco, ni copia"))
+    for m in muertas:
+        print(f"⏸ {m['hilo']}: se archivaría" if m["archivaria"] else f"· {m['hilo']}: {m['motivo']}")
     return 0
 
 
@@ -1906,16 +2094,26 @@ def _retomar_alla(ctx, est, hilo, maquina: str, mensaje: str = "") -> int:
     return 0
 
 
-def _retomar(ctx, tel: _comun.Telar, hilo, mensaje: str = "") -> int:
+def _retomar(ctx, tel: _comun.Telar, hilo, mensaje: str = "", *, con_nota: bool = True) -> int:
     """Sacarlo del archivo y reabrirlo tal como estaba: su carpeta, su agente, su conversación.
 
     Es la otra mitad de archivar con --cerrar. El tab se cerró y la conversación quedó en
     disco con el id que telar le dio al abrirla; retomar la reabre con `--resume` en vez
     de pedirle a nadie que busque el id y lo escriba. Si el hilo sigue vivo, solo se va a él.
+    El de una unidad que llevaba días quieto recibe antes de `mensaje` lo que cambió en ella (telar.novedades), salvo sin
+    `con_nota`.
     """
     est = tel.estado
     # uno archivado aquí que el bus dice de otra máquina (con su conversación): se retoma allá, no la copia de aquí
     de_otra = getattr(tel, "de_otra", {}).get(hilo.nombre, "")
+    if not de_otra and tel.por_nombre(hilo.nombre) is None:
+        # uno cerrado (sin archivar) que es de otra máquina no está en la lista de aquí: también se retoma allá, y no
+        # con una conversación nueva aquí. El de [remotos] se reabre abajo, por su transporte, si su máquina está
+        from telar import alcance
+
+        suya = _comun._de_otra(ctx.config, est).get(hilo.nombre, "")
+        if suya and (hilo.nombre not in est.remotos() or alcance.de(ctx.config, suya).fuera):
+            de_otra = suya
     if de_otra and hilo.nombre not in tel.vivos:
         return _retomar_alla(ctx, est, hilo, de_otra, mensaje)
     # el de otra máquina lo desarchiva su dueño (telar.estado, «hilos ajenos»), y aquí la copia, que es
@@ -1961,13 +2159,16 @@ def _retomar(ctx, tel: _comun.Telar, hilo, mensaje: str = "") -> int:
             elif not conversacion and hilo.sesiones:
                 print(_comun.tenue("  allá no hay archivo de ninguna de sus conversaciones: se abre una nueva"))
             mod_remoto.abrir(ctx, tel, hilo.nombre, remoto, relativa=relativa,
-                             sesion=anotado.get("sesion", ""), conversacion=conversacion)
+                             sesion=anotado.get("sesion", ""), conversacion=conversacion,
+                             **({"aviso": mensaje} if mensaje else {}))
             print(f"retomado «{hilo.nombre}» en {remoto.destino}"
                   + (f" · conversación {conversacion[:8]}" if conversacion else ""))
             return 0
-        carpeta = Path(ctx.config.raiz) / relativa if relativa else None
-        if carpeta is not None and not carpeta.is_dir():
-            carpeta = None
+        carpeta = hilo_unidad.carpeta(ctx.config, Path(ctx.config.raiz) / relativa) if relativa else None
+        if con_nota:
+            from telar import novedades
+
+            mensaje = novedades.con_nota(ctx, tel, hilo, mensaje)
         try:
             lanz = lanzar.para_hilo(ctx.config, hilo.nombre, carpeta, mensaje)
         except ErrorDeAgente as e:
@@ -1984,7 +2185,8 @@ def _retomar(ctx, tel: _comun.Telar, hilo, mensaje: str = "") -> int:
     except (ErrorDeMux, ErrorDeAgente) as e:
         return _comun.queja(f"no pude retomar «{hilo.nombre}»: {e}")
     if lanz is not None and lanz.retoma:
-        print(f"retomado «{hilo.nombre}» · conversación {lanz.retoma}")
+        print(f"retomado «{hilo.nombre}» · conversación {lanz.retoma}"
+              + (" (su agente la había borrado: volvió de la copia de telar)" if lanz.devuelta else ""))
     elif lanz is not None and lanz.vacia:
         print(f"retomado «{hilo.nombre}» · su conversación estaba vacía (sin mensajes): se abre de nuevo, con el mismo id")
     elif lanz is not None:

@@ -26,6 +26,12 @@ export interface OpcionesEditor {
     salir: () => void;
     /** cada cambio del texto */
     cambio: () => void;
+    /** un fragmento, en su lugar del documento (web/fragmento.ts): del alto de lo escrito, sin aire de más */
+    chico?: boolean;
+    /** una sola línea (una celda): ⏎ guarda, y un salto pegado entra como un espacio */
+    linea?: boolean;
+    /** cómo se llama, para un lector de pantalla */
+    etiqueta?: string;
 }
 
 export interface Editor {
@@ -87,9 +93,17 @@ const aspecto = EditorView.theme({
     '.cm-activeLine': { backgroundColor: 'var(--hover)' },
 });
 
+const aspectoChico = EditorView.theme({
+    '&': { height: 'auto' },
+    '.cm-scroller': { maxHeight: '60vh' },
+    '.cm-content': { padding: 'var(--e-1) 0' },
+    '.cm-line': { padding: '0 var(--h-1)' },
+});
+
 export function crear(lugar: HTMLElement, o: OpcionesEditor): Editor {
     const teclas = keymap.of([
         { key: 'Mod-s', preventDefault: true, run: () => { o.guardar(); return true; } },
+        ...(o.linea ? [{ key: 'Enter', run: () => { o.guardar(); return true; } }] : []),
         { key: 'Escape', run: () => { o.salir(); return true; } },
         ...historyKeymap,
         ...defaultKeymap,
@@ -100,9 +114,13 @@ export function crear(lugar: HTMLElement, o: OpcionesEditor): Editor {
         extensions: [
             // un archivo con \r\n se guarda con \r\n: no se le cambian todas las líneas por editar una
             ...(crlf ? [EditorState.lineSeparator.of('\r\n')] : []),
-            teclas, history(), drawSelection(), highlightActiveLine(), EditorView.lineWrapping,
-            markdown, syntaxHighlighting(resaltado), aspecto,
-            EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'sentences', 'aria-label': 'el texto del archivo' }),
+            teclas, history(), drawSelection(), EditorView.lineWrapping, markdown, syntaxHighlighting(resaltado),
+            // en capas: lo del chico gana
+            ...(o.chico ? [aspectoChico] : [highlightActiveLine()]), aspecto,
+            ...(o.linea ? [EditorState.transactionFilter.of(tr => (tr.newDoc.lines < 2 ? tr
+                : { changes: { from: 0, to: tr.startState.doc.length, insert: tr.newDoc.toString().replace(/\s*\n\s*/g, ' ') },
+                    selection: { anchor: Math.min(tr.newSelection.main.head, tr.newDoc.toString().replace(/\s*\n\s*/g, ' ').length) } }))] : []),
+            EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'sentences', 'aria-label': o.etiqueta ?? 'el texto del archivo' }),
             EditorView.updateListener.of(u => { if (u.docChanged) o.cambio(); }),
         ],
     });

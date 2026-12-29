@@ -189,7 +189,7 @@ function suHilo(d: cli.JsonAdonde): Opcion {
     // el hilo mismo, sin ventana: dónde se retoma (aquí, de nuevo o allá), como en la lista
     const detalle = d.propio && h && !h.vivo && d.como !== 'agente' ? retoma(cual, d) : ({
         hilo: d.carpeta || 'abierto', dormido: `${cual}: se retoma con su conversación`, abrir: `se le abre uno en ${d.carpeta || 'la raíz'}`,
-        agente: 'agente: se le encarga, en un hilo hijo', bus: `en ${d.maquina}: le llega a su casilla`,
+        agente: 'agente: se le encarga, en un hilo suyo', bus: `en ${d.maquina}: le llega a su casilla`,
     } as Record<string, string>)[d.como] ?? '';
     const nuevo = d.como === 'abrir' && !d.propio;
     return { valor: '', nombre, detalle, icono: nuevo ? I.nuevo : I.agente, color: nuevo ? C.hecho : C.ir };
@@ -310,15 +310,15 @@ export async function abrir(p: Pedido, alMandar?: () => void): Promise<cli.JsonA
     // vive en otra máquina llega por el bus: sin bus no hay cómo, y no está
     const agentes = modelo.secciones.filter(x => x.grupo === 'agentes');
     const deAgente = (h: cli.JsonHilo) => agentes.some(a => cli.enSeccion(a, h.nombre));
-    // a quién se le puede mandar: los agentes del mundo puesto (web/mundo.ts, `seVeAgente`: en todo, los otros, salvo los que se esconden); el
+    // a quién se le puede mandar: los agentes del mundo puesto (web/mundo.ts, `seVeAgente`); el
     // destino que ya viene pedido (el de la pestaña, `[instruccion] destino`) se respeta aunque sea de otro
     const seVen = new Set(mundo.agentesQueSeVen(agentes, modelo.hilos));
     // (ni uno cuya carpeta está solo aquí y vive en otra máquina, donde no está: lo encargado no le llegaría nunca)
     const delMundo = agentes.filter(a => !a.solo_aqui && (a.nombre === p.a || a.nombre === querido || seVen.has(a)));
     const delModelo = (): Opcion[] => {
-        // ni los hilos de un agente que pide esconderse fuera de su mundo (sus hijos: «Jardín › …»), salvo el pedido
+        // ni los hilos de otro mundo, salvo el pedido
         const hilos = modelo.hilos.filter(h => h.nombre !== adonde?.destino && !deAgente(h) && (!h.remoto || modelo.hayBus)
-            && (h.nombre === querido || !mundo.hiloDeAgenteAjeno(h, modelo.hilos)));
+            && (h.nombre === querido || mundo.seVe(h.mundo)));
         const comoOpcion = (h: cli.JsonHilo): Opcion => ({ valor: h.nombre, nombre: h.nombre, detalle: comoLlega(h),
             extra: h.relativa && h.relativa !== comoLlega(h) ? h.relativa : undefined,
             icono: h.archivado ? I.archivar : h.vivo ? I.ver : I.retomar, color: h.archivado ? 'dim' : C.ir, aparte: h.archivado });

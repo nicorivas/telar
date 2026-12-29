@@ -152,6 +152,12 @@ dialog.ventana-dialogo.ventana-menu {
   min-width: 28ch;
   max-width: min(60ch, calc(100vw - 2ch));
 }
+/* uno de pocas opciones, sin filtro (la prioridad): del ancho de lo que dice */
+dialog.ventana-dialogo.ventana-menu.corta {
+  width: max-content;
+  min-width: 20ch;
+  max-width: min(36ch, calc(100vw - 2ch));
+}
 /* junto a algo de una ventana modal (web/ventana.ts): modal también, pero sin oscurecer lo de atrás */
 dialog.ventana-dialogo.sobre-modal::backdrop { background: none; }
 .ventana.ventana-menu {
@@ -159,7 +165,7 @@ dialog.ventana-dialogo.sobre-modal::backdrop { background: none; }
   padding-bottom: .3em;
   & .ventana-cabecera { padding-bottom: var(--e-1); }
   & .ventana-titulo { overflow: hidden; color: var(--texto-tenue); font-weight: normal; white-space: nowrap; text-overflow: ellipsis; }
-  & .ventana-lista { max-height: min(60vh, var(--ventana-lista-alto)); padding-top: var(--e-1); }
+  & .ventana-lista { max-height: min(60vh, var(--ventana-lista-alto)); padding-top: var(--e-1); outline: none; }
   & .m-sep { padding: var(--e-1) var(--item-pad-x) 0; color: var(--texto-tenue); }
   & .m-fila .item-ranura, & .m-fila .item-titulo { color: var(--c, inherit); }
   & .m-fila .item-sufijo { color: var(--texto-tenue); }

@@ -6,8 +6,8 @@
 // a la vez, donde un clic prende o apaga uno y lo guarda al tiro en ese modo (`agentes`, web/modos-agentes.ts), sin
 // pasar por los cambios a mano. En el teléfono no cabe: se elige el modo arriba y se ven sus agentes, uno por fila.
 // Con `[mundos]`, la grilla cruza los dos ejes: junto a cada agente, la raya del color de su mundo (⚙ mundos dice por
-// qué), y arriba se elige un mundo (de entrada, el puesto): lo que ese mundo deja afuera se apaga, salvo en un modo
-// todo, donde el mundo no esconde nada. Así se lee «en este modo y este mundo se ven estos».
+// qué), y arriba se elige un mundo (de entrada, el puesto): lo que ese mundo deja afuera se apaga, en todos los modos
+// (también en todo: la página obedece al mundo puesto). Así se lee «en este modo y este mundo se ven estos».
 //
 // Qué pestañas de DASHBOARD ve cada modo, también aparte (`filas`, web/modos-pestanas.ts): una fila por modo y, debajo, cada
 // pestaña con su sí o no, y «todas» al final, como los modos de un mundo en ⚙ mundos. Un clic la prende o la apaga y lo
@@ -64,7 +64,7 @@ const iconoDe = modos.iconoDe;
 /** Qué agentes se ven en cada modo. En un computador, la grilla (un agente por fila, un modo por columna, el puesto en
  *  violeta); en el teléfono, que no cabe, los modos arriba para elegir uno y sus agentes debajo. Cada marca es un clic.
  *  Con mundos, cada agente lleva la raya de su mundo y se elige uno arriba (`verMundo`, "" ambos): lo que deja afuera,
- *  apagado (lo sin clasificar se ve en todos; en un modo todo, el mundo no esconde nada). */
+ *  apagado (lo sin clasificar se ve en todos), en todos los modos. */
 function grillaAgentes(verModo: string, verMundo: string): string[] {
     const agentes = residentes();
     const lista = modos.lista();
@@ -73,8 +73,8 @@ function grillaAgentes(verModo: string, verMundo: string): string[] {
     if (!agentes.length) return h;
     const conMundos = mundo.declarados().length > 0;
     const suMundo = (a: { clave: string }) => mundo.delAgente(a.clave)?.mundo ?? '';
-    /** si el mundo elegido lo deja afuera en ese modo (sin modo: en alguno que no es todo) */
-    const afuera = (a: { clave: string }, m?: modos.Modo) => conMundos && !ma.seVeEn(suMundo(a), verMundo, !!m && modos.actitud(m) === 'todo');
+    /** si el mundo elegido lo deja afuera (en todos los modos, también en todo) */
+    const afuera = (a: { clave: string }, _m?: modos.Modo) => conMundos && !ma.seVeEn(suMundo(a), verMundo);
     const deSu = (m: modos.Modo, a: { clave: string; nombre: string }) => {
         const si = modos.seVeAgente(a.clave, m), fuera = afuera(a, m);
         return { si, fuera, valor: `${m.clave} ${a.clave}`, ayuda: `${a.nombre} ${si ? 'sale' : 'no sale'} en «${m.nombre}»`

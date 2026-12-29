@@ -17,8 +17,11 @@ fábrica son tarea (en uno de sus dos lugares: su archivo, telar.tipos.tarea, o 
 telar.vinetas), hilo, proyecto (las unidades del perfil), archivo, agente (un residente, con lo que declara su agente.toml),
 encargo (un pedido con estado y resultado, telar.encargo), permiso (lo que un hilo espera de la persona, solo
 lectura), pregunta (una decisión de la persona que cuelga de una tarea, telar.decisiones: `pregunta:<repo>/<id>`), idea
-(de un producto), mensaje (uno entre hilos, del registro del bus, solo lectura) y comentario (un hilo de
-comentarios sobre un archivo, telar.comentarios: `comentario:docs/x.md#h1`).
+(de un producto), rutina (lo que se repite, telar.rutinas: `rutina:<repo>/<slug>`), mensaje (uno entre hilos, del registro del bus, solo lectura), comentario (un hilo de
+comentarios sobre un archivo, telar.comentarios: `comentario:docs/x.md#h1`), pestana (una pestaña de la página con lo
+que se veía en ella: `pestana:tareas?área=Norte&buscar=libros`) y reunion (una del calendario, por su título:
+`reunion:Comité`, o la de otro día, `reunion:Comité#2026-12-26`). Un archivo se nombra también por unas líneas suyas
+(`archivo:docs/x.md#L12-L18`): lo que la persona marcó en el visor.
 Un módulo agrega los suyos en su `modulo.toml`:
 
     [objetos.correo]
@@ -34,7 +37,7 @@ enlaces, acciones); telar pone la dirección, el tipo y el id.
 **La colección.** Un tipo solo, sin id (`tarea:`), es la colección de los suyos: `telar objeto tarea:`, `GET
 /objetos/tarea:`. El que sabe listarlos lo hace con `Tipo.listar`, y dice por qué se filtra (`Tipo.filtros`: `--mundo`,
 `--proyecto`…); crear uno es una acción de la colección (`Tipo.en_coleccion`: `telar objeto tarea: crear`). De fábrica
-listan tarea (las abiertas, de los dos lugares), hilo (los de esta máquina), proyecto y agente; los demás
+listan tarea (las abiertas, de los dos lugares), hilo (los de esta máquina), proyecto, agente y rutina; los demás
 dicen que no listan (404) y se abren de a uno, por su dirección. Un módulo lo declara con `listar = "<orden>"`: una
 consulta que recibe `{"tipo": …}` (así una orden sirve a varios tipos) y da `{"objetos": [{id, titulo, estado,
 resumen, campos, enlaces, acciones, version}], "fallas"?: [texto]}`, cada uno como lo da su `ver`. Cada tipo de un
@@ -58,6 +61,8 @@ import inspect
 import logging
 import os
 import re
+import threading
+from contextvars import ContextVar
 from urllib.parse import unquote
 
 from pydantic import BaseModel, Field
@@ -143,6 +148,8 @@ class Cambiado(BaseModel):
     commit: str = ""
     #: lo último que dijo la orden que corre al cambiarlo (`al_cambiar` de su declaración), si la tiene
     orden: str | None = None
+    #: de un campo en capas (telar.capas.estado): qué rige ahora, de dónde sale y su conflicto. `valor` es lo escrito a mano
+    capas: dict | None = None
 
 
 class Objetos(BaseModel):
@@ -153,8 +160,14 @@ class Objetos(BaseModel):
     objetos: list[Objeto] = Field(default_factory=list)
     #: lo que no se pudo leer (un archivo roto, un objeto sin la forma): se dice, no se calla
     fallas: list[str] = Field(default_factory=list)
-    #: tareas: cuántas no van en `objetos` porque todavía no toca mostrarlas (su `desde` es un día que no llega)
+    #: tareas: cuántas no van en `objetos` porque todavía no toca mostrarlas (su `desde` es un día que no llega). Una de la persona
+    #: va con las demás (telar.lista_tareas): aquí se cuentan las de otros
     proximas: int = 0
+    #: tareas: con `mias`, cuántas de la persona están en «algún día», que no van en `objetos`
+    algun_dia: int = 0
+    #: cuántos dejó fuera `limite`, y en las tareas de qué son («4 pospuestas, 8 sin fecha»)
+    cortados: int = 0
+    cortadas: str = ""
 
 
 class Hecho(BaseModel):
@@ -204,8 +217,7 @@ class Espera(BaseModel):
     #: se declaran. La pone su tipo si la sabe (una tarea, por su área) y si no, quien las junta
     mundo: str = ""
     #: el agente residente del que es (su clave), si es de uno: el de su hilo, el que pregunta o el de la carpeta donde
-    #: vive, si declara su mundo (telar.mundos, `Clasificador.agente_de_espera`). Con `[mundos]`, la pone quien las junta;
-    #: la página no nombra lo de un agente de otro mundo que el puesto, ni en el modo todo
+    #: vive, si declara su mundo (telar.mundos, `Clasificador.agente_de_espera`). Con `[mundos]`, la pone quien las junta
     agente: str = ""
     #: hasta cuándo la persona la dejó para después («ahora no» en Táctica, telar.despues), en la versión que trae: ISO
     #: con zona; "" si no. La pone quien las junta; la página no la muestra en sus vías hasta entonces
@@ -430,6 +442,8 @@ def momento(texto) -> str:
 def leer(texto: str) -> Direccion:
     """La dirección de un texto entero (`tarea:T366`, `hilo:Telar@telar`). ErrorDeServicio 422 si no lo es."""
     t = texto.strip()
+    if t in (Interlocutor.nombre, f"{Interlocutor.nombre}:"):
+        return Direccion(Interlocutor.nombre, "")  # el del mundo que rige: la única que vale sin id
     m = re.fullmatch(r"(?P<tipo>[a-z][a-z0-9-]*):(?P<id>.+?)(?:@(?P<maquina>[a-z0-9][\w-]*))?", t)
     if not m or not m.group("id"):
         raise ErrorDeServicio(f"«{texto}» no es una dirección: se escribe tipo:id, como tarea:T366", 422)
@@ -494,6 +508,15 @@ class Tipo:
     def cambiar(self, ctx, d: Direccion, campo: str, valor, version: str = "", *, diferido: bool = True) -> Cambiado:
         """Cambia uno de sus `editables` (telar.campos). El tipo que no tiene, lo dice (404)."""
         raise ErrorDeServicio(f"«{d.tipo}» no tiene campos que se cambien", 404)
+
+    def cortar(self, objetos: list["Objeto"], limite: int) -> tuple[list["Objeto"], str]:
+        """Los primeros `limite` de su lista, y de qué son los que no caben, si el tipo sabe decirlo."""
+        return objetos[:limite], ""
+
+    def resolver_conflicto(self, ctx, d: Direccion, campo: str, hacer: str, mano: str, capa: str, version: str = "", *,
+                           diferido: bool = True) -> "Cambiado":
+        """Resuelve el conflicto de uno de sus campos en capas (telar.capas). El tipo que no tiene, lo dice (404)."""
+        raise ErrorDeServicio(f"«{d.tipo}» no tiene campos en capas", 404)
 
     def entregable(self, ctx, d: Direccion):
         """Lo que se entrega de él, para verlo y corregirlo en la ventana de la decisión que lo lleva de material
@@ -699,7 +722,7 @@ class Tarea(Tipo):
     nombre = "tarea"
     descripcion = "una tarea, en su archivo o en una casilla de un documento: sus campos, su historia y sus acciones"
     filtros = ("lugar", "todas", "mundos", "proyecto", "area", "dueno", "vence_hasta", "hilo", "fuera_de_formato",
-               "sin_marca", "enteras", "impedimento", "inferidas", "mias", "proximas")
+               "sin_marca", "enteras", "impedimento", "inferidas", "mias", "proximas", "algun_dia")
     casilla = _Casilla()
 
     def _objeto(self, t, con_productos: list | None = None, *, entero: bool = True, acciones: bool = True,
@@ -825,9 +848,9 @@ class Tarea(Tipo):
     def listar(self, ctx, *, lugar: str = "", todas: bool = False, mundos: tuple[str, ...] = (), proyecto: str = "",
                area: str = "", dueno: str | None = None, vence_hasta: str = "", hilo: str = "",
                fuera_de_formato: bool = False, sin_marca: bool = False, enteras: bool = False, impedimento: str = "",
-               inferidas: bool = False, mias: bool = False, proximas: bool = False):
-        """Las abiertas de los dos lugares juntas, las que vencen primero arriba (`todas`: también las cerradas). Cada
-        una sin su contexto, su historia ni sus acciones; con `enteras`, con los mismos campos que al abrirla (`ver`),
+               inferidas: bool = False, mias: bool = False, proximas: bool = False, algun_dia: bool = False):
+        """Las abiertas de los dos lugares juntas, en el orden de la lista de la persona (telar.lista_tareas): sus urgentes, que un `limite`
+        no deja fuera, las vencidas, las de hoy y las demás por prioridad (`todas`: también las cerradas). Cada una sin su contexto, su historia ni sus acciones; con `enteras`, con los mismos campos que al abrirla (`ver`),
         y solo sin sus acciones: una casilla sale igual, porque no guarda ni contexto ni historia (`sin` lo dice).
         El lugar que no se pudo leer va en `fallas` y el otro sale
         igual; si se pidió solo ese (`lugar`), es el error.
@@ -842,10 +865,12 @@ class Tarea(Tipo):
         reabrir la que no era. Son cerradas, sin pedir `todas`, y de archivo: una casilla no guarda cómo se cerró.
 
         `mias`: las de la persona de la instalación, lo que la página llama «mías» (telar.mias): con un impedimento que le toca,
-        o esperando una decisión suya. Son de archivo: una casilla no lo es nunca.
+        o esperando una decisión suya. Son de archivo: una casilla no lo es nunca. Las suyas de «algún día» se cuentan
+        (`Objetos.algun_dia`); `algun_dia`: solo las que están ahí, de quien sean.
 
-        La que tiene un `desde` que no llega no va: `Objetos.proximas` dice cuántas son. `proximas`: solo esas. Con `todas` van
-        con las demás. Una casilla no lo guarda.
+        La que tiene un `desde` que no llega va, si es de la persona: posponer cambia el día y no la saca de la lista. Las de otros no van,
+        y `Objetos.proximas` dice cuántas son. `proximas`: solo las que esperan su día, todas. Con `todas` van con las demás. Una
+        casilla no lo guarda.
 
         `hilo`: las de su carpeta (las casillas de su documento, y las de archivo con ese `proyecto`). `fuera_de_formato` y
         `sin_marca` son de las casillas (telar.ordenes.pendientes): con ellos, solo esas. Con `lugar="archivo"`,
@@ -865,8 +890,8 @@ class Tarea(Tipo):
             if lugar == "casilla":
                 raise ErrorDeServicio("un cierre inferido es de una tarea con su archivo: una casilla no guarda cómo se cerró", 422)
             lugar = "archivo"
-        if mias:
-            if lugar == "casilla":
+        if mias or algun_dia:
+            if lugar == "casilla" and mias:
                 raise ErrorDeServicio("una casilla no es de «mías»: no guarda un impedimento ni espera una decisión", 422)
             lugar = "archivo"
         from telar import mundos as mod_mundos
@@ -893,18 +918,43 @@ class Tarea(Tipo):
                 continue
             leidas += r
             fallas += f
-        leidas.sort(key=lambda o: (o.campos.get("vence") or "9999", o.campos.get("prioridad", 2)))
         from datetime import date
 
+        from telar import lista_tareas
         from telar.tipos.tarea import es_despues
 
-        def espera(o: Objeto) -> bool:
-            return es_despues(o.campos.get("desde") or "", date.today())
+        hoy = date.today()
+        filas = lista_tareas.ordenar([self._en_lista(o) for o in leidas], hoy)
 
+        def espera(f: dict) -> bool:
+            return es_despues(f["aparece"], hoy)
+
+        if algun_dia:
+            return Objetos(tipo=self.nombre, objetos=[f["objeto"] for f in filas if f["algun_dia"]], fallas=fallas)
         if proximas:
-            return Objetos(tipo=self.nombre, objetos=sorted(filter(espera, leidas), key=lambda o: o.campos["desde"]), fallas=fallas)
-        tocan = leidas if todas else [o for o in leidas if not espera(o)]
-        return Objetos(tipo=self.nombre, objetos=tocan, fallas=fallas, proximas=len(leidas) - len(tocan))
+            return Objetos(tipo=self.nombre, objetos=[f["objeto"] for f in sorted(filter(espera, filas), key=lambda f: f["aparece"])], fallas=fallas)
+        aparte = [f for f in filas if mias and f["algun_dia"]]
+        tocan = [f for f in filas if f not in aparte and (todas or lista_tareas.es_suya(f) or not espera(f))]
+        return Objetos(tipo=self.nombre, objetos=[f["objeto"] for f in tocan], fallas=fallas, algun_dia=len(aparte),
+                       proximas=len(filas) - len(tocan) - len(aparte))
+
+    @staticmethod
+    def _en_lista(o: Objeto) -> dict:
+        """El objeto como una fila de telar.lista_tareas, consigo mismo en `objeto`."""
+        from telar.tipos.tarea import es_decision
+
+        c = o.campos
+        return {"objeto": o, "mia": c.get("mia"), "sera_mia": c.get("sera_mia"), "prioridad": c.get("prioridad"), "cuando": c.get("vence"),
+                "aparece": str(c.get("desde") or ""), "algun_dia": o.estado == "algun-dia", "fuera_de_formato": c.get("fuera_de_formato"),
+                "decision": o.estado == "espera" and es_decision(str(c.get("espera") or ""))}
+
+    def cortar(self, objetos: list[Objeto], limite: int) -> tuple[list[Objeto], str]:
+        from datetime import date
+
+        from telar import lista_tareas
+
+        vistas, resto = lista_tareas.cortar([self._en_lista(o) for o in objetos], limite, date.today())
+        return [f["objeto"] for f in vistas], lista_tareas.dice(resto, date.today())
 
     def _de_archivo(self, ctx, *, hilo: str, proyecto: str, enteras: bool = False, fuera_de_formato: bool = False,
                     **filtros) -> tuple[list[Objeto], list[str]]:
@@ -1041,6 +1091,10 @@ class Tarea(Tipo):
     _reciente: dict = {}
 
     def _lista_reciente(self, ctx):
+        lectura = _LECTURA.get()
+        return lectura.dar(lambda: self._leer_reciente(ctx)) if lectura is not None else self._leer_reciente(ctx)
+
+    def _leer_reciente(self, ctx):
         import time
 
         from telar.servicios import tipos as servicio
@@ -1054,6 +1108,43 @@ class Tarea(Tipo):
             r = servicio.lista(ctx, "tarea")
             Tarea._reciente = {clave: (time.monotonic(), r)}
         return r
+
+
+class UnaLectura:
+    """Las tareas de un pedido, leídas una sola vez: lo que se haga adentro (y en los hilos que abra con `en`) usa lo mismo que
+    leyó el primero. Dura lo que el pedido. La que falla no se guarda: el siguiente vuelve a leer, y dice su error.
+
+        with objetos.UnaLectura() as lectura:
+            hilos.submit(lectura.en, tipo.esperando, ctx)
+    """
+
+    def __init__(self) -> None:
+        self._candado = threading.Lock()
+        self._leido = None
+
+    def __enter__(self) -> "UnaLectura":
+        self._antes = _LECTURA.set(self)
+        return self
+
+    def __exit__(self, *_) -> None:
+        _LECTURA.reset(self._antes)
+
+    def en(self, f, *a):
+        """Corre `f` en otro hilo de ejecución, que no hereda el contexto, con esta misma lectura."""
+        antes = _LECTURA.set(self)
+        try:
+            return f(*a)
+        finally:
+            _LECTURA.reset(antes)
+
+    def dar(self, leer):
+        with self._candado:
+            if self._leido is None:
+                self._leido = leer()
+            return self._leido
+
+
+_LECTURA: ContextVar[UnaLectura | None] = ContextVar("telar_una_lectura", default=None)
 
 
 def _con_archivo(ctx) -> bool:
@@ -1252,6 +1343,21 @@ class Idea(Tipo):
         except productos.ErrorDeProductos as e:
             raise ErrorDeServicio(str(e), e.codigo) from e
 
+    def en_coleccion(self, ctx, accion, params):
+        """`crear`: una idea nueva en el backlog de un producto (telar.productos.crear): `producto` (su ruta), `titulo`,
+        `texto` (su cuerpo) y sus campos (el estado, si no, el primero). Lo que la pantalla de proyectos hace con «+ idea»."""
+        from telar import productos
+
+        if accion != "crear":
+            return super().en_coleccion(ctx, accion, params)
+        p = dict(params)
+        producto, titulo, texto = (str(p.pop(k, "") or "") for k in ("producto", "titulo", "texto"))
+        try:
+            i = productos.crear(ctx, producto, titulo, {str(k): str(v) for k, v in p.items() if v not in (None, "")}, texto)
+        except productos.ErrorDeProductos as e:
+            raise ErrorDeServicio(str(e), e.codigo, e.datos) from e
+        return Hecho(direccion=i["direccion"], accion=accion, objeto=self._objeto(ctx, i))
+
     def hacer(self, ctx, d, accion, params, version=""):
         from telar import productos
         from telar.tipos import registro
@@ -1279,6 +1385,70 @@ class Idea(Tipo):
         from telar import campos as mod_campos
 
         return Cambiado(**mod_campos.cambiar_idea(ctx, str(d), campo, valor, version, diferido=diferido))
+
+
+class Rutina(Tipo):
+    """Lo que se repite (telar.rutinas): `rutina:<repo>/<slug>`. Cada edición es un periodo suyo, no un objeto: con
+    `#2026-12` nombra la rutina, y es lo que dice el `origen` de la tarea de esa edición."""
+
+    nombre = "rutina"
+    plural = "rutinas"
+    descripcion = "una rutina, lo que se repite (telar rutinas): cada cuánto, quién la hace, su prueba y si está al día"
+
+    def _objeto(self, ctx, r: dict) -> Objeto:
+        # en palabras: los mismos datos, con su forma, los da `telar rutina ver --json` (docs/contratos.md)
+        periodo = lambda p: f"{p['nombre']}: {p['estado']}" + "".join(f" · {x}" for x in (p["ver"], p["razon"]) if x)  # noqa: E731
+        dichos = {"cada": r["cada"], "quien": r["quien"]["dicho"] or "yo", "prepara": r["prepara"] and ":".join(x for x in r["prepara"].values() if x),
+                  "prueba": r["prueba"], "mundo": r["mundo"], "desde": r["desde"], "por_que": r["por_que"],
+                  "edicion": r["edicion"] and periodo(r["edicion"]), "ultima": r["ultima"] and f"{r['ultima']['nombre']} · {r['ultima']['ver']}".rstrip(" ·"),
+                  "faltan": [p["nombre"] for p in r["atrasos"]], "saltada": r["saltada"] and periodo(r["saltada"]),
+                  "pausada": r["pausada"] and " · ".join(x for x in (f"desde {r['pausada']['desde']}", r["pausada"]["razon"]) if x),
+                  "tarea": r["tarea"] and r["tarea"]["direccion"], "periodos": [periodo(p) for p in r["periodos"]], "archivo": r["archivo"],
+                  "cuerpo": r["cuerpo"] if len(r["cuerpo"]) > 400 else "", "historia": r.get("historia")}
+        campos = {k: v for k, v in dichos.items() if v}
+        e = r["edicion"]
+        acciones = []
+        if r["marcable"]:
+            acciones.append(Accion(nombre="marcar", descripcion="se hizo: queda en su historia (no tiene prueba que lo diga)", params={"dia": ""}))
+        if e:
+            faltan = [*r["atrasos"], *([e] if e["clave"] not in {p["clave"] for p in r["atrasos"]} else [])]
+            acciones.append(Accion(nombre="saltar", descripcion="un periodo que no se va a hacer, con su razón: no cuenta como atraso",
+                                   params={"periodo": e["clave"], "razon": ""},
+                                   opciones={"periodo": [{"valor": p["clave"], "nombre": p["nombre"]} for p in faltan]}))
+        acciones.append(Accion(nombre="reanudar", descripcion="volver a pedirla desde hoy", params={"nota": ""}) if r["pausada"] else
+                        Accion(nombre="pausar", descripcion="dejar de pedirla; lo atrasado sigue atrasado", params={"razon": ""}))
+        if e and not r["pausada"] and not r["tarea"]:
+            acciones.append(Accion(nombre="preparar", descripcion=f"crear la tarea de {e['nombre']}",
+                                   params={"dueno": r["quien"]["nombre"] if r["quien"]["tipo"] != "yo" else ""}))
+        acciones.append(Accion(nombre="editar", descripcion="cambiar sus campos: nombre, cada (rige desde hoy), quien, prepara, prueba, mundo, desde",
+                               params={"cada": r["cada"], "quien": r["quien"]["dicho"], "prueba": r["prueba"]}))
+        ver = [x for x in ((r["ultima"] or {}).get("ver"), (r["tarea"] or {}).get("direccion"), direccion_de("archivo", r["archivo"])) if x]
+        return Objeto(direccion=r["direccion"], tipo="rutina", id=f"{r['repo']}/{r['slug']}", titulo=r["nombre"], estado=r["estado"],
+                      resumen=" ".join(r["cuerpo"].split())[:400], campos=campos, enlaces=ver, acciones=acciones, version=r["version"],
+                      maquina=r.get("maquina", ""))
+
+    def ver(self, ctx, d):
+        from telar import rutinas
+
+        return self._objeto(ctx, rutinas.ver(ctx, d.id))
+
+    def listar(self, ctx):
+        from telar import rutinas
+
+        r = rutinas.listar(ctx)
+        return Objetos(tipo=self.nombre, objetos=[self._objeto(ctx, x) for x in r["rutinas"]], fallas=r["fallas"])
+
+    def hacer(self, ctx, d, accion, params, version=""):
+        from telar import rutinas
+
+        if accion == "preparar":
+            r = rutinas.preparar(ctx, d.id, params)
+            return Hecho(direccion=r["direccion"], accion=accion, objeto=self._objeto(ctx, r),
+                         resultado={"tarea": r["tarea"]["id"], "direccion": r["tarea"]["direccion"], "aviso": r.get("aviso", ""),
+                                    "texto": f"{r['tarea']['direccion']}: {r['tarea']['titulo']}"})
+        r = rutinas.aplicar(ctx, d.id, accion, params, version=version)
+        return Hecho(direccion=r["direccion"], accion=accion, objeto=self._objeto(ctx, r),
+                     resultado={"texto": f"{r['nombre']}: {r['historia'][-1].partition(' ')[2]}"} if r.get("historia") else {})
 
 
 class Hilo(Tipo):
@@ -1443,6 +1613,11 @@ class Proyecto(Tipo):
 
         return Cambiado(**campos.cambiar_unidad(ctx, d.id, campo, valor, version, diferido=diferido))
 
+    def resolver_conflicto(self, ctx, d, campo, hacer, mano, capa, version="", *, diferido=True):
+        from telar import capas
+
+        return Cambiado(**capas.resolver(ctx, d.id, campo, hacer, mano, capa, version, diferido=diferido))
+
     @staticmethod
     def _objeto(p: dict, ruta: str) -> Objeto:
         ruta = (p.get("ruta") or ruta).strip("/")
@@ -1454,20 +1629,45 @@ class Proyecto(Tipo):
                       enlaces=enlaces)
 
 
+#: unas líneas de un archivo, al final de su id (`docs/x.md#L12-L18`, `docs/x.md#L12`), desde 1: lo marcado en el visor
+_LINEAS = re.compile(r"#L(?P<desde>[1-9]\d*)(?:-L(?P<hasta>[1-9]\d*))?$")
+
+
+def lineas_de(id: str) -> tuple[str, int, int]:
+    """La ruta de un id de archivo y sus líneas, si las nombra (`docs/x.md#L12-L18` → docs/x.md, 12, 18); 0, 0 si no."""
+    m = _LINEAS.search(id)
+    if not m:
+        return id, 0, 0
+    desde = int(m["desde"])
+    return id[:m.start()], desde, max(desde, int(m["hasta"] or desde))
+
+
 class Archivo(Tipo):
     nombre = "archivo"
-    descripcion = "un archivo de una máquina (máquina:ruta, o solo la ruta): su título y su texto"
+    descripcion = ("un archivo de una máquina (máquina:ruta, o solo la ruta): su título y su texto; con #L12-L18, esas "
+                   "líneas (lo marcado en el visor)")
 
     def ver(self, ctx, d):
         from telar.lectura import sin_escapes
         from telar.servicios import archivos
 
-        a = archivos.leer_en(ctx, d.id, d.maquina)
+        ruta, desde, hasta = lineas_de(d.id)
+        a = archivos.leer_en(ctx, ruta, d.maquina)
         titulo = next((sin_escapes(l[2:].strip()) for l in a.texto.splitlines() if l.startswith("# ")), a.ruta.rsplit("/", 1)[-1])
         lede = next((l.lstrip("> ").strip() for l in a.texto.splitlines() if l.startswith(">")), "")
+        campos = {"ruta": a.ruta, "mtime": a.mtime, "recortado": a.recortado}
+        if desde:
+            # las líneas nombradas, enteras; las que el archivo no tiene (cambió desde que se marcaron) se dicen
+            todas = a.texto.splitlines()
+            if desde > len(todas):
+                raise ErrorDeServicio(f"«{a.ruta}» tiene {len(todas)} líneas: no hay una {desde} (cambió desde que se "
+                                      f"nombró; telar objeto {direccion_de('archivo', ruta, d.maquina)} lo da entero)", 404)
+            hasta = min(hasta, len(todas))
+            campos |= {"lineas": f"{desde}-{hasta}" if hasta > desde else str(desde), "texto": "\n".join(todas[desde - 1:hasta])}
+            titulo = f"{titulo}, línea{'s' if hasta > desde else ''} {campos['lineas']}"
         return Objeto(direccion=direccion_de("archivo", d.id, d.maquina), tipo="archivo", id=d.id,
-                      titulo=titulo, resumen=lede[:400], campos={"ruta": a.ruta, "mtime": a.mtime, "recortado": a.recortado},
-                      maquina=a.maquina)
+                      titulo=titulo, resumen=lede[:400], campos=campos, maquina=a.maquina,
+                      enlaces=[direccion_de("archivo", ruta, d.maquina)] if desde else [])
 
     def entregable(self, ctx, d):
         from telar.decisiones import entregable
@@ -1478,6 +1678,140 @@ class Archivo(Tipo):
         from telar.decisiones import entregable
 
         return entregable.editar_archivo(ctx, str(d), d.id, d.maquina, campos, version)
+
+
+class Capturas(Tipo):
+    """Las capturas que un agente le muestra a su persona (`telar mostrar`, telar.servicios.capturas): su título, y cada
+    imagen con su pie. La página las muestra (pagina/src/web/capturas.ts); se borran solas."""
+
+    nombre = "capturas"
+    descripcion = "unas capturas que un agente le mostró a la persona (telar mostrar): cada imagen con su pie; se borran solas"
+
+    @staticmethod
+    def _objeto(ctx, g, *, entero: bool = True) -> Objeto:
+        from telar import bus as mod_bus
+        from telar.servicios import capturas
+
+        n = len(g.imagenes)
+        cuantas = f"{n} captura{'' if n == 1 else 's'}"
+        campos: dict = {"cuando": g.cuando, "hilo": g.hilo, "de": g.maquina, "en": g.en, "cuantas": n}
+        if g_dias := ctx.config.capturas.dias:
+            campos["dias"] = g_dias
+        acciones = [Accion(nombre="borrar", descripcion="borrarlas, aquí y en las otras máquinas donde están")]
+        if entero:
+            campos["imagenes"] = [{"n": k, "pie": i.pie, "nombre": i.nombre, "ancho": i.ancho, "alto": i.alto, "bytes": i.bytes,
+                                   "url": f"/capturas/{g.id}/{k}"} for k, i in enumerate(g.imagenes, 1)]
+            if a := capturas.destino(ctx.config):
+                acciones.insert(0, Accion(nombre="llevar", descripcion=f"copiarlas a {a}, para verlas con esta máquina dormida"))
+        return Objeto(direccion=direccion_de("capturas", g.id), tipo="capturas", id=g.id, titulo=g.titulo or cuantas,
+                      resumen=cuantas if g.titulo else "", campos={k: v for k, v in campos.items() if v not in ("", [])},
+                      enlaces=[direccion_de("hilo", g.hilo)] if g.hilo else [], acciones=acciones,
+                      maquina=mod_bus.maquina(ctx.config))
+
+    def ver(self, ctx, d):
+        from telar.servicios import capturas
+
+        return self._objeto(ctx, capturas.abrir(ctx.config, d.id))
+
+    def listar(self, ctx):
+        from telar.servicios import capturas
+
+        return Objetos(tipo="capturas", objetos=[self._objeto(ctx, g, entero=False) for g in capturas.lista()])
+
+    def hacer(self, ctx, d, accion, params, version=""):
+        from telar.servicios import capturas
+
+        if accion == "borrar":
+            r = capturas.borrar(ctx.config, d.id)
+            fallas = {m: x for m, x in r.items() if x}
+            return Hecho(direccion=str(d), accion=accion, resultado={"maquinas": r, **({"aviso": "; ".join(
+                f"en {m} quedaron: {x}" for m, x in fallas.items())} if fallas else {})})
+        if accion == "llevar":
+            if falla := capturas.llevar(ctx.config, d.id):
+                raise ErrorDeServicio(f"no se llevaron: {falla}", 502)
+            a = capturas.destino(ctx.config)
+            return Hecho(direccion=str(d), accion=accion, objeto=self.ver(ctx, d),
+                         resultado={"maquina": a, "url": capturas.enlace(ctx.config, d.id, a)})
+        raise ErrorDeServicio(f"«{d.tipo}» no tiene la acción «{accion}»: borrar o llevar", 404)
+
+
+def pestana_de(id: str) -> tuple[str, dict[str, list[str]], str]:
+    """El nombre de una pestaña, sus filtros y lo buscado, de su id (`tareas?área=Norte&área=Sur&buscar=libros` →
+    tareas, {"área": ["Norte", "Sur"]}, "libros"). Un filtro sin «=» es un valor sin nombre de grupo («filtro»)."""
+    nombre, _, resto = id.partition("?")
+    filtros: dict[str, list[str]] = {}
+    buscar = ""
+    for par in (x for x in resto.split("&") if x):
+        k, igual, v = par.partition("=")
+        k, v = (k, v) if igual else ("filtro", k)
+        if k == "buscar":
+            buscar = v
+        else:
+            filtros.setdefault(k, []).append(v)
+    return nombre, filtros, buscar
+
+
+class Pestana(Tipo):
+    """Una pestaña de la página con lo que la persona veía en ella (`pestana:tareas?área=Norte&buscar=libros`): de qué
+    hablaba cuando escribió sin nada elegido. La pone la barra de mensaje de la página (pagina/src/web/barra-unica.ts); la
+    pestaña y sus filtros son de la página, y lo que se veía (sus filas) llegó con el mensaje, como su contexto. Aquí se
+    lee su nombre, sus filtros y lo buscado, y cómo se abre. Solo lectura."""
+
+    nombre = "pestana"
+    descripcion = ("una pestaña de la página con lo que se veía en ella (pestana:tareas?área=Norte&buscar=libros): sus "
+                   "filtros y lo buscado; las filas que se veían llegan con el mensaje")
+
+    def ver(self, ctx, d):
+        nombre, filtros, buscar = pestana_de(d.id)
+        if not nombre.strip():
+            raise ErrorDeServicio("¿qué pestaña? pestana:<nombre>, como tareas o calendario", 422)
+        puestos = [f"{k} {', '.join(v)}" for k, v in filtros.items()]
+        titulo = " · ".join([nombre, *puestos, *([f"«{buscar}»"] if buscar else [])])
+        resumen = (f"la pestaña «{nombre}» de la página"
+                   + (f", filtrada por {'; '.join(puestos)}" if puestos else ", sin filtros")
+                   + (f", buscando «{buscar}»" if buscar else "")
+                   + ". Lo que se veía en ella llegó con el mensaje que la nombra (su contexto).")
+        campos = {"pestana": nombre, "filtros": filtros, "buscar": buscar, "abrir": f"en la página: {direccion_de('pestana', nombre)}"}
+        return Objeto(direccion=str(d), tipo="pestana", id=d.id, titulo=titulo, resumen=resumen,
+                      campos={k: v for k, v in campos.items() if v}, maquina=d.maquina)
+
+
+#: el día de una reunión, al final de su id (`Comité#2026-12-26`): sin él, hoy
+_DIA_REUNION = re.compile(r"#(?P<fecha>\d{4}-\d{2}-\d{2})$")
+
+
+def reunion_de(id: str) -> tuple[str, str]:
+    """El título de una reunión y su día (AAAA-MM-DD, o "" si es la de hoy), de su id."""
+    m = _DIA_REUNION.search(id)
+    return (id[:m.start()], m["fecha"]) if m else (id, "")
+
+
+class Reunion(Tipo):
+    """Una reunión del calendario, por su título (`reunion:Comité`; la de otro día, `reunion:Comité#2026-12-26`): la
+    misma dirección con que `telar mensaje reunion:<título>` le manda algo al hilo de su proyecto. Dice cuándo es, quiénes
+    van, de qué proyecto es y a quién le llegaría lo que se le mande (telar.servicios.reuniones.resolver). Solo lectura."""
+
+    nombre = "reunion"
+    descripcion = ("una reunión del calendario, por su título (reunion:Comité, o reunion:Comité#2026-12-26): cuándo, quiénes, "
+                   "de qué proyecto y a quién le llega lo que se le mande")
+
+    def ver(self, ctx, d):
+        from telar.servicios import reuniones
+
+        titulo, fecha = reunion_de(d.id)
+        if not titulo.strip():
+            raise ErrorDeServicio("¿qué reunión? reunion:<título>, como está en el calendario", 422)
+        r = reuniones.resolver(ctx, reuniones.Cual(" ".join(titulo.split()), fecha=fecha))
+        a = r.adonde
+        campos = {k: v for k, v in (("fecha", r.fecha), ("hora", r.cual.hora), ("asistentes", list(r.cual.asistentes)),
+                                     ("proyecto", a.proyecto), ("evento", a.evento), ("enlace", r.enlace),
+                                     ("destino", a.destino), ("aviso", a.aviso),
+                                     ("mandar", f"telar mensaje {direccion_de('reunion', titulo)}"
+                                                + (f" --fecha {fecha}" if fecha else "") + ' "…" --modo pedido')) if v}
+        resumen = " · ".join(x for x in (f"{r.fecha} {r.cual.hora}".strip(), f"proyecto {a.proyecto}" if a.proyecto
+                                         else "sin proyecto claro", a.aviso) if x)
+        return Objeto(direccion=str(d), tipo="reunion", id=d.id, titulo=titulo, resumen=resumen, campos=campos,
+                      enlaces=[direccion_de("proyecto", a.proyecto)] if a.proyecto else [], maquina=d.maquina)
 
 
 class Permiso(Tipo):
@@ -1984,6 +2318,39 @@ class Agente(Tipo):
         return Hecho(direccion=str(d), accion=accion, resultado=r.model_dump(mode="json"))
 
 
+class Interlocutor(Tipo):
+    """El agente con que la persona habla en un mundo (`[mundos.<n>] interlocutor`, telar.mundos.interlocutor):
+    `interlocutor:trabajo`, o `interlocutor:` a secas, el del mundo que rige por horario (la página usa el que tiene
+    puesto). Es otro nombre de su hilo: verlo y lo que se le hace son los de `hilo:<agente>`, y si todavía no tiene
+    hilo, los de `agente:<carpeta>`."""
+
+    nombre = "interlocutor"
+    descripcion = "el agente con que se habla en un mundo (interlocutor:trabajo; interlocutor:, el del que rige): es su hilo"
+
+    @staticmethod
+    def quien(ctx, d: Direccion):
+        """El agente (telar.mundos.Interlocutor); 404 con lo que falta, si ese mundo no tiene."""
+        from telar import mundos
+
+        try:
+            return mundos.interlocutor(ctx.config, d.id)
+        except LookupError as e:
+            raise ErrorDeServicio(str(e), 404) from None
+
+    def ver(self, ctx, d):
+        q = self.quien(ctx, d)
+        try:
+            return Hilo().ver(ctx, Direccion("hilo", q.nombre))
+        except ErrorDeServicio as e:
+            if e.codigo != 404:
+                raise
+        return Agente().ver(ctx, Direccion("agente", q.clave))
+
+    def hacer(self, ctx, d, accion, params, version=""):
+        suya = leer(self.ver(ctx, d).direccion)
+        return _tipo(ctx, suya).hacer(ctx, suya, accion, params, version)
+
+
 class Encargo(Tipo):
     """Un encargo (telar.encargo): `encargo:e-1a2b3c4d`. Vive en la máquina de quien lo hace; desde otra se le pide
     a esa (el pedido `encargo` del nodo), que es la de su `@máquina`, la de la nota de quien lo mandó o la del hilo
@@ -2286,8 +2653,8 @@ class Ventana(Tipo):
                           else "contestada: se lo dije al módulo", resultado=r if isinstance(r, dict) else {})
 
 
-DE_FABRICA = (Tarea(), Pregunta(), Hilo(), Proyecto(), Archivo(), Agente(), Encargo(), Permiso(), Idea(), Mensaje(),
-              Comentario(), Concesion(), Ventana())
+DE_FABRICA = (Tarea(), Pregunta(), Hilo(), Proyecto(), Archivo(), Agente(), Encargo(), Permiso(), Idea(), Rutina(), Mensaje(),
+              Comentario(), Concesion(), Ventana(), Pestana(), Reunion(), Interlocutor(), Capturas())
 
 
 def tipos(ctx) -> dict[str, Tipo]:
@@ -2322,9 +2689,10 @@ _SOLO_TIPO = re.compile(r"(?P<tipo>[a-z0-9][a-z0-9_-]*):?")
 
 
 def es_tipo(texto: str) -> str:
-    """El tipo si `texto` es un tipo solo (`decision` o `decision:`), sin id; "" si no (es una dirección, o nada)."""
+    """El tipo si `texto` es un tipo solo (`decision` o `decision:`), sin id; "" si no (es una dirección, o nada).
+    `interlocutor:` no es una colección, sino la dirección del que toca ahora."""
     m = _SOLO_TIPO.fullmatch(texto.strip())
-    return m.group("tipo") if m else ""
+    return m.group("tipo") if m and m.group("tipo") != Interlocutor.nombre else ""
 
 
 def _tipo_solo(ctx, tipo: str) -> Tipo:
@@ -2340,14 +2708,17 @@ def _tipo_solo(ctx, tipo: str) -> Tipo:
 def listar(ctx, tipo: str, *, limite: int = 0, **filtros) -> Objetos:
     """La colección: los objetos de un tipo (`decision`, o `decision:`). 404 si no hay ese tipo o si no lista los suyos.
     `filtros`: los que el tipo entiende (`Tipo.filtros`); los que vienen vacíos no cuentan, y uno que no entiende es un
-    422, no una lista sin filtrar. `limite`: a lo más cuántos."""
+    422, no una lista sin filtrar. `limite`: a lo más cuántos; los que no caben se cuentan (`Objetos.cortados`)."""
     t = _tipo_solo(ctx, tipo)
     pedidos = {k: v for k, v in filtros.items() if v not in ("", None, False, ()) or (k == "dueno" and v == "")}
     if t.lista and (raros := sorted(set(pedidos) - set(t.filtros))):
         sabe = f"filtra por {', '.join(t.filtros)}" if t.filtros else "no filtra"
         raise ErrorDeServicio(f"«{t.nombre}:» no filtra por {', '.join(raros)}: {sabe}", 422)
     r = t.listar(ctx, **pedidos)
-    return r.model_copy(update={"objetos": r.objetos[:limite]}) if limite > 0 else r
+    if limite <= 0 or len(r.objetos) <= limite:
+        return r
+    vistos, dice = t.cortar(r.objetos, limite)
+    return r.model_copy(update={"objetos": vistos, "cortados": len(r.objetos) - len(vistos), "cortadas": dice})
 
 
 def hacer(ctx, direccion: str, accion: str, params: dict | None = None, version: str = "", *,
@@ -2418,3 +2789,10 @@ def cambiar(ctx, direccion: str, campo: str, valor, version: str = "", *, diferi
     el commit espera a que se cierre la ventana de deshacer (la página); sin eso, va ahora (la CLI)."""
     d = leer(direccion)
     return _tipo(ctx, d).cambiar(ctx, d, campo, valor, version, diferido=diferido)
+
+
+def resolver_conflicto(ctx, direccion: str, campo: str, hacer: str, mano: str, capa: str, version: str = "", *,
+                       diferido: bool = True) -> Cambiado:
+    """Resuelve el conflicto de un campo en capas, con el par de valores que se vio (telar.capas.resolver)."""
+    d = leer(direccion)
+    return _tipo(ctx, d).resolver_conflicto(ctx, d, campo, hacer, mano, capa, version, diferido=diferido)

@@ -226,7 +226,7 @@ const leer = p => readFileSync(p, 'utf8');
     let respuestas = [];
     const buscar = async (...args) => { llamadas.push(args); return respuestas.shift(); };
     let preparadas = 0;
-    const fs = H.fuentesDeTelar({ buscar, primero: () => 'trabajo', nombreMundo: c => c[0].toUpperCase() + c.slice(1), preparar: () => { preparadas++; }, pausa: 1 });
+    const fs = H.fuentesDeTelar({ buscar, puesto: () => 'trabajo', ve: m => !m || m === 'trabajo', preparar: () => { preparadas++; }, pausa: 1 });
     const [fp, ft, fd] = fs;
     assert.deepEqual(fs.map(f => [f.clave, f.nombre, f.orden, f.remota]), [['proyectos', 'proyectos', 6, true], ['tareas', 'tareas', 7, true],
         ['documentos', 'documentos', 8, true]], 'tres grupos remotos: los proyectos, las tareas y los documentos, después de lo de la página');
@@ -241,56 +241,36 @@ const leer = p => readFileSync(p, 'utf8');
     ] } }];
     const [rp, rt, rd] = await Promise.all(fs.map(f => f.resultados('vitrina')));
     assert.deepEqual(llamadas, [['vitrina', H.POR_PEDIDO, false, 'trabajo', ['proyectos', 'tareas', 'objeto:doc'], true]],
-        'un solo pedido para las tres: la búsqueda de Todo, solo esas fuentes, con el mundo puesto primero, y sin error por la que falte');
-    assert.deepEqual(rp.map(x => [x.titulo, x.detalle]), [['Vitrina', 'trabajo/vitrina'], ['Vitrina de casa', 'personal/vitrina · Personal']],
-        'un proyecto: su ruta; el de otro mundo, al final (el orden lo da telar) y lo dice');
-    assert.deepEqual(rt.map(x => [x.titulo, x.detalle]), [['Revisar la vitrina', 'T84 · trabajo/vitrina · 21-mar'], ['Vitrina vieja', 'T12 · trabajo/vitrina · hecha'],
-        ['Vitrina del living', 'T90 · 21-mar · Personal']], 'una tarea: su número, su proyecto y cuándo (o su estado, si ya pasó), como en Todo');
-    assert.deepEqual(rd.map(x => x.titulo), ['Grafo del trabajo', 'Núcleo', 'Grafo personal'], 'el orden lo da telar');
-    assert.deepEqual(rd.map(x => x.detalle), ['trabajo/GRAFO.md', 'comun/grafo/nucleo.md', 'personal/grafo.md · Personal'],
-        'la ruta como detalle; el de otro mundo lo dice (lo sin clasificar, no)');
-    // con un mundo que filtra (el puesto, que no es ambos ni el modo todo), lo de otro mundo no sale en ⌘K: se busca en Todo
-    {
-        const llamadasAntes = llamadas.length;
-        const [fp2, ft2, fd2] = H.fuentesDeTelar({ buscar, primero: () => 'trabajo', nombreMundo: c => c, ve: m => !m || m === 'trabajo', preparar() {}, pausa: 1 });
-        respuestas = [{ datos: { q: 'vitrina2', mundos: ['trabajo', 'personal'], primero: 'trabajo', fuentes: [
-            fuente('proyectos', [proyecto('trabajo/vitrina', 'Vitrina', 'trabajo'), proyecto('agentes/jardin', 'Jardín', 'personal')]),
-            fuente('tareas', [tarea('T90', 'Vitrina del living', 'personal', { donde: '' })]),
-            fuente('objeto:doc', [doc('Núcleo', '', 'comun/grafo/nucleo.md'), doc('Registro', 'personal', 'agentes/jardin/registro/x.md')]),
-        ] } }];
-        const [p2, t2, d2] = await Promise.all([fp2, ft2, fd2].map(f => f.resultados('vitrina2')));
-        assert.deepEqual([p2, t2, d2].map(r => r.map(x => x.titulo)), [['Vitrina'], [], ['Núcleo']],
-            'lo de personal no sale con trabajo puesto; lo sin clasificar, sí');
-        llamadas.length = llamadasAntes;
-    }
-    // en el modo todo (el mundo ordena y no esconde) con el trabajo puesto: lo de personal sale, al final; lo de un agente
-    // de personal que pide esconderse fuera de su mundo (`agente`, lo de su carpeta: el Jardín, con
-    // `fuera_de_su_mundo = "esconder"`), no, ni ahí (el 23-nov, con la pantalla compartida); el de uno que no lo pide, sí
+        'un solo pedido para las tres: la búsqueda de Todo, solo esas fuentes, en el mundo puesto, y sin error por la que falte');
+    assert.deepEqual(rp.map(x => [x.titulo, x.detalle]), [['Vitrina', 'trabajo/vitrina']],
+        'un proyecto: su ruta; uno de otro mundo, aunque telar lo mandara, no sale');
+    assert.deepEqual(rt.map(x => [x.titulo, x.detalle]), [['Revisar la vitrina', 'T84 · trabajo/vitrina · 21-mar'], ['Vitrina vieja', 'T12 · trabajo/vitrina · hecha']],
+        'una tarea: su número, su proyecto y cuándo (o su estado, si ya pasó), como en Todo');
+    assert.deepEqual(rd.map(x => x.titulo), ['Grafo del trabajo', 'Núcleo'], 'el orden lo da telar');
+    assert.deepEqual(rd.map(x => x.detalle), ['trabajo/GRAFO.md', 'comun/grafo/nucleo.md'],
+        'la ruta como detalle; lo sin clasificar se ve en todos');
+    // con el mundo de verdad (web/mundo.ts): con el trabajo puesto, lo de personal no sale; con ambos, sí; y cambiar de mundo
+    // con lo mismo escrito vuelve a preguntar (lo de antes era de otro mundo)
     {
         const W = H.mundo;
-        H.modelo.secciones = [{ clave: 'agente:jardin', nombre: 'Jardín', hilos: [], grupo: 'agentes', mundo: 'personal', fuera_de_su_mundo: 'esconder' },
-            { clave: 'agente:huerta', nombre: 'Huerta', hilos: [], grupo: 'agentes', mundo: 'personal' }];
         W.recibir({ mundos: [{ nombre: 'trabajo', color: '', horario: [] }, { nombre: 'personal', color: '', horario: [] }], mundos_fuera: 'trabajo' });
         W.poner('trabajo');
-        W.ordenarSolo(true);
         try {
-            const llamadasAntes = llamadas.length;
-            const [fp3, ft3, fd3] = H.fuentesDeTelar({ buscar, primero: () => 'trabajo', nombreMundo: c => c, preparar() {}, pausa: 1 });
-            respuestas = [{ datos: { q: 'vitrina3', mundos: ['trabajo', 'personal'], primero: 'trabajo', fuentes: [
-                fuente('proyectos', [proyecto('trabajo/vitrina', 'Vitrina', 'trabajo'), { ...proyecto('agentes/jardin', 'Jardín', 'personal'), agente: 'jardin' }]),
-                fuente('tareas', [tarea('T90', 'Vitrina del living', 'personal', { donde: '' }), tarea('T91', 'Poda del martes', 'personal', { agente: 'jardin' }),
-                    tarea('T92', 'Regar', 'personal', { agente: 'huerta' })]),
-                fuente('objeto:doc', [doc('Núcleo', '', 'comun/grafo/nucleo.md'), { ...doc('Registro', 'personal', 'agentes/jardin/registro/x.md'), agente: 'jardin' },
-                    { ...doc('Bitácora de Secretaría', 'trabajo', 'agentes/secretaria/bitacora.md'), agente: 'secretaria' }]),
-            ] } }];
-            const [p3, t3, d3] = await Promise.all([fp3, ft3, fd3].map(f => f.resultados('vitrina3')));
-            assert.deepEqual([p3, t3, d3].map(r => r.map(x => x.titulo)), [['Vitrina'], ['Vitrina del living', 'Regar'], ['Núcleo', 'Bitácora de Secretaría']],
-                'en todo, lo de personal sale (al final), también lo de un agente de personal que no se esconde; lo del que se esconde, no');
+            const antes = llamadas.length;
+            const [fp3, ft3, fd3] = H.fuentesDeTelar({ buscar, preparar() {}, pausa: 1 });
+            const todo = () => ({ datos: { q: 'vitrina3', mundos: ['trabajo', 'personal'], fuentes: [
+                fuente('proyectos', [proyecto('trabajo/vitrina', 'Vitrina', 'trabajo'), proyecto('agentes/jardin', 'Jardín', 'personal')]),
+                fuente('tareas', [tarea('T90', 'Vitrina del living', 'personal', { donde: '' })]),
+                fuente('objeto:doc', [doc('Núcleo', '', 'comun/grafo/nucleo.md'), doc('Registro', 'personal', 'agentes/jardin/registro/x.md')]),
+            ] } });
+            respuestas = [todo(), todo()];
+            const pedir = async () => (await Promise.all([fp3, ft3, fd3].map(f => f.resultados('vitrina3')))).map(r => r.map(x => x.titulo));
+            assert.deepEqual(await pedir(), [['Vitrina'], [], ['Núcleo']], 'lo de personal no sale con trabajo puesto; lo sin clasificar, sí');
             W.poner('');
-            const [p4] = await Promise.all([fp3].map(f => f.resultados('vitrina3')));
-            assert.deepEqual(p4.map(x => x.titulo), ['Vitrina', 'Jardín'], 'con ambos, lo del agente se ve');
-            llamadas.length = llamadasAntes;
-        } finally { W.ordenarSolo(false); W.poner(''); W.recibir({ mundos: [], mundos_fuera: '' }); H.modelo.secciones = []; }
+            assert.deepEqual(await pedir(), [['Vitrina', 'Jardín'], ['Vitrina del living'], ['Núcleo', 'Registro']], 'con ambos, todo');
+            assert.deepEqual(llamadas.slice(antes).map(l => l[3]), ['trabajo', ''], 'un pedido por mundo, cada uno con el suyo');
+            llamadas.length = antes;
+        } finally { W.poner(''); W.recibir({ mundos: [], mundos_fuera: '' }); }
     }
     assert.deepEqual([rp[0], rt[0], rd[0]].map(x => x.icono), ['proyectos', 'tareas', 'objeto:doc'].map(c => H.deFuente(c)[0]), 'el ícono de cada una, el de Todo');
     // abrir: lo de Todo. Un documento, el visor con sus conexiones; una tarea y un proyecto, su dirección
@@ -331,7 +311,7 @@ const leer = p => readFileSync(p, 'utf8');
     globalThis.fetch = async url => { urls.push(url); return { ok: true, status: 200, json: async () => ({ q: 'a', mundos: [], fuentes: [] }) }; };
     await C.buscar('a b', 8, false, 'trabajo', ['tareas', 'objeto:doc'], true);
     await C.buscar('a', 30, false, 'trabajo');
-    assert.deepEqual(urls, ['/api/buscar?q=a%20b&limite=8&primero=trabajo&fuente=tareas&fuente=objeto%3Adoc&si_hay=true', '/api/buscar?q=a&limite=30&primero=trabajo'],
+    assert.deepEqual(urls, ['/api/buscar?q=a%20b&limite=8&primero=trabajo&mundo=trabajo&mundo=sin-clasificar&fuente=tareas&fuente=objeto%3Adoc&si_hay=true', '/api/buscar?q=a&limite=30&primero=trabajo&mundo=trabajo&mundo=sin-clasificar'],
         'solo esas, y la que no haya se deja fuera; sin `fuentes`, todas, como siempre');
     // Todo abre con lo mismo, sin repetirlo
     const todoTs = leer(path.join(src, 'vistas', 'dashboard', 'todo.ts'));

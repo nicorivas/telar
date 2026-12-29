@@ -7,6 +7,8 @@
 // · la de cadencia lleva su ícono y su palabra, tenues, y nada que diga urgencia; el filtro «clase» las separa, y sin ninguna no está;
 // · posponer pide solo desde cuándo se muestra; si es después de cuándo vence pregunta qué pasa con el plazo (moverlo también,
 //   o mostrarla el día en que vence), y cancelar no manda nada; «ya» la trae de vuelta; la de otro proveedor mueve su fecha;
+// · posponer se nota: la fila dice el día al tiro, por «desde» va donde le toca, un aviso lo confirma con deshacer (también con los
+//   avisos en «urgentes»), y si telar dice que no la fila vuelve y se dice por qué;
 // · el detalle de un proyecto dice cuántas próximas tiene, plegadas.
 // Corre en Node: npm run prueba:proximas
 import { build } from 'esbuild';
@@ -97,6 +99,7 @@ const clic = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, c
 const idDe = f => JSON.parse(f.dataset.valor)[1];
 const seVe = () => [...raiz.querySelectorAll('#tareas-t .tarea')].filter(f => !f.hidden).map(idDe);
 const filaDe = id => [...raiz.querySelectorAll('#tareas-t .tarea')].find(f => idDe(f) === id);
+const columna = k => clic(q(`.encabezado [data-orden-tareas="${k}"]`));
 const op = id => q(`.filtros-op[data-id="${id}"]`);
 const cuenta = id => Number(op(id).querySelector('.filtros-cuenta').textContent);
 /** Elegir en un grupo plegado: su menú. */
@@ -108,28 +111,34 @@ const enMenu = async (grupo, nombre) => {
 };
 const buscar = t => { const i = q('#buscar-t'); i.value = t; i.dispatchEvent(new w.Event('input', { bubbles: true })); };
 
-// ── 2. el interruptor ──
+// ── 2. en la lista: en su lugar, con su día ──
 await abrir();
-assert.deepEqual(seVe(), ['T2', 'X1', 'T1'], 'abre en «mías», sin las próximas');
-assert.deepEqual([cuenta('modo:todas'), cuenta('ver:proximas'), op('ver:proximas').getAttribute('aria-pressed')], [3, 2, 'false'], 'dice cuántas de las próximas serán mías');
-clic(op('ver:proximas'));
-assert.deepEqual(seVe(), ['T2', 'X1', 'T1', 'T5', 'T4'], 'prendido: al final, la que aparece antes primero');
-assert.deepEqual([cuenta('modo:todas'), op('ver:proximas').getAttribute('aria-pressed')], [5, 'true']);
-assert.match(filaDe('T4').textContent, /desde el \d+-[a-z]{3}/, 'cada una dice desde qué día');
-assert.doesNotMatch(filaDe('T1').textContent, /desde el/);
-await enMenu('dueno', 'las demás');
-assert.deepEqual(seVe(), ['T3', 'T6'], 'las demás, con las suyas');
-await enMenu('dueno', 'mías');
-await abrir();
-assert.deepEqual(seVe(), ['T2', 'X1', 'T1', 'T5', 'T4'], 'se recuerda');
-clic(op('ver:proximas'));
-assert.deepEqual(seVe(), ['T2', 'X1', 'T1']);
+assert.deepEqual([...seVe()].sort(), ['T1', 'T2', 'T4', 'T5', 'X1'], 'abre en «mías», con las pospuestas');
+assert.equal(cuenta('ver:mias'), 5, 'y se cuentan');
+assert.match(filaDe('T4').querySelector('.de-desde').textContent, /\d+-[a-z]{3}/, 'cada una dice desde qué día');
+assert.doesNotMatch(filaDe('T1').querySelector('.de-desde').textContent, /\d/);
+assert.deepEqual([!!op('ver:proximas'), !!op('ver:pospuestas'), !!q('#tareas-t > [data-id="#pospuestas"]')], [false, false, false], 'sin interruptor, filtro ni grupo aparte');
+{
+    // posponer una no la mueve, ni por importancia ni por cuándo vence; por «desde», va en su día
+    const antes = seVe(), suya = filas.find(f => f.id === 'T1');
+    suya.aparece = en(30); tablero.lista.pintar(); await dormir();
+    assert.deepEqual(seVe(), antes, 'en su lugar de siempre');
+    columna('dias');
+    const porFecha = seVe();
+    delete suya.aparece; tablero.lista.pintar(); await dormir();
+    assert.deepEqual(porFecha, seVe(), 'cuándo vence no cambió');
+    suya.aparece = en(30); columna('desde'); tablero.lista.pintar(); await dormir();
+    assert.deepEqual(seVe().slice(0, 3), ['T5', 'T4', 'T1'], 'por «desde», primero la que toca antes');
+    delete suya.aparece;
+    columna('desde'); tablero.lista.pintar(); await dormir();
+    assert.deepEqual(seVe(), antes);
+}
+await enMenu('resp', 'Faro');
+assert.deepEqual([...seVe()].sort(), ['T3', 'T6'], 'las de otro, con las suyas');
+clic(op('ver:mias'));
+w.dispatchEvent(new w.Event('blur')); await dormir(20);  // el menú, abierto para elegir varios
 buscar('t4');
-assert.deepEqual(seVe(), []);
-assert.match(q('#tareas-t-vacio').textContent, /una próxima/, 'nada se esconde sin decirlo');
-clic(q('#tareas-t-vacio [data-accion="ver-proximas"]'));
-assert.deepEqual(seVe(), ['T4']);
-clic(op('ver:proximas'));
+assert.deepEqual(seVe(), ['T4'], 'el buscador las encuentra');
 buscar('');
 
 // ── 3. de cadencia ──
@@ -139,11 +148,11 @@ buscar('');
     assert.equal(chip.querySelector('.i').textContent, '\u{f07da}', 'un ícono propio');
     assert.ok(chip.classList.contains('tono-tenue'), 'en la tinta de los datos: no dice urgencia');
     assert.ok(![...filaDe('T1').querySelectorAll('span')].some(s => s.title.startsWith('cadencia:')), 'la de siempre no lleva nada');
-    assert.deepEqual([cuenta('clase:contingencia'), cuenta('clase:cadencia')], [2, 1]);
+    assert.deepEqual([cuenta('clase:contingencia'), cuenta('clase:cadencia')], [3, 2]);
     await enMenu('clase', 'cadencia');
-    assert.deepEqual(seVe(), ['T2']);
+    assert.deepEqual([...seVe()].sort(), ['T2', 'T4']);
     await enMenu('clase', 'cadencia');
-    assert.deepEqual(seVe(), ['T2', 'X1', 'T1'], 'otro clic la suelta');
+    assert.equal(seVe().length, 5, 'otro clic la suelta');
 }
 
 // ── 4. posponer ──
@@ -155,8 +164,8 @@ const soltar = (casilla, id) => tablero.lista.acciones['tareas-soltar'](`${casil
     // dentro del plazo: solo desde cuándo
     await soltar(`aplazar:${en(4)}`, 'T1');
     assert.deepEqual(pedidos.at(-1), ['tarea:T1/acciones/posponer', { fecha: en(4) }]);
-    assert.ok(!seVe().includes('T1'), 'se va de la lista');
-    assert.equal(cuenta('ver:proximas'), 3, 'y se cuenta entre las próximas');
+    assert.ok(seVe().includes('T1'), 'sigue en la lista');
+    assert.match(filaDe('T1').querySelector('.de-desde').textContent, /\d+-[a-z]{3}/, 'con su día');
     // más allá del plazo: se pregunta; cancelar no hace nada
     const antes = pedidos.length;
     let p = soltar(`aplazar:${en(4)}`, 'T2');
@@ -174,7 +183,6 @@ const soltar = (casilla, id) => tablero.lista.acciones['tareas-soltar'](`${casil
     await p;
     assert.deepEqual(pedidos.at(-1), ['tarea:T2/acciones/posponer', { fecha: en(4), vence: en(4) }], 'los dos juntos, en un pedido');
     // una próxima, más allá del plazo: mostrarla el día en que vence
-    clic(op('ver:proximas'));
     p = soltar(`aplazar:${en(20)}`, 'T4');
     await dormir();
     assert.equal(opciones().length, 2);
@@ -199,12 +207,67 @@ const soltar = (casilla, id) => tablero.lista.acciones['tareas-soltar'](`${casil
     assert.equal(filaDe('T6').dataset.proxima, '0');
 }
 
-// ── 5. sin ninguna, ni el interruptor ni el filtro ──
+// ── 4b. se nota: la fila al tiro, un aviso con deshacer, el orden por fecha, y la falla con su porqué ──
+{
+    const avisos = () => [...document.querySelectorAll('.web-aviso')];
+    const limpiar = () => avisos().forEach(a => a.remove());
+    const aviso = re => avisos().find(a => re.test(a.textContent));
+    O.olvidarTodo();
+    filas = [tarea('T1'), tarea('T2', { cuando: en(-3) }), tarea('T3', { cuando: en(2) }), proxima('T4', 5)];
+    await abrir();
+    columna('desde');
+    assert.deepEqual(seVe(), ['T4', 'T2', 'T3', 'T1']);
+    limpiar();
+    // con los avisos del modo en «urgentes» también sale: lleva un botón
+    document.body.dataset.avisos = 'urgentes';
+    // el ícono del hover lo atiende tareas.ts, que pasa por `enLaLista`
+    assert.ok(filaDe('T1').querySelector('[data-accion="posponer"]'));
+    await O.enLaLista.hacer(`aplazar:${en(3)}`, filaDe('T1').dataset.valor);
+    assert.match(filaDe('T1').querySelector('.de-desde').textContent, /\d+-[a-z]{3}/, 'la fila lo dice al tiro');
+    assert.deepEqual(seVe(), ['T1', 'T4', 'T2', 'T3'], 'por «desde», donde le toca');
+    assert.match(aviso(/^T1/).textContent, /^T1 pospuesta hasta el \d+-[a-z]{3} deshacer$/);
+    // deshacer: como estaba, y telar lo sabe
+    aviso(/^T1/).querySelector('button').click();
+    await dormir();
+    assert.doesNotMatch(filaDe('T1').querySelector('.de-desde').textContent, /\d/);
+    assert.deepEqual(seVe(), ['T4', 'T2', 'T3', 'T1']);
+    assert.deepEqual(pedidos.at(-1), ['tarea:T1/acciones/posponer', { fecha: 'none' }]);
+    // una que ya esperaba vuelve a su día de antes
+    await soltar(`aplazar:${en(8)}`, 'T4');
+    aviso(/^T4/).querySelector('button').click();
+    await dormir();
+    assert.deepEqual(pedidos.at(-1), ['tarea:T4/acciones/posponer', { fecha: en(5) }]);
+    // la vencida, con su plazo movido: vuelve a estar vencida (por la acción del plazo, que admite uno pasado)
+    const p = soltar(`aplazar:${en(4)}`, 'T2');
+    await dormir();
+    opciones()[0].click();
+    await p;
+    assert.deepEqual([seVe().includes('T2'), filaDe('T2').dataset.dias], [true, '4']);
+    assert.match(aviso(/^T2/).textContent, /pospuesta hasta el .*, y vence el /);
+    aviso(/^T2/).querySelector('button').click();
+    await dormir();
+    assert.equal(filaDe('T2').dataset.dias, '-3');
+    assert.deepEqual([pedidos.at(-1)[1].rol, pedidos.at(-1)[1].texto], ['fecha', en(-3)]);
+    // si telar dice que no: la fila vuelve, se dice por qué, y no queda dicho que se pospuso
+    limpiar();
+    const bien = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 422, json: async () => ({ detail: 'vence antes de ese día' }), text: async () => '{"detail":"vence antes de ese día"}', headers: new Headers() });
+    await soltar(`aplazar:${en(1)}`, 'T3');
+    await dormir();
+    globalThis.fetch = bien;
+    assert.doesNotMatch(filaDe('T3').querySelector('.de-desde').textContent, /\d/, 'la fila vuelve');
+    assert.ok(aviso(/no se hizo «posponerla al .*» \(T3\): .*vence antes de ese día/), 'con su porqué');
+    assert.ok(!aviso(/pospuesta hasta/), 'y sin decir que se pospuso');
+    delete document.body.dataset.avisos;
+    columna('desde');
+}
+
+// ── 5. sin ninguna de cadencia, sin su filtro ──
 O.olvidarTodo();
 filas = [tarea('T1'), tarea('T3', { mia: false, dueno: 'Faro' })];
 await abrir();
-assert.deepEqual([op('ver:proximas'), op('clase:cadencia')], [null, null]);
-assert.deepEqual(seVe(), ['T1'], 'el interruptor prendido no estorba');
+assert.ok(!op('clase:cadencia'));
+assert.deepEqual(seVe(), ['T1']);
 
 // ── 6. el detalle de un proyecto ──
 {
@@ -212,11 +275,9 @@ assert.deepEqual(seVe(), ['T1'], 'el interruptor prendido no estorba');
     const d = { ...DIA, pendientes: [tarea('T1')], proximas: [proxima('T4', 6, { clase_tarea: 'cadencia' }), proxima('T5', 2)] };
     const caja = document.createElement('div');
     caja.innerHTML = htmlDetalleProyecto({ p, pendientes: D.pendientes(d), proximas: D.proximas(d), aviso: '', readme: undefined });
-    const mas = caja.querySelector('details[data-k="proximas"]');
-    assert.equal(mas.querySelector('summary').textContent, '2 próximas');
-    assert.ok(!mas.open && mas.querySelectorAll('.tarea').length === 2, 'plegadas');
+    assert.deepEqual([...caja.querySelectorAll('[data-pane="pendientes"] .tarea')].map(f => f.dataset.ref), ['T1', 'T5', 'T4'], 'después de las demás, sin plegar');
     caja.innerHTML = htmlDetalleProyecto({ p, pendientes: [], proximas: D.proximas(d), aviso: '', readme: undefined });
-    assert.match(caja.textContent, /nada pendiente · 2 próximas, en su pestaña/);
+    assert.equal(caja.querySelectorAll('[data-pane="resumen"] .tarea').length, 2, 'y en el resumen, si no hay otras');
 }
 
 console.log('proximas: ok');

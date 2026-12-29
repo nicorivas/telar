@@ -114,10 +114,12 @@ const celda = (ruta, col) => filaDe(ruta)?.querySelector(`[data-col="${col}"]`);
 // ── 1. una pestaña más, con su lista y su tabla, sin el gantt ──
 localStorage.clear();
 await cargar();
-assert.deepEqual(pestanas(), ['obras*', 'vende']);
+// y la de las ideas de los productos (pruebas/ideas.mjs), al leer telar productos
+await hasta(() => pestanas().length === 3, 'la pestaña de las ideas');
+assert.deepEqual(pestanas(), ['obras*', 'vende', '~ideas']);
 clic(pestana('vende'));
 await hasta(() => q('.proy-dos')?.dataset.vista === 'productos', 'la pestaña de productos');
-assert.deepEqual(fila(), ['lista*', 'tabla'], 'la lista y la tabla; el gantt es de los proyectos');
+assert.deepEqual(fila(), ['lista*', 'tabla', 'tablero'], 'la lista, la tabla y el tablero; el gantt es de los proyectos');
 assert.match(q('#barra-dia [data-accion="proy-agrupar"]').title, /por tipo de producto/, 'agrupada por tipo de producto');
 
 // ── 2. la lista: por tipo, con lo que dice telar productos ──

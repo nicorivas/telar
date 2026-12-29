@@ -2,10 +2,9 @@
 // máquinas) y los agentes residentes. Salen de lo que la página ya tiene (el modelo, las fotos de la barra); abrir uno es
 // lo de un clic en la barra.
 //
-// Un agente de otro mundo que el puesto sale solo en el modo todo, al final, como lo demás; uno que pide esconderse fuera
-// de su mundo (`fuera_de_su_mundo = "esconder"` en su agente.toml), ni ahí, ni sus hilos (web/mundo.ts, `seVeAgente` y
-// `hiloDeAgenteAjeno`): ⌘K se abre en cualquier momento a la vista de quien mire la pantalla (el 23-nov, en todo y en el
-// trabajo, nombraba a un agente del mundo personal). Lo prueba `npm run prueba:barra`.
+// Solo lo del mundo puesto (web/mundo.ts, `seVe` y `agentesQueSeVen`), en todos los modos, y con ambos, todo: ⌘K se abre en
+// cualquier momento a la vista de quien mire la pantalla (el 23-nov, en todo y en el trabajo, nombraba a un agente del
+// mundo personal). Lo prueba `npm run prueba:barra`.
 
 import * as cli from '../cli';
 import { modelo } from '../modelo';
@@ -34,42 +33,23 @@ export interface Nombrado { nombre: string; titulo: string; icono: string; detal
 export type HiloNombrado = Nombrado & { hilo: cli.JsonHilo };
 export type AgenteNombrado = Nombrado & { seccion: cli.JsonSeccion; suyo?: cli.JsonHilo };
 
-/** Con qué se mira el mundo: `todo`, como ⌘K (en el modo todo, también lo de otro mundo, al final; nunca lo de un
- *  agente que pide esconderse); `puesto`, solo lo del mundo puesto, en todos los modos (la barra de mensaje: a quién se le
- *  manda algo no se elige entre lo que no se ve). */
-export type Alcance = 'todo' | 'puesto';
-const mirada = (a: Alcance) => (a === 'puesto' ? mundo.enElPuesto : mundo.seVe);
-
 const legible = (r?: string) => (r && !r.startsWith('..') ? r : '');
 
-/** Los hilos de esta máquina (y los de otra que el modelo ya trae), sin los de un agente (van en los agentes), sin uno de
- *  un agente de otro mundo y, con `puesto`, sin ninguno de otro mundo. `otras`: los de las fotos de las otras máquinas,
- *  para encontrar a los padres de uno. */
-export function hilosNombrados(alcance: Alcance = 'todo', otras: readonly HiloDeFoto[] = []): HiloNombrado[] {
-    // (sin los de un agente, que van en «agentes», y sin una carpeta que desde aquí se ve como «../..»; ni los
-    // otros de un agente que pide esconderse fuera de su mundo, ni sus hijos)
+/** Los hilos del mundo puesto, de esta máquina (y los de otra que el modelo ya trae), sin los de un agente: van en los
+ *  agentes. Los usan ⌘K y la barra de mensaje. */
+export function hilosNombrados(): HiloNombrado[] {
+    // (y sin una carpeta que desde aquí se ve como «../..»)
     const deAgentes = new Set(modelo.secciones.filter(x => x.grupo === 'agentes').map(x => x.nombre));
-    const todos = [...modelo.hilos, ...otras];
-    const ve = mirada(alcance);
-    return modelo.hilos.filter(h => !deAgentes.has(h.nombre) && (!h.agente || cli.nombreVisible(h) !== h.agente) && !ajeno(h, todos, ve)
-        && (alcance === 'todo' || ve(h.mundo))).map(h => ({
+    return modelo.hilos.filter(h => !deAgentes.has(h.nombre) && (!h.agente || cli.nombreVisible(h) !== h.agente) && mundo.seVe(h.mundo)).map(h => ({
         hilo: h, nombre: h.nombre, titulo: cli.nombreVisible(h), icono: h.archivado ? I.archivar : h.vivo ? I.lleno : I.vacio,
         detalle: [legible(h.relativa), h.remoto ? `en ${h.remoto}` : h.dueno ? `de ${h.dueno}` : '', h.archivado ? 'archivado' : !h.vivo ? 'sin ventana' : ''].filter(Boolean).join(' · '),
         peso: (h.archivado ? 0 : h.vivo ? 50 : 20) + recencia(h.actividad || h.atencion_desde) / 2,
     }));
 }
 
-/** (uno de un agente de otro mundo, fuera de todo, como siempre; y en todo, el de uno que pide esconderse) */
-const ajeno = (h: { nombre: string; agente?: string; padre?: string; mundo?: string }, todos: readonly { nombre: string; agente?: string; padre?: string }[],
-    ve: (m: string | undefined) => boolean) =>
-    (!!h.agente && mundo.fueraDe(h.agente) !== 'ver' && !ve(h.mundo)) || mundo.hiloDeAgenteAjeno(h, todos);
-
-/** Los agentes residentes que se nombran con el mundo puesto (web/mundo.ts, `agentesQueSeVen`; con `puesto`, como los ve
- *  la barra de hilos: nunca los de otro mundo). */
-export function agentesNombrados(alcance: Alcance = 'todo'): AgenteNombrado[] {
-    const secciones = modelo.secciones.filter(s => s.grupo === 'agentes');
-    const vistos = alcance === 'todo' ? mundo.agentesQueSeVen(secciones, modelo.hilos)
-        : secciones.filter(a => mundo.seVeAgente(a, modelo.hilos.filter(h => h.nombre === a.nombre && h.vivo && !h.archivado).map(h => h.mundo), mundo.enElPuesto));
+/** Los agentes residentes que se nombran con el mundo puesto (web/mundo.ts, `agentesQueSeVen`). */
+export function agentesNombrados(): AgenteNombrado[] {
+    const vistos = mundo.agentesQueSeVen(modelo.secciones.filter(s => s.grupo === 'agentes'), modelo.hilos);
     return vistos.map(s => {
         const suyo = modelo.hilos.find(h => h.nombre === s.nombre);
         return { seccion: s, suyo, nombre: s.nombre, titulo: s.nombre, icono: I.agente, detalle: suyo?.vivo ? 'su hilo, abierto' : 'su casa', peso: suyo?.vivo ? 60 : 30 };
@@ -84,14 +64,13 @@ export function fuentes(d: DeLaPagina): Fuente[] {
         clave: 'hilos', nombre: 'hilos', orden: 1, color: 'azul',
         resultados: () => {
             const deAgentes = new Set(modelo.secciones.filter(x => x.grupo === 'agentes').map(x => x.nombre));
-            const todos = [...modelo.hilos, ...d.otras().flatMap(m => m.hilos)];
-            const aqui = hilosNombrados('todo', d.otras().flatMap(m => m.hilos)).map(({ hilo: h, titulo, icono, detalle, peso }) => ({
+            const aqui = hilosNombrados().map(({ hilo: h, titulo, icono, detalle, peso }) => ({
                 titulo, icono, detalle, claves: h.nombre, peso,
                 abrir: () => (h.archivado || !h.vivo ? d.orden('telar.retomar', { hilo: h.nombre }) : d.mostrar(h.nombre)),
             }));
             // los de las otras máquinas, de su foto: se leen y se les escribe por el bus
             const ya = new Set(modelo.hilos.map(h => `${h.remoto ?? ''}|${h.nombre}`));
-            const otras = d.otras().flatMap(m => m.hilos.filter(x => x.vivo && !ya.has(`${m.nombre}|${x.nombre}`) && !deAgentes.has(x.nombre) && !ajeno(x, todos, mundo.seVe)).map(x => ({
+            const otras = d.otras().flatMap(m => m.hilos.filter(x => x.vivo && !ya.has(`${m.nombre}|${x.nombre}`) && !deAgentes.has(x.nombre) && mundo.seVe(x.mundo)).map(x => ({
                 titulo: x.nombre, icono: I.remoto, detalle: [legible(x.relativa), `en ${m.nombre}`].filter(Boolean).join(' · '), peso: 35,
                 abrir: () => d.orden('telar.irRemoto', `${m.nombre}|${x.nombre}`),
             })));
@@ -99,8 +78,7 @@ export function fuentes(d: DeLaPagina): Fuente[] {
         },
     }, {
         clave: 'agentes', nombre: 'agentes', orden: 2, color: 'violeta',
-        // los del mundo puesto (web/mundo.ts, `agentesQueSeVen`); en todo, también los otros, salvo los que piden esconderse
-        resultados: () => agentesNombrados('todo').map(({ seccion: s, suyo, titulo, icono, detalle, peso }) => ({
+        resultados: () => agentesNombrados().map(({ seccion: s, suyo, titulo, icono, detalle, peso }) => ({
             titulo, icono, detalle, peso,
             abrir: () => (suyo?.vivo ? d.mostrar(s.nombre) : d.orden('telar.seccion', s.clave)),
         })),

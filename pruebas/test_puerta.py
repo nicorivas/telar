@@ -317,6 +317,90 @@ class InstalarDetrasDeLaPuerta(Prueba):
         self.assertEqual(a, ["serve", "--nodo", "--web", "--web-socket", "/run/telar/ana/web.sock"])
 
 
+class PorDondeSeEntra(Prueba):
+    """`puerta.entrada`: la dirección para los enlaces que se le dan a la persona, y cómo llega a `/salud` y a la foto."""
+
+    URL = "https://telar.ejemplo.ts.net"
+
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.conf = self.base / "puerta.toml"
+        self.sock = self.base / "ana" / "web.sock"
+        self.sock.parent.mkdir()
+        for parche in (mock.patch.object(puerta, "CONFIG", self.conf), mock.patch.object(puerta, "SOCKETS", self.base),
+                       mock.patch.object(puerta, "ALOJADOS", self.base / "alojados.d"),
+                       mock.patch("getpass.getuser", return_value="ana")):
+            parche.start()
+            self.addCleanup(parche.stop)
+
+    def con_puerta(self, url=URL):
+        self.conf.write_text(f'url = "{url}"\n[personas]\n"ana@example.com" = "ana"\n')
+
+    def test_solo_si_por_ahi_se_llega_a_este_telar(self):
+        self.assertEqual(puerta.entrada(self.sock), "", "sin puerta")
+        self.con_puerta()
+        self.assertEqual(puerta.entrada(self.sock), self.URL)
+        self.assertEqual(puerta.entrada(""), "", "sin el socket de la puerta")
+        self.assertEqual(puerta.entrada(self.base / "otro.sock"), "", "un socket donde la puerta no lo busca")
+        self.assertEqual(puerta.entrada(self.base / "bruno" / "web.sock", "bruno"), "", "quien la puerta no conoce")
+        self.con_puerta("telar.ejemplo.ts.net/x")
+        self.assertEqual(puerta.entrada(self.sock), "", "una dirección que no lo es")
+
+    def test_serve_la_publica_sin_dejar_su_puerto(self):
+        try:
+            import uvicorn  # noqa: F401
+
+            from telar import api, api_web
+        except ImportError:
+            self.skipTest("sin el extra «serve»")
+        import contextlib
+        import io
+        from types import SimpleNamespace as N
+
+        from telar.ordenes import nodo, serve
+
+        for clave in ("web", "web_url", "web_local", "entrada"):
+            self.addCleanup(lambda c=clave: hasattr(api.app.state, c) and delattr(api.app.state, c))
+
+        def sirve(*argv):
+            config = N(modulos=(), estado=str(self.base), bus=N(url="nats://x"))
+            with mock.patch("telar.ordenes.equipo.ip_de_tailscale", return_value="100.1.2.3"), \
+                    mock.patch.object(api_web, "llave", return_value="k"), mock.patch("telar.salida.recortar_registro"), \
+                    mock.patch("telar.bus.hay_bus", return_value=True), mock.patch.object(nodo, "Nodo") as el_nodo, \
+                    mock.patch.object(serve, "_correr", return_value=0), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(serve.main(["--puerto", "8771", "--nodo", "--web", *argv], N(config=config)), 0)
+            return api.app.state.web, api.app.state.entrada, el_nodo.call_args.kwargs
+
+        puerto = "http://100.1.2.3:8780"
+        self.assertEqual(sirve("--web-socket", str(self.sock)), (puerto, "", {"web": puerto, "entrada": ""}), "sin puerta")
+        self.con_puerta()
+        self.assertEqual(sirve("--web-socket", str(self.sock)), (puerto, self.URL, {"web": puerto, "entrada": self.URL}))
+        self.assertEqual(sirve(), (puerto, "", {"web": puerto, "entrada": ""}), "este telar no está detrás de la puerta")
+        otra = "https://faro.ejemplo.ts.net"
+        self.assertEqual(sirve("--web-url", otra), (puerto, otra, {"web": otra, "entrada": otra}))
+
+    def test_el_enlace_de_aqui_es_el_de_la_puerta_y_el_navegador_de_aqui_no(self):
+        from telar import entrega, instalacion
+
+        puerto = "http://100.1.2.3:8780"
+        with mock.patch.object(entrega, "_salud", return_value={"web": puerto, "web_url": "", "entrada": self.URL}):
+            self.assertEqual((entrega.entrada_de_aqui(), entrega.pagina_de_aqui()), (self.URL, puerto))
+        for salud in ({"web": puerto, "entrada": ""}, {"web": puerto}):  # sin puerta, o un telar serve de antes
+            with mock.patch.object(entrega, "_salud", return_value=salud):
+                self.assertEqual(entrega.entrada_de_aqui(), puerto)
+        # telar serve no contesta: lo que dice su servicio
+        self.con_puerta()
+        with mock.patch.object(entrega, "_salud", return_value={}), \
+                mock.patch("telar.ordenes.equipo.ip_de_tailscale", return_value="100.1.2.3"), \
+                mock.patch.object(instalacion, "pagina_del_servicio", return_value={"web_socket": str(self.sock)}) as servicio:
+            self.assertEqual(entrega.entrada_de_aqui(), self.URL)
+            servicio.return_value = {}
+            self.assertEqual(entrega.entrada_de_aqui(), puerto)
+
+
 class AlojarConPuerta(Prueba):
     """El ayudante de root, en seco, con la puerta instalada."""
 

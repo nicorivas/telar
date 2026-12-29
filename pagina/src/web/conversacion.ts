@@ -1,25 +1,23 @@
 // Un hilo leído como conversación (la vista del celular): los últimos turnos (`/api/hilos/leer`, releídos cada
-// pocos segundos), una caja para escribirle y las teclas para contestarle una pregunta (⏎, ⎋, 1-3, ↑↓). A un
-// hilo de aquí, lo escrito va por el mismo canal que la terminal (`/pty`, una vista de `telar mirar`): es teclear
-// en el hilo, con la misma llave. A uno de otra máquina, como mensaje de la persona (`/api/mensajes`, por el bus).
-// Lo que el agente pregunta con opciones (AskUserQuestion) se contesta en el pie, en el lugar de la caja
-// (web/pregunta.ts), y la respuesta va a su diálogo por `/api/hilos/responder`.
-// Lo escrito en la caja (y en «otra respuesta» de una pregunta) se guarda mientras se escribe: recargar la página no lo
-// pierde (web/guardado.ts, web/recarga.ts). Se dibuja en un elemento de la página; sus estilos, en
-// media/css/conversacion.css (con @scope, en `.v-conversacion`).
+// pocos segundos) y las teclas para contestarle una pregunta (⏎, ⎋, 1-3, ↑↓). No tiene caja: se le escribe en la barra de
+// mensaje de la página (web/barra-unica.ts), que mientras se mira un hilo le escribe a él, por `escribir`: a uno de aquí es
+// teclear en su terminal, y a uno de otra máquina, un mensaje de la persona (web/escribirle.ts). Lo enviado se ve al final,
+// tenue, con un círculo que dice en qué va, hasta que aparece en la conversación. Lo que el agente pregunta con opciones
+// (AskUserQuestion) se contesta en el pie (web/pregunta.ts), y la respuesta va a su diálogo por `/api/hilos/responder`; lo
+// escrito en «otra respuesta» se guarda mientras se escribe (web/guardado.ts, web/recarga.ts). Se dibuja en un elemento de
+// la página; sus estilos, en media/css/conversacion.css (con @scope, en `.v-conversacion`).
 //
-// La misma conversación se dibuja también sin su caja (`sinCaja`), en el panel de «conversar sobre esto» del pie de lo
-// elegido (web/conversar.ts): ahí lo escrito sale por la barra de mensaje, que avisa con `enviado` para que se vea tenue
-// hasta que llegue; lo que el agente pregunta con opciones se contesta igual, en el pie de la conversación.
+// La misma conversación se dibuja también dentro de otra cosa (`enPanel`): el panel de «conversar sobre esto» sobre la barra
+// de mensaje (web/conversar.ts). Ahí lo escrito va con el contexto de esa cosa: la barra lo manda y avisa con `enviado`.
 //
 // Lo que respondió el agente se comenta aquí como en la lectura (web/respuestas.ts, con la capa de web/comentarios.ts):
 // cada respuesta (lo que escribió después de su última herramienta, con sus mensajes juntos) se dibuja con las líneas de
 // su fuente (web/fuente.ts) y es un trozo de la capa, con el id de la suya. Se selecciona un tramo, «comentar» junto a la
-// selección (o c, fuera de la caja), y la caja aparece en la hoja «comentarios» de la barra del hilo; en el texto quedan
+// selección (o c, sin estar escribiendo), y la caja aparece en la hoja «comentarios» de la barra del hilo; en el texto quedan
 // las marcas y los números. Lo que escribió la persona y lo que el agente dijo entre herramientas no se comentan. Las
 // respuestas llegan enteras (`enteras`), y mientras hay algo seleccionado en los turnos, lo releído no se redibuja (se
 // perdería la selección). Un aviso del arnés que entró como mensaje de la persona (`arnes`) se ve como una línea tenue,
-// no como suyo. Sin caja (el panel de «conversar sobre esto») no se comenta.
+// no como suyo. En el panel de «conversar sobre esto» no se comenta.
 
 import { modelo } from '../modelo';
 import { C, I } from './iconos';
@@ -34,7 +32,8 @@ import * as recarga from './recarga';
 import * as cli from '../cli';
 import { fueraDe, panelFuera } from './alcance';
 import { abreAlEscribir } from './dormidos';
-import { enterEnvia } from './mensaje-campo';
+import { anteponer } from './barra-unica';
+import { canal as abrirCanal, comparable, type Salio } from './escribirle';
 import * as fuente from './fuente';
 import * as respuestas from './respuestas';
 import type { Trozo } from './comentarios';
@@ -44,11 +43,11 @@ interface Mensaje { quien: string; id?: string; texto?: string; hora?: string; a
 /** Lo que da `/api/hilos/leer` (docs/contratos.md, «telar hilo leer»). */
 export interface Leido { error?: string; fuente?: string; conversacion?: string; texto?: string; turnos?: Mensaje[][]; total_turnos?: number; recortado?: boolean }
 
-/** Cómo se monta: la vista de un hilo (de fábrica), o sin caja dentro de otra cosa (el panel de web/conversar.ts). */
+/** Cómo se monta: la vista de un hilo (de fábrica), o dentro de otra cosa (el panel de web/conversar.ts). */
 export interface OpcionesConversacion {
-    /** sin la caja ni las teclas: lo escrito llega por otro lado (avisa con `enviado`). Un hilo cerrado no dice
-     *  «retomar»: escribirle lo retoma */
-    sinCaja?: boolean;
+    /** sin las teclas, y lo escrito llega por otro lado (avisa con `enviado`). Un hilo cerrado no dice «retomar»: escribirle
+     *  lo retoma */
+    enPanel?: boolean;
     /** cuántos turnos se leen (de fábrica, 8) */
     ultimos?: number;
     /** cada vez que se lee, con lo leído (cambie o no) */
@@ -57,8 +56,9 @@ export interface OpcionesConversacion {
 
 /** La vista de la conversación, y avisarle que se le mandó algo por fuera (la barra de mensaje): se ve tenue al final
  *  hasta que aparece, y se relee seguido un rato. */
-export interface VistaConversacion extends Vista { enviado(texto: string): void }
-
+export interface VistaConversacion extends Vista {
+    enviado(texto: string): void;
+}
 
 /** lo que de la API de dictado del navegador se usa */
 interface DictadoEvento { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }
@@ -108,11 +108,9 @@ const TECLAS: [string, string, string, boolean][] = [[I.hecha, '\r', 'enter: ace
     [I.subir, '\u001b[A', 'subir', true], [I.abierto, '\u001b[B', 'bajar', true]];
 
 /** Lo que se le escribió y todavía no aparece en la conversación: su texto y en qué va. */
-interface Pendiente { texto: string; desde: number }
-/** Para reconocer lo escrito en la conversación: sin espacios de más y sin el aviso del bus. */
+interface Pendiente { texto: string; desde: number; estado: 'enviando' | 'cola'; que: string }
 /** Cuánto se espera a ver lo enviado en la conversación antes de decir que quedó en su casilla. */
 const ESPERA_CASILLA = 5000;
-const comparable = (t: string) => t.replace(/\s+/g, ' ').trim().slice(0, 60);
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, clase = '', texto?: string): HTMLElementTagNameMap[K] {
     const e = document.createElement(tag);
@@ -121,47 +119,28 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, clase = '', texto?: s
     return e;
 }
 
-/** La dirección de un WebSocket de esta página (`/pty?…`). */
-function enchufe(ruta: string): string {
-    const u = new URL(ruta, location.href);
-    u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
-    return u.href;
-}
-
 export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: OpcionesConversacion = {}): VistaConversacion {
-    const sinCaja = !!o.sinCaja;
+    const enPanel = !!o.enPanel;
     const h = maquina ? undefined : modelo.porNombre(hilo);
     // el hilo de un agente residente, cerrado: escribirle lo abre (`abreAlEscribir`)
     const loAbre = abreAlEscribir(h, modelo.secciones, modelo.hayBus);
-    // un hilo de otra máquina se lee por la API y se le escribe como mensaje (por el bus): sin terminal, no hay
-    // teclas que apretar. Lo mismo un agente cerrado: su nodo lo abre al llegarle
-    const porMensaje = !!maquina || loAbre;
+    // por dónde se le escribe (web/escribirle.ts): a uno de otra máquina, o a un agente cerrado, como mensaje (por el bus): sin
+    // terminal, no hay teclas que apretar. Si a los segundos lo escrito no aparece aquí, él da el ⏎ otra vez
+    const canal = abrirCanal({ hilo, maquina }, { fallo: que => ui.estado(que, 6000), aparecio: async t => { await leer(); return pendiente?.texto !== t; } });
+    const { porMensaje } = canal;
     raiz.classList.add('v-conversacion');
-    raiz.innerHTML = '<main class="turnos"><p class="nada">leyendo…</p></main><footer><div class="teclas"></div>'
-        + `<form class="escribir"><span class="dijo" role="status"></span><textarea rows="1"></textarea>`
-        + `<button type="submit" class="enviar" title="enviar (⏎)"><span class="i">${I.enviar}</span></button></form>`
-        + '</footer>';
+    raiz.innerHTML = '<main class="turnos"><p class="nada">leyendo…</p></main><footer><div class="teclas"></div></footer>';
     const $ = <T extends HTMLElement>(s: string) => raiz.querySelector<T>(s)!;
-    const turnos = $('.turnos'), texto = $<HTMLTextAreaElement>('textarea'), dijo = $('.dijo'), form = $<HTMLFormElement>('.escribir');
-    const boton = $<HTMLButtonElement>('button.enviar');
-    // la caja crece con lo escrito, hasta ocho líneas; vacía, una
-    const crecer = () => { texto.style.height = 'auto'; texto.style.height = `${Math.min(texto.scrollHeight, 8 * parseFloat(getComputedStyle(texto).lineHeight || '20') + 16)}px`; };
-    texto.addEventListener('input', () => { crecer(); boton.classList.toggle('listo', !!texto.value.trim()); });
-    // lo escrito y no enviado, de antes de recargar la página (y guardado mientras se escribe)
-    const escrito = guardado.caja(texto, `conv:${maquina}|${hilo}`);
-    if (texto.value) { boton.classList.add('listo'); requestAnimationFrame(crecer); }
+    const turnos = $('.turnos');
 
-    /** En qué va lo último que se envió, a la izquierda de la caja: solo un círculo (gramática visual: el círculo dice
-     *  cómo está algo). Gira mientras va, es un aro mientras falta que lo lea (en su casilla), es lleno y quieto al llegar (completo: un estado, no un movimiento) y es
-     *  un aro rojo si falló. Lo que dice con palabras queda en su ayuda. */
-    const FORMA: Record<'enviando' | 'llego' | 'cola' | 'error', Circulo> = {
-        enviando: { mov: 'gira' }, cola: { lleno: 0 }, llego: { lleno: 1 }, error: { lleno: 0 },
-    };
-    const decir = (estado: '' | 'enviando' | 'llego' | 'cola' | 'error', que = '') => {
-        dijo.className = `dijo ${estado}`;
-        dijo.innerHTML = estado ? circulo(FORMA[estado]) : '';
-        dijo.title = que;
-        dijo.setAttribute('aria-label', que);
+    /** En qué va lo último que se envió, en su marca, al final de la conversación: un círculo (gramática visual: el círculo
+     *  dice cómo está algo). Gira mientras va y es un aro mientras falta que lo lea (en su casilla). Lo que dice con palabras
+     *  queda en su ayuda. */
+    const FORMA: Record<'enviando' | 'cola', Circulo> = { enviando: { mov: 'gira', tam: 'chico' }, cola: { lleno: 0, tam: 'chico' } };
+    const decir = (estado: 'enviando' | 'cola', que: string) => {
+        if (!pendiente) return;
+        pendiente.estado = estado; pendiente.que = que;
+        ponerPendiente();
     };
     let pendiente: Pendiente | null = null;
     /** Lo enviado, al final de la conversación y tenue, hasta que aparece de verdad en ella. */
@@ -169,24 +148,24 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         turnos.querySelector('.msj.pendiente')?.remove();
         if (!pendiente) return;
         const f = el('div', 'msj usuario pendiente');
-        f.append(marca('usuario', 'tú · enviando'), el('div', 'cuerpo', pendiente.texto));
+        const m = marca('usuario', `tú · ${pendiente.que}`);
+        m.innerHTML = circulo(FORMA[pendiente.estado]);
+        f.append(m, el('div', 'cuerpo', pendiente.texto));
         turnos.appendChild(f);
     };
     const teclas = $('.teclas');
-    teclas.hidden = porMensaje || sinCaja;
-    form.hidden = sinCaja;
+    teclas.hidden = porMensaje || enPanel;
     const pie = $('footer');
-    // sin caja, el pie solo aparece para contestar lo que el agente pregunta con opciones
-    pie.hidden = sinCaja;
+    // en un panel, el pie solo aparece para contestar lo que el agente pregunta con opciones
+    pie.hidden = enPanel;
     // la pregunta pendiente: su formulario se guarda entre repintadas (lo elegido no se pierde con cada lectura)
     let abierta: Formulario | null = null;
     let dormido = false;
 
-    // archivado o cerrado: no hay agente que lea, así que no hay caja para escribirle; en su lugar, retomarlo. Salvo un
-    // agente residente (`loAbre`): la caja queda, y lo que se le escriba lo abre
-    if (h && (!h.vivo || h.archivado) && !sinCaja) {
+    // archivado o cerrado: no hay agente que lea; se dice, con «retomar» (escribirle en la barra también lo retoma). El de un
+    // agente residente (`loAbre`) lo abre lo que se le escriba
+    if (h && (!h.vivo || h.archivado) && !enPanel) {
         dormido = !loAbre;
-        form.hidden = dormido;
         teclas.hidden = true;
         const aviso = document.createElement('div');
         aviso.className = 'dormido';
@@ -200,15 +179,15 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         retomar.title = 'abre el agente con esta conversación, en su terminal';
         retomar.addEventListener('click', () => void ui.orden('telar.retomar', { hilo }));
         aviso.append(que, retomar);
-        form.before(aviso);
+        pie.append(aviso);
     }
 
-    /** Lo que el agente pregunta con opciones y espera respuesta (web/pregunta.ts): en el pie, en el lugar de la caja y
+    /** Lo que el agente pregunta con opciones y espera respuesta (web/pregunta.ts): en el pie, en el lugar de
      *  las teclas (mientras su diálogo está abierto, lo que se tecleara en su terminal iría a él, no al agente); en la
      *  conversación, una línea que dice que te pregunta. Se contesta ahí si el mod de telar tiene el diálogo
      *  (`contestable`, también en otra máquina); si no, en un hilo de aquí con una sola pregunta de una opción, con el
-     *  número de la opción en su terminal; y si tampoco, se muestra y dice dónde contestarla. Sin pregunta, la caja de
-     *  siempre. `cerrada`: la que se acaba de contestar desde aquí, que no vuelve aunque una lectura atrasada la traiga. */
+     *  número de la opción en su terminal; y si tampoco, se muestra y dice dónde contestarla. Sin pregunta, las teclas
+     *  de siempre. `cerrada`: la que se acaba de contestar desde aquí, que no vuelve aunque una lectura atrasada la traiga. */
     let cerrada = '';
     const ponerPregunta = (p: Pregunta | null) => {
         if (p && p.id === cerrada) p = null;
@@ -217,9 +196,8 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
             abierta = null;
             turnos.querySelector('.msj.pregunta.espera')?.remove();
             pie.classList.remove('preguntando');
-            pie.hidden = sinCaja;
-            form.hidden = dormido || sinCaja;
-            teclas.hidden = porMensaje || dormido || sinCaja;
+            pie.hidden = enPanel;
+            teclas.hidden = porMensaje || dormido || enPanel;
             return;
         }
         const una = p.preguntas.length === 1 && !p.preguntas[0].varias;
@@ -238,7 +216,6 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         pie.classList.add('preguntando');
         pie.hidden = false;
         if (abierta.el.parentElement !== pie) pie.prepend(abierta.el);
-        form.hidden = true;
         // sin el mod y con varias preguntas, las teclas son la forma de contestarla desde aquí
         teclas.hidden = porMensaje || !!como;
         const aviso = el('div', 'msj agente pregunta espera');
@@ -270,10 +247,10 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
     };
 
     atenderClics(turnos, { hilo, maquina });
-    // las respuestas que se comentan, como trozos de la capa (web/respuestas.ts): sin caja (un panel), no se registran
+    // las respuestas que se comentan, como trozos de la capa (web/respuestas.ts): en un panel, no se registran
     let trozos: Trozo[] = [];
     let conversacion = '';
-    const comenta = !sinCaja;
+    const comenta = !enPanel;
     if (comenta) respuestas.registrar(hilo, maquina ?? '', {
         vista: 'conv',
         texto: () => (trozos.length ? { visor: raiz, cuerpo: turnos, contenido: turnos, fuente: '', md: true, trozos } : null),
@@ -287,8 +264,8 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
     let ultimo = '', leido = false;
     let apagarVoz: () => void = () => { /* lo pone el modo de voz, si lo hay */ };
     let alPintar: (d: Leido) => void = () => { /* lo pone el modo de voz, si lo hay */ };
-    /** Su máquina está fuera de línea (web/alcance.ts): qué pasa, lo que le espera en cola y «despertar al volver»; la caja
-     *  de abajo le escribe igual. Sin la foto que lo diga, el error tal cual. */
+    /** Su máquina está fuera de línea (web/alcance.ts): qué pasa, lo que le espera en cola y «despertar al volver»; la barra
+     *  de mensaje le escribe igual. Sin la foto que lo diga, el error tal cual. */
     const ponerFuera = async (error: string) => {
         const r = await cli.espejos().catch(() => undefined);
         const m = fueraDe(maquina, (r?.datos?.espejos ?? []).map(e => ({ ...e, fuera: !e.en_linea && !!r?.datos?.al_dia })));
@@ -314,7 +291,7 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         if (pendiente) {
             const buscado = comparable(pendiente.texto);
             const llego = (d.turnos ?? []).some(t => t.some(m => m.quien === 'usuario' && comparable(m.texto ?? '').includes(buscado)));
-            if (llego) { pendiente = null; decir('llego', 'llegó: está en la conversación'); }
+            if (llego) pendiente = null;
             else if (Date.now() - pendiente.desde > ESPERA_CASILLA) decir('cola', 'en su casilla; todavía no aparece (si el agente está trabajando, lo lee al terminar)');
         }
         const firma = JSON.stringify(d);
@@ -337,9 +314,9 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
                 ? 'este hilo no dejó una conversación en esta máquina (se cerró sin mensajes, o la tuvo en otra)' : d.error));
             return;
         }
-        // sin conversación, lo último de su pantalla; en un panel sin caja (la conversación sobre algo), lo que pasa en palabras
+        // sin conversación, lo último de su pantalla; en un panel (la conversación sobre algo), lo que pasa en palabras
         if (d.fuente === 'panel') {
-            turnos.appendChild(sinCaja ? el('p', 'nada', pendiente ? 'su agente está arrancando…' : 'todavía no hay conversación') : el('pre', 'panel', d.texto ?? ''));
+            turnos.appendChild(enPanel ? el('p', 'nada', pendiente ? 'su agente está arrancando…' : 'todavía no hay conversación') : el('pre', 'panel', d.texto ?? ''));
             ponerPregunta(null);
         }
         else {
@@ -439,93 +416,35 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
     };
     vuelta();
 
-    // escribir: una vista de la terminal del hilo, abierta la primera vez que hace falta
-    let ws: WebSocket | null = null;
-    const cola: string[] = [];
-    let enviando = false;
-    // lo que recargar la página perdería (web/recarga.ts): lo que espera a que abra su terminal, un mensaje por el bus
-    // en camino, lo recién enviado mientras puede faltarle el ⏎ de repuesto (abajo, a los 6 s), y una pregunta con
-    // opciones marcadas (lo marcado no se guarda; lo escrito sí) o enviándose
+    // lo que recargar la página perdería (web/recarga.ts): lo que va en camino (web/escribirle.ts), y una pregunta con opciones
+    // marcadas (lo marcado no se guarda; lo escrito sí) o enviándose
     let vozActiva = false;
-    const soltarUso = recarga.enUso(() => vozActiva || cola.length > 0 || enviando || (!!pendiente && Date.now() - pendiente.desde < 8000)
+    const soltarUso = recarga.enUso(() => vozActiva || canal.ocupado()
         || !!abierta?.el.matches('.ocupado') || !!abierta?.el.querySelector('[aria-pressed="true"]'));
-    const canal = () => {
-        if (ws && ws.readyState <= 1) return ws;
-        const nuevo = new WebSocket(enchufe(`/pty?hilo=${encodeURIComponent(hilo)}&cols=100&rows=30`));
-        let abrio = false;
-        nuevo.onopen = () => { abrio = true; for (const d of cola.splice(0)) nuevo.send(JSON.stringify({ d })); };
-        nuevo.onclose = () => {
-            if (ws === nuevo) ws = null;
-            // se cerró sin haber abierto: lo que esperaba en la cola no salió
-            if (!abrio && cola.length) {
-                cola.length = 0;
-                if (pendiente) { texto.value ||= pendiente.texto; escrito.anotar(); crecer(); pendiente = null; ponerPendiente(); }
-                decir('error', 'no se pudo abrir su terminal: no se envió (quedó en la caja)');
-            }
-        };
-        ws = nuevo;
-        return nuevo;
-    };
-    // al volver a primer plano (o recuperar la red) el socket puede estar muerto sin haberlo dicho: se descarta y el
-    // próximo envío abre uno nuevo
-    const refrescar = () => { if (!document.hidden && ws) { const v = ws; ws = null; v.onclose = null; v.close(); } };
-    document.addEventListener('visibilitychange', refrescar);
-    window.addEventListener('online', refrescar);
-    const teclear = (d: string) => {
-        const c = canal();
-        if (c.readyState === 1) c.send(JSON.stringify({ d })); else cola.push(d);
-        pronto = Date.now() + 20000;
-    };
-    // ⏎ envía; ⇧⏎ es una línea nueva (y mientras se compone una letra con acento, ⏎ es de la composición). Con el teclado
-    // de la pantalla, ⏎ es una línea nueva y se envía con el ícono (web/mensaje-campo.ts)
-    texto.addEventListener('keydown', e => {
-        if (enterEnvia(e)) { e.preventDefault(); form.requestSubmit(); }
-    });
-    form.addEventListener('submit', async e => {
-        e.preventDefault();
-        const t = texto.value.replace(/\s+$/, '');
-        if (!t) return;
-        pendiente = { texto: t, desde: Date.now() };
-        texto.value = ''; escrito.anotar(); crecer(); boton.classList.remove('listo');
-        decir('enviando', 'enviando…');
+    const teclear = (d: string) => { canal.teclear(d); pronto = Date.now() + 20000; };
+    /** Lo que se mandó, al final y tenue; se relee seguido un rato. */
+    const enCamino = (t: string) => {
+        pendiente = { texto: t, desde: Date.now(), estado: 'enviando', que: 'enviando…' };
         ponerPendiente();
         turnos.scrollTop = turnos.scrollHeight;
-        if (porMensaje) {
-            // por el bus, como la persona; le llega al hilo al terminar su turno (o al tiro si espera)
-            enviando = true;
-            try {
-                const r = await fetch('/api/mensajes', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ para: hilo, texto: t, tipo: 'persona', de: 'el panel' }),
-                });
-                const d = await r.json() as { detail?: string; despertado?: string; sin_despertar?: string; en_cola?: string; cola?: boolean };
-                // ya se está abriendo: el aviso de cerrado sobra
-                if (r.ok && loAbre) raiz.querySelector('.dormido')?.remove();
-                if (r.ok) { decir('cola', loAbre ? 'en su casilla: telar lo abre con su conversación, y lo lee ahora'
-                    : d.despertado ? `estaba ${d.despertado}: lo retomé con su conversación, y lo lee ahora`
-                    : d.en_cola ? `${d.en_cola}: espera en el bus y le llega cuando vuelva${d.cola ? ' (allá no estaba abierto: retomarlo quedó en cola)' : ''}`
-                    : d.sin_despertar ? `en su casilla; no está abierto y no pude retomarlo (${d.sin_despertar}): le llega cuando lo retomes`
-                    : 'en su casilla: le llega al terminar su turno, o al tiro si te espera'); pronto = Date.now() + 30000; setTimeout(() => void leer(), 3000); }
-                else { texto.value = t; escrito.anotar(); crecer(); pendiente = null; ponerPendiente(); decir('error', `no se envió: ${d.detail || `telar respondió ${r.status}`}`); }
-            } catch {
-                texto.value = t; escrito.anotar(); crecer(); pendiente = null; ponerPendiente();
-                decir('error', 'sin conexión con telar: no se envió (quedó en la caja)');
-            } finally { enviando = false; }
-            return;
-        }
-        // como un pegado (para que un salto de línea no envíe antes de tiempo), y después ⏎
-        // el ⏎ va después, con holgura: pegado y ⏎ casi juntos, el agente toma el ⏎ como parte del pegado y no envía
+        pronto = Date.now() + 30000;
+    };
+    const escribir = async (escrito: string): Promise<Salio> => {
+        // con el diálogo de una pregunta abierto, lo que se teclee en su terminal iría a él, no al agente
+        if (abierta && !porMensaje) return { error: 'te está preguntando algo: contéstalo arriba' };
+        const t = escrito.replace(/\s+$/, '');
+        enCamino(t);
         const mio = pendiente;
-        teclear(`\u001b[200~${t}\u001b[201~`);
-        setTimeout(() => teclear('\r'), 400);
-        setTimeout(() => void leer(), 1500);
-        // si a los 6 s no aparece en la conversación, el ⏎ se perdió o no se tomó: una vez más (en una caja vacía no hace nada)
-        setTimeout(async () => {
-            if (pendiente !== mio) return;
-            await leer();
-            if (pendiente === mio) { teclear('\r'); setTimeout(() => void leer(), 1500); }
-        }, 6000);
-    });
+        const x = await canal.enviar(t);
+        if (pendiente === mio) {
+            if ('error' in x) { pendiente = null; ponerPendiente(); return x; }
+            if (x.porBus) decir('cola', x.dicho);
+        }
+        // ya se está abriendo: el aviso de cerrado sobra
+        if (loAbre && !('error' in x)) raiz.querySelector('.dormido')?.remove();
+        setTimeout(() => void leer(), porMensaje ? 3000 : 1500);
+        return x;
+    };
     for (const [nombre, envia, ayuda, icono] of TECLAS) {
         const b = el('button', '');
         if (icono) b.append(el('span', 'i', nombre)); else b.textContent = nombre;
@@ -536,11 +455,11 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
     }
 
     // las skills del agente: un botón al final de las teclas abre una lista con buscador (las de la ventana
-    // «instrucción», web/instruccion.ts) y la elegida queda escrita en la caja como «/nombre », lista para agregarle lo
-    // que haga falta y enviar. Es teclear en la
+    // «instrucción», web/instruccion.ts) y la elegida queda escrita en la barra de mensaje como «/nombre », lista para
+    // agregarle lo que haga falta y enviar. Es teclear en la
     // terminal del hilo, así que solo en los de esta máquina (a uno de otra, lo escrito llega como mensaje del bus y
     // un «/skill» no se ejecutaría)
-    if (!porMensaje && !sinCaja) {
+    if (!porMensaje && !enPanel) {
         const b = el('button', 'skills');
         b.type = 'button';
         b.title = 'skills: elegir una para mandársela';
@@ -555,29 +474,27 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
             })), { titulo: 'skills', placeholder: 'skills' });
             if (!op) return;
             // un «/algo» al empezar cambia de skill; lo demás escrito se queda, detrás
-            const pre = `/${op.nombre} `;
-            texto.value = pre + texto.value.replace(/^\/\S*\s*/, '');
-            escrito.anotar();
-            crecer();
-            boton.classList.add('listo');
-            texto.focus();
-            texto.setSelectionRange(pre.length, pre.length);
+            anteponer(`/${op.nombre} `);
         });
         teclas.appendChild(b);
     }
 
     // manos libres: hablarle con el micrófono (el navegador dicta, en español) y que el agente conteste en voz alta,
-    // para ir caminando con audífonos. Lo dictado va a la caja y sale solo tras una pausa; lo que el agente dice al
+    // para ir caminando con audífonos. Lo dictado se ve sobre las teclas y sale solo tras una pausa; lo que el agente dice al
     // terminar un turno se lee en voz alta (sin código ni enlaces). Mientras habla, el micrófono sigue abierto: si le hablas, se calla (pensado para audífonos). Pide que la
     // pantalla no se apague (si el teléfono la bloquea, el navegador corta el micrófono). Tocar el botón mientras habla
     // lo calla; tocarlo en silencio apaga el modo.
     const Dictado = (window as unknown as { SpeechRecognition?: new () => Dictador; webkitSpeechRecognition?: new () => Dictador })
         .SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => Dictador }).webkitSpeechRecognition;
-    if (Dictado && !dormido && !sinCaja && 'speechSynthesis' in window) {
+    if (Dictado && !dormido && !enPanel && 'speechSynthesis' in window) {
         const bv = el('button', 'voz');
         bv.type = 'button';
         bv.textContent = 'voz';
         bv.title = 'manos libres: hablas y el agente te contesta en voz alta';
+        const oido = el('div', 'oido');
+        oido.hidden = true;
+        pie.prepend(oido);
+        const ponerOido = (t: string) => { oido.textContent = t.trimEnd(); oido.hidden = !t.trim(); };
         let activo = false, oyendo: Dictador | null = null, hablando = false, parar = false;
         let leidoFirma = '', candidata = '', pausa = 0, tardanza = 0, luz: { release(): Promise<void> } | null = null;
         const ultimaDelAgente = (d: Leido): string => {
@@ -599,18 +516,21 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
             if (!activo || oyendo) return;
             const r = new Dictado();
             r.lang = 'es-CL'; r.continuous = true; r.interimResults = true;
-            const prefijo = texto.value ? texto.value.replace(/\s+$/, '') + ' ' : '';
+            const prefijo = oido.textContent ? `${oido.textContent.trim()} ` : '';
             r.onresult = (e: DictadoEvento) => {
                 const dicho = Array.from(e.results).map(x => x[0].transcript).join('').trim();
                 // hablarle mientras lee lo calla (con audífonos el micrófono no oye la voz del agente)
                 if (hablando && dicho) callar();
-                texto.value = prefijo + dicho; escrito.anotar(); crecer(); boton.classList.toggle('listo', !!texto.value.trim());
+                ponerOido(prefijo + dicho);
                 clearTimeout(pausa);
                 // el dictado se cierra solo tras una pausa tras lo último dicho: sale lo que hay
                 if (e.results[e.results.length - 1].isFinal) pausa = window.setTimeout(() => {
-                    if (!texto.value.trim()) return;
-                    form.requestSubmit();
+                    const t = (oido.textContent ?? '').trim();
+                    if (!t) return;
+                    ponerOido('');
                     r.abort();
+                    // si no salió, lo dicho vuelve a verse: sale con lo próximo que se diga
+                    void escribir(t).then(x => { if ('error' in x) { ponerOido(`${t} ${oido.textContent ?? ''}`); ui.estado(`no se envió: ${x.error}`, 6000); } });
                 }, 1800);
             };
             r.onerror = (e: { error: string }) => {
@@ -660,7 +580,7 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         const alVolver = () => { if (activo && !document.hidden) void pedirPantalla(); };
         document.addEventListener('visibilitychange', alVolver);
         const apagar = () => {
-            activo = false; vozActiva = false; clearTimeout(pausa); clearTimeout(tardanza); callar(); oyendo?.abort(); oyendo = null;
+            activo = false; vozActiva = false; ponerOido(''); clearTimeout(pausa); clearTimeout(tardanza); callar(); oyendo?.abort(); oyendo = null;
             void luz?.release(); luz = null; bv.classList.remove('activa', 'habla');
         };
         bv.addEventListener('click', async () => {
@@ -686,7 +606,7 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         apagarVoz = apagar;
     }
 
-    // c, fuera de la caja, con algo seleccionado en una respuesta: comentarlo (como en la lectura)
+    // c, sin estar escribiendo, con algo seleccionado en una respuesta: comentarlo (como en la lectura)
     const tecla = (e: KeyboardEvent) => {
         if (!comenta || e.key !== 'c' || e.shiftKey || !teclaParaLaVista(e, raiz)) return;
         if (respuestas.comentarSeleccion()) { e.preventDefault(); e.stopPropagation(); }
@@ -695,17 +615,11 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
 
     return {
         mostrada: () => { if (comenta) respuestas.avisar(hilo, maquina ?? ''); void leer(); },
-        enviado: (t: string) => {
-            pendiente = { texto: t, desde: Date.now() };
-            decir('enviando', 'enviando…');
-            ponerPendiente();
-            turnos.scrollTop = turnos.scrollHeight;
-            pronto = Date.now() + 30000;
-            setTimeout(() => void leer(), 1500);
-        },
+        enviado: (t: string) => { enCamino(t); setTimeout(() => void leer(), 1500); },
+        ...dormido || enPanel ? {} : { escribir: async (t: string) => { const x = await escribir(t); return 'error' in x ? x.error : { dicho: x.dicho }; } },
         cerrar: () => {
-            clearTimeout(espera); alCambiar.dispose(); document.removeEventListener('visibilitychange', refrescar); window.removeEventListener('online', refrescar);
-            apagarVoz(); ws?.close(); ws = null; escrito.soltar(); soltarUso();
+            clearTimeout(espera); alCambiar.dispose(); canal.cerrar();
+            apagarVoz(); soltarUso();
             window.removeEventListener('keydown', tecla);
             if (comenta) respuestas.registrar(hilo, maquina ?? '', null, 'conv');
         },

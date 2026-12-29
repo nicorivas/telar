@@ -98,6 +98,11 @@ class Indice:
         self.refrescar()
         return objeto, version
 
+    def reescribir(self, id: str, texto, *, version: str):
+        salida = self.carpeta.reescribir(id, texto, version=version)
+        self.refrescar()
+        return salida
+
     def borrar(self, id: str, *, version: str | None = None) -> None:
         self.carpeta.borrar(id, version=version)
         self.refrescar()

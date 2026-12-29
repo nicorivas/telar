@@ -1,5 +1,5 @@
-// Lo escrito y todavía no mandado, para que recargar la página no lo pierda (web/recarga.ts): la caja de la conversación
-// y la de bajo la terminal de cada hilo, la instrucción de cada entidad (web/instruccion.ts), la otra respuesta de una
+// Lo escrito y todavía no mandado, para que recargar la página no lo pierda (web/recarga.ts): la barra de mensaje
+// (uno solo: web/barra-unica.ts), la caja de bajo la terminal de cada hilo, la instrucción de cada entidad (web/instruccion.ts), la otra respuesta de una
 // pregunta del agente (web/pregunta.ts). Va al sessionStorage: es de esta pestaña y sobrevive a recargarla, sin pasar a
 // otras pestañas ni quedar para otro día. Sin almacén (un navegador que lo niega), como antes: dura lo que dura la página.
 

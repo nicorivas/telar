@@ -50,6 +50,7 @@ class Lanzamiento:
     vacia: bool = False  # el hilo tenía conversación, pero sin mensajes: se abre con su mismo id
     agente: str = ""  # la clave del agente residente del que es el hilo, para anotarlo al abrirlo
     rotada: str = ""  # la conversación que no se retomó por pesar demasiado (telar.rotacion), si hubo
+    devuelta: bool = False  # la que retoma ya no estaba en disco: se devolvió desde su copia (telar.copias)
 
 
 def carpeta(config, carpeta_hilo: Path | None) -> Path | None:
@@ -67,24 +68,32 @@ def carpeta(config, carpeta_hilo: Path | None) -> Path | None:
     return Path(donde).expanduser()
 
 
-def para_hilo(config, hilo: str, carpeta_hilo: Path | None, mensaje: str = "") -> Lanzamiento | None:
+def para_hilo(config, hilo: str, carpeta_hilo: Path | None, mensaje: str = "", *, mirar: bool = False) -> Lanzamiento | None:
     """El lanzamiento del agente configurado para ese hilo, o None si no hay agente.
 
-    Con `mensaje`, el agente lo recibe como primer prompt, retome o no su conversación."""
+    Con `mensaje`, el agente lo recibe como primer prompt, retome o no su conversación. Una conversación que el agente
+    borró y de la que telar guardó copia (telar.copias) se devuelve a su lugar, para retomarla; con `mirar` (solo se
+    pregunta qué se haría) no se toca el disco."""
     nombre = config.agente.nombre
     if not nombre:
         return None
-    from telar import rotacion
+    from telar import copias, rotacion
 
     agente = mod_agente.obtener(nombre, config)
     residente = residente_de(config, hilo, carpeta_hilo)
     palabras: list[str] | None = None
-    retoma, rotada = "", ""
+    retoma, rotada, devuelta = "", "", False
     conversaciones = agente.conversaciones(hilo)
     for conversacion in conversaciones:
         archivo = agente.archivo_de(conversacion)
+        devuelta = False
         if archivo is None or not Path(archivo).exists():
-            continue
+            if not copias.hay(config, conversacion.id):
+                continue
+            archivo = copias.ruta(config, conversacion.id) if mirar else copias.devolver(config, agente, conversacion.id)
+            if archivo is None:
+                continue
+            devuelta = True
         if residente is not None and rotacion.pesada(config, archivo):
             # la de un residente que pesa demasiado no se retoma: otra, que empieza leyendo su último relevo
             rotada = conversacion.id
@@ -108,7 +117,7 @@ def para_hilo(config, hilo: str, carpeta_hilo: Path | None, mensaje: str = "") -
     return Lanzamiento(comando=envolver(con_lo_suyo(config, hilo, palabras, agente, residente), hilo),
                        carpeta=carpeta(config, carpeta_hilo),
                        retoma=retoma, nueva=nueva, vacia=vacia, agente=residente.clave if residente else "",
-                       rotada=rotada)
+                       rotada=rotada, devuelta=bool(retoma) and devuelta)
 
 
 def nuevo(config, hilo: str, carpeta_hilo: Path | None, mensaje: str = "") -> Lanzamiento:
@@ -173,9 +182,10 @@ def _worktree(config, hilo: str) -> str:
     return ruta if ruta and Path(ruta).is_dir() else ""
 
 
-def anotar_origen(config, hilo: str, lanz: Lanzamiento | None, por: str = "") -> None:
+def anotar_origen(config, hilo: str, lanz: Lanzamiento | None, por: str = "", agente: str = "") -> None:
     """Quién abrió `hilo`, si fue otro hilo (el que corre la orden: `$TELAR_HILO`) o un periódico (`por`), y solo si
-    es un hilo nuevo: retomar uno no lo cambia. Si quien lo abrió es el hilo de un agente, también el agente."""
+    es un hilo nuevo: retomar uno no lo cambia. Si quien lo abrió es el hilo de un agente, también el agente; de un
+    periódico, el agente del que es (`agente`, su carpeta), si es de uno."""
     quien = por or os.environ.get("TELAR_HILO", "").strip()
     if not quien or quien == hilo or lanz is None or lanz.retoma or lanz.vacia or not lanz.nueva:
         return
@@ -183,13 +193,14 @@ def anotar_origen(config, hilo: str, lanz: Lanzamiento | None, por: str = "") ->
     from telar import estado as mod_estado
 
     try:
-        agente = "" if por else (getattr(mod_agentes.del_hilo(config, quien), "clave", "") or "")
+        agente = agente if por else (getattr(mod_agentes.del_hilo(config, quien), "clave", "") or "")
         mod_estado.abrir(config).anotar_abierto_por(hilo, quien, agente)
     except Exception:  # noqa: BLE001 - anotarlo es un extra: el hilo se abre igual
         pass
 
 
-def anotar(config, hilo: str, lanz: Lanzamiento | None, mux=None, *, por: str = "") -> None:
+def anotar(config, hilo: str, lanz: Lanzamiento | None, mux=None, *, por: str = "",
+           agente: str = "") -> None:
     """Guarda junto al hilo el id de la conversación que se acaba de abrir en él.
 
     Se llama después de abrir el tab, no antes: anotar una conversación en un hilo que el
@@ -198,7 +209,7 @@ def anotar(config, hilo: str, lanz: Lanzamiento | None, mux=None, *, por: str = 
     Con `mux` se anota además en qué panel quedó corriendo. Eso es lo que después permite
     mudarla de hilo sin adivinar cuál de las conversaciones de un hilo es la de este panel.
     """
-    anotar_origen(config, hilo, lanz, por)
+    anotar_origen(config, hilo, lanz, por, agente)
     if lanz is not None and lanz.agente:
         from telar import estado as mod_estado
 

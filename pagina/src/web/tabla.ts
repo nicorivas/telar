@@ -1,6 +1,7 @@
 // Lo que hace en la página una tabla que corre de lado (componentes/tabla.ts): se acuerda de dónde quedó cada una, para
 // que un repintado no la devuelva al principio; marca la que está corrida (`corrida`: la línea a la derecha del nombre); y
-// trae a la vista una celda que quedó tapada por el nombre fijo o fuera del borde.
+// trae a la vista una celda que quedó tapada por el nombre fijo o fuera del borde. El tablero de proyectos
+// (tablero-campo.ts), que también corre de lado, vuelve igual a donde estaba.
 
 export interface Tablas {
     /** después de repintar (o de volver a mostrarlas): cada una donde estaba */
@@ -21,7 +22,7 @@ export function montar(raiz: HTMLElement): Tablas {
     }, { capture: true, passive: true });
     return {
         restaurar() {
-            for (const t of raiz.querySelectorAll<HTMLElement>('.tabla[data-tabla]')) {
+            for (const t of raiz.querySelectorAll<HTMLElement>('.tabla[data-tabla], .tablero-marco[data-tabla]')) {
                 const l = lugares.get(t.dataset.tabla ?? '');
                 if (!l || !t.clientWidth) continue;
                 t.scrollLeft = l.x; t.scrollTop = l.y;

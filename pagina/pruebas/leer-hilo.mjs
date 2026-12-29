@@ -216,8 +216,10 @@ const instruccion = barra => barra.acciones.find(a => a.accion === 'instruccion-
     await espera();
     assert.equal(tablero.pantalla, 'tarea');
     assert.match(pintado.h, /id="leer"/, 'la ficha de lectura');
-    assert.match(pintado.h, /class="pie-elegido con-botones"/, 'al pie, sus acciones y la barra de mensaje');
-    assert.match(pintado.h, /class="mensaje[^"]*" data-mensaje="leer:lecturas:k"/, 'la barra, de esta lectura');
+    assert.match(pintado.h, /class="pie-elegido con-botones"/, 'al pie, sus acciones');
+    assert.doesNotMatch(pintado.h, /class="mensaje/, 'sin barra propia');
+    const abierto = pantalla.abierto();
+    assert.deepEqual([abierto.llave, abierto.clase, !!abierto.contexto], ['leer:lecturas:k', 'cosa', true], 'la de la página, de esta lectura');
     assert.match(pintado.h, /data-leer-accion="1"[^>]*>.*me interesa/, 'una ficha sin roles: sus acciones, tal cual');
     const a = instruccion(pintado.barra);
     assert.ok(a, 'el ícono de la instrucción en la barra de la ficha');

@@ -89,13 +89,16 @@ lista, y toma el primer paso sin hacer de la primera propuesta.
    cuatro etapas. Absorbe la 14. Decidida el 24-nov; hechas las cuatro etapas.
 16. **[rutinas.md](rutinas.md)**: lo que se repite (el plan del día, los 1:1, la revisión del tablero), con la prueba de
    que se hizo: un archivo por rutina, comprobadores por clase de prueba y una vista que calcula atrasada, toca hoy,
-   esta semana, al día y sin prueba definida; a mano solo lo que no tiene prueba. Prototipo en `/componentes#rutinas`;
-   nada construido.
+   esta semana, al día y sin prueba definida; a mano solo lo que no tiene prueba. Construida (29-dic) con las pruebas que
+   se leen aquí; faltan las que salen del calendario y las de un comando.
 17. **[campos-y-aspectos.md](campos-y-aspectos.md)**: que las animaciones se parezcan a una referencia (22-dic): qué se
    adoptó, qué quedó afuera y por qué. Construida, en el catálogo; falta decidir si alguna va a las vistas.
 18. **[tareas-por-proyecto.md](tareas-por-proyecto.md)**: tareas de archivo en la carpeta de cada proyecto, en un
    repositorio que varias personas escriben con un editor, con quién la tiene, qué la cierra y un validador (23-dic).
    Hecho: leerlas, escribirlas, validarlas, convertir una casilla, cerrar con razón, «mías» y exigir los campos al crear.
+19. **[reglas-que-esconden-tareas.md](reglas-que-esconden-tareas.md)**: cada regla y cada vista que hoy deja fuera una tarea abierta
+   de la persona, una sola consulta y una sola fila para todas, el responsable a un clic y el tipo de la unidad (27-dic). Por decidir:
+   el mundo, la vista por defecto y «algún día».
 
 ## Cómo se escribe una propuesta
 

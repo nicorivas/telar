@@ -16,6 +16,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -116,17 +117,140 @@ class Commit(Prueba):
         self.assertEqual((self.a / "otro.md").read_text(), "a medias\n")
         self.assertEqual(sh(self.a, "stash", "list"), "")
 
-    def test_si_lo_que_llega_toca_algo_sucio_de_aqui_no_integra(self):
+    # ── subir lo propio aunque lo que llega toque lo sucio de otro: aparte, sin tocar el árbol ──
+
+    def _llega_algo_que_toca_lo_sucio(self, propio: str = "de-a.md"):
+        """B sube un cambio a otro.md; A lo tiene sin commitear (con algo en el índice y algo que no) y commitea `propio`."""
         (self.b / "otro.md").write_text("de b\n")
         self.commit(self.b, ["otro.md"])
-        (self.a / "otro.md").write_text("a medias, de otro hilo\n")
-        (self.a / "de-a.md").write_text("a\n")
-        res = self.commit(self.a, ["de-a.md"])
-        self.assertEqual(res.estado, "choque")
+        (self.a / "otro.md").write_text("puesto en el índice\n")
+        sh(self.a, "add", "otro.md")
+        (self.a / "otro.md").write_bytes(b"a medias, de otro hilo\r\n\xff")
+        (self.a / propio).write_text("a\n")
+        return git.commitear([self.a / propio], "lo mío")
+
+    def _arbol(self) -> tuple:
+        """Lo que no se toca: los bytes, el índice, la rama, los stash."""
+        return ((self.a / "otro.md").read_bytes(), sh(self.a, "ls-files", "-s"), sh(self.a, "status", "--porcelain"),
+                sh(self.a, "rev-parse", "HEAD"), sh(self.a, "stash", "list"))
+
+    def test_si_lo_que_llega_toca_algo_sucio_de_aqui_sube_aparte_sin_tocarlo(self):
+        res = self._llega_algo_que_toca_lo_sucio()
+        antes = self._arbol()
+        res = git.subir(res, esperas=(0, 0))
+        self.assertEqual((res.estado, res.subido, res.como, res.subidos), ("subido", True, "aparte", 1), res.detalle)
+        self.assertEqual(self._arbol(), antes)
         self.assertIn("otro.md", res.detalle)
-        self.assertEqual((self.a / "otro.md").read_text(), "a medias, de otro hilo\n")
-        self.assertEqual(sh(self.a, "log", "-1", "--format=%s").strip(), "m")  # el commit quedó, local
-        self.assertEqual(sh(self.a, "stash", "list"), "")
+        # arriba, lo de los dos; aquí, atrás y no divergido, con el mismo hash
+        sh(self.b, "pull", "-q", "--ff-only")
+        self.assertEqual(((self.b / "de-a.md").read_text(), (self.b / "otro.md").read_text()), ("a\n", "de b\n"))
+        self.assertEqual(sh(self.a, "rev-list", "--count", "origin/main..HEAD").strip(), "0")
+        self.assertTrue(sh(self.a, "rev-parse", "origin/main").startswith(res.fusion))
+        self.assertEqual(res.commit, sh(self.a, "rev-parse", "--short", "HEAD").strip())
+        # el primer padre es lo que había arriba
+        self.assertEqual(sh(self.a, "log", "-1", "--format=%s", "origin/main^1").strip(), "m")
+        # otro commit, con lo sucio todavía ahí: igual; y sin nada nuevo, ya estaba arriba
+        (self.a / "de-a.md").write_text("a2\n")
+        self.assertEqual(self.commit(self.a, ["de-a.md"]).como, "aparte")
+        res = git.subir(git.Resultado(repo=str(self.a), estado="nada"), esperas=(0,))
+        self.assertEqual((res.estado, res.subidos, res.como), ("subido", 0, ""))
+        self.assertIn("queda atrás", res.detalle)
+        # cuando lo sucio ya no estorba, se pone al día por el camino de siempre, sin commits repetidos
+        sh(self.a, "checkout", "-q", "HEAD", "--", "otro.md")
+        (self.a / "de-a.md").write_text("a3\n")
+        res = self.commit(self.a, ["de-a.md"], "el tercero")
+        self.assertEqual((res.estado, res.como, res.subidos), ("subido", "", 1), res.detalle)
+        self.assertEqual((self.a / "otro.md").read_text(), "de b\n")
+        self.assertEqual(sh(self.a, "log", "--format=%s").splitlines().count("lo mío"), 1)
+
+    def test_aparte_no_necesita_el_indice(self):
+        res = self._llega_algo_que_toca_lo_sucio()
+        (self.a / ".git" / "index.lock").touch()  # otro hilo lo tiene tomado
+        self.assertEqual(git.subir(res, esperas=(0,)).como, "aparte")
+
+    def test_si_no_se_puede_apartar_lo_de_otros_tambien_sube_aparte(self):
+        (self.b / "de-b.md").write_text("b\n")
+        self.commit(self.b, ["de-b.md"])
+        (self.a / "de-a.md").write_text("a\n")
+        res = git.commitear([self.a / "de-a.md"], "m")
+        (self.a / "otro.md").write_text("a medias\n")
+        (self.a / ".git" / "index.lock").touch()
+        res = git.subir(res, esperas=(0,))
+        self.assertEqual((res.estado, res.como), ("subido", "aparte"), res.detalle)
+        self.assertEqual((self.a / "otro.md").read_text(), "a medias\n")
+
+    def test_si_aparte_choca_queda_local_y_dice_en_que(self):
+        (self.b / "uno.md").write_text("de b\n")
+        self.commit(self.b, ["uno.md"])
+        res = self._llega_algo_que_toca_lo_sucio("uno.md")
+        antes, arriba = self._arbol(), sh(self.b, "rev-parse", "HEAD")
+        res = git.subir(res, esperas=(0, 0))
+        self.assertEqual((res.estado, res.subido, res.como), ("choque", False, ""))
+        self.assertEqual(git.motivo_corto(res.json()), "choca con lo de arriba en uno.md")
+        self.assertIn("otro.md", res.detalle)
+        self.assertEqual(self._arbol(), antes)
+        self.assertEqual(sh(self.a, "ls-remote", "origin", "main").split()[0], arriba.strip())
+
+    def test_aparte_corre_el_pre_push_y_si_rechaza_queda_local(self):
+        res = self._llega_algo_que_toca_lo_sucio()
+        h = self.a / ".git" / "hooks" / "pre-push"
+        h.write_text("#!/bin/sh\ncat > .git/vio\necho 'main está cerrada' >&2\nexit 1\n")
+        h.chmod(0o755)
+        antes = self._arbol()
+        res = git.subir(res, esperas=(0, 0))
+        self.assertEqual((res.estado, res.hook, res.como, res.intentos), ("fallo", "pre-push", "", 1))
+        self.assertEqual(git.motivo_corto(res.json()), "lo rechazó el pre-push del repositorio: main está cerrada")
+        self.assertIn("refs/heads/main", (self.a / ".git" / "vio").read_text())
+        self.assertEqual(self._arbol(), antes)
+        h.unlink()
+        self.assertEqual(git.subir(res, esperas=(0,)).como, "aparte")
+
+    def test_aparte_reintenta_la_carrera_con_lo_que_llego_entre_medio(self):
+        res = self._llega_algo_que_toca_lo_sucio()
+        real, veces = git._git_con_hooks, []
+
+        def otro_antes(repo, *args, **k):  # B sube justo antes que A
+            if args[:1] == ("push",) and not veces:
+                veces.append(1)
+                (self.b / "mas.md").write_text("más\n")
+                sh(self.b, "add", "mas.md"), sh(self.b, "commit", "-qm", "más"), sh(self.b, "push", "-q")
+            return real(repo, *args, **k)
+
+        with mock.patch.object(git, "_git_con_hooks", side_effect=otro_antes):
+            res = git.subir(res, esperas=(0, 0))
+        self.assertEqual((res.estado, res.como, res.intentos), ("subido", "aparte", 2), res.detalle)
+        self.assertEqual([x for x in sh(self.a, "ls-tree", "--name-only", "origin/main").split() if x.endswith(".md") and x != "README.md"],
+                         ["de-a.md", "mas.md", "otro.md", "uno.md"])
+
+    def test_aparte_desde_un_worktree(self):
+        w = self.base / "w"
+        sh(self.a, "worktree", "add", "-q", "-b", "rama", str(w)), sh(w, "push", "-q", "-u", "origin", "rama")
+        sh(self.b, "fetch", "-q"), sh(self.b, "checkout", "-q", "rama")
+        (self.b / "otro.md").write_text("de b\n")
+        self.commit(self.b, ["otro.md"])
+        (w / "otro.md").write_text("a medias\n"), (w / "de-w.md").write_text("w\n")
+        antes = sh(self.a, "status", "--porcelain"), sh(self.a, "rev-parse", "HEAD")
+        res = self.commit(w, ["de-w.md"])
+        self.assertEqual((res.estado, res.como, res.rama), ("subido", "aparte", "rama"), res.detalle)
+        self.assertEqual((w / "otro.md").read_text(), "a medias\n")
+        self.assertEqual((sh(self.a, "status", "--porcelain"), sh(self.a, "rev-parse", "HEAD")), antes)
+
+    def test_al_dia_no_sube_nada_y_dice_por_que(self):
+        self._llega_algo_que_toca_lo_sucio()
+        arriba = sh(self.b, "rev-parse", "HEAD")
+        res = git.al_dia(self.a)
+        self.assertEqual(res.estado, "choque")
+        self.assertEqual(sh(self.a, "ls-remote", "origin", "main").split()[0], arriba.strip())
+
+    def test_la_orden_dice_y_anota_que_subio_aparte(self):
+        self._llega_algo_que_toca_lo_sucio()
+        (self.a / "nota.md").write_text("n\n")
+        codigo, salida, _ = self.orden(["--automatico", "--marca", "0123456789ab", "-m", "tareas: T1 completar", "--", "nota.md"], en=self.a)
+        self.assertEqual(codigo, 0)
+        self.assertIn("subió aparte", salida)
+        d = json.loads((self.base / "estado" / "commits.log").read_text())
+        self.assertEqual((d["estado"], d["subido"], d["como"], d["marcas"]), ("subido", True, "aparte", ["0123456789ab"]))
+        self.assertTrue(sh(self.a, "rev-parse", "origin/main").startswith(d["fusion"]))
 
     def test_si_el_rebase_choca_con_lo_propio_se_aborta(self):
         (self.b / "uno.md").write_text("de b\n")
@@ -526,18 +650,94 @@ class Commit(Prueba):
         sh(self.a, "add", "nota.md"), sh(self.a, "commit", "-qm", "con git, sin telar")
         self.assertEqual(self._doctor(), [])
 
-    def test_doctor_dice_el_commit_automatico_que_no_subio(self):
-        (self.b / "otro.md").write_text("de b\n")
-        self.commit(self.b, ["otro.md"])
-        (self.a / "otro.md").write_text("a medias\n")
+    def _sin_subir(self, en: float = 0, **config) -> list[dict]:
+        """Lo que diría doctor dentro de `en` segundos."""
+        from telar.ordenes import doctor
+
+        ahora = time.time()
+        with mock.patch.object(doctor.time, "time", return_value=ahora + en):
+            return doctor._sin_subir(SimpleNamespace(config=SimpleNamespace(estado=str(self.base / "estado"), raiz=self.base, **config)))
+
+    def test_doctor_dice_por_repositorio_lo_automatico_que_no_subio(self):
+        (self.b / "nota.md").write_text("de b\n")
+        self.commit(self.b, ["nota.md"])
         (self.a / "nota.md").write_text("n\n")
         self.orden(["--automatico", "-m", "tareas: T2", "--", "nota.md"], en=self.a)
-        (r,) = self._doctor()
-        self.assertIn("nota.md se commiteó y no subió", r["dice"])
+        (self.a / "x.md").write_text("x\n")
+        self.orden(["--automatico", "-m", "tareas: T3", "--", "x.md"], en=self.a)
+        self.assertEqual(self._doctor(), [])  # se dice una vez, y no aquí
+        (r,) = self._sin_subir()
+        self.assertEqual((r["nombre"], r["estado"]), ("commits sin subir", "aviso"))  # recién: se intentó y falló
+        (r,) = self._sin_subir(en=3 * 3600 + 60)
+        self.assertEqual(r["estado"], "falla")
+        self.assertIn("a: 2 commits de telar solo en esta máquina, el más viejo de hace 3 h: choca con lo de arriba en nota.md", r["dice"])
+        self.assertIn("«tareas: T2»; «tareas: T3»", r["dice"])
         self.assertIn("telar commit --subir", r["arreglo"])
-        sh(self.a, "checkout", "-q", "otro.md")
-        sh(self.a, "pull", "-q", "--rebase"), sh(self.a, "push", "-q")  # a mano, y con otro hash
-        self.assertEqual(self._doctor(), [])
+        # los sube a mano, con otro hash: ya no sale
+        subprocess.run(["git", "-C", str(self.a), "pull", "-q", "--rebase", "-X", "theirs"], check=True, capture_output=True)
+        self.assertEqual(len(self._sin_subir(en=3600)), 1)  # con otro hash, sigue siendo suyo
+        sh(self.a, "push", "-q")
+        self.assertEqual(self._sin_subir(en=3600), [])
+
+    def test_doctor_dice_lo_que_telar_no_sube_solo(self):
+        (self.a / "nota.md").write_text("n\n")
+        self.orden(["--automatico", "--local", "-m", "tareas: T2", "--", "nota.md"], en=self.a)
+        self.assertEqual(self._sin_subir(), [])  # recién hecho
+        (r,) = self._sin_subir(en=600)
+        self.assertEqual(r["estado"], "falla")
+        self.assertIn("a: 1 commit de telar solo en esta máquina, de hace 10 min: telar no sube solo en ese repositorio", r["dice"])
+        self.assertIn("`subir = true`", r["arreglo"])
+        # si lo pidió la persona, un aviso
+        (r,) = self._sin_subir(en=600, repos=[SimpleNamespace(nombre="a", ruta=str(self.a), subir=False)])
+        self.assertEqual(r["estado"], "aviso")
+        # lo que otro commiteó a mano no es de telar
+        sh(self.a, "push", "-q"), sh(self.a, "commit", "-q", "--allow-empty", "-m", "de otro")
+        self.assertEqual(self._sin_subir(en=600), [])
+
+    def test_doctor_dice_lo_que_no_tiene_rama_de_arriba(self):
+        sh(self.a, "branch", "--unset-upstream")
+        (self.a / "nota.md").write_text("n\n")
+        self.orden(["--automatico", "-m", "tareas: T2", "--", "nota.md"], en=self.a)
+        (r,) = self._sin_subir(en=600)
+        self.assertIn("su rama no tiene una de arriba", r["dice"])
+        self.assertIn("git push -u origin main", r["arreglo"])
+        sh(self.a, "remote", "remove", "origin")  # sin remoto no hay adónde: no es un atraso
+        self.assertEqual(self._sin_subir(en=600), [])
+
+    # ── lo que se le dice a la página (telar.solo_aqui) ──
+
+    def test_las_marcas_solo_adentro_de_un_pedido(self):
+        from telar import solo_aqui
+
+        self.assertEqual(solo_aqui.marca(), "")
+        with solo_aqui.juntar() as marcas:
+            una = solo_aqui.marca()
+        self.assertEqual(marcas, [una])
+        self.assertRegex(una, solo_aqui.MARCA)
+        self.assertEqual(solo_aqui.marca(), "")
+
+    def test_como_quedaron_los_commits_de_la_pagina(self):
+        from telar import solo_aqui
+
+        config = SimpleNamespace(estado=str(self.base / "estado"))
+
+        def quedo(marca: str, *argv: str, texto: str = "n\n") -> dict:
+            (self.a / "nota.md").write_text(texto)
+            self.orden(["--automatico", "--marca", marca, *argv, "-m", "tareas: T84 completar", "--", "nota.md"], en=self.a)
+            return solo_aqui.como_quedaron(config, [marca, "no-es-una", "f" * 12]).get(marca, {})
+
+        self.assertEqual(solo_aqui.como_quedaron(config, ["0" * 12]), {})  # en curso
+        self.assertEqual(quedo("1" * 12), {"estado": "subido", "subido": True, "solo_aqui": False, "que": "T84 completar", "motivo": "",
+                                               "repo": "a", "una_vez": False})
+        d = quedo("2" * 12, "--local", texto="n2\n")
+        self.assertEqual((d["solo_aqui"], d["motivo"], d["una_vez"]), (True, "telar no sube solo en ese repositorio", True))
+        self.assertFalse(quedo("3" * 12, "--local", texto="n2\n")["solo_aqui"])  # nada nuevo: el de antes se lo llevó
+        sh(self.a, "branch", "--unset-upstream")
+        self.assertEqual(quedo("4" * 12, texto="n4\n")["motivo"], "su rama no tiene una de arriba")
+        sh(self.a, "branch", "-q", "-u", "origin/main"), sh(self.a, "remote", "set-url", "origin", str(self.base / "no-esta"))
+        self.assertEqual(quedo("5" * 12, texto="n5\n")["motivo"], "no pude traer lo de arriba (¿sin red?)")
+        sh(self.a, "remote", "remove", "origin")
+        self.assertFalse(quedo("6" * 12, texto="n6\n")["solo_aqui"])
 
     def test_doctor_dice_los_ultimos_y_cuantos_mas(self):
         estado = self.base / "estado"
@@ -800,6 +1000,18 @@ class IndiceDeTareas(Commit):
                 self.assertEqual((self.a / "README.md").read_text(), texto)
                 sh(self.a, "reset", "-q", "--hard", "origin/main")
 
+    def test_aparte_tambien_fusiona_el_indice(self):
+        self.agregar(self.b, "far-0002"), self.commit(self.b, ["README.md"])
+        (self.b / "uno.md").write_text("de b\n")
+        self.commit(self.b, ["uno.md"])
+        (self.a / "uno.md").write_text("a medias\n")
+        self.agregar(self.a, "far-0003")
+        res = self.commit(self.a, ["README.md"])
+        self.assertEqual((res.estado, res.como), ("subido", "aparte"), res.detalle)
+        arriba = sh(self.a, "show", "origin/main:README.md")
+        self.assertIn("far-0002", arriba), self.assertIn("far-0003", arriba)
+        self.assertEqual((self.a / "uno.md").read_text(), "a medias\n")
+
     def test_si_el_driver_falla_queda_el_choque_de_siempre(self):
         self.agregar(self.b, "far-bbbb")
         self.commit(self.b, ["README.md"])
@@ -820,12 +1032,98 @@ class IndiceDeTareas(Commit):
             (self.a / "README.md").write_text(texto)
             sh(self.a, "commit", "-qam", "de a")
             sh(self.a, "fetch", "-q")
-            previo = ["-c", "merge.telar-indice.driver=" + git._driver_del_indice()[3].split("=", 1)[1]] if con else []
+            previo = ["-c", "merge.telar-indice.driver=" + git._drivers()[3].split("=", 1)[1]] if con else []
             subprocess.run(["git", "-C", str(self.a), *previo, "rebase", "-q", "origin/main"], check=True, capture_output=True)
             resultados.append((self.a / "README.md").read_bytes())
         self.assertEqual(resultados[0], resultados[1])
         self.assertIn(b"en la punta", resultados[0])
         self.assertIn(b"con CRLF", resultados[0])
+
+
+
+class ArchivoDeTarea(Commit):
+    """La misma tarea, cambiada en dos máquinas a la vez (`merge=telar-tarea` en `.gitattributes`): la nota de una y el cierre
+    de la otra se integran solos (telar.fusion_tarea)."""
+
+    TAREA = "proyectos/faro/tareas/far-3f9a.md"
+
+    def setUp(self):
+        super().setUp()
+        from test_fusion_tarea import ABIERTA
+
+        (self.a / self.TAREA).parent.mkdir(parents=True)
+        (self.a / self.TAREA).write_text(ABIERTA)
+        (self.a / ".gitattributes").write_text("**/tareas/*-????.md merge=telar-tarea\n")
+        self.assertEqual(self.commit(self.a, [self.TAREA, ".gitattributes"]).estado, "subido")
+        sh(self.b, "pull", "-q")
+
+    def escribir(self, c: Path, texto: str) -> None:
+        (c / self.TAREA).write_text(texto)
+
+    def test_la_nota_de_una_y_el_cierre_de_la_otra_suben(self):
+        from test_fusion_tarea import CERRADA, CON_NOTA, LAS_DOS
+
+        self.escribir(self.b, CON_NOTA)
+        self.assertEqual(self.commit(self.b, [self.TAREA]).estado, "subido")
+        self.escribir(self.a, CERRADA)
+        res = self.commit(self.a, [self.TAREA])
+        self.assertEqual(res.estado, "subido", res.detalle)
+        self.assertEqual((self.a / self.TAREA).read_text(), LAS_DOS)
+        sh(self.b, "pull", "-q")
+        self.assertEqual((self.b / self.TAREA).read_text(), LAS_DOS)
+        self.assertNotIn("telar-tarea", sh(self.a, "config", "--list"))
+
+    def test_con_varios_commits_sin_subir(self):
+        from test_fusion_tarea import CERRADA, CON_NOTA, LAS_DOS
+
+        self.escribir(self.b, CON_NOTA)
+        self.commit(self.b, [self.TAREA])
+        self.escribir(self.a, CERRADA)
+        self.commit(self.a, [self.TAREA], subir=False)
+        self.escribir(self.a, CERRADA + "- 2026-12-28 11:00 [nota] quedó la escalera\n")
+        res = self.commit(self.a, [self.TAREA])
+        self.assertEqual(res.estado, "subido", res.detalle)
+        self.assertEqual((self.a / self.TAREA).read_text(), LAS_DOS + "- 2026-12-28 11:00 [nota] quedó la escalera\n")
+
+    def test_aparte_tambien(self):
+        from test_fusion_tarea import CERRADA, CON_NOTA, LAS_DOS
+
+        self.escribir(self.b, CON_NOTA)
+        (self.b / "uno.md").write_text("de b\n")
+        self.commit(self.b, [self.TAREA, "uno.md"])
+        (self.a / "uno.md").write_text("a medias\n")
+        self.escribir(self.a, CERRADA)
+        res = self.commit(self.a, [self.TAREA])
+        self.assertEqual((res.estado, res.como), ("subido", "aparte"), res.detalle)
+        self.assertEqual(sh(self.a, "show", f"origin/main:{self.TAREA}"), LAS_DOS)
+
+    def test_una_clave_cambiada_distinto_choca_y_queda_como_estaba(self):
+        from test_fusion_tarea import ABIERTA
+
+        self.escribir(self.b, ABIERTA.replace("vence: 2026-12-30", "vence: 2027-01-05"))
+        self.commit(self.b, [self.TAREA])
+        mio = ABIERTA.replace("vence: 2026-12-30", "vence: 2027-01-09")
+        self.escribir(self.a, mio)
+        res = self.commit(self.a, [self.TAREA])
+        self.assertEqual(res.estado, "choque")
+        self.assertIn(self.TAREA, res.detalle)
+        self.assertEqual((self.a / self.TAREA).read_text(), mio)
+        self.assertFalse((self.a / ".git" / "rebase-merge").exists())
+
+    def test_un_pull_a_mano_con_el_driver_definido(self):
+        from telar import fusion_tarea
+        from test_fusion_tarea import CERRADA, CON_NOTA, LAS_DOS
+
+        self.escribir(self.b, CON_NOTA)
+        self.commit(self.b, [self.TAREA])
+        self.escribir(self.a, CERRADA)
+        sh(self.a, "commit", "-qam", "cierre")
+        pull = ["git", "-C", str(self.a), "pull", "-q", "--rebase"]
+        self.assertNotEqual(subprocess.run(pull, capture_output=True).returncode, 0)  # sin definirlo, como siempre
+        sh(self.a, "rebase", "--abort")
+        sh(self.a, "config", "merge.telar-tarea.driver", fusion_tarea.orden())
+        subprocess.run(pull, check=True, capture_output=True)
+        self.assertEqual((self.a / self.TAREA).read_text(), LAS_DOS)
 
 
 if __name__ == "__main__":

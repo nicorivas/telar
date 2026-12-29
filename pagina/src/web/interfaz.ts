@@ -22,11 +22,11 @@ let avisos: HTMLElement | undefined;
 
 /** Un aviso abajo a la derecha, que se va solo. Con `boton`, lleva uno que hace algo mientras se ve (deshacer lo que
  *  se acaba de hacer: «volver a abrir»); al apretarlo, el aviso se va. */
-export function avisar(texto: string, nivel: Nivel = 'info', ms = 6000, boton?: { texto: string; hacer: () => void }): void {
+export function avisar(texto: string, nivel: Nivel = 'info', ms = 6000, boton?: { texto: string; hacer: () => void }): () => void {
     // el modo puesto dice cuáles (web/modos.ts, `data-avisos` en body): todos, urgentes (no los «info») o ninguno. Uno con
     // botón responde a lo que la persona acaba de hacer: sale también con «urgentes»
     const cuales = document.body.dataset.avisos;
-    if (cuales === 'ninguno' || (cuales === 'urgentes' && nivel === 'info' && !boton)) return;
+    if (cuales === 'ninguno' || (cuales === 'urgentes' && nivel === 'info' && !boton)) return () => {};
     if (!avisos?.isConnected) { avisos = el('div', 'web-avisos'); document.body.appendChild(avisos); }
     const a = el('div', `web-aviso ${nivel}`, texto);
     if (boton) {
@@ -37,6 +37,7 @@ export function avisar(texto: string, nivel: Nivel = 'info', ms = 6000, boton?: 
     }
     avisos.appendChild(a);
     setTimeout(() => a.remove(), ms);
+    return () => a.remove();
 }
 
 export interface PedidoCampo { titulo?: string; ayuda?: string; placeholder?: string; valor?: string; password?: boolean; problema?: string }

@@ -6,7 +6,7 @@ de un módulo que sabe listarlos (los documentos de un grafo, las decisiones de 
     from telar.servicios import buscar
     r = buscar.buscar(ctx, "vitrina")
     r = buscar.buscar(ctx, "vitrina", fuentes=("tareas", "bloque:correo", "objeto:doc"), mundos=("trabajo",), limite=20)
-    r = buscar.buscar(ctx, "vitrina", primero="personal", limite=30)   # lo de personal (y lo sin clasificar) antes del tope
+    r = buscar.buscar(ctx, "vitrina", mundos=("personal", "sin-clasificar"), limite=30)   # solo lo de personal y lo sin clasificar
     buscar.preparar(ctx)          # que empiecen a leerse, sin esperar: lo pide Todo al abrirse
 
 Lo usan `telar buscar` (telar.ordenes.buscar) y `GET /buscar` (telar.api). La forma es la de docs/contratos.md,
@@ -15,10 +15,10 @@ Lo usan `telar buscar` (telar.ordenes.buscar) y `GET /buscar` (telar.api). La fo
 Se busca sin tildes ni mayúsculas, y todas las palabras tienen que estar (en el título o en lo que acompaña: dónde
 vive, lo que dice). Cada fuente va aparte, con cuántas calzan, y si falla lo dice sin tumbar a las demás. Dentro de
 una, primero lo que lo tiene en el título, después lo vigente antes de lo que ya pasó (hecho, archivado), y lo más
-nuevo antes. Con `[mundos]`, cada cosa dice el suyo: el mundo no filtra salvo que se pida (`mundos`), y Todo lo usa
-para ordenar, no para esconder. Por eso `primero` (el mundo puesto en Todo) pone delante, en cada fuente, lo de ese
-mundo y lo sin clasificar antes de cortar al `limite`: sin él, una fuente con mucho de un mundo (los documentos de un
-repositorio grande) llena el tope y lo del otro, que también calza, no llega. No esconde nada: solo cambia qué entra.
+nuevo antes. Con `[mundos]`, cada cosa dice el suyo: el mundo no filtra salvo que se pida (`mundos`). Todo y ⌘K lo
+piden: con un mundo puesto, solo lo suyo y lo sin clasificar. `primero` (un mundo) no filtra: pone delante, en cada
+fuente, lo de ese mundo y lo sin clasificar antes de cortar al `limite`, para que una fuente con mucho de otro (los
+documentos de un repositorio grande) no llene el tope; la respuesta lo repite, y así la página sabe con cuál pidió.
 
 Nunca se espera a una fuente lenta más de `tope` (TOPE, segundo y medio): cada una se lee aparte, en su propio hilo
 de ejecución, y lo leído se guarda en este proceso (en `telar serve`, el índice de la página). Dentro de su vigencia
@@ -79,10 +79,9 @@ class Hallado(BaseModel):
     #: la parte de la vida a la que pertenece (`[mundos]`); "" si no calza en ninguna o no se declaran
     mundo: str = ""
     #: el agente residente del que es (su clave), con `[mundos]`: el de un hilo, el de una espera, o aquel en cuya
-    #: carpeta vive (`mundos.agente_de_ruta`, si declara su mundo); "" si de ninguno. La página no muestra lo de un
-    #: agente de otro mundo que el puesto, ni en el modo todo (donde lo demás de otro mundo va al final)
+    #: carpeta vive (`mundos.agente_de_ruta`, si declara su mundo); "" si de ninguno
     agente: str = ""
-    #: lo de su fuente que hace falta para abrirla (de un bloque: `mensaje` y `nombre`, como en su pestaña)
+    #: de una tarea pospuesta, desde qué día se muestra (`desde`); o lo de su fuente que hace falta para abrirla (de un bloque: `mensaje` y `nombre`, como en su pestaña)
     datos: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -136,14 +135,20 @@ def _esperas(ctx) -> list[Candidato]:
 def _tareas(ctx) -> list[Candidato]:
     from telar import mundos
     from telar.servicios import tipos
+    from telar.tipos.tarea import es_despues
 
     r = tipos.lista(ctx, "tarea", todas=True)
+    hoy = dt.date.today()
     salida = []
     for t in r.tareas:  # TareaConVersion, aquí o traída de la máquina donde viven: `cerrada_ya` es una propiedad
         salida.append((Hallado(fuente="tareas", direccion=t.direccion, id=t.id, titulo=t.titulo, donde=_corto(t.proyecto),
                                cuando=t.vence or t.creada, estado=t.estado, pasada=t.cerrada_ya, mundo=t.mundo,
-                               agente=mundos.agente_de_ruta(ctx.config, t.proyecto) if t.proyecto else ""),
+                               agente=mundos.agente_de_ruta(ctx.config, t.proyecto) if t.proyecto else "",
+                               datos={"desde": t.desde} if not t.cerrada_ya and es_despues(t.desde, hoy) else {}),
                        " ".join([t.id, t.proyecto, t.mundo, t.contexto, t.avance, *t.etiquetas])))
+    # la que no se pudo leer se encuentra por su nombre, y dice por qué
+    for id, motivo in r.fallas.items():
+        salida.append((Hallado(fuente="tareas", id=id, titulo=f"{id}: no se pudo leer", donde=motivo[:120], estado="no se pudo leer"), motivo))
     return salida
 
 

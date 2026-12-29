@@ -189,6 +189,7 @@ dialog.web-instruccion {
   border-left: 3px solid var(--azul);
   background: var(--bg);
   box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
+  white-space: pre-line; /* el motivo, en su línea */
 
   &.falla { border-left-color: var(--rojo); }
   &.aviso { border-left-color: var(--amarillo); }

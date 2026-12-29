@@ -21,8 +21,8 @@
 // **Al día**: lo leído se guarda con el número de las tareas con que se leyó (web/cambios.ts). Al volver a una, se ve al
 // tiro lo guardado y se relee solo si algo cambió; si un agente la anota mientras se mira, se relee sola.
 //
-// En una columna (media pantalla, el teléfono) es una pantalla propia, como el detalle de un proyecto: un clic en la fila
-// la abre, «‹» o ⎋ vuelven a la lista (vista.ts, `viendo-detalle`).
+// En una columna (media pantalla, el teléfono) es una pantalla propia, como el detalle de un proyecto: el nombre de la fila
+// (con el dedo, la fila entera) la abre, «‹» o ⎋ vuelven a la lista (vista.ts, `viendo-detalle`).
 
 import * as cli from '../../cli';
 import { boton, type Boton } from '../../componentes/boton';
@@ -44,8 +44,6 @@ import { correrAccion } from './tareas';
 /** Lo leído de una tarea: su objeto, la ficha de su proveedor, y con qué números. `falla`: por qué no llegó ninguno. */
 interface Leida { objeto?: cli.JsonObjeto; pagina?: cli.JsonPagina; falla?: string; leido: Numeros; hora: number }
 
-/** Si está cerrado (con su ✕ o ⎋) se recuerda en este navegador: la lista vuelve a abrir como se la dejó. */
-const LLAVE = 'telar.tareas.lado';
 /** Lo leído hace más de esto se relee aunque nada haya avisado (un proveedor de afuera no numera sus cambios). */
 const VENCE = 5 * 60_000;
 /** Lo que se espera antes de leer si se viene recorriendo la lista: con ↓ apretada no se pide cada una. */
@@ -53,12 +51,12 @@ const RECORRIENDO = 150;
 const GUARDADAS = 60;
 
 /** Los campos, en el orden en que se leen: qué la mueve, cuándo, de qué trata, y sus fechas. Los que no están aquí, al final. */
-const ORDEN = ['estado', 'quien_la_tiene', 'cierra_cuando', 'dueno', 'espera', 'impedimento', 'avance', 'desde', 'vence', 'clase', 'prioridad', 'tamano', 'sobre',
+const ORDEN = ['estado', 'quien_la_tiene', 'cierra_cuando', 'dueno', 'hereda', 'espera', 'impedimento', 'avance', 'desde', 'vence', 'clase', 'prioridad', 'tamano', 'sobre',
     'proyecto', 'mundo', 'etiquetas', 'origen', 'trabajo', 'antes', 'creada', 'revisada', 'cerrada'];
 /** Lo que no va entre los campos: tiene su sección (o va al pie, dónde está), o es de telar y no de su archivo. */
 const APARTE = new Set(['contexto', 'historia', 'conexiones', 'lugar', 'duplicadas', 'ref', 'por_lugar', 'archivo', 'repo', 'mia']);
 /** Cómo se escribe en el archivo la clave que en el modelo va sin su ñ. */
-const CLAVE: Record<string, string> = { dueno: 'dueño', tamano: 'tamaño', dueno_de: 'dueño según' };
+const CLAVE: Record<string, string> = { dueno: 'dueño', tamano: 'tamaño', dueno_de: 'dueño según', hereda: 'dueño, el de su proyecto' };
 /** Las que ya hace la lista, al instante: cada acción del tipo, con la suya (`tareas-soltar`). */
 const DE_LA_LISTA: Record<string, string> = { completar: 'hecha', asignar: 'asignar', posponer: 'posponer', reagendar: 'fecha', unir: 'unir', reabrir: 'reabrir' };
 /** Las que tienen su selector o su campo en la ficha del proveedor: cómo se reconocen ahí. */
@@ -68,6 +66,8 @@ const DE_LA_FICHA: Record<string, (a: cli.JsonAccionPagina) => boolean> = {
 };
 /** Las que tienen su botón (o no van: responder sin nada que responder). */
 const CON_BOTON = new Set(['completar', 'esperar', 'anotar', 'pasar', 'responder']);
+/** Lo que una tarea que vive en la carpeta de lo suyo no escribe: lo dice dónde está. */
+const DE_SU_CARPETA = new Set(['proyecto', 'mundo', 'area']);
 const SE_ABRE = /^(https?:\/\/|\/|(pregunta|tarea|hilo|agente|proyecto|archivo):\S)/;
 
 const texto = (v: unknown): string => (typeof v === 'string' ? v : v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -77,7 +77,8 @@ const enlace = (a: string, dice: string, ayuda = a): string =>
 export class LadoTarea {
     private readonly guardadas = new Map<string, Leida>();
     private readonly leyendo = new Set<string>();
-    private cerrado = leerCerrado();
+    /** cerrado hasta que se elige una fila: la tabla abre a todo el ancho */
+    private cerrado = true;
     private ultima = 0;
     private reloj?: ReturnType<typeof setTimeout>;
     /** lo que se ve: no se repinta igual (movería lo que se está seleccionando) */
@@ -105,7 +106,6 @@ export class LadoTarea {
     }
     private poner(cerrado: boolean): void {
         this.cerrado = cerrado;
-        try { if (cerrado) localStorage.setItem(LLAVE, 'cerrado'); else localStorage.removeItem(LLAVE); } catch { /* sin almacén */ }
     }
     private abrir(): void {
         if (!this.cerrado) return;
@@ -225,10 +225,6 @@ export class LadoTarea {
     }
 }
 
-function leerCerrado(): boolean {
-    try { return localStorage.getItem(LLAVE) === 'cerrado'; } catch { return false; }
-}
-
 /** Cómo se la nombra: su código; la de un documento no tiene uno que diga algo. */
 const nombreDe = (p: Pendiente): string => (p.fila.ficha || p.fila.proveedor ? p.fila.id || p.ref : 'casilla');
 /** La decisión que espera, si espera una. */
@@ -278,7 +274,7 @@ function delObjeto(p: Pendiente, o: cli.JsonObjeto, pagina?: cli.JsonPagina): st
     // a dónde lleva cada enlace de su archivo, y dónde está él: lo resuelve su proveedor («sobre: docs/x.md»)
     const enlaces = new Map(((pagina?.bloques ?? []).find(b => b.titulo === 'enlaces')?.items ?? []).filter(x => x.enlace).map(x => [x.titulo, x.enlace!]));
     const [suyo, archivo] = [...enlaces].find(([k]) => k.startsWith('la tarea: ')) ?? ['', ''];
-    const h = [seccionResumen('campos', campos(o.direccion, { estado: o.estado, ...c }, enlaces, p.fila.sube && { ...p.fila.sube, a: p.fila.prioridad ?? 2 }))];
+    const h = [seccionResumen('campos', campos(o.direccion, { estado: o.estado, ...c }, enlaces, p.fila.sube && { ...p.fila.sube, a: p.fila.prioridad ?? 2 }, !!p.fila.carpeta))];
     // un enlace del cuerpo sale de donde está su archivo
     const raiz = modelo.raiz?.replace(/\/+$/, '');
     const relativo = texto(c.archivo) || (raiz && archivo.startsWith(`${raiz}/`) ? archivo.slice(raiz.length + 1) : '');
@@ -325,7 +321,7 @@ function deLaFila(p: Pendiente): string {
 const pie = (html: string): string => `<div class="det-pie">${html}</div>`;
 
 /** Los campos que tiene, uno por fila, con la clave de su archivo: aquí se leen (se cambian con las acciones). */
-function campos(de: string, c: Record<string, unknown>, enlaces: ReadonlyMap<string, string>, sube?: cli.JsonSube & { a: number }): string {
+function campos(de: string, c: Record<string, unknown>, enlaces: ReadonlyMap<string, string>, sube?: cli.JsonSube & { a: number }, enCarpeta = false): string {
     const lugar = (k: string) => { const i = ORDEN.indexOf(k); return i < 0 ? ORDEN.length : i; };
     const hay = Object.entries(c).filter(([k, v]) => !APARTE.has(k) && texto(v) !== '' && v !== false && !(Array.isArray(v) && !v.length));
     const filas = hay.sort(([a], [b]) => lugar(a) - lugar(b)).map(([k, v]) => {
@@ -339,7 +335,8 @@ function campos(de: string, c: Record<string, unknown>, enlaces: ReadonlyMap<str
         };
         // solo su vencimiento dice cuánto falta: las demás fechas ya pasaron, y no son un atraso
         const html = k === 'vence' && /^\d{4}-\d{2}-\d{2}$/.test(texto(v)) ? undefined : (Array.isArray(v) ? v.map(texto) : [texto(v)]).map(una).join('<br>');
-        return CE.campoFila({ campo: { clave: k, nombre, tipo: html === undefined ? 'fecha' : 'texto', soloLectura: 'se cambia con sus acciones, o en su ficha (⏎)' },
+        return CE.campoFila({ campo: { clave: k, nombre, tipo: html === undefined ? 'fecha' : 'texto', 
+            soloLectura: enCarpeta && DE_SU_CARPETA.has(k) ? 'sale de su carpeta: múdala para cambiarlo (su unidad, en la tabla)' : 'se cambia con sus acciones, o en su ficha (⏎)' },
             valor: texto(v), html, de });
     });
     return filas.length ? `<div class="lado-campos">${CE.campos(filas)}</div>` : '<div class="vacio">no trae ninguno</div>';

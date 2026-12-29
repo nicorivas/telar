@@ -45,7 +45,7 @@ from typing import Iterable, Iterator, Protocol, runtime_checkable
 from telar import proveedores
 from telar.config import Proveedor as ConfigProveedor
 from telar.modelo import Hilo, Item, Pendiente, Prioridad
-from telar.proveedores import ErrorDeProveedor
+from telar.proveedores import ErrorDeProveedor, Reparo
 
 __all__ = [
     "NOMBRE",
@@ -93,6 +93,8 @@ class Tarea:
     hecha: bool = False
     en_curso: bool = False
     origen: str = ""
+    #: la idea de la que nació (`idea:<producto>/<id>`): lo que se pide sobre ella va al hilo de esa idea; "" si de ninguna
+    idea: str = ""
     #: lo último que dejó un agente que la trabajó solo («preparado 2026-09-25»): el estado y
     #: la fecha. telar no lo interpreta; lo muestra.
     avance: str = ""
@@ -126,6 +128,8 @@ class Tarea:
     aparece: str = ""
     #: de qué nace, si no es de lo de siempre («cadencia»: del ritmo del proyecto); `clase` es la del ítem
     clase_tarea: str = ""
+    #: está en «algún día»: abierta, sin fecha ni nadie que la mueva; la lista la cuenta al pie (telar.lista_tareas)
+    algun_dia: bool = False
     #: los ids de las fechas que prepara (telar.cobertura): lo que nombra el `sobre` de una de cadencia
     prepara: tuple[str, ...] = ()
     #: los ids de las fechas con que sube su prioridad (telar.se_acerca); vacío si no nombra ninguna, o si la suya está escrita
@@ -166,6 +170,7 @@ class Tarea:
                 "hecha": self.hecha,
                 "en_curso": self.en_curso,
                 "origen": self.origen,
+                "idea": self.idea,
                 "avance": self.avance,
                 "impedimento": self.impedimento,
                 "decision": self.decision,
@@ -181,6 +186,7 @@ class Tarea:
                 "fecha": self.fecha,
                 "aparece": self.aparece,
                 "clase_tarea": self.clase_tarea,
+                "algun_dia": self.algun_dia,
                 "prepara": list(self.prepara),
                 "sube_con": list(self.sube_con),
                 "cierre": {"como": self.cierre[0], "razon": self.cierre[1], "fecha": self.cierre[2]} if self.cierre else None,
@@ -792,7 +798,7 @@ class DeTipo(_Base):
         detalle = ["…", "--ver", "{id}"]  # opcional: la ficha (ver `comando`)
         gmail   = { personal = "yo@gmail.com", "*" = "yo@trabajo.com" }   # opcional
 
-    Entran las que no están cerradas ni en «algún día». En la ficha, un origen `gmail:<id>` se abre como el
+    Entran las que no están cerradas (`va_en_el_dia`). En la ficha, un origen `gmail:<id>` se abre como el
     correo en Gmail, con la cuenta de su mundo (`gmail`, o `*` para los demás), y una ruta relativa como
     archivo de la raíz (la del repositorio git de las tareas, o `raiz`).
     """
@@ -830,6 +836,8 @@ class DeTipo(_Base):
 
     #: si la ficha ofrece cambiarle el mundo: el archivo lo guarda
     CON_MUNDO = True
+    #: por qué falta alguna (un archivo que no se entiende): telar.proveedores lo dice como falla (`Reparo`)
+    reparos: tuple[str, ...] = ()
     #: el color de la propuesta del agente, por su estado
     COLOR_PROPUESTA = {"preparado": "verde", "cerrar": "cian", "pregunta": "amarillo", "choca": "rojo"}
     #: un archivo nombrado en un texto, relativo a la raíz: lo que «abrir lo preparado» abre
@@ -866,6 +874,8 @@ class DeTipo(_Base):
             partes.append(f"espera a {t.espera}")
         if t.dueno:
             partes.append(f"la hace {t.dueno}")
+        elif getattr(t, "hereda", ""):
+            partes.append(f"de {t.hereda}, por su proyecto")
         if t.proyecto:
             partes.append(t.proyecto.split("/")[-1])
         bloques: list[dict] = []
@@ -1033,14 +1043,23 @@ class DeTipo(_Base):
         from telar.tipos import tarea as tipo
         from telar.tipos.indice import compartido
 
-        return [en_el_dia(t) for t, _version in compartido(self.carpeta, tipo.ARCHIVO).consultar(va_en_el_dia)]
+        ind, salida, fallas = compartido(self.carpeta, tipo.ARCHIVO), [], []
+        for t, _version in ind.consultar(va_en_el_dia):
+            try:
+                salida.append(en_el_dia(t))
+            except ErrorDeProveedor as e:  # una fecha mal escrita a mano: se dice cuál, y salen las demás
+                fallas.append(str(e))
+        # la que no se pudo leer no está en la lista: se dice cuál
+        self.reparos = (*(f"{k}: {v}" for k, v in ind.fallas.items()), *fallas)
+        return salida
 
 
 def va_en_el_dia(t) -> bool:
-    """Si una tarea del tipo `tarea` entra en el día: no está cerrada ni en «algún día». La que todavía no toca (`desde`) va con
-    su fecha (`aparece`), y quien arma la lista la pone aparte (telar.servicios.hoy). También la que se cerró por deducción y nadie ha
-    confirmado: va hecha, con su `cierre`, y solo sale donde se piden (telar.ordenes.pendientes, `de_proveedores`)."""
-    return t.cierre_inferido if t.cerrada_ya else t.estado != "algun-dia"
+    """Si una tarea del tipo `tarea` entra en el día: toda la que está abierta. La que todavía no toca (`desde`) va con su fecha
+    (`aparece`), y quien arma la lista la pone aparte (telar.servicios.hoy). También la que se cerró por deducción y nadie ha
+    confirmado: va hecha, con su `cierre`. Esa y la de «algún día» (`algun_dia`) salen solo donde se piden
+    (telar.ordenes.pendientes, `de_proveedores`)."""
+    return not t.cerrada_ya or t.cierre_inferido
 
 
 def en_el_dia(t) -> Tarea:
@@ -1061,14 +1080,14 @@ def en_el_dia(t) -> Tarea:
         espera=(tipo.dice_espera(t.espera) if t.decision_que_espera else "@" + (t.espera or "alguien").lstrip("@"))
         if t.estado == "espera" else "",
         impedimento=t.impedimento, decision=t.decision_que_espera,
-        origen=t.proyecto,
+        origen=t.proyecto, idea=t.origen if t.origen.startswith("idea:") else "",
         avance=t.avance, mundo=t.mundo, area=t.area, dueno=t.dueno, quien_la_tiene=t.quien_la_tiene, tamano=t.tamano,
-        aparece=t.desde, clase_tarea=t.clase if t.clase != tipo.CLASES[0] else "",
+        aparece=t.desde, clase_tarea=t.clase if t.clase != tipo.CLASES[0] else "", algun_dia=t.estado == "algun-dia",
         prepara=tuple(que_prepara(t)), sube_con=tuple(que_nombra(t)),
         estrella="estrella" in etiquetas,
         destacada=t.prioridad == 0 or "estrella" in etiquetas,
         **({"hecha": True, "cierre": (t.estado, c.texto, t.cerrada or c.fecha)} if (c := t.ultimo_cierre) else {}),
-        **(de_otro(t) if t.estado == "espera" or t.dueno.strip() else {}),
+        **(de_otro(t) if t.estado == "espera" or t.dueno.strip() or getattr(t, "hereda", "") else {}),
     )
 
 
@@ -1116,9 +1135,12 @@ class DeCarpeta(DeTipo):
             try:
                 items.append(item := en_el_dia(t).item(proveedor=self.nombre))
                 item.datos["repo"] = t.repo
+                # la carpeta donde vive (su archivo está en su `tareas/`), y los ids que tuvo antes de mudarse
+                item.datos["carpeta"] = PurePosixPath(t.archivo).parent.parent.as_posix()
+                item.datos["antes"] = list(t.antes)
             except ErrorDeProveedor as e:  # una fecha mal escrita a mano: se dice cuál, y salen las demás
                 fallas[t.archivo] = str(e)
-        return items, [f"{k}: {v}" for k, v in fallas.items()]
+        return items, [Reparo(f"{k}: {v}") for k, v in fallas.items()]
 
     def activas(self, dia: date) -> list[Tarea]:
         from telar.servicios import tipos as servicio

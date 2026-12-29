@@ -147,7 +147,7 @@ donde corre ahora. Un hilo de proyecto corre el **agente por defecto** (las inst
    un nodo, y las demás máquinas pidiéndoselo por el bus). **Descartado (21-oct-2026)**: las tareas ya
    tienen un escritor, y para el resto `telar commit` basta mientras los choques sean raros.
 3. **`telar commit -m "…" -- rutas`** (hecho como orden): solo esas rutas, incluidas las nuevas; integra
-   sin autostash y se detiene si choca; reintenta el push en una carrera; nunca `git add -A`; respeta
+   sin autostash, sube aparte si lo sucio de otro no deja integrar, y se detiene si choca; reintenta el push en una carrera; nunca `git add -A`; respeta
    `skip-worktree`. Ya lo usan las skills y las instrucciones de los agentes.
 4. **Qué es de quién.** El núcleo sabe de hilos, mensajes, objetos, nodos, lugares y git; el perfil de
    cada repo, de sus unidades, campos, áreas, agente para lo que no tiene proyecto y worktrees;

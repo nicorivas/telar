@@ -1,10 +1,11 @@
-// La barra de mensaje en el catálogo (/componentes#mensaje): en cada estado y tema, la lista para elegir a quién, y dónde
-// se propone ponerla en vez de la ventana de la instrucción. Con datos de mentira: enviar y elegir dicen qué harían, nada
+// La barra de mensaje en el catálogo (/componentes#mensaje): en cada estado y tema, la lista para elegir a quién, y de
+// qué habla en cada pantalla (es una sola para toda la página: web/barra-unica.ts). Con datos de mentira: enviar y elegir dicen qué harían, nada
 // sale.
 
 import { esc } from '../estilo';
 import { C, I } from '../web/iconos';
 import { barraMensaje, type DestinoMensaje, type PropsMensaje } from './mensaje';
+import { sobreMensaje } from './mensaje-sobre';
 import { paleta } from './ventana';
 import type { Item, Tono } from './item';
 
@@ -15,22 +16,30 @@ const FARO: DestinoMensaje = { valor: '', nombre: 'Faro', icono: I.lleno, color:
 const AGENTE: DestinoMensaje = { valor: 'Archivista', nombre: 'Archivista', icono: I.agente, color: C.agente, detalle: 'agente: se le encarga' };
 const NUEVO: DestinoMensaje = { valor: '+nuevo', nombre: 'hilo nuevo', icono: I.nuevo, color: C.hecho, detalle: 'uno nuevo para esto, en casa' };
 const base = (p: Partial<PropsMensaje> = {}): PropsMensaje => ({ llave: 'tarea:T84', destino: FARO,
-    placeholder: 'escríbele a Faro sobre T84 · ⏎ envía, ⇧⏎ línea nueva', ...p });
+    sobre: sobreMensaje({ direccion: 'tarea:T84', titulo: 'T84 · Pedir dos muestras al proveedor' }), placeholder: 'escríbele a Faro · ⏎ envía, ⇧⏎ línea nueva', ...p });
 
 /** Las escenas de «estados»: [nombre, nota, html]. */
 export function escenas(): [string, string, string][] {
     return [
         ['su hilo, de fábrica', 'el de la tarea (el de su proyecto, que dice telar): un hilo, en azul, con el ícono que le pone ⌘K',
             barraMensaje(base())],
+        ['sobre la pantalla', 'sin nada elegido, la pestaña con sus filtros, por su dirección; va al destino general',
+            barraMensaje(base({ llave: 'pantalla:tareas', destino: AGENTE, sobre: sobreMensaje({ direccion: 'pestana:tareas?área=Norte', titulo: 'tareas · área Norte' }), placeholder: 'escríbele a Archivista · ⏎ envía, ⇧⏎ línea nueva' }))],
+        ['sobre un proyecto', 'el proyecto elegido: su dirección es su carpeta',
+            barraMensaje(base({ llave: 'proyecto:proyectos/informe', sobre: sobreMensaje({ direccion: 'proyecto:proyectos/informe', titulo: 'Informe trimestral' }) }))],
+        ['sobre lo marcado', 'en el visor, con texto marcado: las líneas del archivo; lo marcado va entero con lo escrito',
+            barraMensaje(base({ llave: 'archivo:docs/plan.md', sobre: sobreMensaje({ direccion: 'archivo:docs/plan.md#L12-L18', titulo: 'plan.md: «las tres etapas»' }) }))],
+        ['sin contexto', 'quitado con la ✕: va solo lo escrito; un clic en «+ tarea:T84» lo vuelve a poner',
+            barraMensaje(base({ destino: AGENTE, sobre: sobreMensaje({ direccion: 'tarea:T84', quitado: true }), placeholder: 'escríbele a Archivista · ⏎ envía, ⇧⏎ línea nueva' }))],
         ['buscando su hilo', 'mientras telar dice cuál es: «su hilo», tenue; enviar espera a que llegue',
             barraMensaje(base({ destino: { valor: '', nombre: 'su hilo', icono: I.lleno, color: C.ir, detalle: 'buscando cuál…' }, buscando: true,
-                placeholder: 'escríbele a su hilo sobre T84 · ⏎ envía, ⇧⏎ línea nueva' }))],
+                placeholder: 'escríbele a su hilo · ⏎ envía, ⇧⏎ línea nueva' }))],
         ['con algo escrito', 'enviar, en el acento (⏎ lo hace); lo escrito queda como borrador de la tarea, el mismo de la ventana de la instrucción',
             barraMensaje(base({ texto: 'revisa si el proveedor ya contestó y deja el resumen en su ficha' }))],
         ['a un agente', 'sin hilo propio, la tarea va al agente de los pendientes: se le encarga (en violeta, como en ⌘K)',
-            barraMensaje(base({ destino: AGENTE, placeholder: 'escríbele a Archivista sobre T84 · ⏎ envía, ⇧⏎ línea nueva' }))],
+            barraMensaje(base({ destino: AGENTE, placeholder: 'escríbele a Archivista · ⏎ envía, ⇧⏎ línea nueva' }))],
         ['a un hilo nuevo', 'uno nuevo para la tarea, en la carpeta de su proyecto (en verde, el de crear)',
-            barraMensaje(base({ destino: NUEVO, placeholder: 'escríbele a un hilo nuevo sobre T84 · ⏎ envía, ⇧⏎ línea nueva' }))],
+            barraMensaje(base({ destino: NUEVO, placeholder: 'escríbele a un hilo nuevo · ⏎ envía, ⇧⏎ línea nueva' }))],
         ['enviando', 'lo escrito sale del campo al tiro; arriba, a quién va, con el círculo que gira',
             barraMensaje(base({ dijo: { estado: 'enviando', destino: 'Faro', texto: '' } }))],
         ['enviado', 'a quién llegó (su nombre abre su hilo) y cómo, lo que dice telar',
@@ -62,23 +71,24 @@ export function lista(): string {
     ] });
 }
 
-/** Dónde se propone ponerla, en vez de la ventana de la instrucción (que no se quita todavía). */
-export const DONDE: { lugar: string; archivo: string; por: string }[] = [
-    { lugar: 'la ficha de una tarea', archivo: 'vistas/dashboard/tareas.ts', por: 'al pie de la ficha, como en la lista de tareas: «escribirle a Claude» y la instrucción de su barra abren hoy la ventana' },
-    { lugar: 'el detalle de un proyecto', archivo: 'vistas/dashboard/proyectos.ts', por: 'su hilo es el del proyecto: «escribirle a … sobre este proyecto» es hoy una ventana' },
-    { lugar: 'la ventana de un chat de foco (los módulos)', archivo: 'componentes/ventana-modulo.ts', por: '«mandar a…» abre la instrucción encima de la ventana; la barra iría bajo la caja de responder, con el chat como contexto libre' },
-    { lugar: 'la pestaña de un módulo (`window.lienzo.pedir("instruccion")`)', archivo: 'vistas/dashboard/panel.ts', por: 'al pie de la pestaña, con lo que muestra como contexto libre y `[instruccion] destino` de fábrica' },
-    { lugar: 'una espera en Táctica', archivo: 'vistas/dashboard/tactica.ts', por: 'para escribirle al agente que espera sin abrir «contestar»: su hilo es el de la espera' },
-    { lugar: 'el visor de un documento', archivo: 'web/documento-lado.ts', por: 'pedir algo sobre el archivo que se lee (el hilo de su carpeta) sin dejar el visor' },
-    { lugar: 'la hoja de un agente («encargar»)', archivo: 'web/lado.ts', por: 'con el destino fijo en el agente: es la instrucción con `solo`' },
+/** De qué habla la barra en cada lugar: lo que está abierto, y a quién va de entrada. */
+export const DONDE: { lugar: string; archivo: string; que: string }[] = [
+    { lugar: 'una tarea elegida a mano, o su ficha', archivo: 'vistas/dashboard/lista-tareas.ts', que: 'la tarea (`tarea:T84`); a su hilo' },
+    { lugar: 'un proyecto elegido', archivo: 'vistas/dashboard/proyectos.ts', que: 'el proyecto (`proyecto:<ruta>`); a su hilo' },
+    { lugar: 'una lectura', archivo: 'vistas/dashboard/leer.ts', que: 'la lectura (su dirección, o `leer:<proveedor>:<id>`); de entrada, un comentario en su ficha, o su conversación si ya tiene' },
+    { lugar: 'una reunión del calendario', archivo: 'vistas/dashboard/plan.ts', que: 'la reunión (`reunion:<título>`, otro día con `#AAAA-MM-DD`), con lo que se sabe de ella; al destino general' },
+    { lugar: 'la pestaña de un módulo', archivo: 'vistas/dashboard/bloques.ts', que: 'lo que su lienzo diga que está elegido (`window.lienzo.pedir("elegido")`), por su dirección' },
+    { lugar: 'cualquier pantalla, sin nada elegido', archivo: 'vistas/dashboard/panel.ts', que: 'la pantalla con sus filtros (`pestana:tareas?área=Norte&buscar=…`) y las filas que se ven; a `[instruccion] destino`' },
+    { lugar: 'la conversación o la lectura de un hilo', archivo: 'navegador/app.ts', que: 'nada: se le escribe a ese hilo. En su terminal no hay barra' },
+    { lugar: 'el visor de un documento', archivo: 'web/carpeta.ts', que: 'el archivo (`archivo:<ruta>`) o sus líneas marcadas (`#L12-L18`), y lo marcado; a su hilo, si tiene, o a `[instruccion] destino`' },
 ];
 
 export function seccionDonde(): string {
-    return '<section><p class="dim">Dónde se propone usarla en vez de la ventana modal de la instrucción (<code>web/instruccion.ts</code>, que no se quita '
-        + 'todavía: la barra no tiene skill ni «dejarla escrita», y a un agente desde su hoja la ventana sigue siendo lo más claro). Hoy está en la lista de tareas (era foco). '
+    return '<section><p class="dim">La página tiene una sola barra, siempre abajo (<code>web/barra-unica.ts</code>): cada pantalla dice qué tiene abierto '
+        + '(<code>abierto()</code>) y avisa cuando cambia; ninguna pone una propia. ⌥H va a ella y ⎋ devuelve el foco. '
         + 'Las rutas, relativas a <code>pagina/src</code>.</p>'
-        + '<table class="gr-tabla cat-tabla"><tr><th>dónde</th><th>archivo</th><th>por qué</th></tr>'
-        + DONDE.map(d => `<tr><td>${esc(d.lugar).replace(/`([^`]+)`/g, '<code>$1</code>')}</td><td><code>${esc(d.archivo)}</code></td><td>${esc(d.por)}</td></tr>`).join('')
+        + '<table class="gr-tabla cat-tabla"><tr><th>dónde</th><th>archivo</th><th>de qué se habla</th></tr>'
+        + DONDE.map(d => `<tr><td>${esc(d.lugar)}</td><td><code>${esc(d.archivo)}</code></td><td>${esc(d.que).replace(/`([^`]+)`/g, '<code>$1</code>')}</td></tr>`).join('')
         + '</table></section>';
 }
 
@@ -101,7 +111,7 @@ export function seccionLista<C>(columnas: C[], celda: Celda<C>, titulos: string,
         '<p class="dim">Un clic en el destino abre esta lista junto a él (<code>ui.menu</code>: el filtro y filas <code>item()</code>; si no cabe abajo, '
         + 'encima). Primero <b>su hilo</b> y <b>uno nuevo</b> para la cosa (si telar dice que se le puede abrir); después, como en ⌘K y en su orden '
         + '(<code>web/buscador-hilos.ts</code>), los <b>hilos</b> (los abiertos y lo más reciente primero, en azul) y los <b>agentes</b> (en violeta). '
-        + '<b>Solo los del mundo puesto</b>, también en el modo todo: ni hilos ni agentes de otro mundo, ni los de un agente que pide esconderse.</p>',
+        + '<b>Solo los del mundo puesto</b>, en todos los modos: ni hilos ni agentes de otro mundo.</p>',
         `<div class="cat-grilla" style="${grilla}">${titulos}`];
     h.push('<div class="cat-nombre">la lista<span class="dim"> · su hilo, uno nuevo, los hilos, los agentes</span></div>');
     for (const c of columnas) h.push(celda(c, lista()));

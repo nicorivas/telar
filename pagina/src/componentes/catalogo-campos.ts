@@ -43,6 +43,12 @@ export const PLAZO: CE.Campo = { clave: 'plazo', nombre: 'plazo', tipo: 'fecha',
 export const HORAS: CE.Campo = { clave: 'horas', nombre: 'horas', tipo: 'numero', unidad: 'h', min: 0, max: 400 };
 export const PASO: CE.Campo = { clave: 'paso', nombre: 'próximo paso', tipo: 'texto', largo: 80, vacio: 'sin próximo paso' };
 export const CLIENTE: CE.Campo = { clave: 'cliente', nombre: 'cliente', tipo: 'texto', soloLectura: 'lo dice su carpeta (clientes/alero/…): se cambia moviéndola' };
+/** uno en capas (telar.capas): lo dicho a mano manda sobre lo que baja de la agenda de ventas, que se ve igual */
+const CAPAS = (mano: string, asignado: string, a_proposito?: boolean): CE.Capas => {
+    const pila = [{ campo: 'asignado', nombre: 'agenda: asignado a', valor: asignado }, { campo: 'propietario', nombre: 'agenda: propietario', valor: 'carla' }];
+    const cs = CE.conMano({ mano: '', de: '', origen: '', pila }, mano);
+    return a_proposito === undefined ? cs : { ...cs, conflicto: { ...CE.capaQueSigue(cs)!, actualiza: 'asignado', a_proposito } };
+};
 /** el plazo de un proyecto que viene del PMO: se ve, no se cambia aquí */
 const PLAZO_PMO: CE.Campo = { ...PLAZO, soloLectura: 'lo manda el PMO (telar fechas, clase plazo): se cambia allá' };
 
@@ -167,6 +173,10 @@ const xs = (): Iniciativa[] => copia();
 const faro = (): Iniciativa => xs()[0];
 const con = (o: Iniciativa, v: Record<string, string>): Iniciativa => ({ ...o, valores: { ...o.valores, ...v } });
 
+/** Uno en capas en un detalle, y en la celda de una lista. */
+const enCapas = (cs: CE.Capas, p: Partial<CE.PropsCampo> = {}): string =>
+    `<div class="cat-ce-detalle">${CE.campos([CE.campoFila({ campo: RESPONSABLE, valor: CE.loQueRige(cs), capas: cs, de: 'iniciativa:faro', ...p })])}</div>`;
+
 /** Las escenas del detalle: [nombre, nota, html]. */
 function escenasDetalle(): [string, string, string][] {
     const f = faro();
@@ -193,6 +203,10 @@ function escenasDetalle(): [string, string, string][] {
         ['solo lectura', 'sin fondo ni clic; al pasar el mouse, el candado, y en su globo por qué y dónde se cambia',
             detalle({ ...f, pmo: true }, { barra: false, campos: [CLIENTE, PLAZO] }).replace('class="campo tipo-texto solo-lectura"', 'class="campo tipo-texto solo-lectura hover"')],
         ['vacío', 'lo que dice `vacio`, tenue; el editor ofrece «quitar» solo si tiene valor', d({ campos: [RESPONSABLE, PLAZO, PASO] }, con(f, { responsable: '', plazo: '', paso: '' }))],
+        ['en capas', 'vacío, vale lo que dice otra fuente: su valor y, tenue, de dónde sale; todas, en su globo', enCapas(CAPAS('', 'bruno'))],
+        ['en capas, a mano', 'lo dicho a mano manda sobre la otra fuente', enCapas(CAPAS('bruno', 'bruno'))],
+        ['en capas, en conflicto', 'lo dicho a mano y la otra fuente difieren: qué dice ella, y llevarle lo dicho (pregunta antes) o dejarlo así', enCapas(CAPAS('ana', 'bruno', false))],
+        ['en capas, a propósito', 'se dejó así: no avisa más mientras ninguno de los dos cambie', enCapas(CAPAS('ana', 'bruno', true))],
         ['fuera de la lista', 'lo que el archivo dice y no está entre sus valores: tal cual, en el de cuidado (su globo lo dice)', d({ campos: [ESTADO] }, con(f, { estado: 'revisión' }))],
     ];
 }
@@ -224,6 +238,9 @@ function escenasTabla(): [string, string, string][] {
         ['la fila elegida', '↑ ↓ eligen la fila (su fondo); ⏎ la abre, → entra a sus celdas', t({ elegida: { fila: 0, celda: null }, foco: true })],
         ['la celda elegida', '← → entre las que se cambian: su línea abajo en el acento; ⏎ o espacio abre su editor', t({ elegida: { fila: 0, celda: 1 }, foco: true })],
         ['editando', 'el mismo editor del detalle, junto a la celda', t({ elegida: { fila: 0, celda: 0 }, estados: { 'faro:estado': 'editando' }, extra: { fila: 0, html: editorDe(ESTADO, ys[0]) } })],
+        ['en capas', 'el nombre y, tenue, de dónde sale (se corta primero); ⚠ si hay un conflicto abierto; todo, en su globo',
+            [CAPAS('ana', 'bruno', false), CAPAS('', 'bruno'), CAPAS('ana', 'bruno', true)].map(cs => `<div class="cat-ce-celda">${CE.campoCelda({ campo: RESPONSABLE,
+                valor: CE.loQueRige(cs), capas: cs, de: 'iniciativa:faro' })}</div>`).join('')],
         ['editando un número', 'aquí mismo, en la celda', t({ elegida: { fila: 0, celda: 3 }, estados: { 'faro:horas': 'editando' }, escrito: { 'faro:horas': { texto: '14' } } })],
         ['guardando', 'la celda ya dice lo nuevo, con el círculo que gira', t({ estados: { 'faro:estado': 'guardando' } }, enPausa)],
         ['guardado', '✓ en la celda; la línea de cambio, al pie de la tabla: debajo de la fila correría las de abajo',
@@ -775,7 +792,7 @@ export const CATASTRO: { que: string; donde: string; gesto: string; escribe: str
         escribe: 'la acción de la tarea', deshacer: '«reabrir» en su ficha', pasa: 'no: es un interruptor, no un campo; sí la línea de cambio con deshacer' },
     { que: 'una casilla de un README', donde: 'proyectos.ts (⋯), tareas.ts (✓)', gesto: '⋯ → confirma; ✓ de la fila, no', escribe: 'su acción completar → su línea; sin commit',
         deshacer: 'no', pasa: 'la línea de cambio con deshacer' },
-    { que: 'prioridad, etiquetas y nombre de un hilo', donde: 'web/ordenes.ts', gesto: 'ui.menu (prioridad, la de ahora con la ✓ de `marcada`), ui.campo (etiquetas, nombre)',
+    { que: 'prioridad, etiquetas y nombre de un hilo', donde: 'web/ordenes.ts, componentes/prioridad.ts', gesto: 'un clic en su señal: el menú de una lista (hecho); en el ⋯, las mismas; ui.campo (etiquetas, nombre)',
         escribe: 'POST /hilo/<verbo>, estado de telar', deshacer: 'no; la prioridad vuelve sola si falla (la única optimista)', pasa: 'lista; el optimista de la prioridad es el modelo' },
     { que: 'estado y campos de una idea (productos)', donde: 'el módulo (su lienzo, fuera de este repo)', gesto: 'arrastrar a una columna; botones de palabra; <select> e <input> nativos',
         escribe: 'lienzo.pedir("idea") → productos.cambiar, con versión; sin commit', deshacer: 'sí, en su aviso (el único de la página)', pasa: 'lista y persona, por window.lienzo.componentes' },

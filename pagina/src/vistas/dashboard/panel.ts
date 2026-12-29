@@ -15,7 +15,7 @@ import * as cli from '../../cli';
 import { hace } from '../../estilo';
 import { modelo } from '../../modelo';
 import * as rutas from '../../rutas';
-import { Dia, conLoSalido, dia, diaGuardado, olvidarDia, seccion, yo } from './dia';
+import { Dia, conLoSalido, dia, diaGuardado, olvidarDia, seccion, soloDelMundo, yo } from './dia';
 import { conLoPendiente, olvidarConfirmado } from './optimista';
 import type { Numeros } from '../../web/cambios';
 import { PantallaCalendario } from './plan';
@@ -25,19 +25,22 @@ import { Configuracion } from './config/configuracion';
 import { type Accion, BARRA_DE, type EnBarra, ICONO_VISTA, type NombrePantalla, type Pantalla, type Tablero, abrirEnlace, PESTANA_DE_SECCION, SECCION_DE_PANTALLA, SUBPESTANAS } from './pantalla';
 import { type AccionDePantalla, barra as barraPantalla, type VistaDePantalla } from '../../componentes/pantalla';
 import { I } from '../../web/iconos';
-import { type MensajeDia, montarDia, type VistaDia } from './vista';
+import { type MensajeDia, montarDia, type VistaDia, type Visto } from './vista';
 import { PantallaEquipo } from './equipo';
 import { PantallaAgentes } from './agentes';
 import { Paginas } from './pagina';
 import { atender as atenderLocal, nombreDeDestino, type Elegido, type PedidoDeLienzo } from './pedidos-locales';
 import { PantallaTareas } from './tareas';
 import { PantallaBloques } from './bloques';
-import { pieMensaje } from './pie-elegido';
-import { barra as barraMensaje } from '../../web/mensaje';
+import type { Abierto } from '../../web/barra-unica';
+import { dePestana } from '../../componentes/direccion';
 import { PantallaSecciones } from './secciones';
 import { PantallaEsperando } from './esperando';
+import { PantallaRutinas } from './rutinas';
+import { TareasSueltas } from './tareas-sueltas';
 import { PantallaDecisiones } from './decisiones';
 import { PantallaTactica } from './tactica';
+import type { Decision } from '../../componentes/tactica';
 import { PantallaTodo } from './todo';
 import { delModo, ordenarPestanas, sinRepetir } from './orden-pestanas';
 import * as modos from '../../web/modos';
@@ -46,6 +49,20 @@ import * as mundo from '../../web/mundo';
 
 /** La pestaña que se fue el 3-dic-2026: lo suyo se despliega en Ahora de táctica. */
 const RETIRADA_AHORA = 'ahora';
+
+/** Lo que va con un mensaje sobre la pantalla misma: cuál es, qué la filtra y qué muestra (las primeras filas), y cómo leer el
+ *  resto. Es lo que la persona ve al escribir «¿qué está atrasado aquí?». */
+function contextoDePantalla(nombre: string, v?: Visto): cli.ContextoLibre {
+    const filas = v?.filas ?? [];
+    return { titulo: nombre, origen: 'la página de telar', texto: [
+        `la persona mira la pantalla «${nombre}»`,
+        ...v?.filtros.length ? [`filtrada por: ${v.filtros.join(', ')}`] : [],
+        ...v?.buscado ? [`buscando: ${v.buscado}`] : [],
+        ...filas.length ? [`muestra ${v!.total} fila${v!.total === 1 ? '' : 's'}${v!.total > filas.length ? `, y estas son las primeras ${filas.length}` : ''}:`,
+            ...filas.map(f => `- ${f}`)] : [],
+        ...nombre === 'tareas' ? ['todas, con sus datos: `telar objeto tarea: --json`; una: `telar objeto <dirección>`'] : [],
+    ].join('\n') };
+}
 
 export class Dashboard implements Tablero {
     /** el dashboard en la página, ya montado (vista.ts); hasta abrirlo, nada */
@@ -82,6 +99,7 @@ export class Dashboard implements Tablero {
     /** cómo se dibuja una página de bloques (una sección, una app, la ficha de una tarea), con sus lienzos */
     readonly paginas = new Paginas();
     readonly tareas: PantallaTareas = new PantallaTareas(this);
+    readonly sueltas: TareasSueltas = new TareasSueltas(this);
     /** los bloques del día (`[vistas.x]`): su pestaña, y los que van arriba de otra */
     readonly bloques: PantallaBloques = new PantallaBloques(this);
     /** la página de una sección, un agente o una app, y la conversación que se lee desde ella */
@@ -90,6 +108,8 @@ export class Dashboard implements Tablero {
     private readonly lista = new PantallaListaTareas(this);
     /** «tareas › esperando»: lo que otros le deben a la persona, por persona (esperando.ts) */
     private readonly esperando = new PantallaEsperando(this);
+    /** «tareas › rutinas»: lo que se repite, y si se hizo (rutinas.ts) */
+    private readonly rutinas = new PantallaRutinas(this);
     /** «táctica»: la vista de partida del orden por modos (tactica.ts), con lo que espera a la persona y lo del bloque en
      *  curso (Ahora, que se despliega); el pie nombra las pestañas de las fuentes */
     private readonly tactica = new PantallaTactica(this, () => this.pestanas());
@@ -97,7 +117,7 @@ export class Dashboard implements Tablero {
     private readonly decisiones = new PantallaDecisiones(this, this.tactica);
     /** «todo»: ver y buscar todo, la vista del modo todo (todo.ts): cada pestaña entera, y el buscador sobre todo junto */
     private readonly todoVista = new PantallaTodo(this, () => this.pestanas(), () => this.tactica.todas());
-    private get modulos(): Pantalla[] { return [this.lista, this.tareas, this.bloques, this.proyectos, this.planes, this.secciones, this.equipo, this.agentesVista, this.esperando, this.tactica, this.decisiones, this.todoVista]; }
+    private get modulos(): Pantalla[] { return [this.lista, this.tareas, this.bloques, this.proyectos, this.planes, this.secciones, this.equipo, this.agentesVista, this.esperando, this.rutinas, this.tactica, this.decisiones, this.todoVista]; }
     private tablaAcciones?: Record<string, Accion>;
     /** las acciones de todas, por nombre: cada nombre es de una sola (si dos lo reclaman, falla al tiro) */
     private acciones(): Record<string, Accion> {
@@ -132,8 +152,23 @@ export class Dashboard implements Tablero {
     alCambiarFoco?: (activo: boolean) => void;
     /** Se le avisa cada vez que pinta: la barra pone al día sus pestañas (sus cuentas, la que se ve). */
     alPintar?: () => void;
+    /** Se le avisa cuando cambia (o puede haber cambiado) lo que tiene abierto: la barra de mensaje vuelve a preguntar. */
+    alCambiarAbierto?: () => void;
+    cambioAbierto(): void { this.alCambiarAbierto?.(); }
 
-    /** ⌥H: si el dashboard ya está al frente, devuelve el teclado al terminal. */
+    /** De qué se habla aquí (web/barra-unica.ts): lo que la pantalla tiene elegido o, si no hay nada, la pantalla misma, por su
+     *  dirección con sus filtros («pestana:tareas?área=Norte&buscar=libros»: componentes/direccion.ts, `dePestana`), y las
+     *  filas que muestra al enviar. */
+    abierto(): Abierto {
+        const cosa = this.duena()?.abierto?.();
+        if (cosa) return cosa;
+        const nombre = this.nombreVisto(), v = this.panel?.loVisto();
+        const filtros = [...v?.filtros ?? [], ...v?.buscado ? [`«${v.buscado}»`] : []];
+        return { llave: `pantalla:${this.pestanaActiva()}`, sobre: dePestana(nombre, v?.pares, v?.buscado), titulo: [nombre, ...filtros].join(' · '),
+            clase: 'pantalla', conversar: false, contexto: () => contextoDePantalla(nombre, this.panel?.loVisto(true)) };
+    }
+
+    /** Si el dashboard ya está al frente, devuelve el teclado al terminal. */
     alternar(): void {
         if (this.panel?.visible) { void ui.mostrarTerminal(); return; }
         this.abrir();
@@ -152,7 +187,7 @@ export class Dashboard implements Tablero {
     abrir(): void {
         if (this.panel) { this.mostrarme?.(); void this.actualizar(); return; }
         if (!this.donde) throw new Error('telar: el dashboard no sabe dónde dibujarse (donde)');
-        this.panel = montarDia(this.donde(), m => void this.mensaje(m));
+        this.panel = montarDia(this.donde(), m => void this.mensaje(m), () => this.cambioAbierto());
         this.configLeida = this.leerAtajos();
         // los bloques con aviso (un punto en su fila: chats sin leer) se releen de fondo, se vea o no el dashboard.
         // Deuda: lo que cuentan lo escriben sus módulos por fuera de telar, que no lo numeran (web/cambios.ts)
@@ -211,6 +246,17 @@ export class Dashboard implements Tablero {
         if (duena) { if (this.panel && duena.conReloj.includes(this.actual)) duena.pintar(); return; }
         if (this.panel && this.pantalla === 'config') { this.configuracion.pintar(); return; }
     }
+
+    /** Cambió la lista de hilos: si cambió qué hilo tiene alguna tarea, o en qué va, las filas a la vista lo dicen. */
+    alCambiarHilos(): void {
+        const firma = JSON.stringify(Object.keys(modelo.trabajos).map(k => [k, modelo.trabajoDe(k)]));
+        if (firma === this.firmaTrabajos) return;
+        this.firmaTrabajos = firma;
+        if (!this.panel) return;
+        this.render();
+        this.proyectos.alCambiarTrabajos();
+    }
+    private firmaTrabajos = '[]';
 
     /** Todas las pestañas que puede haber (sin ⚙), en su orden de siempre: las fijas, las de los
      *  bloques y las de los proveedores. Cada una: [clave, acción, valor, nombre]. */
@@ -299,6 +345,16 @@ export class Dashboard implements Tablero {
         this.ir('config');
         await this.configuracion.abrir(clave);
     }
+
+    /** Las decisiones abiertas, las mismas líneas de la pestaña «decisiones» (decisiones.ts: lo de Decidir); undefined hasta
+     *  leer lo que espera. Para mostrarlas en otra parte (la hoja «decisiones» de la barra de la derecha, web/lado.ts). */
+    decisionesAbiertas(): readonly Decision[] | undefined { return this.tactica.lasDecisiones()?.reparto.decidir; }
+    /** Leer lo que espera, si nadie lo ha leído (una lectura a la vez: tactica.ts, `leer`). */
+    leerEsperas(): Promise<void> { return this.tactica.leer(); }
+    /** Un clic en una de esas líneas, desde fuera: lo mismo que en la pestaña (abre la misma ventana de «Contestar»). */
+    accionDecision(accion: string, valor: string): void { this.tactica.accionDeLinea(accion, valor); }
+    /** Avisar cuando lo que espera cambia; con qué dejar de escuchar. */
+    alCambiarEsperas(f: () => void): () => void { return this.tactica.escuchar(f); }
 
     /** Contestar una decisión desde fuera del dashboard, con la cola de Decidir (tactica.ts, `contestarla`). */
     contestar(direccion: string, salir: (despues: () => void) => void): Promise<boolean> { return this.tactica.contestarla(direccion, salir); }
@@ -419,7 +475,8 @@ export class Dashboard implements Tablero {
     abrirTarea(valor: string, desde?: { nombre: string; ir: () => void }): Promise<void> { return this.tareas.abrirTarea(valor, desde); }
 
     /** El día, con lo del mundo puesto (web/mundo.ts): sus pendientes y sus eventos, y lo sin clasificar; con ambos o en
-     *  todo, entero. Así lo filtran todas las pantallas que lo leen (tareas, táctica, el calendario). Y con
+     *  todo, entero. Así lo filtran todas las pantallas que lo leen (tareas, táctica, el calendario). Las tareas de la persona que son de otro
+     *  mundo quedan aparte (`Dia.otroMundo`): se cuentan. Y con
      *  lo que salió de lo pendiente después de leerlo (dia.ts, `salio`): una tarea marcada hecha no vuelve mientras se relee.
      *  Encima, lo que se le hizo a una tarea y telar todavía no confirma (optimista.ts): la fila cambia al tiro. */
     dia(): Dia | undefined { return this.delMundo(this.datos && conLoPendiente(conLoSalido(this.datos))); }
@@ -430,12 +487,12 @@ export class Dashboard implements Tablero {
         const clave = mundo.filtrando();
         if (!clave) return d;
         if (this.filtrado?.de === d && this.filtrado.mundo === clave) return this.filtrado.dia;
-        const dia = { ...d, pendientes: d.pendientes.filter(f => mundo.seVe(f.mundo)), proximas: d.proximas?.filter(f => mundo.seVe(f.mundo)), agenda: d.agenda?.filter(f => mundo.seVe(f.mundo)) ?? null };
+        const dia = soloDelMundo(d, mundo.seVe);
         this.filtrado = { de: d, mundo: clave, dia };
         return dia;
     }
     async accion(accion: string, valor = ''): Promise<void> { await this.mensaje({ tipo: 'accion', accion, valor }); }
-    bloqueAbierto(): string { return this.bloques.abierto(); }
+    bloqueAbierto(): string { return this.bloques.itemAbierto(); }
     /** El nombre de una pestaña. */
     nombrePestana(clave: string): string { return this.todasLasPestanas().find(x => x[0] === clave)?.[3] ?? clave; }
     /** Los atajos que van en un bloque o una sección (`en = "<clave>"`), como acciones de su barra. */
@@ -489,7 +546,7 @@ export class Dashboard implements Tablero {
         });
     }
 
-    /** Las vistas de la pestaña fija que se ve, en su barra: las de fábrica (tareas: pendientes y esperando) o la fija misma, y
+    /** Las vistas de la pestaña fija que se ve, en su barra: las de fábrica (tareas: pendientes, esperando y rutinas) o la fija misma, y
      *  cada bloque que dice `dentro` de ella («proyectos · gantt»), marcada la que se ve. Solo en la pantalla de la
      *  pestaña o de uno de sus bloques: la ficha de una tarea abierta desde ahí no las lleva. */
     private vistasDeBarra(): VistaDePantalla[] {
@@ -498,10 +555,10 @@ export class Dashboard implements Tablero {
         const propias = SUBPESTANAS[seccion] ?? [];
         if (!suyos.length && !propias.length) return [];
         const fija = PESTANA_DE_SECCION[seccion];
-        const abierto = this.actual === 'bloque' ? this.bloques.abierto().split(':')[0] : '';
+        const abierto = this.actual === 'bloque' ? this.bloques.itemAbierto().split(':')[0] : '';
         const vista = (accion: string, valor: string, nombre: string, si: boolean): VistaDePantalla =>
             ({ accion, valor, nombre, si, icono: ICONO_VISTA[nombre]?.[0], ayuda: ICONO_VISTA[nombre]?.[1] });
-        // las de fábrica de la sección (tareas: pendientes y esperando), o la fija con el nombre de la sección. Las de proyectos
+        // las de fábrica de la sección (tareas: pendientes, esperando y rutinas), o la fija con el nombre de la sección. Las de proyectos
         // van en su fila, debajo de sus pestañas (`pintar`, proyectos.ts: `cabecera`)
         const primeras = propias.length ? propias.map(([accion, nombre, p]) => vista(accion, '', nombre, !abierto && this.actual === p))
             : [vista(fija, '', seccion, !abierto)];
@@ -532,11 +589,6 @@ export class Dashboard implements Tablero {
             ...(a ? { a } : {}), ...(p.texto ? { texto: p.texto } : {}),
         });
         return r ? { destino: r.destino, como: r.como, maquina: r.maquina ?? '' } : null;
-    }
-
-    /** El pie con la barra de mensaje sobre una dirección (Tablero.pieDeMensaje): el de la pestaña de un módulo. */
-    pieDeMensaje(direccion: string, sobre: string): string {
-        return pieMensaje(barraMensaje({ direccion, sobre }));
     }
 
     /** Lo que el lienzo de la pestaña de un módulo dice que tiene elegido (`elegido`): el pie de su pestaña. Solo la

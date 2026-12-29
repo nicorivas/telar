@@ -2,19 +2,18 @@
 // (así se prueba en Node: npm run prueba:barra).
 //
 // Un hilo va en HILOS si el modo puesto lo deja ver (por sus etiquetas, o las de su padre si no tiene) y el mundo puesto
-// también; si el modo lo deja y el mundo no, va en la fila plegada del final de HILOS («de personal 7»); si el modo no
-// lo deja, no se ve. El que se está mirando (el mostrado) se ve siempre, y con él su familia: su cadena de padres, para
-// que quede anidado bajo ellos y no suelto, y sus descendientes (hijos, nietos), para que no se queden en «de personal»
-// ni escondidos por el modo. Sus hermanos, no: siguen donde los pone su mundo.
+// también; si no, no se ve, ni se cuenta. El que se está mirando (el mostrado) se ve siempre, y con él su familia: su
+// cadena de padres, para que quede anidado bajo ellos y no suelto, y sus descendientes (hijos, nietos). No es otro mundo
+// que asoma: es lo que la persona abrió. Sus hermanos, no.
 //
-// Dentro de cada lista, cada hilo va justo bajo su padre (`anidar`), en HILOS y en «de personal» por igual.
+// Un agente residente no tiene subhilos (telar.jerarquia): AGENTES es plano, y uno que todavía lo tenga de padre (de antes
+// de migrar) va suelto en HILOS, sin traerlo a su familia.
+//
+// Dentro de cada lista, cada hilo va justo bajo su padre (`anidar`). Los que no son de ninguna unidad van en su propio grupo
+// (`apartar`), y los demás dicen de cuál son, salvo que su nombre ya lo diga (`nombraUnidad`).
 
-/** Lo que separa a un agente del resto en el nombre de un hilo hijo suyo («Secretaría › T454 …», telar.hijos). */
-export const HIJO = ' › ';
-
-/** Dónde va un hilo: «lista», HILOS (o su sección, o el archivo); «fuera», la fila plegada de lo que el mundo puesto deja
- *  afuera; «», ninguna: el modo puesto lo esconde. */
-export type Lugar = 'lista' | 'fuera' | '';
+/** Lo que separa a un agente del resto en el nombre del hilo de una tarea suya («Secretaría › T454 …», telar.hijos). */
+export const DE_TAREA = ' › ';
 
 /** El mostrado, sus padres hasta arriba y sus descendientes, según `padres` (nombre → el del que cuelga; "" o ausente, de
  *  ninguno). Sin mostrado, nadie. Un ciclo de padres no la cuelga. */
@@ -49,7 +48,7 @@ export interface Criterio {
     padres: ReadonlyMap<string, string>;
     /** nombre → sus etiquetas propias */
     etiquetas: ReadonlyMap<string, readonly string[]>;
-    /** los nombres de los hilos de los agentes residentes: «Secretaría › T454» cuelga de «Secretaría» (ahí se dibuja) */
+    /** los nombres de los hilos de los agentes residentes: de ellos no cuelga nadie */
     agentes?: readonly string[];
     /** si el modo puesto deja ver estas etiquetas (web/modos.ts, `seVe`) */
     modo: (etiquetas: readonly string[]) => boolean;
@@ -60,19 +59,17 @@ export interface Criterio {
 export interface Reparto {
     /** el mostrado y su familia: se ven siempre */
     familia: Set<string>;
-    /** dónde va un hilo, con sus etiquetas propias (si no, las que se saben de él) y su mundo */
-    donde(nombre: string, etiquetas?: readonly string[], mundo?: string): Lugar;
+    /** si un hilo se ve, con sus etiquetas propias (si no, las que se saben de él) y su mundo */
+    seVe(nombre: string, etiquetas?: readonly string[], mundo?: string): boolean;
 }
 
 export function repartir(c: Criterio): Reparto {
-    // para la familia, el hijo de un agente cuelga del agente, que es bajo quien se dibuja (diga lo que diga su `padre`)
-    const agenteDe = (n: string) => c.agentes?.find(a => n.startsWith(`${a}${HIJO}`)) ?? '';
-    const padres = new Map([...c.padres].map(([n, p]) => [n, agenteDe(n) || p] as [string, string]));
-    if (c.mostrado && !padres.has(c.mostrado)) padres.set(c.mostrado, agenteDe(c.mostrado));
+    // de un agente no cuelga nadie, diga lo que diga su `padre` (sus etiquetas sí se heredan: `c.padres`, abajo)
+    const padres = new Map([...c.padres].map(([n, p]) => [n, c.agentes?.includes(p) ? '' : p] as [string, string]));
     const familia = familiaDe(c.mostrado, padres);
     return {
         familia,
-        donde: (n, et, mu) => familia.has(n) ? 'lista' : !c.modo(heredadas(n, et, c.etiquetas, c.padres)) ? '' : c.mundo(mu) ? 'lista' : 'fuera',
+        seVe: (n, et, mu) => familia.has(n) || (c.modo(heredadas(n, et, c.etiquetas, c.padres)) && c.mundo(mu)),
     };
 }
 
@@ -100,22 +97,6 @@ export function anidar<T>(filas: readonly T[], nombreDe: (f: T) => string, padre
     return salida;
 }
 
-/** Las filas que cuelgan de `raiz` (un agente, que no es una fila de la lista): las que la tienen de padre y, bajo ellas,
- *  sus descendientes, todos de entre `filas` y en su orden. Así un hilo cuyo padre es un agente se dibuja bajo él, en
- *  AGENTES, con sus hijos debajo; y sale de HILOS. */
-export function colgadosDe<T>(filas: readonly T[], nombreDe: (f: T) => string, padreDe: (f: T) => string | undefined, raiz: string): T[] {
-    const dentro = new Set<string>([raiz]);
-    // hasta que no entre nadie más: así no importa el orden (un hijo antes que su padre)
-    for (let crecio = true; crecio;) {
-        crecio = false;
-        for (const f of filas) {
-            const n = nombreDe(f), p = padreDe(f) || '';
-            if (!dentro.has(n) && p && p !== n && dentro.has(p)) { dentro.add(n); crecio = true; }
-        }
-    }
-    return filas.filter(f => nombreDe(f) !== raiz && dentro.has(nombreDe(f)));
-}
-
 /** Los títulos que se repiten entre `visibles`: dos hilos con el mismo título (el de la ficha de su carpeta, «Tienda
  *  del Puerto · …») se confunden, y cada uno va con su propio nombre. */
 export function repetidos(visibles: readonly string[]): Set<string> {
@@ -123,3 +104,40 @@ export function repetidos(visibles: readonly string[]): Set<string> {
     for (const v of visibles) (vistos.has(v) ? dobles : vistos).add(v);
     return dobles;
 }
+
+/** Las filas que van en «sin proyecto» y las demás, cada una en su orden. Van las que telar dice sueltas (`sinProyecto`,
+ *  telar.hilo_proyecto) y, para que queden bajo su padre, las que cuelgan de una de ellas sin ser de una unidad (un hijo
+ *  efímero mientras corre, que no cuenta como suelto). */
+export function apartar<T>(filas: readonly T[], nombreDe: (f: T) => string, padreDe: (f: T) => string | undefined,
+    sinProyecto: (f: T) => boolean, conProyecto: (f: T) => boolean): { de: T[]; sin: T[] } {
+    const porNombre = new Map(filas.map(f => [nombreDe(f), f] as const));
+    const va = (f: T): boolean => {
+        const vistos = new Set<T>();
+        for (let x: T | undefined = f; x !== undefined && !vistos.has(x) && !conProyecto(x); x = porNombre.get(padreDe(x) || '')) {
+            if (sinProyecto(x)) return true;
+            vistos.add(x);
+        }
+        return false;
+    };
+    const de: T[] = [], sin: T[] = [];
+    for (const f of filas) (va(f) ? sin : de).push(f);
+    return { de, sin };
+}
+
+/** Un nombre como palabras sueltas, para comparar: sin tildes, mayúsculas ni signos, con un espacio a cada lado. */
+const palabras = (t: string): string =>
+    ` ${t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+
+/** Si el nombre con que se ve un hilo ya dice de qué unidad es: la nombra entera, por su título (lo que sigue al cliente en
+ *  «Cliente · título») o por su carpeta, o es una parte de ese título («Faro» en «Faro del norte»). Por palabras enteras. */
+export function nombraUnidad(visible: string, unidad: { nombre: string; ruta: string }): boolean {
+    const v = palabras(visible);
+    if (!v.trim()) return false;
+    const titulo = palabras(unidad.nombre.split(' · ').pop() ?? '');
+    const suyos = [palabras(unidad.nombre), titulo, palabras(unidad.ruta.split('/').pop()?.replace(/\.md$/, '') ?? '')].filter(x => x.trim());
+    return suyos.some(x => v.includes(x)) || titulo.includes(v);
+}
+
+/** Las unidades para vincular un hilo, con las de su mundo primero y, entre las de un mismo grupo, en el orden en que vienen. */
+export const delMundoPrimero = <T extends { mundo?: string }>(unidades: readonly T[], mundo: string | undefined): T[] =>
+    !mundo ? [...unidades] : [...unidades.filter(u => u.mundo === mundo), ...unidades.filter(u => u.mundo !== mundo)];

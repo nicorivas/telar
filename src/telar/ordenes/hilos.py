@@ -22,6 +22,7 @@ abiertas es un número que miente.
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 
 from telar import estado as mod_estado
 from telar.ordenes import _comun
@@ -64,6 +65,8 @@ def _imprimir(r: servicio.Hilos, red: bool, *, hay_bus: bool = False) -> None:
     vivos = [h for h in r.hilos if not h.archivado and h.vivo]
     sin_ventana = [h for h in r.hilos if not h.archivado and not h.vivo]
     archivados = [h for h in r.hilos if h.archivado]
+    # los que no son de ninguna unidad (telar.hilo_proyecto) van aparte, al final
+    sueltos = [h for h in r.hilos if h.sin_proyecto]
     if r.aviso:
         print(_comun.tenue(f"({r.aviso})"))
     cabecera = f"sesión «{r.sesion}»" + (f" en {r.maquina}" if r.maquina else "") + f" · {len(vivos)} hilos"
@@ -85,10 +88,12 @@ def _imprimir(r: servicio.Hilos, red: bool, *, hay_bus: bool = False) -> None:
     # «ninguno» no cuenta como un repo más: un hilo fuera de todos junto a los de uno solo no la abre
     repos = len({h.repo for h in r.hilos if h.ruta and h.repo}) > 1
     for hilo in vivos:
-        print(_linea(hilo, ancho, repos))
-    if sin_ventana:
-        print(_comun.tenue(f"sin ventana ({len(sin_ventana)})"))
-        for hilo in sin_ventana:
+        if not hilo.sin_proyecto:
+            print(_linea(hilo, ancho, repos))
+    con_proyecto = [h for h in sin_ventana if not h.sin_proyecto]
+    if con_proyecto:
+        print(_comun.tenue(f"sin ventana ({len(con_proyecto)})"))
+        for hilo in con_proyecto:
             print(_linea(hilo, ancho, repos))
         if r.viva:
             # el caso que muerde: renombrar un tab desde el multiplexor deja aquí el nombre viejo, con
@@ -98,6 +103,11 @@ def _imprimir(r: servicio.Hilos, red: bool, *, hay_bus: bool = False) -> None:
     if archivados:
         print(_comun.tenue(f"archivados ({len(archivados)})"))
         for hilo in archivados:
+            print(_linea(hilo, ancho, repos))
+    if sueltos:
+        print(_comun.amarillo(f"sin proyecto ({len(sueltos)})")
+              + _comun.tenue(" · telar hilo vincular <carpeta> --hilo <hilo>"))
+        for hilo in sueltos:
             print(_linea(hilo, ancho, repos))
     if red:
         _imprimir_red(r)
@@ -157,14 +167,19 @@ DORMIDO = "◌"
 
 
 def _linea(hilo: servicio.Hilo, ancho: int, repos: bool = False) -> str:
-    """Una fila: atención, id, nombre, carpeta, tiempo de hoy y la línea de estado. Con `repos`, entre
+    """Una fila: atención, id, nombre, su unidad (con su tipo) o su carpeta, tiempo de hoy y la línea de estado. Con `repos`, entre
     el tiempo y el estado va el repo de su carpeta, tenue como el estado («—» si no es de ninguno)."""
     marca = _comun.SIMBOLO.get(_comun.Atencion(hilo.atencion), " ") if hilo.vivo else "·"
     if hilo.vivo and hilo.dormido and marca == " ":
         # dormido (telar.dormir): un aro, tenue; lo que terminó sin que se viera se sigue diciendo
         marca = _comun.tenue(DORMIDO)
     prioridad = str(hilo.prioridad) if hilo.prioridad else " "
-    carpeta = hilo.relativa or "—"
+    # de qué unidad es; de uno sin ninguna, dónde está si se lo vinculó a otra carpeta, o la que tenía si ya no está
+    perdida = hilo.sin_proyecto and hilo.vinculado and not hilo.remoto and hilo.ruta and not Path(hilo.ruta).exists()
+    carpeta = (f"{hilo.proyecto['tipo']} · {hilo.proyecto['nombre']}" if hilo.proyecto
+               else f"no existe {hilo.relativa}" if perdida
+               else f"en {hilo.relativa}" if hilo.sin_proyecto and hilo.vinculado and hilo.relativa
+               else "—" if hilo.sin_proyecto else hilo.relativa or "—")
     tiempo = _comun.duracion(hilo.tiempo)
     izquierda = f"{marca} {prioridad} {hilo.id:>3}  {hilo.nombre[:18]:<18}  {carpeta[:26]:<26} {tiempo:>5}  "
     estado = (hilo.ficha.estado or hilo.ficha.nota) if hilo.ficha else ""

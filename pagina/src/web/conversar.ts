@@ -1,13 +1,12 @@
 // «Conversar sobre esto»: preguntar, comentar o pensar con un agente sobre lo que se mira (una lectura, una tarea, un
-// proyecto), y ver la conversación ahí mismo, en un panel del pie de lo elegido (vistas/dashboard/pie-elegido.ts), entre
-// lo que se lee y la barra de mensaje (web/mensaje.ts, el destino «conversar»). Es tener el hilo abierto con lo que se
-// lee arriba.
+// proyecto), y ver la conversación ahí mismo, en un panel justo encima de la barra de mensaje de la página
+// (web/barra-unica.ts; el destino «conversar» de web/mensaje.ts). Es tener el hilo abierto con lo que se lee arriba.
 //
 //   ┌ lo que se lee (la ficha, que corre) ─────────────────────────────────────────────┐
+//   ├ [relevante] [no relevante] [vincular] [guardar] ─────────────────────────────────┤
 //   │ ◇ conversación · 4 mensajes · última hace 3m                       [⌃] [⌄] [↗]  │  la fila del panel
 //   │   tú     ¿qué dice del costo?                                                    │  la conversación (la de
-//   │   agente Que …                                                                   │  web/conversacion.ts, sin
-//   ├ [relevante] [no relevante] [vincular] [guardar] ─────────────────────────────────┤  su caja)
+//   │   agente Que …                                                                   │  web/conversacion.ts)
 //   └ [◇ conversación ▾] sigue la conversación sobre esta lectura…              [➤]  ┘
 //
 // · la conversación es de la cosa: la primera vez que se le escribe, telar abre un hilo nuevo con su contexto y lo deja
@@ -21,11 +20,10 @@
 // · cambiar de cosa (otra lectura, otra tarjeta) muestra la conversación de esa, o nada. Uno montado a la vez: su
 //   elemento vive fuera del repintado de la vista y se pone en el hueco nuevo cada vez (`alPintar`), así que repintar no
 //   lo vuelve a leer ni pierde dónde se estaba leyendo.
-// · en el teléfono es una hoja sobre lo que se lee, que sale de arriba del pie sin moverlo: cerrada de entrada (su alto
+// · en el teléfono es una hoja sobre lo que se lee, que sale de arriba de la barra sin moverla: cerrada de entrada (su alto
 //   se recuerda aparte del escritorio), la abre y la cierra el ícono de la barra de mensaje, con cuántos mensajes tiene
-//   (`boton`, `alternar`), y se abre sola al enviarle algo, para ver lo que contesta. En el escritorio va arriba de
-//   las acciones, bajo lo que se lee, y si la pantalla tiene una columna al lado (los vínculos de una lectura), solo en
-//   la principal. Cómo se ve: media/css/mensaje.css («la conversación») y dia.css (dónde va en el pie).
+//   (`boton`, `alternar`), y se abre sola al enviarle algo, para ver lo que contesta. En el escritorio empuja
+//   hacia arriba lo que se lee, con sus acciones. Cómo se ve: media/css/mensaje.css («el panel de la conversación»).
 //
 // Un ensayo sin hilos de verdad: `window.telar.ensayoConversar('abierta')` en la consola (también `cerrada` y `grande`).
 
@@ -209,6 +207,7 @@ function aplicar(m: Montado): void {
     m.cuerpo.hidden = a === 'cerrado';
     if (antes && !m.cuerpo.hidden) { m.vista?.mostrada?.(); abajo(m); }
     pintarFila(m);
+    decirAbierto();
 }
 
 function abajo(m: Montado): void {
@@ -226,7 +225,7 @@ function crear(llave: string, hilo: string): Montado {
     cuerpo.hidden = alto() === 'cerrado';
     void import('./conversacion').then(({ montar }) => {
         if (montado !== m) return;   // ya se fue a otra cosa
-        m.vista = montar(cuerpo, { hilo, maquina }, { sinCaja: true, ultimos: 12, alLeer: d => {
+        m.vista = montar(cuerpo, { hilo, maquina }, { enPanel: true, ultimos: 12, alLeer: d => {
             const antes = JSON.stringify(m.leido);
             m.leido = d;
             if (JSON.stringify(d) !== antes) pintarFila(m);
@@ -254,6 +253,20 @@ function desmontar(): void {
     montado.vista?.cerrar();
     montado.el.remove();
     montado = undefined;
+    decirAbierto();
+}
+
+let elAbierto = '';
+const alAbrirse: (() => void)[] = [];
+/** El hilo cuya conversación se ve ahora en el panel; "" con el panel cerrado o sin ninguno. La barra de hilos no lo pliega. */
+export const abierto = (): string => elAbierto;
+/** Que se diga cuando cambia (`abierto`). */
+export function alAbrir(fn: () => void): void { alAbrirse.push(fn); }
+function decirAbierto(): void {
+    const ahora = montado && alto() !== 'cerrado' ? montado.hilo : '';
+    if (ahora === elAbierto) return;
+    elAbierto = ahora;
+    for (const fn of alAbrirse) fn();
 }
 
 /** Antes de repintar una vista: dónde se estaba leyendo la conversación (moverla de lugar lo pierde). */
@@ -288,18 +301,6 @@ function poner(h: HTMLElement): void {
         if (t && m.scroll) { const s = m.scroll; requestAnimationFrame(() => { t.scrollTop = s.abajo ? t.scrollHeight : s.top; }); }
     }
     aplicar(m);
-    acomodar(h);
-}
-
-/** En el escritorio, si lo que se lee tiene una columna al lado (los vínculos de una lectura, quietos a la derecha), el
- *  panel deja su ancho: va solo bajo el texto (dia.css, `--conv-lado`). En una columna, nada. */
-function acomodar(h: HTMLElement): void {
-    const pie = h.closest<HTMLElement>('.pie-elegido');
-    if (!pie) return;
-    const lado = pie.parentElement?.querySelector<HTMLElement>(':scope > .leer > .margen-leer');
-    const ancho = lado && !lado.hidden && getComputedStyle(lado).position === 'sticky' ? lado.getBoundingClientRect().width : 0;
-    pie.style.setProperty('--conv-lado', `${Math.round(ancho)}px`);
-    pie.classList.toggle('con-lado', ancho > 0);
 }
 
 /** Lo que pasa al mandarle algo a la conversación de una cosa: abierta la primera vez, o a su hilo. */
@@ -340,7 +341,6 @@ export function atender(): void {
     let antes = donde();
     window.addEventListener('resize', () => {
         if (!montado?.el.parentElement) return;
-        acomodar(montado.el.parentElement);
         if (donde() !== antes) { antes = donde(); aplicar(montado); }
     });
 }

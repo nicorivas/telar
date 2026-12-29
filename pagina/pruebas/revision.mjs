@@ -1,8 +1,8 @@
 // Prueba de la revisión de «tareas», el orden con que abre (vistas/dashboard/vista.ts, `seccionRevision`; lista-tareas.ts), con la
 // vista y la lista de verdad en un DOM (happy-dom):
 //
-// · arriba, lo que pide a la persona: sus tareas (con un impedimento o una decisión) y los cierres inferidos por confirmar; debajo,
-//   plegado y por proyecto, lo vencido y lo que no tiene dueño; al final, los huecos. Lo demás no sale;
+// · arriba, lo que pide a la persona: sus tareas (con un impedimento o una decisión; las urgentes primero) y los cierres inferidos por confirmar; debajo,
+//   plegado y por proyecto, lo vencido y lo que no tiene dueño; las que pospuso, plegadas; al final, los huecos. Lo demás no sale;
 // · cada fila dice por qué está; rige el mundo (y el área y el estado: filtro-area-estado.mjs) y no el responsable; buscando sale todo lo que calza;
 // · h confirma un cierre y su botón lo reabre, al instante; d responde la decisión;
 // · lo que se abre se recuerda; elegir la importancia da la lista de siempre, y otro clic vuelve.
@@ -60,7 +60,7 @@ const filas = [
     tarea('T4', { mundo: 'trabajo', cuando: en(4) }),                                                  // sin dueño
     tarea('T5', { dueno: 'Leo', cuando: en(4), mundo: 'trabajo' }),                                    // en orden: no sale
     tarea('T6', { proyecto: '', dueno: 'Leo', cuando: en(-1), mundo: 'personal' }),                    // vencida, sin proyecto
-    tarea('T7', { mia: true, impedimento: 'pago', aparece: en(5), cuando: en(9) }),                    // próxima: no sale
+    tarea('T7', { mia: true, impedimento: 'pago', aparece: en(5), cuando: en(9) }),                    // pospuesta: con las demás, y dice su día
     cerro('T8', 6, 'el corte ya pasó'), cerro('T9', 1, 'llegó el correo'),
 ];
 const dia = () => ({ ahora: '', fecha: HOY, nombreDia: '', semana: 1, agenda: [], declarados: ['tareas'], fallas: [], numeros: {}, ...D.repartir(filas, HOY) });
@@ -78,6 +78,7 @@ const tablero = {
 lista = tablero.lista = new PantallaListaTareas(tablero);
 lista.pintar();
 await dormir();
+raiz.querySelector('.orden [data-id="tareas:revision"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
 const q = s => raiz.querySelector(s);
 const clic = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
 const orden = k => clic(q(`.orden [data-id="tareas:${k}"]`));
@@ -90,17 +91,19 @@ const seVe = () => { const s = {}; let k = ''; for (const x of q('#tareas-t').ch
     else if (!x.hidden && x.matches('.tarea')) (s[k] ??= []).push(JSON.parse(x.dataset.valor)[1]);
     else if (x.matches('.hito')) s[k].push(`${x.querySelector('.item-titulo').textContent}: ${x.querySelector('.item-meta').textContent}`);
 } return s; };
-const dueno = async n => { clic(q('.filtros-grupo[data-grupo="dueno"]')); await dormir(); [...document.querySelectorAll('.ventana-menu .item')].find(x => x.querySelector('.item-titulo').textContent === n).click(); await dormir(); };
 const abrirSec = n => clic(cab(n).querySelector('.item-titulo'));
 const de = id => [...raiz.querySelectorAll('#tareas-t .tarea')].find(f => JSON.parse(f.dataset.valor)[1] === id);
 const rige = () => q('#revisar').dataset.orden;
-const DE_ENTRADA = { 'me esperan': ['T1', 'T2'], 'cierres por confirmar': ['T9', 'T8'], Faro: [], 'sin proyecto': [], huecos: [] };
+const DE_ENTRADA = { 'me esperan': ['T2', 'T1', 'T7'], 'cierres por confirmar': ['T9', 'T8'], Faro: [], 'sin proyecto': [], huecos: [] };
 
-// ── 1. como abre: arriba abierto, lo demás plegado con sus cuentas ──
-assert.equal(rige(), 'revision', 'es el orden de fábrica');
+// ── 1. arriba abierto, lo demás plegado con sus cuentas ──
+assert.equal(rige(), 'revision');
 assert.deepEqual(seVe(), DE_ENTRADA);
 assert.match(dice('Faro'), /1 vencida/); assert.match(dice('Faro'), /1 sin dueño/);
 assert.ok(!cabs().some(c => /las demás/.test(c.textContent)), 'lo que no hay que revisar no sale');
+
+// ── 1b. la que pospuso: con las demás, y con su día ──
+assert.match(de('T7').querySelector('.de-desde').textContent, /\d+-[a-z]{3}/);
 
 // ── 2. abrir una, y que se recuerde ──
 abrirSec('Faro');
@@ -118,12 +121,12 @@ assert.deepEqual([seVe().Faro, seVe()['sin proyecto']], [['T3', 'T4'], ['T6']], 
 assert.match(de('T1').textContent, /firma/); assert.match(de('T2').textContent, /espera tu decisión/);
 assert.match(de('T4').textContent, /sin dueño/); assert.match(de('T9').textContent, /llegó el correo/);
 
-// ── 4. el orden por importancia: la lista de siempre, sin cierres; otro clic vuelve ──
-orden('importancia');
+// ── 4. el orden por importancia: lo mío, sin los cierres de otros ──
+orden('revision');
 assert.equal(rige(), 'importancia');
-assert.equal(cabs().length, 0, 'sin secciones');
+assert.deepEqual(nombres(), [], 'sin secciones');
 assert.ok(de('T8').hidden && de('T9').hidden, 'los cierres, solo en la revisión');
-orden('importancia');
+orden('revision');
 assert.equal(rige(), 'revision');
 
 // ── 5. un cierre: h lo confirma, el botón lo reabre; las teclas que no aplican no hacen nada ──
@@ -142,10 +145,12 @@ assert.ok(seVe().Faro.includes('T8'), 'y vuelve a lo pendiente: aquí, sin dueñ
 
 // ── 6. rige el mundo y no el responsable; buscando, sale todo lo que calza ──
 const guardado = () => JSON.parse(localStorage.getItem('telar.dashboard.estado') ?? '{}');
-assert.notEqual(guardado().dueno, 'otros');
+assert.equal(guardado().ver, 'mias');
 const i = q('#buscar-t'), busca = v => { i.value = v; i.dispatchEvent(new w.Event('input', { bubbles: true })); };
 busca('T5');
 assert.deepEqual(seVe(), { 'las demás': ['T5'] }, 'buscando, también la que no tiene nada que revisar, y abierta');
+busca('T7');
+assert.deepEqual(seVe(), { 'me esperan': ['T7'] }, 'y la pospuesta');
 busca('');
 assert.ok(!seVe()['las demás']);
 
@@ -160,7 +165,7 @@ await tablero.teclas.get('d')(); await dormir(30);
 assert.equal(contestadas.length, 1, 'la que no espera una decisión, no');
 
 // ── 8. los filtros de la lista son de la lista: elegir uno la pide ──
-clic(q('.filtros-op[data-id="modo:vencidas"]'));
+clic(q('.filtros-op[data-id="ver:vencidas"]'));
 assert.equal(rige(), 'importancia');
 console.log('revision: ok');
 process.exit(0);

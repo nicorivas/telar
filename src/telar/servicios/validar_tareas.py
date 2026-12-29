@@ -17,7 +17,8 @@ Las seis comprobaciones, con el número que lleva cada hallazgo:
 Lo que no se pudo comprobar desde aquí (las tareas de una máquina que no contesta) no es un hallazgo: va en `sin_comprobar`.
 Una decisión que no está entre las de aquí tampoco: puede vivir en otro repositorio, y la tarea que la espera es válida
 (la convención lo dice así). Va en `avisos`, que no cambia el código de salida, igual que una
-de cadencia que no dice de qué evento o hito cuelga. `tarea:T672` existe si una tarea se llamaba
+de cadencia que no dice de qué evento o hito cuelga. Tampoco lo cambian las casillas abiertas de los README y los HANDOFF que
+no enlazan a una tarea (`casillas`): donde las tareas tienen su archivo, una casilla no es una. `tarea:T672` existe si una tarea se llamaba
 así antes de mudarse (`antes`).
 """
 
@@ -38,6 +39,9 @@ from telar.tipos import validar as reglas
 COMPROBACIONES = {1: "campos obligatorios y rutas de `sobre`", 2: "quién la tiene y en qué estado", 3: "a quién espera, o qué lo impide",
                   4: "cómo se cerró", 5: "el índice del README", 6: "las direcciones que nombra"}
 
+#: hasta dónde se muestra el texto de una casilla
+LARGO = 80
+
 _NOMBRADA = re.compile(r"(?<![\w/@.-])(tarea|pregunta):([^\s`'\"<>()\[\]{},;]+)")
 
 
@@ -49,6 +53,22 @@ class Hallazgo(BaseModel):
     motivo: str
 
 
+class Casilla(BaseModel):
+    #: el documento, desde la raíz de telar, y en qué línea (desde 1)
+    archivo: str
+    linea: int
+    #: lo que dice, cortado a `LARGO`
+    texto: str
+
+
+class CasillasDeCarpeta(BaseModel):
+    """Las casillas abiertas de los documentos de una carpeta que no enlazan a una tarea."""
+
+    carpeta: str
+    cuantas: int
+    lista: list[Casilla]
+
+
 class Validacion(BaseModel):
     carpetas: list[str] = Field(default_factory=list)
     #: cuántas tareas se leyeron, abiertas y cerradas
@@ -56,7 +76,16 @@ class Validacion(BaseModel):
     hallazgos: list[Hallazgo] = Field(default_factory=list)
     #: lo que conviene mirar y no está mal: una decisión que no se encuentra aquí, una de cadencia sin su evento
     avisos: list[Hallazgo] = Field(default_factory=list)
+    #: las casillas abiertas que no enlazan a una tarea, por carpeta (también de las que todavía no tienen `tareas/`)
+    casillas: list[CasillasDeCarpeta] = Field(default_factory=list)
     sin_comprobar: list[str] = Field(default_factory=list)
+
+
+def _candidatas(ctx, carpeta: str) -> list[Path]:
+    """Las que puede nombrar `carpeta`: desde donde se está, como en git, o desde la raíz de telar, como se escribe un
+    proyecto."""
+    p = Path(carpeta).expanduser()
+    return [x.resolve() for x in dict.fromkeys([p, Path(ctx.config.raiz).expanduser() / p]) if x.is_dir()]
 
 
 def _elegidos(ctx, carpeta: str) -> list:
@@ -68,9 +97,7 @@ def _elegidos(ctx, carpeta: str) -> list:
         if not lugares:
             raise ErrorDeServicio(f"ningún repositorio declara dónde están sus tareas ({mod.DECLARACION})", 404)
         return lugares
-    p = Path(carpeta).expanduser()
-    # desde donde se está, como en git, o desde la raíz de telar, como se escribe un proyecto
-    candidatas = [x.resolve() for x in dict.fromkeys([p, Path(ctx.config.raiz).expanduser() / p]) if x.is_dir()]
+    candidatas = _candidatas(ctx, carpeta)
     if not candidatas:
         raise ErrorDeServicio(f"no hay una carpeta «{carpeta}»", 404)
     for donde in candidatas:
@@ -80,13 +107,57 @@ def _elegidos(ctx, carpeta: str) -> list:
     raise ErrorDeServicio(porque if lugar is None else f"{lugar.relativa or lugar.repo} no tiene tareas todavía", 404)
 
 
+def _documentos(d, donde: Path) -> list[Path]:
+    """Los documentos de esa declaración que toca `donde`: una carpeta que tiene al repositorio, una de él (con lo de
+    adentro) o una de tareas (los de la suya)."""
+    if d.raiz.is_relative_to(donde):
+        return mod.documentos(d, d.raiz)
+    if not donde.is_relative_to(d.raiz):
+        return []
+    # una de otro repositorio, que está adentro de este, no es de él
+    if any((x / ".git").exists() for x in (donde, *donde.parents) if x != d.raiz and x.is_relative_to(d.raiz)):
+        return []
+    if donde.name == d.nombre_para(donde.parent.relative_to(d.raiz).as_posix()):
+        return mod.documentos(d, donde.parent, hondo=False)
+    return mod.documentos(d, donde)
+
+
+def casillas(ctx, carpeta: str = "") -> list[CasillasDeCarpeta]:
+    """Las casillas abiertas que no enlazan a una tarea (telar.tareas_de_carpeta.casillas_sueltas), en los README y los
+    HANDOFF de esa carpeta y de las que tiene adentro; sin decirla, en los de todos los repositorios que declaran sus
+    tareas. En uno que no las declara, una casilla es un pendiente, y no se dice nada."""
+    from telar.servicios.tipos import _desde_la_raiz
+
+    declaraciones = mod.declaraciones(ctx.config)[0]
+    documentos: list = []
+    for donde in _candidatas(ctx, carpeta) if carpeta else [None]:
+        documentos = [(d, x) for d in declaraciones for x in (_documentos(d, donde) if donde else mod.documentos(d, d.raiz))]
+        if documentos:
+            break
+    por_carpeta: dict[str, list[Casilla]] = {}
+    for d, x in documentos:
+        nombre = d.nombre_para(x.parent.relative_to(d.raiz).as_posix())
+        for n, texto in mod.casillas_sueltas(x, nombre):
+            por_carpeta.setdefault(_desde_la_raiz(ctx.config, x.parent), []).append(Casilla(
+                archivo=_desde_la_raiz(ctx.config, x), linea=n, texto=texto if len(texto) <= LARGO else texto[:LARGO - 1].rstrip() + "…"))
+    return [CasillasDeCarpeta(carpeta=c, cuantas=len(xs), lista=xs) for c, xs in sorted(por_carpeta.items())]
+
+
 def validar(ctx, carpeta: str = "") -> Validacion:
     """Revisa las tareas de esa carpeta (sin decirla, las de todas las que se declaran). No escribe nada."""
-    from telar.servicios.tipos import _desde_la_raiz, quien_es
+    from telar.herencia import DeSuUnidad
+    from telar.servicios.tipos import _desde_la_raiz, con_su_dueno, quien_es
 
-    lugares = _elegidos(ctx, carpeta)
-    r = Validacion(carpetas=[_desde_la_raiz(ctx.config, x.ruta) for x in lugares])
+    try:
+        lugares = _elegidos(ctx, carpeta)
+    except ErrorDeServicio as e:
+        # una carpeta que todavía no tiene `tareas/` puede tener las casillas que faltan por pasar
+        if e.codigo != 404 or not (sueltas := casillas(ctx, carpeta)):
+            raise
+        return Validacion(casillas=sueltas)
+    r = Validacion(carpetas=[_desde_la_raiz(ctx.config, x.ruta) for x in lugares], casillas=casillas(ctx, carpeta))
     existe = _Existe(ctx, r.sin_comprobar)
+    h = DeSuUnidad(ctx)
     for lugar in lugares:
         ind, es = mod.indice(ctx.config, lugar), quien_es(ctx, lugar.raiz)
         tareas = [t for t, _ in ind.consultar()]
@@ -105,7 +176,8 @@ def validar(ctx, carpeta: str = "") -> Validacion:
             otras = [x for x in mod.buscar(ctx.config, t.id) if x != lugar]
             if otras:
                 anotar(t.id, 1, f"hay otra tarea con ese id, en {_desde_la_raiz(ctx.config, otras[0].ruta)}")
-            for n, motivo in [*_campos(lugar, t), *reglas.fila(t, quien_es=es), *reglas.cierre(t)]:
+            con_dueno = con_su_dueno(ctx, lugar, t, h)
+            for n, motivo in [*_campos(lugar, con_dueno), *reglas.fila(con_dueno, quien_es=es), *reglas.cierre(t)]:
                 anotar(t.id, n, motivo)
             if t.clase == "cadencia" and not t.cerrada_ya and all(mod.es_ruta(x) for x in t.sobre):
                 anotar(t.id, 1, "es de cadencia, y `sobre` no dice de qué evento o hito cuelga (`fecha:<id>`, el de `telar fechas "

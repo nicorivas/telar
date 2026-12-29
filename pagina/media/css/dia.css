@@ -3,12 +3,7 @@
    el dashboard (`.v-dia`), que es un contenedor de su tamaño: «lo que queda del panel» se mide en cqh. */
 
 @scope (.v-dia) {
-  /* --pie-hueco: el aire bajo la barra de mensaje del pie de lo elegido (abajo): el alto de una fila (--item-alto) y, en
-     un teléfono con área segura abajo, además esa área (en otro lado vale 0). Lo restan las pantallas que miden lo que
-     queda sobre el pie (proyectos.css) */
-  :scope { container-type: size; --pie-hueco: calc(var(--item-alto) * 1em + env(safe-area-inset-bottom, 0px)); }
-  /* en el teléfono, donde una fila mide tres líneas, el hueco sigue siendo aire de una línea: no es una fila */
-  :scope:is(.angosto *) { --pie-hueco: calc(var(--alto) * 1em + env(safe-area-inset-bottom, 0px)); }
+  :scope { container-type: size; }
   /* el dashboard se armó con las medidas de siempre del navegador (en su marco, sin el border-box de la página) */
   * { box-sizing: content-box; }
   /* menos la barra de la pantalla: mide --pantalla-barra-alto con su relleno y su línea, como la franja de avisos de al
@@ -92,12 +87,6 @@
   .lienzo.lleno { height: calc(100cqh - var(--cabecera-alto)); min-height: 320px; margin: 0 calc(-1 * var(--pantalla-margen));
                   width: calc(100% + 2 * var(--pantalla-margen)); }
   #dia:has(.lienzo.lleno) { padding-block: 0; }
-  /* la pestaña de un módulo con algo elegido en su lienzo (bloques.ts, `window.lienzo.pedir("elegido")`): abajo, el pie de
-     lo elegido con su barra de mensaje (pie-elegido.ts, `pieMensaje`), pegado al pie de la pantalla; el lienzo lleno se
-     acorta lo que mide el pie, para que lo último suyo no quede debajo */
-  #bloque-pie { position: sticky; bottom: 0; z-index: 3; }
-  .bloque:has(> #bloque-pie > .pie-elegido) > .lienzo.lleno {
-    height: calc(100cqh - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
   .sep-pag { border-top: 1px solid var(--linea); margin-block: 1lh; }
   .item-pag { padding: 0 1ch; margin: 0; border-left: 2px solid var(--linea); }
   .item-pag.clic { cursor: pointer; } .item-pag.clic:hover { background: var(--hover); border-left-color: var(--azul); }
@@ -254,6 +243,7 @@
      barra de hilos. Arriba de la de «tareas», sus herramientas (la barra del buscador, con el orden a la derecha) y sus
      filtros, en el mismo aire */
   :is(.lista-tareas, .tareas-lista) > .filtros { margin: .5lh var(--pantalla-margen) 0; }
+  .tareas-lista > .filtros-puestos { margin: .25lh var(--pantalla-margen) 0; }
   .lista-tareas #tareas-t { margin-top: .5lh; }
   .lista-tareas .vacio { padding-inline: var(--pantalla-margen); }
   /* la de «tareas» (tareas.ts) y la de «esperando» (esperando.ts), a sangre: salen del aire de la pantalla y sus filas
@@ -264,23 +254,31 @@
   :is(.lista-tareas.a-sangre, .tareas-lista) > .buscador-barra { margin-inline: 0; }
   /* en una columna angosta, el código y el proyecto se van (están en su ficha y en el globo) */
   @container (max-width: 620px) {
-    .tarea.item .item-ranura.ancha, .compromiso-ultimo.item .item-ranura.ancha { display: none; }
+    .tarea.item .item-ranura.ancha { display: none; }
   }
   #tareas-t-cuenta { color: var(--dim); }
   /* por proyecto, en secciones (vista.ts, `ponerTareas`): las cabeceras y sus separadores son los de seccion.css. En sus
      filas, el proyecto no se repite: lo dice la cabecera */
-  #tareas-t > .item.cabecera { box-sizing: border-box; }
+  :is(#tareas-t, .grupo-rutinas) > .item.cabecera, .rutina > .item-debajo { box-sizing: border-box; }
   /* los hitos de cada proyecto (cobertura.ts), bajo su cabecera, en las columnas de las filas, con aire arriba y abajo */
   #tareas-t > :not(.hito) + .item.hito { margin-top: .5lh; }
   #tareas-t > .item.hito:not(:has(+ .hito)) { margin-bottom: .5lh; }
   .tarea[data-en-proyecto] .tarjeta-dato:has(> .de-seccion) { display: none; }
   /* en un cierre por confirmar, lo que se corta es de qué se dedujo (entero en su globo), no su código ni su proyecto */
   .tarea[data-cierre] .tarjeta-dato:not(:has(> .de-revision)) { flex: none; }
-  /* la revisión: por qué está cada una se dice solo ahí; y de los filtros, los de qué parte del trabajo se mira: el mundo, el
-     área y el estado del proyecto (vista.ts, `EN_REVISION`) */
+  /* de una pospuesta, su día se lee entero */
+  .tarjeta-dato:has(> .de-aparece) { flex: none; }
+  /* la revisión: por qué está cada una se dice solo ahí; y de los filtros, solo rigen los de qué parte del trabajo se mira (vista.ts,
+     `EN_REVISION`), que están en «filtrar» */
   #revisar:not([data-orden="revision"]) .tarjeta-dato:has(> .de-revision) { display: none; }
-  #revisar[data-orden="revision"] :is(.filtros-grupo:not([data-grupo="mundo"], [data-grupo="area"], [data-grupo="estado"]),
-    .filtros:not(:has([data-grupo="mundo"], [data-grupo="area"], [data-grupo="estado"]))) { display: none; }
+  #revisar[data-orden="revision"] .filtros-grupo[data-grupo="resp"] { display: none; }
+  /* lo que la lista no muestra, con cuántas son: las de la persona en otro mundo, sobre las filas, y las de «algún día», al pie */
+  .tareas-aparte { display: block; box-sizing: border-box; inline-size: 100%; padding: .25lh var(--pantalla-margen); font: inherit; color: var(--texto-tenue);
+    text-align: start; background: none; border: 0; cursor: pointer; }
+  .tareas-aparte[hidden] { display: none; }
+  .tareas-aparte:hover { background: var(--hover); }
+  .tareas-aparte-hacer { color: var(--acento); }
+  .angosto .tareas-aparte { min-block-size: calc(var(--tactil) * .75); }
   /* son muchos grupos: los plegados van más juntos, que cada ⌄ ya cierra el suyo; tras los que están a la vista, el aire de
      siempre. En el teléfono, en los renglones que hagan falta, en vez de correr la pantalla entera hacia el lado */
   .tareas-lista > .filtros:not(.angosto *) { column-gap: 2ch; }
@@ -292,33 +290,33 @@
      persona como las de la barra de hilos (seccion.css): su cabecera del alto de las filas con línea, en su tinta, con su línea arriba y abajo de borde a borde; entre una persona y la siguiente, el
      aire bajo las filas de arriba. Tras una plegada, sin aire ni línea arriba: la de abajo de la plegada ya la aparta */
   #esperando-cuenta { color: var(--dim); }
-  .grupo-esperando > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--barra-pad-y);
-    border-block: var(--borde); }
-  .grupo-esperando + .grupo-esperando { margin-top: .4em; }
-  .grupo-esperando:has(> .item.cabecera:last-child) + .grupo-esperando { margin-top: 0; }
-  .grupo-esperando:has(> .item.cabecera:last-child) + .grupo-esperando > .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
-  .lista-esperando > .filtros { margin-bottom: .5lh; }
   /* el buscador de la bandeja (un bloque con muchas filas): su barra, bajo el título */
   .buscar-c-caja { margin-bottom: .5lh; }
+  /* un repositorio con tareas que quedó atrás (copia-vieja.ts), sobre las filas: se lee entero, en los renglones que pida */
+  .copia-vieja.item { border-top: var(--borde); height: auto; padding-block: .25lh; }
+  /* en el teléfono una fila mide lo que un dedo; varios renglones suyos, no: no pueden echar las tareas de la pantalla */
+  .copia-vieja:is(.angosto *) .item-texto { line-height: 1.4; padding-block: .5lh; }
+  .tac-copias .copia-vieja.item:last-child { border-bottom: var(--borde); margin-bottom: .5lh; }
+  .copia-vieja .item-titulo, .copia-vieja .item-texto { white-space: normal; overflow: visible; }
   /* en proyectos, buscando, la fila que abre ⏎ */
   .proy.primera { background: var(--hover); }
 
   /* «tareas» (lista-tareas.ts): la lista entera, de borde a borde (.a-sangre, arriba), al menos del alto de la pantalla.
      Cada tarea es una tarjeta (tarjeta.css) que se lee entera: el título en hasta dos líneas y, debajo, sus datos; entre
      una y otra, nada más que su propio aire (son filas, no cajas). Abajo, el pie de la elegida (pie-elegido.ts): sus
-     acciones y la barra de mensaje, pegado al pie de la pantalla mientras la lista corre. Lo que se elige con ↑ ↓ no
+     acciones, pegado al pie de la pantalla mientras la lista corre. Lo que se elige con ↑ ↓ no
      queda debajo del pie (scroll-padding). Sin filas a la vista (un filtro, una búsqueda sin resultados), sin pie */
   #dia:has(> #revisar #tareas-pie) { padding-bottom: 0;
-    scroll-padding-bottom: calc(var(--pantalla-barra-alto) + var(--mensaje-alto) + var(--pie-hueco)); }
+    scroll-padding-bottom: var(--pantalla-barra-alto); }
   #revisar:has(> #tareas-pie) { display: flex; flex-direction: column; min-height: calc(100cqh - var(--pantalla-barra-alto) - var(--e-1)); }
   #revisar #tareas-t { --tarjeta-lineas: 2; }
   #tareas-pie { position: sticky; bottom: 0; z-index: 3; }
   #tareas-pie > .pie-elegido { margin-inline: 0; }
   #revisar:not(:has(#tareas-t > .tarea:not([hidden]))) > #tareas-pie { display: none; }
   /* el pie de lo elegido (pie-elegido.ts): el de «tareas» y el de proyectos, el mismo. De borde a borde de la pantalla
-     (sale del aire de #dia), con el fondo de la superficie; dos filas con su línea arriba, del alto de las barras: las
-     acciones de lo elegido (componentes/casillas.ts) y la barra de mensaje (componentes/mensaje.ts). Quién lo pega
-     abajo es la pantalla */
+     (sale del aire de #dia), con el fondo de la superficie; una fila con su línea arriba, del alto de las barras: las
+     acciones de lo elegido (componentes/casillas.ts). Quién lo pega abajo es la pantalla; debajo queda la barra de mensaje de
+     la página (#pie, marco.css) */
   .pie-elegido { display: flex; flex-direction: column; margin-inline: calc(-1 * var(--pantalla-margen)); background: var(--superficie); }
   .pie-acciones { box-sizing: border-box; min-height: var(--pantalla-barra-alto); padding: var(--barra-pad-y) var(--pantalla-margen);
     border-top: var(--borde); }
@@ -328,10 +326,6 @@
   .pie-elegido .casillas:is(.angosto *) { margin-inline: calc(-1 * var(--pantalla-margen)); padding-inline: var(--celda-borde); }
   /* la banda, con el aire de las filas: su primer ícono, sobre sus círculos */
   .pie-elegido .casillas { padding-inline: var(--item-pad-x); }
-  /* debajo de la barra de mensaje, un hueco vacío del alto de una fila (más el área segura del teléfono): el campo no
-     queda pegado al borde de la ventana. Con su línea arriba de borde a borde, la de las filas, que lo aparta de la
-     barra; dentro de su alto (border-box), para que el pie no crezca. Sin línea abajo */
-  .pie-elegido::after { content: ""; display: block; box-sizing: border-box; height: var(--pie-hueco); border-top: var(--borde); }
   /* con botones de palabra (pie-elegido.ts, `pieConBotones`: la ficha de una lectura): la banda de pieBotones, sin su
      aire ni su línea (ya está la de la fila), del alto de una barra; en el teléfono se reparten el ancho */
   .pie-elegido.con-botones .pie-acciones { padding: 0; }
@@ -345,45 +339,7 @@
      adentro (aquí, en la letra de la página: en la de la lectura, el margen en `em` mediría otra cosa) */
   #ficha-tarea:has(> #leer) { margin-inline: calc(-1 * var(--pantalla-margen)); }
   #ficha-tarea:has(> #leer) > .pie-elegido { margin-inline: 0; }
-  /* en el teléfono, una sola fila abajo: la barra de mensaje. Los actos de la lectura van arriba, en íconos en la barra de
-     la pantalla (leer.ts, `actosEnBarra`); y bajo la barra, solo el área segura, sin el aire de una línea */
+  /* en el teléfono, sin esa fila: los actos de la lectura van arriba, en íconos en la barra de la pantalla (leer.ts,
+     `actosEnBarra`) */
   .pie-elegido.con-actos:is(.angosto *) > .pie-acciones { display: none; }
-  #ficha-tarea > .pie-elegido:is(.angosto *) { --pie-hueco: env(safe-area-inset-bottom, 0px); }
-  #ficha-tarea > .pie-elegido:is(.angosto *)::after { border-top: 0; }
-
-  /* la conversación sobre lo elegido (web/conversar.ts): un panel del pie, en el hueco que la barra de mensaje deja
-     antes de ella. En el teléfono, una hoja sobre lo que se lee (abajo). En el escritorio, arriba de las acciones, bajo lo que se lee; y si lo que se lee tiene
-     una columna al lado (los vínculos de una lectura, quietos a la derecha), el panel deja su ancho (`--conv-lado`, lo
-     mide web/conversar.ts) y la columna sigue a su lado: ahí el pie no tiene fondo propio ni toma clics, cada fila el
-     suyo. Su fila, una cabecera de la casa (un ítem) del alto de las barras, con su línea arriba de borde a borde; y,
-     abierto, la conversación (conversacion.css) de su alto, chico o grande, medido en lo que queda de la pantalla */
-  .pie-elegido > .conv { order: -1; }
-  .conv:empty { display: none; }
-  .pie-elegido.con-lado { background: transparent; pointer-events: none; }
-  .pie-elegido.con-lado > *, .pie-elegido.con-lado::after { pointer-events: auto; }
-  .pie-elegido.con-lado > .pie-acciones, .pie-elegido.con-lado::after { background: var(--superficie); }
-  .conv-panel {
-    --conv-alto: min(40cqh, 24lh);
-
-    display: flex;
-    flex-direction: column;
-    margin-inline-end: var(--conv-lado, 0);
-    border-top: var(--borde);
-    background: var(--superficie);
-  }
-  .conv-panel.grande { --conv-alto: 70cqh; }
-  /* en el teléfono, una hoja sobre lo que se lee: sale de arriba del pie sin moverlo (ni lo que se lee), y cerrada no se
-     ve: la abre y la cierra su ícono en la barra de mensaje (web/conversar.ts, `alternar`). Abierta, con su fila arriba
-     (⌃ ⌄ ↗) y la conversación de la mitad de la pantalla, o casi entera */
-  .pie-elegido:is(.angosto *) { position: relative; }
-  .pie-elegido:is(.angosto *) > .conv { order: 0; position: absolute; inset-inline: 0; bottom: 100%; z-index: 4; }
-  .conv-panel.cerrado:is(.angosto *) { display: none; }
-  .conv-panel:is(.angosto *) { --conv-alto: 45cqh; }
-  .conv-panel.grande:is(.angosto *) { --conv-alto: 75cqh; }
-  /* y su fila dice cuántos mensajes; hace cuánto el último, en su globo (no cabe junto a ⌃ ⌄ ↗) */
-  .conv-cuando:is(.angosto *) { display: none; }
-  /* su ícono, en la columna del de la barra de abajo (el destino), con su relleno propio */
-  .conv-panel .conv-fila { box-sizing: border-box; height: var(--pantalla-barra-alto); padding: var(--barra-pad-y) var(--mensaje-margen); cursor: pointer; }
-  .conv-cuerpo { box-sizing: border-box; height: var(--conv-alto); min-height: 0; border-top: var(--borde); }
-  .conv-cuerpo[hidden] { display: none; }
 }

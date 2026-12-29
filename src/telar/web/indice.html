@@ -14,8 +14,10 @@
   <div id="jornada" class="cab-jornada" hidden title="el día: un clic abre el calendario"></div>
   <div class="cab-der"><a id="apps-sel" class="config i" hidden title="apps: los juegos y los visores (lo que se abre en el panel y no es trabajo)"></a><a href="/maquinas" id="ir-maquinas" class="config i" title="máquinas: elegir en cuál abrir la página"></a><a id="ir-luz" class="config i" title="claro" role="button"></a><a data-p="config" id="ir-config" class="config i" title="configuración: de dónde sale la agenda, qué pestañas se ven…"></a></div>
 </div><div id="banda" class="cab-banda"><nav id="modos-fila" class="modos-fila banda-modos" title="el modo: clic, la ventana de modos (⌥M); clic derecho, los otros y editarlos"></nav><a id="no-molestar" class="banda-silencio" hidden></a><span id="mundo-sel" class="banda-mundo" hidden></span></div></header>
+<main id="partida"></main>
 <aside id="barra"></aside>
 <div id="marcos"><nav id="acciones" hidden></nav><div id="vistas"></div><aside id="lado" hidden></aside></div>
+<footer id="pie" hidden></footer>
 <script>
 // La página de telar: la barra de hilos a la izquierda y, a la derecha, el dashboard o un hilo (estatico/app.js,
 // el mismo código del panel, empaquetado). «máquinas», arriba, es la página madre: elegir en cuál abrirla.
@@ -28,33 +30,21 @@ document.querySelector('header').addEventListener('click', (e) => {
   if (p && window.telar.mostrar) window.telar.mostrar(p);
 });
 // una pestaña sola, instalada como su propia app (/pestana/<nombre>/, api_web), o un archivo solo (/ver?ruta=…, lo que
-// abre `telar abrir`): sin la cabecera ni la lista de hilos, y «atrás» no lleva a una lista que no está
+// abre `telar abrir`): sin la cabecera ni la lista de hilos
 const solo = /^\/(pestana\/[^/]+\/?|ver)$/.test(location.pathname);
 if (solo) document.body.classList.add('solo');
-const aLista = () => { if (solo) return; document.body.classList.remove('en-detalle'); document.body.classList.add('en-lista'); };
-// el «atrás» de Android: en un celular, entrar a un hilo (o a lo que sea del detalle) es un paso del historial,
-// y volver lo deshace —a la lista—, en vez de sacar de la app
-let enHistorial = false;
-$('#volver').addEventListener('click', () => { if (enHistorial) history.back(); else aLista(); });
-window.addEventListener('popstate', () => { enHistorial = false; if (document.body.classList.contains('angosto')) aLista(); });
-new MutationObserver(() => {
-  const b = document.body;
-  if (b.classList.contains('angosto') && b.classList.contains('en-detalle') && !enHistorial && !solo) {
-    try { history.pushState({ telar: 'detalle' }, ''); enHistorial = true; } catch { /* sin historial */ }
-  } else if (b.classList.contains('en-lista') && enHistorial) enHistorial = false;
-}).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 const angosto = window.matchMedia('(max-width: 700px)');
 const ajustar = () => document.body.classList.toggle('angosto', angosto.matches);
 angosto.addEventListener('change', ajustar); ajustar();
 // a la izquierda de la cabecera, dónde se está, como una dirección (pagina/src/componentes/cabecera.ts):
 // «‹logo›:0.16.0:laptop:proyectos». La máquina es la que se mira: la que sirve la página, o la de un hilo de otra (en
 // amarillo, con ⇢: llega reenviado por esta); la pantalla, lo que se mira (la pestaña del dashboard, el hilo, la
-// configuración). En el teléfono, en la lista de hilos, «hilos». Lo llama app.js al cambiar lo que se ve
+// configuración). En el teléfono, en la lista de hilos, «hilos», y donde se elige el mundo, «mundos». Lo llama app.js al cambiar lo que se ve
 let aqui = '', host = '', visto = null;
 const pintarDonde = () => {
   const lo = visto || {}, otra = !!(lo.otraMaquina && lo.maquina);
-  const enLista = document.body.classList.contains('angosto') && document.body.classList.contains('en-lista');
-  const pantalla = enLista ? 'hilos' : (lo.pantalla || '');
+  const en = (lado) => document.body.classList.contains('angosto') && document.body.classList.contains(lado);
+  const pantalla = en('en-mundos') ? 'mundos' : en('en-lista') ? 'hilos' : (lo.pantalla || '');
   $('#aqui-nombre').textContent = otra ? lo.maquina : (aqui || 'telar');
   $('#aqui').classList.toggle('otra', otra);
   $('#icono').hidden = !otra;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 import os
@@ -19,6 +20,7 @@ from comun import Prueba  # noqa: E402  (pone src/ en el camino)
 from telar.movil import HiloMovil  # noqa: E402
 
 from telar import config as mod_config
+from telar import perfil as mod_perfil
 from telar import periodicos as m
 
 SCL = ZoneInfo("America/Santiago")
@@ -452,6 +454,76 @@ class ElPadre(Prueba):
         est = mod_estado.abrir(self.ctx.config)
         self.assertEqual(est.padres().get(r["hilo"]), "Cuaderno")
         self.assertEqual(tuple(est.etiquetas().get(r["hilo"], ())), ("personal",))
+
+    def con_agente(self, **kw):
+        """Corre uno que abre un hilo, con el agente «Secretaría» en la raíz. Devuelve la corrida y el estado."""
+        from telar import estado as mod_estado
+
+        casa = Path(self.tmp.name) / "agentes" / "secretaria"
+        casa.mkdir(parents=True, exist_ok=True)
+        (casa / "CLAUDE.md").write_text("La agenda.\n")
+        (casa / "README.md").write_text("# Secretaría\n")
+        (casa / "agente.toml").write_text('icono = "§"\nmundo = "casa"\n')
+        self.ctx.config = dataclasses.replace(self.ctx.config, agentes_carpeta="agentes")
+        est = mod_estado.abrir(self.ctx.config)
+        est.etiquetar("Secretaría", ["personal"])
+        falso = SimpleNamespace(nuevo_con_id=lambda texto: (["claude", texto], "sid-1"), anotar=lambda *a, **k: None)
+        with mock.patch("telar.movil.hilos", return_value=[]), mock.patch("telar.movil.crear"), \
+                mock.patch("telar.agente.obtener", return_value=falso), mock.patch("telar.encargos.liberar"):
+            r = m.correr(self.ctx, m.Proceso(nombre="nota", cuando="0 10 * * *", mensaje="/pensar", hilo="◌ nota", **kw))
+        self.assertEqual(r["codigo"], 0, r["resultado"])
+        return r, est
+
+    def test_el_de_un_agente_es_suyo_sin_colgar_de_el(self):
+        from telar.ordenes import _comun
+
+        for kw in ({"de": "secretaria"}, {"de": "Secretaría"}, {"padre": "Secretaría"}):
+            with self.subTest(kw):
+                r, est = self.con_agente(**kw)
+                hilo = r["hilo"]
+                self.assertIn("de «Secretaría»", r["resultado"])
+                self.assertNotIn("hijo", r["resultado"])
+                self.assertEqual((est.padres(), est.hijos("Secretaría")), ({}, []))
+                self.assertEqual(tuple(est.etiquetas()[hilo]), ("personal",))
+                with mock.patch.object(_comun, "obtener_mux", return_value=None):
+                    tel = _comun.tejer(SimpleNamespace(config=self.ctx.config, perfil=mod_perfil.Perfil()), con_ficha=False)
+                self.assertEqual(tel.de_agente[hilo], ("secretaria", "§"))
+                # y no es una sesión del agente: no se rota, ni recibe sus encargos, ni deja de cerrarse
+                from telar import agentes as mod_agentes
+
+                self.assertNotIn(hilo, mod_agentes.descubrir(self.ctx.config, est.vinculos())[0].hilos)
+
+    def test_de_un_agente_que_no_existe_se_abre_igual_y_lo_dice(self):
+        r, est = self.con_agente(de="nadie")
+        self.assertIn("no hay un agente «nadie»", r["resultado"])
+        self.assertEqual(est.padres(), {})
+
+    def test_de_o_padre_uno_de_los_dos(self):
+        with self.assertRaises(m.ErrorDePeriodicos):
+            m.Proceso(nombre="x", cuando="* * * * *", mensaje="/a", de="secretaria", padre="Faro").validar()
+        with self.assertRaises(m.ErrorDePeriodicos):
+            m.Proceso(nombre="x", cuando="* * * * *", mensaje="/a", agente="secretaria", de="secretaria").validar()
+        a = m.Archivo(procesos=[m.Proceso(nombre="x", cuando="* * * * *", mensaje="/a", padre="Faro")])
+        p = m.cambiar(a, "x", de="secretaria")
+        self.assertEqual((p.de, p.padre), ("secretaria", ""))
+        self.assertIn('de = "secretaria"', m.texto(a))
+        self.assertEqual(m.cambiar(a, "x", padre="Faro").de, "")
+        m.cambiar(a, "x", de="secretaria")
+        self.assertEqual(m.cambiar(a, "x", comando="ls", mensaje="").de, "")
+
+    def test_doctor_dice_que_linea_cambiar(self):
+        from telar.ordenes import doctor
+
+        self.con_agente(de="secretaria")
+        origen = Path(self.tmp.name) / "config.toml"
+        self.ctx.config = dataclasses.replace(self.ctx.config, origen=origen)
+        m.ruta(origen).write_text('[nota]\ncuando = "0 10 * * *"\nmensaje = "/a"\npadre = "Secretaría"\n'
+                                  '[otra]\ncuando = "0 10 * * *"\nmensaje = "/a"\npadre = "Faro"\n'
+                                  '[bien]\ncuando = "0 10 * * *"\nmensaje = "/a"\nde = "secretaria"\n')
+        dichos = [r for r in doctor._periodicos(self.ctx) if "agente residente" in str(r)]
+        self.assertEqual(len(dichos), 1)
+        self.assertIn("nota: padre", str(dichos[0]))
+        self.assertIn('de = "secretaria"', str(dichos[0]))
 
     def test_padre_solo_con_un_hilo_nuevo(self):
         with self.assertRaises(m.ErrorDePeriodicos):

@@ -12,8 +12,8 @@
 // - **Escribir** un texto o un número: ⏎ o ⌘⏎ guardan, si sirve (si no, dice por qué y sigue); ⎋, ⇥ o un clic afuera
 //   dejan lo de antes: no se guarda a medias. En un número, ↑ ↓ suben y bajan de a uno.
 // - **Guardar**: el campo ya dice lo nuevo y su final gira; después, ✓ y la línea de cambio, «cambiado · deshacer», por
-//   8 segundos (⌘Z también). En un repositorio de equipo, «guardado · se sube con la próxima sincronización». Si no se
-//   guardó, vuelve a lo de antes, con el porqué y «reintentar»; si otro lo cambió (409), lo de ahora, de quién, y las dos
+//   8 segundos (⌘Z también). En un repositorio de equipo, «guardado solo en esta máquina · se sube con la próxima sincronización». Si no se
+//   guardó, vuelve a lo de antes, con el porqué y, si pudo ser pasajero (la red, un 5xx), «reintentar»; si otro lo cambió (409), lo de ahora, de quién, y las dos
 //   salidas: poner el mío (con la versión nueva) o dejar el suyo. Lo último es uno solo: cambiar otra cosa se lleva la
 //   línea de antes.
 // - **La línea va donde se cambió**: bajo el campo en un detalle (`fila`), al pie en una lista o una tabla (`celda`), o
@@ -47,14 +47,29 @@ export interface Superficie {
     objeto(direccion: string): ObjetoCampos | undefined;
     /** el valor que se ve cambió (al guardar, al deshacer, al volver de una falla, lo de otro): ponerlo en sus datos; con
      *  `version`, también la versión nueva del objeto */
-    poner(direccion: string, campo: string, valor: string, version?: string): void;
+    /** el valor que rige; con `capas` (un campo en capas), también las suyas: lo escrito en él es `capas.mano` */
+    poner(direccion: string, campo: string, valor: string, version?: string, capas?: CE.Capas): void;
     /** volver a dibujar lo que muestra campos: `lista`, también las filas (un estado cambia su círculo), y no solo el
      *  detalle y el pie */
     repintar(o: { lista: boolean }): void;
 }
 
-export type Cambiado = cli.JsonCambiado;
-export type Guardar = (direccion: string, campo: string, valor: string, version: string) => Promise<cli.Respuesta<cli.JsonCambiado>>;
+/** `es_ahora`: guardarlo le cambió la dirección al objeto (una tarea que se mudó): lo que sigue, también deshacer, va a esa. */
+export type Cambiado = cli.JsonCambiado & { es_ahora?: string };
+export type Guardar = (direccion: string, campo: string, valor: string, version: string) => Promise<cli.Respuesta<Cambiado>>;
+
+/** Si intentarlo otra vez daría lo mismo: telar lo leyó y dijo que no (un 409, un 422). La red, un 5xx o un pedido que se pasó de
+ *  tiempo pudieron ser pasajeros. */
+export const seRepetiria = (r: cli.Respuesta<unknown>): boolean => {
+    const e = r.estado ?? 0;
+    return e >= 400 && e < 500 && ![408, 425, 429].includes(e);
+};
+
+/** Resolver el conflicto de un campo en capas (telar.capas): `mano` y `capa`, los dos valores que se vieron. */
+export type Resolver = (direccion: string, campo: string, x: { hacer: Hacer; mano: string; capa: string; version: string }) => Promise<cli.Respuesta<cli.JsonCambiado>>;
+export type Hacer = 'actualizar' | 'a_proposito' | 'avisar';
+/** Preguntar antes de algo que sale de telar: si se confirmó. */
+export type Confirmar = (texto: string, detalle: string, boton: string) => Promise<boolean>;
 
 /** Quién abre el editor de una lista, una persona o una fecha: el menú de la casa (`elegirValor`), aquí; en el lienzo de
  *  un módulo, la página (lienzo/componentes.ts). Lo elegido, o undefined. */
@@ -74,6 +89,12 @@ const clave = (dir: string, campo: string): string => `${dir}\u0000${campo}`;
 const sel = (dir: string, campo: string): string => `.campo[data-de="${CSS.escape(dir)}"][data-campo="${CSS.escape(campo)}"]`;
 const selCelda = (dir: string, campo: string): string => `.celda[data-de="${CSS.escape(dir)}"][data-campo="${CSS.escape(campo)}"]`;
 
+/** La celda que se ve: la misma tarea puede estar en dos partes de la página (el resumen de un proyecto y sus pendientes), una escondida. */
+const celdaALaVista = (dir: string, campo: string): HTMLElement | undefined => {
+    const todas = [...document.querySelectorAll<HTMLElement>(selCelda(dir, campo))];
+    return todas.find(x => x.getClientRects().length) ?? todas[0];
+};
+
 let sup: Superficie | null = null;
 // cómo se guarda y quién abre el editor los da quien usa los campos (`usar`): en la página, telar (cli.cambiarCampo) y
 // el menú de la casa (web/campos-menu.ts); en el lienzo de un módulo, la página por `window.lienzo.pedir`
@@ -81,6 +102,9 @@ let sup: Superficie | null = null;
 let guardarEn: Guardar = async () => ({ error: 'nadie dijo cómo guardar (campos.usar)' });
 let abrirMenu: AbrirMenu = async () => undefined;
 let avisar: (texto: string) => void = () => {};
+// sin quien pregunte, no se confirma: nada sale de telar
+let resolverEn: Resolver = async () => ({ error: 'nadie dijo cómo resolverlo (campos.usar)' });
+let confirmar: Confirmar = async () => false;
 const estados = new Map<string, CE.EstadoCampo>();
 let ultimo: Ultimo | null = null;
 let editando: Editando | null = null;
@@ -90,11 +114,14 @@ let relojLinea: ReturnType<typeof setTimeout> | undefined;
 
 /** La pantalla que muestra campos ahora. `guardar`, otro telar (las pruebas, el catálogo); `avisar`, cómo decir una línea
  *  que se va sola (el porqué de uno que no se cambia). */
-export function usar(s: Superficie | null, o: { guardar?: Guardar; avisar?: (texto: string) => void; menu?: AbrirMenu } = {}): void {
+export function usar(s: Superficie | null, o: { guardar?: Guardar; avisar?: (texto: string) => void; menu?: AbrirMenu;
+    resolver?: Resolver; confirmar?: Confirmar } = {}): void {
     sup = s;
     if (o.guardar) guardarEn = o.guardar;
     if (o.avisar) avisar = o.avisar;
     if (o.menu) abrirMenu = o.menu;
+    if (o.resolver) resolverEn = o.resolver;
+    if (o.confirmar) confirmar = o.confirmar;
     instalar();
 }
 
@@ -121,11 +148,21 @@ export function reiniciar(): void {
     clearTimeout(relojLinea);
 }
 
-/** Un campo del objeto, en la forma del componente, con su valor; undefined si no lo tiene. */
-export function campoDe(dir: string, campo: string): { c: CE.Campo; valor: string; e: CE.Editable; o: ObjetoCampos } | undefined {
+/** Un campo del objeto, en la forma del componente; undefined si no lo tiene. `valor`, lo escrito en él, que es lo que se
+ *  cambia; `rige`, lo que se ve (en uno en capas, vacío, lo de su capa: telar.capas). */
+export function campoDe(dir: string, campo: string): { c: CE.Campo; valor: string; rige: string; e: CE.Editable; o: ObjetoCampos } | undefined {
     const o = sup?.objeto(dir);
     const e = o?.editables[campo];
-    return o && e ? { c: CE.desdeEditable(campo, e), valor: e.valor ?? '', e, o } : undefined;
+    return o && e ? { c: CE.desdeEditable(campo, e), valor: e.capas ? e.capas.mano : e.valor ?? '', rige: e.valor ?? '', e, o } : undefined;
+}
+
+/** Poner en los datos de la pantalla lo escrito en un campo. En uno en capas se ve lo que rige: `capas`, las que dijo telar, o
+ *  las de ahora con lo nuevo a mano. */
+function poner(dir: string, campo: string, escrito: string, version?: string, capas?: CE.Capas | null): void {
+    const suyas = campoDe(dir, campo)?.e.capas;
+    const cs = suyas ? capas ?? CE.conMano(suyas, escrito) : undefined;
+    if (cs) sup?.poner(dir, campo, CE.loQueRige(cs), version, cs);
+    else sup?.poner(dir, campo, escrito, version);
 }
 
 /** Si lo último que pasó todavía se dice (y no se fue su tiempo). */
@@ -140,7 +177,7 @@ export function fila(dir: string, campo: string, o: { html?: string } = {}): str
     const u = vigente();
     // el editor abierto desde aquí (no desde la lista o la línea de arriba: ahí se marca lo suyo)
     const ed = editando?.k === k && editando.forma === 'fila' ? editando : null;
-    return CE.campoFila({ campo: x.c, valor: x.valor, de: dir, estado: ed ? 'editando' : estados.get(k),
+    return CE.campoFila({ campo: x.c, valor: x.rige, ...(x.e.capas ? { capas: x.e.capas } : {}), de: dir, estado: ed ? 'editando' : estados.get(k),
         ...(u?.k === k && u.forma === 'fila' ? { cambio: u.cambio } : {}),
         ...(o.html !== undefined && !ed ? { html: o.html } : {}),
         ...(ed && (x.c.tipo === 'texto' || x.c.tipo === 'numero') ? { escrito: ed.escrito, problema: ed.problema } : {}) });
@@ -154,9 +191,9 @@ export function celda(dir: string, campo: string, o: { html?: string; vacio?: st
     const x = campoDe(dir, campo);
     if (!x) return '';
     const k = clave(dir, campo);
-    const html = o.html ?? (!x.valor && o.vacio !== undefined ? `<span class="campo-vacio">${esc(o.vacio)}</span>` : undefined);
+    const html = o.html ?? (!x.rige && o.vacio !== undefined ? `<span class="campo-vacio">${esc(o.vacio)}</span>` : undefined);
     const ed = editando?.k === k && editando.forma === 'celda' ? editando : null;
-    return CE.campoCelda({ campo: x.c, valor: x.valor, de: dir, estado: ed ? 'editando' : estados.get(k),
+    return CE.campoCelda({ campo: x.c, valor: x.rige, ...(x.e.capas ? { capas: x.e.capas } : {}), de: dir, estado: ed ? 'editando' : estados.get(k),
         ...(ed && seEscribe(x.c) ? { escrito: ed.escrito, problema: ed.problema } : {}),
         ...(html !== undefined ? { html } : {}), ...(o.elegida ? { elegida: true } : {}) });
 }
@@ -166,6 +203,12 @@ export function celda(dir: string, campo: string, o: { html?: string; vacio?: st
 export function detalle(dir: string, campos: string[], extra: string[] = []): string {
     return CE.campos([...campos.map(c => fila(dir, c)), ...extra]);
 }
+
+/** Si se está escribiendo en esa celda: quien la dibuja a su manera (el nombre de una tarea) pone entonces la de aquí. */
+export const escribiendo = (dir: string, campo: string): boolean => editando?.k === clave(dir, campo) && editando.forma === 'celda';
+
+/** De qué objeto habla la línea de cambio de una celda, o cuál se está escribiendo; "" si ninguno. */
+export const deQuien = (): string => editando?.dir ?? vigente()?.dir ?? '';
 
 /** Si se escribe ahí mismo (un texto, un número); los demás se eligen en el menú. */
 const seEscribe = (c: CE.Campo): boolean => c.tipo === 'texto' || c.tipo === 'numero';
@@ -211,7 +254,7 @@ function focoActual(): { dir: string; campo: string; entrada?: boolean } | undef
 /** La celda en que se escribe, dibujada en su lugar (sin redibujar la lista). Guarda cómo estaba, para volver. */
 function dibujarCelda(): void {
     const ed = editando;
-    const el = ed && document.querySelector<HTMLElement>(selCelda(ed.dir, ed.campo));
+    const el = ed && celdaALaVista(ed.dir, ed.campo);
     if (!ed || !el) return;
     if (ed.previa === undefined) {
         // el globo guarda aparte el `title` de lo que está bajo el mouse (web/globo.ts): que no se pierda
@@ -227,7 +270,8 @@ function dibujarCelda(): void {
  *  dashboard, que redibuja todo cada tanto (vistas/dashboard/vista.ts). */
 export function enfocarEscrito(): void {
     if (!editando) return;
-    const i = document.querySelector<HTMLInputElement>(`${(editando.forma === 'celda' ? selCelda : sel)(editando.dir, editando.campo)} .campo-input`);
+    const { dir, campo, forma } = editando;
+    const i = (forma === 'celda' ? celdaALaVista(dir, campo) : document.querySelector(sel(dir, campo)))?.querySelector<HTMLInputElement>('.campo-input');
     if (!i || document.activeElement === i) return;
     i.focus({ preventScroll: true });
     i.setSelectionRange(i.value.length, i.value.length);
@@ -260,63 +304,114 @@ function soltarUltimo(): void {
 export async function guardar(dir: string, campo: string, valor: string, forma: Forma): Promise<void> {
     const x = campoDe(dir, campo);
     if (!x || !sup) return;
-    const antes = x.valor;
+    const antes = x.valor, capas = x.e.capas;
     if (valor === antes) return;
     const k = clave(dir, campo);
     soltarUltimo();
     const v = ++vez;
     estados.set(k, 'guardando');
-    sup.poner(dir, campo, valor);
+    poner(dir, campo, valor);
     repintar(true);
     const r = await guardarEn(dir, campo, valor, x.o.version);
     if (v !== vez && estados.get(k) !== 'guardando') return;
     if (r.datos) {
-        sup.poner(dir, campo, r.datos.valor, r.datos.version);
+        const es = r.datos.es_ahora ?? dir, suya = clave(es, campo);
+        poner(es, campo, r.datos.valor, r.datos.version, r.datos.capas);
         if (!r.datos.cambio) { estados.delete(k); repintar(true); return; }
-        estados.set(k, 'guardado');
-        ponerUltimo({ k, dir, campo, forma, cambio: { antes: r.datos.antes, ahora: r.datos.valor, ...(r.datos.subir ? {} : { local: true }),
+        estados.delete(k);
+        estados.set(suya, 'guardado');
+        ponerUltimo({ k: suya, dir: es, campo, forma, cambio: { antes: r.datos.antes, ahora: r.datos.valor, ...(r.datos.subir ? {} : { local: true }),
             ...(r.datos.orden ? { fuente: r.datos.orden } : {}) },
             hasta: Date.now() + DESHACER_MS });
-    } else if (r.estado === 409) {
+    } else if (r.estado === 409 && r.cuerpo?.valor !== undefined) {
         // otro lo cambió mientras se miraba: se ve lo suyo, y nada se pisó
         const suyo = String(r.cuerpo?.valor ?? '');
-        sup.poner(dir, campo, suyo, String(r.cuerpo?.version ?? '') || undefined);
+        poner(dir, campo, suyo, String(r.cuerpo?.version ?? '') || undefined, r.cuerpo?.capas as CE.Capas | undefined);
         estados.set(k, 'error');
         ponerUltimo({ k, dir, campo, forma, hasta: Infinity,
             cambio: { antes, ahora: valor, choque: { valor: suyo, ...(r.cuerpo?.quien ? { quien: String(r.cuerpo.quien) } : {}) } } });
     } else {
-        sup.poner(dir, campo, antes);
+        poner(dir, campo, antes, undefined, capas);
         estados.set(k, 'error');
-        ponerUltimo({ k, dir, campo, forma, hasta: Infinity, cambio: { antes, ahora: valor, falla: r.error ?? 'telar no contestó' } });
+        ponerUltimo({ k, dir, campo, forma, hasta: Infinity, cambio: { antes, ahora: valor, falla: r.error ?? 'telar no contestó', ...(seRepetiria(r) ? { definitiva: true } : {}) } });
     }
     repintar(true);
 }
 
+/** Si lo último se puede deshacer: se guardó, y no es lo de un conflicto (`resolver`). */
+const seDeshace = (c: CE.Cambio): boolean => !c.falla && !c.choque && !c.deshecho && !c.nota;
+
 /** Deshacer lo último, mientras su línea se ve: vuelve a lo de antes (dentro de la ventana de telar, sin commit). */
 export async function deshacer(): Promise<boolean> {
     const u = vigente();
-    if (!u || u.cambio.falla || u.cambio.choque || u.cambio.deshecho) return false;
+    if (!u || !seDeshace(u.cambio)) return false;
     const x = campoDe(u.dir, u.campo);
     if (!x || !sup) return false;
     const v = ++vez;
     estados.set(u.k, 'guardando');
-    sup.poner(u.dir, u.campo, u.cambio.antes);
+    const capas = x.e.capas;
+    poner(u.dir, u.campo, u.cambio.antes);
     ultimo = null;
     repintar(true);
     const r = await guardarEn(u.dir, u.campo, u.cambio.antes, x.o.version);
     if (v !== vez) return true;
     if (r.datos) {
-        sup.poner(u.dir, u.campo, r.datos.valor, r.datos.version);
+        const es = r.datos.es_ahora ?? u.dir;
+        poner(es, u.campo, r.datos.valor, r.datos.version, r.datos.capas);
         estados.delete(u.k);
-        ponerUltimo({ ...u, cambio: { ...u.cambio, deshecho: true }, hasta: Date.now() + DESHECHO_MS });
+        ponerUltimo({ ...u, dir: es, k: clave(es, u.campo), cambio: { ...u.cambio, deshecho: true }, hasta: Date.now() + DESHECHO_MS });
     } else {
         // no se pudo volver: sigue lo nuevo, y se dice
-        sup.poner(u.dir, u.campo, u.cambio.ahora);
+        poner(u.dir, u.campo, u.cambio.ahora, undefined, capas);
         estados.set(u.k, 'error');
-        ponerUltimo({ ...u, hasta: Infinity, cambio: { antes: u.cambio.ahora, ahora: u.cambio.antes, falla: `no se deshizo: ${r.error ?? 'telar no contestó'}` } });
+        ponerUltimo({ ...u, hasta: Infinity, cambio: { antes: u.cambio.ahora, ahora: u.cambio.antes, falla: `no se deshizo: ${r.error ?? 'telar no contestó'}`,
+            ...(seRepetiria(r) ? { definitiva: true } : {}) } });
     }
     repintar(true);
     return true;
+}
+
+// ── el conflicto de un campo en capas ──
+
+/** Resolver el conflicto de un campo en capas, con el par de valores que se ve: `actualizar` lleva lo dicho a mano a la otra
+ *  fuente (pregunta antes: sale de telar, y de ahí no se deshace); `a_proposito` no avisa más de ese par, y `avisar` vuelve a
+ *  hacerlo. Lo que pasó lo dice la línea del campo; si no se pudo, sus salidas siguen ahí. */
+export async function resolver(dir: string, campo: string, hacer: Hacer): Promise<void> {
+    const x = campoDe(dir, campo), cs = x?.e.capas, conflicto = cs?.conflicto;
+    if (!x || !sup || !cs || !conflicto) return;
+    const k = clave(dir, campo);
+    if (estados.get(k) === 'guardando') return;
+    const suya = cs.pila.find(p => p.campo === conflicto.actualiza);
+    const nuevo = CE.valorTexto(x.c, cs.mano);
+    if (hacer === 'actualizar') {
+        if (!suya) return;
+        const ahora = suya.valor ? `Ahora dice «${CE.valorTexto(x.c, suya.valor)}»` : 'Ahora no dice nada';
+        if (!await confirmar(`¿Poner «${nuevo}» en ${suya.nombre}, de «${x.o.titulo}»?`,
+            `${ahora}. El cambio sale de telar a ese sistema, y no se deshace desde aquí.`, 'actualizar')) return;
+        // mientras se preguntaba pudo llegar otro guardado
+        if (estados.get(k) === 'guardando') return;
+    }
+    soltarUltimo();
+    const v = ++vez;
+    estados.set(k, 'guardando');
+    repintar(false);
+    const r = await resolverEn(dir, campo, { hacer, mano: cs.mano, capa: conflicto.valor, version: x.o.version });
+    if (estados.get(k) === 'guardando') estados.delete(k);
+    const nota = (texto: string, mal: boolean) => {
+        if (v !== vez) return;
+        if (mal) estados.set(k, 'error');
+        ponerUltimo({ k, dir, campo, forma: 'fila', hasta: mal ? Infinity : Date.now() + DESHACER_MS, cambio: { antes: cs.mano, ahora: cs.mano, nota: texto, ...(mal ? { mal } : {}) } });
+    };
+    if (r.datos) {
+        poner(dir, campo, r.datos.capas?.mano ?? cs.mano, r.datos.version, r.datos.capas);
+        // dejarlo a propósito, o volver a avisar, ya se ve en la línea del conflicto
+        if (hacer === 'actualizar') nota(`${suya!.nombre} ahora dice «${nuevo}»${r.datos.orden ? ` · ${r.datos.orden}` : ''}`, false);
+    } else {
+        const ahora = r.estado === 409 ? r.cuerpo?.capas as CE.Capas | undefined : undefined;
+        if (ahora) poner(dir, campo, ahora.mano, String(r.cuerpo?.version ?? '') || undefined, ahora);
+        nota(ahora ? r.error ?? 'cambió mientras lo mirabas' : `${hacer === 'actualizar' ? `${suya!.nombre} no se actualizó` : 'no se guardó'}: ${r.error ?? 'telar no contestó'}`, true);
+    }
+    repintar(true);
 }
 
 // ── los editores ──
@@ -329,12 +424,12 @@ export async function editar(dir: string, campo: string, forma: Forma, junto?: E
     if (x.c.soloLectura) { avisar(`${x.c.nombre}: ${x.c.soloLectura}`); return; }
     if (editando) cancelarEscrito(false);
     const k = clave(dir, campo);
-    if (seEscribe(x.c) && forma === 'celda' && document.querySelector(selCelda(dir, campo))) {
+    if (seEscribe(x.c) && forma === 'celda' && celdaALaVista(dir, campo)) {
         // en una lista o una tabla, en su celda: la lista no se redibuja (no se corre ni pierde su lugar)
         editando = { k, dir, campo, forma, escrito: x.valor };
         dibujarCelda();
         enfocarEscrito();
-        document.querySelector<HTMLInputElement>(`${selCelda(dir, campo)} .campo-input`)?.select();
+        celdaALaVista(dir, campo)?.querySelector<HTMLInputElement>('.campo-input')?.select();
         return;
     }
     if (seEscribe(x.c)) {
@@ -348,7 +443,7 @@ export async function editar(dir: string, campo: string, forma: Forma, junto?: E
     // junto al valor: el de su fila en un detalle, o su celda en una lista o una tabla (sin ella, el menú caía abajo a la
     // izquierda, junto al body)
     const fila = () => document.querySelector(`${sel(dir, campo)} .campo-valor`) ?? document.querySelector(sel(dir, campo));
-    const celda = () => document.querySelector(selCelda(dir, campo));
+    const celda = () => celdaALaVista(dir, campo);
     const ancla = junto ?? (forma === 'celda' ? celda() ?? fila() : fila() ?? celda()) ?? document.body;
     const elegido = await abrirMenu(x.c, x.valor, ancla, `${x.c.nombre} de ${x.o.titulo}`, x.e.yo ?? '', x.e);
     editando = null;
@@ -383,8 +478,7 @@ function cancelarEscrito(foco = true): void {
     editando = null;
     if (ed.forma === 'celda' && ed.previa !== undefined) {
         // vuelve como estaba, sin redibujar la lista: el clic que la soltó sigue a donde iba
-        const el = document.querySelector<HTMLElement>(selCelda(ed.dir, ed.campo));
-        if (el) el.outerHTML = ed.previa;
+        for (const el of document.querySelectorAll<HTMLElement>(`${selCelda(ed.dir, ed.campo)}.editando`)) el.outerHTML = ed.previa;
         if (ed.problema) repintar(false);
         return;
     }
@@ -444,6 +538,9 @@ function alClic(e: MouseEvent): void {
         case 'campo-suyo':
             if (u && u.k === clave(de.dir, de.campo)) { estados.delete(u.k); ultimo = null; repintar(true); }
             return;
+        case 'campo-actualizar': void resolver(de.dir, de.campo, 'actualizar'); return;
+        case 'campo-a-proposito': void resolver(de.dir, de.campo, 'a_proposito'); return;
+        case 'campo-avisar': void resolver(de.dir, de.campo, 'avisar'); return;
     }
 }
 
@@ -477,7 +574,7 @@ function alTeclear(e: KeyboardEvent): void {
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && vigente()
         && !(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable)) {
         const u = vigente()!;
-        if (!u.cambio.falla && !u.cambio.choque && !u.cambio.deshecho) { e.preventDefault(); e.stopPropagation(); void deshacer(); }
+        if (seDeshace(u.cambio)) { e.preventDefault(); e.stopPropagation(); void deshacer(); }
         return;
     }
     // con el foco en un campo: ⏎ o espacio abren su editor; ↑ ↓ pasan al de arriba o al de abajo

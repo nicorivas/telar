@@ -501,6 +501,21 @@ class AgenteBase(ABC):
         """Dónde guarda el agente esa conversación, si la guarda en disco."""
         return None
 
+    def carpeta_conversaciones(self) -> Path | None:
+        """La carpeta de la que cuelgan todas las conversaciones de este agente en esta máquina. None si no las guarda en
+        disco, o si no se sabe: entonces telar no puede guardar una copia ni devolverla (telar.copias)."""
+        return None
+
+    def archivos_de(self, conversacion: Conversacion | str) -> list[Path]:
+        """Todos los archivos de esa conversación, bajo `carpeta_conversaciones`: el de `archivo_de` primero, y después lo
+        que el agente guarda junto a ella. [] si no está."""
+        archivo = self.archivo_de(conversacion)
+        return [archivo] if archivo is not None else []
+
+    def mensajes_de(self, archivo: Path) -> list[dict] | None:
+        """Lo de `mensajes`, leído de ese archivo, esté donde esté (una copia: telar.copias)."""
+        return None
+
     def mensajes(self, conversacion: Conversacion | str) -> list[dict] | None:
         """La conversación entera, para leerla: `[{quien, hora, texto}]`, en orden.
 

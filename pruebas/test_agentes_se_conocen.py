@@ -85,6 +85,13 @@ class Contexto(ConEstado):
         self.assertIn("no uses `open file://…`", lineas[0])
         self.assertLessEqual(len(lineas[0]), 250)
 
+    def test_sabe_mostrarle_una_captura_a_su_persona(self):
+        """`telar mostrar`, no una ruta del temporal: desde el teléfono u otra máquina no se abre."""
+        lineas = [l for l in self.contexto().splitlines() if "`telar mostrar <imagen…>`" in l]
+        self.assertEqual(len(lineas), 1)
+        self.assertIn("ni rutas del temporal", lineas[0])
+        self.assertLessEqual(len(lineas[0]), 250)
+
     def test_sabe_nombrar_las_cosas_por_su_direccion(self):
         lineas = [l for l in self.contexto().splitlines() if "telar objeto <dirección>" in l]
         self.assertEqual(len(lineas), 1)  # una sola línea, corta

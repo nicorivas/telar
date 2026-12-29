@@ -268,11 +268,22 @@
   --pestana-color-apagada: var(--texto-apagado);
   --pestana-cuenta: var(--texto-tenue);
 
+  /* una dirección (componentes/direccion.ts, direccion.css): una pieza en su suelo, que se reconoce aparte de lo que la
+     rodea; el ícono de su clase y el tipo, tenues; el id, en el texto */
+  --direccion-fondo: color-mix(in srgb, var(--fg) 13%, transparent);
+  --direccion-icono: var(--texto-tenue);
+  --direccion-tipo: var(--texto-tenue);
+  --direccion-id: var(--texto);
+
   /* la barra de mensaje (componentes/mensaje.ts, mensaje.css): el destino en la tinta de lo que es (un hilo, uno nuevo, un
-     agente); el campo, sin caja, con su línea abajo que toma el acento mientras se escribe (como el buscador); y lo que
-     pasó con lo último que se mandó, en el color de su estado */
+     agente); de qué se habla, una dirección en su suelo; el lugar donde se escribe, en el suelo de la página y no en el de
+     la barra, con el lápiz al empezar y su línea abajo: con el foco, la línea y el lápiz toman el acento y el suelo, su
+     matiz; y lo que pasó con lo último que se mandó, en el color de su estado */
   --mensaje-fondo: var(--pantalla-barra-fondo);
   --mensaje-campo: var(--texto);
+  --mensaje-campo-fondo: color-mix(in srgb, var(--fg) 5%, var(--superficie));
+  --mensaje-campo-fondo-foco: color-mix(in srgb, var(--acento) 10%, var(--superficie));
+  --mensaje-campo-icono: var(--texto-tenue);
   --mensaje-campo-linea: var(--linea);
   --mensaje-campo-foco: var(--acento);
   --mensaje-boton: var(--texto-tenue);
@@ -313,6 +324,8 @@
    letra de íconos, sin dígitos: ahí `ch` vale media letra y la ranura saldría más angosta */
 @property --celda-junta { syntax: "<length>"; inherits: true; initial-value: 0px; }
 @property --celda-borde { syntax: "<length>"; inherits: true; initial-value: 0px; }
+/* el ancho de la lista de tareas sin su detalle al lado (tabla-tareas.css): se mide donde se declara, y su tabla lo conserva */
+@property --tareas-ancho { syntax: "<length>"; inherits: true; initial-value: 0px; }
 
 /* la densidad de fábrica, «compacta»: las medidas del ítem */
 :root,

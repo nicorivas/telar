@@ -189,7 +189,7 @@ const soltar = async (...a) => { esperando.shift().soltar(...a); await dormir(5)
     assert.ok(fiesta, 'su fiesta, en la lista');
     assert.ok(fiesta.inert && fiesta.getAttribute('aria-hidden') === 'true', 'inerte');
     assert.ok(!fiesta.querySelector('[data-accion], [data-valor], .tarea'), 'nada que se apriete ni se elija');
-    assert.equal(fiesta.nextElementSibling, q('#tareas-t .tarea'), 'en el lugar de la que se fue: arriba');
+    assert.ok(fiesta.nextElementSibling === q('#tareas-t .tarea') && fiesta.previousElementSibling.matches('.encabezado'), 'en el lugar de la que se fue: arriba, bajo el encabezado');
     // sus chispas: en la capa de encima, fuera de la lista, en un panel más alto que la fila (la línea en la sexta)
     const capa = q('#fiesta-capa');
     assert.ok(capa && capa.getAttribute('aria-hidden') === 'true' && !capa.closest('#tareas-t'), 'la capa de las chispas, fuera de la lista');
@@ -251,11 +251,15 @@ const soltar = async (...a) => { esperando.shift().soltar(...a); await dormir(5)
     leo.click();
     await pa;
     const t4 = [...document.querySelectorAll('#tareas-t .tarea')].find(t => t.dataset.valor.includes('"T4"'));
-    assert.match(t4.textContent, /Leo/, 'el responsable, al instante');
+    assert.equal(t4.dataset.resp, 'leo', 'el responsable, al instante');
     assert.deepEqual([pedidos.at(-1).cuerpo.params.rol, pedidos.at(-1).cuerpo.params.texto], ['dueno', 'Leo']);
     await soltar();
     // la segunda vez, sin leer la ficha: la lista abre al tiro
+    // con el panel del detalle cerrado: también lee la ficha de la elegida, y al tiro si pasaron 150 ms desde la anterior
+    // (una máquina cargada): se contaba como si la hubiera leído la lista de responsables
+    f.acciones['lado-cerrar']();
     const antes = fichas;
+    await dormir(200);
     f.acciones['tareas-elegir'](JSON.stringify(['tareas', 'T2', 'T2']));
     const pa2 = tablero.teclas.get('a')();
     await dormir(0);

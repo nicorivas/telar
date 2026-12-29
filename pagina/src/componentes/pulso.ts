@@ -46,16 +46,29 @@
 // lo que se ve. Con ambos, todo. El resumen de una de antes (sin `resumenes`) puede nombrar lo de cualquier mundo: con un
 // mundo puesto, solo si la pasada no trae nada de otro.
 //
+// Puede haber más de una vista con pasadas: cada una tiene su línea, su ventana y lo visto por su lado. La primera de pulso
+// es «lo hecho»; las demás se llaman como su `nombre` (`titulo`). La de un ciclo (`ciclo`, `pasadas = "ciclo"`) es el reporte de
+// un proceso nocturno, y su noticia es lo que hay que corregir: su línea dice lo de la última noche, no la suma de varias (son
+// los mismos hallazgos cada noche), y en la ventana, debajo de las fuentes, van por carpeta los hallazgos de la validación de las
+// tareas y las casillas sin tarea, cada uno con su archivo enlazado:
+//
+//   ☾  ciclo nocturno · falló correo · 32 por corregir · prueba
+//
+//   hallazgos ⌄ proyectos/faro  2
+//               far-0a35.md  no dice `cierra_cuando`
+//   casillas  › proyectos/molino  9                                                       ← plegada: son muchas
+//
 // Da HTML, como el resto de la página: la línea lleva `data-accion="pulso-abrir"` (la tenue, `pulso-anteriores`; los días
 // de las anteriores, `data-pulso-dia`); en la ventana, una dirección
 // `data-direccion` y una web `data-web`, que atiende quien la abre. Cómo se ve: media/css/pulso.css.
 
-import type { JsonCambioPasada, JsonCausa, JsonDecisionPasada, JsonDelDia, JsonMarcaVisto, JsonPasada, JsonSinVer, JsonTareaPasada, JsonVisto } from '../cli';
+import type { JsonCambioPasada, JsonCasillaSuelta, JsonCausa, JsonDecisionPasada, JsonDelDia, JsonHallazgo, JsonMarcaVisto, JsonPasada, JsonSinVer, JsonTareaPasada, JsonVisto } from '../cli';
 import { esc } from '../estilo';
 import { buscar } from '../web/enlaces';
 import { I } from '../web/iconos';
 import { boton } from './boton';
 import { filaCerrada } from './decisiones';
+import { deLineas, escribir } from './direccion';
 import { item } from './item';
 import { filaDecision } from './tactica';
 import { pieVentana, type PropsVentana } from './ventana';
@@ -106,10 +119,20 @@ export const fallas = (p: JsonPasada): string[] => (p.fuentes ?? []).filter(f =>
 /** Cuántas de las decisiones que planteó esperan todavía a la persona. */
 export const porDecidir = (p: JsonPasada): number => (p.decisiones ?? []).filter(d => d.espera).length;
 
-/** Cuántas cosas cambió una pasada (o lo que se ve de ella): decisiones, tareas, borradores y lo demás hecho. */
+/** Cuántas fuentes que fallaron son novedad: en la de un ciclo, las de un mundo que falta ver; en las demás, ninguna. */
+const fallasNuevas = (p: JsonPasada): number => (p.esquema !== 'ciclo' ? 0
+    : (p.fuentes ?? []).filter(f => f?.error?.trim() && (!Array.isArray(p.sin_ver_en) || p.sin_ver_en.includes(f.mundo ?? ''))).length);
+
+/** Los mundos en que se ve una pasada ("" en todos), como `pasadas._donde_se_ve`: los de lo que cambió; sin cambios, sin
+ *  clasificar, salvo la de un ciclo, que es de los de sus fuentes. */
+const dondeSeVe = (p: JsonPasada): string[] => (p.mundos_cambios?.length ? p.mundos_cambios : p.esquema === 'ciclo' ? p.mundos ?? [''] : ['']);
+
+/** Cuántas cosas cambió una pasada (o lo que se ve de ella): decisiones, tareas, borradores y lo demás hecho; y en un ciclo, lo
+ *  que hay que corregir y las fuentes que fallaron. */
 export function cuantas(p: JsonPasada): number {
     const t = p.tareas ?? {};
-    return n(p.decisiones) + n(t.nuevas) + n(t.avanzadas) + n(t.cerradas) + n(p.borradores) + n(p.hechos);
+    return n(p.decisiones) + n(t.nuevas) + n(t.avanzadas) + n(t.cerradas) + n(p.borradores) + n(p.hechos)
+        + n(p.validacion_tareas?.hallazgos) + n(p.validacion_tareas?.casillas) + fallasNuevas(p);
 }
 
 /** Si se lee por sus partes: trae decisiones, hechos o barrido, aunque estén vacíos. Entonces su prosa no se muestra
@@ -142,13 +165,15 @@ export function cuentas(...ps: JsonPasada[]): string[] {
         dice(suma(p => p.tareas?.nuevas), 'nueva', 'nuevas'), dice(suma(p => p.tareas?.avanzadas), 'avanzada', 'avanzadas'),
         dice(suma(p => p.tareas?.cerradas), 'cerrada', 'cerradas'), dice(suma(p => p.borradores), 'borrador', 'borradores'),
         dice(suma(p => p.hechos), 'cosa hecha', 'cosas hechas'),
+        dice(suma(p => p.validacion_tareas?.hallazgos), 'hallazgo', 'hallazgos'),
+        dice(suma(p => p.validacion_tareas?.casillas), 'casilla sin tarea', 'casillas sin tarea'),
     ].filter(Boolean);
     return c.length ? c : ['sin cambios'];
 }
 
 /** Las marcas de una pasada: seco (solo leyó: lo de adentro es lo que habría hecho), de noche, pedida a mano. */
 export function marcas(p: JsonPasada): string[] {
-    return [p.seco ? 'seco' : '', p.modo === 'noche' ? 'noche' : '', p.pedida ? 'pedida' : ''].filter(Boolean);
+    return [p.seco ? (p.esquema === 'ciclo' ? 'prueba' : 'seco') : '', p.modo === 'noche' ? 'noche' : '', p.pedida ? 'pedida' : ''].filter(Boolean);
 }
 
 // ── el mundo ────────────────────────────────────────────────────────────────
@@ -190,6 +215,15 @@ export function paraMundo(p: JsonPasada, mundo: string): JsonPasada {
         decisiones: cambio(p.decisiones) };
     if (p.tareas && typeof p.tareas === 'object') {
         v.tareas = { ...p.tareas, nuevas: cambio(p.tareas.nuevas), avanzadas: cambio(p.tareas.avanzadas), cerradas: cambio(p.tareas.cerradas) };
+    }
+    const val = p.validacion_tareas;
+    if (val && typeof val === 'object') {
+        v.validacion_tareas = { ...val, hallazgos: cambio(val.hallazgos), casillas: cambio(val.casillas) };
+        const cuantos = (x: typeof val) => n(x.hallazgos) + n(x.casillas);
+        // su fuente contaba también lo que no se ve
+        if (cuantos(val) !== cuantos(v.validacion_tareas)) {
+            v.fuentes = v.fuentes?.map(f => (f?.fuente === 'validacion-tareas' ? { ...f, llegaron: cuantos(v.validacion_tareas!), nota: '' } : f));
+        }
     }
     const de = p.mundos_vencidas ?? {};
     if (Array.isArray(p.vencidas_sin_propuesta)) v.vencidas_sin_propuesta = p.vencidas_sin_propuesta.filter(d => veo(de[d], mundo));
@@ -258,6 +292,10 @@ export interface Linea {
     cambios?: number;
     /** cómo se llama el resultado: «pulso», que es quien firma una pasada entera */
     nombre?: string;
+    /** cómo se llama lo que muestra; de fábrica, «lo hecho» (el registro) */
+    titulo?: string;
+    /** si es el reporte de un ciclo: la línea dice lo de la última pasada */
+    ciclo?: boolean;
     /** AAAA-MM-DD de hoy, para decir «ayer» */
     hoy: string;
     /** el mundo puesto ("" o nada: ambos): con ambos, el resumen de cada mundo va con su nombre */
@@ -314,14 +352,49 @@ const fallaAhora = (ps: readonly JsonPasada[]): string[] => { const p = ps.find(
 
 /** Una pasada en una línea, para la ayuda: cuándo, quién y qué. */
 function enUna(p: JsonPasada, l: Linea): string {
-    const que = p.modo === 'suelto' ? (p.hechos ?? []).map(x => x.linea).join(' · ')
-        : [cuentas(p).join(' · '), ...(p.decisiones ?? []).filter(d => d.espera).map(d => d.titulo || d.id), ...resumenes(p).map(r => `${r.mundo && !l.mundo ? `${r.mundo}: ` : ''}${r.texto}`)].join('\n   ');
-    return `${cuando(p.id, l.hoy)} ${quienDe(p, l.nombre)}${p.seco ? ' (seco)' : ''}: ${que}`;
+    const f = p.esquema === 'ciclo' ? fallas(p) : [];
+    const que = f.length && cuantas(p) === fallasNuevas(p) ? `falló ${f.join(', ')}` : p.modo === 'suelto' ? (p.hechos ?? []).map(x => x.linea).join(' · ')
+        : [cuentas(p).join(' · '), ...(p.decisiones ?? []).filter(d => d.espera).map(d => d.titulo || d.id), ...resumenes(p).map(r => `${r.mundo && !l.mundo ? `${r.mundo}: ` : ''}${r.texto}`),
+            ...f.length ? [`falló ${f.join(', ')}`] : []].join('\n   ');
+    return `${cuando(p.id, l.hoy)} ${quienDe(p, l.nombre)}${p.seco ? ` (${p.esquema === 'ciclo' ? 'prueba' : 'seco'})` : ''}: ${que}`;
+}
+
+const LO_HECHO = 'lo hecho';
+
+/** Lo de la última pasada de un ciclo, en pocas palabras: lo que hay que corregir y lo demás que hizo. Sin nada, ''. */
+const loDelCiclo = (ps: readonly JsonPasada[]): string => (ps[0] && cuantas(ps[0]) > fallasNuevas(ps[0]) ? cuentas(ps[0]).join(' · ') : '');
+
+/** Lo que dice el título o el aviso de un ciclo: lo de la última pasada, y lo que falló. */
+export const diceElCiclo = (ps: readonly JsonPasada[]): string => {
+    const f = ps[0] ? fallas(ps[0]) : [];
+    return [f.length ? `falló ${f.join(', ')}` : '', loDelCiclo(ps)].filter(Boolean).join(' · ') || 'nada que corregir';
+};
+
+/** La línea de un ciclo: lo que falló, cuánto hay que corregir (los hallazgos y las casillas, juntos: la fila es corta, y la
+ *  ventana y la ayuda los dicen aparte), qué más hizo y si fue una prueba, de la última pasada. */
+function lineaCiclo(l: Linea): string {
+    const con = l.pasadas.filter(hayCambios);
+    if (!con.length) return '';
+    const ultima = l.pasadas[0], f = fallas(ultima);
+    const corregir = n(ultima.validacion_tareas?.hallazgos) + n(ultima.validacion_tareas?.casillas);
+    const otras = cuantas(ultima) - corregir - fallasNuevas(ultima);
+    const que = [corregir ? `${corregir} por corregir` : '', otras ? `${otras} sin ver` : ''].filter(Boolean).join(' · ') || (f.length ? '' : 'nada que corregir');
+    const titulo = l.titulo ?? LO_HECHO;
+    const ayuda = `${titulo}${l.mundo ? ` en ${l.mundo}` : ''}: ${l.pasadas.length > 1 ? 'lo de la última vez' : 'lo que encontró'}`
+        + con.slice(0, 5).map(p => `\n${enUna(p, l)}`).join('') + (con.length > 5 ? `\ny ${con.length - 5} más` : '')
+        + `\nclic: verlo (${alCerrar(l.mundo)})`;
+    return `<div class="pulso-linea ciclo${ultima.seco ? ' seco' : ''}" data-accion="pulso-abrir" role="button" title="${esc(ayuda)}">`
+        + `<span class="pulso-icono"><span class="i">${I.luna}</span></span>`
+        + `<span class="pulso-texto"><span class="pulso-nombre">${esc(titulo)}</span>`
+        + (f.length ? ` · <span class="pulso-falla">falló ${esc(f.join(', '))}</span>` : '')
+        + (que ? ` · ${esc(que)}` : '')
+        + (ultima.seco ? ' · <span class="pulso-marca">prueba</span>' : '') + '</span></div>';
 }
 
 /** La línea: lo que los agentes le plantearon para decidir, cuántas otras cosas hicieron que no ha visto, y quiénes. Una pasada que no cambió nada no
  *  cuenta; sin ninguna con cambios, nada. */
 export function linea(l: Linea): string {
+    if (l.ciclo) return lineaCiclo(l);
     const con = l.pasadas.filter(hayCambios);
     if (!con.length) return '';
     const c = contar(l);
@@ -336,7 +409,7 @@ export function linea(l: Linea): string {
     const cuanto = [c.decidir ? `${c.decidir} por decidir` : '', c.hechas ? `${c.hechas}${c.mas ? '+' : ''} sin ver` : '', real ? '' : `${c.secas} en seco`].filter(Boolean);
     return `<div class="pulso-linea${real ? '' : ' seco'}" data-accion="pulso-abrir" role="button" title="${esc(ayuda)}">`
         + `<span class="pulso-icono"><span class="i">${I.pulso}</span></span>`
-        + '<span class="pulso-texto"><span class="pulso-nombre">lo hecho</span>'
+        + `<span class="pulso-texto"><span class="pulso-nombre">${esc(l.titulo ?? LO_HECHO)}</span>`
         + cuanto.map(x => ` · ${esc(x)}`).join('')
         + (f.length ? ` · <span class="pulso-falla">falló ${esc(f.join(', '))}</span>` : '')
         + ` · <span class="pulso-quienes">${esc(lista(c.quienes))}</span>`
@@ -345,13 +418,14 @@ export function linea(l: Linea): string {
 
 /** La línea con todo visto: tenue, con la hora de lo último que hay («lo hecho 13:00 · visto»); un clic abre las
  *  anteriores. Sin nada, nada. */
-export function lineaVista(l: { ultima?: string; hoy: string; mundo?: string }): string {
+export function lineaVista(l: { ultima?: string; hoy: string; mundo?: string; titulo?: string; ciclo?: boolean }): string {
     if (!l.ultima) return '';
-    const ayuda = `todo visto${l.mundo ? ` en ${l.mundo}` : ''} · lo último que hicieron los agentes: ${cuando(l.ultima, l.hoy)}`
+    const titulo = l.titulo ?? LO_HECHO;
+    const ayuda = `todo visto${l.mundo ? ` en ${l.mundo}` : ''} · ${l.titulo ? `${titulo}, la última vez` : 'lo último que hicieron los agentes'}: ${cuando(l.ultima, l.hoy)}`
         + '\nclic: las anteriores, por día (verlas no marca nada)';
     return `<div class="pulso-linea visto" data-accion="pulso-anteriores" role="button" title="${esc(ayuda)}">`
-        + `<span class="pulso-icono"><span class="i">${I.pulso}</span></span>`
-        + `<span class="pulso-texto"><span class="pulso-nombre">${esc(`lo hecho ${cuando(l.ultima, l.hoy)}`)}</span> · visto</span>`
+        + `<span class="pulso-icono"><span class="i">${l.ciclo ? I.luna : I.pulso}</span></span>`
+        + `<span class="pulso-texto"><span class="pulso-nombre">${esc(`${titulo} ${cuando(l.ultima, l.hoy)}`)}</span> · visto</span>`
         + '</div>';
 }
 
@@ -511,8 +585,46 @@ function fuentes(p: JsonPasada): string {
     }).join(' ');
 }
 
-function grupo(nombre: string, cuerpo: string, mas = ''): string {
-    return cuerpo ? `<div class="pulso-grupo ${nombre}"><div class="pulso-grupo-nombre">${esc(nombre)}</div><div class="pulso-grupo-filas${mas}">${cuerpo}</div></div>` : '';
+/** Por qué falló cada fuente, escrito: en un ciclo es la noticia, y en un título no se ve. */
+const motivos = (p: JsonPasada): string => (p.esquema !== 'ciclo' ? '' : (p.fuentes ?? []).filter(f => f?.error?.trim())
+    .map(f => `<div class="pulso-motivo"><span class="pulso-falla">${esc(f.fuente)}</span> ${esc(f.error!.trim())}</div>`).join(''));
+
+/** Hasta cuántas filas de hallazgos (o de casillas) se ven sin abrir su carpeta. */
+export const TOPE_ABIERTAS = 6;
+
+/** Unas filas por carpeta, en el orden en que vienen: abiertas las que caben en el tope, plegadas las demás. */
+function porCarpeta<T>(lista: T[], carpeta: (x: T) => string, dibujar: (x: T) => string): string {
+    const de = new Map<string, T[]>();
+    for (const x of lista) { const c = carpeta(x); de.set(c, [...de.get(c) ?? [], x]); }
+    let van = 0;
+    return [...de].map(([c, xs]) => {
+        const abierta = van + xs.length <= TOPE_ABIERTAS;
+        if (abierta) van += xs.length;
+        return `<details class="pulso-carpeta"${abierta ? ' open' : ''}><summary><span class="pulso-carpeta-nombre">${esc(c || '.')}</span> ${tenue(String(xs.length))}</summary>${xs.map(dibujar).join('')}</details>`;
+    }).join('');
+}
+
+const nombreDe = (ruta: string): string => ruta.slice(ruta.lastIndexOf('/') + 1);
+/** Un archivo como enlace, por su nombre: lo abre en el visor. Con `linea`, la dice y va en su dirección. */
+function enlaceArchivo(ruta: string, linea = 0, dice = true): string {
+    const dir = deLineas(escribir('archivo', ruta), linea);
+    return `<a class="pulso-dir" data-direccion="${esc(dir)}" title="${esc(`abrir ${ruta}`)}">${esc(nombreDe(ruta) + (linea && dice ? `:${linea}` : ''))}</a>`;
+}
+
+/** Lo que falta corregir en las tareas, por la carpeta de su proyecto: el archivo, el id si no es el del archivo, y qué. */
+const hallazgos = (l: JsonHallazgo[] | undefined): string => porCarpeta(l ?? [],
+    // la carpeta de tareas, por la de su proyecto
+    h => h.archivo.replace(/\/?[^/]*$/, '').replace(/(^|\/)tareas$/, ''),
+    // en un README, la línea la dice el motivo («línea 9: …»)
+    h => fila([enlaceArchivo(h.archivo, Number(/^línea (\d+):/.exec(h.motivo)?.[1] ?? 0), false),
+        h.id && nombreDe(h.archivo) !== `${h.id}.md` ? tenue(h.id) : '', esc(h.motivo)]));
+
+/** Las casillas abiertas que no enlazan a una tarea, por carpeta: el documento con su línea, y lo que dice. */
+const casillas = (l: JsonCasillaSuelta[] | undefined): string =>
+    porCarpeta(l ?? [], c => c.carpeta, c => fila([enlaceArchivo(c.archivo, c.linea), esc(c.texto)]));
+
+function grupo(nombre: string, cuerpo: string, mas = '', clase = nombre): string {
+    return cuerpo ? `<div class="pulso-grupo ${clase}"><div class="pulso-grupo-nombre">${esc(nombre)}</div><div class="pulso-grupo-filas${mas}">${cuerpo}</div></div>` : '';
 }
 
 /** Un resumen: con ambos, el de un mundo con su nombre en su color. */
@@ -533,14 +645,14 @@ function autor(p: JsonPasada, nombre?: string): string {
 }
 
 const cabecera = (p: JsonPasada, hoy: string, nombre?: string, mas = '') =>
-    `<div class="pulso-cab"><span class="pulso-icono"><span class="i">${I.pulso}</span></span>${autor(p, nombre)}<span class="pulso-cuando">${esc(tramo(p, hoy))}</span>`
+    `<div class="pulso-cab"><span class="pulso-icono"><span class="i">${p.esquema === 'ciclo' ? I.luna : I.pulso}</span></span>${autor(p, nombre)}<span class="pulso-cuando">${esc(tramo(p, hoy))}</span>`
     + marcas(p).map(x => `<span class="pulso-marca">${esc(x)}</span>`).join('') + mas + '</div>';
 
 /** Una pasada (lo que se ve: `paraMundo`). La suelta: quién y cuándo, y lo que hizo. Con cambios: cuándo y sus marcas, y lo que hay que
  *  decidir, las tareas, lo hecho y las fuentes (de una de antes, su prosa arriba). Sin cambios, una línea: cuándo, «sin
  *  cambios», el barrido y lo que llegó de cada fuente (y lo que falló). */
 export function pasada(p: JsonPasada, hoy: string, o: Opciones & { vista?: boolean } = {}): string {
-    const vista = o.vista ? ' vista' : '';
+    const vista = `${p.esquema === 'ciclo' ? ' ciclo' : ''}${o.vista ? ' vista' : ''}`;
     if (p.modo === 'suelto') {
         return `<section class="pulso-pasada suelta${vista}">${cabecera(p, hoy, o.nombre)}<div class="pulso-sueltos">${hechos(p, o)}</div></section>`;
     }
@@ -548,7 +660,7 @@ export function pasada(p: JsonPasada, hoy: string, o: Opciones & { vista?: boole
         const llegaron = [numerosDelBarrido(p), ...(p.fuentes ?? []).filter(f => f && f.fuente).map(f => `${f.fuente} ${Number(f.llegaron) || 0}`)].filter(Boolean).join(' · ');
         const f = fallas(p);
         return `<section class="pulso-pasada sin-cambios${p.seco ? ' seco' : ''}${vista}">`
-            + cabecera(p, hoy, o.nombre, `<span class="pulso-sin">sin cambios</span>${llegaron ? tenue(llegaron) : ''}`
+            + cabecera(p, hoy, o.nombre, `<span class="pulso-sin">${p.esquema === 'ciclo' ? 'nada que corregir' : 'sin cambios'}</span>${llegaron ? tenue(llegaron) : ''}`
                 + (f.length ? `<span class="pulso-falla">falló ${esc(f.join(', '))}</span>` : ''))
             + '</section>';
     }
@@ -560,7 +672,9 @@ export function pasada(p: JsonPasada, hoy: string, o: Opciones & { vista?: boole
         + grupo('decidir', decisiones(p, hoy), ' tactica')
         + grupo('tareas', tareas(p, t.nuevas, o, () => NUEVA) + tareas(p, t.avanzadas, o, () => AVANZADA) + tareas(p, t.cerradas, o, x => cerrada(x.como)) + barrido(p))
         + grupo('hecho', hechos(p, o, HECHO) + borradores(p, o))
-        + grupo('fuentes', fuentes(p))
+        + grupo('fuentes', fuentes(p) + motivos(p))
+        + grupo('hallazgos', hallazgos(p.validacion_tareas?.hallazgos))
+        + grupo('casillas', casillas(p.validacion_tareas?.casillas), '', 'sueltas')
         + '</section>';
 }
 
@@ -578,7 +692,7 @@ export function ventanaPulso(v: Ventana): PropsVentana {
         faltan > 0 ? `aquí las ${v.pasadas.length} últimas anotaciones de ${total}` : ''].filter(Boolean).join(' · ');
     return {
         lugar: 'centrada', clase: 'pulso',
-        titulo: ['lo hecho', v.mundo, cosas(contar(v))].filter(Boolean).join(' · '),
+        titulo: [v.titulo ?? LO_HECHO, v.mundo, v.ciclo ? diceElCiclo(v.pasadas) : cosas(contar(v))].filter(Boolean).join(' · '),
         ayuda,
         cuerpo: v.pasadas.map(p => pasada(p, v.hoy, v)).join('') || '<div class="ventana-vacia">nada sin ver</div>',
         pie: pieVentana([{ texto: 'listo', tecla: '⎋', accion: 'listo', tono: 'callado' }]),
@@ -592,7 +706,7 @@ export function ventanaPulso(v: Ventana): PropsVentana {
  *  lo sin clasificar, visto o no (`paraMundo` sin `sin_ver_en`), y si ya se vio todo lo que se ve de ella (`vista`). */
 export function delDia(d: JsonDelDia | undefined, mundo: string): { pasada: JsonPasada; vista: boolean }[] {
     return (d?.pasadas ?? [])
-        .filter(p => !mundo || !Array.isArray(p.mundos_cambios) || !p.mundos_cambios.length || p.mundos_cambios.some(k => veo(k, mundo)))
+        .filter(p => !mundo || dondeSeVe(p).some(k => veo(k, mundo)))
         .map(p => ({ pasada: paraMundo({ ...p, sin_ver_en: undefined }, mundo), vista: !sinVerCon(p, mundo) }));
 }
 
@@ -603,6 +717,7 @@ export interface Anteriores {
     /** las de ese día, ya con lo que se ve (`delDia`), la más nueva primero */
     pasadas: readonly { pasada: JsonPasada; vista: boolean }[];
     nombre?: string;
+    titulo?: string;
     hoy: string;
     mundo?: string;
     colores?: Readonly<Record<string, string>>;
@@ -641,7 +756,7 @@ export function ventanaAnteriores(a: Anteriores): PropsVentana {
             || `<div class="ventana-vacia">${a.leyendo ? 'leyendo…' : 'nada ese día'}</div>`;
     return {
         lugar: 'centrada', clase: `pulso anteriores${a.leyendo ? ' leyendo' : ''}`,
-        titulo: `lo hecho${a.mundo ? ` · ${a.mundo}` : ''} · anteriores`,
+        titulo: `${a.titulo ?? LO_HECHO}${a.mundo ? ` · ${a.mundo}` : ''} · anteriores`,
         ayuda,
         herramientas: a.dias.length || a.dia ? dias(a) : '',
         cuerpo,

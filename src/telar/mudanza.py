@@ -148,11 +148,17 @@ def registro_de(est, hilo: str) -> dict:
     (telar.notas_hilo: las de la persona y las de los agentes, con su espera y las mandadas). Antes llegaba sin su
     padre, y no le avisaba al terminar. Las notas van también como `borradores` (las que no se mandaron), que es como
     las recibe un telar más viejo."""
+    from telar import vinculo_solo
+
     prioridad = est.prioridades().get(hilo)
     notas = est.notas(hilo)
     return {"padre": est.padre(hilo), "etiquetas": list(est.etiquetas().get(hilo, ())),
             "prioridad": int(prioridad) if prioridad is not None else None, "esfuerzo": est.esfuerzos().get(hilo, ""),
-            "publico": hilo in est.publicos(), "notas": notas, "borradores": [n for n in notas if not n.get("mandada")]}
+            "publico": hilo in est.publicos(),
+            # si la persona lo desvinculó, allá tampoco se vincula solo (telar.vinculo_solo)
+            **({"desvinculado": True} if not est.vinculos().get(hilo)
+               and vinculo_solo.desvinculado(vinculo_solo.todos(est).get(hilo), False) else {}),
+            "notas": notas, "borradores": [n for n in notas if not n.get("mandada")]}
 
 
 def aplicar_registro(est, hilo: str, r: dict) -> list[str]:
@@ -180,6 +186,10 @@ def aplicar_registro(est, hilo: str, r: dict) -> list[str]:
         est.anotar_esfuerzo(hilo, str(r.get("esfuerzo") or ""))
     if "publico" in r:
         (est.publicar if r.get("publico") else est.privar)(hilo)
+    if r.get("desvinculado") is True:
+        from telar import vinculo_solo
+
+        vinculo_solo.al_desvincular(est, hilo)
     notas = r.get("notas") if isinstance(r.get("notas"), list) else r.get("borradores")
     if isinstance(notas, list):
         # las de allá, enteras (las de un telar de antes, sus borradores: notas de la persona); uno más viejo todavía no
@@ -333,14 +343,15 @@ def inicio(ctx, relativa: str) -> tuple[Path, Path | None, str]:
     """Dónde arranca aquí el agente de un hilo que llega vinculado a `relativa` (su carpeta bajo la raíz de allá, o
     absoluta), y por eso en qué carpeta de proyecto busca Claude su conversación: (inicio, la carpeta del hilo aquí o
     None, aviso). Si la carpeta no existe aquí, el hilo se abre en la raíz y el aviso lo dice."""
+    from telar import hilo_unidad
     from telar.agente import lanzar
 
     carpeta_hilo = Path(ctx.config.raiz) / relativa if relativa and not relativa.startswith("/") else (
         Path(relativa) if relativa else None)
     aviso = ""
-    if carpeta_hilo is not None and not carpeta_hilo.is_dir():
+    carpeta_hilo = hilo_unidad.carpeta(ctx.config, carpeta_hilo)
+    if relativa and carpeta_hilo is None:
         aviso = f"su carpeta ({relativa}) no existe aquí: se abre en la raíz, sin esos archivos"
-        carpeta_hilo = None
     return (lanzar.carpeta(ctx.config, carpeta_hilo) or Path(ctx.config.raiz)).resolve(), carpeta_hilo, aviso
 
 

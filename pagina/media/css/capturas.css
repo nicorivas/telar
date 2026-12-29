@@ -1,0 +1,138 @@
+/* Las capturas que un agente le muestra a la persona (web/capturas.ts) y una imagen a toda la pantalla (web/imagen-grande.ts),
+   que también abre el visor de archivos. scripts/navegador.mjs la junta en src/telar/web/marco.css. */
+
+@scope (.v-capturas) {
+  :scope { padding: var(--e-2) var(--h-2) var(--e-3); }
+
+  h1 { margin: 0 0 var(--e-1); font-size: var(--t-mayor); }
+  .donde, .nada { color: var(--texto-tenue); }
+  .donde a { color: var(--acento); cursor: pointer; }
+
+  /* lado a lado si caben, desde arriba: una de teléfono y una de escritorio no se estiran para igualarse */
+  .capturas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--e-3) var(--h-2);
+    margin-top: var(--e-3);
+  }
+
+  /* lo que ocupa una: su tamaño real, sin pasar de lo que cabe de un vistazo (--ancho y --alto, los suyos: web/capturas.ts).
+     El pie, a lo ancho de su imagen, o de una línea que se pueda leer si es muy angosta */
+  figure {
+    --cabe: min(var(--ancho, 720) * 1px, 720px, 75vh * var(--ancho, 720) / var(--alto, 450));
+    width: max(var(--cabe), 34ch);
+    max-width: 100%;
+    margin: 0;
+  }
+
+  figcaption { margin-bottom: var(--e-1); overflow-wrap: anywhere; }
+  .cual { color: var(--titulo); font-weight: bold; }
+  .sin-pie { color: var(--texto-tenue); }
+
+  .captura {
+    display: block;
+    box-sizing: border-box;
+    width: var(--cabe);
+    max-width: 100%;
+    padding: 0;
+    border: var(--borde);
+    border-radius: 0;
+    background: none;
+    cursor: zoom-in;
+
+    &:focus-visible { outline: 1px solid var(--acento); }
+    & img { display: block; width: 100%; height: auto; }
+  }
+}
+
+/* en el teléfono, una por línea y a todo el ancho */
+.angosto .v-capturas figure { --cabe: min(var(--ancho, 720) * 1px, 100%); width: 100%; }
+
+/* ── una imagen a toda la pantalla ── */
+
+dialog.ventana-dialogo.ventana-imagen {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+
+  & > .ventana { max-height: none; }
+}
+
+.ventana.ventana-imagen {
+  --ventana-aire: 0px;
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+
+  & .ventana-cuerpo { display: flex; flex-direction: column; overflow: hidden; }
+
+  /* los dedos son de la imagen: ni el navegador acerca la página ni la desplaza */
+  & .ig-caja {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    outline: none;
+    cursor: zoom-in;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+
+    &.acercada { cursor: grab; }
+    &.acercada:active { cursor: grabbing; }
+  }
+
+  & .ig-imagen {
+    position: absolute;
+    top: 0;
+    left: 0;
+    max-width: none;
+    transform-origin: 0 0;
+    -webkit-touch-callout: none;
+
+    &.llegando { visibility: hidden; }
+  }
+
+  & .ig-dice { margin: var(--e-3) var(--h-2); color: var(--texto-tenue); }
+
+  & .ig-barra {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--h-1);
+    padding: var(--e-1) var(--h-2) calc(var(--e-1) + env(safe-area-inset-bottom));
+    border-top: var(--borde);
+    background: var(--bg-barra);
+  }
+
+  & .ig-pie { flex: 1; min-width: 0; max-height: 4lh; overflow: auto; overflow-wrap: anywhere; }
+  & .ig-cual { flex: none; color: var(--texto-tenue); white-space: nowrap; }
+
+  & .ig-boton {
+    flex: none;
+    min-width: 4ch;
+    min-height: 2lh;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--texto);
+    cursor: pointer;
+
+    &:hover { background: var(--hover); }
+    &:focus-visible { outline: 1px solid var(--acento); }
+    &:disabled { color: var(--texto-apagado); cursor: default; }
+  }
+}
+
+/* en el teléfono, el pie en su propia línea y los botones debajo, donde llega el pulgar */
+.angosto .ventana.ventana-imagen {
+  & .ig-barra { flex-wrap: wrap; }
+  & .ig-pie { flex-basis: 100%; }
+  & .ig-cual { margin-right: auto; }
+  & .ig-boton { min-width: 44px; min-height: 44px; }
+  & .ig-pie:only-of-type { flex-basis: 0; }
+}

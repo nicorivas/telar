@@ -150,9 +150,9 @@ def completar(config, esquema: str, pasada: object) -> object:
     hilo de este proceso, a quien se le pide deshacer algo) y las decisiones que planteó mientras corría. Lo que no es una
     pasada entera de pulso queda tal cual (que lo diga `pasadas.validar`), y una en seco no planteó nada."""
     from telar import notas_hilo
-    from telar.pasadas import SUELTO
+    from telar.pasadas import CON_PARTES, SUELTO
 
-    if esquema != "pulso" or not isinstance(pasada, dict) or pasada.get("modo") == SUELTO:
+    if esquema not in CON_PARTES or not isinstance(pasada, dict) or pasada.get("modo") == SUELTO:
         return pasada
     v = dict(pasada)
     aqui = notas_hilo.autor_de_aqui(config)

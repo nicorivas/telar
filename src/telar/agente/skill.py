@@ -77,7 +77,8 @@ en su conversación. `telar objeto encargo:<id>` dice en qué va.
   <hilo> "…" --modo pedido`. Le llega donde viva; `telar hilos --red --json` dice en qué máquina vive (`maquina`).
 - **Pedir algo sobre una tarea o un proyecto, sin saber a qué hilo**: `telar mensaje tarea:T84 "…" --modo
   pedido`, o dicho como lo que hay que hacer, `telar mensaje "trabajar en tarea:T84" --modo pedido`. telar
-  lo lleva al hilo de su proyecto, con el contexto de la tarea. `--donde` dice adónde iría, sin mandar nada.
+  lo lleva al hilo de su proyecto, con el contexto de la tarea; si está cerrado lo retoma, y si no tiene le abre uno.
+  `--donde` dice adónde iría, sin mandar nada.
 - **Pedirle a otra máquina algo que solo ella puede hacer** (su navegador con sesiones, un token
   que solo está ahí, WhatsApp Web): `telar mensaje <agente de esa máquina> "…" --modo encargo`,
   por ejemplo `telar mensaje laptop "…" --modo encargo`. Escribirle a un hilo cualquiera no sirve: ese hilo puede vivir en tu
@@ -140,9 +141,13 @@ que se deshaga.
   quede en la misma conversación:
   `telar --otra-persona mensaje usuario@servidor -s "Re: asunto" --responde "<Message-Id>" -`. El
   `[correo de agente]` que te llega trae el id y el comando con `mail`.
-- **Abrir un hilo, o dejar algo escrito en la entrada de otro**: `telar --abrir mensaje tarea:T84 "…" --nuevo`
+- **Abrir un hilo aparte, o dejar algo escrito en la entrada de otro**: `telar --abrir mensaje tarea:T84 "…" --nuevo`
   (uno nuevo para la tarea), `telar --abrir mensaje tarea:T84 --escribir` (queda escrito, sin mandar). También lo
   aprueba tu persona: sin `--abrir` antes de la orden, telar se niega y te dice la forma exacta.
+- **El hilo de un proyecto o de una idea** no es aparte: `telar mensaje proyecto:<ruta> "…" --modo pedido` (o
+  `idea:<producto>/<id>`, o `--modo encargo`) lo retoma si está cerrado, o le abre uno si no tiene, sin bandera. Una tarea
+  de ese proyecto (`tarea:T84`) va igual, al mismo hilo; una sin proyecto que abre un hilo sí pide `--abrir`. Un aviso no
+  lo despierta: espera en su casilla, y si no tiene hilo, telar lo niega.
 - Sin bus, un hilo del laptop no tiene casilla: solo recibe mensajes nativos de su misma
   máquina. No le prometas a nadie que le va a llegar un correo.
 
@@ -191,6 +196,11 @@ importa: `tarea:T84`, `hilo:Faro`, `proyecto:proyectos/faro`, `archivo:laptop:do
   hilos tuyos que se llaman igual la comparten, así que ponles nombres distintos.
 - Un id con `@`, espacios u otros signos va escapado como en una URL (`hilo:Faro%40casa`,
   `hilo:Faro%20Norte`): copia la dirección de la salida JSON en vez de armarla a mano.
+- **Lo que tu persona miraba al escribirte** llega con su dirección, la que veía en la barra de la página:
+  una cosa (`tarea:T84`, `proyecto:…`), una pestaña con sus filtros (`pestana:tareas?área=Norte&buscar=libros`:
+  lo que se veía llegó en el contexto del mensaje), unas líneas que marcó en un archivo
+  (`archivo:docs/plan.md#L12-L18`: `telar objeto` da su texto) o una reunión por su título
+  (`reunion:Comité`, la de otro día con `#2026-12-26`: cuándo es, de qué proyecto y a quién le llega lo que se le mande).
 
 ## Las reglas
 
@@ -387,9 +397,12 @@ pisen mientras trabajan; los choques no desaparecen, se juntan al fusionar. Lo d
 
 ## Si eres el padre
 
+0. **Un agente residente no tiene hijos**: `telar hilo hijo` se le niega. Lo de un proyecto se lo pides a su hilo
+   (`telar mensaje proyecto:<ruta> "…" --modo pedido`), que es el que reparte.
 1. **Cuándo sí**: código, con funcionalidades que tocan archivos distintos. **Cuándo no**: lo compartido (memoria,
    tareas, bitácoras), que los demás tienen que ver al tiro, ni documentos donde casi no hay choques: ahí una rama
-   solo atrasa. Un hijo sin rama (`telar hilo hijo` a secas) trabaja en tu carpeta.
+   solo atrasa. Un hijo sin rama (`telar hilo hijo` a secas) trabaja en tu carpeta y, si eres el hilo de un proyecto,
+   se cierra y se archiva solo al terminar (`--no-efimero` si debe quedar abierto).
 2. **Repartir**: una funcionalidad por hijo, para horas o pocos días. Dos que tocan los mismos archivos chocan igual:
    dáselas al mismo hijo, o una después de la otra. El hijo sale de lo que tienes **commiteado**: lo sin commitear de
    tu carpeta no le llega.
@@ -404,7 +417,8 @@ pisen mientras trabajan; los choques no desaparecen, se juntan al fusionar. Lo d
    «listo» dice qué corrió y en qué commit (los tipos y las pruebas de lo tocado; la suite completa, si tocó lo que
    ella prueba); si su rama sigue ahí (`git -C <su worktree> rev-parse --short HEAD`), no lo repitas, y corre las
    pruebas juntas una vez en tu carpeta después de fusionar. Lo que no te convence, pídeselo a él: no lo arregles en
-   tu rama.
+   tu rama. Si su «listo» trae la dirección de unas capturas, pásasela a la persona tal cual, en su propia línea; si
+   trae rutas de archivos, muéstralas tú con `telar mostrar`.
 6. **Fusionar**: `telar hilo fusionar «Calendario» [--mensaje "…"]`. Prueba la fusión sin tocar nada: si choca, dice
    en qué archivos y tu carpeta queda igual; pídele al hijo `git merge <tu rama>` en su worktree, que resuelva y
    commitee, y vuelve a fusionar. Lo compilado que el repositorio declara (`merge=telar-compilado` en
@@ -456,6 +470,7 @@ pisen mientras trabajan; los choques no desaparecen, se juntan al fusionar. Lo d
     (aislada como las pruebas: nada de la persona; los archivos que quieras abrir, déjalos en el temporal o en tu
     worktree). La primera corrida deja la página y el navegador vivos y las siguientes tardan la mitad; las capturas
     esconden solas la ventana de WhatsApp y las que tapan (`--sin-modal`, de fábrica con `--captura`), sin JS tuyo.
+    `--mostrar "<título>"` además se las muestra a la persona (`telar mostrar`) e imprime la dirección que las abre.
     Al terminar, `medir.py --cerrar <tu rama>` (si no, se cierra sola a los 15 min sin uso o cuando termina tu sesión);
   - `--datos-reales` muestra la página de la persona (sus hilos, sus agentes, su pulso, sus archivos), en las capturas
     también: solo si el encargo lo pide, y nunca para algo que va a otra persona;
@@ -463,7 +478,9 @@ pisen mientras trabajan; los choques no desaparecen, se juntan al fusionar. Lo d
   - en el dashboard nunca se teclea: sus letras son atajos que encargan trabajo de verdad; solo clics y JS;
   - telar es público: nada de nombres de personas ni rutas de la casa en el código, las pruebas o el CHANGELOG.
 - **Al terminar**: todo commiteado (con tu fragmento del CHANGELOG, si va), las pruebas de arriba pasando, y un mensaje
-  al padre: qué hiciste, cómo se prueba, qué pruebas corriste y en qué commit pasaron, y qué quedó afuera.
+  al padre: qué hiciste, cómo se prueba, qué pruebas corriste y en qué commit pasaron, y qué quedó afuera. Si hay algo
+  que ver, la dirección de las capturas (`telar mostrar <imagen…> --titulo "…" --pie "…"`, un pie por imagen que diga
+  qué se ve), nunca rutas del temporal: la persona no las puede abrir.
 """
 
 SKILL_COMENTARIOS = f"""---

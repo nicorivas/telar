@@ -26,6 +26,10 @@ export function maquinaDeLectura({ hilo, maquina }: { hilo: string; maquina?: st
 export interface Vista {
     mostrada?(): void;
     cerrar(): void;
+    /** escribirle al hilo que muestra, desde la barra de mensaje (web/barra-unica.ts): lo que pasó, en palabras (`dicho`, o
+     *  nada), o por qué no salió. Sin esto, no hay a quién: el hilo está cerrado (escribirle es retomarlo) o la vista es su
+     *  terminal, donde se le escribe */
+    escribir?(texto: string): Promise<string | undefined | { dicho: string }>;
 }
 
 export interface VistaDeHilo {
@@ -46,14 +50,14 @@ export const VISTAS: VistaDeHilo[] = [
         montar: (el, r) => montarTerminal(el, r) },
     { clave: 'lectura', nombre: 'lectura', icono: I.lectura, tecla: 'KeyL', atajo: '⌥L', ayuda: 'la respuesta del agente, para leerla con calma (← → recorren, ⎋ vuelve)',
         montar: (el, r, volver) => montarLectura(el, r, volver) },
-    { clave: 'conv', nombre: 'conversación', icono: I.conversacion, tecla: 'KeyC', atajo: '⌥C', ayuda: 'la conversación entera, con una caja para escribirle (la del celular)',
+    { clave: 'conv', nombre: 'conversación', icono: I.conversacion, tecla: 'KeyC', atajo: '⌥C', ayuda: 'la conversación entera (la del celular): se le escribe en la barra de abajo',
         montar: (el, r) => montarConversacion(el, r) },
 ];
 
 export const vista = (clave: string): VistaDeHilo | undefined => VISTAS.find(v => v.clave === clave);
 
 /** Si una tecla es para la vista de `raiz`: se ve, no se está escribiendo en un campo (el buscador de la barra,
- *  la caja de la conversación), no hay un diálogo abierto, y no lleva modificadores (esos son de la página). */
+ *  la barra de mensaje), no hay un diálogo abierto, y no lleva modificadores (esos son de la página). */
 export function teclaParaLaVista(e: KeyboardEvent, raiz: HTMLElement): boolean {
     if (e.altKey || e.metaKey || e.ctrlKey || raiz.hidden || !raiz.isConnected) return false;
     const t = e.target as HTMLElement | null;

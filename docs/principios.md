@@ -59,25 +59,41 @@ pone la persona. telar se limita a quitarle lo que interrumpe.
 - Lo que un agente pide queda como un estado en la barra de hilos, un círculo que espera. No suena, no salta y no
   llega al teléfono: los avisos al celular se descartaron, por ahora, en octubre de 2026. Un hilo que terminó y nadie
   vio sigue diciendo «te espera» hasta que alguien lo mira. Visto, su lugar queda vacío, porque ya no tiene nada que
-  decir. El de una tarea de una vez, si se lo declara efímero, ni eso: cuando terminó y no le queda nada pendiente se
-  cierra solo y pasa al archivo, sin avisar a nadie.
+  decir. El de una tarea de una vez (el que abre un periódico, o uno declarado efímero), ni eso: cuando terminó y no le queda nada pendiente se
+  cierra solo y pasa al archivo, sin avisar a nadie. Salvo lo que es para la persona: el hilo que abre ella con lo que
+  escribe, y el de una tarea que termina pidiéndole algo, se quedan abiertos hasta que lo vea.
 - La mayor parte de lo que decide un agente no vale la atención de la persona, ni para enterarse. Queda en la historia
   de lo que tocó, por si alguien va a mirar. A «lo hecho», una línea bajo los avisos, sube solo lo que cambia algo que ella
   usa o lo que tiene peso aunque se deshaga, venga del agente que venga, con quién lo hizo, por qué y cómo se deshace. Lo
   elige el agente con ese criterio. Un registro que lo dijera todo sería otra bandeja que revisar.
 - El modo foco (⌥⇧F) deja solo la terminal, al centro, sin barra ni cabecera. De los avisos deja pasar los urgentes.
   Los mundos separan el trabajo de lo personal, cada uno con su horario, y la página muestra lo del mundo que rige.
+  Los mundos son foco y separación: con uno puesto, en todos los modos, lo de otro no se ve, no se cuenta y no se
+  nombra, ni plegado al final ni buscándolo. Decir que está abajo ya es traerlo. Para verlo se cambia el mundo, o se pone
+  ambos, que lo muestra todo. No se esconde lo que la persona ya abrió: el hilo que mira, con su familia. Y hay una sola excepción, desde
+  el 27 de diciembre de 2026: **sus tareas de otro mundo no se muestran, pero se cuentan**, con un clic para verlas («mundo: trabajo · 6
+  tuyas en el otro»). El mundo cambia solo, por horario, y una tarea suya que deja de verse a las siete se da por perdida. Vale solo
+  para sus tareas: las de otros, los proyectos y las secciones del otro mundo siguen sin verse ni contarse.
 - La lista de tareas ordenada por proyecto va en secciones que se pliegan, y un clic deja abierto un solo proyecto. Los
   demás quedan en su nombre y su cuenta: se sabe que están, sin leerlos. Ahí mismo se ve lo que falta y nadie escribió: un
   proyecto activo sin ningún paso con fecha es un «hueco», y un hito cercano sin tarea que lo prepare lo dice. No es otra lista
   ni un aviso, y no se cuenta entre lo vencido: se ve cuando se mira por proyecto o por clase.
 - Lo que nace del ritmo de un proyecto no compite con lo que pide la mano. La lista ordenada por clase los separa: las mías, las
   de un agente, las de cadencia, las de otros y los huecos. Es un orden que se elige.
-- La pestaña de tareas abre en lo que pide el criterio de la persona: lo que solo ella puede mover y los cierres que alguien
-  dedujo y nadie comprobó. Lo que está mal en cada proyecto (vencido, sin dueño, sin próxima acción) queda debajo, plegado, con
-  su cuenta. Lo que va en orden no sale: está en la lista entera, a un clic. Ahí rigen los filtros que dicen de qué parte del
-  trabajo se mira (el mundo, el área y el estado del proyecto) y no los que eligen entre las tareas: enfocarse en un área no es
+- La pestaña de tareas abre en «lo mío»: una sola lista, sin secciones, con todo lo abierto de la persona. Primero las urgentes, después las
+  vencidas, las de hoy y el resto por importancia. Los filtros a la vista son cuatro (mías, urgentes, vencidas, todas) y reemplazan a nueve
+  que se pisaban; los demás están detrás de «filtrar». Desde el 27 de diciembre de 2026 reemplaza a la revisión como lo primero que
+  se ve: una lista en secciones plegadas obliga a abrirlas para saber qué hay.
+- Esa lista es una tabla: lo que se sabe de una tarea está en su columna, se ordena apretando el nombre de la columna y se cambia en la
+  misma celda. Lo que falta para poder cambiarlo se pide ahí, y lo que no se puede dice por qué. Con el detalle abierto al lado, la
+  tabla no se aprieta: corre de lado.
+- La revisión es un agrupamiento de esa lista, para cuando se ordena la casa: lo que espera a la persona, los cierres que alguien dedujo y nadie
+  comprobó y, plegado y con su cuenta, lo que está mal en cada proyecto (vencido, sin dueño, sin próxima acción). Lo que va en orden no sale. Ahí rigen los filtros que dicen de qué parte del
+  trabajo se mira (el mundo, el área, el estado y el producto del proyecto) y no los que eligen entre las tareas: enfocarse en un área no es
   dejar de ver lo que está mal en ella.
+- Lo urgente de la persona no se pierde de vista. Sus tareas de prioridad 0 o 1 y las que esperan una decisión suya van primero en
+  todas las listas, venzan cuando venzan, y ningún «y N más» las corta. Una lista larga que las deja abajo las esconde igual que si
+  no estuvieran. «Urgentes» las junta sin mirar la fecha ni los filtros que quedaron puestos.
 - Los agentes reciben la misma protección. Un mensaje para un agente que trabaja espera a que termine su turno. Uno en
   modo `aviso` ni siquiera lo despierta. Lo que no necesita a nadie puede esperar a la noche: la librería de
   componentes de la página se trabajó así, de madrugada y en su rama, sin preguntar nada y dejando escrito lo hecho
@@ -113,8 +129,10 @@ La meta es que la persona no tenga que hacer: que piense y decida. De esto salen
 **El mecanismo.**
 
 - telar escribe y la persona envía. `telar mensaje tarea:T84 --escribir` deja la frase en la entrada del agente sin mandarla:
-  apretar Enter es de ella. Un agente no le escribe a otra persona ni abre un hilo sin que la suya lo apruebe: la orden
-  lleva entonces una bandera aparte, que su motor le muestra a ella (`telar --otra-persona mensaje …`). Lo que sale a otras personas, como un WhatsApp, queda como borrador que ella aprueba en la página.
+  apretar Enter es de ella. Un agente no le escribe a otra persona ni abre un hilo aparte sin que la suya lo apruebe: la
+  orden lleva entonces una bandera aparte, que su motor le muestra a ella (`telar --otra-persona mensaje …`). El hilo de
+  una unidad no es aparte: un pedido a su dirección, o sobre una tarea suya, lo retoma o lo abre sin bandera, porque ese trabajo ya tenía ese lugar
+  (`[mensaje] pedido_abre_hilo`); un aviso no despierta a nadie. Lo que sale a otras personas, como un WhatsApp, queda como borrador que ella aprueba en la página.
   Al agente se le dice que nunca lo apruebe él, y telar no le cree si dice que es ella: quién contesta (`por`) lo fija
   telar, de su entorno, nunca lo que diga el agente; un módulo puede negarle lo que solo la persona aprueba. Lo que ella
   comenta de las respuestas de un agente (en la conversación, ⌥C, o la lectura, ⌥L) tampoco sale solo: le llega con el
@@ -174,11 +192,32 @@ del agente son lugares de paso.
 
 - Un hilo es una terminal, una carpeta y lo que esa carpeta dice de sí misma. Qué es un proyecto lo declara el
   repositorio, en `.telar/perfil.yaml`; telar lo lee y no lo decide. Lo que telar deriva (`~/.local/state/telar`) se
-  puede borrar sin perder nada. Lo que escribe la persona y no está en otro archivo no es derivado: un comentario
+  puede borrar sin perder nada, salvo `conversaciones/`: la copia de la conversación de cada hilo de proyecto archivado, que
+  su agente borra al mes. Lo que escribe la persona y no está en otro archivo no es derivado: un comentario
   sobre una respuesta del agente que todavía no le llega vive en `~/.local/share/telar/respuestas`, no en el estado.
 - `/relevo` deja escrito en qué iba un hilo, en el `HANDOFF.md` de su carpeta. La conversación nueva lo lee sola. Un
-  hilo quieto se duerme: su agente se cierra, su ventana queda en la lista y despertarlo retoma la conversación. Cada
+  hilo quieto se duerme: su agente se cierra, su ventana queda en la lista y despertarlo retoma la conversación. Abrir una
+  unidad retoma la última conversación de su hilo aunque esté archivado: archivar no pierde nada, y por eso el hilo de un
+  proyecto que nadie toca en una semana se archiva solo, salvo que tenga algo que la persona no ha visto. Al retomarlo,
+  telar le dice a su agente qué tareas y qué commits hubo mientras tanto, y si no hubo nada, no le dice nada. Cada
   hilo tiene un solo dueño, la máquina donde corre. Un hijo que programa trabaja en su propia rama y su propia carpeta.
+- Cada unidad (un proyecto, un negocio, una iniciativa) tiene un hilo de proyecto, de primer nivel y ligado a su carpeta
+  (`telar.hilo_unidad`): no cuelga de quien lo abrió, sea la persona, un agente o la página. Solo él tiene subhilos: los
+  trabajos particulares, que se cierran solos al terminar. Un agente
+  residente no tiene subhilos (`telar.jerarquia`), y `telar hilo hijo` se los niega. Lo suyo es un oficio y no un proyecto: resuelve algo él mismo, se lo
+  encarga a otro agente o le escribe al hilo del proyecto (`telar mensaje proyecto:<ruta>`), que tiene el contexto. Con los
+  trabajos colgados del agente, lo de un mismo proyecto quedaba repartido entre varios agentes y ningún hilo lo sabía entero.
+  Ese pedido retoma el hilo del proyecto donde vive, o le abre uno en la máquina donde corre la orden, también de noche y
+  sin la persona: si no, el trabajo esperaría a que ella lo abriera.
+- La lista de hilos dice de qué unidad es cada uno, de cualquier tipo que declare el perfil: el ícono de su tipo y, si el
+  nombre del hilo no la nombra, el de ella (`telar.hilo_proyecto`). Un subhilo es de la unidad de su padre. El que no es de
+  ninguna no tiene un lugar que lo recuerde: va aparte, en «sin proyecto», con un aviso y con qué vincularlo. No cuentan ahí
+  los de un agente residente, que son de su oficio, ni los efímeros mientras corren, que se van solos.
+- Cada mundo puede tener un interlocutor (`[mundos.<n>] interlocutor`): el agente con que la persona habla ahí. Los demás
+  agentes trabajan para ella sin que tenga que mirarlos. `interlocutor:` lo abre sin saber cómo se llama ni en qué máquina vive.
+- El teléfono parte eligiendo el mundo, y de ahí a su interlocutor, sin pasar por una lista. Esa pantalla es la única que cuenta lo
+  de todos los mundos a la vez (cuántas respuestas y decisiones esperan en cada uno, nunca cuáles): todavía no se está en ninguno.
+  El último queda marcado, pero no se entra solo a él: en qué parte de la vida se está lo decide la persona.
 
 ## 4. Lo que se ve
 
@@ -208,12 +247,38 @@ adivinado puede mentir. Uno que miente obliga a la persona a comprobarlo, que es
 - Tampoco adivina qué proyecto está activo. Lo dice su repositorio: su estado propio, el plazo de su gestor o la fila Estado
   de su documento. Uno que no dice nada no es un hueco, aunque nadie lo toque hace meses. Si un hito no tiene quién lo prepare,
   telar dice eso y no que haga falta.
-- Lo que se deja para después se dice. Una tarea que todavía no toca (`desde`) no está en la lista: mostrarla antes de su día
-  gasta atención en algo que no se puede hacer. La lista dice cuántas son, «12 próximas», y un clic las muestra. Ese día
-  aparece sola. Si detiene una decisión, la decisión se ve igual.
+- Una tarea abierta de la persona no desaparece de una lista por ninguna razón que ella no pueda ver en su fila. Vale para todas las
+  listas de tareas, en la página, en el teléfono y en la terminal. Lo que una vista deja fuera lo dice ahí mismo, con cuántas son, de qué
+  y un clic para verlas: «12 tareas más (4 pospuestas, 8 sin fecha)», «4 para algún día». Por eso la lista se arma en un solo lugar
+  (`telar.lista_tareas`; en la página, `dia.ts`) y ninguna vista decide por su cuenta qué dejar fuera. Una prueba pone una tarea de cada
+  situación en cada vista, y `telar doctor` compara lo que listan las de telar con el total.
+- Posponer una tarea solo cambia el día en que se hará. Sigue en la lista, en su lugar, y su fila dice «desde el 3-ene»; si se
+  ordena por fecha, va en ese día. Desde el 27 de diciembre de 2026 reemplaza a «las que no tocan no están en la lista»: se
+  escondían para no gastar atención, y una urgente pospuesta se dio por perdida.
+- Un filtro puesto se ve. La lista dice cuáles rigen, cuántas tareas de la persona esconden y si quedaron de otra visita, y cada uno
+  se quita ahí mismo.
+- Una copia vieja se dice donde se mira. La página muestra los archivos de esta máquina: si el repositorio de unas tareas quedó
+  atrás, la lista lo dice arriba («equipo está 504 commits atrás: pueden faltar tareas»), y `telar doctor` compara lo que ve
+  cada máquina y dice cuáles faltan y por qué.
+- Una copia que solo cambió telar no se queda atrás por eso. Marcar una tarea en la página hace un commit, y con el primero sin
+  subir la copia divergía y dejaba de traer. Donde la persona pidió traer solo, telar junta esos commits suyos con lo de arriba y
+  los sube: con un merge, nunca un rebase, y solo si nada choca. Lo que hizo otro no lo toca: dice por qué no pudo.
+- Lo que no se puede comprobar se dice, y no se da por hecho ni por atrasado. Una rutina cuya prueba está en un lugar que telar no
+  lee va en «su prueba no se comprueba», con el porqué, y no suma a las atrasadas.
+- La lista de hilos es una bandeja (`telar.bandeja`). A la vista va lo que espera a la persona, el interlocutor del mundo y lo
+  que ella está mirando. Lo demás queda en dos contadores, «trabajando N» y «quietos N». Nada se esconde: el número dice cuánto
+  hay, un clic lo abre, el buscador busca en todos y otro clic vuelve a la lista entera. No hay un plazo: un hilo se pliega en
+  cuanto deja de esperar y de trabajar, y vuelve en cuanto algo suyo la espera. Un proyecto es una sola fila, con sus subhilos
+  plegados, salvo el que la espera. La fila de uno que espera dice qué espera, en una línea tenue debajo: el título de la
+  decisión, «respuesta sin ver», lo que pide su agente. Que espera no basta: la persona no debe tener que abrirlo para saber
+  qué le toca. Al abrir un hilo que planteó decisiones, la barra de la derecha parte en ellas: la misma lista de la pestaña
+  «decisiones», con las suyas.
 - Lo que telar calcula dice de dónde sale. Una tarea que cuelga de una sesión sube de prioridad cuando la sesión se acerca, y en
   su fila dice «sesión en 3 días». La curva son tres pasos, escritos en [contratos.md](contratos.md#la-prioridad-que-sube-sola).
   La prioridad que puso alguien manda siempre: telar no le discute a quien la pensó, y no escribe la suya en el archivo.
+- Lo que quedó a medias no parece hecho. Una acción de la página se escribe aquí y sube aparte. Si no sube, lo dice en el
+  mismo lugar donde se confirman las acciones, «se guardó solo en esta máquina», con el motivo, y `telar doctor` lo repite
+  mientras siga así. Lo que un hilo tiene a medio escribir no detiene lo que hizo la persona: lo de ella sube aparte.
 - Nada se escribe en silencio. `telar agente instalar` muestra la ruta y el diff del archivo de otro programa y espera
   un sí. telar no manda telemetría y corre los comandos como listas de palabras, sin shell. Cada salida en JSON es un
   contrato escrito ([contratos.md](contratos.md)): lo que la página muestra, un script o un agente lo puede pedir igual.
@@ -221,6 +286,9 @@ adivinado puede mentir. Uno que miente obliga a la persona a comprobarlo, que es
   esperar el fin del turno, `/clear`, el aviso a la conversación nueva), la barra del hilo lo dice desde que la
   persona lo pidió hasta que termina, y deja solo eso: no se cambia de vista a medio camino. Y lo de telar no se mezcla
   con lo de la persona: si ella tiene algo escrito en la caja, telar espera a que la vacíe antes de teclear.
+- La barra de mensaje dice de qué va a hablar antes de enviar, por su dirección («✓ tarea:T84 ✕», «pestana:tareas?área=Norte»),
+  la misma que recibe el agente y abre `telar objeto`, y la ✕ lo quita. Lo escrito a medias no se
+  pierde al abrir otra cosa: sigue ahí, y va sobre lo que esté abierto al enviarlo. No toma el foco sola.
 - Lo que el agente recibe sin que se vea en la terminal se ve en la página: los comentarios sobre sus respuestas dicen
   en la hoja «comentarios» del hilo si van con el próximo mensaje o cuándo le llegaron.
 
@@ -261,9 +329,22 @@ también la prosa del informe de cada pasada: el resumen y el de cada mundo cont
 se muestran las decisiones nuevas, las tareas y lo hecho, y el resumen queda solo en las pasadas viejas, que no traen
 más. El 24 de diciembre, posponer una tarea dejó de correr su plazo: ahora dice desde qué día se muestra (`desde`). Antes, la
 única manera de sacarla de la vista era mentir sobre cuándo vencía. Ese día la pestaña «tareas» dejó de abrir en la lista por
-importancia y abre en la revisión. La lista es ahora un orden más, y no hubo pestaña nueva: la revisión reemplaza a la lista
-como vista de fábrica, con sus mismas filas y teclas. Lo que se abre para una vez también se resta solo: un hilo efímero se cierra al terminar, en vez de quedarse en la
-barra hasta que alguien lo archive. Una configuración que todavía las nombra se sigue leyendo; `telar doctor` avisa que
+importancia y abre en la revisión. La lista quedó como un orden más, y no hubo pestaña nueva: la revisión reemplazó a la lista
+como vista de fábrica, con sus mismas filas y teclas, hasta el 27, en que «lo mío» la reemplazó a ella. El 28, los íconos de orden de
+esa lista salieron: ordena el encabezado de cada columna, como en proyectos, y el menú quedó solo para agrupar. Salió también el botón de cada
+fila para mandarla a un hilo, porque eso lo hace la barra de mensaje. El 25, las barras para escribirle a alguien que tenía cada pantalla (tareas, proyectos, una
+lectura, el calendario, los módulos, la conversación de un hilo) pasaron a ser una sola, siempre abajo, que habla de lo que está
+abierto. Ese día la prioridad llegó a los proyectos con la señal y el menú de los hilos, y salió el «peso» de las iniciativas,
+que decía lo mismo con otra palabra. También el 25, lo que se vende dejó de tener una pestaña propia: la del módulo de productos (su lista, el backlog y el
+tablero de ideas) quedó como pestañas de proyectos, con su misma estructura (la lista, la tabla, el detalle y las columnas
+que se editan), y el módulo se retiró. El tablero no se hizo solo para las ideas: es una vista más de cada pestaña de
+proyectos. Lo que se abre para una vez también se resta solo: un hilo efímero se cierra al terminar, en vez de quedarse en la
+barra hasta que alguien lo archive. Desde el 26 de diciembre es lo de fábrica para el que abre un periódico, y un nombre que quedó
+en el registro sin conversación ni ventana se archiva solo. Ese día también dejó de hacer falta ordenar a mano los hilos
+sueltos: el que corre o escribe en un solo proyecto se vincula solo a él. Donde hay duda telar no elige, propone; y lo que
+la persona deshace no lo vuelve a hacer. El 29 entró «rutinas», la tercera vista de tareas, sin que saliera ninguna pieza: nada en telar
+seguía si lo que se repite se hizo. Lo que reemplaza es seguirlo a mano. No trajo almacén, motor ni aviso: el estado se calcula al
+mirarla. Una configuración que todavía las nombra se sigue leyendo; `telar doctor` avisa que
 sobran.
 
 ## Lo que todavía no cumple
@@ -299,8 +380,9 @@ telar contradice estos principios en varios lugares. Quedan escritos para que se
   la copia puede ser vieja sin decirlo.
 - **La página sabe qué cambió y no lo muestra.** Desde la última vez que se miró, quién hizo qué está en `GET /cambios`;
   ninguna vista se lo dice a la persona.
-- **Muchos hilos fragmentan por sí solos.** Una barra con veinte hilos es una lista de cosas que tiran. telar ordena
-  esa fragmentación y la hace legible. Eliminarla no puede.
+- **Muchos hilos fragmentan por sí solos.** Una barra con veinte hilos es una lista de cosas que tiran. Desde el
+  26 de diciembre de 2026 la barra es una bandeja y muestra solo los que esperan. Siguen siendo veinte trabajos abiertos, y
+  cada uno que termina vuelve a pedir una mirada.
 - **La página abre en «todo».** Sin configuración, el modo de partida es «todo», el que muestra todo sin filtros ni
   topes. [orden-por-modos.md](propuestas/orden-por-modos.md) dice que todo nunca es la vista de partida.
 - **La herramienta tienta.** Mejorar telar con agentes es rápido y da gusto. Cada hora que se va en eso sale del

@@ -57,7 +57,7 @@ NOMBRE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 #: qué campos de cada hilo viajan (el resto —ruta absoluta, sesiones, conversaciones— se queda allá)
 CAMPOS = ("nombre", "atencion", "vivo", "activo", "prioridad", "tiempo", "visto", "relativa", "arquetipo", "remoto",
           "publico", "etiquetas", "padre", "sin_ver", "atencion_desde", "agente", "dormido", "conv_bytes", "conv_crecio",
-          "borradores", "notas", "notas_nuevas", "operando")
+           "borradores", "notas", "notas_nuevas", "operando", "de_unidad", "propuesta")
 #: de uno cuya terminal telar está operando (telar.rotacion.operacion), lo que viaja en `operando`: la barra de su hilo
 OPERANDO = ("operacion", "origen", "paso", "espera", "desde", "paso_desde")
 #: de uno que duerme, lo que viaja en `sueno` (telar.dormir.json_dormido sin su conversación): el modal de la página
@@ -212,25 +212,39 @@ def marcas_de(config) -> dict:
         return {}
 
 
-def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: list[dict] | None = None,
-         vista: str = "", agentes: list[dict] | None = None, marcas: dict | None = None, numeros: dict | None = None) -> dict:
+def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", entrada: str = "",
+         mirando: list[dict] | None = None,
+         vista: str = "", agentes: list[dict] | None = None, marcas: dict | None = None, numeros: dict | None = None,
+         unidades: dict[str, dict] | None = None, proyectos: dict[str, dict] | None = None,
+         esperan: dict[str, set] | None = None, trabajos: dict[str, dict] | None = None) -> dict:
     """La foto de los hilos de este telar, lista para viajar. Los archivados, aparte (`archivados`), con poco: los suyos,
     no los que aquí se archivaron siendo de otra máquina (`dueno`) ni las ventanas que miran a otra. `web`: la dirección de su
-    página, si la sirve (las otras máquinas le reenvían por ahí las terminales de sus hilos). `mirando`: lo que se mira
+    página, si la sirve (las otras máquinas le reenvían por ahí las terminales de sus hilos). `entrada`: por dónde entra
+    la persona a ella, si no es por `web` (la puerta de un servidor); si es la misma, no va. `mirando`: lo que se mira
     aquí, [{maquina, hilo}] (telar.dormir: la máquina de cada uno no lo duerme); None, que no se sabe (no va). `vista`:
     cómo se llama esta máquina en las sesiones con que mira las ventanas de otra (`ver-<n>-<vista>`). `agentes`: sus
     agentes residentes (`agentes_de`); None, no van. `marcas`: las marcas de sus agentes eliminados y traídos de vuelta
     (telar.agentes.marcas_propias), que las otras máquinas respetan mientras su copia del repositorio no trae el
     movimiento; None o vacías, no van. `numeros`: hasta dónde va cada colección aquí (telar.cambios.numeros), para que la
-    otra sepa qué le falta."""
+    otra sepa qué le falta. `unidades`: de cada hilo vinculado a una carpeta, lo que decide si es el de ella
+    (telar.hilo_unidad.publicado); va en su fila, `unidad`, también en la de un archivado, y `unidades` dice que la foto las trae. None, no van.
+    `proyectos`: de qué unidad es cada hilo y cuáles van sin ninguna (telar.hilo_proyecto.de_todos); va en la fila de cada
+    abierto, `proyecto` y `sin_proyecto`. `esperan`: por qué espera a la persona cada uno, de lo que no dice su
+    fila (telar.bandeja.de_mas, con las decisiones de cada uno); con eso, dónde va en la bandeja de la barra (`bandeja`,
+    con sus `decisiones`). None, no va. `trabajos`: a qué hilo se le mandó cada tarea desde aquí
+    (telar.trabajos.para_la_foto); None o vacío, no va."""
+    from telar import bandeja, hilo_proyecto
     from telar.ordenes import _comun
+
+    de_carpeta = unidades or {}
 
     hilos, archivados = [], []
     for h in tel.hilos:
         if h.archivado:
             crudo = _comun.json_hilo(h, tel, con_ficha=False)
             if not crudo.get("remoto") and not crudo.get("dueno"):
-                archivados.append({k: crudo[k] for k in CAMPOS_ARCHIVADO if crudo.get(k) or k == "nombre"})
+                archivados.append({**{k: crudo[k] for k in CAMPOS_ARCHIVADO if crudo.get(k) or k == "nombre"},
+                                   **({"unidad": de_carpeta[h.nombre]} if h.nombre in de_carpeta else {})})
             continue
         crudo = _comun.json_hilo(h, tel, con_ficha=True)
         hilo = {k: crudo.get(k) for k in CAMPOS}
@@ -244,6 +258,12 @@ def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: 
         hilo.update({"conv_bytes": None, "conv_crecio": None, **_conversacion(crudo.get("sesiones"))})
         ficha = crudo.get("ficha") or {}
         hilo["resumen"] = ficha.get("etiqueta") or ficha.get("titulo") or ""
+        if h.nombre in de_carpeta:
+            hilo["unidad"] = de_carpeta[h.nombre]
+        if suyo := (proyectos or {}).get(h.nombre):
+            hilo["proyecto"], hilo["sin_proyecto"] = hilo_proyecto.limpio(suyo["proyecto"]), suyo["sin_proyecto"]
+        if esperan is not None:
+            hilo["bandeja"] = bandeja.de_uno(crudo, esperan.get(h.nombre, ()), bandeja.suyas(esperan, h.nombre))
         hilos.append(hilo)
     salida = {
         "version": VERSION, "maquina": maquina, "telar": version_telar,
@@ -251,6 +271,10 @@ def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: 
         "sesion": getattr(tel, "sesion", ""), "web": web, "hilos": hilos,
         "archivados": sorted(archivados, key=lambda a: str(a.get("actividad") or a.get("visto") or ""), reverse=True)[:MAX_ARCHIVADOS],
     }
+    if entrada and entrada != web:
+        salida["entrada"] = entrada
+    if unidades is not None:
+        salida["unidades"] = True
     if mirando is not None:
         salida["mirando"] = [{"maquina": str(m["maquina"]), "hilo": str(m["hilo"])} for m in mirando]
     if vista:
@@ -259,6 +283,8 @@ def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: 
         salida["agentes"] = agentes
     if marcas:
         salida["agentes_marcas"] = marcas
+    if trabajos:
+        salida["trabajos"] = trabajos
     if numeros:
         from telar import cambios
 
@@ -268,6 +294,8 @@ def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", mirando: 
 
 def _archivado_limpio(a: dict) -> dict:
     """Un archivado de una foto, con solo lo que se sabe leer: textos, etiquetas de texto y una prioridad entera."""
+    from telar import hilo_unidad
+
     limpio: dict = {"nombre": a["nombre"][:200]}
     for k in ("relativa", "padre", "agente", "visto", "actividad"):
         if isinstance(a.get(k), str):
@@ -276,6 +304,8 @@ def _archivado_limpio(a: dict) -> dict:
         limpio["etiquetas"] = [x for x in a["etiquetas"] if isinstance(x, str)][:20]
     if isinstance(a.get("prioridad"), int) and not isinstance(a.get("prioridad"), bool):
         limpio["prioridad"] = a["prioridad"]
+    if unidad := hilo_unidad.publicado_limpio(a.get("unidad")):
+        limpio["unidad"] = unidad
     return limpio
 
 
@@ -290,6 +320,8 @@ def validar(datos: object, de: str) -> dict:
     crudos = datos.get("hilos")
     if not isinstance(crudos, list):
         raise ErrorDeEspejo("la foto no trae una lista de hilos")
+    from telar import bandeja, hilo_proyecto, hilo_unidad
+
     hilos = []
     for h in crudos:
         if not isinstance(h, dict) or not isinstance(h.get("nombre"), str) or not h["nombre"]:
@@ -299,7 +331,7 @@ def validar(datos: object, de: str) -> dict:
                   "agente", "conv_crecio"):
             if limpio.get(k) is not None and not isinstance(limpio[k], str):
                 raise ErrorDeEspejo(f"el campo «{k}» de «{h['nombre']}» no es texto")
-        for k in ("sin_ver", "dormido"):
+        for k in ("sin_ver", "dormido", "de_unidad"):
             if k in limpio and not isinstance(limpio[k], bool):
                 del limpio[k]
         sueno = h.get("sueno")
@@ -310,6 +342,11 @@ def validar(datos: object, de: str) -> dict:
             op = limpio["operando"]
             limpio["operando"] = ({k: op[k][:40] if isinstance(op.get(k), str) else "" for k in OPERANDO}
                                   if isinstance(op, dict) and isinstance(op.get("paso"), str) else None)
+        # la unidad que su máquina le propone (telar.vinculo_solo), en texto
+        if "propuesta" in limpio:
+            p = limpio["propuesta"]
+            limpio["propuesta"] = ({k: p[k][:400] if isinstance(p.get(k), str) else "" for k in ("unidad", "motivo", "cuando")}
+                                   if isinstance(p, dict) and isinstance(p.get("unidad"), str) and p["unidad"] else None)
         # cuántas notas tiene a la vista, y cuántas de un hilo o un agente sin ver (telar.notas_hilo; `borradores`, lo de antes)
         for k in ("borradores", "notas", "notas_nuevas"):
             if k in limpio and (isinstance(limpio[k], bool) or not isinstance(limpio[k], int) or not 0 <= limpio[k] <= 1000):
@@ -320,16 +357,34 @@ def validar(datos: object, de: str) -> dict:
         if "etiquetas" in limpio:
             e = limpio["etiquetas"]
             limpio["etiquetas"] = [x for x in e if isinstance(x, str)][:20] if isinstance(e, list) else []
+        if unidad := hilo_unidad.publicado_limpio(h.get("unidad")):
+            limpio["unidad"] = unidad
+        # de qué unidad es, y si va sin ninguna (un telar de antes no lo manda: entonces no se sabe)
+        if isinstance(h.get("sin_proyecto"), bool):
+            limpio["proyecto"], limpio["sin_proyecto"] = hilo_proyecto.limpio(h.get("proyecto")), h["sin_proyecto"]
+        # dónde va en la bandeja (igual: un telar de antes no lo manda, y lo calcula quien la lee)
+        if suya := bandeja.limpia(h.get("bandeja")):
+            limpio["bandeja"] = suya
         hilos.append(limpio)
     limpia = {
         "version": VERSION, "maquina": de, "telar": str(datos.get("telar", ""))[:20],
         "publicado": str(datos.get("publicado", ""))[:40], "sesion": str(datos.get("sesion", ""))[:60],
         "web": datos["web"] if isinstance(datos.get("web"), str) and WEB.match(datos["web"]) else "", "hilos": hilos,
     }
+    # por dónde entra la persona a su página, si no es por `web`; un telar de antes no lo manda
+    if isinstance(datos.get("entrada"), str) and WEB.match(datos["entrada"]):
+        limpia["entrada"] = datos["entrada"]
     # sus archivados (lo poco que viaja de cada uno); una foto de un telar de antes no los trae
     if isinstance(datos.get("archivados"), list):
         limpia["archivados"] = [_archivado_limpio(a) for a in datos["archivados"][:MAX_ARCHIVADOS]
                                 if isinstance(a, dict) and isinstance(a.get("nombre"), str) and a["nombre"]]
+    if datos.get("unidades") is True:
+        limpia["unidades"] = True
+    # a qué hilo se le mandó cada tarea desde allá (telar.trabajos)
+    from telar import trabajos as mod_trabajos
+
+    if mandadas := mod_trabajos.limpios(datos.get("trabajos")):
+        limpia["trabajos"] = mandadas
     # lo que se mira allá (telar.dormir): solo pares de textos; una foto de un telar de antes no lo trae
     if isinstance(datos.get("mirando"), list):
         limpia["mirando"] = [{"maquina": m["maquina"][:64], "hilo": m["hilo"][:200]} for m in datos["mirando"][:500]
@@ -495,7 +550,7 @@ def leer_todos(config, ahora: float | None = None) -> list[dict]:
             "recibido": recibido, "publicado": datos.get("publicado", ""), "telar": datos.get("telar", ""),
             "sesion": datos.get("sesion", ""), "web": datos.get("web", ""), "hilos": datos.get("hilos", []),
             # lo que se mira allá y cómo se llama en las sesiones con que mira (telar.dormir); sin ellas, no vienen
-            **{k: datos[k] for k in ("mirando", "vista", "agentes", "archivados", "agentes_marcas", "formato")
+            **{k: datos[k] for k in ("mirando", "vista", "agentes", "archivados", "agentes_marcas", "formato", "unidades", "entrada")
                if k in datos},
         })
     return salida
@@ -505,3 +560,11 @@ def web_de(config, maquina: str) -> str:
     """La dirección de la página de otra máquina, de su foto vigente; "" si no sirve una o no está en línea."""
     f = next((x for x in leer_todos(config) if x["nombre"] == maquina), None)
     return f["web"] if f and f["en_linea"] and WEB.match(f.get("web") or "") else ""
+
+
+def entrada_de(config, maquina: str) -> str:
+    """La dirección por la que la persona entra a la página de otra máquina, para un enlace que se le da: su `entrada` o,
+    si no la dice, su `web`. De su última foto, aunque no sea reciente; "" si no sirve una. No es para que una máquina le
+    hable a otra: eso va a `web_de`."""
+    f = next((x for x in leer_todos(config) if x["nombre"] == maquina), {})
+    return next((d for d in (f.get("entrada"), f.get("web")) if d and WEB.match(d)), "")

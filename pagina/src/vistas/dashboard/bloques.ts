@@ -3,15 +3,16 @@
 // lista, con su cuerpo y las tareas que nacieron de él: la lista sigue a la vista y otro clic cambia el que se lee
 // (en una pantalla angosta, solo, en vez de la lista).
 //
-// La pestaña de un módulo con lienzo tiene el pie de lo elegido (pie-elegido.ts), como proyectos y «tareas», con la barra
-// de mensaje (web/mensaje.ts) sobre lo que el lienzo dice que tiene elegido (`window.lienzo.pedir("elegido", {direccion,
-// titulo})`; null lo suelta): escribirle a su hilo, a otro o a uno nuevo, con su contexto. Sin nada elegido, sin pie.
+// Lo que el lienzo de un módulo dice que tiene elegido (`window.lienzo.pedir("elegido", {direccion, titulo})`; null lo
+// suelta) es de lo que habla la barra de mensaje de la página (web/barra-unica.ts) en su pestaña. Sin nada elegido, de la
+// pestaña misma.
 
 import { barraBuscar } from '../../componentes/buscador';
 import type { Elegido } from './pedidos-locales';
 import * as ui from '../../web/ui';
 import * as avisos from '../../web/avisos';
 import * as cli from '../../cli';
+import type { Abierto } from '../../web/barra-unica';
 import { esc } from '../../estilo';
 import { cuerpo, todasDe } from './dia';
 import { mdSimple } from './pagina';
@@ -42,7 +43,7 @@ export class PantallaBloques implements Pantalla {
     private pintado = '';
     /** el aviso de cada bloque que lo da (`aviso` de su página), y el que manda su lienzo mientras se ve (`ponerAviso`) */
     private readonly avisos = new Map<string, string>();
-    /** lo que el lienzo de cada bloque dice que tiene elegido (`ponerElegido`): lo que su pie tiene de contexto */
+    /** lo que el lienzo de cada bloque dice que tiene elegido (`ponerElegido`): de lo que habla la barra de mensaje */
     private readonly elegidos = new Map<string, Elegido>();
 
     readonly acciones: Record<string, Accion> = {
@@ -69,7 +70,13 @@ export class PantallaBloques implements Pantalla {
     constructor(private readonly t: Tablero) {}
 
     /** El bloque y el ítem que se ven («<clave>:<ítem>»): la ficha de una tarea vuelve ahí. */
-    abierto(): string { return `${this.sel}:${this.item ?? ''}`; }
+    itemAbierto(): string { return `${this.sel}:${this.item ?? ''}`; }
+
+    /** Lo que el lienzo del bloque que se ve dice que tiene elegido. */
+    abierto(): Abierto | undefined {
+        const e = this.elegidos.get(this.sel);
+        return e && { llave: e.direccion, direccion: e.direccion, sobre: e.direccion, ...(e.titulo ? { titulo: e.titulo } : {}), clase: 'cosa' };
+    }
 
     /** La fila de la barra que se marca: la del bloque, o la de la pestaña fija si es una subpestaña suya. */
     pestanaMarcada(): string { const d = this.dentroDelAbierto(); return d ? pestanaDeSeccion(d) : `bloque:${this.sel}`; }
@@ -100,23 +107,15 @@ export class PantallaBloques implements Pantalla {
         this.t.pintar(b ? this.html(b) : ['<div class="vacio">ese bloque ya no está en la configuración</div>'], b ? this.barraDe(b) : {});
     }
 
-    /** Lo que el lienzo de un bloque dice que tiene elegido (null: nada): su pie, con la barra de mensaje sobre eso. Si
-     *  se ve, se cambia solo el pie (el lienzo no se repinta: perdería lo que se hace en él). Por qué no, o undefined. */
+    /** Lo que el lienzo de un bloque dice que tiene elegido (null: nada): de eso habla la barra de mensaje. El lienzo no se
+     *  repinta (perdería lo que se hace en él). Por qué no, o undefined. */
     ponerElegido(clave: string, e: Elegido | null): string | undefined {
         if (!this.declarados.some(b => b.clave === clave)) return `no hay una pestaña «${clave}»`;
         const antes = this.elegidos.get(clave);
         if (antes?.direccion === e?.direccion && antes?.titulo === e?.titulo) return undefined;
         if (e) this.elegidos.set(clave, e); else this.elegidos.delete(clave);
-        if (this.t.pantalla === 'bloque' && this.sel === clave) this.t.parcial('bloque-pie', this.pieDe(clave));
+        if (this.t.pantalla === 'bloque' && this.sel === clave) this.t.cambioAbierto?.();
         return undefined;
-    }
-
-    /** El pie de la pestaña de un bloque: la barra de mensaje sobre lo elegido en su lienzo; "" sin nada elegido. La
-     *  barra la da el tablero (`pieDeMensaje`): este archivo no carga la de mensaje, que necesita el navegador al cargarse
-     *  (y pruebas/lienzo-quieto.mjs lo corre en Node). */
-    private pieDe(clave: string): string {
-        const e = this.elegidos.get(clave);
-        return e ? this.t.pieDeMensaje?.(e.direccion, e.titulo || e.direccion) ?? '' : '';
     }
 
     /** El aviso de un bloque («3 chats sin leer»): un punto en su fila del dashboard; "" si no hay. */
@@ -215,8 +214,7 @@ export class PantallaBloques implements Pantalla {
             // ¿sigue pendiente? Lo dice la lista de tareas de ahora (el estado que trae el ítem
             // puede ser de antes); sin ella todavía, el estado del ítem
             const d = this.t.dia();
-            const vivas = d ? new Set(todasDe(d).filter(q => !this.t.tareas.decididas.has(q.fila.id || q.ref))
-                .map(q => `${q.fila.proveedor}:${q.fila.id || q.ref}`)) : undefined;
+            const vivas = d ? new Set(todasDe(d).map(q => `${q.fila.proveedor}:${q.fila.id || q.ref}`)) : undefined;
             const pendiente = (t: { proveedor: string; id: string; estado?: string }) =>
                 vivas ? vivas.has(`${t.proveedor}:${t.id}`) : !/^(hecha|cerrada|descartada|cancelada)$/.test(t.estado ?? '');
             // un ítem es una fila; un clic lo muestra con sus tareas (procesarlo en un hilo es un botón de ahí)
@@ -260,8 +258,6 @@ export class PantallaBloques implements Pantalla {
                 if (abierta) idx.slice(1).forEach(k => h.push(fila(items[k], k, { hijo: true })));
             }
             if (solo && items.length && !mostrados) h.push('<div class="vacio">ningún correo con tareas pendientes</div>');
-            // con lienzo, el pie de lo que tiene elegido (vacío hasta que lo diga): se cambia solo, sin repintar el lienzo
-            if (otros && (leido.pagina?.bloques ?? []).some(x => x.lienzo)) h.push(`<div id="bloque-pie">${this.pieDe(b.clave)}</div>`);
         }
         h.push('</section>');
         return h;
@@ -330,20 +326,7 @@ export class PantallaBloques implements Pantalla {
             }
         }
         h.push('<h2>Tareas<small>las que nacieron de este correo o de otro mensaje de su conversación</small></h2>');
-        if (!x.tareas?.length) h.push('<div class="fila dim">ninguna</div>');
-        // las pendientes, con la misma fila que «tareas» (✓ ◉ ▶ ⋯, fecha, responsable): se responde en
-        // Gmail y se vuelve aquí a cerrarla. Las que ya no están pendientes, en una línea, a su ficha
-        const d = this.t.dia();
-        const vivas = (d ? todasDe(d) : []).filter(q => !this.t.tareas.decididas.has(q.fila.id || q.ref));
-        h.push('<div class="tareas-sueltas">');
-        for (const t of x.tareas ?? []) {
-            const p = vivas.find(q => q.fila.proveedor === t.proveedor && (q.fila.id === t.id || q.ref === t.id));
-            if (p) { h.push(this.t.tareas.filaTarea(p, !!p.avance && !!p.fila.ficha)); continue; }
-            const valor = esc(JSON.stringify([t.proveedor, t.id, t.id]));
-            h.push(`<div class="fila clic" data-accion="tarea" data-valor="${valor}" title="clic: su ficha">`
-                + `<span class="dim">${esc(t.id)}</span>&nbsp; <span class="dim">ya no está pendiente</span></div>`);
-        }
-        h.push('</div>');
+        h.push(this.t.sueltas.html(x.tareas ?? []));
         if (x.mensaje) {
             // por la instrucción: su mensaje ya escrito y «un hilo nuevo» elegido, y se puede cambiar antes de mandarlo
             h.push('<h2>Procesar</h2>');

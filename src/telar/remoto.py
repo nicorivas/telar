@@ -434,8 +434,10 @@ def abrir(ctx, tel, nombre: str, remoto: Remoto, *, relativa: str = "", sesion: 
     retoma (`--resume`). Devuelve la dirección del hilo allá.
     """
     from telar import agente as mod_agente
+    from telar import hilo_unidad
     from telar.agente import lanzar
 
+    relativa = hilo_unidad.relativa_de_trabajo(ctx.config, relativa)
     if sesion and vive(remoto, sesion):
         traer(tel, remoto, sesion, nombre, foco=True)
         return sesion

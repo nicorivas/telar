@@ -52,6 +52,8 @@ ORDEN = perfil_yaml.ORDEN
 COLECCION = "perfiles"
 #: lo que no se declara desde aquí, y por qué
 A_MANO = {"al_cambiar": "es una orden que corre al cambiarlo: se escribe a mano en el perfil",
+          "capas": "se escribe a mano en el perfil: dice de qué otros campos sale su valor",
+          "de_sus_tareas": "se escribe a mano en el perfil: cambia de quién son las tareas",
           "escribir": "es de los campos de un módulo"}
 
 
@@ -121,7 +123,8 @@ def para_la_configuracion(ctx) -> list[dict]:
     estado_propio y plazo_propio (si los declara), campos}. Cada campo, su declaración (telar.campos.declaracion) con su
     `clave`; `de`, de dónde sale: `campos` (el arquetipo), `local`, `areas` o `iniciativas`; y `fijo`, por qué no se cambia
     aquí. Si sus valores salen de un archivo, su `fuente` lleva además la `version` de ese archivo y `se_cambia`, si se cambian
-    desde aquí (también los de las `areas`, que por lo demás son fijas), y un valor fijo, `fijo`: por qué, o true. El tipo (`lista`) no va: es de telar."""
+    desde aquí (también los de las `areas`, que por lo demás son fijas), y un valor fijo, `fijo`: por qué, o true. El tipo (`lista`) y la `prioridad` que
+    el arquetipo no declara no van: son de telar, iguales en todos."""
     from telar import estado_propio, lectura, listas, vinetas
 
     config = ctx.config
@@ -139,7 +142,7 @@ def para_la_configuracion(ctx) -> list[dict]:
             de_local = _campos_de(local, a.nombre)
             suyos = []
             for c in campos.declarados(ctx, a):
-                if c.clave == "lista" and c.clave not in propios:
+                if c.clave in ("lista", "prioridad") and c.clave not in propios:
                     continue
                 de = ("local" if c.clave in de_local else "campos") if c.clave in propios else "areas" if c.clave == "area" else "iniciativas"
                 fijo = _fijo(c, de)
@@ -397,6 +400,11 @@ def agregar(ctx, repo: str, arquetipo: str, clave: str, declaracion: dict, versi
     def hacer(texto: str, a, local: dict) -> str:
         if any(c.clave == clave for c in a.campos):
             raise ErrorDeServicio(f"«{arquetipo}» ya declara un campo «{clave}»", 409)
+        if clave in a.ignorados:
+            raise ErrorDeServicio(f"«{arquetipo}» ya declara «{clave}», con algo que este telar no conoce: actualiza telar, o corrígelo a "
+                                  "mano en su perfil", 409)
+        if clave in a.apagados:
+            raise ErrorDeServicio(f"«{arquetipo}» tiene apagado «{clave}» (`{clave}: false`): se saca a mano de su perfil", 409)
         return perfil_yaml.con_campo(texto, arquetipo, clave, nueva)
     return _escribir(ctx, repo, arquetipo, clave, hacer, version, **como)
 

@@ -53,12 +53,13 @@ export const FICHAS: Ficha[] = [
     {
         clave: 'pulso', nombre: 'lo hecho', nivel: 'conjuntos', que: 'lo que los agentes hicieron solos y no has visto',
         abre: 'Los agentes trabajan sin que nadie los mire. Lo hecho dice qué hicieron. Es una línea bajo la franja con lo que hay que decidir, cuántas '
-            + 'cosas más y de quiénes, y una ventana que se lee por su forma: decidir, tareas, hecho y fuentes.',
+            + 'cosas más y de quiénes, y una ventana que se lee por su forma: decidir, tareas, hecho y fuentes. '
+            + 'Otra vista con pasadas tiene su propia línea; la de un ciclo nocturno dice lo que falló y lo que hay que corregir.',
         reglas: ['Visto, queda tenue. No desaparece.', 'Solo sube lo que vale la pena saber: lo demás queda en la historia de cada objeto.',
             'La pasada que no cambió nada ocupa una línea.',
             'No lleva prosa. Una decisión se muestra como está ahora, y un clic la contesta.',
             'Lo que esperaba de antes no se repite aquí: está en táctica.'],
-        hecho: ['ventana', 'icono', 'botones', 'item'],
+        hecho: ['ventana', 'icono', 'botones', 'item', 'direccion'],
         deudas: [{ de: 'tactica', por: 'la línea de una decisión (`filaDecision`) vive en el archivo de la vista; es de la decisión' },
             { de: 'decisiones', por: 'la línea de una ya cerrada (`filaCerrada`) vive en el archivo de la pestaña; es de la decisión' }],
         archivos: ['src/componentes/pulso.ts', 'src/web/pulso.ts', 'media/css/pulso.css'],
@@ -78,7 +79,7 @@ export const FICHAS: Ficha[] = [
         reglas: ['Todas sus filas son ítems, en una sola grilla: la prioridad, el estado, la máquina y el nombre.',
             'Un hijo va bajo su padre, corrido.', 'El archivo es un submenú de los hilos, porque un hilo archivado sigue siendo un hilo.',
             'En el teléfono ocupa la pantalla entera y es la primera vista.'],
-        hecho: ['seccion', 'avisos', 'pulso', 'item', 'senal', 'nuevo'],
+        hecho: ['seccion', 'avisos', 'pulso', 'item', 'senal', 'prioridad', 'nuevo'],
         archivos: ['src/vistas/hilos.ts', 'src/vistas/hilos-familia.ts', 'src/vistas/hilos-vecino.ts', 'media/css/hilos.css'],
     },
     {
@@ -94,11 +95,11 @@ export const FICHAS: Ficha[] = [
         archivos: ['src/componentes/pantalla.ts', 'src/componentes/operando.ts', 'media/css/pantalla.css'],
     },
     {
-        clave: 'pie', nombre: 'el pie de lo elegido', nivel: 'conjuntos', que: 'al pie de la pantalla: qué se le hace a lo elegido y a quién escribirle',
-        abre: 'Se elige arriba y se actúa abajo. El pie lleva dos filas: las acciones de lo elegido y la barra para escribirle a alguien sobre ello. Está en el '
-            + 'mismo lugar en toda vista que tenga algo elegido. Sin nada elegido, no hay pie.',
-        reglas: ['Primero las acciones, después el mensaje. Cada fila con su línea arriba, de borde a borde.',
-            'La conversación sobre lo elegido, si la hay, se abre encima de las acciones.'],
+        clave: 'pie', nombre: 'el pie de lo elegido', nivel: 'conjuntos', que: 'al pie de la pantalla: qué se le hace a lo elegido',
+        abre: 'Se elige arriba y se actúa abajo. El pie lleva las acciones de lo elegido, en el mismo lugar en toda '
+            + 'vista que tenga algo elegido. Sin nada elegido, no hay pie. Debajo está siempre la barra de mensaje de la página, que habla de lo elegido.',
+        reglas: ['Primero las acciones, después la barra de mensaje. Cada fila con su línea arriba, de borde a borde.',
+            'La conversación sobre lo elegido, si la hay, se abre encima de la barra.'],
         hecho: ['casillas', 'mensaje', 'botones'], archivos: ['src/vistas/dashboard/pie-elegido.ts'],
     },
     {
@@ -140,7 +141,7 @@ export const FICHAS: Ficha[] = [
             + 'número. El de ahora está encendido y los demás esperan.',
         reglas: ['Lo elegido a mano dura hasta el próximo cambio del horario, y la ventana lo dice.', 'Volver al horario está al pie.'],
         hecho: ['ventana', 'eleccion', 'modo-mundo', 'circulo', 'botones'],
-        archivos: ['src/componentes/mundos-ventana.ts', 'src/web/mundos-ventana.ts', 'src/componentes/arte.ts', 'src/componentes/arte', 'media/css/mundos.css'],
+        archivos: ['src/componentes/mundos-ventana.ts', 'src/web/mundos-ventana.ts', 'src/componentes/partida.ts', 'src/web/partida.ts', 'src/componentes/arte.ts', 'src/componentes/arte', 'media/css/mundos.css'],
     },
     {
         clave: 'modos-ventana', nombre: 'ventana de modos', nivel: 'conjuntos', padre: 'ventana', que: 'elegir la actitud con que se mira',

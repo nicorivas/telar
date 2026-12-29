@@ -3,7 +3,7 @@
     telar periodicos                              la lista: cuándo, qué, la próxima y la última corrida
     telar periodicos log <nombre> [--lineas N]    lo que escribió en sus últimas corridas
     telar periodicos nuevo <nombre> --cuando "0 9 * * 1-5" --comando "~/bin/resumen"
-    telar periodicos nuevo <nombre> --cuando "0 */2 * * *" --mensaje "/correo" --hilo "✉ correo" [--max 2] [--padre Secretaría] [--efimero si]
+    telar periodicos nuevo <nombre> --cuando "0 */2 * * *" --mensaje "/correo" --hilo "✉ correo" [--max 2] [--de secretaria | --padre Faro] [--efimero no]
     telar periodicos nuevo <nombre> --cuando "30 20 * * 0-4" --mensaje "/planear" --agente secretaria --despues retro-dia
     telar periodicos nuevo <nombre> --al cambio:tareas --que completar [--quien '!hilo:Faro'] --comando "~/bin/tablero"
     telar periodicos editar <nombre> [--cuando …] [--comando …|--mensaje …] [--hilo …] [--descripcion …]
@@ -70,10 +70,14 @@ def _analizador():
     p.add_argument("--mensaje", default=None, help="un prompt: abre un hilo con el agente")
     p.add_argument("--agente", default=None, help="con --mensaje: encargárselo a ese agente residente (su carpeta)")
     p.add_argument("--hilo", default=None, help="con --mensaje: el nombre del hilo")
-    p.add_argument("--padre", default=None, help="con --mensaje y sin --agente: el hilo del que cuelga cada hilo que abre (vacío: ninguno)")
+    p.add_argument("--de", default=None, metavar="AGENTE",
+                   help="con --mensaje y sin --agente: el agente residente del que es cada hilo que abre (su ícono, su mundo y "
+                        "sus etiquetas), sin colgar de él (vacío: ninguno)")
+    p.add_argument("--padre", default=None,
+                   help="con --mensaje y sin --agente: el hilo del que cuelga cada hilo que abre, el de un proyecto (vacío: ninguno)")
     p.add_argument("--max", type=int, default=None, help="con --mensaje: cuántos abiertos a la vez, como mucho")
     p.add_argument("--efimero", choices=("si", "no"), default=None,
-                   help="con --mensaje y sin --agente: cada hilo que abre se cierra solo, archivado, al terminar")
+                   help="con --mensaje y sin --agente: cada hilo que abre se cierra solo, archivado, al terminar (de fábrica, sí)")
     p.add_argument("--arg", action="append", default=None, help="con --mensaje: un argumento más para el agente")
     p.add_argument("--carpeta", default=None, help="dónde corre (por defecto, el hogar)")
     p.add_argument("--descripcion", default=None, help="para qué es, en una línea")
@@ -274,8 +278,8 @@ def _aqui(ctx, o) -> int:
         p = mod.Proceso(nombre=o.nombre, cuando=o.cuando or "", al=o.al or "", **_filtros(o),
                         pausa=mod.PAUSA if o.pausa is None else o.pausa,
                         por_hora=mod.POR_HORA if o.por_hora is None else o.por_hora, comando=o.comando or "", mensaje=o.mensaje or "",
-                        agente=o.agente or "", padre=o.padre or "",
-                        hilo=o.hilo or "", max_abiertos=o.max or 1, efimero=o.efimero == "si", argumentos=tuple(o.arg or ()),
+                        agente=o.agente or "", de=o.de or "", padre=o.padre or "",
+                        hilo=o.hilo or "", max_abiertos=o.max or 1, efimero=None if o.efimero is None else o.efimero == "si", argumentos=tuple(o.arg or ()),
                         carpeta=o.carpeta or "", descripcion=o.descripcion or "", activo=not o.pausado,
                         despues=_despues(o.despues, archivo))
         p.validar()
@@ -284,7 +288,7 @@ def _aqui(ctx, o) -> int:
     elif o.verbo == "editar":
         _requerir(archivo, o.nombre)
         campos = {k: v for k, v in (("cuando", o.cuando), ("al", o.al), ("pausa", o.pausa), ("por_hora", o.por_hora), ("comando", o.comando), ("mensaje", o.mensaje), ("agente", o.agente),
-                                     ("hilo", o.hilo), ("padre", o.padre), ("max_abiertos", o.max), ("argumentos", o.arg),
+                                     ("hilo", o.hilo), ("de", o.de), ("padre", o.padre), ("max_abiertos", o.max), ("argumentos", o.arg),
                                      ("carpeta", o.carpeta), ("descripcion", o.descripcion)) if v is not None}
         campos.update(_filtros(o))
         if o.sin_args:
@@ -296,7 +300,7 @@ def _aqui(ctx, o) -> int:
         if o.efimero is not None:
             campos["efimero"] = o.efimero == "si"
         if not campos:
-            return _comun.queja("¿qué cambio? --cuando, --al, --que, --direccion, --quien, --pausa, --por-hora, --comando, --mensaje, --agente, --hilo, --padre, --max, --efimero, --arg, --sin-args,"
+            return _comun.queja("¿qué cambio? --cuando, --al, --que, --direccion, --quien, --pausa, --por-hora, --comando, --mensaje, --agente, --hilo, --de, --padre, --max, --efimero, --arg, --sin-args,"
                                 " --carpeta, --descripcion, --activo, --despues, --sin-despues")
         mod.cambiar(archivo, o.nombre, **campos)
         hecho = f"{o.nombre}: cambiado ({', '.join(campos)})"

@@ -1,8 +1,9 @@
 // Prueba de quién se ve en la barra de hilos y cómo se anida (src/vistas/hilos-familia.ts), y de la barra de verdad que lo
 // usa (src/vistas/hilos.ts), dibujada en Node con hilos de mentira. El hilo que se mira (el mostrado) se ve aunque el mundo
-// o el modo puestos lo dejen afuera, y con él su familia: sus padres, para quedar anidado, y sus descendientes, que salen
-// de «de personal». Ahí adentro, cada hijo va bajo su padre, como en HILOS. Y el agente de un hijo que se mira, aunque su
-// hilo sea de otro mundo. Corre en Node, sin página: npm run prueba:barra
+// o el modo puestos lo dejen afuera, y con él su familia: sus padres, para quedar anidado, y sus descendientes. Lo demás de
+// otro mundo no se ve, no se cuenta y no se nombra. Cada hijo va bajo su padre; de un agente
+// residente no cuelga nadie. Y la bandeja (src/vistas/hilos-bandeja.ts): a la vista lo que espera a la persona, y lo demás tras
+// contadores. Corre en Node, sin página: npm run prueba:barra
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync } from 'node:fs';
@@ -36,39 +37,37 @@ assert.deepEqual([...F.familiaDe('Otro', PADRES)], ['Otro'], 'uno que no se cono
 assert.deepEqual(orden(F.familiaDe('a', new Map([['a', 'b'], ['b', 'a'], ['c', 'a']]))), ['a', 'b', 'c']);
 assert.deepEqual(orden(F.familiaDe('a', new Map([['a', 'a']]))), ['a'], 'padre de sí mismo');
 
-// ── 2. dónde va cada uno: el mundo puesto es el trabajo; el modo muestra solo «cliente» (y lo sin etiquetas) ──
+// ── 2. quién se ve: el mundo puesto es el trabajo; el modo muestra solo «cliente» (y lo sin etiquetas) ──
 
 const MUNDO = { Telar: 'personal', Links: 'personal', Contestadas: 'personal', Nieto: 'personal', Faro: 'trabajo', Molino: 'personal' };
 const criterio = (mostrado, o = {}) => ({ mostrado, padres: PADRES, etiquetas: o.etiquetas ?? new Map(), agentes: o.agentes,
     modo: et => !et.length || et.includes('cliente'), mundo: mu => !mu || mu === 'trabajo' });
-const lugares = (mostrado, o) => {
+const seVen = (mostrado, o) => {
     const r = F.repartir(criterio(mostrado, o));
-    return Object.fromEntries(Object.keys(MUNDO).map(n => [n, r.donde(n, undefined, MUNDO[n])]));
+    return Object.keys(MUNDO).filter(n => r.seVe(n, undefined, MUNDO[n]));
 };
-assert.deepEqual(lugares(undefined), { Telar: 'fuera', Links: 'fuera', Contestadas: 'fuera', Nieto: 'fuera', Faro: 'lista', Molino: 'fuera' },
-    'sin mostrado: lo personal, en «de personal»');
-assert.deepEqual(lugares('Telar'), { Telar: 'lista', Links: 'lista', Contestadas: 'lista', Nieto: 'lista', Faro: 'lista', Molino: 'fuera' },
-    'Telar se mira: sube con sus hijos y su nieto (el caso real)');
-assert.deepEqual(lugares('Links'), { Telar: 'lista', Links: 'lista', Contestadas: 'fuera', Nieto: 'lista', Faro: 'lista', Molino: 'fuera' },
-    'un hijo se mira: sube con su padre (para quedar anidado) y su hijo; su hermano no');
+assert.deepEqual(seVen(undefined), ['Faro'], 'sin mostrado: lo personal no se ve');
+assert.deepEqual(seVen('Telar'), ['Telar', 'Links', 'Contestadas', 'Nieto', 'Faro'], 'Telar se mira: se ve con sus hijos y su nieto (el caso real)');
+assert.deepEqual(seVen('Links'), ['Telar', 'Links', 'Nieto', 'Faro'],
+    'un hijo se mira: con su padre (para quedar anidado) y su hijo; su hermano no');
 // el modo: Links con etiquetas propias que el modo no muestra, y Nieto sin propias, que hereda las de Links
 {
     const etiquetas = new Map([['Links', ['casa']]]);
-    assert.deepEqual(lugares(undefined, { etiquetas }), { Telar: 'fuera', Links: '', Contestadas: 'fuera', Nieto: '', Faro: 'lista', Molino: 'fuera' },
-        'el modo esconde a Links y a Nieto, que hereda sus etiquetas');
-    assert.deepEqual(lugares('Telar', { etiquetas }), { Telar: 'lista', Links: 'lista', Contestadas: 'lista', Nieto: 'lista', Faro: 'lista', Molino: 'fuera' },
-        'mirando a Telar, el modo tampoco los esconde');
     const r = F.repartir(criterio(undefined, { etiquetas }));
-    assert.equal(r.donde('Links', ['cliente'], 'personal'), 'fuera', 'las etiquetas que se le pasan mandan sobre las sabidas');
+    assert.ok(!r.seVe('Links', undefined, 'trabajo') && !r.seVe('Nieto', undefined, 'trabajo'), 'el modo esconde a Links y a Nieto, que hereda sus etiquetas');
+    assert.ok(r.seVe('Links', ['cliente'], 'trabajo'), 'las etiquetas que se le pasan mandan sobre las sabidas');
+    assert.deepEqual(seVen('Telar', { etiquetas }), ['Telar', 'Links', 'Contestadas', 'Nieto', 'Faro'], 'mirando a Telar, el modo tampoco los esconde');
 }
-// los hijos de un agente cuelgan de él (diga lo que diga su `padre`): mirar uno trae al agente
+// de un agente no cuelga nadie: el que todavía lo tiene de padre no lo trae a su familia, ni él a ese
 {
-    const padres = new Map([...PADRES, ['Secretaría', ''], ['Secretaría › T454 el test', 'Telar'], ['Encargo', 'Secretaría › T454 el test']]);
-    const familia = m => orden(F.repartir({ ...criterio(m, { agentes: ['Secretaría'] }), padres }).familia);
-    assert.deepEqual(familia('Secretaría › T454 el test'), ['Encargo', 'Secretaría', 'Secretaría › T454 el test'], 'el hijo de un agente: el agente, no Telar');
-    assert.deepEqual(familia('Encargo'), ['Encargo', 'Secretaría', 'Secretaría › T454 el test'], 'el hijo del hijo: hasta el agente');
-    assert.deepEqual(familia('Secretaría › T9 nuevo'), ['Secretaría', 'Secretaría › T9 nuevo'], 'uno que todavía no está en la lista');
-    assert.ok(!familia('Telar').includes('Secretaría › T454 el test'), 'se dibuja bajo su agente, no bajo Telar');
+    const padres = new Map([...PADRES, ['Secretaría', ''], ['Secretaría › T454 el test', ''], ['Encargo', 'Secretaría'], ['Torre', 'Encargo']]);
+    const etiquetas = new Map([['Secretaría', ['casa']]]);
+    const r = m => F.repartir({ ...criterio(m, { agentes: ['Secretaría'], etiquetas }), padres });
+    const familia = m => orden(r(m).familia);
+    assert.deepEqual(familia('Secretaría › T454 el test'), ['Secretaría › T454 el test'], 'el de una tarea del agente: él solo');
+    assert.deepEqual(familia('Encargo'), ['Encargo', 'Torre'], 'el que cuelga de un agente, de antes: con los suyos y sin el agente');
+    assert.deepEqual(familia('Secretaría'), ['Secretaría'], 'el agente, sin ellos');
+    assert.ok(!r().seVe('Encargo', undefined, 'trabajo'), 'sus etiquetas sí las hereda');
 }
 
 // ── 3. anidar: cada fila bajo su padre ──
@@ -84,6 +83,23 @@ assert.deepEqual(lugares('Links'), { Telar: 'lista', Links: 'lista', Contestadas
     assert.deepEqual(ver([fila('X'), fila('X', 'Y'), fila('Y')]), ['X', 'Y'], 'dos con el mismo nombre: el primero');
 }
 
+// ── 3b. los sin proyecto, aparte; y si el nombre de un hilo ya dice su unidad ──
+
+{
+    const fila = (nombre, o = {}) => ({ nombre, ...o });
+    const r = F.apartar([fila('Faro', { p: 1 }), fila('Suelto', { sin: 1 }), fila('Links', { p: 1, padre: 'Faro' }), fila('Efímero', { padre: 'Suelto' }),
+        fila('De un agente'), fila('Con proyecto', { p: 1, padre: 'Suelto' }), fila('A', { padre: 'B' }), fila('B', { padre: 'A' })],
+    f => f.nombre, f => f.padre, f => !!f.sin, f => !!f.p);
+    assert.deepEqual(r.sin.map(f => f.nombre), ['Suelto', 'Efímero'], 'el suelto y, bajo él, el que no cuenta');
+    assert.deepEqual(r.de.map(f => f.nombre), ['Faro', 'Links', 'De un agente', 'Con proyecto', 'A', 'B'], 'los demás, en su orden; un ciclo no lo cuelga');
+    const n = (v, nombre, ruta = 'obras/x') => F.nombraUnidad(v, { nombre, ruta });
+    assert.ok(n('Faro', 'Faro del norte') && n('faro: el techo', 'Faro') && n('Bitacora', 'Bitácora'), 'una parte del título, o el título entero');
+    assert.ok(n('Muelle nuevo', 'Astillero · Muelle nuevo') && !n('Astillero', 'Astillero · Muelle nuevo'), 'el título sí; solo el cliente, no');
+    assert.ok(n('casa azul', 'Otra cosa', 'obras/casa-azul') && n('I01', 'Lámpara', 'x/backlog/I01.md'), 'o su carpeta, o su archivo');
+    assert.ok(!n('Lino', 'Molino') && !n('Pintar', 'Faro') && !n('◌', 'Faro'), 'por palabras enteras');
+    assert.deepEqual(F.delMundoPrimero([{ mundo: 'a' }, { mundo: 'b' }, {}], 'b').map(x => x.mundo), ['b', 'a', undefined]);
+}
+
 // ── 4. la barra de verdad (src/vistas/hilos.ts), en Node ──
 
 const almacen = new Map();
@@ -92,8 +108,12 @@ globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEv
 const P = await armar('pagina', `export { BarraHilos } from './src/vistas/hilos'; export { modelo } from './src/modelo';
     export * as mundo from './src/web/mundo'; export * as buscadorHilos from './src/web/buscador-hilos';
     export { PantallaAgentes } from './src/vistas/dashboard/agentes'; export { I } from './src/web/iconos';
-    export * as globo from './src/web/globo';`);
+    export * as globo from './src/web/globo'; export * as modos from './src/web/modos';`);
 const { modelo, mundo } = P;
+/** Cómo se ve HILOS: la lista entera (`todos`, donde se prueba quién se ve y cómo se anida) o la bandeja (la sección 8). */
+const lista_ = como => { P.modos.puesto().valores.hilos = como; };
+assert.equal(P.modos.valor('hilos'), 'bandeja', 'de fábrica');
+lista_('todos');
 
 const hilo = (nombre, o = {}) => ({ id: `@${nombre.length}`, nombre, vivo: true, activo: false, archivado: false, vinculado: true,
     ruta: `/casa/${nombre}`, relativa: nombre.toLowerCase(), prioridad: 0, atencion: 'ninguna', visto: null, tiempo: 0, sesiones: [], ...o });
@@ -115,7 +135,7 @@ assert.equal(mundo.puesto().mundo, 'trabajo');
 /** La barra como texto: una línea por fila, con un «·» por nivel; las de otra máquina con su «máquina:»; las cabeceras y
  *  los submenús entre corchetes. */
 const barra = (mostrado, otras = []) => {
-    const recordado = { 'telar.cabeceras': { __otros_mundos: true } };
+    const recordado = {};
     const b = new P.BarraHilos();
     b.estado = { get: k => recordado[k], update: async () => {} };
     b.mostrado = mostrado; b.otras = otras;
@@ -130,37 +150,91 @@ const barra = (mostrado, otras = []) => {
 };
 const desde = (filas, desdeAqui) => filas.slice(filas.indexOf(desdeAqui));
 
-// sin mirar nada de lo personal: HILOS trae a Faro; «de personal», a Telar con sus hijos anidados (antes iban planos), y
-// el agente, de otro mundo, no se ve (ni su hijo)
-assert.deepEqual(desde(barra('Faro'), '[__hilos]'),
-    ['[__hilos]', 'Faro', '[__otros_mundos]', 'Telar', '·Links', '··Nieto', '·Contestadas', 'Molino']);
+// de qué unidad es cada uno, y los que no son de ninguna, en su grupo
+{
+    const antes = modelo.hilos;
+    const faro = { ruta: 'obras/faro', nombre: 'Faro', tipo: 'obra', icono: 'chispa', mundo: 'trabajo' };
+    modelo.hilos = [hilo('Suelto', { sin_proyecto: true, vinculado: false, relativa: '.' }),
+        hilo('Faro', { mundo: 'trabajo', proyecto: faro }), hilo('Techo', { mundo: 'trabajo', proyecto: faro, padre: 'Faro' }),
+        hilo('Pintar', { mundo: 'trabajo', proyecto: faro }), hilo('Secretaría', { agente: 'secretaria' }),
+        hilo('Apuntes', { sin_proyecto: true, relativa: 'docs' }), hilo('Efímero', { padre: 'Apuntes', vinculado: false }),
+        hilo('Diario', { mundo: 'personal', sin_proyecto: true }),
+        hilo('Mixto', { proyecto: { ruta: 'casa/patio', nombre: 'Patio', tipo: 'obra', icono: 'chispa', mundo: 'personal' } })];
+    const otras = [{ nombre: 'servidor', en_linea: true, edad: 0, hilos: [
+        { nombre: 'Lejos', vivo: true, relativa: 'notas', sin_proyecto: true, proyecto: null }, { nombre: 'De antes', vivo: true },
+        { nombre: 'Luz', vivo: true, sin_proyecto: false, proyecto: faro }] }];
+    assert.deepEqual(desde(barra('Faro', otras), '[__hilos]'), ['[__hilos]', 'Faro', '·Techo', 'Pintar', 'Mixto', 'servidor:De antes', 'servidor:Luz',
+        '[__sin_proyecto]', 'Suelto', 'Apuntes', '·Efímero', 'servidor:Lejos'], 'los sueltos al final, sin los de otro mundo');
+    const b = new P.BarraHilos(); const guardado = {};
+    b.estado = { get: k => guardado[k], update: async (k, v) => { guardado[k] = v; } }; b.mostrado = 'Faro'; b.otras = otras;
+    const fila = n => b.html().split('<div class="item').find(x => x.includes(`data-hilo="${n}"`) || x.includes(`|${n}"`));
+    const texto = n => /<span class="item-texto">(.*?)<span class="item-fin">/s.exec(fila(n))[1];
+    for (const n of ['Faro', 'Techo', 'Pintar', 'Luz']) assert.ok(texto(n).includes(P.I.chispa), `${n}: el ícono de su tipo`);
+    assert.doesNotMatch(texto('Faro'), /item-sufijo/, 'su nombre ya la nombra');
+    assert.doesNotMatch(texto('Techo'), /item-sufijo/, 'cuelga de uno de la misma');
+    assert.match(texto('Pintar'), /item-sufijo tono-tenue"[^>]*>Faro</);
+    assert.match(texto('Luz'), /item-sufijo tono-tenue"[^>]*>Faro</);
+    assert.match(fila('Techo'), /obra: Faro/, 'en el globo, siempre');
+    assert.doesNotMatch(fila('Mixto'), /Patio/, 'una unidad de otro mundo no se nombra');
+    assert.match(texto('Apuntes'), /en docs</); assert.match(fila('Apuntes'), /en docs, sin proyecto/);
+    assert.doesNotMatch(texto('Suelto'), /item-sufijo/);
+    const cabeza = () => b.html().split('<div class="item').find(x => x.includes('data-id="__sin_proyecto"'));
+    assert.match(cabeza(), />3</, 'cuenta los sueltos (no el efímero, ni el de otro mundo)');
+    assert.ok(cabeza().includes('tono-atencion') && cabeza().includes(P.I.alerta), 'con su aviso');
+    assert.match(fila('Suelto'), /item-fin.*data-accion="vincular"[^>]*data-id="Suelto".*item-acciones/s, 'vincularlo, siempre a la vista');
+    assert.ok(!fila('Faro').includes('data-accion="vincular"') && !fila('Efímero').includes('data-accion="vincular"') && !fila('Lejos').includes('data-accion="vincular"'));
+    b.buscado = { hilos: 'apuntes' };
+    assert.match(cabeza(), />1</, 'buscando, los que calzan');
+    b.buscado = { hilos: 'nadie' };
+    assert.equal(cabeza(), undefined, 'y si ninguno calza, no sale');
+    b.buscado = {};
+    b.mensaje({ tipo: 'seccion', id: '__sin_proyecto' });
+    assert.ok(cabeza() && !fila('Suelto'), 'se pliega');
+    modelo.hilos = antes;
+}
+
+// sin mirar nada de lo personal: HILOS trae solo a Faro; lo de personal no se ve, ni se cuenta, ni se nombra; el agente,
+// de otro mundo, tampoco (ni su hijo)
+assert.deepEqual(desde(barra('Faro'), '[__hilos]'), ['[__hilos]', 'Faro']);
 assert.ok(!barra('Faro').includes('Secretaría'), 'el agente de otro mundo no se ve');
+{
+    const b = new P.BarraHilos(); b.estado = { get: () => undefined, update: async () => {} }; b.mostrado = 'Faro'; b.otras = [];
+    assert.doesNotMatch(b.html(), /personal|otros mundos|Telar|Molino/, 'ninguna fila dice que hay algo de otro mundo');
+    // ni en una ayuda: el padre de un hilo del trabajo, o quien lo abrió, si es de otro mundo; y los agentes se cuentan sin él
+    assert.match(b.html(), /ningún agente en este mundo/, 'el único agente es de otro mundo: la sección lo dice sin nombrarlo');
+    const antes = modelo.hilos;
+    modelo.hilos = [...antes, hilo('Puente', { mundo: 'trabajo', padre: 'Molino', abierto_por: { por: 'Secretaría', agente: 'secretaria', icono: '§' } }),
+        hilo('Muelle', { mundo: 'trabajo', padre: 'Faro' })];
+    b.otras = [{ nombre: 'servidor', en_linea: true, edad: 0, hilos: [{ nombre: 'Lejos', vivo: true, mundo: 'trabajo', padre: 'Molino', prioridad: 0, atencion: 'ninguna' }] }];
+    const conPadres = b.html();
+    assert.ok(conPadres.includes('Puente') && conPadres.includes('Lejos'), 'los del trabajo se ven');
+    assert.doesNotMatch(conPadres, /Molino|Secretaría|secretaria|§/, 'y su padre de otro mundo no se nombra');
+    mundo.poner('');
+    assert.match(b.html(), /cuelga de «Molino»/, 'con ambos, sí');
+    mundo.poner('trabajo');
+    modelo.hilos = antes;
+}
 
-// el caso real: mirando a Telar, sube a HILOS con sus hijos y su nieto, anidados, y salen de «de personal»
-assert.deepEqual(desde(barra('Telar'), '[__hilos]'),
-    ['[__hilos]', 'Faro', 'Telar', '·Links', '··Nieto', '·Contestadas', '[__otros_mundos]', 'Molino']);
-// mirando a Links: sube su padre (para que quede anidado) y su hijo; Contestadas se queda abajo, arriba de su lista
-assert.deepEqual(desde(barra('Links'), '[__hilos]'),
-    ['[__hilos]', 'Faro', 'Telar', '·Links', '··Nieto', '[__otros_mundos]', 'Contestadas', 'Molino']);
+// el caso real: mirando a Telar, se ve en HILOS con sus hijos y su nieto, anidados
+assert.deepEqual(desde(barra('Telar'), '[__hilos]'), ['[__hilos]', 'Faro', 'Telar', '·Links', '··Nieto', '·Contestadas']);
+// mirando a Links: su padre (para que quede anidado) y su hijo; Contestadas, su hermano, no
+assert.deepEqual(desde(barra('Links'), '[__hilos]'), ['[__hilos]', 'Faro', 'Telar', '·Links', '··Nieto']);
 
-// los de otra máquina, igual: un hijo de Telar en el servidor sube con él, anidado; sin mirar, va bajo Telar abajo
+// los de otra máquina, igual: un hijo de Telar en el servidor se ve con él, anidado; sin mirarlo, no
 const servidor = [{ nombre: 'servidor', en_linea: true, edad: 0, hilos: [
     { nombre: 'Rama', vivo: true, padre: 'Telar', mundo: 'personal' },
     { nombre: 'Lejano', vivo: true, mundo: 'personal' }] }];
 assert.deepEqual(desde(barra('Telar', servidor), '[__hilos]'),
-    ['[__hilos]', 'Faro', 'Telar', '·Links', '··Nieto', '·Contestadas', '·servidor:Rama', '[__otros_mundos]', 'Molino', 'servidor:Lejano']);
-assert.deepEqual(desde(barra('Faro', servidor), '[__otros_mundos]'),
-    ['[__otros_mundos]', 'Telar', '·Links', '··Nieto', '·Contestadas', '·servidor:Rama', 'Molino', 'servidor:Lejano']);
-// y mirando uno de allá, su padre de aquí sube con él
-assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
-    ['[__hilos]', 'Faro', 'Telar', '·servidor:Rama', '[__otros_mundos]', 'Links', '·Nieto', 'Contestadas', 'Molino', 'servidor:Lejano']);
+    ['[__hilos]', 'Faro', 'Telar', '·Links', '··Nieto', '·Contestadas', '·servidor:Rama']);
+assert.deepEqual(desde(barra('Faro', servidor), '[__hilos]'), ['[__hilos]', 'Faro']);
+// y mirando uno de allá, su padre de aquí se ve con él
+assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'), ['[__hilos]', 'Faro', 'Telar', '·servidor:Rama']);
 
-// el hijo de un agente de otro mundo: mirarlo trae al agente, con el hijo colgado de él (antes no se veía en ninguna parte)
+// el de una tarea de un agente, de otro mundo: mirarlo lo muestra en HILOS, suelto, y no trae al agente
 {
     const filas = barra('Secretaría › T454 el test');
-    const i = filas.indexOf('Secretaría');
-    assert.ok(i >= 0 && i < filas.indexOf('[__hilos]'), 'el agente, en AGENTES');
-    assert.equal(filas[i + 1], '·Secretaría › T454 el test', 'su hijo, colgado de él');
+    assert.ok(!filas.includes('Secretaría'), 'el agente, de otro mundo, no');
+    assert.deepEqual(desde(filas, '[__hilos]'), ['[__hilos]', 'Faro', 'Secretaría › T454 el test'], 'en HILOS, sin sangría');
 }
 
 // un agente sin hilo abierto va por el mundo de su carpeta (o la etiqueta de su hilo: `GET /mundos`, lo que dicen las
@@ -190,27 +264,18 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     // con un hilo suyo abierto va por el mundo de su hilo (el que derivó telar, que también mira su agente.toml)
     modelo.hilos = [...modelo.hilos, hilo('Jardín', { mundo: 'personal', agente: 'jardin' })];
     assert.ok(!barra('Faro').includes('Jardín'), 'abierto, tampoco se ve en el trabajo');
-    // en el modo todo (donde el mundo solo ordena), la barra igual obedece al mundo: el 23-nov, en todo y en el trabajo,
-    // la barra mostraba un agente personal con la pantalla compartida. Lo de otro mundo va al final, plegado; el agente, no sale
-    mundo.ordenarSolo(true);
-    try {
-        assert.ok(mundo.seVe('personal'), 'en todo, las listas siguen viendo todo');
-        const filas = barra('Faro');
-        assert.ok(!filas.includes('Jardín'), 'en todo, el agente abierto de otro mundo no se ve en el trabajo');
-        modelo.hilos = modelo.hilos.filter(x => x.nombre !== 'Jardín');
-        assert.ok(!sinHilo('jardin').test(html()) && !sinHilo('huerta').test(html()), 'ni cerrado');
-        assert.ok(sinHilo('oficina').test(html()), 'el del trabajo, sí');
-        assert.deepEqual(desde(barra('Faro'), '[__hilos]'),
-            ['[__hilos]', 'Faro', '[__otros_mundos]', 'Telar', '·Links', '··Nieto', '·Contestadas', 'Molino'], 'los hilos de otro mundo, al final, plegados');
-    } finally { mundo.ordenarSolo(false); }
+    // y cerrado, igual
+    modelo.hilos = modelo.hilos.filter(x => x.nombre !== 'Jardín');
+    assert.ok(!sinHilo('jardin').test(html()) && !sinHilo('huerta').test(html()), 'ni cerrado');
+    assert.ok(sinHilo('oficina').test(html()), 'el del trabajo, sí');
     modelo.hilos = modelo.hilos.filter(x => x.nombre !== 'Jardín');
     modelo.secciones = modelo.secciones.filter(x => x.clave !== 'agente:jardin');
 }
 
-// lo de un agente de otro mundo, fuera de la barra: ⌘K (sus hilos y sus agentes, web/buscador-hilos.ts), la vista de
-// agentes y los destinos de la instrucción (`agentesQueSeVen`, `hiloDeAgenteAjeno`), según lo que pide su agente.toml
-// (`fuera_de_su_mundo`): al-final, el de fábrica (en todo, sale al final, como lo demás); esconder (ni en todo: el 23-nov,
-// en todo y en el trabajo, los tres nombraban a un agente personal, y se quiso así para él); ver (en todos los mundos)
+// lo de otro mundo, fuera de la barra: ⌘K (sus hilos y sus agentes, web/buscador-hilos.ts), la vista de agentes y los
+// destinos de la instrucción (`seVe`, `agentesQueSeVen`) tampoco lo nombran. Un agente, según lo que pide su agente.toml
+// (`fuera_de_su_mundo`): esconder, el de fábrica (el 23-nov, en el trabajo, los tres nombraban a un agente personal), o
+// ver (en todos los mundos: él; lo demás suyo sigue siendo de su mundo)
 {
     const secciones = modelo.secciones, hilos = modelo.hilos;
     const conFuera = f => {
@@ -235,37 +300,25 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     const destinos = () => [...P.mundo.agentesQueSeVen(modelo.secciones.filter(x => x.grupo === 'agentes'), modelo.hilos).map(a => a.nombre),
         // (los hilos, sin el de cada agente, que va como agente: como en web/instruccion.ts)
         ...modelo.hilos.filter(h => !modelo.secciones.some(a => a.grupo === 'agentes' && a.hilos.includes(h.nombre))
-            && !P.mundo.hiloDeAgenteAjeno(h, modelo.hilos)).map(h => h.nombre)];
+            && P.mundo.seVe(h.mundo)).map(h => h.nombre)];
     const suyo = t => t.startsWith('Jardín') || t === 'Registro';
-    const enTodo = f => { mundo.ordenarSolo(true); try { return f(); } finally { mundo.ordenarSolo(false); } };
     mundo.poner('trabajo');
 
-    // de fábrica (sin la línea, o al-final): lo de hoy
-    conFuera(undefined);
-    assert.equal(P.mundo.fueraDe('jardin'), 'al-final', 'sin la línea, al-final');
-    assert.ok(!k().includes('Jardín') && !k().includes('Jardín › T13') && !vista().includes('Jardín'), 'en el trabajo, ni en ⌘K ni en la vista');
-    assert.ok(!destinos().includes('Jardín'), 'ni en los destinos');
-    assert.ok(!barra('Faro').includes('Jardín'), 'ni en la barra');
-    enTodo(() => {
-        assert.ok(k().includes('Jardín') && k().includes('Jardín › T13'), 'en todo, en ⌘K (al final, por su mundo)');
-        assert.ok(vista().includes('Jardín') && destinos().includes('Jardín'), 'en todo, en la vista y en los destinos');
-        assert.ok(!barra('Faro').includes('Jardín'), 'la barra, ni en todo');
-    });
-
-    // esconder: ni en todo, ni sus hijos (de aquí o de otra máquina), ni el hijo de un hijo
-    conFuera('esconder');
-    enTodo(() => {
+    // de fábrica (sin la línea), esconder; y el «al-final» de antes (la foto de una máquina sin actualizar), lo mismo
+    for (const f of [undefined, 'esconder', 'al-final']) {
+        conFuera(f);
+        assert.equal(P.mundo.fueraDe('jardin'), 'esconder', `${f}: esconder`);
         const enK = k();
-        assert.ok(!enK.some(suyo), 'en todo y en el trabajo, ⌘K no nombra al que se esconde, ni a los suyos');
-        assert.ok(enK.includes('Telar') && enK.includes('Huerto'), 'lo demás de personal sí sale: en todo, el mundo ordena');
-        assert.ok(enK.includes('Bodega') && enK.includes('huerta'), 'un agente sin mundo sabido, sí; el de personal que no se esconde, también');
+        assert.ok(!enK.some(suyo), 'en el trabajo, ⌘K no nombra al agente ni a los suyos');
+        assert.ok(!enK.includes('Telar') && !enK.includes('Huerto') && !enK.includes('huerta'), 'ni nada de personal, de aquí o de otra máquina');
+        assert.ok(enK.includes('Faro') && enK.includes('Bodega'), 'lo del trabajo y un agente sin mundo sabido, sí');
         const v = vista();
         assert.ok(v.includes('Secretaría') && !v.includes('Jardín'), 'la vista de agentes, sin él');
-        assert.match(v, /uno más, de otro mundo/, 'contado, sin nombre');
+        assert.doesNotMatch(v, /otros? mundos?/, 'y sin contarlo');
         const d = destinos();
-        assert.ok(!d.some(suyo), 'los destinos de la instrucción, sin él ni los suyos');
-        assert.ok(d.includes('oficina') && d.includes('huerta') && d.includes('Telar'), 'los demás, sí');
-    });
+        assert.ok(!d.some(suyo) && !d.includes('huerta') && !d.includes('Telar') && d.includes('oficina'), 'los destinos de la instrucción, solo los del puesto');
+        assert.ok(!barra('Faro').includes('Jardín'), 'ni en la barra');
+    }
     mundo.poner('personal');
     assert.ok(k().includes('Jardín') && k().includes('Jardín › T13') && vista().includes('Jardín') && destinos().includes('Jardín'),
         'en su mundo, en los tres');
@@ -277,13 +330,17 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     conFuera('ver');
     assert.ok(k().includes('Jardín') && vista().includes('Jardín') && destinos().includes('Jardín'), 'en el trabajo, en los tres');
     assert.ok(barra('Faro').includes('Jardín'), 'y en la barra');
+    assert.ok(!k().includes('Registro') && !k().includes('Jardín › T12 la poda') && !barra('Faro').some(x => x.includes('T12')), 'lo demás suyo sigue siendo de personal');
+    assert.ok(P.mundo.seVeNombre('Jardín') && !P.mundo.seVeNombre('Registro') && !P.mundo.seVeNombre('Huerto', otras[0].hilos) && P.mundo.seVeNombre('Nadie sabe'),
+        'por su nombre (el de un aviso): igual; uno que no se conoce, sí');
 
     // lo que escribe ⚙ mundos (`GET /mundos`, lo último) le gana a la sección (de cuando se leyó `telar config`)
     conFuera('esconder');
+    assert.ok(!P.mundo.seVeNombre('Jardín'), 'el que se esconde, por su nombre tampoco');
     const detalle = P.mundo.detalles();
     P.mundo.recibirDetalle({ ...detalle, agentes: [...detalle.agentes, { clave: 'jardin', nombre: 'Jardín', carpeta: '', mundo: 'personal',
-        por: 'agente.toml', valor: '', fuera_de_su_mundo: 'al-final' }] });
-    assert.equal(P.mundo.fueraDe('agente:jardin'), 'al-final');
+        por: 'agente.toml', valor: '', fuera_de_su_mundo: 'ver' }] });
+    assert.equal(P.mundo.fueraDe('agente:jardin'), 'ver');
     P.mundo.recibirDetalle(detalle);
     mundo.poner('trabajo');
     modelo.secciones = secciones; modelo.hilos = hilos;
@@ -372,13 +429,13 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     modelo.secciones = [...secciones, { clave: 'agente:bodega', nombre: 'Bodega', hilos: ['Bodega'], grupo: 'agentes', mundo: 'trabajo' }];
     const pintada = () => { const b = new P.BarraHilos(); b.estado = { get: () => undefined, update: async () => {} }; b.mostrado = 'Faro'; b.otras = []; return b.html(); };
     assert.ok(/data-accion="abrir-agente"[^>]*data-id="agente:bodega"/.test(pintada()), 'antes: sin hilo, en gris, con su ▷');
-    assert.ok(P.buscadorHilos.agentesNombrados('todo').some(x => x.seccion.clave === 'agente:bodega'), 'y en ⌘K');
+    assert.ok(P.buscadorHilos.agentesNombrados().some(x => x.seccion.clave === 'agente:bodega'), 'y en ⌘K');
     let avisos = 0;
     const suelta = modelo.cambio.event(() => avisos++);
     modelo.sacarAgente('bodega');
     assert.equal(avisos, 1, 'la barra se redibuja');
     assert.ok(!pintada().includes('agente:bodega'), 'después: no sale, ni en gris');
-    assert.ok(!P.buscadorHilos.agentesNombrados('todo').some(x => x.seccion.clave === 'agente:bodega'), '⌘K tampoco lo ofrece');
+    assert.ok(!P.buscadorHilos.agentesNombrados().some(x => x.seccion.clave === 'agente:bodega'), '⌘K tampoco lo ofrece');
     assert.deepEqual(modelo.secciones, secciones, 'los demás quedan como estaban');
     modelo.sacarAgente('agente:nadie');
     assert.equal(avisos, 1, 'uno que no está: nada que redibujar');
@@ -389,8 +446,8 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
 // ── 4b. el «↳» y la sangría, solo bajo el padre de verdad, y visible en la misma sección ──
 // El 24-nov, en la página del servidor, «Vitrina flujo» (padre: un agente) se veía «↳» justo bajo «Vitrina»
 // (otro hilo, del laptop), y tres hilos sueltos con «↳» bajo otro hilo: el «↳» de quién lo abrió, puesto
-// aunque su padre no estuviera a la vista, parecía colgarlos del de arriba. Ahora: bajo su padre si se ve; bajo su agente,
-// en AGENTES, si el padre es un agente; si no, suelto y sin «↳» (quién lo abrió y de quién cuelga, en la ayuda)
+// aunque su padre no estuviera a la vista, parecía colgarlos del de arriba. Ahora: bajo su padre si se ve; si no, o si es
+// un agente (que no tiene subhilos: AGENTES es plano), suelto y sin «↳» (quién lo abrió y de quién cuelga, en la ayuda)
 {
     const secciones = modelo.secciones, hilos = modelo.hilos;
     modelo.secciones = [...secciones, { clave: 'agente:cartero', nombre: 'Cartero', hilos: ['Cartero'], grupo: 'agentes', mundo: 'trabajo' }];
@@ -398,10 +455,12 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     const ficha = { etiqueta: 'Tienda · Vitrina nueva' };
     modelo.hilos = [...hilos,
         hilo('Cartero', { mundo: 'trabajo', agente: 'cartero', icono: '◆' }),
-        // padre agente, con un hijo suyo debajo (tres niveles: Cartero › flujo › Momentos)
+        // padre agente (de antes de migrar), con un hijo suyo debajo
         hilo('Vitrina', { mundo: 'trabajo', ficha }),
         hilo('Vitrina flujo', { mundo: 'trabajo', ficha, ...abrio('Cartero') }),
         hilo('Momentos', { mundo: 'trabajo', ...abrio('Vitrina flujo') }),
+        // el de una tarea del agente: suyo (su letra), sin colgar de él
+        hilo('Cartero › T45 Estampillas', { mundo: 'trabajo', agente: 'cartero', icono: '◆', abierto_por: { por: 'tarea T45', agente: 'cartero', icono: '◆' } }),
         // padre archivado
         hilo('Archivista › T458 Aspas', { mundo: 'trabajo', vivo: false, archivado: true }),
         hilo('Aspas', { mundo: 'trabajo', ...abrio('Archivista › T458 Aspas') }),
@@ -413,7 +472,7 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
         hilo('F1', { mundo: 'trabajo', padre: 'Faro' }),
         hilo('F2', { mundo: 'trabajo', ...abrio('F1') }),
     ];
-    // en otra máquina: uno cuyo padre no tiene ventana aquí, y uno bajo «Vitrina flujo», que va con él bajo Cartero
+    // en otra máquina: uno cuyo padre no tiene ventana aquí, y uno bajo «Vitrina flujo», que va con él
     const servidor = [{ nombre: 'servidor', en_linea: true, edad: 0, hilos: [
         { nombre: 'Lejos', vivo: true, mundo: 'trabajo', padre: 'Nadie de aquí' },
         { nombre: 'Bajo flujo', vivo: true, mundo: 'trabajo', padre: 'Vitrina flujo' }] }];
@@ -434,26 +493,30 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     const linea = filas.map(f => `${'·'.repeat(f.hondo)}${f.nombre}`);
     const agentes = linea.slice(linea.indexOf('[__agentes]'), linea.indexOf('[__hilos]'));
     const enHilos = linea.slice(linea.indexOf('[__hilos]'));
-    // padre agente: bajo él, en AGENTES, con los suyos debajo (también el de otra máquina), y no en HILOS
-    const g = agentes.indexOf('Cartero');
-    assert.deepEqual(agentes.slice(g, g + 4), ['Cartero', '·Vitrina flujo', '··Momentos', '··servidor:Bajo flujo'], 'bajo su agente, tres niveles');
-    assert.ok(!enHilos.some(x => /Vitrina flujo|Momentos|Bajo flujo/.test(x)), 'y no se repiten en HILOS');
+    // AGENTES es plano: el que lo tiene de padre va en HILOS, suelto, con los suyos debajo (también el de otra máquina)
+    assert.ok(agentes.includes('Cartero') && !agentes.some(x => x.startsWith('·')), 'AGENTES, sin nadie colgando');
+    const g = enHilos.indexOf('Vitrina flujo');
+    assert.deepEqual(enHilos.slice(g, g + 3), ['Vitrina flujo', '·Momentos', '·servidor:Bajo flujo'], 'suelto, con los suyos');
     const cuenta = Number(/data-id="__hilos"[^]*?item-sufijo[^>]*>(\d+)</.exec(html)?.[1]);
-    assert.equal(cuenta, enHilos.slice(1).findIndex(x => x.startsWith('[')), 'la cuenta de HILOS, sin los que van bajo su agente');
+    assert.equal(cuenta, enHilos.slice(1).findIndex(x => x.startsWith('[')), 'la cuenta de HILOS, con todos');
+    const tarea = de('Cartero › T45 Estampillas');
+    assert.ok(enHilos.includes('Cartero › T45 Estampillas') && !tarea.html.includes(P.I.hijo), 'el de una tarea del agente, suelto');
+    assert.equal(tarea.titulo, 'T45 Estampillas', 'sin repetir el nombre del agente');
+    assert.match(tarea.html, /item-prefijo[^>]*>◆</, 'que lo dice su letra');
     // tres niveles reales en HILOS
     const f = enHilos.indexOf('Faro');
     assert.deepEqual(enHilos.slice(f, f + 3), ['Faro', '·F1', '··F2'], 'abuelo, padre e hijo, cada uno visible');
     // padre archivado, de otro mundo, en otra máquina sin ventana aquí, o un hijo de agente que ya no está: sueltos
-    for (const n of ['Aspas', 'Cartas', 'Cruce', 'servidor:Lejos', 'Vitrina']) {
+    for (const n of ['Aspas', 'Cartas', 'Cruce', 'servidor:Lejos', 'Vitrina', 'Vitrina flujo']) {
         assert.equal(de(n).hondo, 0, `${n}: sin sangría`);
         assert.ok(!de(n).html.includes(P.I.hijo), `${n}: sin «↳»`);
     }
     assert.match(de('Aspas').html, /lo abrió «Archivista › T458 Aspas»/, 'quién lo abrió, en la ayuda');
-    assert.match(de('Cruce').html, /cuelga de «Telar»/, 'de quién cuelga, en la ayuda');
+    assert.doesNotMatch(de('Cruce').html, /Telar/, 'su padre es de otro mundo: ni en la ayuda se nombra');
     assert.match(de('servidor:Lejos').html, /cuelga de «Nadie de aquí»/, 'también el de otra máquina');
     assert.match(de('Cartas').html, /item-prefijo[^>]*>A</, 'el que abrió un agente lleva su letra, no un «↳»');
     // los que sí cuelgan, con su «↳»
-    for (const n of ['Vitrina flujo', 'Momentos', 'F1', 'F2']) assert.ok(de(n).html.includes(P.I.hijo), `${n}: con «↳»`);
+    for (const n of ['Momentos', 'F1', 'F2']) assert.ok(de(n).html.includes(P.I.hijo), `${n}: con «↳»`);
     // dos con el mismo título (el de la ficha de su carpeta): cada uno con su nombre, para no confundirlos
     assert.equal(de('Vitrina').titulo, 'Vitrina');
     assert.equal(de('Vitrina flujo').titulo, 'Vitrina flujo');
@@ -488,10 +551,10 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
             { nombre: 'Vivo allá', mundo: 'trabajo' },
             { nombre: 'Faro', mundo: 'trabajo' }] }];
     const b = new P.BarraHilos();
-    b.estado = { get: k => k === 'telar.cabeceras' ? { __archivo: true, __otros_mundos: true } : undefined, update: async () => {} };
+    b.estado = { get: k => k === 'telar.cabeceras' ? { __archivo: true } : undefined, update: async () => {} };
     b.mostrado = 'Faro'; b.otras = laptop;
     const html = b.html();
-    const enArchivo = html.slice(html.indexOf('data-id="__archivo"'), html.indexOf('data-id="__otros_mundos"'));
+    const enArchivo = html.slice(html.indexOf('data-id="__archivo"'));
     const ids = [...enArchivo.matchAll(/<div class="item[^"]*"[^>]*?(?:data-hilo="([^"]*)"|data-id="([^"]*)")/g)].map(m => m[1] ?? m[2]);
     for (const n of ['Propio', 'Mudado', 'laptop|Del laptop', 'laptop|Sin mundo']) assert.ok(ids.includes(n), `en ARCHIVO: ${n}`);
     for (const n of ['Propio personal', 'laptop|Del laptop personal']) assert.ok(!ids.includes(n), `de otro mundo, no: ${n}`);
@@ -539,7 +602,7 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
         { nombre: 'laptop', en_linea: true, edad: 0, hilos: [], archivados: [{ nombre: 'Del laptop', mundo: 'trabajo' }] }];
     const activas = (mostrado, dashboard = false) => {
         const b = new P.BarraHilos();
-        b.estado = { get: k => k === 'telar.cabeceras' ? { __archivo: true, __otros_mundos: true } : undefined, update: async () => {} };
+        b.estado = { get: k => k === 'telar.cabeceras' ? { __archivo: true } : undefined, update: async () => {} };
         b.aqui = 'laptop2'; b.mostrado = mostrado; b.otras = otras; b.dashboardActivo = dashboard;
         return [...b.html().matchAll(/<div class="item([^"]*)"([^>]*)>/g)].filter(([, c]) => /\bactiva\b/.test(c))
             .map(([, , a]) => /data-hilo="([^"]*)"/.exec(a)?.[1] ?? /data-id="([^"]*)"/.exec(a)?.[1]);
@@ -547,10 +610,10 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     assert.deepEqual(activas('Faro'), ['Faro'], 'uno de aquí: su fila');
     assert.deepEqual(activas('Links'), ['Links'], 'un hijo de aquí, bajo su padre');
     assert.deepEqual(activas('Secretaría'), ['Secretaría'], 'un agente, en AGENTES');
-    assert.deepEqual(activas('Secretaría › T454 el test'), ['Secretaría › T454 el test'], 'el hijo de un agente, bajo él');
+    assert.deepEqual(activas('Secretaría › T454 el test'), ['Secretaría › T454 el test'], 'el de una tarea de un agente, en HILOS');
     assert.deepEqual(activas('rem:servidor:Llevado'), ['servidor|Llevado'], 'uno de otra máquina (llevado allá): su fila de la foto');
     assert.deepEqual(activas('rem:servidor:Rama'), ['servidor|Rama'], 'uno de allá que cuelga de uno de aquí');
-    assert.deepEqual(activas('rem:servidor:Secretaría › T9 lejos'), ['servidor|Secretaría › T9 lejos'], 'el hijo de un agente, de allá, bajo él');
+    assert.deepEqual(activas('rem:servidor:Secretaría › T9 lejos'), ['servidor|Secretaría › T9 lejos'], 'el de una tarea de un agente, de allá');
     assert.deepEqual(activas('rem:laptop:Del laptop'), ['laptop|Del laptop'], 'un archivado de otra máquina, abierto');
     assert.deepEqual(activas('Ventana'), ['Ventana'], 'una ventana de aquí que mira allá, por su nombre');
     assert.deepEqual(activas('rem:servidor:Ventana'), ['Ventana'], 'y por la clave de allá');
@@ -561,10 +624,10 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     // mirar uno de allá con su clave de verdad trae a su familia, como uno de aquí: Rama sube a HILOS bajo Telar
     {
         const b = new P.BarraHilos();
-        b.estado = { get: k => k === 'telar.cabeceras' ? { __otros_mundos: true } : undefined, update: async () => {} };
+        b.estado = { get: () => undefined, update: async () => {} };
         b.mostrado = 'rem:servidor:Rama'; b.otras = otras;
         const html = b.html();
-        const hilosA = html.slice(html.indexOf('data-id="__hilos"'), html.indexOf('data-id="__otros_mundos"'));
+        const hilosA = html.slice(html.indexOf('data-id="__hilos"'));
         assert.ok(hilosA.includes('data-id="servidor|Rama"') && hilosA.includes('data-hilo="Telar"'), 'Rama y Telar, en HILOS');
     }
     modelo.hilos = hilos;
@@ -587,7 +650,7 @@ assert.deepEqual(desde(barra('Rama', servidor), '[__hilos]'),
     const pagina = (aqui, locales, otras) => {
         modelo.hilos = locales;
         const b = new P.BarraHilos();
-        b.estado = { get: k => k === 'telar.cabeceras' ? { __otros_mundos: true } : undefined, update: async () => {} };
+        b.estado = { get: () => undefined, update: async () => {} };
         b.aqui = aqui; b.mostrado = 'Faro'; b.otras = otras;
         return b.html();
     };
@@ -1017,6 +1080,215 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
         ordenes['telar.salir']('Solo');
         assert.deepEqual(hecho, ['mostrar dashboard', 'soltar Solo'], 'sin otro: el dashboard');
     }
+}
+
+// ── 7z. ARCHIVO solo en todos: en la bandeja no sale, salvo buscando (el buscador busca también en los archivados) ──
+{
+    modelo.secciones = [];
+    modelo.hilos = [hilo('Faro', { mundo: 'trabajo' }), hilo('Puente', { mundo: 'trabajo', vivo: false, archivado: true })];
+    almacen.set('telar.barra.buscado', JSON.stringify({}));
+    const barra = () => { const b = new P.BarraHilos(); b.estado = { get: () => undefined, update: async () => {} }; b.mostrado = 'Faro'; b.otras = []; return b; };
+    assert.match(barra().html(), /data-id="__archivo"/, 'en todos, ARCHIVO');
+    lista_('bandeja');
+    assert.doesNotMatch(barra().html(), /data-id="__archivo"/, 'en la bandeja, sin ARCHIVO');
+    const b = barra(); b.buscar('hilos', 'puente');
+    assert.match(b.html(), /data-id="__archivo"[^]*data-hilo="Puente"/, 'buscando en la bandeja, el archivado sí sale');
+    b.buscar('hilos', '');
+    lista_('todos');
+}
+
+// ── 8. la bandeja: a la vista lo que espera, y lo demás tras contadores ──
+
+{
+    const B = await armar('bandeja', `export * from './src/vistas/hilos-bandeja';`);
+    // dónde va cada uno: lo que dice telar, sin la respuesta que se acaba de ver aquí
+    assert.deepEqual(B.alDia({ bandeja: { estado: 'espera', por: ['respuesta'] } }, true), { estado: 'quieto', por: [] });
+    assert.deepEqual(B.alDia({ bandeja: { estado: 'espera', por: ['decision', 'respuesta'] } }, true), { estado: 'espera', por: ['decision'] });
+    assert.deepEqual(B.alDia({ bandeja: { estado: 'trabaja', por: [] }, atencion: 'termino' }, false), { estado: 'trabaja', por: [] }, 'manda telar');
+    assert.deepEqual(['espera', 'termino', 'trabajando', 'ninguna'].map(atencion => B.alDia({ atencion }, false).estado), ['espera', 'espera', 'trabaja', 'quieto'],
+        'sin el campo (un telar de antes), por su atención');
+    const dos = [{ direccion: 'pregunta:a', titulo: '¿A?', sobre: 'tarea:T1', vence: '' }, { direccion: 'pregunta:b', titulo: '¿B?', sobre: '', vence: '' }];
+    assert.deepEqual(B.alDia({ bandeja: { estado: 'espera', por: ['decision', 'respuesta'], decisiones: dos } }, true).decisiones, dos, 'las decisiones siguen');
+    // qué espera, en palabras cortas: por lo primero de su `por`
+    assert.equal(B.queEspera({ por: ['decision'], decisiones: dos }), '¿A? +1', 'su título, y cuántas más');
+    assert.equal(B.queEspera({ por: ['decision'], decisiones: dos.slice(0, 1) }), '¿A?');
+    assert.equal(B.queEspera({ por: ['decision'] }), 'una decisión', 'un telar de antes: sin títulos');
+    assert.equal(B.queEspera({ por: ['respuesta'] }), 'respuesta sin ver');
+    assert.equal(B.queEspera({ por: ['permiso'] }, { clase: 'permiso', pide: 'Bash:  npm\n run' }), 'pide permiso: Bash: npm run');
+    assert.equal(B.queEspera({ por: ['permiso'] }), 'pide permiso');
+    assert.equal(B.queEspera({ por: ['pregunta', 'decision'], decisiones: dos }, null), 'te pregunta algo', 'lo primero manda');
+    assert.equal(B.queEspera({ por: ['confiar'] }), 'espera que confíes en una carpeta');
+    assert.equal(B.queEspera({ por: ['escrito'] }), 'algo escrito sin mandar');
+    assert.equal(B.queEspera({ por: [] }), '', 'no espera: nada');
+
+    // un grupo por proyecto
+    const f = (n, o = {}) => ({ n, e: 'quieto', ...o });
+    const grupos = filas => B.agrupar(filas, { nombre: x => x.n, padre: x => x.p, unidad: x => x.u ?? '', deUnidad: x => !!x.d, estado: x => x.e, abierto: x => !!x.a });
+    const dice = g => `${g.cabeza.n}[${g.estado}] ${g.suyas.map(x => `${x.aLaVista ? '+' : '-'}${'·'.repeat(x.hondo)}${x.fila.n}${x.padre ? `<${x.padre.n}` : ''}`).join(' ')} ${g.plegadas}/${g.dePlegadas}`;
+    assert.deepEqual(grupos([f('Pintar', { u: 'faro' }), f('Faro', { u: 'faro', d: 1 }), f('Techo', { u: 'faro', p: 'Faro', e: 'trabaja' }),
+        f('Teja', { u: 'faro', p: 'Techo', e: 'espera' }), f('Molino')]).map(dice),
+    ['Faro[espera] +·Techo<Faro +··Teja<Techo -·Pintar 1/quieto', 'Molino[quieto]  0/quieto'],
+    'la fila es la del hilo de proyecto; el que espera, con su padre; el de la misma unidad que no cuelga, corrido y sin padre');
+    assert.deepEqual(grupos([f('A', { u: 'x' }), f('B', { u: 'x', e: 'trabaja' }), f('C', { u: 'x', e: 'espera' })]).map(dice),
+        ['C[espera] -·A -·B 2/trabaja'], 'sin hilo de proyecto: el primero que espera, y lo más urgente de lo plegado');
+    assert.deepEqual(grupos([f('A', { u: 'x' }), f('B', { u: 'x', a: 1 })]).map(g => [dice(g), g.abierto]), [['A[quieto] +·B 0/quieto', true]], 'el que se mira no se pliega');
+    const s = B.separar(grupos([f('A', { e: 'espera', s: 1 }), f('B', { e: 'trabaja' }), f('C'), f('D', { s: 1, e: 'trabaja' }), f('E', { a: 1 })]), x => !!x.s);
+    assert.deepEqual(Object.entries(s).map(([k, v]) => `${k}: ${v.map(g => g.cabeza.n)}`), ['vista: A,E', 'trabajando: B', 'quietos: C', 'sueltos: D']);
+
+    // la barra
+    lista_('bandeja');
+    const antes = modelo.hilos, secciones = modelo.secciones;
+    mundo.poner('');
+    const dep = (n, tipo = 'obra') => ({ ruta: `obras/${n.toLowerCase()}`, nombre: n, tipo, icono: 'chispa', mundo: 'trabajo' });
+    const faro = dep('Faro'), espera = (...por) => ({ bandeja: { estado: 'espera', por } }), trabaja = { atencion: 'trabajando', bandeja: { estado: 'trabaja', por: [] } };
+    const quieto = { bandeja: { estado: 'quieto', por: [] } }, termino = { atencion: 'termino', sin_ver: true, ...espera('respuesta') };
+    const base = [hilo('Faro', { proyecto: faro, de_unidad: true, ...quieto }), hilo('Techo', { proyecto: faro, padre: 'Faro', ...quieto }),
+        hilo('Teja', { proyecto: faro, padre: 'Faro', ...trabaja }), hilo('Pintar', { proyecto: faro, ...quieto }),
+        hilo('Molino', { proyecto: dep('Molino'), de_unidad: true, ...trabaja }), hilo('Muelle', { proyecto: dep('Muelle'), de_unidad: true, ...quieto }),
+        hilo('Suelto', { sin_proyecto: true, ...quieto }), hilo('Viejo', { archivado: true, vivo: false }), hilo('Secretaría', { agente: 'secretaria', ...quieto })];
+    modelo.secciones = [{ clave: 'agente:secretaria', nombre: 'Secretaría', hilos: ['Secretaría'], grupo: 'agentes' }];
+    const con = cambios => { modelo.hilos = base.map(h => ({ ...h, ...cambios[h.nombre] })); };
+    const nueva = (mostrado = '', otras = []) => {
+        const guardado = {}, b = new P.BarraHilos();
+        b.estado = { get: k => guardado[k], update: async (k, v) => { guardado[k] = v; } };
+        b.mostrado = mostrado; b.otras = otras;
+        return b;
+    };
+    const filas = b => b.html().split('<div class="item').slice(1).map(x => {
+        const a = k => new RegExp(`^[^>]*data-${k}="([^"]*)"`).exec(x)?.[1];
+        const hondo = Number(/^[^">]*hondo(\d)/.exec(x)?.[1] ?? 0), n = a('hilo') ?? (a('accion') === 'ir-remoto' ? a('id').replace('|', ':') : a('accion') === 'seccion' ? `[${a('id')}]` : '');
+        return { n, hondo, x, cuenta: /item-sufijo tono-tenue">(\d+)</.exec(x)?.[1] };
+    }).filter(r => r.n && r.n !== '[__dashboard]');
+    const ver = b => filas(b).map(r => `${'·'.repeat(r.hondo)}${r.n}${r.cuenta ? ` ${r.cuenta}` : ''}`);
+    const fila = (b, n) => filas(b).find(r => r.n === n)?.x;
+
+    // nada pendiente: solo contadores, uno por línea; AGENTES, en la suya
+    con({});
+    assert.deepEqual(ver(nueva()), ['[__agentes_demas]', '[__hilos]', '[__trabajando] 2', '[__quietos] 1', '[__sueltos] 1'],
+        'un proyecto cuenta uno: Faro va con lo más urgente de los suyos');
+    assert.match(fila(nueva(), '[__agentes_demas]'), /1 plegado</);
+    assert.match(fila(nueva(), '[__trabajando]'), /tono-trabajando/);
+
+    // un subhilo que espera: la fila de su proyecto, con él debajo y los demás plegados en ella
+    con({ Techo: termino });
+    {
+        const b = nueva();
+        assert.deepEqual(ver(b), ['[__agentes_demas]', '[__hilos] 1', 'Faro', '·Techo', '[__trabajando] 1', '[__quietos] 1', '[__sueltos] 1']);
+        assert.match(fila(b, 'Faro'), /item-aviso tono-tenue cambia" data-accion="seccion" data-id="unidad:obras\/faro"[^>]*title="2 hilos más de este proyecto, alguno trabajando/);
+        assert.match(fila(b, 'Faro'), /item-aviso tono-trabajando/, 'y lo más urgente de los plegados');
+        assert.ok(fila(b, 'Techo').includes(P.I.hijo));
+        b.mensaje({ tipo: 'seccion', id: 'unidad:obras/faro' });
+        assert.deepEqual(ver(b).slice(2, 6), ['Faro', '·Techo', '·Teja', '·Pintar'], 'desplegado');
+        assert.ok(!fila(b, 'Pintar').includes(P.I.hijo), 'uno de la misma unidad que no cuelga no lleva «↳»');
+        assert.doesNotMatch(fila(b, 'Pintar'), /item-sufijo/, 'ni repite la unidad de la fila de arriba');
+        // se mira: ya se vio, pero no desaparece mientras se usa; al salir, sí
+        b.mostrado = 'Techo';
+        assert.deepEqual(ver(b).slice(1, 4), ['[__hilos]', 'Faro', '·Techo']);
+        // la conversación de un panel, igual
+        con({}); b.mostrado = ''; b.conversando = () => 'Muelle';
+        assert.ok(ver(b).includes('Muelle') && !ver(b).includes('Techo'));
+    }
+
+    // esperan por algo que su atención no dice: el aro, y el ícono del porqué
+    con({ Muelle: espera('escrito'), Suelto: espera('decision'), Secretaría: espera('decision') });
+    {
+        const b = nueva();
+        assert.deepEqual(ver(b), ['[__agentes] 1', 'Secretaría', '[__hilos] 2', 'Muelle', 'Suelto', '[__trabajando] 2'], 'sin quietos no hay contador');
+        assert.ok(fila(b, 'Muelle').includes(P.I.escribir) && /item-ranura tono-espera/.test(fila(b, 'Muelle')) && /sin mandar/.test(fila(b, 'Muelle')));
+        assert.ok(fila(b, 'Suelto').includes(P.I.criterio) && fila(b, 'Suelto').includes('data-accion="vincular"'));
+        assert.ok(fila(b, 'Secretaría').includes(P.I.criterio));
+    }
+
+    // y qué espera, en una línea tenue bajo el nombre: solo en la bandeja, y solo en las filas que esperan
+    {
+        const dec = [{ direccion: 'pregunta:a', titulo: '¿De qué color va la puerta?', sobre: 'tarea:T1', vence: '' },
+            { direccion: 'pregunta:b', titulo: '¿Y la escalera?', sobre: '', vence: '' }];
+        con({ Muelle: { bandeja: { estado: 'espera', por: ['decision'], decisiones: dec } }, Techo: termino, Secretaría: espera('decision') });
+        const b = nueva();
+        const debajo = n => /class="item-debajo[^"]*"[^>]*>(.*?)<\/span><\/div>/.exec(fila(b, n) ?? '')?.[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        assert.equal(debajo('Muelle'), '¿De qué color va la puerta? +1');
+        assert.equal(debajo('Techo'), 'respuesta sin ver');
+        assert.equal(debajo('Secretaría'), 'una decisión', 'el hilo de un agente, y un telar de antes');
+        assert.equal(debajo('Faro'), undefined, 'el que no espera, no');
+        lista_('todos');
+        assert.ok(!b.html().includes('item-debajo'), 'la vista de todos no cambia');
+        lista_('bandeja');
+    }
+
+    // los agentes: el interlocutor del mundo, siempre a la vista; otro, solo si espera (trabajar no basta)
+    {
+        const antesS = modelo.secciones, de = b => ver(b).slice(0, ver(b).findIndex(x => x.startsWith('[__hilos]')));
+        modelo.secciones = ['Secretaría', 'Archivo', 'Bodega'].map(n => ({ clave: `agente:${n.toLowerCase()}`, nombre: n, hilos: [n], grupo: 'agentes' }));
+        con({ Secretaría: { agente: 'secretaría', ...trabaja } });
+        modelo.hilos.push(hilo('Archivo', { agente: 'archivo', ...quieto }));
+        assert.deepEqual(de(nueva()), ['[__agentes_demas]'], 'ninguno espera');
+        assert.match(fila(nueva(), '[__agentes_demas]'), /3 plegados<.*tono-trabajando/s);
+        const b = nueva();
+        b.interlocutores = () => ['archivo'];
+        assert.deepEqual(de(b), ['[__agentes]', 'Archivo', '[__agentes_demas] 2']);
+        assert.match(fila(b, '[__agentes_demas]'), /tono-trabajando/);
+        b.interlocutores = () => ['bodega'];
+        assert.match(b.html().split('__agentes_demas')[0], />Bodega</, 'también sin hilo abierto');
+        con({ Secretaría: { agente: 'secretaría', ...termino } });
+        b.interlocutores = () => ['bodega'];
+        assert.deepEqual(de(b), ['[__agentes] 1', 'Secretaría', '[__agentes_demas] 1'], 'y otro que espera');
+        modelo.hilos.push(hilo('Archivo', { agente: 'archivo', ...quieto }));
+        modelo.secciones.reverse();
+        b.interlocutores = () => ['archivo'];
+        assert.deepEqual(de(b).slice(0, 3), ['[__agentes] 1', 'Archivo', 'Secretaría'], 'el interlocutor va primero, aunque otro espere');
+        modelo.secciones = antesS;
+        // de quién es: el del mundo puesto; con ambos, el de cada uno
+        const m = (nombre, interlocutor) => ({ nombre, areas: [], rutas: [], etiquetas: [], color: 'cian', horario: [], interlocutor });
+        mundo.recibir({ mundos: [m('trabajo', 'archivo'), m('personal', 'bodega'), m('estudio', '')] });
+        mundo.poner('trabajo'); assert.deepEqual(mundo.interlocutores(), ['archivo']);
+        mundo.poner('estudio'); assert.deepEqual(mundo.interlocutores(), []);
+        mundo.poner(''); assert.deepEqual(mundo.interlocutores(), ['archivo', 'bodega']);
+        // la configuración que se relee los pone al día sin recargar; una pedida antes de lo último que llegó, no; y si dice
+        // lo mismo, no se repinta
+        let avisos = 0;
+        mundo.alCambiar(() => { avisos++; });
+        const otra = { mundos: [m('trabajo', 'bodega'), m('personal', 'bodega')] };
+        mundo.alDia(otra, Date.now() - 60_000); assert.deepEqual([mundo.interlocutores(), avisos], [['archivo', 'bodega'], 0]);
+        mundo.alDia(otra, Date.now() + 1); assert.deepEqual([mundo.interlocutores(), avisos], [['bodega', 'bodega'], 1]);
+        mundo.alDia(otra, Date.now() + 1000); assert.equal(avisos, 1);
+        mundo.recibir({ mundos: [m('trabajo', ''), m('personal', '')] });
+    }
+
+    // abrir un contador, y que se recuerde; buscar encuentra lo plegado
+    con({});
+    {
+        const b = nueva();
+        b.html();
+        b.mensaje({ tipo: 'seccion', id: '__quietos' });
+        assert.deepEqual(ver(b).slice(2), ['[__trabajando] 2', '[__quietos] 1', 'Muelle', '[__sueltos] 1']);
+        b.mensaje({ tipo: 'seccion', id: '__agentes_demas' });
+        assert.deepEqual(ver(b).slice(0, 2), ['[__agentes_demas]', 'Secretaría']);
+        b.buscado = { hilos: 'pintar' };
+        assert.deepEqual(ver(b).slice(3), ['[__quietos] 1', 'Pintar'], 'solo lo que calza, y su cuenta');
+        b.buscado = { hilos: 'faro' };
+        assert.deepEqual(ver(b).slice(3), ['[__trabajando] 1', 'Faro', '·Techo', '·Teja', '·Pintar'], 'los suyos, desplegados (la unidad también calza)');
+    }
+
+    // de otra máquina, igual; fuera de línea, quieto (lo dice telar)
+    con({});
+    const otras = [{ nombre: 'servidor', en_linea: true, edad: 0, hilos: [
+        { nombre: 'Luz', vivo: true, proyecto: faro, atencion: 'espera', ...espera('permiso') }, { nombre: 'Lejos', vivo: true, ...quieto }] }];
+    assert.deepEqual(ver(nueva('', otras)), ['[__agentes_demas]', '[__hilos] 1', 'Faro', '·servidor:Luz', '[__trabajando] 1', '[__quietos] 2', '[__sueltos] 1']);
+
+    // lo de otro mundo no se ve ni se cuenta
+    con({ Muelle: { mundo: 'personal', ...termino }, Molino: { mundo: 'personal' } });
+    mundo.poner('trabajo');
+    assert.deepEqual(ver(nueva()).slice(1), ['[__hilos]', '[__trabajando] 1', '[__sueltos] 1']);
+    mundo.poner('');
+
+    // el botón, y la lista entera
+    con({});
+    assert.match(nueva().html(), /class="ord i si" data-accion="ver-bandeja"/);
+    lista_('todos');
+    assert.match(nueva().html(), /class="ord i" data-accion="ver-bandeja"/);
+    assert.deepEqual(ver(nueva()), ['[__agentes]', 'Secretaría', '[__hilos] 7', 'Faro', '·Techo', '·Teja', 'Pintar', 'Molino', 'Muelle', '[__sin_proyecto] 1', 'Suelto', '[__archivo] 1']);
+    modelo.hilos = antes; modelo.secciones = secciones;
+    mundo.poner('trabajo');
 }
 
 console.log('prueba:barra ok');

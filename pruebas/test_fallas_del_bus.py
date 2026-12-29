@@ -559,13 +559,13 @@ class LasSuscripcionesDelNodo(Prueba):
         verbos = {t.rsplit(".", 1)[-1] for t in suscritas if t.startswith("rpc.ana.laptop.")}
         self.assertEqual(verbos, {"ping", "leer", "responder", "resultado", "resultado-comentar", "resultado-agregar",
                                   "resultado-visto", "resultado-sin-ver", "resultado-pasadas", "proveedor", "tarea", "tipo",
-                                  "periodicos", "hilo", "equipo", "aviso", "abrir", "archivo", "archivo-leer", "archivo-escribir", "modulo",
+                                  "periodicos", "hilo", "equipo", "aviso", "abrir", "archivo", "archivo-leer", "archivo-escribir", "archivo-fragmento", "modulo",
                                   "notas", "nota", "serie", "serie-recordar", "encargo", "agentes", "hilo-llegar", "hilo-traer",
                                   "hilo-revisar", "hilo-hijo", "hilo-despertar", "codigos", "contexto", "contexto-pieza",
                                   "avisos-archivo", "cambios",
                                   "avisos-visto", "comentarios", "mudanza-progreso", "replica-estado", "replica-escribir",
-                                  "replica-cerrar", "hilo-notas", "borradores", "repos-al-dia", "repos-traer",
-                                  "para-despues", "hilo-comentarios"})
+                                  "replica-cerrar", "hilo-notas", "borradores", "repos-al-dia", "repos-traer", "tareas-mias",
+                                  "para-despues", "hilo-comentarios", "capturas-leer", "capturas-escribir"})
         self.assertIn("cambio.ana.*", suscritas)
         from telar import cuentas
 

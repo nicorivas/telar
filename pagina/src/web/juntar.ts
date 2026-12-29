@@ -21,6 +21,11 @@
 //
 // Mira la página con un MutationObserver (lo que se pinta) y un ResizeObserver (el ancho), y rehace en el cuadro
 // siguiente. Fuera del teléfono, deshace todo y no hace nada más: el escritorio no cambia.
+//
+// Lo que cambia él mismo no lo despierta: al terminar descarta lo que su observador anotó de sus propios cambios
+// (`takeRecords`), y en el <body> no escribe una clase que ya está como debe (`toggle` con su valor no escribe; `remove` de
+// una que no está, sí, y cada escritura despierta a quien mire las clases del <body>: la barra de mensaje, web/barra-unica.ts).
+// Si no, rehacía en cada cuadro, para siempre, y la barra de mensaje se repintaba con él: un clic en su destino no llegaba.
 
 import * as ui from './ui';
 import { I } from './iconos';
@@ -56,7 +61,7 @@ const FILAS: Fila[] = [
         titulo: 'lo que no cabe',
     },
     {
-        // las teclas de la caja para escribirle a un hilo: se van primero las de contestar una pregunta (↓ ↑ 3 2…), y quedan
+        // las teclas de la conversación de un hilo: se van primero las de contestar una pregunta (↓ ↑ 3 2…), y quedan
         // la voz y las skills
         sel: '.v-conversacion footer > .teclas',
         piezas: f => {
@@ -78,6 +83,9 @@ const FILAS: Fila[] = [
 const MAS = 'juntar-mas';
 
 const telefono = () => document.body.classList.contains('angosto');
+/** Pone o quita la clase `c` del <body> solo si no está como debe: escribirla igual avisa a quien mira sus clases (este
+ *  mismo módulo y la barra de mensaje, web/barra-unica.ts) aunque no cambie nada. */
+const clase = (c: string, si: boolean): void => { if (document.body.classList.contains(c) !== si) document.body.classList.toggle(c, si); };
 
 /** Lo que se aprieta dentro de una pieza escondida: ella misma, o lo suyo que se aprieta (las casillas de un grupo). */
 function apretables(p: HTMLElement): HTMLElement[] {
@@ -124,15 +132,14 @@ function juntarBanda(): void {
         && (!acciones || acciones.hidden || getComputedStyle(acciones).display === 'none')
         // «‹» antes del título: una ficha que vuelve a su lista; esa barra va aparte
         && !nav.querySelector(':scope > .pantalla-boton:not(.juntar-mas)');
-    b.classList.toggle('banda-junta', toca);
-    if (!toca || !banda) { b.style.removeProperty('--banda-izq'); b.style.removeProperty('--banda-der'); return; }
+    clase('banda-junta', toca);
+    if (!toca || !banda) { for (const v of ['--banda-izq', '--banda-der']) if (b.style.getPropertyValue(v)) b.style.removeProperty(v); return; }
     const r = banda.getBoundingClientRect();
     const modos = banda.querySelector<HTMLElement>('.banda-modos');
     const derecha = [...banda.querySelectorAll<HTMLElement>(':scope > :not(.banda-modos)')].filter(e => !e.hidden && e.offsetParent);
     const izq = modos ? modos.getBoundingClientRect().right - r.left : 0;
     const der = derecha.length ? r.right - Math.min(...derecha.map(e => e.getBoundingClientRect().left)) : 0;
-    b.style.setProperty('--banda-izq', `${Math.ceil(izq)}px`);
-    b.style.setProperty('--banda-der', `${Math.ceil(der)}px`);
+    for (const [v, x] of [['--banda-izq', izq], ['--banda-der', der]] as const) if (b.style.getPropertyValue(v) !== `${Math.ceil(x)}px`) b.style.setProperty(v, `${Math.ceil(x)}px`);
 }
 
 /** El enfoque: si toca (una ficha con «‹», el detalle de un proyecto en una columna), y cuál. */
@@ -145,17 +152,17 @@ function enfocar(): void {
         && (!acciones || acciones.hidden || getComputedStyle(acciones).display === 'none');
     const ficha = enDashboard && !!nav?.querySelector(':scope > .pantalla-boton:not(.juntar-mas)');
     const detalle = enDashboard && !ficha && !!v?.querySelector('.proy-dos.viendo-detalle #proy-det > .det-cab, .tareas-dos.viendo-detalle #tarea-lado > .det-cab');
-    b.classList.toggle('enfoque', ficha || detalle);
-    b.classList.toggle('enfoque-detalle', detalle);
-    if (!ficha && !detalle) b.classList.remove('barra-escondida');
+    clase('enfoque', ficha || detalle);
+    clase('enfoque-detalle', detalle);
+    if (!ficha && !detalle) clase('barra-escondida', false);
 }
 
 function deshacer(): void {
-    document.body.classList.remove('banda-junta', 'enfoque', 'enfoque-detalle', 'barra-escondida');
-    document.body.style.removeProperty('--banda-izq');
-    document.body.style.removeProperty('--banda-der');
+    // (sin escribir lo que ya está así: ver arriba)
+    for (const c of ['banda-junta', 'enfoque', 'enfoque-detalle', 'barra-escondida']) clase(c, false);
+    for (const v of ['--banda-izq', '--banda-der']) if (document.body.style.getPropertyValue(v)) document.body.style.removeProperty(v);
     for (const e of document.querySelectorAll<HTMLElement>('.fuera')) if (e.closest('.pantalla-barra, .casillas, .teclas')) e.classList.remove('fuera');
-    for (const m of document.querySelectorAll<HTMLElement>(`.${MAS}`)) m.hidden = true;
+    for (const m of document.querySelectorAll<HTMLElement>(`.${MAS}`)) if (!m.hidden) m.hidden = true;
 }
 
 /** Rehace todo: juntar la banda y desbordar cada fila. */
@@ -171,7 +178,7 @@ export function acomodar(): void {
         if (fila.matches(FILAS[0].sel) || fila.matches(FILAS[1].sel)) continue;
         for (const p of fila.querySelectorAll<HTMLElement>('.fuera')) p.classList.remove('fuera');
         const m = fila.querySelector<HTMLElement>(`:scope > .${MAS}`);
-        if (m) m.hidden = true;
+        if (m && !m.hidden) m.hidden = true;
     }
 }
 
@@ -189,20 +196,21 @@ export function seguirScroll(el: HTMLElement): void {
     const d = y - ultimo;
     ultimo = y;
     // (en el detalle de un proyecto, la de arriba es la suya, con cómo va y sus pestañas: se queda)
-    if (!b.classList.contains('enfoque') || b.classList.contains('enfoque-detalle')) { recorrido = 0; b.classList.remove('barra-escondida'); return; }
+    if (!b.classList.contains('enfoque') || b.classList.contains('enfoque-detalle')) { recorrido = 0; clase('barra-escondida', false); return; }
     // cerca de arriba, siempre a la vista; lo que no se puede correr (todo cabe), también
-    if (y < 48 || el.scrollHeight - el.clientHeight < 96) { recorrido = 0; b.classList.remove('barra-escondida'); return; }
+    if (y < 48 || el.scrollHeight - el.clientHeight < 96) { recorrido = 0; clase('barra-escondida', false); return; }
     // en la misma dirección se suma; al cambiar, se cuenta de nuevo
     recorrido = Math.sign(d) === Math.sign(recorrido) ? recorrido + d : d;
-    if (recorrido > BAJAR) b.classList.add('barra-escondida');
-    else if (recorrido < -SUBIR) b.classList.remove('barra-escondida');
+    if (recorrido > BAJAR) clase('barra-escondida', true);
+    else if (recorrido < -SUBIR) clase('barra-escondida', false);
 }
 
 let pedido = 0;
-/** En el cuadro siguiente, una vez aunque se pida muchas. */
+let mirando: MutationObserver | undefined;
+/** En el cuadro siguiente, una vez aunque se pida muchas. Lo que cambió `acomodar` no pide otra vez: no lo cambió la página. */
 function pedir(): void {
     if (pedido) return;
-    pedido = requestAnimationFrame(() => { pedido = 0; acomodar(); });
+    pedido = requestAnimationFrame(() => { pedido = 0; acomodar(); mirando?.takeRecords(); });
 }
 
 /** Empieza a mirar la página. */
@@ -210,7 +218,7 @@ export function montar(): void {
     if (typeof MutationObserver === 'undefined') return;
     const marcos = document.getElementById('marcos');
     const banda = document.getElementById('banda');
-    const mo = new MutationObserver(pedir);
+    const mo = mirando = new MutationObserver(pedir);
     if (marcos) mo.observe(marcos, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     if (banda) mo.observe(banda, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });

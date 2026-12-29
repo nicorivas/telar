@@ -9,6 +9,8 @@
 // (`telar hecho`): mezclado con las pasadas por orden de llegada, «deshazlo» y el feedback. Y la que se lee por sus partes:
 // las decisiones como están ahora, las tareas de cada clase, el barrido, lo hecho y las fuentes, sin prosa; y releer una
 // decisión al contestarla.
+// Y varias vistas con pasadas a la vez (cada una con su línea, su nombre y lo visto por su lado) y la de un ciclo: lo que dice su
+// línea, los hallazgos y las casillas por carpeta con su enlace, lo que falló, la prueba y cada mundo.
 // Corre en Node, sin página: npm run prueba:pulso
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -25,8 +27,8 @@ const src = path.join(aqui, '..', 'src');
 const entrada = path.join(dir, 'entrada.ts');
 writeFileSync(entrada, [
     `export * from ${JSON.stringify(path.join(src, 'componentes', 'pulso.ts'))};`,
-    `export { pasadasDeMuestra, loHechoDeMuestra, porPartesDeMuestra, diaDeMuestra } from ${JSON.stringify(path.join(src, 'componentes', 'muestras-pulso.ts'))};`,
-    `export { Pulso, Anteriores, HACER, pedirDeshacer, decirDe, releerDecisiones } from ${JSON.stringify(path.join(src, 'web', 'pulso.ts'))};`,
+    `export { pasadasDeMuestra, loHechoDeMuestra, porPartesDeMuestra, diaDeMuestra, cicloDeMuestra } from ${JSON.stringify(path.join(src, 'componentes', 'muestras-pulso.ts'))};`,
+    `export { lineas, deConfig, Pulso, Anteriores, HACER, pedirDeshacer, decirDe, releerDecisiones } from ${JSON.stringify(path.join(src, 'web', 'pulso.ts'))};`,
 ].join('\n'));
 const salida = path.join(dir, 'pulso.cjs');
 await build({ entryPoints: [entrada], bundle: true, platform: 'node', format: 'cjs', outfile: salida, logLevel: 'warning' });
@@ -665,6 +667,73 @@ const texto = l => l.replace(/^.*?<span class="pulso-texto">/s, '').replace(/<[^
     await p.leer();
     responder = () => ahora;
     assert.equal(await p.leer(), true);
+}
+
+// varias vistas con pasadas y la de un ciclo
+{
+    const plano = h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const C = P.cicloDeMuestra(AHORA);
+    const ps = P.deConfig([{ clave: 'plan', nombre: 'plan', pasadas: '' }, { clave: 'ciclo', nombre: 'ciclo nocturno', pasadas: 'ciclo' },
+        { clave: 'pulso', nombre: 'pulso', pasadas: 'pulso' }, { clave: 'otro', nombre: 'el huerto', pasadas: 'pulso' },
+        { clave: 'suelto', nombre: 'suelto', pasadas: 'libre' }], { ...P.HACER, mundo: () => mundo, colores: () => ({}), ofrecer: t => ofrecido.push(t) });
+    let mundo = '';
+    const ofrecido = [];
+    assert.deepEqual(ps.map(p => [p.clave, p.titulo, p.ciclo]), [['ciclo', 'ciclo nocturno', true], ['pulso', undefined, false], ['otro', 'el huerto', false]],
+        'la primera de pulso es lo hecho aunque no sea la primera; «libre» y la que no lleva pasadas, no');
+    responder = p => (p.metodo === 'POST' ? { ok: true, visto: mundo ? {} : { id: p.cuerpo.id }, vistos: mundo ? { [mundo]: { id: p.cuerpo.id } } : {} }
+        : p.url.includes('/ciclo/') ? C : p.url.includes('/otro/') ? { ok: true, pasadas: [noche], total: 1 } : M);
+    for (const p of ps) await p.leer();
+    const [ciclo, , otro] = ps;
+    const html = P.lineas(ps);
+    assert.deepEqual([...html.matchAll(/data-pulso="(\w+)"/g)].map(m => m[1]), ['ciclo', 'pulso', 'otro'], 'cada una con su línea, y dice de cuál es');
+    assert.equal(texto(otro.linea(HOY)), 'el huerto · 1 sin ver · el huerto');
+    // la del ciclo: lo de la última noche, no la suma de las dos (son los mismos hallazgos)
+    assert.equal(texto(ciclo.linea(HOY)), 'ciclo nocturno · falló respaldo · 16 por corregir · prueba');
+    assert.match(ciclo.linea(HOY), /\n03:10 ciclo nocturno \(prueba\): 4 hallazgos · 12 casillas sin tarea\n/, 'en la ayuda, aparte');
+    assert.match(ciclo.linea(HOY), /<span class="pulso-falla">falló respaldo<\/span>/);
+    // la ventana: las fuentes, lo que falló con su motivo, y por carpeta lo que hay que corregir
+    const v = ciclo.ventana(HOY);
+    assert.equal(v.titulo, 'ciclo nocturno · falló respaldo · 4 hallazgos · 12 casillas sin tarea');
+    const [, ultima] = v.cuerpo.split('<section');
+    assert.match(plano(ultima), /ciclo nocturno 03:10–03:40 prueba noche fuentes .* falló respaldo .* respaldo el disco del respaldo no estaba montado hallazgos proyectos\/faro 2 far-0a35\.md no dice/);
+    assert.match(ultima, /data-direccion="archivo:proyectos\/faro\/tareas\/far-0a35\.md" title="abrir proyectos\/faro\/tareas\/far-0a35\.md">far-0a35\.md</);
+    assert.match(ultima, /data-direccion="archivo:proyectos\/faro\/README\.md#L9"[^>]*>README\.md<\/a> <span class="pulso-tenue">far-02c1<\/span> línea 9:/, 'el índice de un README: en su línea, con el id');
+    assert.match(ultima, /data-direccion="archivo:proyectos\/molino\/README\.md#L12"[^>]*>README\.md:12<\/a> Pedir el presupuesto/);
+    // la carpeta con muchas, plegada; las que caben, abiertas
+    assert.deepEqual([...ultima.matchAll(/<details class="pulso-carpeta"( open)?><summary><span class="pulso-carpeta-nombre">([^<]+)<\/span> <span class="pulso-tenue">(\d+)/g)].map(m => [m[2], Number(m[3]), !!m[1]]),
+        [['proyectos/faro', 2, true], ['proyectos/molino', 1, true], ['casa/huerto', 1, true], ['casa/vivero', 1, true], ['proyectos/faro', 2, true], ['proyectos/molino', 9, false]]);
+    // lo que viene de afuera va escapado, y un nombre con espacios se puede abrir
+    const raro = P.pasada({ id: C.pasadas[0].id, esquema: 'ciclo', validacion_tareas: { hallazgos: [], casillas: [{ carpeta: 'a b', archivo: 'a b/x.md', linea: 3, texto: '<b>' }] } }, HOY);
+    assert.match(raro, /data-direccion="archivo:a%20b\/x\.md#L3"/);
+    assert.match(raro, /&lt;b&gt;/);
+    // con un mundo puesto: solo lo suyo, contado y en las fuentes
+    mundo = 'personal';
+    assert.equal(texto(ciclo.linea(HOY)), 'ciclo nocturno · 2 por corregir · prueba');
+    assert.doesNotMatch(ciclo.linea(HOY) + ciclo.ventana(HOY).cuerpo, /faro|molino|respaldo|16/);
+    mundo = 'trabajo';
+    assert.match(plano(ciclo.ventana(HOY).cuerpo), /validacion-tareas 14 /, 'la cuenta de la fuente, sin lo del otro mundo');
+    assert.doesNotMatch(ciclo.linea(HOY) + ciclo.ventana(HOY).cuerpo, /huerto|vivero|almácigos|12 casillas/);
+    // cerrarla la marca vista a ella sola, en ese mundo
+    pedidos.length = 0;
+    ciclo.abrir();
+    assert.equal(await ciclo.cerrada(), true);
+    assert.deepEqual(pedidos.map(p => [p.metodo, p.url.replace(/^.*\/resultados/, ''), p.cuerpo]), [['POST', '/ciclo/visto', { id: C.pasadas[0].id, mundo: 'trabajo' }]]);
+    assert.deepEqual(ofrecido, ['ciclo nocturno: falló respaldo · 3 hallazgos · 11 casillas sin tarea · visto']);
+    assert.equal(texto(ciclo.linea(HOY)), 'ciclo nocturno 03:10 · visto');
+    assert.equal(ps[1].conCambios, true, 'lo hecho sigue sin ver');
+    mundo = 'personal';
+    assert.match(texto(ciclo.linea(HOY)), /2 por corregir/, 'lo del otro mundo, también');
+    // un ciclo sin nada del mundo puesto no se nombra, aunque se haya visto con ambos
+    ciclo.datos = { ok: true, pasadas: [], total: 0, visto: { id: C.pasadas[1].id }, ultimas: { '': C.pasadas[1].id, trabajo: C.pasadas[1].id } };
+    assert.equal(ciclo.linea(HOY), '');
+    assert.equal(P.delDia({ ok: true, pasadas: [{ ...C.pasadas[1], validacion_tareas: { hallazgos: [], casillas: [] }, mundos_cambios: [] }] }, 'personal').length, 0, 'ni una noche limpia de otro mundo');
+    mundo = 'trabajo';
+    assert.equal(texto(ciclo.linea(HOY)), 'ciclo nocturno ayer 03:10 · visto');
+    // una fuente que falló, sola, es novedad en un ciclo y no en pulso; una noche limpia, no
+    const caida = { id: `${HOY}T03:10`, esquema: 'ciclo', hechos: [], fuentes: [{ fuente: 'tareas', llegaron: 0, archivados: 0, error: 'se cortó', mundo: 'trabajo' }] };
+    assert.equal(texto(P.linea({ pasadas: [caida], hoy: HOY, titulo: 'ciclo nocturno', ciclo: true })), 'ciclo nocturno · falló tareas');
+    assert.equal(P.linea({ pasadas: [{ ...caida, esquema: undefined }], hoy: HOY }), '');
+    assert.match(plano(P.pasada({ ...caida, fuentes: [] }, HOY)), /nada que corregir/);
 }
 
 // el alto de la línea: el estándar de las filas con línea (--pantalla-barra-alto, el de la franja de arriba y las cabeceras

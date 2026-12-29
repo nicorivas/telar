@@ -22,6 +22,8 @@
 import MarkdownIt from 'markdown-it';
 
 import * as fuente from './fuente';
+import { abreAlEscribir } from './dormidos';
+import { canal } from './escribirle';
 import { modelo } from '../modelo';
 import { I } from './iconos';
 import * as respuestas from './respuestas';
@@ -94,6 +96,7 @@ export function montar(raiz: HTMLElement, rutas: { hilo: string; maquina?: strin
     // la supo tarde (llegó la lista de hilos): se relee al tiro, de la buena
     const alCambiar = modelo.cambio.event(() => { if (maquinaDeLectura(rutas) !== leidaDe) void leer(); });
 
+    const tePregunta = () => !!(datos.turnos ?? []).at(-1)?.some(m => m.pregunta?.estado === 'pendiente');
     function pintar(): void {
         if (datos.error) { caja.innerHTML = `<p class="nada">${esc(datos.error)}</p>`; return; }
         const r = RENDERIZADORES[datos.fuente ?? 'conversacion'] ?? RENDERIZADORES.conversacion;
@@ -103,7 +106,7 @@ export function montar(raiz: HTMLElement, rutas: { hilo: string; maquina?: strin
         const antes = datos.recortado || (datos.total_turnos ?? 0) > (datos.turnos ?? []).length ? 'hay respuestas anteriores que no se leen aquí · ' : '';
         // lo que el agente pregunta con opciones y espera respuesta: aquí no se contesta, solo se dice (con el ícono de
         // la vista conversación, donde sí)
-        const pregunta = (datos.turnos ?? []).at(-1)?.some(m => m.pregunta?.estado === 'pendiente') && i === n - 1
+        const pregunta = tePregunta() && i === n - 1
             ? `<p class="te-pregunta"><span class="i">${I.conversacion}</span> te pregunta algo: contéstalo en la conversación (⌥C)</p>` : '';
         comentable = r.comentable?.(datos, i) ?? null;
         const comentar = comentable && !document.body.classList.contains('angosto') ? ' · selecciona y c: comentar' : '';
@@ -178,10 +181,22 @@ export function montar(raiz: HTMLElement, rutas: { hilo: string; maquina?: strin
     let espera = 0;
     const vuelta = () => { void leer(); espera = window.setTimeout(vuelta, document.hidden || raiz.hidden ? 20000 : 3000); };
     vuelta();
+    // cerrado o archivado (salvo el de un agente residente, que se abre al escribirle), no hay a quién escribirle: se retoma
+    const h = maquina ? undefined : modelo.porNombre(rutas.hilo);
+    const suCanal = h && (!h.vivo || h.archivado) && !abreAlEscribir(h, modelo.secciones, modelo.hayBus) ? undefined : canal({ hilo: rutas.hilo, maquina });
     return {
+        ...suCanal ? { escribir: async (texto: string) => {
+            // con el diálogo de una pregunta abierto, lo que se teclee en su terminal iría a él, no al agente
+            await leer();
+            if (tePregunta() && !suCanal.porMensaje) return 'te está preguntando algo: contéstalo en la conversación (⌥C)';
+            const x = await suCanal.enviar(texto);
+            if ('error' in x) return x.error;
+            setTimeout(() => void leer(), 3000);
+            return { dicho: x.dicho || 'escrito en su terminal' };
+        } } : {},
         mostrada: () => { respuestas.avisar(rutas.hilo, maquina); void leer(); },
         cerrar: () => {
-            clearTimeout(espera); alCambiar.dispose(); window.removeEventListener('keydown', tecla);
+            clearTimeout(espera); alCambiar.dispose(); suCanal?.cerrar(); window.removeEventListener('keydown', tecla);
             respuestas.registrar(rutas.hilo, maquina, null, 'lectura');
         },
     };

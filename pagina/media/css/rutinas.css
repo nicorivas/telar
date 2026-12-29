@@ -1,0 +1,14 @@
+/* «tareas › rutinas» (componentes/rutinas.ts), en la página y en el catálogo: una sección por estado, con las cabeceras de la barra
+   de hilos: del alto de las filas con línea, de borde a borde; tras una plegada, sin aire ni línea arriba */
+.lista-rutinas {
+  & > .filtros { margin: .5lh var(--pantalla-margen); }
+  & .vacio { padding-inline: var(--pantalla-margen); }
+}
+.grupo-rutinas {
+  & > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--barra-pad-y); border-block: var(--borde); }
+  & + & { margin-top: .4em; }
+  &:has(> .item.cabecera:last-child) + & { margin-top: 0; }
+  &:has(> .item.cabecera:last-child) + & > .item.cabecera { box-sizing: border-box; height: var(--pantalla-barra-alto); border-top: 0; }
+}
+/* en el teléfono, el nombre antes que cada cuánto (está en su globo) */
+.angosto .rutina .item-sufijo { display: none; }

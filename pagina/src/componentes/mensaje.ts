@@ -4,13 +4,16 @@
 //
 //   ┌ mensaje ───────────────────────────────────────────────────────────────────────┐
 //   │ ● enviado a «Faro» · se le escribió                       (lo último, si hubo)  │
-//   │ [◉ Faro ▾]  escríbele a Faro sobre T84 · ⏎ envía, ⇧⏎ línea nueva          [➤]  │
+//   │ [◉ Faro ▾] [✓ tarea:T84 ✕] [✎ escríbele a Faro · ⏎ envía, ⇧⏎ línea nueva ] [➤]  │
 //   └────────────────────────────────────────────────────────────────────────────────┘
 //
 // · el destino, a la izquierda: su ícono y su nombre en la tinta de lo que es (un hilo en azul, uno nuevo en verde, un
 //   agente en violeta: los de ⌘K), y la flecha que dice que se elige otro. Un clic abre la lista (web/mensaje.ts).
-// · el campo: una línea que crece hasta ocho al escribir, sin caja, con su línea abajo que toma el acento mientras se
-//   escribe (como el buscador). ⏎ envía y ⇧⏎ es una línea nueva, como la caja de la terminal y la de la conversación (la
+// · de qué se habla (`sobre`: componentes/mensaje-sobre.ts), en la barra de la página, que es una sola para todas las
+//   pantallas (web/barra-unica.ts): la dirección de lo que está abierto, en su suelo, con una ✕ para escribir sin eso.
+// · el lugar donde se escribe (`.mensaje-lugar`, un <label>: un clic en él va al campo): el lápiz y el campo, en el suelo
+//   de la página y no en el de la barra, de alto a alto de la fila. El campo es una línea que crece hasta ocho al escribir,
+//   sin caja; la línea de abajo es del lugar, y con el foco toma el acento, con el lápiz. ⏎ envía y ⇧⏎ es una línea nueva, como la caja de la terminal y la de la conversación (la
 //   regla de la casa para lo que se escribe en una fila; en una ventana de varias líneas, ⌘⏎). Con el teclado de la
 //   pantalla (el teléfono), ⏎ es una línea nueva y se envía con el ícono (web/mensaje-campo.ts).
 // · enviar, a la derecha: un ícono en su celda, tenue; con algo escrito, en el acento.
@@ -66,6 +69,8 @@ export interface PropsMensaje {
     buscando?: boolean;
     /** la conversación de la cosa, si tiene (web/conversar.ts): el botón que la muestra u oculta */
     conv?: ConvMensaje;
+    /** el contexto que va con lo escrito, a la vista, con su ✕: su HTML (componentes/mensaje-sobre.ts; la barra de la página) */
+    sobre?: string;
 }
 
 /** El botón de la conversación: cuántos mensajes tiene (sin número mientras se lee) y si se ve. */
@@ -95,7 +100,7 @@ export function dijoMensaje(d: DijoMensaje): string {
         : ` «${esc(d.destino)}»`;
     return `<div class="mensaje-dijo estado-${d.estado}" role="status"><span class="mensaje-dijo-circulo">${c}</span>`
         + `<span>${d.destino ? VERBO[d.estado] : d.estado === 'error' ? 'no se envió' : VERBO[d.estado].replace(/ a$/, '')}${quien}</span>`
-        + (d.texto ? `<span class="mensaje-dijo-como">· ${esc(d.texto)}</span>` : '') + '</div>';
+        + (d.texto ? `<span class="mensaje-dijo-como" title="${esc(d.texto)}">· ${esc(d.texto)}</span>` : '') + '</div>';
 }
 
 /** La barra, en HTML. */
@@ -109,7 +114,9 @@ export function barraMensaje(p: PropsMensaje): string {
         + (d ? `<a class="mensaje-destino" data-mensaje-destino role="button" tabindex="0" aria-haspopup="listbox" title="${esc(globo)}" style="--mensaje-c: var(--${esc(d.color)})">`
             + `<span class="i mensaje-destino-icono">${d.icono}</span><span class="mensaje-destino-nombre">${esc(d.nombre)}</span>`
             + `<span class="i mensaje-destino-mas">${I.abierto}</span></a>` : '')
-        + `<textarea class="mensaje-campo" rows="1" aria-label="${esc(p.placeholder)}" placeholder="${esc(p.placeholder)}">${esc(p.texto ?? '')}</textarea>`
+        + (p.sobre ?? '')
+        + `<label class="mensaje-lugar"><span class="i mensaje-lugar-icono" aria-hidden="true">${I.editar}</span>`
+        + `<textarea class="mensaje-campo" rows="1" aria-label="${esc(p.placeholder)}" placeholder="${esc(p.placeholder)}">${esc(p.texto ?? '')}</textarea></label>`
         + (p.conv ? convMensaje(p.conv) : '')
         + `<a class="mensaje-enviar${listo ? ' listo' : ''}" data-mensaje-enviar role="button" tabindex="0" aria-label="enviar" title="enviar (⏎)"><span class="i">${I.enviar}</span></a>`
         + '</div></div>';

@@ -86,11 +86,11 @@ const limpia = (b, que) => {
 {
     const mundos = [{ clave: 'trabajo', nombre: 'trabajo', color: 'azul' }, { clave: 'personal', nombre: 'personal', color: 'verde' }];
     const fuentes = [{ clave: 'tareas', nombre: 'tareas', color: 'cian', cuenta: { trabajo: 568, personal: 111 }, dice: {} }];
-    // todo: «568 en trabajo · y 111 en los otros» ya no va a la vista; queda en el globo
+    // todo: «568 en trabajo» no va a la vista, queda en el globo; lo de los otros mundos, ni ahí
     const bt = P.barraTodo({ fuentes, mundos, puesto: 'trabajo' });
     const n = limpia(bt, 'todo');
     assert.ok(!n.textContent.includes('568'), 'todo: sin la cuenta a la vista');
-    assert.match(n.querySelector('.pantalla-nombre').getAttribute('title'), /568 en trabajo · y 111 en los otros/, 'todo: la cuenta, en el globo');
+    assert.match(n.querySelector('.pantalla-nombre').getAttribute('title'), /568 en trabajo$/, 'todo: la cuenta, en el globo');
     limpia(P.barraTodo({ fuentes, mundos, puesto: 'trabajo', abierta: { fuente: 'tareas', total: 568, cosas: [] } }), 'todo, una fuente abierta');
 
     // táctica: sin «N por decidir» a la vista
@@ -106,8 +106,8 @@ const limpia = (b, que) => {
     assert.ok(!nd.textContent.includes('26 nov'));
     assert.equal(nd.querySelector('.pantalla-nombre').getAttribute('title'), 'jue 26 nov');
     const dia = (fecha) => ({ fecha, agenda: [], pendientes: [] });
-    assert.match(P.htmlCalendario(dia('2026-11-26'), [], undefined, '', new Date(ahora), '', '', '2026-11-25').join(''), /<div class="cal-dia-fecha">jue 26 nov<\/div>/, 'otro día: su fecha arriba');
-    assert.ok(!P.htmlCalendario(dia('2026-11-25'), [], undefined, '', new Date(ahora), '', '', '2026-11-25').join('').includes('cal-dia-fecha'), 'hoy: sin fecha');
+    assert.match(P.htmlCalendario(dia('2026-11-26'), [], undefined, '', new Date(ahora), '', '2026-11-25').join(''), /<div class="cal-dia-fecha">jue 26 nov<\/div>/, 'otro día: su fecha arriba');
+    assert.ok(!P.htmlCalendario(dia('2026-11-25'), [], undefined, '', new Date(ahora), '', '2026-11-25').join('').includes('cal-dia-fecha'), 'hoy: sin fecha');
 }
 
 // 3b. en curso (componentes/operando.ts): mientras telar opera la terminal de un hilo, su barra lleva solo lo que hace (a

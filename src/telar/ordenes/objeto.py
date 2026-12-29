@@ -7,12 +7,14 @@
     telar objeto hilo:Faro mensaje --params '{"texto": "¿quedó?"}'
     telar objeto proyecto:iniciativas/faro campo estado "en pausa" [--version V]   cambiar uno de sus campos
     telar objeto proyecto:iniciativas/faro campo responsable ""                    quitarlo (si se puede)
+    telar objeto proyecto:negocios/faro campo responsable --a-proposito   dejar así su conflicto con la otra fuente
     telar objeto --tipos                           los tipos que hay, los de fábrica y los de los módulos
     telar objeto tarea:                            la colección: los de un tipo, si sabe listarlos
     telar objeto tarea: --mundo trabajo --proyecto proyectos/faro --limite 10      con filtros
     telar objeto tarea: --todas --enteras --json   cada una con su contexto y su historia, sin abrirlas de a una
     telar objeto tarea: --impedimento --todas      lo que solo la persona pudo hacer, y por qué: qué automatizar
     telar objeto tarea: --mias                     las de la persona: con un impedimento, o esperando que decida
+    telar objeto tarea: --algun-dia                las que están en «algún día»
     telar objeto tarea: --proximas                 las que todavía no toca: su `desde` es un día que no llega
     telar objeto tarea: --inferidas                las que se cerraron por deducción, sin una fuente directa
     telar objeto tarea: crear --params '{"titulo": "Llamar a Ana", "vence": "2026-12-30"}'
@@ -29,8 +31,8 @@ documento (`tarea:c-1a2b3c`; sin ese id, por su lugar, `tarea:faro:2`). Lo que u
 historia: es una casilla»). `telar objeto tarea:` junta las dos. Sus filtros: `--lugar archivo|casilla`, `--todas`
 (también las cerradas), `--mundo M` (se repite; `sin-clasificar`), `--proyecto RUTA`, `--dueno NOMBRE` («»: sin
 dueño), `--vence-hasta AAAA-MM-DD`, `--hilo H`, `--mias` (las de la persona: con un impedimento que le toca, o esperando una
-decisión suya), `--proximas` (las que tienen un `desde` que no llega: las demás listas no las traen, y dicen cuántas
-son), `--impedimento [CATEGORÍA]` (las que tiene que hacer la persona, con lo
+decisión suya, también las pospuestas), `--algun-dia` (las de ese estado; con `--mias` no van, y dice cuántas son), `--proximas` (las que
+tienen un `desde` que no llega: sin `--mias` ni `--todas` no van, y dice cuántas son), `--impedimento [CATEGORÍA]` (las que tiene que hacer la persona, con lo
 que se lo impide a un agente: acceso, presencia, firma, pago, solo-ella o herramienta; con `--todas`, también las que ya
 hizo: de ahí sale qué automatizar), `--fuera-de-formato` y `--sin-marca` (las casillas que no cumplen el
 formato, o que heredan su responsable: `- [ ] @Ana Pérez: revisar el contrato @deadline(2026-12-20)`). `--enteras` no
@@ -51,6 +53,10 @@ como alias que avisan; llevar una tarea a su hilo es `telar mensaje tarea:X --es
 línea de su documento y nada más, y commitea ese archivo al tiro (la página espera a que se cierre su ventana de
 deshacer); lo sube solo donde telar ya sube solo (el repositorio de la raíz), y si no, queda commiteado. 403: ese campo
 no se cambia aquí (lo dice por qué).
+
+Un campo en capas (docs/perfil.md) vale lo escrito en él o, vacío, lo que dice otro. Si los dos difieren hay un conflicto, y
+`--a-proposito` lo deja así, sin más avisos mientras ninguno cambie. Actualizar la otra fuente no está aquí: sale a un sistema
+que comparten otros, y lo aprieta la persona en la página.
 """
 
 from __future__ import annotations
@@ -72,6 +78,7 @@ def main(argv: list[str], ctx) -> int:
     p.add_argument("direccion", nargs="?", default="", help="tipo:id, como tarea:T366; o un tipo solo, tarea:")
     p.add_argument("accion", nargs="?", default="", help="una de sus acciones (sin ella, verlo), o «campo»")
     p.add_argument("resto", nargs="*", default=[], help="con «campo»: el campo y su valor")
+    p.add_argument("--a-proposito", action="store_true", help="con «campo» y sin valor: dejar así su conflicto (un campo en capas)")
     p.add_argument("--params", default="{}", help="los parámetros de la acción, en JSON")
     p.add_argument("--version", default="", help="la versión que se leyó: si cambió, no se hace")
     p.add_argument("--tipos", action="store_true", help="los tipos que hay")
@@ -92,6 +99,7 @@ def main(argv: list[str], ctx) -> int:
     f.add_argument("--mias", action="store_true", help="tareas: las de la persona, por un impedimento o por una decisión suya")
     f.add_argument("--proximas", action="store_true",
                    help="tareas: solo las que todavía no toca mostrar (su `desde` es un día que no llega)")
+    f.add_argument("--algun-dia", action="store_true", help="tareas: solo las de «algún día»")
     f.add_argument("--inferidas", action="store_true",
                    help="tareas: las que se cerraron sin una fuente directa («inferida: …») y nadie confirmó, para comprobarlas: confirmar o reabrir")
     f.add_argument("--fuera-de-formato", action="store_true", help="tareas: las casillas que no cumplen el formato, con su motivo")
@@ -117,7 +125,8 @@ def main(argv: list[str], ctx) -> int:
         filtros = {"lugar": o.lugar, "todas": o.todas, "mundos": tuple(o.mundo), "proyecto": o.proyecto.strip("/"),
                    "area": o.area, "dueno": o.dueno, "vence_hasta": o.vence_hasta, "hilo": o.hilo,
                    "fuera_de_formato": o.fuera_de_formato, "sin_marca": o.sin_marca, "enteras": o.enteras,
-                   "impedimento": o.impedimento, "inferidas": o.inferidas, "mias": o.mias, "proximas": o.proximas}
+                   "impedimento": o.impedimento, "inferidas": o.inferidas, "mias": o.mias, "proximas": o.proximas,
+                   "algun_dia": o.algun_dia}
         coleccion = objetos.es_tipo(o.direccion)
         if o.listar:
             if not coleccion or o.accion:
@@ -141,6 +150,10 @@ def main(argv: list[str], ctx) -> int:
         if not o.direccion:
             raise ErrorDeServicio("¿qué objeto? telar objeto tipo:id (telar objeto --tipos dice cuáles hay)", 422)
         _comun.alias_direccion(o.direccion)
+        if o.a_proposito and (o.accion != "campo" or len(o.resto) != 1):
+            raise ErrorDeServicio("--a-proposito: telar objeto <dirección> campo <campo> --a-proposito", 422)
+        if o.a_proposito:
+            return _a_proposito(ctx, o)
         if o.accion == "campo":
             if len(o.resto) != 2:
                 raise ErrorDeServicio("campo: ¿cuál y qué? telar objeto <dirección> campo <campo> <valor> (\"\" lo quita)", 422)
@@ -227,13 +240,34 @@ def _coleccion(r, como_json: bool) -> int:
               + (_comun.tenue(f"  · {x.campos['clase']}") if x.tipo == "tarea" and x.campos.get("clase") else "")
               + (_comun.tenue(f"  · desde el {x.campos['desde']}") if x.tipo == "tarea" and x.campos.get("desde") else "")
               + (_comun.amarillo("  · cierre inferido") if x.campos.get("inferida") else ""))
+    if r.cortados:
+        print(_comun.tenue(f"  … y {r.cortados} más{f': {r.cortadas}' if r.cortadas else ''} (sin --limite)"))
+    if r.algun_dia:
+        print(_comun.tenue(f"  {r.algun_dia} para algún día (--algun-dia)"))
     if r.proximas:
-        print(_comun.tenue(f"  {r.proximas} {'próxima' if r.proximas == 1 else 'próximas'}: todavía no toca (--proximas)"))
+        print(_comun.tenue(f"  {r.proximas} {'próxima' if r.proximas == 1 else 'próximas'} de otros: todavía no toca (--proximas)"))
     if not r.objetos:
         print(_comun.tenue(f"{r.tipo}: ningún objeto"))
     for f in r.fallas:
         print(_comun.tenue(f"  no se leyó: {f}"))
     return 0
+
+
+def _a_proposito(ctx, o) -> int:
+    """Deja así el conflicto de un campo en capas, con los valores que dice ahora."""
+    from telar import objetos
+
+    campo = o.resto[0]
+    x = objetos.ver(ctx, o.direccion)
+    capas = (x.editables.get(campo) or {}).get("capas") or {}
+    c = capas.get("conflicto")
+    if not c:
+        raise ErrorDeServicio(f"{x.direccion}: «{campo}» no tiene un conflicto", 422)
+    r = objetos.resolver_conflicto(ctx, o.direccion, campo, "a_proposito", capas["mano"], c["valor"], o.version or x.version, diferido=False)
+    if o.json:
+        return _comun.escribir_json(r.model_dump(mode="json"))
+    print(f"{r.direccion}: {campo} queda «{capas['mano']}» a propósito ({c['nombre']} dice «{c['valor']}»)  " + _comun.tenue(r.archivo))
+    return 0 if r.commit not in ("choque", "fallo", "apartado") else 1
 
 
 #: cuántas líneas de la historia de una tarea muestra la terminal (con --json, todas)
@@ -264,6 +298,10 @@ def _imprimir(x) -> None:
         print("  acciones: " + ", ".join(a.nombre for a in x.acciones))
     for clave, e in x.editables.items():
         valor = e.get("valor") or e.get("vacio") or "—"
+        if e.get("capas"):
+            x = e["capas"].get("conflicto")
+            valor += f"  ({e['capas']['origen']})" if e["capas"]["origen"] else ""
+            valor += f"  · {'a propósito, ' if x['a_proposito'] else ''}{x['nombre']} dice «{x['valor']}»" if x else ""
         if e.get("solo_lectura"):
             print(_comun.tenue(f"  campo {clave}: {valor}  · no se cambia aquí: {e['solo_lectura']}"))
             continue

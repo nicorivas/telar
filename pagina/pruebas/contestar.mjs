@@ -452,6 +452,9 @@ const escribir = (s, b, t) => ({ ...s, otras: s.otras.map((x, i) => (i === b ? t
     assert.deepEqual(f.historia.map(x => x.quien), ['reunion', 'nota', 'nota', 'cambio', 'agente', 'persona', 'aplico', 'nota', 'agente',
         'persona', 'aplico', 'cambio', 'nota', 'agente']);
     assert.deepEqual(f.historia[3], { fecha: '2026-10-09', hora: '11:20', quien: 'cambio', que: 'fecha', texto: 'vence 31-oct → 15-nov' });
+    // mudarla a la carpeta de otra unidad también es [mover]: lo dice
+    const muda = 'de proyectos/faro (obras) (far-3f9a) a proyectos/molino (obras): es del molino';
+    assert.deepEqual(C.hito({ fecha: '2026-10-09', hora: '11:20', tipo: 'mover', texto: muda }), { fecha: '2026-10-09', hora: '11:20', quien: 'cambio', que: 'se mudó', texto: muda });
     assert.deepEqual(f.historia[13].que, 'pregunta');
     assert.equal(f.historia[13].texto, 'el colegio pide 300 ejemplares y un 12% · falta: ¿aceptamos el 12% o contraofertamos un 8%?',
         'sin lo que declara el agente delante ni la fecha con que empieza');

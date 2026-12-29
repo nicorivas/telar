@@ -220,10 +220,10 @@ class LoQueDeclaraLaPagina(comun.Prueba):
         cerradas = [t for t in ts if t.cerrada_ya]
         self.assertEqual([t.cierre_inferido for t in cerradas], [True], "un cierre por confirmar")
         ts = [t for t in ts if not t.cerrada_ya]
-        self.assertEqual(len(ts), len(dev.TAREAS_DE_JUGUETE) + len(dev.CADENCIA_DE_JUGUETE))
+        self.assertEqual(len(ts), len(dev.TAREAS_DE_JUGUETE) + len(dev.CADENCIA_DE_JUGUETE) + len(dev.DE_UN_NEGOCIO) + len(dev.ALGUN_DIA_DE_JUGUETE))
         self.assertGreaterEqual(len(ts), 30)
         hoy = time.strftime("%Y-%m-%d")
-        self.assertTrue(all(t.titulo and t.estado == "activa" for t in ts))
+        self.assertTrue(all(t.titulo for t in ts) and {t.estado for t in ts} == {"activa", "algun-dia"})
         self.assertTrue(any(t.vence and t.vence < hoy for t in ts), "vencidas")
         self.assertTrue(any(t.vence == hoy for t in ts), "de hoy")
         self.assertTrue(any(not t.vence for t in ts), "sin fecha")
@@ -260,6 +260,8 @@ AB_FALSO = textwrap.dedent('''\
             pidfile.unlink()
         print(json.dumps({{"success": True, "data": {{}}}}))
         sys.exit(0)
+    if orden == "screenshot":
+        Path(args[-1]).write_bytes(b"\\x89PNG\\r\\n\\x1a\\n" + bytes(40))
     if orden == os.environ.get("FALSO_CUELGA"):
         time.sleep(300)
     if orden == os.environ.get("FALSO_FALLA"):
@@ -442,6 +444,47 @@ def esperar_que(condicion, tope: float = 15.0) -> bool:
             return True
         time.sleep(0.1)
     return condicion()
+
+
+class Mostrar(ConFalsos):
+    """`--mostrar`: las capturas de la corrida van a `telar mostrar`, con el entorno de quien llamó, y se imprime su url."""
+
+    def telar(self, cuerpo: str) -> list[str]:
+        f = self.tmp / "telar.py"
+        f.write_text("import json, os, sys\n" + cuerpo)
+        return [sys.executable, str(f)]
+
+    def correr_con(self, telar: list[str], *argv: str) -> tuple[int, str]:
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(io.StringIO()):
+            r = medir.main(list(argv), ab=str(self.ab), dev=[sys.executable, str(self.dev)], estado=self.estado, telar=telar)
+        return r, salida.getvalue()
+
+    def test_imprime_la_direccion_y_cada_una_lleva_su_pantalla(self):
+        visto = self.tmp / "visto.json"
+        telar = self.telar(f"open({str(visto)!r}, 'w').write(json.dumps([sys.argv[1:], os.environ['XDG_CONFIG_HOME']]))\n"
+                           "print(json.dumps({'direccion': 'capturas:20261228-abc123', 'aviso': '',"
+                           " 'url': 'https://telar.ejemplo/?abrir=capturas:20261228-abc123'}))\n")
+        r, salida = self.correr_con(telar, "proyectos", "calendario", "--telefono", "--mostrar", "La barra")
+        self.assertEqual(r, 0, salida)
+        self.assertIn("https://telar.ejemplo/?abrir=capturas:20261228-abc123", salida.splitlines())
+        args, config = json.loads(visto.read_text())
+        self.assertEqual(args[:3], ["mostrar", "--json", "--titulo=La barra"])
+        self.assertEqual(args[3:5], ["--pie=proyectos · iPhone 14", "--pie=calendario · iPhone 14"])
+        self.assertEqual([Path(x).name for x in args[5:]], ["01-pestana-proyectos.png", "02-pestana-calendario.png"])
+        self.assertEqual(config, str(self.tmp / "config"))
+
+    def test_si_no_se_pudo_lo_dice_y_no_sale_bien(self):
+        telar = self.telar("sys.stderr.write('telar: sin espacio\\n'); sys.exit(2)\n")
+        r, salida = self.correr_con(telar, "proyectos", "--mostrar", "La barra")
+        self.assertEqual(r, 1)
+        self.assertIn("no se pudieron mostrar: telar: sin espacio", salida)
+
+    def test_pide_un_titulo_y_trae_captura(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            medir.analizar(["proyectos", "--mostrar", " "])
+        o = medir.analizar(["proyectos", "--mostrar", "x"])
+        self.assertEqual((o.captura, o.sin_modal), ("", True))
 
 
 class SesionViva(ConFalsos):

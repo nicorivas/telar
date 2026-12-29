@@ -7,7 +7,8 @@ qué falta o qué no calza, qué vale, y la orden entera para repetirla.
 
 Lo pasan todos los caminos por los que una tarea entra a un repositorio: `crear`, `a_archivo`, `mover` desde afuera, y la
 tarea que nace de una idea. Rige para quien sea, también la persona. Lo que telar deduciría (que la tiene un agente, porque
-su dueño lo es) no basta: lo dice quien la crea; la orden de ejemplo ya lo trae puesto. Lo escrito a mano no pasa por aquí:
+su dueño lo es) no basta: lo dice quien la crea; la orden de ejemplo ya lo trae puesto. Salvo el `dueno` de la de una persona, si
+el repositorio dice `hereda_dueno: true` y su unidad tiene un responsable (telar.herencia): no se escribe, y basta. Lo escrito a mano no pasa por aquí:
 lo dice `telar tareas validar`.
 """
 
@@ -44,6 +45,7 @@ def fila(ctx, lugar, t: tipo.Tarea, *, orden: str, pedido: dict, que: str = "no 
     es = tipos.quien_es(ctx, lugar.raiz)
     # el hueco del ejemplo, copiado sin llenar, no dice nada
     t = t.model_copy(update={k: "" for k in ("cierra_cuando", "dueno", "espera") if validar.hueco(getattr(t, k))})
+    dicha, t = t, tipos.con_su_dueno(ctx, lugar, t)  # con el de su unidad, si le basta
     faltan = [k for k in ("quien_la_tiene", "cierra_cuando") if not getattr(t, k)]
     mal = []
     if t.quien_la_tiene:
@@ -55,7 +57,7 @@ def fila(ctx, lugar, t: tipo.Tarea, *, orden: str, pedido: dict, que: str = "no 
         if t.quien_la_tiene == "agente" and _es_persona(ctx, lugar, es, t.dueno):
             mal.append(f"la tiene un agente, y su dueno es «{t.dueno}», que es una persona")
     if faltan or mal:
-        raise rechazo(ctx, lugar, t, faltan, mal, orden=orden, pedido=pedido, que=que)
+        raise rechazo(ctx, lugar, dicha, faltan, mal, orden=orden, pedido=pedido, que=que, hereda=t.dueno if dicha.dueno != t.dueno else "")
 
 
 def _lista(nombres: list[str]) -> str:
@@ -80,8 +82,10 @@ def _sin_trabajo_propio(ctx, lugar) -> list[str]:
     return list(dichas) if dichas is not None else [modulos.persona(ctx.config) or "la persona de esta máquina"]
 
 
-def rechazo(ctx, lugar, t, faltan: list[str], mal: list[str], *, orden: str, pedido: dict, que: str = "no se creó") -> ErrorDeServicio:
-    """El 422. `t`: la tarea, o nada si lo pedido ni siquiera forma una (`pedido` dice lo que traía)."""
+def rechazo(ctx, lugar, t, faltan: list[str], mal: list[str], *, orden: str, pedido: dict, que: str = "no se creó",
+            hereda: str = "") -> ErrorDeServicio:
+    """El 422. `t`: la tarea, o nada si lo pedido ni siquiera forma una (`pedido` dice lo que traía). `hereda`: el responsable de su
+    unidad, si le basta como dueño."""
     from telar import modulos
 
     t = t or SimpleNamespace(**{k: " ".join(str(pedido.get(k) or "").split()) for k in (*CAMPOS, "estado", "titulo")}, id="")
@@ -93,9 +97,11 @@ def rechazo(ctx, lugar, t, faltan: list[str], mal: list[str], *, orden: str, ped
         base.pop("contexto")
     # `a_archivo` y `mover` no llevan `estado`: lo sacan de quién la tiene
     con_estado = not orden.endswith((" a_archivo", " mover"))
-    propuesta = _propuesta(ctx, lugar, t, con_estado=con_estado)
+    propuesta = _propuesta(ctx, lugar, t, con_estado=con_estado, hereda=hereda)
     ejemplo = shlex.quote(json.dumps({**base, **propuesta}, ensure_ascii=False))
     sin_propio = _sin_trabajo_propio(ctx, lugar)
+    sin_dueno = ("  persona   sin dueno, si su proyecto tiene un responsable: es de esa persona"
+                 f"{f' (aquí, {hereda})' if hereda else ''}\n" if tareas_de_carpeta.hereda_dueno(ctx.config, lugar.raiz) else "")
     texto = (
         f"{titulo} {que}: en {lugar.repo}, cada tarea dice quién la tiene y qué la cierra. En esta: {dice}.\n"
         "quien_la_tiene dice quién puede moverla hoy, y cada valor pide algo más:\n"
@@ -104,6 +110,7 @@ def rechazo(ctx, lugar, t, faltan: list[str], mal: list[str], *, orden: str, ped
         f"            (categorías: {', '.join(tipo.IMPEDIMENTOS)})\n"
         "  persona   dueno: alguien del equipo, sin impedimento, si es trabajo propio suyo"
         f"{f' (no vale para {_lista(sin_propio)})' if sin_propio else ''}\n"
+        f"{sin_dueno}"
         "  tercero   espera: a quién de afuera del equipo\n"
         f"  nadie     {'estado: algun-dia' if con_estado else 'nada más, si es para algún día'}; o espera: tarea:<id>, la que tiene "
         "que cerrarse antes\n"
@@ -118,13 +125,13 @@ def rechazo(ctx, lugar, t, faltan: list[str], mal: list[str], *, orden: str, ped
                                    "solo_con_impedimento": sin_propio, "impedimentos": dict(tipo.IMPEDIMENTOS)}})
 
 
-def _propuesta(ctx, lugar, t, *, con_estado: bool) -> dict:
+def _propuesta(ctx, lugar, t, *, con_estado: bool, hereda: str = "") -> dict:
     """La fila que más se parece a lo que ya dice, con un hueco `<…>` en lo que no se sabe. `con_estado`: si ese camino lleva
     `estado`; los otros lo sacan de `quien_la_tiene`."""
     from telar.servicios import tipos
 
     es = tipos.quien_es(ctx, lugar.raiz)
-    de = es(t.dueno) if t.dueno else ""
+    de = es(t.dueno or hereda) if t.dueno or hereda else ""
     try:
         impedimento = tipo.el_impedimento(t.impedimento)
         impedimento = "" if validar.hueco(impedimento.partition("·")[2]) else impedimento
@@ -147,7 +154,7 @@ def _propuesta(ctx, lugar, t, *, con_estado: bool) -> dict:
             return {"quien_la_tiene": quien, **cierra}
         dueno = t.dueno if de != "agente" else ""
         propio = de == "equipo" and not t.impedimento
-        return {"quien_la_tiene": quien, "dueno": dueno or "<nombre y apellido>",
+        return {"quien_la_tiene": quien, **({} if hereda else {"dueno": dueno or "<nombre y apellido>"}),
                 **({} if propio else {"impedimento": impedimento or "<categoría> · <cuál>"}), **cierra}
     if quien == "tercero":
         sirve = t.espera and not t.espera.startswith("tarea:") and not tipo.es_decision(t.espera)

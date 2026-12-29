@@ -28,8 +28,11 @@ class Pendientes(BaseModel):
     dia: str
     raiz: str
     pendientes: list[Pendiente] = Field(default_factory=list)
-    #: cuántas tareas no van arriba porque todavía no toca mostrarlas (su `desde`)
+    #: cuántas tareas de otros no van arriba porque todavía no toca mostrarlas (su `desde`); las de la persona van, con su día
     proximas: int = 0
+    #: cuántas dejó fuera `limite`, y de qué son («4 pospuestas, 8 sin fecha»)
+    cortados: int = 0
+    cortadas: str = ""
     fallas: list[str] = Field(default_factory=list)
 
 
@@ -40,6 +43,7 @@ def leer(ctx, *, repo: bool = False, hechos: bool = False, proveedores: bool = F
     from telar import mundos as mod_mundos
     from telar.ordenes import _comun
     from telar.ordenes.pendientes import con_formato, con_mundo, de_proveedores, juntar
+    from telar.servicios import hilos as servicio_hilos
     from telar.servicios import tipos as servicio_tipos
 
     filtro = mod_mundos.pedidos(ctx.config, mundos)
@@ -67,20 +71,24 @@ def leer(ctx, *, repo: bool = False, hechos: bool = False, proveedores: bool = F
         carpeta = _comun.ruta_relativa(encontrado.ruta, tel.raiz) if encontrado.ruta else ""
         filas = [f for f in filas if f["hilo"] == encontrado.nombre
                  or (carpeta and not f.get("proveedor") and f.get("ruta") == carpeta)]
-    filas.sort(key=lambda f: (not f["en_curso"], f["hilo"] or "~", f["ref"]))
+    servicio_hilos.con_trabajo(ctx, tel, filas)
+    filas.sort(key=lambda f: ("trabajo" not in f, f["hilo"] or "~", f["ref"]))
     return tel, filas, fallas
 
 
 def pendientes(ctx, *, limite: int = 0, **filtros) -> Pendientes:
-    """Las filas de `leer` (con sus filtros), en el contrato de `telar pendientes --json`; las que todavía no toca mostrar, contadas."""
+    """Las filas de `leer` (con sus filtros), en el contrato de `telar pendientes --json`: las pospuestas de la persona con las demás,
+    las de otros contadas, y lo que no cabe en `limite`, también (telar.lista_tareas)."""
+    from telar import lista_tareas, mias
     from telar.ordenes.pendientes import separar
 
+    hoy = dt.date.today()
     tel, filas, fallas = leer(ctx, **filtros)
-    filas, proximas = separar(filas, dt.date.today())
-    if limite:
-        filas = filas[:limite]
-    return Pendientes(dia=dt.date.today().isoformat(), raiz=str(tel.raiz), pendientes=filas,
-                      proximas=len(proximas), fallas=fallas)
+    filas, proximas = separar(filas, hoy)
+    suyas = [f for f in proximas if lista_tareas.es_suya(f)]
+    filas, resto = lista_tareas.cortar(mias.primero_las_urgentes([*filas, *suyas]), limite, hoy)
+    return Pendientes(dia=hoy.isoformat(), raiz=str(tel.raiz), pendientes=filas, proximas=len(proximas) - len(suyas),
+                      cortados=len(resto), cortadas=lista_tareas.dice(resto, hoy), fallas=fallas)
 
 
 class Llevado(BaseModel):

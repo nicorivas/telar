@@ -6,6 +6,7 @@ poner al día su índice.
     telar tareas validar --json                lo mismo, como contrato
     telar tareas indice [carpeta] [--json]     rehacer el índice de cada README («## Pendientes») desde los archivos
     telar tareas indice --fusionar %O %A %B %L %P %S %X %Y      el driver de git `telar-indice` (telar.fusion_indice)
+    telar tareas fusionar %O %A %B %L %P %S %X %Y               el driver de git `telar-tarea` (telar.fusion_tarea)
 
 Las que viven junto a lo suyo (`<carpeta>/tareas/<id>.md`, lo que declara el `.telar/tareas.yaml` de su repositorio: docs/
 perfil.md) las escriben también personas con un editor. Esto dice qué le falta a cada una, y no cambia nada:
@@ -18,6 +19,9 @@ perfil.md) las escriben también personas con un editor. Esto dice qué le falta
        ninguna casilla abierta del README copie una tarea (se marca o se une: telar objeto tarea:<casilla> unir)
     6  que exista toda tarea y toda decisión que nombra (una decisión que no está aquí es un aviso: puede vivir en otro
        repositorio)
+
+Avisa además, por carpeta, cada casilla abierta (`- [ ]`) de un README.md o un HANDOFF.md que no enlaza a su tarea: ahí una
+casilla no es una tarea. Una lista que no es de tareas se deja afuera con `<!-- no son tareas -->` en la línea de antes.
 
 Sale con 0 si no hay nada que corregir (los avisos no cuentan), con 1 si hay, con 2 si no se pudo revisar. Las tareas se ven y se cambian con
 `telar objeto tarea:`.
@@ -32,11 +36,17 @@ Para que `git pull` también fusione el índice sin choque (telar ya lo hace en 
 merge=telar-indice` en el `.gitattributes` del repositorio:
 
     git config merge.telar-indice.driver "telar tareas indice --fusionar %O %A %B %L %P %S %X %Y"
+
+`fusionar` es lo mismo para el archivo de una tarea que cambió en dos máquinas a la vez (el encabezado clave por clave, y la
+historia con las líneas de los dos lados), con `**/tareas/*-????.md merge=telar-tarea` en el `.gitattributes`:
+
+    git config merge.telar-tarea.driver "telar tareas fusionar %O %A %B %L %P %S %X %Y"
 """
 
 from __future__ import annotations
 
 from telar.ordenes import _comun
+from telar.tareas_de_carpeta import MARCA_NO_TAREAS
 
 AYUDA = ("Revisar las tareas que un repositorio guarda en la carpeta de cada proyecto (qué les falta), y rehacer el índice de "
          "su README.")
@@ -47,6 +57,10 @@ def main(argv: list[str], ctx) -> int:
         from telar import fusion_indice
 
         return fusion_indice.main(argv[2:])  # el driver de git: sin configuración ni nada más
+    if argv[:1] == ["fusionar"]:
+        from telar import fusion_tarea
+
+        return fusion_tarea.main(argv[1:])
     p = _comun.analizador("tareas", AYUDA)
     p.epilog = __doc__
     p.add_argument("que", choices=["validar", "indice"],
@@ -82,9 +96,23 @@ def main(argv: list[str], ctx) -> int:
                            if n else "nada que corregir"))
     for h in r.avisos:
         print(_comun.tenue(f"aviso: {h.archivo}: {h.motivo}"))
+    if r.casillas:
+        print(_comun.tenue(f"aviso: {casillas_en_palabras(r.casillas)}. Cada una pasa a su archivo (telar objeto tarea:<id> "
+                           f"a_archivo) o sobra; una lista que no es de tareas lleva antes {MARCA_NO_TAREAS}"))
+    for c in r.casillas:
+        print(f"\n{_comun.fuerte(c.carpeta)}  {c.cuantas}")
+        for x in c.lista:
+            print(f"  {x.archivo.rpartition('/')[2]}:{x.linea}  {x.texto}")
     for x in r.sin_comprobar:
         print(_comun.tenue(f"no se pudo comprobar {x}"))
     return 1 if r.hallazgos else 0
+
+
+def casillas_en_palabras(casillas) -> str:
+    """«3 casillas abiertas sin su tarea en 2 carpetas»."""
+    n, m = sum(c.cuantas for c in casillas), len(casillas)
+    return (f"{n} casilla{'s' if n != 1 else ''} abierta{'s' if n != 1 else ''} sin su tarea en {m} "
+            f"carpeta{'s' if m != 1 else ''}")
 
 
 def _indice(ctx, o) -> int:

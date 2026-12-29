@@ -135,6 +135,54 @@
 .angosto .mt-lienzo { padding-block: var(--e-2); }
 .angosto .ventana-mundos :is(.mt-tecla, .mt-teclas) { display: none; }
 
+/* ── donde parte el teléfono: elegir el mundo (src/componentes/partida.ts) ── */
+
+/* las tarjetas se reparten la pantalla, partidas por líneas; si son muchas, se desplaza. La del último mundo lleva su arte
+   entero (`.puesto`), y las demás, tenue */
+#partida { flex-direction: column; background: var(--ventana-fondo); }
+.pt-mundos {
+  display: grid;
+  flex: 1;
+  grid-auto-rows: minmax(max-content, 1fr);
+  gap: 1px;
+  min-height: 0;
+  overflow: hidden auto;
+  background: var(--linea);
+
+  & .mt-lienzo { flex: 1; align-items: center; }
+  & .mt-texto { gap: var(--e-1); padding: var(--e-2) var(--pantalla-margen); }
+}
+/* al dedo, el mouse que quedó encima y el foco no iluminan: solo lo que se está apretando (y el foco del teclado) */
+.pt-mundos .mt-tarjeta:is(:hover, :focus):not(:active, :focus-visible) {
+  background: var(--ventana-fondo);
+
+  &:not(.puesto) .mt-arte { color: color-mix(in srgb, var(--c) var(--mundos-tenue), var(--ventana-fondo)); }
+}
+.pt-con { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-marcas { display: flex; flex-wrap: wrap; gap: 0 2ch; min-block-size: 1lh; color: var(--texto-tenue); }
+.pt-marca { display: inline-flex; gap: 1ch; align-items: baseline; }
+.pt-marca.respuestas { color: var(--verde); }
+.pt-marca:is(.preguntas, .decisiones) { color: var(--amarillo); }
+
+/* la salida a la lista entera: una barra táctil, apartada por su línea */
+.pt-lista {
+  display: flex;
+  flex: none;
+  gap: 1ch;
+  align-items: center;
+  min-block-size: var(--barra-tactil-alto);
+  margin: 0;
+  padding: 0 var(--pantalla-margen) env(safe-area-inset-bottom, 0);
+  border: 0;
+  border-radius: 0;
+  border-top: var(--borde);
+  background: var(--ventana-fondo);
+  color: var(--texto-tenue);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 /* ── la ventana de modos ── */
 
 .ventana.ventana-modos {

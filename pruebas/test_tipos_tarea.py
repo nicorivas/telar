@@ -296,7 +296,8 @@ class ElProveedorTipo(Prueba):
 
     def test_entran_las_abiertas_con_su_prioridad_y_a_quien_esperan(self):
         items = {i.id: i for i in self.prov.consultar(_dt.date(2026, 10, 19))}
-        self.assertEqual(sorted(items), ["T1", "T2"])
+        self.assertEqual(sorted(items), ["T1", "T2", "T4"])
+        self.assertEqual([i for i in sorted(items) if items[i].datos["algun_dia"]], ["T4"], "la de algún día lo dice: la lista la cuenta al pie")
         self.assertEqual(items["T1"].titulo, "Lácteos: volver con Inés por el contrato")
         self.assertEqual(items["T1"].datos["etiquetas"], ["lacteos", "contratos"])
         self.assertEqual((items["T2"].datos["espera"], items["T2"].datos["destacada"]), ("@ana", True))
@@ -305,7 +306,15 @@ class ElProveedorTipo(Prueba):
         self.prov.consultar(_dt.date(2026, 10, 19))
         (self.dir / "T1.md").write_text(TAREA.replace("estado: activa", "estado: hecha\ncerrada: 2026-10-19"), encoding="utf-8")
         os.utime(self.dir / "T1.md", (1, 1))  # otra fecha, aunque el reloj no haya avanzado
-        self.assertEqual([i.id for i in self.prov.consultar(_dt.date(2026, 10, 19))], ["T2"])
+        self.assertEqual(sorted(i.id for i in self.prov.consultar(_dt.date(2026, 10, 19))), ["T2", "T4"])
+
+    def test_un_archivo_que_no_se_entiende_se_avisa(self):
+        (self.dir / "T5.md").write_bytes(b"---\ntitulo: Rota \xff\n---\n")
+        self.assertNotIn("T5", [i.id for i in self.prov.consultar(_dt.date(2026, 10, 19))])
+        self.assertTrue(self.prov.reparos[0].startswith("T5: "), self.prov.reparos)
+        (self.dir / "T5.md").unlink()
+        self.prov.consultar(_dt.date(2026, 10, 19))
+        self.assertEqual(self.prov.reparos, ())
 
     def test_sin_carpeta_se_dice(self):
         from telar.config import Proveedor

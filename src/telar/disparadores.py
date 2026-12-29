@@ -53,8 +53,9 @@ class Disparador:
     agente: str = ""
     hilo: str = ""
     max_abiertos: int = 1
-    #: el hilo que abre se cierra solo, archivado, cuando terminó su trabajo (telar.efimeros): reloj y cambio
-    efimero: bool = False
+    #: si el hilo que abre se cierra solo, archivado, cuando terminó su trabajo (telar.efimeros): reloj y cambio. None, no se
+    #: dijo: sí, si abre uno (telar.periodicos.Proceso.se_cierra)
+    efimero: bool | None = None
     argumentos: tuple[str, ...] = ()
     carpeta: str = ""
     descripcion: str = ""

@@ -438,6 +438,15 @@ def dejar(config, hilo: str, mensaje: dict) -> bool:
     tmp.write_text(json.dumps(cuerpo, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, destino / f"{mid}.json")
     _numerar(config, [mid], "llegar")
+    if cuerpo.get("tipo") == "persona":
+        # lo escribió ella desde otra parte: le entra con un «↯», que no dice de quién es (telar.efimeros)
+        try:
+            from telar import efimeros
+            from telar import estado as mod_estado
+
+            efimeros.le_escribio(mod_estado.abrir(config), hilo)
+        except Exception:  # noqa: BLE001 - el mensaje ya está en su casilla, que es lo que importa
+            pass
     return True
 
 

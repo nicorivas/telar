@@ -11,14 +11,16 @@
 // vistas/dashboard/tactica.ts, `contestarla`): resuelta una, se abre la siguiente. Al cerrarla se vuelve a leer cómo quedó y se
 // dibuja en su lugar. Una que ya no espera se abre donde vive.
 //
-// Lee la configuración una vez: el resultado con `pasadas = "pulso"` (el primero, si hubiera dos). Sin uno, no pide nada y
-// no hay línea. Relee lo sin ver cuando llega una pasada (el número de «resultados», web/cambios.ts) y al volver a la página. Si no se pudo leer, lo dice
-// la franja (`fuente:pulso`) y la línea queda como estaba.
+// Lee la configuración una vez: cada vista con `pasadas = "pulso"` o `"ciclo"` tiene su línea, una bajo otra en el orden de la
+// configuración, y su ventana; lo sin ver y lo visto van cada uno por su lado. La primera de pulso es «lo hecho»; las demás se
+// llaman como su `nombre`. Sin ninguna, no pide nada y no hay línea. La de un ciclo sin nada del mundo puesto no se nombra.
+// Relee lo sin ver cuando llega una pasada (el número de «resultados», web/cambios.ts) y al volver a la página. Si no se pudo leer, lo dice
+// la franja (`fuente:pulso`; las demás, `fuente:<clave>`) y la línea queda como estaba.
 //
 // Lo de un mundo solo se ve con ese mundo puesto (web/mundo.ts, `filtrando`): la línea y la ventana muestran lo de ese mundo
 // y lo sin clasificar (componentes/pulso.ts, `delMundo`), y se vuelven a dibujar al cambiar de mundo, sin leer de nuevo.
 // Cerrar la ventana marca visto con el mundo que tenía al abrirse: lo de ese mundo y lo sin clasificar; lo de otro mundo
-// de esas pasadas sigue sin ver hasta mirarlo con él. Con ambos (o en el modo todo, donde el mundo no esconde), todo.
+// de esas pasadas sigue sin ver hasta mirarlo con él. Con ambos, todo.
 //
 // Con todo visto, la línea queda tenue con la hora de lo último y un clic abre las anteriores (también «lo hecho: anteriores» en
 // ⌘K): las de un día, vistas o no, leídas donde viven (GET /resultados/<clave>/pasadas), con ‹ › (o ← →) y un selector
@@ -29,8 +31,9 @@
 // fetch de mentira, y el ensayo (`window.telar.ensayoPulso()`), uno que no toca nada.
 
 import * as cli from '../cli';
-import { acciones, claveDe, contar, conVisto, cosaDe, cosas, delDia, delMundo, hastaDe, hayCambios, hoyLocal, linea, lineaVista, orden, porDecidir, ventanaAnteriores, ventanaPulso, type Contestado, type Dicho, type Linea } from '../componentes/pulso';
-import { diaDeMuestra, porPartesDeMuestra } from '../componentes/muestras-pulso';
+import { acciones, claveDe, contar, conVisto, cosaDe, cosas, delDia, delMundo, diceElCiclo, hastaDe, hayCambios, hoyLocal, linea, lineaVista, orden, porDecidir, ventanaAnteriores, ventanaPulso, type Contestado, type Dicho, type Linea } from '../componentes/pulso';
+import { cicloDeMuestra, diaDeMuestra, porPartesDeMuestra } from '../componentes/muestras-pulso';
+import { esc } from '../estilo';
 import * as avisos from './avisos';
 import * as cambios from './cambios';
 import type { Numeros } from './cambios';
@@ -125,7 +128,8 @@ export class Pulso {
     /** lo que se contestó a los botones de cada cosa, mientras viva la página */
     readonly dichos = new Map<string, Dicho>();
 
-    constructor(readonly hacer: Hacer, readonly clave: string, readonly nombre = clave) {}
+    /** `titulo`, cómo se llama lo que muestra (de fábrica, «lo hecho»); `ciclo`, si es el reporte de un ciclo */
+    constructor(readonly hacer: Hacer, readonly clave: string, readonly nombre = clave, readonly titulo?: string, readonly ciclo = false) {}
 
     /** El mundo que filtra: el de la ventana abierta, o el de ahora. */
     get mundo(): string { return this.mundoAbierto ?? this.hacer.mundo?.() ?? ''; }
@@ -157,12 +161,14 @@ export class Pulso {
      *  ninguna, ''. */
     linea(hoy = hoyLocal()): string {
         const v = this.vista();
-        if (!this.conCambios) return lineaVista({ ultima: this.ultima, hoy, mundo: this.mundo });
-        return linea({ ...v, nombre: this.nombre, hoy, mundo: this.mundo, colores: this.hacer.colores?.() });
+        if (!this.conCambios) return lineaVista({ ultima: this.ultima, hoy, mundo: this.mundo, titulo: this.titulo, ciclo: this.ciclo });
+        return linea({ ...v, nombre: this.nombre, titulo: this.titulo, ciclo: this.ciclo, hoy, mundo: this.mundo, colores: this.hacer.colores?.() });
     }
 
-    /** Lo último que hay con el mundo puesto: lo último sin ver que llegó o, si no hay, hasta donde vio. */
+    /** Lo último que hay con el mundo puesto: lo que dice telar (en un ciclo) o, si no lo dice, lo último sin ver que llegó y,
+     *  si no hay, hasta donde vio. */
     get ultima(): string {
+        if (this.datos?.ultimas) return this.datos.ultimas[this.mundo] ?? '';
         const v = this.vista();
         const sinVer = v.pasadas[0];
         return sinVer && orden(sinVer) > hastaDe(v.visto) ? sinVer.id : v.visto?.id ?? '';
@@ -182,7 +188,7 @@ export class Pulso {
 
     ventana(hoy = hoyLocal()) {
         const v = this.vista();
-        return ventanaPulso({ ...v, nombre: this.nombre, hoy, mundo: this.mundo, colores: this.hacer.colores?.(), feedback: this.datos?.feedback, dichos: this.dichos });
+        return ventanaPulso({ ...v, nombre: this.nombre, titulo: this.titulo, ciclo: this.ciclo, hoy, mundo: this.mundo, colores: this.hacer.colores?.(), feedback: this.datos?.feedback, dichos: this.dichos });
     }
 
     /** La ventana se cerró: vistas hasta la más nueva que mostró, con el mundo que tenía (lo de ese mundo y lo sin
@@ -192,7 +198,7 @@ export class Pulso {
         const mundo = this.mundo;
         const id = this.masNueva;
         const v = this.vista();
-        const mostrado = { ...v, nombre: this.nombre, mundo, colores: this.hacer.colores?.(), feedback: this.datos?.feedback, dichos: this.dichos };
+        const mostrado = { ...v, nombre: this.nombre, titulo: this.titulo, ciclo: this.ciclo, mundo, colores: this.hacer.colores?.(), feedback: this.datos?.feedback, dichos: this.dichos };
         this.abierta = false;
         this.mundoAbierto = undefined;
         if (!id) return true;
@@ -206,7 +212,8 @@ export class Pulso {
         // por si se cerró por error: lo que mostró, para volver a abrirla
         this.recien = mostrado;
         const c = contar(mostrado);
-        this.hacer.ofrecer?.(`${cosas(c) || 'nada nuevo'} · ${c.hechas === 1 && !c.secas ? 'vista' : 'vistas'}`, 'volver a abrir', () => void reabrir(this));
+        if (this.ciclo) this.hacer.ofrecer?.(`${this.titulo ?? this.nombre}: ${diceElCiclo(mostrado.pasadas)} · visto`, 'volver a abrir', () => void reabrir(this));
+        else this.hacer.ofrecer?.(`${cosas(c) || 'nada nuevo'} · ${c.hechas === 1 && !c.secas ? 'vista' : 'vistas'}`, 'volver a abrir', () => void reabrir(this));
         return true;
     }
 
@@ -227,7 +234,7 @@ export class Anteriores {
     leyendo = false;
     readonly mundo: string;
 
-    constructor(readonly hacer: Hacer, readonly clave: string, readonly nombre = clave, readonly dichos: Map<string, Dicho> = new Map()) {
+    constructor(readonly hacer: Hacer, readonly clave: string, readonly nombre = clave, readonly dichos: Map<string, Dicho> = new Map(), readonly titulo?: string) {
         this.mundo = hacer.mundo?.() ?? '';
     }
 
@@ -256,7 +263,7 @@ export class Anteriores {
 
     ventana(hoy = hoyLocal()) {
         return ventanaAnteriores({ dia: this.dia, dias: this.datos?.dias ?? [], pasadas: this.error ? [] : delDia(this.datos, this.mundo),
-            nombre: this.nombre, hoy, mundo: this.mundo, colores: this.hacer.colores?.(), leyendo: this.leyendo, error: this.error,
+            nombre: this.nombre, titulo: this.titulo, hoy, mundo: this.mundo, colores: this.hacer.colores?.(), leyendo: this.leyendo, error: this.error,
             feedback: this.datos?.feedback, dichos: this.dichos });
     }
 }
@@ -278,40 +285,57 @@ export const HACER: Hacer = {
 
 // ── en la página ────────────────────────────────────────────────────────────
 
-let pulso: Pulso | undefined;
+/** cada vista con pasadas, en el orden de la configuración */
+let pulsos: Pulso[] = [];
 let lugar: HTMLElement | undefined;
 /** lo que escriben las pasadas, en la máquina que sea: su colección en los cambios numerados (web/cambios.ts) */
 const COLECCION = 'resultados';
 /** si no se pudo leer, cuándo se intenta de nuevo: nada va a avisar que ahora sí se puede */
 const REINTENTO = 2 * 60 * 1000;
-let reintento: ReturnType<typeof setTimeout> | undefined;
+const reintentos = new Map<Pulso, ReturnType<typeof setTimeout>>();
 /** cuánto se ofrece «volver a abrir» tras cerrar la ventana de las sin ver */
 const OFRECER = 8000;
 
-/** Si hay un registro de lo hecho declarado (para ⌘K). */
-export const hay = (): boolean => !!pulso;
+/** Las vistas con pasadas que hay para ver sus anteriores (para ⌘K). Un ciclo sin nada del mundo puesto no se nombra. */
+export const cuales = (): { titulo: string; ciclo: boolean; anteriores(): Promise<void> }[] => pulsos.filter(p => !p.ciclo || p.linea())
+    .map(p => ({ titulo: p.titulo ?? 'lo hecho', ciclo: p.ciclo, anteriores: () => anteriores('', p) }));
+
+/** Las líneas, una por vista: cada una dice de cuál es (`data-pulso`). La que no tiene qué decir no está. */
+export const lineas = (ps: readonly Pulso[]): string => ps.map(p => [p.clave, p.linea()]).filter(([, l]) => l)
+    .map(([clave, l]) => `<div data-pulso="${esc(clave)}">${l}</div>`).join('');
+
+/** Las que se muestran, de los resultados de la configuración: las de pulso y las de ciclo. La primera de pulso es el registro de
+ *  lo hecho, y no lleva su nombre. */
+export function deConfig(resultados: readonly { clave: string; nombre: string; pasadas: string }[], hacer: Hacer): Pulso[] {
+    const registro = resultados.find(r => r.pasadas === 'pulso');
+    return resultados.filter(r => r.pasadas === 'pulso' || r.pasadas === 'ciclo')
+        .map(r => new Pulso(hacer, r.clave, r.nombre || r.clave, r === registro ? undefined : r.nombre || r.clave, r.pasadas === 'ciclo'));
+}
 
 function pintar(): void {
-    if (!lugar || !pulso) return;
-    const html = pulso.linea();
+    if (!lugar) return;
+    const html = lineas(pulsos);
     if (lugar.innerHTML !== html) lugar.innerHTML = html;
 }
 
 /** Lo que no se pudo leer, en la franja (sin conexión, lo dice el aviso de la conexión). */
 function avisar(p: Pulso): void {
-    if (!p.error) { avisos.quitar('fuente:pulso'); return; }
+    const clave = p.titulo ? `fuente:${p.clave}` : 'fuente:pulso';
+    if (!p.error) { avisos.quitar(clave); return; }
     if (p.sinRespuesta) return;
-    avisos.poner({ clave: 'fuente:pulso', nivel: 'falla', icono: I.alerta, conConexion: true, texto: 'no se pudo leer lo hecho',
+    avisos.poner({ clave, nivel: 'falla', icono: I.alerta, conConexion: true, texto: `no se pudo leer ${p.titulo ? `«${p.titulo}»` : 'lo hecho'}`,
         detalle: `${p.error.replace(/[.]?$/, '.')} La línea es la de la última vez.`,
         hacer: `Se vuelve a leer sola cada dos minutos; si sigue, \`telar vista ${p.clave} --sin-ver\` en un terminal dice lo mismo.` });
 }
 
-async function releer(): Promise<void> {
-    if (!pulso || document.hidden) return;
-    await pulso.leer();
-    if (pulso.hacer === HACER) avisar(pulso);
-    if (reintento) clearTimeout(reintento);
-    reintento = pulso.error ? setTimeout(() => void releer(), REINTENTO) : undefined;
+async function releer(p: Pulso): Promise<void> {
+    if (!pulsos.includes(p) || document.hidden) return;
+    await p.leer();
+    // el ensayo pudo empezar mientras se leía
+    if (!pulsos.includes(p)) return;
+    if (p.hacer === HACER) avisar(p);
+    clearTimeout(reintentos.get(p));
+    if (p.error) reintentos.set(p, setTimeout(() => void releer(p), REINTENTO)); else reintentos.delete(p);
     pintar();
 }
 
@@ -407,7 +431,7 @@ async function ventanaDePasadas(h: Hacer, props: import('../componentes/ventana'
 
 /** Abrir la ventana con las sin ver (releídas antes, si se puede). Al cerrarla, quedan vistas y se ofrece volver a
  *  abrirla. Con todo visto, las anteriores. */
-export async function abrir(p = pulso): Promise<void> {
+export async function abrir(p: Pulso | undefined = pulsos[0]): Promise<void> {
     if (!p || p.abierta) return;
     await p.leer();
     pintar();
@@ -417,7 +441,7 @@ export async function abrir(p = pulso): Promise<void> {
     await p.cerrada();
     pintar();
     // y lo que haya llegado mientras
-    if (p === pulso) void releer();
+    void releer(p);
 }
 
 const botonesDe = (p: Pulso, pasadas: readonly cli.JsonPasada[], ventana: Botones['ventana']): Botones =>
@@ -431,9 +455,9 @@ async function reabrir(p: Pulso): Promise<void> {
 
 /** La ventana de las anteriores: las pasadas de `dia` (vacío: el último que hay), vistas o no, con ‹ ›, ← → y un selector
  *  para otro día. No marca nada. */
-export async function anteriores(dia = '', p = pulso): Promise<void> {
+export async function anteriores(dia = '', p: Pulso | undefined = pulsos[0]): Promise<void> {
     if (!p) return;
-    const a = new Anteriores(p.hacer, p.clave, p.nombre, p.dichos);
+    const a = new Anteriores(p.hacer, p.clave, p.nombre, p.dichos, p.titulo);
     await a.ir(dia);
     const { ventana } = await import('../componentes/ventana');
     const botones: Botones = { clave: p.clave, dichos: p.dichos, pasadas: () => a.datos?.pasadas ?? [], feedback: () => a.datos?.feedback, ventana: () => a.ventana() };
@@ -476,7 +500,7 @@ export async function anteriores(dia = '', p = pulso): Promise<void> {
     }, '.ventana');
 }
 
-/** Ponerla debajo de la franja (`barra`: #barra, con la franja ya montada) y empezar a leer, si hay un pulso declarado. */
+/** Ponerlas debajo de la franja (`barra`: #barra, con la franja ya montada) y empezar a leer, si hay vistas con pasadas. */
 export async function montar(barra: HTMLElement, contestar?: Hacer['contestar']): Promise<void> {
     HACER.contestar = contestar;
     lugar = document.createElement('div');
@@ -486,23 +510,28 @@ export async function montar(barra: HTMLElement, contestar?: Hacer['contestar'])
     if (franja) franja.after(lugar); else barra.prepend(lugar);
     lugar.addEventListener('click', e => {
         const t = e.target as HTMLElement;
-        if (t.closest('[data-accion="pulso-abrir"]')) { e.preventDefault(); void abrir(); }
-        else if (t.closest('[data-accion="pulso-anteriores"]')) { e.preventDefault(); void anteriores(); }
+        const p = pulsos.find(x => x.clave === t.closest<HTMLElement>('[data-pulso]')?.dataset.pulso);
+        if (!p) return;
+        if (t.closest('[data-accion="pulso-abrir"]')) { e.preventDefault(); void abrir(p); }
+        else if (t.closest('[data-accion="pulso-anteriores"]')) { e.preventDefault(); void anteriores('', p); }
     });
-    // otro mundo (o el modo todo): lo mismo leído, mirado con él
+    // otro mundo: lo mismo leído, mirado con él
     mundos.alCambiar(pintar);
     const c = await cli.config();
-    const r = c.datos?.resultados?.find(x => x.pasadas === 'pulso');
-    if (!r) return;
-    pulso = new Pulso(HACER, r.clave, r.nombre || r.clave);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) void releer(); });
-    cambios.seguir({ coleccion: COLECCION, leido: () => pulso?.numeros, leer: releer });
-    // contestar una decisión (en táctica, en otra máquina) queda en la historia de su tarea: con alguna por decidir en la
-    // línea, un cambio en las tareas la relee
-    cambios.seguir({ coleccion: 'tareas', leido: () => (pulso?.datos?.pasadas?.some(porDecidir) ? pulso.numeros : undefined), leer: releer });
+    const suyas = deConfig(c.datos?.resultados ?? [], HACER);
+    if (!suyas.length) return;
+    pulsos = suyas;
+    const estan = (p: Pulso) => pulsos.includes(p);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) for (const p of suyas) void releer(p); });
+    for (const p of suyas) {
+        cambios.seguir({ coleccion: COLECCION, leido: () => (estan(p) ? p.numeros : undefined), leer: () => releer(p) });
+        // contestar una decisión (en táctica, en otra máquina) queda en la historia de su tarea: con alguna por decidir en la
+        // línea, un cambio en las tareas la relee
+        cambios.seguir({ coleccion: 'tareas', leido: () => (estan(p) && p.datos?.pasadas?.some(porDecidir) ? p.numeros : undefined), leer: () => releer(p) });
+    }
     // «13:00» pasa a ser «ayer 13:00» a la medianoche
     setInterval(pintar, 60 * 1000);
-    await releer();
+    await Promise.all(suyas.map(releer));
 }
 
 // ── el ensayo: pasadas de mentira en la página de verdad ──
@@ -512,8 +541,8 @@ export async function montar(barra: HTMLElement, contestar?: Hacer['contestar'])
  *  verdad deja de releerse; ↻ (recargar) la vuelve. Con `abrir`: true (o nada), la ventana de las sin ver; false, solo la
  *  línea; «visto», la línea tenue (todo visto); «anteriores», esa y la ventana de las anteriores; «aviso», lo que sale al
  *  cerrar la de las sin ver («N cosas · vistas · volver a abrir»); «feedback», la ventana con los botones de lo que la
- *  persona dice de cada cosa. */
-export async function ensayo(abrirla: boolean | 'visto' | 'anteriores' | 'aviso' | 'feedback' = true): Promise<string> {
+ *  persona dice de cada cosa; «ciclo», además la línea de un ciclo nocturno, y su ventana. */
+export async function ensayo(abrirla: boolean | 'visto' | 'anteriores' | 'aviso' | 'feedback' | 'ciclo' = true): Promise<string> {
     const muestra = { ...porPartesDeMuestra(), feedback: abrirla === 'feedback' };
     const todoVisto = abrirla === 'visto' || abrirla === 'anteriores';
     const falso: Hacer = {
@@ -559,8 +588,18 @@ export async function ensayo(abrirla: boolean | 'visto' | 'anteriores' | 'aviso'
         mundo: HACER.mundo,
         colores: HACER.colores,
     };
-    pulso = new Pulso(falso, 'pulso', 'pulso');
+    const pulso = new Pulso(falso, 'pulso', 'pulso');
+    pulsos = [pulso];
     await pulso.leer();
+    if (abrirla === 'ciclo') {
+        const noches = cicloDeMuestra();
+        const ciclo = new Pulso({ ...falso, leer: async () => ({ datos: noches }) }, 'ciclo', 'ciclo nocturno', 'ciclo nocturno', true);
+        pulsos.push(ciclo);
+        await ciclo.leer();
+        pintar();
+        void abrir(ciclo);
+        return `${noches.total} noches de mentira`;
+    }
     pintar();
     if (abrirla === 'anteriores') void anteriores('', pulso);
     else if (abrirla === 'aviso') {

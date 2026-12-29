@@ -17,6 +17,7 @@ const QUE: Record<string, string> = {
     choque: 'choca con lo de arriba',
     fallo: 'falló al subir',
     apartado: 'tuvo que apartar lo de otros',
+    'sin-arriba': 'no tiene rama de arriba',
 };
 
 /** Los avisos de la franja, uno por archivo que no subió. `abrir` recibe su ruta; `marcar`, el archivo, para darlo por

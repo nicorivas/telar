@@ -25,7 +25,7 @@
 
 import type * as cli from '../../cli';
 import { barraBuscar } from '../../componentes/buscador';
-import { type CeldasFila, type Columna, SIN_DECLARAR, celda as celdaCol, columnaPlazo, comunes, encabezadoColumnas, estiloAntes, filaColumnas, largo, partir } from './columnas-proyecto';
+import { type CeldasFila, type Columna, SIN_DECLARAR, anchoOrigen, celda as celdaCol, columnaPlazo, comunes, encabezadoColumnas, estiloAntes, filaColumnas, largo, partir } from './columnas-proyecto';
 import { type CampoDe, barraFiltros, campoElegido, camposQueFiltran, datosCampos, filtrosDeCampos, gruposPor, seccionDeCampo } from './campos-grupo';
 import { diaCorto, hoyIso } from './plazo-proyecto';
 import { item, type Pieza } from '../../componentes/item';
@@ -33,7 +33,9 @@ import { orden, type OpcionOrden } from '../../componentes/orden';
 import { seccion, separador } from '../../componentes/seccion';
 import { esc, haceCorto, normalizar } from '../../estilo';
 import { I } from '../../web/iconos';
+import { COLUMNA_PRIORIDAD, conPrioridad, datosPrioridad, ordenPrioridad, ranuraPrioridad } from './prioridad-unidad';
 import { sinCasa } from './unidad';
+import { diceHilo, ranuraHilo } from './hilo-unidad';
 
 /** Dónde va un negocio, según lo que dice su documento. */
 export type EtapaNegocio = 'negociacion' | 'propuesta' | 'diagnostico' | 'prospecto' | 'pausado' | 'perdido' | 'ganado' | 'otro';
@@ -128,7 +130,7 @@ export function catalogoNegocios(lista: readonly cli.JsonProyecto[], decl: Recor
         texto('probabilidad', 'probabilidad', 'qué tan probable es que se gane, según su CRM', 4, 6, x => (/^\d+$/.test(x.trim()) ? `${x.trim()}%` : x)),
         // quién lo lleva: el campo que declara su perfil (se cambia aquí), o lo que dice su ficha
         { clave: 'dueno', nombre: 'dueño', ayuda: 'quién lo lleva: el campo de su perfil, o la fila «Dueño» de su ficha', clase: 'dueno-n', icono: I.persona,
-          ancho: largo(valores('dueno'), 6, 20), marca: personas.length > 0,
+          ancho: largo(valores('dueno'), 6, 20) + Math.max(0, ...personas.map(k => anchoOrigen(lista, k))), marca: personas.length > 0,
           celda: (f, c) => ({ html: c.responsable?.(f.p) || esc(filaNegocio(f.p, 'dueno')) }), origen: () => SIN_DECLARAR },
         { ...texto('actividad', 'última actividad', 'lo último que se hizo con él, según su CRM', 6, 16, fecha), icono: I.fecha },
         { ...texto('cierre', 'cierre esperado', 'cuándo se espera cerrarlo, según su CRM', 6, 16, fecha), icono: I.fecha },
@@ -145,11 +147,12 @@ export function catalogoNegocios(lista: readonly cli.JsonProyecto[], decl: Recor
 export const filtrosNegocios = (lista: readonly cli.JsonProyecto[], decl: Record<string, Record<string, cli.JsonEditable>> = {},
     elegidos?: readonly string[]): string => barraFiltros(filtrosDeCampos(lista, decl), elegidos);
 
-/** Una fila, un ítem: su círculo, las columnas de antes del nombre (un código, si se eligen), el cliente adelante y el
+/** Una fila, un ítem: su prioridad y su círculo, las columnas de antes del nombre (un código, si se eligen), el cliente adelante y el
  *  nombre, y al final las columnas elegidas (de fábrica, cuándo se tocó y cuántos pendientes: ceden antes que el nombre,
  *  como en proyectos: proyectos.css); su ⋯, al pasar el mouse. */
 function filaNegocioHtml(p: cli.JsonProyecto, etapa: EtapaNegocio, sel: string, pend: number | undefined, orden: number,
-    cols: readonly Columna[], antes: readonly Columna[], celdas: CeldasFila, hoy: string, filtran: readonly CampoDe[] = [], sec = `neg:${etapa}`): string {
+    cols: readonly Columna[], antes: readonly Columna[], celdas: CeldasFila, hoy: string, filtran: readonly CampoDe[] = [], sec = `neg:${etapa}`,
+    decl?: Record<string, Record<string, cli.JsonEditable>>, prio = false): string {
     const cliente = p.cliente && !p.interno && p.nombre.startsWith(p.cliente) ? p.cliente : '';
     const resto = cliente ? p.nombre.slice(cliente.length).replace(/^\s+/, '') : sinCasa(p);
     const dice = p.estado_completo || p.estado || 'su documento no dice en qué va';
@@ -158,14 +161,14 @@ function filaNegocioHtml(p: cli.JsonProyecto, etapa: EtapaNegocio, sel: string, 
         clases: ['proy', 'negocio'],
         enlace: { accion: 'proy-sel', datos: { valor: p.ruta } },
         datos: { valor: p.ruta, pend: pend ? String(pend) : '', sec, orden: String(orden),
-            nombre: normalizar(p.nombre), plazo: (p.modificado ?? '').slice(0, 16),
+            nombre: normalizar(p.nombre), plazo: (p.modificado ?? '').slice(0, 16), ...datosPrioridad(p, decl),
             texto: normalizar(`${p.nombre} ${p.ruta} ${p.arquetipo} ${p.estado_completo ?? ''} ${p.area ?? ''}`),
             // lo que dice cada campo que filtra (`data-f-<clave>`: vista.ts, `aplicarProyectos`)
             ...datosCampos(p, filtran) },
         activa: p.ruta === sel,
         apagada: etapa === 'perdido',
-        ayuda: `${p.ruta}\n${dice}${p.hilo ? `\nhilo: ${p.hilo}${p.vivo ? '' : ' (dormido)'}` : ''}`,
-        inicio: [senal(etapa, dice)],
+        ayuda: `${p.ruta}\n${dice}${p.hilo ? `\nhilo: ${diceHilo(p)}` : ''}`,
+        inicio: [...ranuraPrioridad(p, decl, prio), senal(etapa, dice), ranuraHilo(p)],
         prefijo: [...antes.length ? [{ html: `<span class="proy-antes">${antes.map(c => celdaCol(c, fc, celdas, 'comercial', true)).join('')}</span>` }] : [],
             ...cliente ? [{ texto: cliente, ayuda: `cliente: ${cliente}` }] : []],
         ...cliente ? { tituloHtml: `<span class="tono-tenue">${esc(resto)}</span>` } : { titulo: resto },
@@ -174,7 +177,7 @@ function filaNegocioHtml(p: cli.JsonProyecto, etapa: EtapaNegocio, sel: string, 
     });
 }
 
-/** El orden de la lista de negocios, en la barra del buscador: el nombre, cuándo se tocó (lo que se enfría, arriba) y
+/** El orden de la lista de negocios, en la barra del buscador: la prioridad (`ordenPrioridad`), el nombre, cuándo se tocó (lo que se enfría, arriba) y
  *  cuántos pendientes. */
 const ORDENES_N: OpcionOrden[] = [
     { clave: 'nombre', icono: I.alfabetico, ayuda: 'nombre, alfabético' },
@@ -184,8 +187,8 @@ const ORDENES_N: OpcionOrden[] = [
 
 /** Lo que ordena un clic en el encabezado de una columna de los negocios: lo mismo que su orden (`ORDENES_N`): cuándo se
  *  tocó (lo que las filas llevan en `data-plazo`) y cuántos pendientes. */
-const ORDEN_COL_N: Record<string, string> = { tocado: 'plazo', pendientes: 'pend' };
-const COMO_ORDENA_N: Record<string, string> = Object.fromEntries(ORDENES_N.map(o => [o.clave, o.ayuda]));
+const ORDEN_COL_N: Record<string, string> = { tocado: 'plazo', pendientes: 'pend', [COLUMNA_PRIORIDAD]: 'prioridad' };
+const COMO_ORDENA_N: Record<string, string> = Object.fromEntries([...ordenPrioridad(true), ...ORDENES_N].map(o => [o.clave, o.ayuda]));
 
 /** Lo que pide la lista de negocios para sus columnas: las elegidas (`[dashboard.columnas] comercial`), los campos que
  *  declara cada arquetipo (sus columnas `campo:`) y sus celdas que se cambian (proyectos.ts, `celdas`). */
@@ -206,6 +209,7 @@ export function htmlNegocios(lista: readonly cli.JsonProyecto[], sel: string, cu
     const { antes, despues: cols } = partir(catalogoNegocios(lista, o.declaraciones), 'comercial', o.elegidas);
     const filtran = camposQueFiltran(lista, o.declaraciones ?? {});
     const hoy = hoyIso();
+    const prio = conPrioridad(lista, o.declaraciones);
     const por = new Map<EtapaNegocio, cli.JsonProyecto[]>(ETAPAS_NEGOCIO.map(([k]) => [k, []]));
     // lo corto del Estado (lo de antes de la primera coma o el primer punto: «Prospecto · ya hubo propuesta» es un
     // prospecto), y si no dice, lo entero
@@ -213,11 +217,11 @@ export function htmlNegocios(lista: readonly cli.JsonProyecto[], sel: string, cu
     const por_ = campoElegido(o.agrupar, lista, o.declaraciones);
     const h: string[] = [barraBuscar({ id: 'buscar-p', atajo: '/', placeholder: 'negocios', ayuda: `buscar en los ${lista.length} · ⏎ abre el primero · ⎋ borra`,
         cuenta: { id: 'proyectos-cuenta' }, claseBarra: 'proy-herr',
-        herramientas: filtrosNegocios(lista, o.declaraciones, o.filtros) + orden({ grupo: 'proyectos', accion: 'proy-orden', opciones: ORDENES_N, activa: '' }) }),
+        herramientas: filtrosNegocios(lista, o.declaraciones, o.filtros) + orden({ grupo: 'proyectos', accion: 'proy-orden', opciones: [...ordenPrioridad(prio), ...ORDENES_N], activa: '' }) }),
     `<div id="proyectos" class="negocios"${por_ ? ' data-agrupada="1"' : ''}${antes.length ? ` style="${estiloAntes(antes)}"` : ''}>`,
     // los nombres de las columnas (componentes/encabezado.ts), alineados con las filas; un clic en el de una que ordena
     // (el nombre, cuándo se tocó, los pendientes) ordena por ella, como su orden de la barra
-    ...lista.length ? [encabezadoColumnas({ vista: 'comercial', antes, despues: cols, ranuras: 1, comoOrdena: COMO_ORDENA_N, ordenDe: c => ORDEN_COL_N[c.clave],
+    ...lista.length ? [encabezadoColumnas({ vista: 'comercial', antes, despues: cols, ranuras: prio ? 3 : 2, comoOrdena: COMO_ORDENA_N, ordenDe: c => ORDEN_COL_N[c.clave],
         titulo: { nombre: 'negocio', ayuda: 'el cliente y el nombre', orden: 'nombre' } })] : []];
     let n = 0;
     const enSuOrden = (xs: readonly cli.JsonProyecto[]) => [...xs].sort((a, b) => (b.modificado ?? '').localeCompare(a.modificado ?? '') || a.nombre.localeCompare(b.nombre));
@@ -231,7 +235,7 @@ export function htmlNegocios(lista: readonly cli.JsonProyecto[], sel: string, cu
         h.push(separador({ sec: s.sec, orden: String(n++) }));
         h.push(seccion({ clave: s.sec, titulo: s.titulo, cuenta: s.filas.length, ayuda: s.ayuda, abierta: true, accion: 'proy-seccion',
             clases: ['proy-sec-cab'], datos: { sec: s.sec, orden: String(n++) },
-            filas: () => s.filas.map(([p, etapa]) => filaNegocioHtml(p, etapa, sel, cuentas?.get(p.ruta), n++, cols, antes, o.celdas ?? {}, hoy, filtran, s.sec)).join('') }));
+            filas: () => s.filas.map(([p, etapa]) => filaNegocioHtml(p, etapa, sel, cuentas?.get(p.ruta), n++, cols, antes, o.celdas ?? {}, hoy, filtran, s.sec, o.declaraciones, prio)).join('') }));
     }
     if (!lista.length) h.push('<div class="vacio">ningún negocio en este mundo</div>');
     h.push('<div id="proyectos-vacio" class="vacio" hidden></div></div>');

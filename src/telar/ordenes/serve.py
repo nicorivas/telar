@@ -100,7 +100,7 @@ def main(argv: list[str], ctx) -> int:
             equipo = uvicorn.Config(api_equipo.crear(eq), host=host, port=eq.puerto, log_level="warning")
             print(f"telar serve: equipo en http://{host}:{eq.puerto} · {', '.join(sorted(eq.personas))}", flush=True)
     otros = [equipo] if equipo else []
-    url_web = ""
+    url_web = entrada = ""
     if o.web:
         from telar import api_web, instalacion
         from telar.ordenes.equipo import ip_de_tailscale
@@ -139,11 +139,18 @@ def main(argv: list[str], ctx) -> int:
                 ws_sock.unlink()
             otros.append(uvicorn.Config(api_web.crear(api.app, config=ctx.config, puerta=True), uds=str(ws_sock),
                                         log_level="warning"))
+            from telar import puerta
+
+            # la puerta ya sabe por dónde se entra (su configuración): no hace falta decirlo con --web-url, que además
+            # dejaría a la página sin su puerto
+            entrada = puerta.entrada(ws_sock)
             print(f"telar serve: la página para la puerta en {ws_sock}", flush=True)
     if o.web_url:
         url_web = o.web_url.rstrip("/")
         # por dónde se entra (`telar abrir`); `web` sigue siendo el puerto de verdad, donde `telar desplegar` comprueba
-        api.app.state.web_url = url_web
+        api.app.state.web_url = entrada = url_web
+    # por dónde entra la persona, para los enlaces que se le dan; `url_web` es adonde las otras máquinas reenvían
+    api.app.state.entrada = entrada
     equipo = otros
     # el registro de este servicio, con tope al arrancar (bajo launchd es un archivo que nadie rota; el nodo,
     # si va, lo sigue recortando cada tanto)
@@ -157,7 +164,7 @@ def main(argv: list[str], ctx) -> int:
 
         if not mod_bus.hay_bus(ctx.config):
             return _comun.queja("--nodo: no hay bus ([bus] url en la configuración)")
-        nodo = Nodo(ctx, web=url_web)
+        nodo = Nodo(ctx, web=url_web, entrada=entrada)
         print("telar serve: con el nodo del bus", flush=True)
     if o.puerto:
         principal = uvicorn.Config(api.app, host="127.0.0.1", port=o.puerto, log_level="warning")

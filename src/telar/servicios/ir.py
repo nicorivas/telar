@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from telar import hilo_unidad
 from telar.servicios import ErrorDeServicio
 
 
@@ -70,7 +71,7 @@ def ir(ctx, hilo: str, *, crear: bool = False, remoto: str = "") -> Ido:
         return Ido(hilo=nombre, hecho="nuevo-remoto", remoto=r.nombre, destino=r.destino, sesion=str(sesion))
     # sin carpeta, el tab nace donde esté parado el servidor del multiplexor, que suele ser «/»: un hilo en
     # la raíz del disco no sirve para nada. Y nace con su agente, como los que abre `tejer`
-    ruta = h.ruta if h is not None and h.ruta is not None else None
+    ruta = hilo_unidad.carpeta(ctx.config, h.ruta) if h is not None else None
     aviso = ""
     try:
         lanz = lanzar.para_hilo(ctx.config, nombre, ruta)

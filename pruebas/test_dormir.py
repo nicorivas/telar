@@ -1047,6 +1047,33 @@ class EnTmuxDeVerdad(Prueba):
         self.assertNotIn("command not found", visto)
         self.assertNotIn("Faro", self.est.dormidos())
 
+    def test_dormido_hace_dias_se_archiva_y_su_ventana_se_cierra_salvo_con_algo_escrito(self):
+        from telar import archivar, copias
+
+        self.abrir("Muelle", "s-muelle-1")
+        self.est.vincular("Muelle", "muelle")
+        dormir.dormir_uno(self.config, self.tel(), "Muelle", forzar=True)
+        self.esperar("Muelle", "primer mensaje.")
+        ventana, _ = self.panel("Muelle")
+        dentro_de = time.time() + 8 * 86400
+
+        def mirar():
+            archivar._MIRADOS.clear()
+            return archivar.mirar(self.config, self.tel(), dentro_de, unidades=lambda: {"muelle"}, vistos={})
+
+        self.mux.escribir(ventana, "git merge")
+        self.esperar("Muelle", "git merge")
+        self.assertEqual(mirar(), [])
+        for _ in "git merge":
+            self.mux._tmux("send-keys", "-t", ventana, "BSpace")
+        fin = time.time() + 10
+        while time.time() < fin and "git" in self.pantalla("Muelle"):
+            time.sleep(0.1)
+        self.assertIn("«Muelle» se archivó", " ".join(mirar()))
+        self.assertNotIn("Muelle", {h.nombre for h in self.mux.hilos()})
+        self.assertIn("Muelle", self.est.archivados())
+        self.assertTrue(copias.hay(self.config, "s-muelle-1"))
+
     def test_si_no_puede_despertar_su_ventana_sigue_esperando(self):
         # un telar que no entiende `despertar` (uno de antes, tras volver atrás un despliegue): el panel no se cierra
         self.abrir("Cosecha", "s-cosecha-1")

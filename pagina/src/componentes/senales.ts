@@ -22,7 +22,7 @@ export function atencion(at: string, visto = false, ayuda?: string): Pieza | nul
 }
 
 /** La prioridad, chica porque acompaña al estado; su llenado dice cuánto importa: alta llena, media a medias, baja un
- *  aro. Sin prioridad, un punto: la prioridad siempre se dice. */
+ *  aro. Sin prioridad, un punto: la prioridad siempre se dice. La que se cambia con un clic, prioridad.ts. */
 export function prioridad(p: number | null | undefined, tenue = false, ayuda?: string): Pieza {
     const n = p === 1 || p === 2 || p === 3 ? p : 0;
     const c: Circulo = n === 0 ? { tam: 'punto' } : { tam: 'chico', lleno: { 1: 1, 2: .5, 3: 0 }[n] };
@@ -54,7 +54,7 @@ export const terminado = (ayuda?: string): Pieza => conAyuda({ circulo: { lleno:
 export type ClaseEstado = 'idea' | 'preparacion' | 'curso' | 'pausa' | 'terminada' | 'descartada';
 export const CLASES_ESTADO: readonly ClaseEstado[] = ['idea', 'preparacion', 'curso', 'pausa', 'terminada', 'descartada'];
 
-/** El estado de una iniciativa, chico porque acompaña a su palabra (en su columna; la ranura es de su peso). Cuánto
+/** El estado de una iniciativa, chico porque acompaña a su palabra (en su columna; la primera ranura es de su prioridad). Cuánto
  *  avanzó y si sigue: una idea, un punto en el acento («está»: todavía nada); en preparación, un cuarto; en curso, a
  *  medias en el color de trabajando (pasa ahora); en pausa, un aro tenue («falta»: detenida, como un proyecto pausado);
  *  terminada, llena en el de lo bueno (hecho); descartada, llena y apagada (ya no aplica). Uno que no está en el

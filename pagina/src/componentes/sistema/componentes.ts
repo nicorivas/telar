@@ -29,12 +29,14 @@ export const FICHAS: Ficha[] = [
     },
     {
         clave: 'fila-tarea', nombre: 'fila de una tarea', nivel: 'componentes', padre: 'item', que: 'un ítem que ya sabe decir una tarea',
-        abre: 'Una tarea se ve igual en todas partes. En la lista, en un correo, en un proyecto, es la misma fila con las mismas piezas en el mismo orden: '
-            + 'cuánto importa, cómo está, cuál es y qué hay que hacer. Al final, para cuándo.',
-        reglas: ['El código y el proyecto van en ranuras de texto, y por eso hacen columnas.',
+        abre: 'Una tarea se ve igual en todas partes: las mismas piezas en el mismo orden, cuánto importa, cómo está, cuál es y qué hay que hacer. '
+            + 'En la lista, en un proyecto, en «esperando» y en un correo va en tabla, y cada celda se cambia donde se ve. En lo demás es una sola línea, y al final, para cuándo.',
+        reglas: ['En tabla, cada lugar dice qué columnas no lleva: en un proyecto sobran el tipo y la unidad; en un correo, el encabezado. Lo demás es igual, también deshacer.',
+            'El código y el proyecto van en ranuras de texto, y por eso hacen columnas.',
             'La fecha vencida va en rojo; la de hoy y la de mañana, en la tinta de la atención.',
             'El responsable se dice solo si es otra persona.'],
-        hecho: ['item', 'senal'], archivos: ['src/vistas/dashboard/fila-tarea.ts'],
+        hecho: ['item', 'senal', 'encabezado', 'campo-editable'], archivos: ['src/vistas/dashboard/fila-tarea.ts', 'src/componentes/trabajo.ts',
+            'src/vistas/dashboard/tabla-tareas.ts'],
     },
     {
         clave: 'tarjeta', nombre: 'tarjeta', nivel: 'componentes', que: 'un ítem que no se corta, para decidir de a uno',
@@ -136,14 +138,36 @@ export const FICHAS: Ficha[] = [
     },
     {
         clave: 'mensaje', nombre: 'barra de mensaje', nivel: 'componentes', que: 'escribirle a un hilo sobre lo que se mira',
-        abre: 'Se escribe donde se mira. La barra va al pie de la pantalla y ya sabe de qué se habla: de lo que está elegido. A la izquierda, a quién; al '
-            + 'centro, qué; a la derecha, enviar. No abre ventana ni hace perder el lugar.',
-        reglas: ['El destino lleva la tinta de lo que es: un hilo, uno nuevo, un agente. Un clic lo cambia.',
-            '⏎ envía y ⇧⏎ abre otra línea. En el teléfono, ⏎ abre otra línea y se envía con el ícono.',
-            'Arriba queda dicho a quién fue lo último y cómo le llegó. Si falló, lo escrito vuelve.',
-            'No toma el foco sola.'],
-        hecho: ['campo', 'circulo', 'accion'],
-        archivos: ['src/componentes/mensaje.ts', 'src/web/mensaje.ts', 'src/web/mensaje-campo.ts', 'media/css/mensaje.css'],
+        abre: 'Se escribe donde se mira. La página tiene una sola, siempre abajo, y ya sabe de qué se habla: de lo que está abierto. A la izquierda, a quién y '
+            + 'sobre qué; al centro, lo que se dice; a la derecha, enviar. No abre ventana ni hace perder el lugar.',
+        reglas: ['Tres partes que se ven sin leer: a quién, en su tinta; sobre qué, en el suelo de la dirección; dónde se escribe, en el suelo de la página.',
+            'El destino lleva la tinta de lo que es: un hilo, uno nuevo, un agente. Un clic lo cambia.',
+            'Dice de qué habla por su dirección, la misma que recibe el agente. La ✕ la quita. Lo escrito sigue al abrir otra cosa.',
+            '⏎ envía y ⇧⏎ abre otra línea. En el teléfono, ⏎ abre otra línea y se envía con el ícono. Si falló, lo escrito vuelve.',
+            'Ninguna pantalla pone otra. No toma el foco sola: ⌥H va a ella.'],
+        hecho: ['campo', 'circulo', 'accion', 'direccion'],
+        archivos: ['src/componentes/mensaje.ts', 'src/componentes/mensaje-sobre.ts', 'src/web/barra-unica.ts', 'src/web/mensaje.ts', 'src/web/mensaje-campo.ts', 'media/css/mensaje.css'],
+    },
+    {
+        clave: 'prioridad', nombre: 'prioridad', nivel: 'componentes', que: 'cuánto importa una cosa, y el clic que lo cambia',
+        abre: 'La prioridad se ve en la primera ranura de la fila: llena si es alta, a medias si es media, un aro si es baja y un punto si no '
+            + 'tiene. Es la misma en un hilo, un proyecto o una iniciativa. Un clic en ella abre las cuatro, y elegir una basta.',
+        reglas: ['Se cambia donde se ve. El ⋯ también la ofrece, con las mismas cuatro.',
+            '«Ninguna» es una de las cuatro, no un valor que se quita.',
+            'El menú va sin buscador, porque cuatro se leen de una vez.',
+            'Donde no se cambia aquí, la señal se ve igual y el globo dice por qué.',
+            'Las tareas usan otra, de P0 a P3, que llega a urgente. No se mezclan.'],
+        hecho: ['senal'], archivos: ['src/componentes/prioridad.ts'],
+    },
+    {
+        clave: 'ir-hilo', nombre: 'el hilo de una cosa', nivel: 'componentes', que: 'cómo está el hilo de una cosa, y el clic que va a él',
+        abre: 'Cada proyecto, negocio, iniciativa, producto o idea tiene un hilo. Su fila lo dice con un ícono junto al nombre: abierto, dormido, '
+            + 'cerrado, archivado, en otra máquina o ninguno. Un clic va a él, lo retoma o le abre uno, sin elegir la fila.',
+        reglas: ['El estado va en el ícono y en su color. El tamaño es siempre el mismo.',
+            'Va en la última ranura del inicio. La primera es de la prioridad.',
+            'El globo dice a qué hilo va y qué va a pasar.',
+            'En el teléfono su ranura es más ancha, para que el dedo no elija la fila.'],
+        hecho: ['item', 'icono'], archivos: ['src/componentes/ir-hilo.ts'],
     },
     {
         clave: 'campo-editable', nombre: 'campo editable', nivel: 'componentes', que: 'un valor que se cambia donde se ve',
@@ -154,7 +178,7 @@ export const FICHAS: Ficha[] = [
             'Una lista puede ser abierta: ofrece lo que ya se usa, y lo que se escribe y no está va al final, dicho como nuevo.',
             'Lo que no se cambia aquí dice por qué, o de dónde sale. En una tabla, su clic es el de la fila: la abre.',
             'El campo dice cómo va: guardando, guardado, no se guardó.'],
-        hecho: ['campo', 'circulo', 'senal', 'item', 'buscador', 'icono'],
+        hecho: ['campo', 'circulo', 'senal', 'prioridad', 'item', 'buscador', 'icono'],
         archivos: ['src/componentes/campo-editable.ts', 'src/web/campos.ts', 'src/web/campos-menu.ts', 'media/css/campo.css'],
     },
     {

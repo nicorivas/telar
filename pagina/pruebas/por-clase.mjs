@@ -86,7 +86,6 @@ const seVe = () => { const s = {}; let k = ''; for (const x of q('#tareas-t').ch
     else if (!x.hidden && x.matches('.tarea')) (s[k] ??= []).push(JSON.parse(x.dataset.valor)[1]);
     else if (x.matches('.hito')) s[k].push(`${x.querySelector('.item-titulo').textContent}: ${x.querySelector('.item-meta').textContent}`);
 } return s; };
-const dueno = async n => { clic(q('.filtros-grupo[data-grupo="dueno"]')); await dormir(); [...document.querySelectorAll('.ventana-menu .item')].find(x => x.querySelector('.item-titulo').textContent === n).click(); await dormir(); };
 const HUECOS = ['Molino: 1 sin fecha', 'Puerto: sin tareas'];
 
 // ── 2. en «mías», que es como abre ──
@@ -95,8 +94,7 @@ assert.deepEqual(seVe(), { mías: ['T2', 'T1'], cadencia: ['T4'], huecos: HUECOS
 assert.deepEqual([dice('mías'), dice('cadencia'), dice('huecos')], ['2 1 vencida', '1', '2']);
 
 // ── 3. con todas ──
-await dueno('mías');  // la que rige, otra vez: se suelta
-if (!seVe()['de un agente']) await dueno('las demás');
+clic(q('.filtros-op[data-id="ver:todas"]'));
 const s = seVe();
 assert.deepEqual([s['de un agente'], s['de otros'], s.huecos], [['T3'], ['T6'], HUECOS]);
 assert.deepEqual(nombres().slice(-4), ['de un agente', 'cadencia', 'de otros', 'huecos'], 'en su orden, no por nombre');
@@ -111,9 +109,9 @@ assert.deepEqual(Object.values(seVe()).filter(x => x.length), [HUECOS], 'y se re
 clic(cab('huecos').querySelector('[data-accion="tareas-solo"]'));
 
 // ── 5. los filtros ──
-clic(q('.filtros-op[data-id="modo:vencidas"]'));
+clic(q('.filtros-op[data-id="ver:vencidas"]'));
 assert.equal(seVe().huecos, undefined, 'con otro filtro, los huecos no');
-clic(q('.filtros-op[data-id="modo:todas"]'));
+clic(q('.filtros-op[data-id="ver:todas"]'));
 const i = q('#buscar-t'); i.value = 'puer'; i.dispatchEvent(new w.Event('input', { bubbles: true }));
 assert.deepEqual(seVe(), { huecos: ['Puerto: sin tareas'] });
 

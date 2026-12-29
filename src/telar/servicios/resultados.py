@@ -91,6 +91,8 @@ class SinVer(BaseModel):
     total: int = 0
     con_cambios: int = 0
     por_mundo: dict[str, int] = {}
+    #: en un ciclo: la última pasada que se ve con cada mundo ("" con ambos), vista o no
+    ultimas: dict[str, str] = {}
     pasadas: list[dict[str, Any]] = []
     #: si ya se puede guardar lo que la persona dice de lo hecho (telar.hecho)
     feedback: bool = False

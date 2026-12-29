@@ -91,6 +91,22 @@
 .pulso-fuente { white-space: nowrap; }
 .pulso-fuente.pulso-falla { color: var(--atencion); }
 .pulso-causa { color: var(--texto-tenue); overflow-wrap: anywhere; }
+/* en un ciclo, lo que falló es la noticia: en rojo */
+.pulso-linea.ciclo .pulso-falla,
+.pulso-pasada.ciclo .pulso-falla { color: var(--peligro); }
+/* por qué falló cada una, en un ciclo: escrito, en su propia línea */
+.pulso-motivo { flex-basis: 100%; overflow-wrap: anywhere; }
+
+/* lo que hay que corregir en las tareas, por carpeta: su nombre pliega y abre sus filas, que van en la columna de su texto */
+.pulso-carpeta > summary {
+  color: var(--texto-tenue);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+
+  &:hover { background: var(--item-fondo-hover); }
+}
+.pulso-carpeta-nombre { color: var(--texto); }
+.pulso-carpeta > .pulso-fila { padding-left: 2ch; }
 
 /* lo que se puede hacer con una cosa, debajo de su causa: los botones alineados con ella (sin el margen de su celda a la
    izquierda) y, en el lugar del que se apretó, lo que pasó */

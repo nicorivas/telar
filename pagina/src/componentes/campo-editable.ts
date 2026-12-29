@@ -27,7 +27,8 @@ import { esc } from '../estilo';
 import { I } from '../web/iconos';
 import { circulo } from './circulo';
 import { item, type Pieza, type Tono } from './item';
-import { CLASES_ESTADO, ESTADO_INICIATIVA, type ClaseEstado } from './senales';
+import { CLAVE_PRIORIDAD, NINGUNA, nivelDe } from './prioridad';
+import { CLASES_ESTADO, ESTADO_INICIATIVA, prioridad, type ClaseEstado } from './senales';
 
 // ── la declaración ──
 
@@ -45,6 +46,8 @@ export interface OpcionCampo {
     sinonimos?: string[];
     /** una línea que lo explica, en el menú */
     ayuda?: string;
+    /** por qué no se puede elegir en este objeto: se ve apagado, con esto en vez de su línea */
+    apagado?: string;
 }
 
 /** Un campo que se puede cambiar: lo declara el tipo de objeto (docs/propuestas/campos-editables.md, «La declaración»). */
@@ -60,6 +63,11 @@ export interface Campo {
     opciones?: OpcionCampo[];
     /** cómo se lee sin valor («sin responsable», «sin plazo»). Con esto se puede quitar; sin esto, es obligatorio */
     vacio?: string;
+    /** lista corta donde no tener valor es una opción más, con su nombre y su señal («ninguna», en la prioridad): el menú la
+     *  ofrece al final en vez de «quitar», marcada si rige, y va sin filtro (son pocas y se ven todas) */
+    sinValor?: OpcionCampo;
+    /** lista de pocos valores: el menú los muestra todos, sin filtro */
+    corta?: boolean;
     /** número: los topes, si va entero y su unidad («h», «%») */
     min?: number;
     max?: number;
@@ -73,6 +81,27 @@ export interface Campo {
     ayuda?: string;
     /** por qué no se puede cambiar aquí («lo manda el PMO: se cambia allá»): el campo se ve, sin editor */
     soloLectura?: string;
+    /** uno en capas: a qué se vuelve al quitar lo dicho a mano (la capa que regiría, y lo que dice) */
+    sigue?: { nombre: string; valor: string };
+}
+
+/** Una capa de un campo: otro de su objeto, que dice el valor cuando este está vacío. */
+export interface Capa { campo: string; nombre: string; valor: string }
+/** Lo de un campo en capas en un objeto (telar.capas): lo dicho a mano (`mano`), quién rige (`de`: «mano», la clave de una
+ *  capa o "") y cómo se lee (`origen`), sus capas en orden y, si lo dicho a mano difiere de la que regiría, el conflicto:
+ *  `actualiza`, la capa que se puede poner al día desde aquí ("" si ninguna). */
+export interface Capas {
+    mano: string; de: string; origen: string; pila: Capa[];
+    conflicto?: Capa & { actualiza: string; a_proposito: boolean };
+}
+/** La capa que rige sin lo dicho a mano: la primera que dice algo. */
+export const capaQueSigue = (cs: Capas): Capa | undefined => cs.pila.find(x => x.valor);
+/** El valor que rige: lo dicho a mano, o lo de esa capa. */
+export const loQueRige = (cs: Capas): string => cs.mano || capaQueSigue(cs)?.valor || '';
+/** Las capas con otro valor a mano, mientras telar contesta: el conflicto lo dice él (sabe si se dejó a propósito). */
+export function conMano(cs: Capas, mano: string): Capas {
+    const s = capaQueSigue(cs);
+    return { mano, de: mano ? 'mano' : s?.campo ?? '', origen: mano ? 'a mano' : s?.nombre ?? '', pila: cs.pila };
 }
 
 /** Cómo está un campo. `hover` y `foco` los pone el CSS solo (aquí, a mano, para mostrarlos en el catálogo). */
@@ -84,6 +113,8 @@ export interface Cambio {
     ahora: string;
     /** no se guardó: por qué, en palabras de la persona */
     falla?: string;
+    /** de una falla: intentarlo otra vez daría lo mismo (telar dijo que no): no se ofrece «reintentar» */
+    definitiva?: boolean;
     /** no se guardó porque otro lo cambió mientras se miraba: lo que dice ahora el archivo, y quién */
     choque?: { valor: string; quien?: string; cuando?: string };
     /** se deshizo: volvió a `antes` (la línea lo dice un momento, sin salidas) */
@@ -92,12 +123,17 @@ export interface Cambio {
     local?: boolean;
     /** lo que dijo la orden que lo llevó a su fuente antes de guardarlo (un campo con `al_cambiar`): que allá lo tomó */
     fuente?: string;
+    /** lo que pasó con un conflicto (web/campos.ts, `resolver`): se dice tal cual, sin salidas; `mal`, si no se pudo */
+    nota?: string;
+    mal?: boolean;
 }
 
 // ── cómo se lee un valor ──
 
 /** Hoy, para lo relativo de una fecha (la página pone el de verdad; el catálogo, el de su día inventado). */
-let hoyIso = new Date().toISOString().slice(0, 10);
+// el día de aquí, no el de Greenwich: de noche ya sería mañana
+const deAqui = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+let hoyIso = deAqui(new Date());
 export const ponerHoy = (iso: string): void => { hoyIso = iso; };
 export const hoy = (): string => hoyIso;
 
@@ -138,6 +174,8 @@ const normal = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '')
  *  con su unidad, el texto. Sin valor, lo que dice `vacio`, tenue. Uno fuera de la lista va tal cual, en el color de
  *  cuidado, con su porqué en el globo (como una iniciativa con un estado fuera del vocabulario). */
 export function valorHtml(c: Campo, valor: string, o: { celda?: boolean } = {}): string {
+    // sin valor, si eso tiene su señal (la prioridad), con ella; en una celda, solo ella
+    if (!valor && c.sinValor) return `${senalHtml(c.sinValor.senal)}${o.celda ? '' : `<span class="campo-vacio">${esc(c.vacio ?? '—')}</span>`}`;
     if (!valor) return `<span class="campo-vacio">${esc(c.vacio ?? '—')}</span>`;
     switch (c.tipo) {
         case 'lista': {
@@ -145,8 +183,9 @@ export function valorHtml(c: Campo, valor: string, o: { celda?: boolean } = {}):
             // en una abierta, todo lo escrito vale
             if (!op && c.abierta) return esc(valor);
             if (!op) return `<span class="tono-atencion" title="${esc(`«${valor}» no es uno de sus valores (${(c.opciones ?? []).map(x => x.nombre ?? x.valor).join(', ')})`)}">${esc(valor)}</span>`;
-            // en una celda, sin su señal: la fila ya la lleva en su ranura (el círculo del estado)
-            return `${o.celda && op.senal?.circulo ? '' : senalHtml(op.senal)}${esc(op.nombre ?? op.valor)}`;
+            // en una celda, sin su señal: la fila ya la lleva en su ranura (el círculo del estado). La de una prioridad, sí:
+            // en la tabla la columna es su único lugar
+            return `${o.celda && op.senal?.circulo && !c.sinValor ? '' : senalHtml(op.senal)}${esc(op.nombre ?? op.valor)}`;
         }
         case 'persona': {
             const op = opcionDe(c, valor);
@@ -193,7 +232,7 @@ function fin(c: Campo, estado: EstadoCampo, cambio?: Cambio): string {
     switch (estado) {
         case 'guardando': return `<span class="campo-fin tono-acento" title="guardando…">${circulo({ tam: 'chico', mov: 'gira' })}</span>`;
         case 'guardado': return `<span class="campo-fin campo-hecho tono-exito" title="guardado"><span class="i">${I.hecha}</span></span>`;
-        case 'error': return `<span class="campo-fin tono-peligro" title="${esc(cambio?.falla ?? (cambio?.choque ? 'otro lo cambió mientras lo mirabas' : 'no se guardó'))}"><span class="i">${I.alerta}</span></span>`;
+        case 'error': return `<span class="campo-fin tono-peligro" title="${esc(cambio?.falla ?? cambio?.nota ?? (cambio?.choque ? 'otro lo cambió mientras lo mirabas' : 'no se guardó'))}"><span class="i">${I.alerta}</span></span>`;
         default: return `<span class="campo-fin campo-pista"><span class="i">${pista(c)}</span></span>`;
     }
 }
@@ -219,6 +258,33 @@ export interface PropsCampo {
     de?: string;
     /** el valor ya dibujado (un dato de su README, con sus enlaces): en vez de `valorHtml`. Solo para uno que no se cambia */
     html?: string;
+    /** de uno en capas: de dónde sale su valor (`valor` es el que rige) y su conflicto */
+    capas?: Capas;
+}
+
+/** De dónde sale el valor de uno en capas, tenue, después de él; "" si nadie dice nada. */
+const origenHtml = (cs: Capas | undefined): string => (cs?.origen ? ` <span class="campo-origen">· ${esc(cs.origen)}</span>` : '');
+
+/** Todo lo que dicen sus capas, para su globo: lo dicho a mano y cada una, en orden, con la que rige marcada. */
+export function pilaTexto(c: Campo, cs: Capas): string {
+    const linea = (nombre: string, valor: string, rige: boolean) => `${nombre}: ${valor ? valorTexto(c, valor) : '—'}${rige ? ' ← rige' : ''}`;
+    const x = cs.conflicto;
+    return [linea('a mano', cs.mano, cs.de === 'mano'), ...cs.pila.map(p => linea(p.nombre, p.valor, cs.de === p.campo)),
+        ...(x ? [x.a_proposito ? 'difieren, a propósito' : 'difieren: se resuelve en su ficha'] : [])].join('\n');
+}
+
+/** El conflicto de uno en capas, bajo su fila: qué dice la otra fuente y sus dos salidas (llevar allá lo dicho a mano, o
+ *  dejarlo así a propósito); dejado a propósito, tenue, con la de volver a avisar. */
+function lineaConflicto(c: Campo, cs: Capas, de?: string): string {
+    const x = cs.conflicto;
+    if (!x) return '';
+    const datos = `data-campo="${esc(c.clave)}"${de ? ` data-de="${esc(de)}"` : ''}`;
+    const dice = `${esc(x.nombre)} dice «${esc(valorTexto(c, x.valor))}»`;
+    if (x.a_proposito) return `<div class="campo-linea campo-conflicto" ${datos}>a propósito: ${dice} · <a data-accion="campo-avisar" ${datos}>volver a avisar</a></div>`;
+    const suya = cs.pila.find(p => p.campo === x.actualiza);
+    return `<div class="campo-linea campo-conflicto tono-atencion" role="status" ${datos}><span class="i">${I.alerta}</span> ${dice} · `
+        + (suya ? `<a data-accion="campo-actualizar" ${datos} title="${esc(`pone «${valorTexto(c, cs.mano)}» en ${suya.nombre}; pregunta antes`)}">actualizar ${esc(suya.nombre)}</a> · ` : '')
+        + `<a data-accion="campo-a-proposito" ${datos} title="no avisa más mientras ninguno de los dos cambie">dejar así, a propósito</a></div>`;
 }
 
 /** Lo que lleva el clic de un campo o una celda (`data-valor`): de qué objeto es y cuál, para quien no mira el DOM (el
@@ -236,13 +302,18 @@ function entrada(p: PropsCampo): string {
 }
 
 /** La línea de cambio: lo que pasó con lo último que se cambió y qué se puede hacer. Guardado: «cambiado · deshacer»
- *  (el antes y el después, en el globo); no se guardó: el porqué y «reintentar»; otro lo cambió: lo que dice ahora y
+ *  (el antes y el después, en el globo); no se guardó: el porqué y, si pudo ser pasajero, «reintentar»; otro lo cambió: lo que dice ahora y
  *  las dos salidas. En el detalle va en la fila misma o justo debajo; en una tabla, al pie (una línea bajo la fila
  *  correría las de abajo mientras se navega). */
 export function lineaCambio(c: Campo, cambio: Cambio, o: { de?: string; titulo?: string } = {}): string {
-    const nombre = (v: string) => (c.tipo === 'fecha' && esIso(v) ? fechaCorta(v) : valorTexto(c, v));
+    // sin nada a mano, uno en capas no queda vacío: sigue a la suya
+    const nombre = (v: string) => (!v && c.sigue ? `${c.sigue.nombre} (${valorTexto(c, c.sigue.valor)})` : c.tipo === 'fecha' && esIso(v) ? fechaCorta(v) : valorTexto(c, v));
     const de = o.titulo ? `${esc(o.titulo)} · ` : '';
     const datos = `data-campo="${esc(c.clave)}"${o.de ? ` data-de="${esc(o.de)}"` : ''}`;
+    if (cambio.nota) {
+        return `<div class="campo-linea${cambio.mal ? ' tono-peligro' : ''}" role="${cambio.mal ? 'alert' : 'status'}" ${datos}>`
+            + `${cambio.mal ? `<span class="i">${I.alerta}</span> ` : ''}${de}${esc(cambio.nota)}</div>`;
+    }
     if (cambio.choque) {
         const quien = [cambio.choque.quien, cambio.choque.cuando].filter(Boolean).join(', ');
         return `<div class="campo-linea tono-atencion" role="status" ${datos}><span class="i">${I.alerta}</span> ${de}${esc(c.nombre)} cambió mientras lo mirabas: `
@@ -251,14 +322,14 @@ export function lineaCambio(c: Campo, cambio: Cambio, o: { de?: string; titulo?:
     }
     if (cambio.deshecho) return `<div class="campo-linea" role="status" ${datos}>${de}deshecho: ${esc(c.nombre)} vuelve a «${esc(nombre(cambio.antes))}»</div>`;
     if (cambio.falla) {
-        return `<div class="campo-linea tono-peligro" role="alert" ${datos}><span class="i">${I.alerta}</span> ${de}no se guardó: ${esc(cambio.falla)} · `
-            + `<a data-accion="campo-reintentar" ${datos}>reintentar</a></div>`;
+        return `<div class="campo-linea tono-peligro" role="alert" ${datos}><span class="i">${I.alerta}</span> ${de}no se guardó: ${esc(cambio.falla)}`
+            + (cambio.definitiva ? '' : ` · <a data-accion="campo-reintentar" ${datos}>reintentar</a>`) + '</div>';
     }
     // en un repositorio de equipo queda commiteado aquí: lo dice, para que nadie lo espere arriba todavía
     const local = cambio.local ? 'se sube con la próxima sincronización · ' : '';
     return `<div class="campo-linea" role="status" ${datos} title="${esc(`${c.nombre}: ${nombre(cambio.antes)} → ${nombre(cambio.ahora)}`
         + (cambio.local ? '\nguardado y commiteado en esta máquina; lo sube la próxima sincronización' : ''))}">`
-        + `${de}${o.titulo ? `${esc(c.nombre)}: ${esc(nombre(cambio.ahora))} · ` : cambio.local ? 'guardado · ' : 'cambiado · '}${local}`
+        + `${de}${o.titulo ? `${esc(c.nombre)}: ${esc(nombre(cambio.ahora))} · ` : cambio.local ? 'guardado solo en esta máquina · ' : 'cambiado · '}${local}`
         // lo que dijo su fuente al tomarlo («en el CRM, deal 4818»): que llegó allá, no solo aquí
         + (cambio.fuente ? `<span class="campo-fuente">${esc(cambio.fuente)}</span> · ` : '')
         + `<a data-accion="campo-deshacer" ${datos} title="vuelve a «${esc(nombre(cambio.antes))}» (⌘Z)">deshacer</a></div>`;
@@ -277,10 +348,10 @@ export function campoFila(p: PropsCampo): string {
         : ` data-campo="${esc(c.clave)}"${p.de ? ` data-de="${esc(p.de)}"` : ''} aria-readonly="true"`;
     // un valor ya dibujado (un dato del README) puede no caber en la fila: entero, en su globo
     const entero = p.html ? ` title="${esc(p.html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'))}"` : '';
-    const valor = estado === 'editando' && !abreLista ? entrada(p) : `<span class="campo-texto"${entero}>${p.html ?? valorHtml(c, p.valor)}</span>`;
+    const valor = estado === 'editando' && !abreLista ? entrada(p) : `<span class="campo-texto"${entero}>${p.html ?? valorHtml(c, p.valor)}</span>${origenHtml(p.capas)}`;
     const problema = p.problema ? `<div class="campo-problema tono-peligro" role="alert">${esc(p.problema)}</div>` : '';
-    const linea = p.cambio ? lineaCambio(c, p.cambio, { de: p.de }) : '';
-    return `<div class="${clases}"${atributos} title="${esc(ayudaCampo(c))}">`
+    const linea = (p.cambio ? lineaCambio(c, p.cambio, { de: p.de }) : '') + (p.capas ? lineaConflicto(c, p.capas, p.de) : '');
+    return `<div class="${clases}"${atributos} title="${esc(ayudaCampo(c) + (p.capas ? `\n${pilaTexto(c, p.capas)}` : ''))}">`
         + `<span class="campo-etiqueta">${esc(c.nombre)}</span><span class="campo-valor">${valor}</span>${fin(c, estado, p.cambio)}`
         + `${problema}${linea}</div>`;
 }
@@ -298,13 +369,17 @@ export function campoCelda(p: PropsCampo & { elegida?: boolean }): string {
     const atributos = c.soloLectura ? ` data-campo="${esc(c.clave)}"${p.de ? ` data-de="${esc(p.de)}"` : ''} aria-readonly="true"`
         : ` data-accion="campo-editar" data-campo="${esc(c.clave)}"${p.de ? ` data-de="${esc(p.de)}" data-valor="${esc(valorClic(p.de, c.clave))}"` : ''}`;
     // cortada con «…» si no cabe en su columna: entera en su globo (la del valor; la de la celda dice qué es y cómo se cambia)
-    const entera = !p.html && p.valor && c.tipo !== 'fecha' ? ` title="${esc(valorTexto(c, p.valor))}"` : '';
-    const valor = estado === 'editando' && !abreLista ? entrada(p) : `<span class="campo-texto"${entera}>${p.html ?? valorHtml(c, p.valor, { celda: true })}</span>`;
+    // la de uno en capas, con lo que dice cada una
+    const globo = p.capas ? pilaTexto(c, p.capas) : !p.html && p.valor && c.tipo !== 'fecha' ? valorTexto(c, p.valor) : '';
+    const entera = globo ? ` title="${esc(globo)}"` : '';
+    const valor = estado === 'editando' && !abreLista ? entrada(p)
+        : `<span class="campo-texto"${entera}>${p.html ?? valorHtml(c, p.valor, { celda: true })}${origenHtml(p.capas)}</span>`;
     // en la celda, lo que dice cómo va (gira, ✓, ⚠) y el candado de una que no se cambia (al pasar el mouse); la pista, no:
     // la línea de abajo ya dice que se cambia
     // lo escrito que no sirve: su ⚠ aquí, y el porqué en su globo y al pie (web/campos.ts, `linea`)
     const marca = p.problema ? `<span class="campo-fin tono-peligro"><span class="i">${I.alerta}</span></span>`
-        : c.soloLectura || estado === 'guardando' || estado === 'guardado' || estado === 'error' ? fin(c, estado, p.cambio) : '';
+        : c.soloLectura || estado === 'guardando' || estado === 'guardado' || estado === 'error' ? fin(c, estado, p.cambio)
+        : p.capas?.conflicto && !p.capas.conflicto.a_proposito ? `<span class="campo-fin tono-atencion" title="${esc(globo)}"><span class="i">${I.alerta}</span></span>` : '';
     return `<span class="${clases}" role="gridcell"${p.elegida ? ' aria-selected="true"' : ''}${atributos} title="${esc(p.problema ?? ayudaCampo(c))}">${valor}${marca}</span>`;
 }
 
@@ -312,8 +387,8 @@ export function campoCelda(p: PropsCampo & { elegida?: boolean }): string {
  *  opción, una persona, lo que dice vacío, una fecha con año), más el lugar de su marca. Sale de la declaración, no de lo
  *  que hay: así un cambio no corre las columnas. */
 export function anchoColumna(c: Campo): number {
-    const largos = [c.nombre.length, (c.vacio ?? '').length];
-    if (c.tipo === 'lista' || c.tipo === 'persona') largos.push(...(c.opciones ?? []).map(o => (o.nombre ?? o.valor).length));
+    const largos = [c.nombre.length, c.sinValor ? 0 : (c.vacio ?? '').length];
+    if (c.tipo === 'lista' || c.tipo === 'persona') largos.push(...(c.opciones ?? []).map(o => (o.nombre ?? o.valor).length + (c.sinValor ? 2 : 0)));
     if (c.tipo === 'fecha') largos.push('15 ene 2027'.length);
     if (c.tipo === 'numero') largos.push(String(c.max ?? 9999).length + 2 + (c.unidad ? c.unidad.length + 1 : 0));
     if (c.tipo === 'texto') largos.push(Math.min(c.largo ?? 30, 30));
@@ -340,7 +415,8 @@ export interface OpcionEditor {
 const COLOR: Partial<Record<Tono, string>> = { acento: 'azul', exito: 'verde', atencion: 'amarillo', peligro: 'rojo', trabajando: 'azul', agente: 'violeta', remoto: 'cian' };
 
 /** Las opciones de una lista cerrada o de una persona, para ui.menu: cada valor con su señal y su color, la que rige
- *  marcada (✓) y, si el campo se puede quitar y tiene valor, «quitar» al último, tras un separador. Una persona: «tú»
+ *  marcada (✓) y, si el campo se puede quitar y tiene valor, «quitar» al último, tras un separador; si no tener valor es
+ *  una opción más (`sinValor`), esa, siempre. Una persona: «tú»
  *  primero (la que viene con `yo`), después las demás. */
 export function opcionesEditor(c: Campo, valor: string, o: { yo?: string } = {}): OpcionEditor[] {
     const rige = opcionDe(c, valor)?.valor ?? valor;
@@ -349,18 +425,26 @@ export function opcionesEditor(c: Campo, valor: string, o: { yo?: string } = {})
     const xs: OpcionEditor[] = ops.map(op => ({
         label: c.tipo === 'persona' && op.valor === o.yo ? `${op.nombre ?? op.valor} (tú)` : op.nombre ?? op.valor,
         valor: op.valor,
-        ...(op.ayuda ? { description: op.ayuda } : {}),
+        ...(op.apagado && op.valor !== rige ? { description: `· ${op.apagado}`, apagada: true } : op.ayuda ? { description: op.ayuda } : {}),
         ...(op.senal?.circulo ? { senal: senalHtml(op.senal) } : op.senal?.icono ? { icono: op.senal.icono } : c.tipo === 'persona' ? { icono: I.persona } : {}),
         // el color tiñe la ranura y el nombre (ui.menu): para un ícono; un círculo ya lleva el suyo, y el nombre queda en el del texto
         ...(op.senal?.icono && op.senal.tono && COLOR[op.senal.tono] ? { color: COLOR[op.senal.tono] } : {}),
         ...(op.valor === rige ? { marcada: true } : {}),
     }));
+    // las que no se pueden elegir en este objeto van juntas, bajo su nombre: cada una dice solo por qué
+    const k = xs.findIndex(x => x.apagada);
+    if (k > 0 && xs.slice(k).every(x => x.apagada)) xs.splice(k, 0, { label: 'no se pueden elegir', valor: '', separador: true });
     // uno escrito fuera de la lista: arriba, marcado y apagado, para que se vea qué había (en una abierta, uno más)
     if (valor && !opcionDe(c, valor) && c.abierta) xs.unshift({ label: valor, valor, marcada: true });
     else if (valor && !opcionDe(c, valor) && c.tipo === 'lista') xs.unshift({ label: valor, valor, marcada: true, apagada: true, description: 'fuera de la lista: elige uno de abajo' });
-    if (c.vacio && valor) xs.push({ label: '', valor: '', separador: true }, { label: 'quitar', description: `queda ${c.vacio}`, valor: '', icono: I.ninguno, color: 'rojo' });
+    if (c.sinValor) xs.push({ label: c.sinValor.nombre ?? c.vacio ?? '', valor: '', senal: senalHtml(c.sinValor.senal), ...(valor ? {} : { marcada: true }) });
+    else if (c.vacio && valor) xs.push({ label: '', valor: '', separador: true }, quitar(c));
     return xs;
 }
+
+/** Quitar el valor: cómo queda. En uno en capas, seguir a la que regiría sin lo dicho a mano. */
+const quitar = (c: Campo): OpcionEditor => (c.sigue ? { label: `seguir a ${c.sigue.nombre}`, description: valorTexto(c, c.sigue.valor), valor: '', icono: I.capas }
+    : { label: 'quitar', description: `queda ${c.vacio}`, valor: '', icono: I.ninguno, color: 'rojo' });
 
 /** Las rápidas de una fecha, desde hoy: hoy, mañana, el viernes, el lunes, en una semana, fin de mes. Sin repetir día. */
 export function rapidasFecha(desde = hoyIso): { nombre: string; valor: string }[] {
@@ -384,9 +468,8 @@ export function opcionesFecha(c: Campo, valor: string, escrito = '', desde = hoy
         // una rápida calza si alguna de sus palabras empieza con lo escrito («man»: mañana, no «en una semana»)
         .filter(r => !q || normal(r.nombre).startsWith(q) || normal(r.nombre).split(' ').some(p => p.startsWith(q)))
         .map(r => ({ label: r.nombre, valor: r.valor, description: fechaCorta(r.valor), ...(r.valor === valor ? { marcada: true } : {}) }));
-    const quitar: OpcionEditor[] = c.vacio && valor && !q
-        ? [{ label: '', valor: '', separador: true }, { label: 'quitar', description: `queda ${c.vacio}`, valor: '', icono: I.ninguno, color: 'rojo' }] : [];
-    if (!q) return { opciones: [...rapidas, ...quitar] };
+    const sinValor: OpcionEditor[] = c.vacio && valor && !q ? [{ label: '', valor: '', separador: true }, quitar(c)] : [];
+    if (!q) return { opciones: [...rapidas, ...sinValor] };
     const leida = leerFecha(escrito, desde);
     if ('problema' in leida) return rapidas.length ? { opciones: rapidas } : { opciones: [], problema: leida.problema };
     const r = relativa(leida.valor);
@@ -509,7 +592,9 @@ export interface Editable {
     /** dónde vive (`{frontmatter:dueno}`, `{campo:Estado}`) */
     en?: string;
     /** `ayuda`, una línea que explica ese valor, en el menú; `tinta`, una del tema (`cian`): el valor lleva su muestra */
-    valores?: { valor: string; nombre?: string; clase?: string; ayuda?: string; tinta?: string }[];
+    valores?: { valor: string; nombre?: string; clase?: string; ayuda?: string; tinta?: string; senal?: Pieza; apagado?: string }[];
+    /** una lista de pocos valores: su menú va sin filtro */
+    corta?: boolean;
     /** qué es el campo, en una línea: va en su globo */
     ayuda?: string;
     sinonimos?: Record<string, string>;
@@ -518,24 +603,34 @@ export interface Editable {
     /** de una lista: se puede escribir un valor que no está */
     abierta?: boolean;
     solo_lectura?: string;
+    /** de uno en capas, en un objeto: `valor` es el que rige, y se cambia `capas.mano` */
+    capas?: Capas;
+    /** de qué campo es una capa: no tiene fila en la ficha (está en la de ese) */
+    capa_de?: string;
 }
 export function desdeEditable(clave: string, e: Editable): Campo {
+    const sigue = e.capas && capaQueSigue(e.capas);
+    // la prioridad, con la señal de cada nivel: la misma de un hilo (prioridad.ts)
+    const deNivel = clave === CLAVE_PRIORIDAD && e.tipo === 'lista' && !e.abierta;
+    const niveles = (e.valores ?? []).map(v => v.valor);
     const sinonimosDe = (v: string) => Object.entries(e.sinonimos ?? {}).filter(([, a]) => normal(a) === normal(v)).map(([de]) => de);
     const opciones = (e.valores ?? []).map(v => ({
         valor: v.valor, ...(v.nombre ? { nombre: v.nombre } : {}),
         ...(v.clase && (CLASES_ESTADO as readonly string[]).includes(v.clase) ? { senal: ESTADO_INICIATIVA[v.clase as ClaseEstado] } : {}),
         ...(v.tinta && /^[a-z]+$/.test(v.tinta) ? { senal: { html: `<span style="color: var(--${v.tinta})">■</span>` } } : {}),
-        ...(v.ayuda ? { ayuda: v.ayuda } : {}),
+        ...(v.senal ? { senal: v.senal } : deNivel ? { senal: prioridad(nivelDe(v.valor, niveles)) } : {}),
+        ...(v.ayuda ? { ayuda: v.ayuda } : {}), ...(v.apagado ? { apagado: v.apagado } : {}),
         ...(sinonimosDe(v.valor).length ? { sinonimos: sinonimosDe(v.valor) } : {}),
     }));
     return {
         clave, nombre: e.nombre || clave, tipo: e.tipo === 'referencia' ? 'lista' : e.tipo, ...(e.plural ? { plural: e.plural } : {}),
-        ...(opciones.length ? { opciones } : {}), ...(e.vacio ? { vacio: e.vacio } : {}),
+        ...(opciones.length ? { opciones } : {}), ...(e.vacio ? { vacio: e.vacio, ...(deNivel ? { sinValor: NINGUNA } : {}) } : {}),
         ...(e.min !== undefined ? { min: e.min } : {}), ...(e.max !== undefined ? { max: e.max } : {}),
-        ...(e.abierta ? { abierta: true } : {}),
+        ...(e.abierta ? { abierta: true } : {}), ...(e.corta ? { corta: true } : {}),
         ...(e.entero ? { entero: true } : {}), ...(e.unidad ? { unidad: e.unidad } : {}), ...(e.largo ? { largo: e.largo } : {}),
         ...(e.ayuda ? { ayuda: e.ayuda } : {}),
         ...(e.solo_lectura ? { soloLectura: e.solo_lectura } : {}),
+        ...(sigue ? { sigue: { nombre: sigue.nombre, valor: sigue.valor } } : {}),
     };
 }
 

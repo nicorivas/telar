@@ -14,6 +14,7 @@
 // ninguna, y se nota si queda vieja porque el documento se relee al tocarlo.
 
 import * as cli from './cli';
+import type { Trabajo } from './componentes/trabajo';
 import type { Numeros } from './web/cambios';
 import * as ui from './web/ui';
 
@@ -63,6 +64,8 @@ export class Modelo {
     /** si el error de la última lectura lo dijo telar (el código HTTP con que contestó): entonces no es la conexión */
     errorEstado = 0;
     hilos: cli.JsonHilo[] = [];
+    /** tarea → el hilo que la tiene en sus manos y en qué va (telar.trabajos): lo que dice su fila en cada lista */
+    trabajos: Readonly<Record<string, Trabajo>> = {};
     /** las secciones de la configuración; se releen con el ritmo lento */
     secciones: cli.JsonSeccion[] = [];
     /** las apps de la configuración (las vistas con `aparece = "apps"`), en su orden */
@@ -85,6 +88,10 @@ export class Modelo {
     procesar = '';
 
     readonly cambio = new Emisor();
+    /** la última configuración leída y cuándo se pidió: viene con cada lectura con ficha, y quien guarda algo de ella (los
+     *  mundos, web/mundo.ts) lo pone al día sin recargar la página */
+    config?: { datos: cli.JsonConfig; pedida: number };
+    readonly conConfig = new Emisor();
     /** los hilos que están viajando a otra máquina ahora (web/mudanza.ts): hilo → máquina. La barra lo dice en su fila */
     readonly mudando = new Map<string, string>();
     /** los hilos que se están cerrando o archivando (la orden va, quizás por el bus): su fila lo dice */
@@ -178,6 +185,7 @@ export class Modelo {
         if (this.enCurso) { this.otraVez = true; return; }
         this.enCurso = true;
         try {
+            const pedida = Date.now();
             const toca = !ligero && (conFicha || Date.now() - this.ultimaFicha > INTERVALO_FICHA);
             // la configuración va a la par, no después: es otro pedido, y esperarla alargaba cada lectura con ficha
             const [r, c] = await Promise.all([cli.hilos(toca, this.orden),
@@ -212,9 +220,11 @@ export class Modelo {
             }
             this.hilos = d.hilos.map(h => cli.conRutasAbsolutas(
                 { ...h, ficha: h.ficha ?? this.fichas.get(h.nombre) ?? null }, d.raiz));
+            this.trabajos = d.trabajos ?? {};
             this.recordadoHasta = 0;
             this.aplicarLocal();
-            if (this.anunciar(['ok', d.sesion, d.viva, d.aviso, this.hilos, this.secciones])) this.recordar();
+            if (c?.datos) { this.config = { datos: c.datos, pedida }; this.conConfig.fire(); }
+            if (this.anunciar(['ok', d.sesion, d.viva, d.aviso, this.hilos, this.secciones, this.trabajos])) this.recordar();
         } finally {
             this.enCurso = false;
         }
@@ -299,6 +309,12 @@ export class Modelo {
         const t = this.vistosAqui.get(nombre);
         if (t === undefined || Date.now() - t > LOCAL_MS) return false;
         return !desde || Date.parse(desde) <= t;
+    }
+
+    /** El hilo que tiene una tarea en sus manos, para su fila; undefined si ninguno, o si terminó y esta página ya lo mostró. */
+    trabajoDe(tarea: string | undefined): Trabajo | undefined {
+        const t = tarea ? this.trabajos[tarea] : undefined;
+        return t && !(t.estado === 'termino' && this.vistoAqui(t.hilo, t.desde)) ? t : undefined;
     }
 
     /** Un cambio que la página pidió y el servidor todavía no confirma: se ve al tiro. */

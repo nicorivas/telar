@@ -16,7 +16,7 @@ Cada cosa en su archivo, casi todos JSON de una sola forma (`hilo` → valor):
     archivados.json   lista de hilos archivados
     publicos.json     lista de hilos públicos: los que van en el directorio que ven las otras personas
     de_agente.json    hilo → la carpeta del agente residente del que es (telar.agentes)
-    abierto_por.json  hilo → quién lo abrió (otro hilo, el de un agente, o un periódico) y cuándo
+    abierto_por.json  hilo → quién lo abrió (otro hilo, el de un agente, un periódico o una tarea) y cuándo
     atencion.json     hilo → {"atencion": …, "desde": ISO}
     esperas.json      hilo → {"pide": …, "clase": …, "cuando": ISO}: lo que su agente dijo al pedir algo
                       (un dato de más: roto, cuenta como vacío; ver DE_MAS)
@@ -26,6 +26,7 @@ Cada cosa en su archivo, casi todos JSON de una sola forma (`hilo` → valor):
                       de antes (los próximos prompts) se pasa solo la primera vez que se leen
     conversaciones.json  llave de una cosa → {hilo, desde, sobre}: la conversación ligada a lo que se mira en la página
                       (una lectura, una tarea, un proyecto), la que «conversar sobre esto» retoma (telar.servicios.conversar)
+    trabajos.json     tarea → {hilo, maquina, cuando, fin}: a qué hilo se le mandó cada tarea (telar.trabajos)
     ajenos.json       hilo de otra máquina → lo último que su dueño publicó en el bus
     paneles.json      panel del multiplexor → conversación que corre ahí ahora
     orden             una palabra: cómo se ordena la lista de hilos
@@ -96,6 +97,16 @@ __all__ = [
     "repartir",
 ]
 
+#: cómo se anota lo que abrió un hilo y no es otro hilo (`abierto_por`): un periódico (telar.periodicos) y una tarea sin
+#: proyecto, de un agente residente (telar.hijos)
+POR_PERIODICO = "periódico "
+POR_TAREA = "tarea "
+
+
+def es_un_hilo(por: str) -> bool:
+    """Si quien abrió un hilo es otro hilo, y no un periódico ni una tarea: solo de un hilo se cuelga."""
+    return bool(por) and not por.startswith((POR_PERIODICO, POR_TAREA))
+
 #: Los archivos JSON del estado, por lo que guardan.
 ARCHIVOS = {
     "vinculos": "vinculos.json",
@@ -116,6 +127,8 @@ ARCHIVOS = {
     "atencion": "atencion.json",
     #: hilo → lo que su agente dijo la última vez que pidió algo (el texto de su aviso): lo lee `permiso:<hilo>`
     "esperas": "esperas.json",
+    #: hilo → desde cuándo tiene algo escrito y sin mandar en su ventana (telar.bandeja: lo mira el nodo)
+    "escritos": "escritos.json",
     "sesiones": "sesiones.json",
     "paneles": "paneles.json",
     "ids": "ids.json",
@@ -135,6 +148,9 @@ ARCHIVOS = {
     "dormidos": "dormidos.json",
     #: hilo → {desde, por, arranco, cerrado, deja}: los efímeros (telar.efimeros), que se cierran solos al terminar
     "efimeros": "efimeros.json",
+    #: hilo → {puesto, propuesta, no, historia}: los que telar vinculó solo a su unidad, la unidad que propone para otros y
+    #: los que la persona desvinculó, que no se vuelven a vincular solos (telar.vinculo_solo)
+    "vinculos_solos": "vinculos-solos.json",
     #: página → {hilo, maquina, cuando}: lo que cada página abierta muestra ahora (telar.dormir: lo que se mira no duerme)
     "mirando": "mirando.json",
     #: hilo de otra máquina → lo último que su dueño publicó de él en el bus (lo escribe el nodo, entero)
@@ -145,6 +161,12 @@ ARCHIVOS = {
     #: `proyecto:<ruta>`) → {hilo, desde, sobre}: el hilo donde se conversa sobre ella (telar.servicios.conversar). No es
     #: de un hilo sino de la cosa: renombrar el hilo lo sigue, y olvidarlo no lo borra (al conversar se abre otro)
     "conversaciones": "conversaciones.json",
+    #: la dirección de una tarea → {hilo, maquina, cuando, fin}: a qué hilo se le mandó (telar.trabajos). Como la de arriba,
+    #: es de la cosa: renombrar el hilo la sigue; `fin`, cuándo se olvidó
+    "trabajos": "trabajos.json",
+    #: {pasadas: [{id, cuando, hilos}]}: lo que cambió `telar hilo migrar` (telar.jerarquia), con lo que tenía cada hilo
+    #: antes, para deshacerlo
+    "jerarquia": "migracion-jerarquia.json",
 }
 
 #: El registro de cambios de foco, que no es JSON sino un log que solo crece.
@@ -160,15 +182,19 @@ CANDADO = ".candado"
 #: lo refresca cada 30 s mientras vigila el bus, y uno apagado (o sin `[bus]`) deja una foto vieja.
 #: Pasado este tiempo vale la copia de aquí, como sin bus
 AJENOS_CADUCA = 120
+#: lo leído de `ajenos.json`, por su ruta: (su fecha y tamaño, los hilos). Lo pide varias veces cada lista de hilos, y es
+#: el archivo más grande del estado (con muchas máquinas y hilos, cientos de KB de JSON)
+_AJENOS: dict[str, tuple[tuple[int, int], dict[str, dict]]] = {}
 
 #: los archivos que solo traen un dato de más: si están rotos (o no se leen) cuentan como vacíos y la siguiente
 #: escritura los rehace, en vez de tumbar lo que los toca de paso (renombrar, olvidar)
-DE_MAS = frozenset({"esperas", "mirando"})
+DE_MAS = frozenset({"esperas", "mirando", "escritos", "trabajos"})
 
 #: lo que no se numera como un cambio de los hilos (telar.cambios), porque se reescribe solo, cada tanto, sin que nada
 #: cambie para quien mira: los vivos (cada 30 s), lo que cada página muestra (cada 30 s) y lo que publican las otras
-#: máquinas, que la página ve por su foto (se numera al llegar, como `espejos`)
-SIN_NUMERAR = frozenset({"vivos", "mirando", "ajenos"})
+#: máquinas, que la página ve por su foto (se numera al llegar, como `espejos`). El registro de la migración tampoco: lo
+#: que cambia de cada hilo ya se numera en su archivo
+SIN_NUMERAR = frozenset({"vivos", "mirando", "ajenos", "jerarquia"})
 
 #: lo que se guarda del texto con que un agente pide algo (`anotar_espera`): es una línea, no un documento
 TOPE_PIDE = 400
@@ -444,10 +470,12 @@ def repartir(
 class Estado:
     """El estado de una carpeta. Construirlo no toca el disco."""
 
-    __slots__ = ("carpeta",)
+    __slots__ = ("carpeta", "carpeta_agentes")
 
-    def __init__(self, carpeta: Path | str) -> None:
+    def __init__(self, carpeta: Path | str, carpeta_agentes: str = "") -> None:
         self.carpeta = Path(carpeta).expanduser()
+        #: la carpeta de los agentes residentes, relativa a la raíz (`[agentes] carpeta`): lo vinculado ahí no es una unidad
+        self.carpeta_agentes = carpeta_agentes
 
     def __repr__(self) -> str:  # pragma: no cover
         return f"Estado({str(self.carpeta)!r})"
@@ -518,7 +546,7 @@ class Estado:
         if antes is None:
             return
         tocados = cambios.tocadas(antes, despues)
-        if nombre in ("ids", "conversaciones"):
+        if nombre in ("ids", "conversaciones", "trabajos"):
             # id → nombre, y cosa → {hilo}: el hilo es el valor, no la clave
             de = lambda k: (despues if k in despues else antes).get(k)  # noqa: E731
             tocados = sorted({str(v.get("hilo", "") if isinstance(v, dict) else v) for k in tocados if (v := de(k))})
@@ -618,9 +646,16 @@ class Estado:
         import time
 
         salida = {}
+        ruta = self.ruta("ajenos")
         try:
-            if time.time() - self.ruta("ajenos").stat().st_mtime > AJENOS_CADUCA and not viejos:
+            st = ruta.stat()
+            if time.time() - st.st_mtime > AJENOS_CADUCA and not viejos:
                 return {}  # el nodo no lo refresca: es una foto vieja, no lo que publica el dueño
+            marca = (st.st_mtime_ns, st.st_size)
+            guardado = _AJENOS.get(str(ruta))
+            if guardado is not None and guardado[0] == marca:
+                # una copia de cada uno: quien lo pide puede cambiar lo suyo sin cambiar lo guardado
+                return {k: dict(v) for k, v in guardado[1].items()}
             datos = self._leer("ajenos", {})
         except FileNotFoundError:
             return {}
@@ -629,6 +664,7 @@ class Estado:
         for hilo, valor in datos.items():
             if isinstance(hilo, str) and isinstance(valor, dict) and isinstance(valor.get("maquina"), str) and valor["maquina"]:
                 salida[hilo] = valor
+        _AJENOS[str(ruta)] = (marca, {k: dict(v) for k, v in salida.items()})
         return salida
 
     def guardar_ajenos(self, ajenos: Mapping[str, Mapping]) -> None:
@@ -813,8 +849,27 @@ class Estado:
         return salida
 
     def sueltos(self) -> set[str]:
-        """Los hilos que se soltaron a mano (`telar hilo padre ninguno`): no cuelgan ni del que los abrió."""
-        return {h for h, p in self._leer("padres", {}).items() if isinstance(h, str) and p == ""}
+        """Los hilos que no cuelgan del que los abrió: los que se soltaron a mano (`telar hilo padre ninguno`) y los que
+        pueden ser el de su unidad (`de_unidad`). Uno de estos cuelga solo de un padre que se le ponga."""
+        return {h for h, p in self._leer("padres", {}).items() if isinstance(h, str) and p == ""} | self.de_unidad()
+
+    def de_unidad(self) -> set[str]:
+        """Los hilos que pueden ser el de la unidad de su carpeta, como los cuenta telar.hilo_unidad sin mirar su padre:
+        vinculados a una carpeta de la raíz que no es la de los agentes, sin rama propia, no efímeros y no de un agente
+        residente. Un hilo de unidad es de primer nivel venga por
+        donde venga (lo abra la persona, un agente con `telar mensaje proyecto:…` o un `--abrir`): quién lo abrió se sigue
+        sabiendo (`abiertos_por`), pero no lo cuelga."""
+        from telar import efimeros
+
+        ramas, cuales, suyos = self.ramas(), efimeros.todos(self), self.de_agente()
+        agentes = self.carpeta_agentes.strip().strip("/")
+
+        def de_agentes(v: str) -> bool:
+            return bool(agentes) and (v == agentes or v.startswith(agentes + "/"))
+
+        return {h for h, v in self.vinculos().items()
+                if v.strip() and not v.strip().startswith("/") and not de_agentes(v.strip().strip("/")) and h not in ramas
+                and h not in suyos and not efimeros.es(cuales.get(h))}
 
     def padre(self, hilo: str) -> str:
         """Del que cuelga `hilo`: el que se le puso o, si no, el que lo abrió (abiertos_por), salvo que se haya
@@ -1090,6 +1145,21 @@ class Estado:
         self._actualizar("conversaciones", lambda d: estaba.append(d.pop(llave, None) is not None), {})
         return bool(estaba and estaba[0])
 
+    # ── qué hilo trabaja cada tarea (telar.trabajos) ─────────────────────────────
+
+    def trabajos(self) -> dict[str, dict]:
+        """tarea → {hilo, maquina, cuando, fin}, tal como se guardó (telar.trabajos.limpios lo revisa)."""
+        datos = self._leer("trabajos", {})
+        return dict(datos) if isinstance(datos, dict) else {}
+
+    def poner_trabajos(self, nuevos: Mapping[str, dict], *, quitar: Iterable[str] = ()) -> None:
+        def cambio(d):
+            for k in quitar:
+                d.pop(k, None)
+            d.update({k: {c: v for c, v in t.items() if v} for k, t in nuevos.items()})
+
+        self._actualizar("trabajos", cambio, {})
+
     # ── la rama propia de un hijo (telar.ramas) ─────────────────────────────────
 
     def ramas(self) -> dict[str, dict]:
@@ -1142,13 +1212,15 @@ class Estado:
     # ── quién abrió un hilo ─────────────────────────────────────────────────────
 
     def abiertos_por(self) -> dict[str, dict]:
-        """hilo → {por, agente, cuando}: los hilos que abrió otro hilo (el de un agente) o un periódico, no la persona."""
+        """hilo → {por, agente, cuando}: los hilos que abrió otro hilo (el de un agente), un periódico o una tarea sin
+        proyecto (`es_un_hilo` los distingue), no la persona."""
         return {h: r for h, r in self._leer("abierto_por", {}).items() if isinstance(r, dict) and r.get("por")}
 
-    def anotar_abierto_por(self, hilo: str, por: str, agente: str = "") -> None:
-        """Anota quién abrió `hilo`, si no se sabía ya: abrirlo de nuevo (retomarlo) no cambia quién lo empezó."""
-        cuando = datetime.now().isoformat(timespec="seconds")
-        self._actualizar("abierto_por", lambda d: d.setdefault(hilo, {"por": por, "agente": agente, "cuando": cuando}), {})
+    def anotar_abierto_por(self, hilo: str, por: str, agente: str = "", *, de_nuevo: bool = False) -> None:
+        """Anota quién abrió `hilo`, si no se sabía ya: abrirlo de nuevo (retomarlo) no cambia quién lo empezó, salvo
+        `de_nuevo`."""
+        r = {"por": por, "agente": agente, "cuando": datetime.now().isoformat(timespec="seconds")}
+        self._actualizar("abierto_por", lambda d: d.__setitem__(hilo, r) if de_nuevo else d.setdefault(hilo, r), {})
 
     def archivar(self, hilo: str) -> None:
         def cambio(lista):
@@ -1220,6 +1292,20 @@ class Estado:
             return
         cuerpo = {"atencion": atencion.value, "desde": marca}
         self._actualizar("atencion", lambda d: d.__setitem__(hilo, cuerpo), {})
+
+    # ── lo escrito sin mandar ──────────────────────────────────────────────────
+
+    def escritos(self) -> dict[str, datetime]:
+        """hilo → desde cuándo tiene algo escrito y sin mandar en su ventana (telar.bandeja.mirar)."""
+        return {h: f for h, v in self._leer("escritos", {}).items() if (f := _fecha(v))}
+
+    def anotar_escritos(self, escritos: Mapping[str, datetime]) -> None:
+        """Los que hay ahora, todos: los demás se olvidan."""
+        def cambio(d):
+            d.clear()
+            d.update({h: f.isoformat(timespec="seconds") for h, f in escritos.items()})
+
+        self._actualizar("escritos", cambio, {})
 
     # ── la espera: qué pidió el agente, si lo dijo ─────────────────────────────
 
@@ -1617,8 +1703,9 @@ class Estado:
         # (las notas de antes, en borradores.json, primero a su archivo de hoy: el renombre las lleva desde ahí)
         self._migrar_notas()
         with self.bajo_candado():
-            for nombre in ("vinculos", "prioridades", "atencion", "esperas", "actividad", "vivos", "remotos", "de_agente",
-                           "abierto_por", "etiquetas", "ramas", "esfuerzos", "dormidos", "notas_hilos", "efimeros"):
+            for nombre in ("vinculos", "prioridades", "atencion", "esperas", "escritos", "actividad", "vivos", "remotos",
+                           "de_agente", "abierto_por", "etiquetas", "ramas", "esfuerzos", "dormidos", "notas_hilos", "efimeros",
+                           "vinculos_solos"):
                 self._actualizar(nombre, mover, {})
             self._actualizar("sesiones", mover_sesiones, {})
             # el padre: su propia entrada, y la de sus hijos, que lo nombran
@@ -1639,6 +1726,8 @@ class Estado:
                         v["hilo"] = nuevo
 
             self._actualizar("conversaciones", mover_conversaciones, {})
+            if self.trabajos():
+                self._actualizar("trabajos", mover_conversaciones, {})
 
             # el agente que ya corría en el hilo heredó `$TELAR_HILO` con el nombre viejo y un proceso
             # vivo no lo cambia: sus ganchos seguirían escribiendo en un hilo fantasma. El alias los
@@ -1672,8 +1761,8 @@ class Estado:
         debería cambiar porque se cerró un tab.
         """
         with self.bajo_candado():
-            for nombre in ("vinculos", "prioridades", "atencion", "esperas", "sesiones", "remotos", "de_agente",
-                           "abierto_por", "etiquetas", "padres", "esfuerzos", "dormidos", "efimeros"):
+            for nombre in ("vinculos", "prioridades", "atencion", "esperas", "escritos", "sesiones", "remotos", "de_agente",
+                           "abierto_por", "etiquetas", "padres", "esfuerzos", "dormidos", "efimeros", "vinculos_solos"):
                 self._actualizar(nombre, lambda d: d.pop(hilo, None), {})
             self.desarchivar(hilo)
             self.privar(hilo)
@@ -1731,4 +1820,4 @@ def _ids(valor: object) -> tuple[str, ...]:
 
 def abrir(config: Config) -> Estado:
     """El estado que declara la configuración. No toca el disco hasta que se escribe."""
-    return Estado(config.estado)
+    return Estado(config.estado, str(getattr(config, "agentes_carpeta", "") or ""))

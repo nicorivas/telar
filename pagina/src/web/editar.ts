@@ -6,8 +6,12 @@
 //
 // Guardar (`PUT /api/archivos/md`) lleva la versión de lo que se abrió (la que dio `GET /hilos/documento`): si el archivo
 // cambió en el disco desde entonces (un agente, otro editor), no se guarda, y abajo lo dice; lo escrito sigue en el
-// editor, para copiarlo, y «releer» trae el del disco (preguntando antes de tirar lo escrito). Se guarda en su lugar y
-// sin commitear (telar.servicios.archivos, `escribir_md`).
+// editor, para copiarlo, y «releer» trae el del disco (preguntando antes de tirar lo escrito). Se guarda en su lugar, queda
+// en un commit de ese archivo solo y el hilo dueño del documento se entera (telar.ediciones_visor); si no se pudo commitear,
+// abajo dice por qué.
+//
+// Para cambiar una palabra no hace falta esto: un párrafo, un título, un ítem o una celda se edita en su lugar, sobre lo
+// dibujado (web/fragmento.ts).
 //
 // Lo que no se guardó no se pierde sin preguntar: salir (⎋, el lápiz, la ✕, un clic fuera, otro archivo, ‹) con cambios
 // pregunta si descartarlos o guardarlos; cerrar la pestaña del navegador, también (`beforeunload`).
@@ -22,6 +26,10 @@ import * as ui from './ui';
 /** Lo que se abrió para editar: su ruta como la quiere la API (de la raíz, o con «máquina:» delante), su texto, su
  *  versión y cómo se llama. */
 export interface Abierto { ruta: string; texto: string; version: string; nombre: string }
+
+/** Lo que contesta la API al guardar (`PUT /api/archivos/md` y `/api/archivos/md/fragmento`): la versión nueva y, del commit, lo
+ *  que la persona tiene que saber; o el error. */
+export interface Guardado { version?: string; aviso?: string; movido?: boolean; detail?: unknown }
 
 export interface FabricaEditor { crear: (lugar: HTMLElement, o: OpcionesEditor) => Editor }
 
@@ -50,6 +58,8 @@ export class Edicion {
     guardo = false;
     private guardando = false;
     private guardadoA?: Date;
+    /** lo que hay que saber del commit de lo guardado (que no lo hubo, y por qué) */
+    private delCommit = '';
     /** lo que falló al guardar (`choque`: cambió en el disco) */
     private problema?: { texto: string; choque: boolean };
     private caja?: HTMLElement;
@@ -101,12 +111,13 @@ export class Edicion {
         try {
             const r = await fetch('/api/archivos/md', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ruta: this.a.ruta, texto, version: this.version }) });
-            const j = await r.json().catch(() => ({})) as { version?: string; detail?: unknown };
+            const j = await r.json().catch(() => ({})) as Guardado;
             if (r.ok && j.version) {
                 this.version = j.version;
                 this.base = texto;
                 this.guardo = true;
                 this.guardadoA = new Date();
+                this.delCommit = j.aviso ?? '';
                 this.problema = undefined;
                 return true;
             }
@@ -167,7 +178,8 @@ export class Edicion {
             estado = `<span class="peligro">${esc(this.problema.texto)}</span>`
                 + (this.problema.choque ? ' Lo tuyo sigue aquí: cópialo antes de <a data-accion="doc-releer" title="tirar lo escrito y abrir el archivo como está en el disco">releer el del disco</a>.' : '');
         } else if (sucia) estado = `<span class="atencion">cambios sin guardar</span>${this.guardadoA ? `<span class="tenue"> · lo último, guardado a las ${hora(this.guardadoA)}</span>` : ''}`;
-        else if (this.guardadoA) estado = `<span class="exito">guardado a las ${hora(this.guardadoA)}</span>`;
+        else if (this.guardadoA) estado = `<span class="exito">guardado a las ${hora(this.guardadoA)}</span>`
+            + (this.delCommit ? `<span class="tenue"> · ${esc(this.delCommit)}</span>` : '');
         else estado = '<span class="tenue">sin cambios</span>';
         this.pie.dataset.estado = this.guardando ? 'guardando' : this.problema ? (this.problema.choque ? 'choque' : 'falla') : sucia ? 'sucia' : this.guardadoA ? 'guardado' : 'limpia';
         this.pie.innerHTML = `<span class="doc-editor-estado">${estado}</span>`

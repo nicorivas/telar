@@ -21,7 +21,9 @@ Sin modo va como pedido y avisa, o se niega: `[mensaje] sin_modo` = "avisar" | "
     telar mensaje tarea:T84 --escribir               queda escrito en la entrada de su hilo, sin mandar (de una tarea no
                                                      hace falta decir qué: `[agente] pendiente`)
     telar mensaje tarea:T84 "…" --nuevo              a un hilo nuevo para ella, en su carpeta
-    telar mensaje proyecto:operacion/faro            ir a su hilo, o abrirle uno que lo carga (--nuevo, otro aunque tenga)
+    telar mensaje proyecto:operacion/faro            ir a su hilo, retomarlo o abrirle uno (--nuevo, otro aunque tenga)
+    telar mensaje proyecto:operacion/faro "…" --modo pedido
+                                                     a su hilo: lo retoma, o le abre uno con el pedido adentro
     telar mensaje "✉ el informe" "/correo 1a0d9" --nuevo     un hilo nuevo con ese nombre, en la raíz
     telar mensaje Faro "¿quedó?" --sobre tarea:T84 --skill revisar --modo pedido
                                                      con el contexto de una entidad, y una skill
@@ -49,8 +51,11 @@ Sin modo va como pedido y avisa, o se niega: `[mensaje] sin_modo` = "avisar" | "
                                          como descartado, y a quien lo mandó le llega un aviso que no lo despierta
 
 **Desde un hilo**, dos cosas las aprueba la persona, y por eso piden una bandera antes de la orden: escribirle a otra
-persona (`telar --otra-persona mensaje ana+faro@servidor …`) y abrir un hilo o dejar algo en la entrada de otro (`telar
---abrir mensaje tarea:T84 --nuevo`). Sin ella se niega, y dice la forma que sirve.
+persona (`telar --otra-persona mensaje ana+faro@servidor …`) y abrir un hilo aparte o dejar algo en la entrada de otro
+(`telar --abrir mensaje tarea:T84 --nuevo`). Sin ella se niega, y dice la forma que sirve. El hilo de una unidad no es
+aparte: un pedido o un encargo a `proyecto:<ruta>` o `idea:<producto>/<id>`, o a una tarea suya (`tarea:T84`), lo retoma
+donde vive o, si no tiene, le abre uno en esta máquina, sin bandera; una tarea sin proyecto sí la
+pide. Un aviso no despierta ni abre (`[mensaje] pedido_abre_hilo`, docs/configuracion.md).
 
 El mensaje espera en la casilla del hilo hasta que la máquina donde vive lo recoja (`telar nodo`) y
 entra a la conversación por sus ganchos, entero, sin teclearlo. Un agente se nombra por su carpeta o

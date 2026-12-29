@@ -2,9 +2,10 @@
 
     telar proyectos                        la lista: nombre, arquetipo, ruta, cuándo se tocó
     telar proyectos --json
-    telar mensaje proyecto:operacion/faro  un hilo vinculado a esa unidad, con el agente
-                                           ya cargándola; si ya tiene hilo abierto, va a él
-                                           (`telar proyectos abrir` es un alias)
+    telar mensaje proyecto:operacion/faro  el hilo de esa unidad (telar.hilo_unidad): va a él si está
+                                           abierto, lo retoma con su conversación si se cerró o se
+                                           archivó, y si no tiene, le abre uno con el agente ya
+                                           cargándola (`telar proyectos abrir` es un alias)
     telar proyectos estado operacion/club "en pausa"
                                            el estado de una iniciativa, en su ficha: uno del
                                            vocabulario de [iniciativas] (telar.iniciativas)
@@ -20,8 +21,9 @@ Es la pantalla «proyectos» del dashboard.
 la fecha del documento solo dice cuándo se escribió el estado, y en una carpeta se trabaja
 sobre todo en los archivos de al lado.
 
-Al abrir, el agente recibe lo que diga `[agente] proyecto`. De fábrica le pide leer el
-documento de la unidad; se puede cambiar por una skill (`/pm {ruta}`).
+Al abrirle un hilo nuevo, el agente recibe lo que diga `[agente] proyecto` (de fábrica le pide leer
+el documento de la unidad; se puede cambiar por una skill, `/pm {ruta}`) y las tareas abiertas de la
+unidad. A uno que se retoma no se le dice nada: su conversación ya lo sabe.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
-from telar import estado_propio, lectura, listas, objetos
+from telar import estado_propio, hilo_unidad, lectura, listas, objetos
 from telar.agente import lanzar
 from telar.ordenes import _comun
 
@@ -177,8 +179,7 @@ def listar(ctx, tel, plazos: dict[str, dict] | None = None, solo=None) -> list[d
     telar.servicios.proyectos), cada una lleva el suyo (`plazo`, None si no tiene). `solo`, las de esas rutas."""
     raiz = Path(ctx.config.raiz)
     unidades = lectura.indice(ctx.perfil, raiz)
-    vinculos = tel.estado.vinculos()
-    hilo_de = {ruta: hilo for hilo, ruta in vinculos.items()}
+    hilo_de = hilo_unidad.cual(ctx, tel)
     fuente = _comun.fuente_ficha(ctx.config)
     internos = {x.casefold() for x in ctx.perfil.internos}
     salida = []
@@ -190,7 +191,7 @@ def listar(ctx, tel, plazos: dict[str, dict] | None = None, solo=None) -> list[d
         campos = (getattr(ficha, "secciones", {}) or {}).get("campos") or {}
         estado = str(campos.get("Estado") or campos.get("Etapa") or "").strip()
         mtime = reciente(raiz / relativa)
-        hilo = hilo_de.get(relativa, "")
+        suyo = hilo_de.get(relativa) or hilo_unidad.Candidato("")
         cliente = lectura.etiqueta("{campo:Cliente}", ficha) if "{campo:Cliente}" in (arquetipo.etiqueta or "") else ""
         fm = frontmatter_de(documento)
         salida.append({
@@ -219,8 +220,11 @@ def listar(ctx, tel, plazos: dict[str, dict] | None = None, solo=None) -> list[d
             # su tipo en la pantalla de proyectos (telar.listas), si hay declarados; "", no se lista
             **listas.de_la_fila(ctx.config, arquetipo, fm),
             "modificado": datetime.fromtimestamp(mtime, timezone.utc).isoformat() if mtime else None,
-            "hilo": hilo,
-            "vivo": bool(hilo) and hilo in tel.vivos,
+            # su hilo (telar.hilo_unidad): el vivo o, si no hay, el último usado con conversación, que se retoma
+            "hilo": suyo.hilo,
+            "vivo": suyo.vivo,
+            # la máquina donde vive ese hilo, si es otra; "" si es de aquí
+            "hilo_en": suyo.maquina,
         })
         if plazos is not None:
             salida[-1]["plazo"] = plazos.get(relativa)
@@ -230,56 +234,174 @@ def listar(ctx, tel, plazos: dict[str, dict] | None = None, solo=None) -> list[d
     return salida
 
 
-def abrir(ctx, tel, relativa: str, *, texto: str = "", nuevo: bool = False) -> dict:
-    """Ir al hilo de esa unidad o abrirle uno. Devuelve {hilo, ruta, mensaje, hecho}. Con `texto`, un hilo nuevo
-    arranca con eso en vez del mensaje de `[agente] proyecto` (telar mensaje: lo que se le pide sobre la unidad); a
-    uno que ya estaba no se le escribe aquí. Con `nuevo`, uno nuevo aunque ya tenga el suyo abierto (se numera)."""
+#: cuántas tareas de la unidad se nombran en el primer mensaje de su hilo nuevo, y cuánto de cada título
+TAREAS, LARGO_TAREA = 8, 90
+
+
+def tareas_de(ctx, tel, relativa: str, unidades) -> list[dict]:
+    """Las tareas abiertas de una unidad, las que la pantalla de proyectos pone en su detalle: las del tipo `tarea` que
+    ya piden atención, y las pospuestas de la persona, cuya carpeta es de ella, y no de una unidad más honda; en el orden de la
+    lista (telar.lista_tareas)."""
+    from telar import lista_tareas
+    from telar.fechas import unidad_de
+    from telar.ordenes import pendientes
+    from telar.proveedores.tareas import nombre_de
+
+    hoy = datetime.now().date()
+    del_tipo = (nombre_de(ctx.config), *(p.nombre for p in ctx.config.proveedores_activos() if p.opciones.get("tipo") == "tipo"))
+    filas, _ = pendientes.de_proveedores(ctx, tel, hoy, solo=tuple(dict.fromkeys(del_tipo)))
+    piden, pospuestas = pendientes.separar(filas, hoy)
+    suyas = [f for f in [*piden, *filter(lista_tareas.es_suya, pospuestas)]
+             if f["clase"] != "evento" and not f["hecho"] and not f["pestana"] and f["proyecto"]
+             and unidad_de(f["proyecto"], unidades) == relativa]
+    return lista_tareas.ordenar(suyas, hoy)
+
+
+def corta(id: str, titulo: str) -> str:
+    """Una cosa con su id y su título entre comillas, en una línea y hasta LARGO_TAREA."""
+    titulo = " ".join(titulo.split())
+    titulo = titulo if len(titulo) <= LARGO_TAREA else titulo[: LARGO_TAREA - 1].rstrip() + "…"
+    return " ".join(x for x in (id, f"«{titulo}»") if x)
+
+
+def linea_tareas(filas: list[dict]) -> str:
+    """Las tareas en una línea («Sus tareas abiertas: T84 «Pintar la torre»; …»), hasta TAREAS y todas las urgentes de la persona, y
+    de qué son las demás; "" si no hay."""
+    from telar import lista_tareas
+
+    if not filas:
+        return ""
+
+    hoy = datetime.now().date()
+    vistas, resto = lista_tareas.cortar(filas, TAREAS, hoy)
+    # las de una idea traen solo su id y su título: no se sabe de qué son
+    de = lista_tareas.dice(resto, hoy) if all("cuando" in f for f in resto) else ""
+    return ("Sus tareas abiertas: " + "; ".join(
+        corta(f["id"], f["texto"]) + (f" (desde el {f['aparece']})" if f.get("aparece") and f.get("sera_mia") else "") for f in vistas)
+            + (f"; y {len(resto)} más{f': {de}' if de else ''}" if resto else "") + ".")
+
+
+def abrir(ctx, tel, relativa: str, *, texto: str = "", nuevo: bool = False, pedido: str = "", foco: bool = True) -> dict:
+    """Ir al hilo de esa unidad (telar.hilo_unidad), retomarlo o abrirle uno. Devuelve {hilo, ruta, mensaje, hecho,
+    maquina}: `hecho` es «ya estaba», «retomado» o «abierto»; `maquina`, dónde vive si no es aquí.
+
+    - Abierto o dormido: se va a él, y no se le escribe nada (tampoco `texto`).
+    - Cerrado o archivado con su conversación: se retoma, por `telar hilo retomar`: en su máquina si es de otra.
+      ErrorDeServicio si no se pudo, con lo que dijo (que su máquina no está, y si se puede seguir aquí). Si llevaba más de
+      un día quieto, su primer mensaje trae antes lo que cambió en la unidad (telar.novedades); `mensaje` no lo repite.
+    - Sin ninguno, o con `nuevo`: uno nuevo, que arranca con el mensaje de `[agente] proyecto` y las tareas abiertas.
+
+    `texto` (telar mensaje: lo que se le pide sobre la unidad) es el primer mensaje del que se retoma o se abre.
+    `pedido` (un pedido de otro hilo, telar.servicios.mandar): el primer mensaje del que se retoma, y en uno nuevo va
+    después del de siempre, que no reemplaza. Sin `foco`, la ventana de la persona no se mueve al abrir uno nuevo ni al
+    ir a uno vivo (retomar lo hace `telar hilo retomar`, como siempre).
+
+    También abre una idea (telar.productos), por su dirección (`idea:<producto>/<id>`) o por su archivo, aunque el perfil no
+    la declare: su hilo queda vinculado a su archivo y trabaja en la carpeta de su producto."""
     raiz = Path(ctx.config.raiz)
     unidades = lectura.indice(ctx.perfil, raiz)
     relativa = relativa.strip().strip("/")
-    if relativa not in unidades:
+    idea = None if relativa in unidades else _idea(ctx, relativa)
+    if idea is not None:
+        relativa = idea["archivo"]
+    elif relativa not in unidades:
         raise ValueError(f"«{relativa}» no es ninguna unidad que declare el perfil")
-    arquetipo, documento = unidades[relativa]
     est = tel.estado
-    vinculos = est.vinculos()
 
-    # ya tiene un hilo abierto: se va a él, no se abre otro Claude sobre lo mismo
-    for hilo, ruta in vinculos.items():
-        if ruta == relativa and hilo in tel.vivos and not nuevo:
-            _ir(tel, hilo)
-            return {"hilo": hilo, "ruta": relativa, "mensaje": "", "hecho": "ya estaba"}
+    suyo = None if nuevo else hilo_unidad.elegir(ctx, tel, relativa)
+    if suyo is not None:
+        # ya tiene un hilo: no se abre otro agente sobre lo mismo
+        texto = texto or pedido
+        if suyo.vivo:
+            if foco:
+                _ir(tel, suyo.hilo)
+        else:
+            _retomar(ctx, suyo.hilo, texto)
+        return {"hilo": suyo.hilo, "ruta": relativa, "mensaje": "" if suyo.vivo else texto,
+                "hecho": "ya estaba" if suyo.vivo else "retomado", "maquina": suyo.maquina}
 
-    ficha = _comun.leer_ficha(documento, arquetipo, _comun.fuente_ficha(ctx.config))
     carpeta = raiz / relativa
-    texto = texto or mensaje(
-        ctx.config.agente.proyecto,
-        nombre=lectura.etiqueta(arquetipo.etiqueta, ficha, ctx.perfil.internos) or Path(relativa).name,
-        ruta=relativa,
-        carpeta=str(carpeta),
-        documento=str(documento),
-    )
-    # el nombre del hilo es el de la carpeta, como los que abre tejer. Si ese nombre ya lo
-    # usa un tab vivo de otra cosa, se numera; uno muerto o archivado con esta misma
-    # unidad se reutiliza, que es el mismo hilo volviendo.
-    base = Path(relativa).name or relativa
-    nombre, n = base, 1
-    while nombre in tel.vivos or (nombre in vinculos and vinculos[nombre] != relativa):
-        n += 1
-        nombre = f"{base} {n}"
+    if idea is not None and not texto and ctx.config.agente.nombre:
+        texto = _de_idea(ctx, idea)
+    elif not texto and ctx.config.agente.nombre:
+        arquetipo, documento = unidades[relativa]
+        ficha = _comun.leer_ficha(documento, arquetipo, _comun.fuente_ficha(ctx.config))
+        texto = mensaje(
+            ctx.config.agente.proyecto,
+            nombre=lectura.etiqueta(arquetipo.etiqueta, ficha, ctx.perfil.internos) or Path(relativa).name,
+            ruta=relativa,
+            carpeta=str(carpeta),
+            documento=str(documento),
+        )
+        try:
+            texto = "\n\n".join(x for x in (texto, linea_tareas(tareas_de(ctx, tel, relativa, unidades))) if x)
+        except Exception:  # noqa: BLE001 - las tareas son un extra: sin poder leerlas, el hilo se abre igual
+            pass
+    texto = "\n\n".join(x for x in (texto, pedido.strip()) if x)
+    from telar.ordenes.pendiente import _con_nombre
+
+    nombre = _nombre_libre(ctx, tel, relativa, _con_nombre({"ref": idea["id"], "texto": idea["titulo"]}) if idea else "")
     est.desarchivar(nombre)
 
-    carpeta_hilo = carpeta if carpeta.is_dir() else None
+    carpeta_hilo = hilo_unidad.carpeta(ctx.config, carpeta)
     lanz = None
     if ctx.config.agente.nombre:
         lanz = lanzar.nuevo(ctx.config, nombre, carpeta_hilo, texto)
     if lanz is None:
-        tel.mux.crear_tab(nombre, ruta=carpeta_hilo, foco=True)
+        tel.mux.crear_tab(nombre, ruta=carpeta_hilo, foco=foco)
     else:
-        tel.mux.crear_tab(nombre, ruta=lanz.carpeta, comando=lanz.comando, foco=True)
+        tel.mux.crear_tab(nombre, ruta=lanz.carpeta, comando=lanz.comando, foco=foco)
     est.vincular(nombre, relativa)
     lanzar.anotar(ctx.config, nombre, lanz)
-    _ir(tel, nombre)
-    return {"hilo": nombre, "ruta": relativa, "mensaje": texto if lanz else "", "hecho": "abierto"}
+    if foco:
+        _ir(tel, nombre)
+    return {"hilo": nombre, "ruta": relativa, "mensaje": texto if lanz else "", "hecho": "abierto", "maquina": ""}
+
+
+def _idea(ctx, ruta: str) -> dict | None:
+    """La idea de esa dirección o de ese archivo, con sus tareas; None si no es una."""
+    from telar import productos
+
+    if not ruta.startswith("idea:"):
+        suya = productos.de_archivo(ctx.config, ruta)
+        if suya is None:
+            return None
+        ruta = "idea:" + "/".join(suya)
+    try:
+        return productos.ver_con_tareas(ctx, ruta)
+    except productos.ErrorDeProductos as e:
+        raise ValueError(str(e)) from e
+
+
+def _de_idea(ctx, idea: dict) -> str:
+    """El primer mensaje del hilo nuevo de una idea: cuál es, dónde está y sus tareas abiertas."""
+    tareas = linea_tareas([{"id": t["id"], "texto": t["titulo"]} for t in idea["tareas"]])
+    return "\n\n".join(x for x in (
+        f"Carga la idea «{idea['titulo']}» ({idea['direccion']}): lee {Path(ctx.config.raiz) / idea['archivo']} y el "
+        f"documento de su producto, en {idea['producto']}. Dime en qué está y qué sigue.", tareas) if x)
+
+
+def _nombre_libre(ctx, tel, relativa: str, base: str = "") -> str:
+    """El nombre del hilo nuevo de una unidad: `base` o el de su carpeta, como los que abre tejer, o numerado si ya es de otro. Se
+    reutiliza el de uno cerrado de esta misma unidad que no tiene conversación que retomar (es el mismo hilo volviendo);
+    no el de uno que sí (`nuevo`: quedaría tapada), ni el de un hijo o un efímero de la misma carpeta."""
+    est = tel.estado
+    propios = {c.hilo: c for c in hilo_unidad.candidatos(ctx, tel).get(relativa, ()) if not c.vivo and not c.maquina}
+    ocupados = {*tel.vivos, *est.vinculos(), *est.sesiones(), *est.ajenos(viejos=True)}
+    base = base or Path(relativa).name or relativa
+    nombre, n = base, 1
+    while nombre in ocupados and not (nombre in propios and not hilo_unidad.se_retoma(ctx, propios[nombre])):
+        n += 1
+        nombre = f"{base} {n}"
+    return nombre
+
+
+def _retomar(ctx, hilo: str, texto: str) -> None:
+    """`telar hilo retomar`, aquí o en su máquina, con lo que dice capturado: su queja es el error."""
+    from telar.servicios import en_proceso
+
+    argv = ["retomar", f"--hilo={hilo}", *([f"--texto={texto}"] if texto else [])]
+    en_proceso.o_falla(en_proceso.correr(ctx, "hilo", argv), "telar hilo retomar")
 
 
 def _ir(tel, nombre: str) -> None:
@@ -360,7 +482,7 @@ def main(argv: list[str], ctx) -> int:
         return _comun.queja(str(e))
     if o.json:
         return _comun.escribir_json(r)
-    print(f"{r['hilo']} · {r['hecho']}")
+    print(f"{r['hilo']} · {r['hecho']}" + (f" en {r['maquina']}" if r["maquina"] else ""))
     if r["mensaje"]:
         print(_comun.tenue(f"  {r['mensaje']}"))
     return 0

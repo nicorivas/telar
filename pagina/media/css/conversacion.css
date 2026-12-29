@@ -1,9 +1,9 @@
 /* Un hilo leído como conversación, la vista del celular (web/conversacion.ts): los turnos arriba, que se
-   desplazan, y abajo las teclas y la caja para escribirle. scripts/navegador.mjs la junta en
+   desplazan, y abajo las teclas (se le escribe en la barra de mensaje de la página, #pie). scripts/navegador.mjs la junta en
    src/telar/web/marco.css. */
 
 @scope (.v-conversacion) {
-  /* archivado o cerrado: en vez de la caja para escribirle, qué es y «retomar» */
+  /* archivado o cerrado: qué es y «retomar» */
   .dormido { display: flex; gap: 3ch; align-items: baseline; padding: var(--e-2) var(--h-2); color: var(--dim);
              border-top: 1px solid var(--linea); }
   .dormido a { color: var(--c); cursor: pointer; }
@@ -37,15 +37,13 @@
      las filas (como el de una tarjeta) */
   .turnos:is(.angosto *) { padding-inline: max(var(--pantalla-margen), env(safe-area-inset-left)) max(var(--pantalla-margen), env(safe-area-inset-right)); }
 
-  /* en el teléfono, cada fila del pie (las teclas; la caja con enviar) mide el blanco táctil, y cada tecla es un
-     cuadrado de ese alto: el pie, sin aire propio arriba ni abajo (el área segura de abajo sigue), y el campo con una
-     línea de texto al medio de su fila (--barra-pad-y, densidades.css) */
+  /* en el teléfono, la fila del pie (las teclas) mide el blanco táctil, y cada tecla es un
+     cuadrado de ese alto: el pie, sin aire propio arriba ni abajo */
   footer:is(.angosto *) {
     --celda: var(--tactil);
 
-    padding-block: 0 env(safe-area-inset-bottom);
+    padding-block: 0;
 
-    & .escribir textarea { padding-block: var(--barra-pad-y); }
     /* las teclas, en una fila sin correr de lado: las que no caben, a su «⋯» (web/juntar.ts), una tecla más */
     & .teclas { overflow: hidden; }
     & .teclas > .fuera { display: none; }
@@ -66,14 +64,10 @@
        glifo, del tamaño de los íconos de las otras barras (la celda ya no deja aire de más) */
     padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 
-    & :is(.teclas, .escribir) .i { font-size: inherit; }
+    & .teclas .i { font-size: inherit; }
     & .teclas { padding-inline: var(--celda-borde); }
     & .teclas > :is(button, .juntar-mas) { inline-size: var(--celda-junta); }
     & .teclas > button.voz { inline-size: auto; padding-inline: calc(var(--hueco-cuarto) / 2); }
-    /* el círculo de lo enviado, en una celda junta: al medio de la ranura del margen, como el círculo de un ítem */
-    & .escribir { padding-inline-start: var(--celda-borde); }
-    & .escribir .dijo { inline-size: var(--celda-junta); }
-    & .escribir button.enviar { inline-size: var(--tactil); justify-content: flex-end; padding-inline-end: var(--pantalla-margen); }
   }
 
   /* todo con la misma letra: lo secundario se distingue por color, nunca agrandando lo principal (los pasos y los avisos
@@ -380,7 +374,7 @@
   .msj.respuesta.cancelada .cuerpo,
   .msj.respuesta .encabezado { color: var(--texto-tenue); }
 
-  /* en el pie: la pregunta en el lugar de la caja, con su alto acotado (lo que no cabe se desplaza) */
+  /* en el pie: la pregunta en el lugar de las teclas, con su alto acotado (lo que no cabe se desplaza) */
   footer.preguntando .pregunta-form {
     max-block-size: 60vh;
     overflow-y: auto;
@@ -394,17 +388,18 @@
     font: inherit;
   }
 
-  /* abajo, la caja para escribirle: sobre el fondo de las barras, con una línea arriba; las teclas, la caja y el
-     botón, y debajo en qué va lo enviado */
+  /* abajo, las teclas (y lo que el agente pregunta, o lo que se le dicta), sobre el fondo de las barras, con una línea arriba */
   footer {
     --celda: 1.5lh;
 
-    padding: var(--e-1) max(var(--h-2), env(safe-area-inset-right)) calc(var(--e-1) + env(safe-area-inset-bottom))
+    padding: var(--e-1) max(var(--h-2), env(safe-area-inset-right)) var(--e-1)
       max(var(--h-2), env(safe-area-inset-left));
     border-top: var(--borde);
     background: var(--bg-barra);
 
     & > * { max-width: var(--conv-ancho); margin-inline: auto; }
+    /* sin nada que mostrar (uno de otra máquina, sin teclas), no ocupa */
+    &:not(:has(> :not([hidden]))) { display: none; }
   }
 
   button {
@@ -413,9 +408,7 @@
     cursor: pointer;
   }
 
-  /* Todo lo que no es texto en el pie (las teclas, el estado, enviar) vive en una celda cuadrada, `--celda`, de
-     una línea y media: el ícono al medio, con aire. El campo mide lo mismo con una línea de texto, así que el
-     ícono queda a la altura de la línea; si la caja crece, las celdas se quedan al pie, en la última línea. */
+  /* cada tecla vive en una celda cuadrada, `--celda`, de una línea y media: el ícono al medio, con aire */
   /* las teclas: acciones, como las de un ítem: un ícono de la letra (o el número), tenue, que se enciende al pasar.
      Sin caja */
   .teclas {
@@ -424,9 +417,7 @@
     scrollbar-width: none;
   }
 
-  .teclas button,
-  .escribir button.enviar,
-  .dijo {
+  .teclas button {
     display: flex;
     flex: none;
     align-items: center;
@@ -450,51 +441,11 @@
   .teclas button.voz.activa { color: var(--acento); }
   .teclas button.voz.habla { background: color-mix(in srgb, var(--acento) 18%, transparent); }
 
-  .teclas button:hover,
-  .escribir button.enviar:hover { color: var(--item-accion-hover); }
+  .teclas button:hover { color: var(--item-accion-hover); }
 
   /* el glifo, en la escala chica: la celda ya deja su aire */
-  .teclas .i,
-  .escribir .i { font-size: var(--t-chica); }
+  .teclas .i { font-size: var(--t-chica); }
 
-  /* el campo: subrayado como el buscador, pero solo bajo el texto (la raya no pasa por debajo de las celdas); toma el
-     acento mientras se escribe. Su misma letra. El subrayado es una sombra: no suma alto a la caja, que `crecer`
-     mide */
-  .escribir {
-    display: flex;
-    align-items: flex-end;
-
-    & textarea {
-      flex: 1;
-      min-width: 0;
-      box-sizing: border-box;
-      padding: .25lh 0;
-      border: 0;
-      outline: none;
-      background: transparent;
-      box-shadow: 0 1px 0 var(--linea);
-      color: var(--texto);
-      font: inherit;
-      line-height: inherit;
-      resize: none;
-      overflow-y: auto;
-      /* sigue desplazándose al pasar las ocho líneas, pero sin dibujar la barra */
-      scrollbar-width: none;
-
-      &::-webkit-scrollbar { display: none; }
-      &:focus { box-shadow: 0 1px 0 var(--acento); }
-    }
-
-    /* enviar: cuando hay algo que mandar, en el acento */
-    & button.enviar.listo { color: var(--acento); }
-  }
-
-  /* en qué va lo último enviado: un círculo en su celda, a la izquierda de la caja; su color es el del estado.
-     La celda está siempre, aunque no diga nada: así la caja no se corre */
-  .dijo {
-    &.enviando { color: var(--atencion); }
-    &.llego { color: var(--exito); }
-    &.cola { color: var(--acento); }
-    &.error { color: var(--peligro); }
-  }
+  /* manos libres: lo que se va oyendo, sobre las teclas, hasta que sale */
+  .oido { padding-block: var(--e-1); color: var(--texto-tenue); white-space: pre-wrap; }
 }

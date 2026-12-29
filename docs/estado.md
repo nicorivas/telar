@@ -16,6 +16,7 @@ Eso es el estado, y vive fuera de los dos.
 ├── sesiones.json            hilo → [conversación, …]
 ├── paneles.json             panel → conversación
 ├── dormidos.json            hilo → {desde, panel, conversacion, atencion}: los que duermen
+├── conversaciones/          <conversación>.tar.gz y .json: la copia de la de cada hilo de proyecto que se archivó
 ├── avisos/                  los avisos de telar mismo para la franja: seguidos.json, tmux.json (con su informe .md)
 ├── mirando.json             página → {hilo, maquina, cuando}: lo que muestra cada página abierta
 ├── notas-hilos.json         hilo → [nota, …]: lo que conviene recordar de su conversación (docs/notas-del-hilo.md)
@@ -28,6 +29,8 @@ lo que importa de ellos no es lo que contienen sino quién los tiene tomados.
 
 **Es derivado y desechable.** Borrar la carpeta entera pierde los vínculos y el
 tiempo medido; no pierde nada de trabajo. telar arranca igual, con menos memoria.
+**Salvo `conversaciones/`**: una copia de más de un mes suele ser lo único que queda
+de esa conversación, porque su agente ya la borró.
 Por eso no se versiona, no va dentro de `raiz` y no hay migraciones: si un archivo
 se rompe, telar dice cuál es y se borra.
 
@@ -155,6 +158,14 @@ sin ver». Si su ventana ya no está, o su panel ya no corre lo que espera, el n
 que corre lo que espera de un hilo que no está aquí lo anota de nuevo (`reanotado: true`, con `desde` el arranque de su
 programa): la verdad es el panel, y lo anotado se rehace solo cada 30 s. Sin ver a tmux (su servidor vivo sin socket,
 telar.mux.base.Ciego) no se toca nada: «su ventana ya no está» no se sabe.
+
+### `conversaciones/` — las copias de las conversaciones
+
+Al archivar el hilo de un proyecto, a mano o solo, telar guarda aquí una copia
+comprimida de cada una de sus conversaciones que siga en disco (`telar.copias`), y al
+retomarlo la devuelve a su lugar si su agente ya la borró. Va con el id de la
+conversación, así que renombrar el hilo no la pierde. telar no las borra
+([configuracion.md](configuracion.md), «Archivar y retomar»).
 
 ### `avisos/` — los avisos de telar mismo
 

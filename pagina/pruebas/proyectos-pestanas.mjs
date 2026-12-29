@@ -104,7 +104,7 @@ assert.ok(q('.proy-lista > .buscador-barra #buscar-p'), 'con su buscador arriba'
 // ── 2. cambiar de pestaña ──
 clic(pestana('ventas'));
 await hasta(() => pestanas()[1] === 'ventas*', 'la pestaña de ventas');
-assert.deepEqual(fila(), ['lista*', '|', ...ACCIONES], 'en los negocios, sin tabla ni gantt');
+assert.deepEqual(fila(), ['lista*', 'tablero', '|', ...ACCIONES], 'en los negocios, sin tabla ni gantt: con el tablero, por su etapa');
 assert.equal(q('.proy-dos').dataset.vista, 'negocios');
 assert.deepEqual(titulo(), ['refrescar']);
 clic(pestana('ideas'));

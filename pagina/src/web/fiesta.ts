@@ -40,7 +40,7 @@ const A_LA_VEZ = 4;
 export interface Fantasma {
     el: HTMLElement;
     /** lo que tenía encima, de lo más cerca a lo más lejos (la fila de arriba, por su valor, y las cabeceras de sección que haya
-     *  hasta ella, por su id; vacío si era la primera): vuelve bajo lo primero que siga ahí después de cada repintada */
+     *  hasta ella, por su id; vacío si era la primera: vuelve arriba, bajo el encabezado si lo hay): vuelve bajo lo primero que siga ahí después de cada repintada */
     despuesDe: string[];
     /** hasta cuándo vive (performance.now) */
     hasta: number;
@@ -141,7 +141,7 @@ export function apurar(f: Fantasma): void {
 function chispas(el: HTMLElement, copia: HTMLElement, semilla: number, reducido: boolean, quieta?: number): EnCapa | undefined {
     const doc = el.ownerDocument;
     const capa = capaDe(doc);
-    const tit = copia.querySelector<HTMLElement>('.tarjeta-titulo') ?? copia.querySelector<HTMLElement>('.tarjeta-cabecera') ?? copia;
+    const tit = copia.querySelector<HTMLElement>('.tarjeta-titulo, .tarea-nombre') ?? copia.querySelector<HTMLElement>('.tarjeta-cabecera') ?? copia;
     const cab = copia.querySelector<HTMLElement>('.tarjeta-cabecera') ?? copia;
     const panel = doc.createElement('div');
     panel.className = 'fiesta-chispas';
@@ -157,7 +157,14 @@ function chispas(el: HTMLElement, copia: HTMLElement, semilla: number, reducido:
     panel.style.lineHeight = `${lh}px`;
     capa.appendChild(panel);
     const cw = anchoLetra(panel);
-    const rc = cab.getBoundingClientRect();
+    // en una tabla que corre de lado, las chispas van en lo que se ve de la fila
+    const marco = el.closest<HTMLElement>('.tabla');
+    const seVe = () => {
+        const c = cab.getBoundingClientRect(), m = marco?.getBoundingClientRect();
+        const left = Math.max(c.left, m?.left ?? c.left), right = Math.min(c.right, m?.right ?? c.right);
+        return { left, right, width: right - left };
+    };
+    const rc = seVe();
     if (!(cw > 0) || !(rc.width > 0)) { panel.remove(); return undefined; }
     const ancho = doc.documentElement.clientWidth || globalThis.innerWidth || rc.right;
     const m = Math.max(0, Math.min(MARGEN, Math.floor(rc.left / cw), Math.floor((ancho - rc.right) / cw)));
@@ -169,7 +176,7 @@ function chispas(el: HTMLElement, copia: HTMLElement, semilla: number, reducido:
         viva: undefined as unknown as Animada,
         ubicar: () => {
             if (!el.isConnected) return;
-            const c = cab.getBoundingClientRect(), t = tit.getBoundingClientRect();
+            const c = seVe(), t = tit.getBoundingClientRect();
             panel.style.left = `${c.left - m * cw}px`;
             panel.style.top = `${t.top - ARRIBA * lh}px`;
         },
@@ -226,7 +233,7 @@ export function reponer(filas: HTMLElement | null, fantasmas: readonly Fantasma[
         const puestos = new Map([...filas.querySelectorAll<HTMLElement>('.tarea, .cabecera')].map(x => [nombreDe(x), x]));
         const antes = f.despuesDe.map(k => puestos.get(k)).find(x => x);
         if (antes) antes.after(f.el);
-        else filas.prepend(f.el);
+        else { const enc = filas.querySelector(':scope > .encabezado'); if (enc) enc.after(f.el); else filas.prepend(f.el); }
         f.arrancar?.();
     }
     reubicar();

@@ -35,10 +35,10 @@ Su definición, si la tiene, es un `agente.toml` al lado de su CLAUDE.md (docs/p
                              mundo (`mundos.de_agente`); en una que no lo declara, sin clasificar
     contexto = ["registro"]  los módulos cuyo `[contexto]` recibe entero al arrancar; de los demás, una línea
     fuera_de_su_mundo = "esconder"   qué pasa con él (su hilo, sus hijos, lo que espera de él, lo de su carpeta) con
-                             otro mundo puesto: «al-final» (el de fábrica: la barra no lo muestra; ⌘K, la vista de
-                             agentes y la instrucción, solo en el modo todo, al final), «esconder» (no sale en
-                             ninguna parte, ni en todo; solo ⚙ lo nombra) o «ver» (sale en todos los mundos, como
-                             uno sin clasificar). Se cambia en ⚙ mundos (`poner_fuera`)
+                             otro mundo puesto: «esconder» (el de fábrica: como lo demás de otro mundo, no sale en
+                             ninguna parte; solo ⚙ lo nombra) o «ver» (sale en todos los mundos, como uno sin
+                             clasificar). Se cambia en ⚙ mundos (`poner_fuera`). El «al-final» de antes se lee como
+                             «esconder»
     [politica]               lo que su sesión puede hacer sin preguntar, lo que pregunta y lo que no:
     permite = ["Bash(git status:*)", "Edit"]      reglas de permiso del motor (las de Claude Code), que telar
     pregunta = ["Bash(git push:*)"]               le pasa al abrir su sesión (`--settings`), sin tocar el
@@ -76,7 +76,9 @@ SIN_USO = ("instrucciones", "memoria", "capacidades")
 #: algo (el de siempre), o esperando a que lo abra la persona
 PRESENCIAS = ("siempre", "a-pedido", "no")
 #: qué pasa con un agente fuera de su mundo (`fuera_de_su_mundo`): el de fábrica primero
-FUERAS = ("al-final", "esconder", "ver")
+FUERAS = ("esconder", "ver")
+#: el valor de antes (en el modo todo, al final): ya no existe y se lee como el de fábrica; `telar doctor` lo dice
+FUERA_DE_ANTES = "al-final"
 #: las listas de su `[politica]`, y cómo se llaman en los permisos de Claude Code
 POLITICA = {"permite": "allow", "pregunta": "ask", "niega": "deny"}
 #: «una o dos frases»: más que esto se acepta, con aviso
@@ -119,7 +121,7 @@ class Agente:
     icono: str = ""
     #: el mundo de `[mundos]` que declara (`mundo = "personal"`); "" si no declara ninguno (va por su carpeta)
     mundo: str = ""
-    #: qué pasa con él con otro mundo puesto (FUERAS): al-final (el de fábrica), esconder o ver
+    #: qué pasa con él con otro mundo puesto (FUERAS): esconder (el de fábrica) o ver
     fuera_de_su_mundo: str = FUERAS[0]
     #: los módulos cuyo `[contexto]` recibe entero al arrancar (de los demás, una línea: telar.ordenes.agente)
     contexto: tuple[str, ...] = ()
@@ -244,6 +246,8 @@ def leer_definicion(carpeta: Path) -> tuple[dict, tuple[str, ...]]:
         elif clave == "fuera_de_su_mundo":
             if isinstance(valor, str) and valor.strip() in FUERAS:
                 valido[clave] = valor.strip()
+            elif isinstance(valor, str) and valor.strip() == FUERA_DE_ANTES:
+                valido[clave] = FUERAS[0]
             else:
                 problemas.append(f"fuera_de_su_mundo: se esperaba {', '.join(FUERAS)}, llegó {valor!r}: se ignora")
         elif clave == "publico":
@@ -431,9 +435,18 @@ def como_json(a: Agente) -> dict:
             "en": a.en, "sin_uso": sin_uso, "problemas": list(a.problemas)}
 
 
+def dice_fuera_de_antes(carpeta: Path) -> bool:
+    """Si su agente.toml todavía dice `fuera_de_su_mundo = "al-final"` (FUERA_DE_ANTES), que se lee como «esconder»."""
+    try:
+        valor = tomllib.loads((carpeta / DEFINICION).read_text(encoding="utf-8-sig")).get("fuera_de_su_mundo")
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False
+    return isinstance(valor, str) and valor.strip() == FUERA_DE_ANTES
+
+
 def poner_fuera(carpeta: Path, valor: str) -> Path:
     """Escribe `fuera_de_su_mundo` en el agente.toml de esa carpeta (lo crea si no hay) y devuelve su ruta. El de
-    fábrica (al-final) quita la línea. Toca solo esa línea: lo demás (los comentarios, el orden, `[politica]`) queda como
+    fábrica (esconder) quita la línea. Toca solo esa línea: lo demás (los comentarios, el orden, `[politica]`) queda como
     estaba; una nueva va después de `mundo = …`, o antes de la primera tabla, o al final. ValueError si el valor no es
     uno de FUERAS."""
     if valor not in FUERAS:
@@ -1051,14 +1064,24 @@ def eliminados(config) -> list[dict]:
     eliminaron en otra máquina cuyo movimiento todavía no llega (su marca: `maquina`, donde se traen de vuelta)."""
     b = base(config)
     d = b / ELIMINADOS if b else None
-    salida = [{"clave": x.name, "nombre": _nombre(x), "carpeta": str(x), "maquina": ""}
+    # su mundo: el que declara su agente.toml y, si no, el de la carpeta que tenía; el que se eliminó en otra máquina,
+    # por esa carpeta
+    from telar import mundos
+
+    def mundo(clave: str, declara: str = "") -> str:
+        clave = re.sub(r"-\d{8}-\d{6}$", "", clave)
+        return mundos.vigente(config, declara) or mundos.de_agente(config, clave)
+
+    salida = [{"clave": x.name, "nombre": _nombre(x), "carpeta": str(x), "maquina": "",
+               "mundo": mundo(x.name, leer_definicion(x)[0].get("mundo", ""))}
               for x in sorted(d.iterdir()) if x.is_dir() and (x / "CLAUDE.md").is_file()] \
         if d is not None and d.is_dir() else []
     aqui = {re.sub(r"-\d{8}-\d{6}$", "", x["clave"]) for x in salida}
     yo = _esta_maquina(config) if getattr(config, "estado", None) else ""
     for clave, m in sorted(eliminados_marcados(config).items()):
         if clave not in aqui and m["maquina"] and m["maquina"] != yo:
-            salida.append({"clave": clave, "nombre": m["nombre"] or clave, "carpeta": "", "maquina": m["maquina"]})
+            salida.append({"clave": clave, "nombre": m["nombre"] or clave, "carpeta": "", "maquina": m["maquina"],
+                           "mundo": mundo(clave)})
     return salida
 
 

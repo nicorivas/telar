@@ -22,6 +22,8 @@ const CADA = 30 * 1000;
 const GRACIA = 5000;
 /** adónde iba la última recarga (sessionStorage): si la página nueva no es esa, no se insiste sola */
 const HACIA = 'telar.recarga.hacia';
+/** que la recarga la pidió la página (sessionStorage), y no alguien que volvió a abrir su dirección */
+const PEDIDA = 'telar.recarga.pedida';
 /** lo que se miraba (sessionStorage), para retomarlo al recargar */
 const LUGAR = 'telar.recarga.lugar';
 
@@ -30,6 +32,8 @@ const propia = document.querySelector<HTMLMetaElement>('meta[name="telar-pagina"
 let nueva = '';
 /** una recarga hacia esta firma no la trajo (un intermediario que guardó la vieja): solo el aviso */
 let noInsistir = '';
+/** si esta carga la pidió la página */
+let pedida = false;
 let volvio = Date.now();
 let toco = false;
 const enUsoPor = new Set<() => boolean>();
@@ -39,6 +43,8 @@ try {
     const hacia = sessionStorage.getItem(HACIA);
     sessionStorage.removeItem(HACIA);
     if (hacia && hacia !== propia) noInsistir = hacia;
+    pedida = !!sessionStorage.getItem(PEDIDA);
+    sessionStorage.removeItem(PEDIDA);
 } catch { /* sin almacén */ }
 
 /** Si hay una página nueva que esta todavía no es. */
@@ -71,7 +77,7 @@ export function ocupada(): boolean {
 
 /** Recargar ahora: lo escrito y lo que se mira quedan guardados (al irse la página: `pagehide`). */
 export function recargar(): void {
-    try { if (nueva) sessionStorage.setItem(HACIA, nueva); } catch { /* sin almacén */ }
+    try { sessionStorage.setItem(PEDIDA, '1'); if (nueva) sessionStorage.setItem(HACIA, nueva); } catch { /* sin almacén */ }
     location.reload();
 }
 
@@ -125,7 +131,7 @@ setTimeout(() => void revisar(), 1500);
 
 /** Lo que se miraba: `que` (lo de la derecha: `dashboard`, un hilo, `rem:<máquina>:<hilo>`, `arch:<ruta>`…), con qué
  *  vista si es un hilo, en qué pestaña si es el dashboard, y si en el celular se estaba en la lista. */
-export interface Lugar { que: string; como?: string; pestana?: string; lista?: boolean }
+export interface Lugar { que: string; como?: string; pestana?: string; lista?: boolean; mundos?: boolean }
 
 let lugarDe: (() => Lugar) | undefined;
 /** De dónde sale lo que se mira (navegador/app.ts): se guarda al irse la página y al dejar de mirarla. */
@@ -138,11 +144,12 @@ window.addEventListener('pagehide', anotarLugar);
 document.addEventListener('visibilitychange', () => { if (document.hidden) anotarLugar(); });
 
 /** Lo que se miraba antes de recargar (una recarga: la de aquí, F5, o el navegador que la había descartado); abrirla
- *  de nuevo empieza como siempre. */
-export function lugarAlRecargar(): Lugar | undefined {
+ *  de nuevo empieza como siempre. `soloPedida`: solo si la recarga la pidió la página. Android dice «recarga» también cuando
+ *  la app de inicio vuelve a abrir la misma dirección, y ahí se quiere empezar. */
+export function lugarAlRecargar(soloPedida = false): Lugar | undefined {
     const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
     const descartada = (document as Document & { wasDiscarded?: boolean }).wasDiscarded;
-    if (nav?.type !== 'reload' && !descartada) return undefined;
+    if (!descartada && (nav?.type !== 'reload' || soloPedida && !pedida)) return undefined;
     try {
         const l = JSON.parse(sessionStorage.getItem(LUGAR) ?? 'null') as Lugar | null;
         return l && typeof l.que === 'string' && l.que ? l : undefined;

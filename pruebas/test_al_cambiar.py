@@ -420,6 +420,22 @@ class LoQueMuestra(ConCarpeta):
         self.assertEqual([(x["en"][11:16], x.get("por", "")) for x in r["resumen"]], [("09:00", ""), ("09:03", "tarea:T1 crear, persona")])
 
 
+    def test_una_corrida_no_se_repite_si_su_hora_vino_en_otra_zona_que_la_de_la_maquina(self):
+        """El log dice la hora sin zona: con la de quien llamó, la misma corrida salía dos veces (una del historial, otra
+        del log) en una máquina en UTC, como el CI."""
+        self.addCleanup(time.tzset)  # corre después de volver TZ (el parche, adentro)
+        for zona in ("UTC", "America/Santiago", "Asia/Tokyo"):
+            with self.subTest(zona), mock.patch.dict(os.environ, {"TZ": zona}):
+                time.tzset()
+                c = self.config(estado=self.base / zona.replace("/", "-"))
+                p, tz = P(nombre="tablero", al="cambio:tareas", comando="true"), ZoneInfo("America/Santiago")
+                ctx = SimpleNamespace(config=c)
+                periodicos.correr(ctx, p, ahora=datetime(2026, 10, 2, 9, 3, tzinfo=tz), por="tarea:T1 crear, persona")
+                r = periodicos.corridas(ctx, periodicos.Archivo(zona="America/Santiago", procesos=[p]), date(2026, 10, 2), 1,
+                                        ahora=datetime(2026, 10, 2, 12, 0, tzinfo=tz))
+                self.assertEqual([x["en"][11:16] for x in r["tablero"]], ["09:03"])
+
+
 class LaOrden(ConCarpeta):
     def setUp(self):
         super().setUp()

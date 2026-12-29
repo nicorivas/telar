@@ -339,8 +339,8 @@ class LaApi(Base):
 
 
 class FueraDeSuMundo(Base):
-    """Qué pasa con un agente fuera de su mundo (`fuera_de_su_mundo` en su agente.toml): al-final (el de fábrica),
-    esconder o ver. Se pidió el 23-nov para un agente del mundo personal: «debería ser una configuración posible, no algo que se
+    """Qué pasa con un agente fuera de su mundo (`fuera_de_su_mundo` en su agente.toml): esconder (el de fábrica)
+    o ver; el «al-final» de antes se lee como esconder. Se pidió el 23-nov para un agente del mundo personal: «debería ser una configuración posible, no algo que se
     haga en código». Se lee, viaja en `GET /mundos`, en las secciones de `telar config` y en la foto de la máquina, y ⚙
     mundos lo escribe (`PUT /mundos/agentes/<clave>`): solo esa línea, y se sube solo ese archivo."""
 
@@ -365,30 +365,44 @@ class FueraDeSuMundo(Base):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_se_lee_y_de_fabrica_es_al_final(self):
+    def test_se_lee_y_de_fabrica_es_esconder(self):
         from telar import agentes
 
-        self.assertEqual(agentes.FUERAS[0], "al-final")
+        self.assertEqual(agentes.FUERAS, ("esconder", "ver"))
         de = {a.clave: a.fuera_de_su_mundo for a in agentes.descubrir(self.config())}
-        self.assertEqual(de, {"oficina": "al-final", "huerta": "al-final", "suelto": "al-final"})
-        self.toml.write_text(self.toml.read_text().replace('mundo = "personal"\n', 'mundo = "personal"\nfuera_de_su_mundo = "esconder"\n'))
+        self.assertEqual(de, {"oficina": "esconder", "huerta": "esconder", "suelto": "esconder"})
+        self.toml.write_text(self.toml.read_text().replace('mundo = "personal"\n', 'mundo = "personal"\nfuera_de_su_mundo = "ver"\n'))
         a = next(x for x in agentes.descubrir(self.config()) if x.clave == "huerta")
-        self.assertEqual((a.fuera_de_su_mundo, a.problemas), ("esconder", ()))
+        self.assertEqual((a.fuera_de_su_mundo, a.problemas), ("ver", ()))
         self.toml.write_text('fuera_de_su_mundo = "ocultar"\n')
         valido, problemas = agentes.leer_definicion(self.toml.parent)
         self.assertNotIn("fuera_de_su_mundo", valido)
-        self.assertIn("al-final, esconder, ver", problemas[0])
+        self.assertIn("esconder, ver", problemas[0])
+
+    def test_el_al_final_de_antes_se_lee_como_esconder(self):
+        from telar import agentes
+
+        antes = self.toml.read_text()
+        self.toml.write_text(antes.replace('mundo = "personal"\n', 'mundo = "personal"\nfuera_de_su_mundo = "al-final"\n'))
+        a = next(x for x in agentes.descubrir(self.config()) if x.clave == "huerta")
+        self.assertEqual((a.fuera_de_su_mundo, a.problemas), ("esconder", ()), "sin error")
+        self.assertTrue(agentes.dice_fuera_de_antes(self.toml.parent), "lo dice telar doctor")
+        agentes.poner_fuera(self.toml.parent, "esconder")
+        self.assertEqual(self.toml.read_text(), antes, "elegir el de fábrica en ⚙ saca la línea vieja")
+        self.assertFalse(agentes.dice_fuera_de_antes(self.toml.parent))
+        with self.assertRaises(ValueError):
+            agentes.poner_fuera(self.toml.parent, "al-final")
 
     def test_poner_toca_solo_esa_linea(self):
         from telar import agentes
 
         antes = self.toml.read_text()
-        agentes.poner_fuera(self.toml.parent, "esconder")
-        self.assertEqual(self.toml.read_text(), antes.replace('mundo = "personal"\n', 'mundo = "personal"\nfuera_de_su_mundo = "esconder"\n'))
+        agentes.poner_fuera(self.toml.parent, "ver")
+        self.assertEqual(self.toml.read_text(), antes.replace('mundo = "personal"\n', 'mundo = "personal"\nfuera_de_su_mundo = "ver"\n'))
         agentes.poner_fuera(self.toml.parent, "ver")
         self.assertEqual(self.toml.read_text().count("fuera_de_su_mundo"), 1)
         self.assertIn('fuera_de_su_mundo = "ver"', self.toml.read_text())
-        agentes.poner_fuera(self.toml.parent, "al-final")
+        agentes.poner_fuera(self.toml.parent, "esconder")
         self.assertEqual(self.toml.read_text(), antes, "el de fábrica quita la línea")
         # sin `mundo =`: antes de la primera tabla; sin archivo, lo crea
         sin = self.raiz / "agentes" / "oficina"
@@ -396,20 +410,20 @@ class FueraDeSuMundo(Base):
         agentes.poner_fuera(sin, "ver")
         self.assertEqual(tomllib.loads((sin / "agente.toml").read_text())["fuera_de_su_mundo"], "ver")
         self.assertEqual(tomllib.loads((sin / "agente.toml").read_text())["politica"], {"niega": ["Bash"]})
-        agentes.poner_fuera(self.raiz / "agentes" / "suelto", "esconder")
-        self.assertEqual((self.raiz / "agentes" / "suelto" / "agente.toml").read_text(), 'fuera_de_su_mundo = "esconder"\n')
+        agentes.poner_fuera(self.raiz / "agentes" / "suelto", "ver")
+        self.assertEqual((self.raiz / "agentes" / "suelto" / "agente.toml").read_text(), 'fuera_de_su_mundo = "ver"\n')
         with self.assertRaises(ValueError):
             agentes.poner_fuera(sin, "ocultar")
 
     def test_la_api_lo_escribe_y_lo_sube(self):
-        r = self.c.put("/mundos/agentes/huerta", json={"fuera_de_su_mundo": "esconder"})
+        r = self.c.put("/mundos/agentes/huerta", json={"fuera_de_su_mundo": "ver"})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual({a["clave"]: a["fuera_de_su_mundo"] for a in r.json()["agentes"]}["huerta"], "esconder",
+        self.assertEqual({a["clave"]: a["fuera_de_su_mundo"] for a in r.json()["agentes"]}["huerta"], "ver",
                          "devuelve lo que quedó escrito")
-        self.assertEqual(tomllib.loads(self.toml.read_text())["fuera_de_su_mundo"], "esconder")
+        self.assertEqual(tomllib.loads(self.toml.read_text())["fuera_de_su_mundo"], "ver")
         self.assertEqual(len(self.subidas), 1)
         self.assertEqual(self.subidas[0]["archivo"], self.toml, "solo ese archivo")
-        self.assertIn("huerta fuera de su mundo, esconder", self.subidas[0]["mensaje"])
+        self.assertIn("huerta fuera de su mundo, ver", self.subidas[0]["mensaje"])
         self.assertEqual(self.c.put("/mundos/agentes/huerta", json={"fuera_de_su_mundo": "ocultar"}).status_code, 422)
         self.assertEqual(self.c.put("/mundos/agentes/nadie", json={"fuera_de_su_mundo": "ver"}).status_code, 404)
 
@@ -418,14 +432,16 @@ class FueraDeSuMundo(Base):
         from telar import agentes
         from telar.servicios import config as servicio
 
-        agentes.poner_fuera(self.toml.parent, "esconder")
+        agentes.poner_fuera(self.toml.parent, "ver")
         c = self.config()
         secciones = {s["clave"]: s for s in servicio._agentes(c)}
-        self.assertEqual(secciones["agente:huerta"]["fuera_de_su_mundo"], "esconder")
-        self.assertEqual(secciones["agente:oficina"]["fuera_de_su_mundo"], "al-final")
+        self.assertEqual(secciones["agente:huerta"]["fuera_de_su_mundo"], "ver")
+        self.assertEqual(secciones["agente:oficina"]["fuera_de_su_mundo"], "esconder")
         foto = {a["clave"]: a for a in espejo.agentes_de(c)}
-        self.assertEqual(foto["huerta"]["fuera_de_su_mundo"], "esconder")
+        self.assertEqual(foto["huerta"]["fuera_de_su_mundo"], "ver")
         limpia = espejo.validar({"version": espejo.VERSION, "maquina": "otra", "hilos": [], "agentes": [
             {"clave": "cocina", "nombre": "Cocina", "mundo": "personal", "fuera_de_su_mundo": "esconder"},
-            {"clave": "raro", "nombre": "Raro", "mundo": "", "fuera_de_su_mundo": "<script>"}]}, "otra")
-        self.assertEqual([a.get("fuera_de_su_mundo") for a in limpia["agentes"]], ["esconder", None], "lo que no se entiende no viaja")
+            {"clave": "raro", "nombre": "Raro", "mundo": "", "fuera_de_su_mundo": "<script>"},
+            {"clave": "viejo", "nombre": "Viejo", "mundo": "", "fuera_de_su_mundo": "al-final"}]}, "otra")
+        self.assertEqual([a.get("fuera_de_su_mundo") for a in limpia["agentes"]], ["esconder", None, None],
+                         "lo que no se entiende no viaja, ni el valor de antes: aquí es el de fábrica")

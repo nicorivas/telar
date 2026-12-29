@@ -154,7 +154,9 @@ un enlace de afuera), también; lo que cambia tus documentos (`fecha`, `idea`), 
 
 Un lienzo de pestaña puede abrirse en un ítem suyo cuando la página lo pide (la ventana de un chat de foco: «abrir el
 chat»): lo recibe en `window.lienzo.item` si se pinta entonces, o como el evento `lienzo-item` (con el ítem en
-`detail`) si ya estaba pintado. La dirección `pestana:<nombre>` abre la pestaña; el ítem lo pasa la página. Si la abrió
+`detail`) si ya estaba pintado. La dirección `pestana:<nombre>` abre la pestaña; el ítem lo pasa la página. Con lo que se
+veía detrás de un «?» (`pestana:<nombre>?<filtro>=<valor>&buscar=<texto>`, como la nombra la barra de mensaje cuando no
+hay nada elegido: docs/contratos.md, «telar objeto»), abre la misma pestaña. Si la abrió
 su atajo de teclado (`atajo = "⌥W"`), lo sabe por `window.lienzo.atajo` o el evento `lienzo-atajo`, con el foco ya en
 su iframe: para dejarlo donde se sigue (whatsapp, en el campo de escribir del último chat).
 
@@ -163,13 +165,13 @@ con sus consultas y pone su aviso con `window.lienzo.aviso`. Releerlo rehacía e
 perdía el scroll, el foco y lo que se hacía en ella). Se relee al abrir la pestaña (si lo leído tiene más de cinco
 minutos), y con ↻ o la tecla r; y aun releído, se repinta solo si cambió lo que imprime el comando, no la hora.
 
-**El pie de lo elegido.** Como en proyectos y en «tareas», la pestaña de un módulo lleva abajo la barra de mensaje sobre
-lo que se mira: escribirle a su hilo, a otro, a uno nuevo o a un agente, y lo escrito va con su contexto (el de esa
-dirección: su nombre, su carpeta, su estado). La barra es la de la página, no una copia en el lienzo; el lienzo solo le
-dice qué tiene elegido, cada vez que cambia, y la página pone el pie bajo su pestaña (y le quita alto al lienzo lleno):
+**Lo elegido.** La página tiene una sola barra de mensaje, siempre abajo, que habla de lo que está abierto: escribirle a
+su hilo, a otro, a uno nuevo o a un agente, y lo escrito va con su contexto (el de esa dirección: su nombre, su carpeta, su
+estado). En la pestaña de un módulo, el lienzo le dice qué tiene elegido, cada vez que cambia; sin nada elegido, la barra
+habla de la pestaña. El lienzo no pone una barra propia para eso:
 
 ```js
-// al elegir un producto; al soltarlo, null. Sin nada elegido, no hay pie
+// al elegir un producto; al soltarlo, null
 window.lienzo.pedir('elegido', { direccion: 'proyecto:productos/radar', titulo: 'Radar' });
 window.lienzo.pedir('elegido', null);
 ```
@@ -343,8 +345,8 @@ la página; `""` con ambos) y, en silencio, `{"solo_cuantas": true}`, y da:
 Las abre `pagina/src/web/ventanas.ts` (sobre `abrirVentana`, con los botones de la casa) y las sirve
 `telar.servicios.ventanas`.
 
-Un tipo de objeto con `listar` y `buscador = true` se busca también en ⌘K, en su grupo (con su `plural`), con el mundo
-puesto primero y lo de otro mundo fuera, como lo demás de ⌘K; abrirlo es su vista, con sus acciones. Un objeto que no
+Un tipo de objeto con `listar` y `buscador = true` se busca también en ⌘K, en su grupo (con su `plural`), en el mundo
+puesto, con lo de otro mundo fuera, como lo demás de ⌘K; abrirlo es su vista, con sus acciones. Un objeto que no
 vive en un archivo dice su mundo en `campos.mundo`.
 
 **Su pestaña, como app.** `/pestana/<nombre>/` (en la página de telar) es la página con solo esa pestaña, sin la

@@ -145,8 +145,4 @@
   .cal-det .acciones-ev { display: flex; gap: 2ch; margin: .3lh 0 .7lh; }
   .cal-nota { padding: .3lh 0; border-top: 1px solid var(--linea); }
   .cal-nota .de { color: var(--dim); font-size: var(--t-chica); }
-  .cal-escribir { margin-top: 1lh; display: flex; flex-direction: column; gap: .4lh; }
-  .cal-escribir textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--linea); padding: .3lh 1ch; resize: vertical; }
-  .cal-escribir textarea:focus { outline: none; border-color: var(--amarillo); }
-  .cal-escribir a { align-self: flex-end; }
 }

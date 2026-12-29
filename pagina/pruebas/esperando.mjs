@@ -1,8 +1,10 @@
 // Prueba de «tareas › esperando» (src/vistas/dashboard/esperando.ts): qué tareas entran (las que esperan a alguien y las
 // delegadas; las de la persona no), cómo se juntan las personas (un nombre de pila con el entero que empieza así, si hay
 // uno solo), el orden (la persona que debe hace más primero; en cada una, las que esperan antes que las delegadas), lo que
-// dice la meta (plazo · antigüedad), la fila de lo último que pasó, el cuerpo entero (una sección por persona, plegada o
-// no, los filtros con sus cuentas, «leyendo» antes de tener las tareas) y que sea una subpestaña de tareas.
+// cada fila suma a la tabla de «tareas» (qué clase es, hace cuánto la tiene otro, lo último que pasó), el cuerpo entero (una
+// sección por persona, los filtros con sus cuentas, «leyendo» antes de tener las tareas) y que sea una subpestaña de tareas.
+// Y con la pantalla de verdad en un DOM (happy-dom): plegar, buscar y filtrar sin que falte ninguna que calza, ordenar adentro de
+// cada persona, y cambiar una celda y deshacerlo, también si la tarea dejó de ser de otro.
 // Corre en Node: npm run prueba:esperando
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -11,17 +13,24 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { Window } from 'happy-dom';
 
 const require = createRequire(import.meta.url);
 const aqui = path.dirname(fileURLToPath(import.meta.url));
 const salida = path.join(mkdtempSync(path.join(tmpdir(), 'esperando-')), 'esperando.cjs');
-globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
-await build({ stdin: { contents: "export * from './vistas/dashboard/esperando'; export { yo } from './vistas/dashboard/dia';"
+const w = new Window({ url: 'http://localhost/' });
+for (const k of ['window', 'document', 'CSS', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLDialogElement', 'HTMLDetailsElement', 'Node',
+    'Event', 'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'requestAnimationFrame', 'cancelAnimationFrame',
+    'innerWidth', 'innerHeight', 'sessionStorage', 'localStorage', 'getComputedStyle'])
+    globalThis[k] = k === 'window' ? w : typeof w[k] === 'function' && k === 'getComputedStyle' ? w[k].bind(w) : w[k] ?? globalThis[k];
+globalThis.matchMedia = w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {} });
+w.HTMLElement.prototype.scrollIntoView = () => {};
+await build({ stdin: { contents: "export * from './vistas/dashboard/esperando'; export { yo, repartir, conLoSalido } from './vistas/dashboard/dia'; export { conLoPendiente } from './vistas/dashboard/optimista'; export { montarDia } from './vistas/dashboard/vista';"
     + " export { SUBPESTANAS, SECCION_DE_PANTALLA, ICONO_VISTA, BARRA_DE } from './vistas/dashboard/pantalla';",
     resolveDir: path.join(aqui, '..', 'src'), loader: 'ts' }, bundle: true,
-    platform: 'node', format: 'cjs', outfile: salida, logLevel: 'warning' });
+    platform: 'node', format: 'cjs', outfile: salida, logLevel: 'warning', loader: { '.css': 'text' } });
 const E = require(salida);
-const { compromisos, claves, deudores, metaDe, filas, cuerpo, resumen, yo } = E;
+const { compromisos, claves, deudores, filaDe, cuerpo, resumen, yo } = E;
 
 yo.persona = 'ana';
 yo.nombres = ['Ana Pérez'];
@@ -78,61 +87,124 @@ const LISTA = [
     assert.deepEqual(mezcla[0].compromisos.map(c => c.clase), ['espera', 'delegada']);
 }
 
-// 4. la meta: el plazo (lo vencido en rojo, como en tareas) y la antigüedad; sin plazo, solo la antigüedad; sin nada, nada
+// 4. lo que una fila suma a la tabla: de qué clase es, hace cuánto la tiene otro, quién la hace si se espera a alguien más, y lo último
 {
-    const cs = compromisos(LISTA);
-    const m1 = metaDe(cs[0], AHORA);
-    assert.match(m1.html, /tono-peligro[^>]*>-38d<\/span> · 5sem/);
-    assert.match(m1.ayuda, /espera desde 2026-10-15 16:59/);
-    assert.deepEqual([metaDe(cs[1], AHORA).texto, metaDe(cs[1], AHORA).tono], ['4sem', 'tenue']);
-    assert.equal(metaDe(cs.find(c => c.p.ref === 'T8'), AHORA), undefined);
-}
-
-// 5. las filas: la tarea (reloj o persona, en su tinta; el código; abre la ficha) y, debajo, lo último que pasó
-{
-    const cs = compromisos(LISTA);
-    const h = filas(cs[0], 'ines rojas', AHORA);
-    assert.equal((h.match(/class="item /g) ?? []).length, 2);
-    assert.match(h, /class="item tarea compromiso" data-accion="tarea" data-valor="\[&quot;tareas&quot;,&quot;T1&quot;,&quot;T1&quot;\]"/);
-    assert.match(h, /data-clase="espera" data-persona="ines rojas" data-vencida="1"/);
-    assert.match(h, /tono-atencion" title="espera a Inés Rojas desde 2026-10-15 16:59"/);
-    // lo último: tenue, corrido, sin el markdown, con cuánto hace; también abre la ficha
-    assert.match(h, /class="item apagada hondo1 compromiso compromiso-ultimo" data-accion="tarea"/);
-    assert.match(h, /<span class="item-titulo">llegaron los repos<\/span>/);
-    assert.match(h, /item-meta tono-tenue" title="2026-11-12 10:00">2sem/);
-    // lo que se busca va en las dos filas: lo último también se encuentra
-    assert.match(h, /data-busca="[^"]*llegaron los \*\*repos\*\*/);
+    const cs = compromisos(LISTA), de = ref => filaDe(cs.find(c => c.p.ref === ref), undefined, AHORA).deOtro;
+    assert.deepEqual([de('T1').hace, de('T2').hace, de('T8').hace], ['5sem', '4sem', '']);
+    assert.deepEqual([de('T1').clase.tono, de('T1').clase.ayuda], ['atencion', 'espera a Inés Rojas desde 2026-10-15 16:59']);
     // la delegada: la persona en la tinta de lo que es de otro
-    assert.match(filas(cs[2], 'leo martin', AHORA), /tono-remoto" title="delegada: la hace Leo desde 2026-11-03 09:10"/);
-    // la que espera y la hace otro lo dice tras el título
-    assert.match(filas(cs[1], 'ines rojas', AHORA), /· la hace Tomás/);
-    // sin lo último (un telar de antes), una fila sola
-    assert.equal((filas(cs.find(c => c.p.ref === 'T8'), 'carla', AHORA).match(/class="item /g) ?? []).length, 1);
+    assert.deepEqual([de('T3').clase.tono, de('T3').clase.ayuda], ['remoto', 'delegada: la hace Leo desde 2026-11-03 09:10']);
+    // lo último: sin el markdown, con cuánto hace; entero en su globo
+    assert.equal(de('T1').ultimo.texto, 'llegaron los repos · 2sem');
+    assert.match(de('T1').ultimo.ayuda, /2026-11-12 10:00, nota/);
+    assert.equal(de('T8').ultimo, undefined, 'un telar de antes no lo dice');
+    assert.deepEqual([de('T2').nota?.texto, de('T9').nota], ['la hace Tomás', undefined]);
 }
 
-// 6. el cuerpo: buscador, filtros con sus cuentas, una sección por persona (plegada: solo su cabecera) y los vacíos
+// 5. el cuerpo: buscador, filtros con sus cuentas, la tabla con una sección por persona, y los vacíos
 {
     const cs = compromisos(LISTA);
-    const h = cuerpo(cs, k => k !== 'carla', { ahora: AHORA }).join('');
-    assert.match(h, /id="buscar-esperando"/);
-    assert.match(h, /data-total="7" data-n-espera="4" data-n-delegada="3" data-n-vencida="2"/);
-    assert.match(h, /data-id="cuales:espera"[^>]*>.*esperan<\/span> <span class="filtros-cuenta">4</);
-    assert.deepEqual([...h.matchAll(/class="grupo-esperando" data-persona="([^"]+)"/g)].map(m => m[1]), ['legal', 'ines rojas', 'leo martin', 'carla']);
-    // la cabecera es la de una sección (componentes/seccion.ts): su clave, su cuenta y la flecha
-    assert.match(h, /class="item cabecera" data-accion="seccion" data-id="ines rojas"/);
-    const carla = h.slice(h.indexOf('data-persona="carla"'));
-    assert.doesNotMatch(carla.slice(0, carla.indexOf('</div>')), /compromiso/);
-    assert.match(cuerpo([], () => true, { leyendo: true }).join(''), /leyendo las tareas…/);
-    assert.match(cuerpo([], () => true).join(''), /nadie te debe nada/);
+    const raiz = document.createElement('div');
+    raiz.innerHTML = cuerpo(cs, { ahora: AHORA }).join('');
+    assert.ok(raiz.querySelector('#buscar-esperando'));
+    assert.deepEqual([...raiz.querySelectorAll('.filtros-op')].map(b => b.textContent.replace(/\s+/g, ' ').trim()), ['esperan 4', 'delegadas 3', 'vencidas 2']);
+    assert.deepEqual([...raiz.querySelectorAll('.item.cabecera')].map(c => c.dataset.persona), ['legal', 'ines rojas', 'leo martin', 'carla']);
+    assert.deepEqual([...raiz.querySelectorAll('.tareas-enc [data-col]')].map(c => c.dataset.col),
+        ['prioridad', 'ref', 'nombre', 'tipo', 'unidad', 'dueno', 'tamano', 'vence', 'hace', 'desde', 'estrella'], 'las columnas de «tareas», y hace cuánto');
+    const t1 = raiz.querySelector('.tarea[data-ref="T1"]');
+    assert.match(t1.querySelector('.tarea-ultimo').textContent, /↳ llegaron los repos · 2sem/);
+    assert.equal(t1.querySelector('.tarea-nombre > [data-accion]').dataset.accion, 'tarea', 'el nombre abre su ficha');
+    assert.equal(t1.querySelector('.tarea-tipo'), null, 'el tipo aquí no filtra');
+    assert.match(cuerpo([], { leyendo: true }).join(''), /leyendo las tareas…/);
+    assert.match(cuerpo([]).join(''), /nadie te debe nada/);
     assert.equal(resumen(cs), '7 que tiene otro (4 esperan, 3 delegadas) · 4 personas');
 }
 
-// 7. es una subpestaña de tareas: tras la lista de las pendientes, con su ícono y su globo, y la barra de tareas
+// 6. es una subpestaña de tareas: tras la lista de las pendientes, con su ícono y su globo, y la barra de tareas
 {
-    assert.deepEqual(E.SUBPESTANAS.tareas.map(x => x[1]), ['pendientes', 'esperando']);
+    assert.deepEqual(E.SUBPESTANAS.tareas.map(x => x[1]), ['pendientes', 'esperando', 'rutinas']);
     assert.equal(E.SECCION_DE_PANTALLA.esperando, 'tareas');
     assert.ok(E.ICONO_VISTA.esperando[0]);
     assert.deepEqual(E.BARRA_DE.esperando, ['tareas', 'cian']);
 }
 
+// 7. la pantalla de verdad
+{
+    const pedidos = [];
+    let numero = 1;
+    globalThis.fetch = async (url, init = {}) => {
+        const ruta = decodeURIComponent(new URL(String(url), 'http://localhost').pathname).replace(/^\/api/, '');
+        const json = d => ({ ok: true, status: 200, json: async () => d, text: async () => JSON.stringify(d), headers: new Headers({ 'X-Telar-Cambios': `tareas=${numero}:a` }) });
+        if (init.method && init.method !== 'GET') { numero++; pedidos.push([ruta, JSON.parse(init.body ?? '{}').params]); return json({ accion: 'x', resultado: { tipo: 'hecho', hecho: 'listo' } }); }
+        if (/\/ficha$/.test(ruta)) return json({ titulo: 'x', bloques: [], acciones: [{ nombre: 'responsable…', rol: 'dueno', opciones: ['Leo Martín', 'Carla'] }] });
+        return json({ objetos: [] });
+    };
+    const filas = LISTA.map(p => ({ ...p.fila, cuando: p.dias === null ? null : p.dias < 0 ? '2026-11-20' : '2026-11-30', direccion: `tarea:${p.fila.id}`, mia: !p.fila.espera && !p.fila.dueno }));
+    const dia = () => ({ ahora: '', fecha: '2026-11-26', nombreDia: '', semana: 1, agenda: [], declarados: ['tareas'], fallas: [], numeros: {}, ...E.repartir(filas, '2026-11-26') });
+    const raiz = document.createElement('div');
+    document.body.appendChild(raiz);
+    let pantalla;
+    const vista = E.montarDia(raiz, m => { void pantalla?.acciones[m.accion]?.(m.valor, m); });
+    const nada = async () => {};
+    pantalla = new E.PantallaEsperando({ pantalla: 'esperando', panel: { visible: true }, teclas: new Map(), montar() {}, ir() {}, actualizar: nada, diaLeido: async () => dia(),
+        dia: () => E.conLoPendiente(E.conLoSalido(dia())), pintar: h => vista.pintar(h.join('')), parcial: (id, h) => vista.parcial(id, h),
+        tareas: { olvidarFicha() {} }, proyectos: { deFila: () => undefined, asegurar: nada } });
+    const dormir = (ms = 30) => new Promise(r => setTimeout(r, ms));
+    await pantalla.acciones.esperando(); await dormir();
+    const q = s => raiz.querySelector(s), clic = el => { assert.ok(el, 'hay dónde hacer clic'); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); };
+    const seVe = () => [...raiz.querySelectorAll('.tareas-t > :is(.cabecera, .tarea)')].filter(x => !x.hidden).map(x => x.dataset.ref ?? `${x.dataset.nombre} ${x.querySelector('.item-cuenta')?.textContent.trim() ?? ''}`.trim());
+    const cab = n => q(`.item.cabecera[data-persona="${n}"]`), escribir = v => { const b = q('#buscar-esperando'); b.value = v; b.dispatchEvent(new w.Event('input', { bubbles: true })); };
+    const refs = () => seVe().filter(x => /^T\d/.test(x));
+    assert.deepEqual(refs(), ['T7', 'T1', 'T2', 'T9', 'T3', 'T4', 'T8']);
+
+    // plegar una persona, y que siga plegada al repintar
+    clic(cab('ines rojas'));
+    assert.deepEqual(refs(), ['T7', 'T3', 'T4', 'T8']);
+    pantalla.pintar();
+    assert.deepEqual(refs(), ['T7', 'T3', 'T4', 'T8']);
+    assert.ok(!cab('ines rojas').hidden, 'su cabecera sigue ahí, con cuántas son');
+    // buscando o filtrando se abre si tiene algo que calza: ninguna falta sin que se vea por qué
+    escribir('repos');
+    assert.deepEqual(refs(), ['T1'], 'lo último que pasó también se busca, y en una plegada');
+    assert.match(q('#esperando-cuenta').textContent, /^1 de 7$/);
+    escribir('');
+    clic(q('.filtros-op[data-id="cuales:vencida"]'));
+    assert.deepEqual(refs(), ['T1', 'T4']);
+    clic(q('.filtros-op[data-id="cuales:vencida"]'));
+    assert.deepEqual(refs(), ['T7', 'T3', 'T4', 'T8'], 'al soltarlo, plegada como estaba');
+    clic(cab('ines rojas'));
+
+    // una columna ordena adentro de cada persona; otro clic, el de siempre
+    clic(q('[data-orden-esperando="ref"]'));
+    assert.deepEqual(refs(), ['T7', 'T9', 'T2', 'T1', 'T4', 'T3', 'T8']);
+    pantalla.pintar();
+    assert.deepEqual(refs(), ['T7', 'T9', 'T2', 'T1', 'T4', 'T3', 'T8'], 'y se recuerda');
+    clic(q('[data-orden-esperando="ref"]'));
+    assert.deepEqual(refs(), ['T7', 'T1', 'T2', 'T9', 'T3', 'T4', 'T8']);
+
+    // cambiar una celda: la fila al tiro, telar lo suyo, y deshacer en el pie
+    const celda = (ref, campo) => q(`.tarea[data-ref="${ref}"] .celda[data-campo="${campo}"]`);
+    const elegir = async que => {
+        await dormir();
+        const op = [...document.querySelectorAll('.ventana-menu .item[data-k]')].find(x => x.textContent.trim().replace(/^[^\p{L}\d]+/u, '').startsWith(que));
+        assert.ok(op, `«${que}» entre lo que se ofrece`);
+        clic(op); await dormir(50);
+    };
+    clic(celda('T3', 'tamano')); await elegir('larga');
+    assert.match(celda('T3', 'tamano').textContent, /larga/);
+    assert.deepEqual(pedidos.at(-1), ['/objetos/tarea:T3/acciones/editar', { tamano: 'larga' }]);
+    // la que pasa a otra persona cambia de sección
+    clic(celda('T3', 'dueno')); await elegir('Carla');
+    assert.equal(q('.tarea[data-ref="T3"]').dataset.persona, 'carla');
+    clic(q('#campos-pie [data-accion="campo-deshacer"]')); await dormir(50);
+    assert.equal(q('.tarea[data-ref="T3"]').dataset.persona, 'leo martin');
+    // la que se deja sin nadie ya no la tiene otro: sale, y se puede deshacer
+    clic(celda('T4', 'dueno')); await dormir();
+    clic([...document.querySelectorAll('.ventana-menu .item[data-k]')].find(x => /quitar|sin asignar/.test(x.textContent))); await dormir(50);
+    assert.equal(q('.tarea[data-ref="T4"]'), null);
+    clic(q('#campos-pie [data-accion="campo-deshacer"]')); await dormir(50);
+    assert.equal(q('.tarea[data-ref="T4"]')?.dataset.persona, 'leo martin', 'vuelve a donde estaba');
+}
+
 console.log('esperando: ok');
+process.exit(0);

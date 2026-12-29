@@ -65,6 +65,10 @@
   color: var(--texto);
 }
 
+/* lo que conviene saber antes de apretarla: tenue, y en el teléfono solo en el globo */
+.casilla-dice { padding-right: 1ch; color: var(--texto-tenue); }
+.angosto .casilla-dice { display: none; }
+
 .casilla-rapida { padding-inline: .5ch; }
 .casilla-con-rapidas,
 .casilla-rapidas { display: flex; }

@@ -253,7 +253,7 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
         assert.equal(ped, 'editar', 'el editor lo abre la página');
         assert.deepEqual([edita.campo, edita.valor, edita.titulo, edita.editable.nombre], ['estado', 'idea', 'estado de Versión corta', 'estado']);
         assert.deepEqual(pedidos.at(-1), ['campo', { direccion: 'idea:taller/I01', campo: 'estado', valor: 'evaluando', version: 'v1' }], 'y guardar, telar');
-        assert.match(caja.querySelector('.campo-linea').textContent, /guardado · se sube con la próxima sincronización · deshacer/);
+        assert.match(caja.querySelector('.campo-linea').textContent, /guardado solo en esta máquina · se sube con la próxima sincronización · deshacer/);
         assert.equal(obj.version, 'v2');
         // otro lo cambió: el error trae su código y lo que dice ahora
         responder = (orden) => {
@@ -341,7 +341,9 @@ w.lienzo = { params: {}, pedir: async (orden, datos) => { pedidos.push([orden, d
     assert.match(css, /\.mensaje \.i \{ font-family: telar-iconos, iconos, monospace; \}/, 'enviar, con la letra de la página');
     assert.ok(js.includes('opciones') && js.includes('lienzo'), 'su código');
     assert.ok(!/markdown-it|xterm/i.test(js.replace(/markdown:"/g, '')), 'sin la página');
-    assert.ok(js.length < 40_000, `chico: ${js.length} bytes`);
+    // el tope avisa si entra algo de la página sin querer; subió de 40.000 el 25-dic, con las señales de la prioridad en un campo,
+    // y de 45.000 el 27-dic, con los grupos de filtros que van detrás de «filtrar» (componentes/filtros.ts)
+    assert.ok(js.length < 46_000, `chico: ${js.length} bytes`);
     const attrs = readFileSync(path.join(aqui, '..', '..', '.gitattributes'), 'utf8');
     assert.match(attrs, /lienzo-componentes\.js\s+merge=telar-compilado/);
     assert.match(attrs, /lienzo-componentes\.css\s+merge=telar-compilado/);

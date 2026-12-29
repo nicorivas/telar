@@ -11,7 +11,9 @@
 //   (se relee el día) y un aviso dice qué no se hizo;
 // · **lo leído antes no lo pisa**: cada cambio vale encima de todo día cuya lectura empezó antes de que telar lo
 //   confirmara (los números de las tareas de ese momento, web/cambios.ts), y deja de valer con lo primero que se lee que
-//   ya llega hasta ahí. Una relectura que iba desde antes no puede devolver lo viejo.
+//   ya llega hasta ahí. Una relectura que iba desde antes no puede devolver lo viejo;
+// · **la que se muda cambia de id** (`tras`): desde que telar lo confirma la fila lleva el nuevo, y lo que se le haga después va
+//   con la llave nueva; a la fila leída antes le tocan las dos, una tras otra.
 //
 // Lo usa «tareas» (lista-tareas.ts); el Dashboard lo pone encima del día que dan todas sus pantallas (panel.ts, `dia`),
 // así que táctica y el calendario lo ven igual. La relectura de después se pide una vez, cuando la tanda se calma.
@@ -21,7 +23,8 @@ import type { Numeros } from '../../web/cambios';
 import { type Dia, filasDe, numerosDeAhora, olvidarDia, repartir, yaLoTrae } from './dia';
 
 /** Lo que una acción le cambia a la fila de una tarea. */
-export type Cambio = Partial<Pick<cli.JsonFila, 'hecho' | 'cierre' | 'cuando' | 'aparece' | 'dueno' | 'mia' | 'tamano'>>;
+export type Cambio = Partial<Pick<cli.JsonFila, 'hecho' | 'cierre' | 'cuando' | 'aparece' | 'dueno' | 'dueno_de' | 'unidad' | 'mia' | 'tamano'
+    | 'estrella' | 'texto' | 'proyecto' | 'prioridad' | 'sube' | 'impedimento' | 'espera' | 'id' | 'ref' | 'direccion' | 'carpeta' | 'antes'>>;
 type Campo = keyof Cambio;
 
 interface Puesto {
@@ -73,14 +76,18 @@ export function conLoPendiente(d: Dia): Dia {
     const de = d.numeros;
     let toca = false;
     const filas = filasDe(d).map(f => {
-        const t = tareas.get(claveFila(f));
-        if (!t) return f;
         let nueva = f;
-        for (const [campo, p] of t.campos) {
-            // confirmado y leído después: lo leído ya lo trae, y manda (si alguien lo cambió de nuevo, se ve)
-            if (p.confirmado && yaLoTrae(de, p.confirmado)) continue;
-            if (nueva === f) nueva = { ...f };
-            (nueva as Record<Campo, unknown>)[campo] = p.valor;
+        const puestos = new Map<Campo, number>(), vistas = new Set<string>();
+        // si lo suyo le cambió el id (se mudó), también lo que se le hizo con el nuevo; de dos cambios de lo mismo, el último
+        for (let k = claveFila(f); !vistas.has(k); k = claveFila(nueva)) {
+            vistas.add(k);
+            for (const [campo, p] of tareas.get(k)?.campos ?? []) {
+                // confirmado y leído después: lo leído ya lo trae, y manda (si alguien lo cambió de nuevo, se ve)
+                if (p.confirmado && yaLoTrae(de, p.confirmado) || p.n < (puestos.get(campo) ?? 0)) continue;
+                if (nueva === f) nueva = { ...f };
+                (nueva as Record<Campo, unknown>)[campo] = p.valor;
+                puestos.set(campo, p.n);
+            }
         }
         if (nueva !== f) toca = true;
         return nueva;
@@ -105,6 +112,10 @@ export interface Pedido {
     hacer: () => Promise<string | undefined>;
     /** qué es, para el aviso si falla («marcarla hecha», «posponerla al 2026-12-20») */
     que: string;
+    /** quien lo pide ya dice por qué no se hizo: no se avisa otra vez */
+    callado?: boolean;
+    /** lo que se sabe de la fila recién cuando telar dice que sí (el id nuevo de una que se mudó) */
+    tras?: () => Cambio | undefined;
     /** después de que telar dice que sí (salio, en lo que la saca de la lista) */
     alConfirmar?: () => void;
 }
@@ -137,6 +148,7 @@ export function encolar(proveedor: string, id: string, cambio: Cambio, pedido: P
         try { error = await pedido.hacer(); } catch (e) { error = e instanceof Error ? e.message : String(e); }
         if (error === undefined) {
             pedido.alConfirmar?.();
+            for (const [campo, valor] of Object.entries(pedido.tras?.() ?? {}) as [Campo, Cambio[Campo]][]) t.campos.set(campo, { valor, n });
             // lo leído hasta ahora no lo sabe: lo que llegue a estos números ya lo trae (la respuesta del pedido los subió)
             const hasta = numerosDeAhora();
             for (const p of t.campos.values()) if (p.n === n) p.confirmado = hasta;
@@ -148,7 +160,7 @@ export function encolar(proveedor: string, id: string, cambio: Cambio, pedido: P
         for (const [campo, p] of t.campos) if (p.n === n) t.campos.delete(campo);
         olvidarDia();
         avisar();
-        avisarFalla?.(`telar: no se hizo «${pedido.que}» (${id}): ${error}`);
+        if (!pedido.callado) avisarFalla?.(`telar: no se hizo «${pedido.que}» (${id}): ${error}`);
         return false;
     }).finally(() => {
         t.enVuelo--; enVuelo--;
@@ -161,7 +173,10 @@ export function encolar(proveedor: string, id: string, cambio: Cambio, pedido: P
 
 /** La lista de «tareas», mientras se ve: los ✓ y el ícono de fecha de sus filas (que atiende tareas.ts en cualquier
  *  lista) pasan por ella y son al instante como sus teclas. Devuelve undefined si no se ve (y lo hace tareas.ts). */
-export const enLaLista: { hacer?: (casilla: string, valor: string) => Promise<void> | undefined } = {};
+export const enLaLista: { hacer?: (casilla: string, valor: string) => Promise<void> | undefined;
+    /** lo que su ⋯ ofrece además de lo que trae su proveedor */
+    mas?: (valor: string) => DeMas[] } = {};
+export interface DeMas { label: string; icono: string; color: string; description: string; hacer: () => Promise<unknown> | void }
 
 /** Para las pruebas: todo de nuevo. */
 export function olvidarTodo(): void {

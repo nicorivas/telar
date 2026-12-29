@@ -23,7 +23,7 @@
 
 import type * as cli from '../../cli';
 import { barraBuscar } from '../../componentes/buscador';
-import { item, type Pieza } from '../../componentes/item';
+import { item, pieza, type Pieza } from '../../componentes/item';
 import { orden, type OpcionOrden } from '../../componentes/orden';
 import { seccion, separador } from '../../componentes/seccion';
 import { esc, normalizar } from '../../estilo';
@@ -32,7 +32,9 @@ import { type CampoDe, barraFiltros, campoElegido, camposQueFiltran, datosCampos
 import { type CeldasFila, type Columna, type FilaColumnas, type VistaColumnas, celda as celdaCol, columnaDeCampo, comunes,
     encabezadoColumnas, estiloAntes, filaColumnas, grillaTabla, largo, partir } from './columnas-proyecto';
 import { hoyIso } from './plazo-proyecto';
+import { COLUMNA_PRIORIDAD, conPrioridad, datosPrioridad, ordenPrioridad, ranuraPrioridad } from './prioridad-unidad';
 import { sinCasa } from './unidad';
+import { diceHilo, ranuraHilo } from './hilo-unidad';
 
 type Declaraciones = Record<string, Record<string, cli.JsonEditable>>;
 
@@ -116,30 +118,30 @@ const ORDENES_PR: OpcionOrden[] = [
     { clave: 'nombre', icono: I.alfabetico, ayuda: 'nombre, alfabético' },
     { clave: 'pend', icono: I.lista, ayuda: 'pendientes: los que más tienen arriba' },
 ];
-const ORDEN_COL_PR: Record<string, string> = { pendientes: 'pend' };
-const COMO_ORDENA_PR: Record<string, string> = Object.fromEntries(ORDENES_PR.map(o => [o.clave, o.ayuda]));
+const ORDEN_COL_PR: Record<string, string> = { pendientes: 'pend', [COLUMNA_PRIORIDAD]: 'prioridad' };
+const COMO_ORDENA_PR: Record<string, string> = Object.fromEntries([...ordenPrioridad(true), ...ORDENES_PR].map(o => [o.clave, o.ayuda]));
 
 /** Su ícono, en la ranura: el paquete, con su tipo en el globo. */
 const marca = (p: cli.JsonProyecto): Pieza => ({ icono: I.paquete, tono: 'tenue', ayuda: p.producto ? `de los ${p.producto}` : 'un producto' });
 
 /** Lo que llevan las filas para buscar, ordenar y filtrar en la página (vista.ts, `aplicarProyectos`). */
-function datosFila(p: cli.JsonProyecto, pend: number | undefined, orden_: number, sec: string, filtran: readonly CampoDe[], x?: cli.JsonProducto): Record<string, string> {
+function datosFila(p: cli.JsonProyecto, pend: number | undefined, orden_: number, sec: string, filtran: readonly CampoDe[], x?: cli.JsonProducto, decl?: Declaraciones): Record<string, string> {
     return { valor: p.ruta, pend: pend ? String(pend) : '', sec, orden: String(orden_), nombre: normalizar(p.nombre),
         texto: normalizar(`${p.nombre} ${p.ruta} ${p.arquetipo} ${p.producto ?? ''} ${p.estado ?? ''} ${p.area ?? ''} ${(x?.repositorios ?? []).map(r => r.nombre).join(' ')}`),
-        ...datosCampos(p, filtran) };
+        ...datosPrioridad(p, decl), ...datosCampos(p, filtran) };
 }
 
-/** Una fila de la lista: un ítem, con su ícono, el nombre y las columnas elegidas; su ⋯, al pasar el mouse. */
+/** Una fila de la lista: un ítem, con su prioridad, su ícono, el nombre y las columnas elegidas; su ⋯, al pasar el mouse. */
 function filaLista(p: cli.JsonProyecto, sel: string, pend: number | undefined, orden_: number, sec: string, cols: readonly Columna[], antes: readonly Columna[],
-    celdas: CeldasFila, hoy: string, filtran: readonly CampoDe[], x?: cli.JsonProducto): string {
+    celdas: CeldasFila, hoy: string, filtran: readonly CampoDe[], x?: cli.JsonProducto, decl?: Declaraciones, prio = false): string {
     const fc = filaColumnas(p, pend, hoy);
     return item({
         clases: ['proy', 'producto'],
         enlace: { accion: 'proy-sel', datos: { valor: p.ruta } },
-        datos: datosFila(p, pend, orden_, sec, filtran, x),
+        datos: datosFila(p, pend, orden_, sec, filtran, x, decl),
         activa: p.ruta === sel,
-        ayuda: `${p.ruta}${p.producto ? `\nde los ${p.producto}` : ''}${p.hilo ? `\nhilo: ${p.hilo}${p.vivo ? '' : ' (dormido)'}` : ''}`,
-        inicio: [marca(p)],
+        ayuda: `${p.ruta}${p.producto ? `\nde los ${p.producto}` : ''}${p.hilo ? `\nhilo: ${diceHilo(p)}` : ''}`,
+        inicio: [...ranuraPrioridad(p, decl, prio), marca(p), ranuraHilo(p)],
         ...antes.length ? { prefijo: [{ html: `<span class="proy-antes">${antes.map(c => celdaCol(c, fc, celdas, 'productos', true)).join('')}</span>` }] } : {},
         titulo: sinCasa(p),
         ...cols.length ? { meta: { html: cols.map(c => celdaCol(c, fc, celdas, 'productos')).join('') } } : {},
@@ -149,12 +151,11 @@ function filaLista(p: cli.JsonProyecto, sel: string, pend: number | undefined, o
 
 /** Una fila de la tabla a lo ancho: una fila de su grilla, como la de los proyectos (proyectos.ts, `filaTabla`). */
 function filaTabla(p: cli.JsonProyecto, sel: string, pend: number | undefined, orden_: number, sec: string, cols: readonly Columna[], antes: readonly Columna[],
-    celdas: CeldasFila, hoy: string, filtran: readonly CampoDe[], x?: cli.JsonProducto): string {
+    celdas: CeldasFila, hoy: string, filtran: readonly CampoDe[], x?: cli.JsonProducto, decl?: Declaraciones): string {
     const fc = filaColumnas(p, pend, hoy);
-    const datos = Object.entries(datosFila(p, pend, orden_, sec, filtran, x)).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
-    const m = marca(p);
+    const datos = Object.entries(datosFila(p, pend, orden_, sec, filtran, x, decl)).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
     return `<div class="fila proy tabla-fila producto${p.ruta === sel ? ' activa' : ''}"${datos} title="${esc(p.ruta)}">`
-        + `<span class="at tabla-marca"><span class="i tono-tenue" title="${esc(m.ayuda ?? '')}">${m.icono}</span></span>`
+        + `<span class="at tabla-marca">${pieza(marca(p), 'item-ranura')}${pieza(ranuraHilo(p), 'item-ranura')}</span>`
         + antes.map((c, i) => celdaCol(c, fc, celdas, 'productos-tabla', true, antes.slice(0, i))).join('')
         + `<span class="que tabla-nombre"><span class="item-enlace" data-accion="proy-sel" data-valor="${esc(p.ruta)}">${esc(sinCasa(p))}</span></span>`
         + cols.map(c => celdaCol(c, fc, celdas, 'productos-tabla')).join('')
@@ -182,12 +183,13 @@ export function htmlProductos(lista: readonly cli.JsonProyecto[], sel: string, c
     const filtran = camposQueFiltran(lista, o.declaraciones ?? {}, true);
     const por = campoElegido(o.agrupar, lista, o.declaraciones, true);
     const hoy = hoyIso();
+    const prio = conPrioridad(lista, o.declaraciones);
     const estilo = o.tabla ? [`grid-template-columns: ${grillaTabla(cols, antes)}`, estiloAntes(antes, 'tabla')].filter(Boolean).join('; ') : estiloAntes(antes);
     const h: string[] = [barraBuscar({ id: 'buscar-p', atajo: '/', placeholder: 'productos', ayuda: `buscar en los ${lista.length} · ⏎ abre el primero · ⎋ borra`,
         cuenta: { id: 'proyectos-cuenta' }, claseBarra: 'proy-herr',
-        herramientas: filtrosProductos(lista, o.declaraciones, o.filtros) + orden({ grupo: 'proyectos', accion: 'proy-orden', opciones: ORDENES_PR, activa: '' }) }),
+        herramientas: filtrosProductos(lista, o.declaraciones, o.filtros) + orden({ grupo: 'proyectos', accion: 'proy-orden', opciones: [...ordenPrioridad(prio), ...ORDENES_PR], activa: '' }) }),
     `<div id="proyectos" class="productos"${por ? ' data-agrupada="1"' : ''}${estilo ? ` style="${estilo}"` : ''}>`,
-    ...lista.length ? [encabezadoColumnas({ vista, antes, despues: cols, ranuras: o.tabla ? 2 : 1, comoOrdena: COMO_ORDENA_PR, ordenDe: c => ORDEN_COL_PR[c.clave],
+    ...lista.length ? [encabezadoColumnas({ vista, antes, despues: cols, ranuras: prio ? 3 : 2, comoOrdena: COMO_ORDENA_PR, ordenDe: c => ORDEN_COL_PR[c.clave],
         titulo: { nombre: 'producto', ayuda: 'su nombre', orden: 'nombre' } })] : []];
     const enSuOrden = [...lista].sort((a, b) => sinCasa(a).localeCompare(sinCasa(b)));
     // por su tipo, en el orden en que aparecen sus declaraciones (las de `telar productos`), o por el campo elegido
@@ -201,7 +203,7 @@ export function htmlProductos(lista: readonly cli.JsonProyecto[], sel: string, c
         h.push(separador({ sec: s.sec, orden: String(n++) }));
         h.push(seccion({ clave: s.sec, titulo: s.titulo, cuenta: s.filas.length, ayuda: s.ayuda, abierta: true, accion: 'proy-seccion',
             clases: ['proy-sec-cab'], datos: { sec: s.sec, orden: String(n++) },
-            filas: () => s.filas.map(p => fila(p, sel, cuentas?.get(p.ruta), n++, s.sec, cols, antes, o.celdas ?? {}, hoy, filtran, o.leidos?.de.get(p.ruta))).join('') }));
+            filas: () => s.filas.map(p => fila(p, sel, cuentas?.get(p.ruta), n++, s.sec, cols, antes, o.celdas ?? {}, hoy, filtran, o.leidos?.de.get(p.ruta), o.declaraciones, prio)).join('') }));
     }
     if (!lista.length) h.push('<div class="vacio">ningún producto en este mundo</div>');
     h.push('<div id="proyectos-vacio" class="vacio" hidden></div></div>');
@@ -247,15 +249,20 @@ function htmlRepos(x: cli.JsonProducto, sec: SeccionResumen): string {
     return sec('repositorios', filas.join(''), String(x.repositorios.length));
 }
 
-/** Sus ideas, por estado (en el orden de su declaración; las descartadas, plegadas al final). Un clic abre su archivo. */
+/** «+ idea»: una nueva en su backlog (la pide la pestaña de las ideas, proyectos.ts). */
+const nuevaIdea = (x: cli.JsonProducto): string => item({ clases: ['idea-nueva'], inicio: [{ icono: I.nuevo, tono: 'tenue' }], titulo: 'una idea nueva',
+    enlace: { accion: 'idea-nueva', datos: { valor: x.ruta } }, ayuda: `una idea nueva en el backlog de ${x.titulo}: su título, y queda en su primer estado` });
+
+/** Sus ideas, por estado (en el orden de su declaración; las descartadas, plegadas al final), y «+ idea». Un clic abre una en
+ *  la pestaña de las ideas. */
 function htmlIdeas(x: cli.JsonProducto, leidos: ProductosLeidos | undefined, sec: SeccionResumen): string {
-    if (!x.ideas.length) return sec('ideas', '<div class="vacio">sin ideas todavía</div>');
+    if (!x.ideas.length) return sec('ideas', `<div class="vacio">sin ideas todavía</div>${nuevaIdea(x)}`);
     const estados = leidos?.tipos.get(x.tipo)?.estados ?? [...new Set(x.ideas.map(i => i.estado))];
     const orden_ = [...estados, ...new Set(x.ideas.map(i => i.estado).filter(e => !estados.includes(e)))];
     const fila = (i: cli.JsonIdeaProducto) => item({ clases: ['idea-producto'], inicio: [{ icono: I.razonamiento, tono: 'tenue' }], titulo: i.titulo,
         ...i.tareas.length ? { meta: { html: `<span class="tareas-p">${i.tareas.length}</span>` } } : {},
-        enlace: { accion: 'prod-idea', datos: { valor: i.archivo ?? '' } },
-        ayuda: `${i.titulo}\n${i.estado}${i.tareas.length ? `\n${i.tareas.length} tarea${i.tareas.length === 1 ? '' : 's'} abierta${i.tareas.length === 1 ? '' : 's'}` : ''}${i.archivo ? `\n${i.archivo}\nclic: abrirla` : ''}` });
+        enlace: { accion: 'prod-idea', datos: { valor: i.direccion } },
+        ayuda: `${i.titulo}\n${i.estado}${i.tareas.length ? `\n${i.tareas.length} tarea${i.tareas.length === 1 ? '' : 's'} abierta${i.tareas.length === 1 ? '' : 's'}` : ''}\nclic: abrirla en las ideas` });
     const h: string[] = [];
     for (const e of orden_) {
         const xs = x.ideas.filter(i => i.estado === e);
@@ -265,7 +272,7 @@ function htmlIdeas(x: cli.JsonProducto, leidos: ProductosLeidos | undefined, sec
             : `<h5 class="det-sub">${cab}</h5>${xs.map(fila).join('')}`);
     }
     const abiertas = ideasAbiertas(x, leidos).length;
-    return sec('ideas', h.join(''), abiertas === x.ideas.length ? String(abiertas) : `${abiertas} de ${x.ideas.length}`);
+    return sec('ideas', h.join('') + nuevaIdea(x), abiertas === x.ideas.length ? String(abiertas) : `${abiertas} de ${x.ideas.length}`);
 }
 
 /** Las secciones de un producto en el resumen de su detalle: lo que lo usa, sus repositorios y sus ideas. Mientras se lee

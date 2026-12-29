@@ -28,6 +28,7 @@ const src = path.join(aqui, '..', 'src');
 const MENTIRAS = {
     [path.join(src, 'modelo.ts')]: `export const modelo = { aqui: 'laptop', porNombre: n => (n === 'Faro' ? { nombre: n, ruta: '/casa/faro' } : undefined) };`,
     [path.join(src, 'web', 'ui.ts')]: `export async function aviso() {} export function estado() {} export async function abrirArchivo() {} export async function menu() {}`,
+    [path.join(src, 'web', 'barra-unica.ts')]: 'export const encima = () => () => {}; export const alDia = () => {};',
     [path.join(src, 'web', 'ventana.ts')]: 'export async function abrirVentana() {}',
 };
 const mentira = { name: 'mentira', setup(b) {
@@ -293,7 +294,7 @@ function seleccionar(trozo, n = 0) {
     assert.match(el.innerHTML, /data-accion="doc-cerrar"/, 'la ✕');
     assert.doesNotMatch(el.innerHTML, /data-accion="doc-atras"/, 'nada a qué volver');
     assert.doesNotMatch(el.innerHTML, /class="carpeta"|>docs\/</, 'sin la lista de la carpeta');
-    assert.match(el.innerHTML, /<h1 data-src="0-1">Faro<\/h1>/, 'el markdown, con las líneas de cada bloque');
+    assert.match(el.innerHTML, /<h1 data-src="0-1"[^>]*>Faro<\/h1>/, 'el markdown, con las líneas de cada bloque');
     assert.doesNotMatch(el.innerHTML, /coment-lista|class="conexiones"|doc-cuentas/, 'ni comentarios ni conexiones al final ni cuentas arriba: van en la barra');
     assert.equal(el.dataset.listo, '1');
     // una carpeta: su lista, una por línea, con la de arriba
@@ -505,6 +506,7 @@ La primera sesión parte por el repositorio. El entregable es un README que se e
         if (u.pathname === '/api/comentarios' && o.method === 'POST') {
             const b = JSON.parse(o.body);
             posts.push(b);
+            if (b.accion === 'resolver' || b.accion === 'reabrir') hilos = hilos.map(h => (h.id === b.hilo ? { ...h, estado: b.accion === 'resolver' ? 'resuelto' : 'abierto' } : h));
             if (b.accion === 'comentar') hilos = [...hilos, { ...hilo('h5', b.cita, 'abierto', b.texto, '2026-11-23T11:00:00'), inicio: b.inicio, fin: b.fin }];
             return json(200, { ruta: 'plan.md', archivo: 'plan.md', lateral: '', maquina: '', autor: 'Persona', hilos, hecho: 'h5' });
         }
@@ -547,11 +549,13 @@ La primera sesión parte por el repositorio. El entregable es un README que se e
 
     // el número: en el texto, al final de cada tramo, el mismo que en la barra, en el orden del documento
     const enTexto = qq('.doc-cuerpo sup.coment-n').map(x => [x.dataset.hilo, x.textContent]);
-    assert.deepEqual(enTexto, [['h2', '1'], ['h1', '2'], ['h3', '3']], 'en el texto: 1 el párrafo, 2 la cita, 3 el README');
+    assert.deepEqual(enTexto, [['h2', '1'], ['h1', '2']], 'en el texto: 1 el párrafo, 2 la cita; el README, resuelto, no');
     const enBarra = qq('.coment-fila').map(f => [f.dataset.hilo, q('.coment-num', f).textContent]);
-    assert.deepEqual(enBarra, [['h2', '1'], ['h1', '2'], ['h3', '3'], ['h4', '4']], 'en la barra, los mismos; sin ancla al final, sin número en el texto');
+    assert.deepEqual(enBarra, [['h2', '1'], ['h1', '2'], ['h4', '3'], ['h3', '4']], 'en la barra, los mismos; después el sin ancla, y al final el resuelto');
     assert.match(q('.coment-grupo').textContent, /sin ancla/);
-    assert.ok(q('sup.coment-n[data-hilo="h3"]').classList.contains('resuelto') && q('mark.coment[data-hilo="h3"]').classList.contains('resuelto'), 'el resuelto, tenue, con su número');
+    assert.equal(qq('.doc-cuerpo [data-hilo="h3"]').length, 0, 'el resuelto no deja marca ni número en el texto');
+    assert.match(q('.coment-resueltos > summary').textContent, /resueltos \(1\)/);
+    assert.ok(!q('.coment-resueltos').open && q('.coment-resueltos .coment-fila[data-hilo="h3"]'), 'en la lista, plegado aparte');
     for (const [id, n] of enTexto) {
         const marcas = qq(`mark.coment[data-hilo="${id}"]`);
         assert.equal(marcas.at(-1).nextSibling, q(`sup.coment-n[data-hilo="${id}"]`), `el ${n}, justo después de su tramo`);
@@ -596,6 +600,32 @@ La primera sesión parte por el repositorio. El entregable es un README que se e
     q('.coment-tarjeta textarea').dispatchEvent(esc);
     assert.ok(esc.defaultPrevented && !q('.coment-tarjeta'), '⎋ cierra el abierto');
 
+    // un resuelto abierto desde la lista: su tramo se ve mientras está abierto, y el documento va a él; cerrado, se va
+    desplazados.length = 0;
+    clic(q('.coment-fila[data-hilo="h3"]'));
+    const marcaH3 = () => qq('.doc-cuerpo mark.coment[data-hilo="h3"]').map(m => m.textContent).join('');
+    assert.equal(marcaH3(), 'un README', 'abierto, su tramo');
+    assert.ok(q('mark.coment[data-hilo="h3"]').classList.contains('activa') && q('sup.coment-n[data-hilo="h3"]'), 'con su número');
+    assert.ok(desplazados.includes(q('mark.coment[data-hilo="h3"]')), 'el documento va a él');
+    assert.ok(q('.coment-resueltos').open, 'y los resueltos, desplegados');
+    clic(q('.coment-fila[data-hilo="h2"]'));
+    assert.equal(marcaH3(), '', 'abrir otro la saca');
+    clic(q('.coment-fila[data-hilo="h3"]'));
+    clic(q('.coment-tarjeta [data-coment="cerrar"]'));
+    assert.equal(marcaH3(), '', 'cerrarlo la saca');
+    // reabrirlo la vuelve a dibujar, y resolverlo la quita
+    clic(q('.coment-fila[data-hilo="h3"]'));
+    clic(q('.coment-tarjeta [data-coment="reabrir"]'));
+    await calma();
+    clic(q('.coment-tarjeta [data-coment="cerrar"]'));
+    assert.equal(marcaH3(), 'un README', 'reabierto, su marca otra vez, aunque se cierre');
+    assert.ok(q('mark.coment[data-hilo="h3"]').classList.contains('abierto') && !q('.coment-resueltos'), 'como uno abierto');
+    assert.deepEqual(qq('.doc-cuerpo sup.coment-n').map(x => x.textContent), ['1', '2', '3']);
+    clic(q('mark.coment[data-hilo="h3"]'));
+    clic(q('.coment-tarjeta [data-coment="resolver"]'));
+    await calma();
+    assert.deepEqual([marcaH3(), !!q('.coment-tarjeta'), !!q('.coment-resueltos .coment-fila[data-hilo="h3"]')], ['', false, true], 'resuelto, se cierra y su marca se va');
+
     // plegar y desplegar: la flecha la pliega en una franja con cada hoja y su cuenta; se recuerda
     clic(q('[data-doc-lado="plegar"]'));
     assert.ok(aside.classList.contains('plegada') && el.classList.contains('lado-plegado') && ventana.classList.contains('lado-plegado'), 'plegada');
@@ -635,10 +665,32 @@ La primera sesión parte por el repositorio. El entregable es un README que se e
     assert.equal(posts.at(-1).cita, 'primera sesión');
     assert.equal(posts.at(-1).texto, 'cambiar el orden');
     assert.ok(!q('mark.coment.nuevo') && !q('.coment-tarjeta.nuevo'), 'guardado: ya no es nuevo');
-    assert.deepEqual(qq('.doc-cuerpo sup.coment-n').map(x => [x.dataset.hilo, x.textContent]), [['h2', '1'], ['h1', '2'], ['h5', '3'], ['h3', '4']],
-        'el nuevo toma su lugar en el orden del documento, y los de después se corren');
+    assert.deepEqual(qq('.doc-cuerpo sup.coment-n').map(x => [x.dataset.hilo, x.textContent]), [['h2', '1'], ['h1', '2'], ['h5', '3']],
+        'el nuevo toma su lugar en el orden del documento');
     assert.ok(q('.coment-fila[data-hilo="h5"]').classList.contains('activa'), 'y queda abierto en la barra');
     assert.equal(pestana('comentarios').querySelector('.pestana-cuenta').textContent, '4');
+
+    // un comentario nuevo sobre el tramo de uno resuelto: normal, y un clic ahí abre el nuevo
+    hilos = [hilo('h3', 'un README', 'resuelto', 'una plantilla')];
+    el = await montar();
+    clic(pestana('comentarios') ?? q('.doc-lado-vertical[data-hoja="comentarios"]'));
+    assert.match(q('[data-hoja="comentarios"].doc-lado-hoja').textContent, /ninguno abierto/);
+    const pr = qq('.doc-cuerpo p').find(x => x.textContent.startsWith('La primera')), en = pr.firstChild.data.indexOf('un README');
+    assert.ok(en > 0, 'el párrafo, de una pieza: sin marca');
+    clic(pr);
+    assert.ok(!q('.coment-tarjeta'), 'un clic ahí no abre el resuelto');
+    const rr = d.createRange();
+    rr.setStart(pr.firstChild, en); rr.setEnd(pr.firstChild, en + 'un README'.length);
+    w.getSelection().removeAllRanges(); w.getSelection().addRange(rr);
+    q('.doc-cuerpo').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }));
+    q('.coment-tarjeta.nuevo textarea').value = 'ahora otra cosa';
+    clic(q('.coment-tarjeta.nuevo [data-coment="guardar"]'));
+    await calma();
+    assert.deepEqual([posts.at(-1).accion, posts.at(-1).cita], ['comentar', 'un README'], 'el mismo tramo, un hilo nuevo');
+    clic(q('.coment-tarjeta [data-coment="cerrar"]'));
+    clic(q('mark.coment.abierto'));
+    assert.ok(q('.coment-fila[data-hilo="h5"]').classList.contains('activa'), 'un clic ahí abre el nuevo');
+    hilos = [hilo('h1', CITA, 'abierto', 'x'), hilo('h2', PARRAFO, 'abierto', 'x'), hilo('h3', 'un README', 'resuelto', 'x'), hilo('h4', 'el repositorio', 'abierto', 'x'), hilo('h5', 'primera sesión', 'abierto', 'x')];
 
     // sin comentarios abiertos: como se dejó la última vez (plegada, de fábrica)
     w.localStorage.clear();
@@ -762,6 +814,37 @@ La primera sesión parte por el repositorio. El entregable es un README que se e
     assert.ok(q('aside.doc-lado').hidden && !el.classList.contains('con-lado'), 'una carpeta, sin barra');
 
     await w.happyDOM.close();
+    // lo marcado: la barra de mensaje habla de esas líneas (`archivo:<ruta>#L3-L5`, desde 1: las de los bloques donde empieza y
+    // termina) y manda lo marcado; con la lista del destino abierta (un menú, que se lleva el foco), sigue
+    {
+        const antesF = g.fetch;
+        g.fetch = async url => (new URL(url, 'http://pagina').pathname === '/api/hilos/documento'
+            ? { ok: true, status: 200, json: async () => ({ hilo: '', titulo: 'plan.md', carpeta: '.', archivo: 'plan.md', archivos: [], markdown: DOC2, texto: '' }) }
+            : { ok: false, status: 404, json: async () => ({}) });
+        const el = await montar();
+        // (happy-dom da isConnected false a lo puesto con innerHTML en este documento: aquí, lo que dice el navegador)
+        const conectado = Object.getOwnPropertyDescriptor(w.Node.prototype, 'isConnected');
+        Object.defineProperty(w.Node.prototype, 'isConnected', { configurable: true, get() { return this.getRootNode() === this.ownerDocument; } });
+        const bloque = src => qq('.doc-cuerpo [data-src]', el).find(b => b.dataset.src === src);
+        const marcar = (a, b) => { const r = d.createRange(); r.setStart(a, 0); r.setEnd(b, b.childNodes.length); const s = w.getSelection(); s.removeAllRanges(); s.addRange(r); d.dispatchEvent(new w.Event('selectionchange')); };
+        const archivo = carpeta.loAbierto(el).sobre;
+        assert.match(archivo, /^archivo:[^#]+$/, 'sin nada marcado, el archivo');
+        marcar(bloque('2-3').firstChild, bloque('4-5'));
+        const a = carpeta.loAbierto(el);
+        assert.equal(a.sobre, `${archivo}#L3-L5`, 'las líneas de lo marcado');
+        assert.equal(a.direccion, archivo, 'la cosa sigue siendo el archivo');
+        assert.equal(a.contexto.direccion, `${archivo}#L3-L5`, 'y lo marcado va con su dirección');
+        assert.match(a.contexto.texto, /^Este documento ordena/);
+        const menu = d.createElement('div'); menu.className = 'ventana-menu'; menu.innerHTML = '<input class="buscar">'; d.body.append(menu);
+        // (el foco, en su campo de buscar: happy-dom no se lo da a lo agregado aquí, y se dice a mano)
+        Object.defineProperty(d, 'activeElement', { configurable: true, get: () => menu.querySelector('input') });
+        w.getSelection().removeAllRanges(); d.dispatchEvent(new w.Event('selectionchange'));
+        assert.equal(carpeta.loAbierto(el).sobre, `${archivo}#L3-L5`, 'con la lista del destino abierta, lo marcado sigue');
+        menu.remove(); delete d.activeElement; d.dispatchEvent(new w.Event('selectionchange'));
+        assert.equal(carpeta.loAbierto(el).sobre, archivo, 'soltarlo lo quita');
+        g.fetch = antesF;
+        if (conectado) Object.defineProperty(w.Node.prototype, 'isConnected', conectado); else delete w.Node.prototype.isConnected;
+    }
     for (const k of ['Node', 'NodeFilter', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element', 'CSS', 'KeyboardEvent', 'MouseEvent', 'Event', 'localStorage', 'screen', 'getSelection']) delete g[k];
     Object.assign(g, antes);
 }

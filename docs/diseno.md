@@ -9,7 +9,7 @@ cómo se ordena, cómo se escribe y cómo se dibuja. Lo lee quien agrega una pá
 | nivel | qué es | de qué se hace |
 |---|---|---|
 | **fundamentos** | la materia: la forma, el color, la letra, la medida, el movimiento, el ícono | de nada |
-| **elementos** | lo más chico que tiene función: un círculo, una señal, una acción, un campo | de fundamentos |
+| **elementos** | lo más chico que tiene función: un círculo, una señal, una acción, un campo, una dirección | de fundamentos |
 | **componentes** | elementos que juntos dicen una sola cosa: un ítem, una tarjeta, un buscador | de elementos |
 | **conjuntos** | lo que sostiene a los componentes: una sección, una pantalla, una ventana, una hoja | de componentes |
 | **vistas** | lo que la persona abre para contestar una pregunta: táctica, tareas, un hilo | de conjuntos |

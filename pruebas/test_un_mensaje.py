@@ -55,7 +55,7 @@ class Mensajes(Lugares):
                 (mod_bus, "hay_bus", lambda c: True), (mod_bus, "enviar", enviar), (mod_bus, "escribir_a", escribir_a),
                 (mod_bus, "maquina_de", lambda *a: ""), (mod_bus, "registro", lambda *a, **k: []),
                 (orden, "_alguien_lee", lambda *a: None), (orden, "_exacto", lambda ctx, n: n),
-                (orden, "despertar", lambda *a: {}), (actuar, "actuar", hacer), (actuar, "_anotar", lambda *a: ""),
+                (orden, "despertar", lambda *a: {}), (actuar, "actuar", hacer), (actuar, "_anotar", lambda *a, **k: ""),
                 (mandar, "_con_entrada_aqui", lambda *a: None),
                 (actuar, "adonde", lambda ctx, d, **k: Adonde(destino="faro", como="hilo", carpeta="proyectos/faro"))):
             p = mock.patch.object(donde, que, side_effect=doble)
@@ -70,6 +70,10 @@ class Mensajes(Lugares):
         """Lo que sigue lo corre el agente de un hilo."""
         os.environ["TELAR_HILO"] = hilo
         self.addCleanup(os.environ.pop, "TELAR_HILO", None)
+
+    def sin_proyecto(self) -> None:
+        """`tarea:T9`, que no es de ningún proyecto."""
+        (self.tareas / "T9.md").write_text("---\ntitulo: Comprar pan\nestado: activa\n---\n", encoding="utf-8")
 
     def entra(self, texto: str) -> None:
         p = mock.patch("sys.stdin", io.StringIO(texto))
@@ -143,12 +147,13 @@ class ElDestino(Mensajes):
                 self.assertEqual(self.correr("mensaje", "tarea:T1", "x", "--nuevo", *mas)[0], 2)
         self.assertEqual(self.abierto, [])
 
-    def test_una_tarea_sin_hilo_le_abre_uno_si_es_un_pedido(self):
+    def test_una_tarea_sin_proyecto_le_abre_uno_si_es_un_pedido(self):
+        self.sin_proyecto()
         with mock.patch.object(actuar, "adonde", return_value=Adonde(como="abrir", carpeta="proyectos/faro", nuevo=True)):
-            self.assertEqual(self.correr("mensaje", "tarea:T1", "x", "--modo", "aviso")[0], 2)
+            self.assertEqual(self.correr("mensaje", "tarea:T9", "x", "--modo", "aviso")[0], 2)
             self.assertEqual(self.abierto, [])
-            self.bien("mensaje", "tarea:T1", "x", "--modo", "pedido")
-        self.assertEqual(self.abierto[0]["direccion"], "tarea:T1")
+            self.bien("mensaje", "tarea:T9", "x", "--modo", "pedido")
+        self.assertEqual(self.abierto[0]["direccion"], "tarea:T9")
 
 
 class ElModo(Mensajes):
@@ -373,10 +378,11 @@ class LoQueApruebaLaPersona(Mensajes):
             self.bien("--abrir", "mensaje", *argv)
         self.assertEqual(len(self.abierto), len(self.CASOS) - 1)
 
-    def test_una_tarea_sin_hilo_abriria_uno(self):
+    def test_una_tarea_sin_proyecto_abriria_uno(self):
+        self.sin_proyecto()
         self.agente()
         with mock.patch.object(actuar, "adonde", return_value=Adonde(como="abrir", carpeta="proyectos/faro", nuevo=True)):
-            self.assertEqual(self.correr("mensaje", "tarea:T1", "x", "--modo", "pedido")[0], 2)
+            self.assertEqual(self.correr("mensaje", "tarea:T9", "x", "--modo", "pedido")[0], 2)
         self.assertEqual(self.abierto, [])
 
     def test_una_nota_de_otro_hilo_tambien(self):
@@ -415,6 +421,192 @@ class LoQueApruebaLaPersona(Mensajes):
             patron = re.escape(dentro.group(1).removesuffix(":*")).replace(r"\*", ".*") + ".*"
             for forma in formas:
                 self.assertIsNone(re.match(patron, forma), f"{permiso} deja pasar «{forma}» sin preguntarle a la persona")
+
+
+class UnPedidoAUnaUnidad(Mensajes):
+    """`[mensaje] pedido_abre_hilo`: un pedido o un encargo a la dirección de una unidad (`proyecto:`, `idea:`), o a
+    una tarea suya, retoma o abre su hilo sin `--abrir`; un aviso no despierta a nadie; lo aparte y las tareas sin proyecto,
+    como siempre."""
+
+    def setUp(self):
+        super().setUp()
+        self.abiertos, self.despertados = [], []
+
+        def abrir_unidad(ctx, direccion, pedido, *, foco=True):
+            self.abiertos.append({"direccion": direccion, "pedido": pedido, "foco": foco})
+            return Actuado(destino="faro", como="abierto", prompt=pedido)
+
+        for donde, que, doble in ((actuar, "abrir_unidad", abrir_unidad),
+                                  (orden, "despertar", lambda ctx, hilo: self.despertados.append(hilo) or {})):
+            p = mock.patch.object(donde, que, side_effect=doble)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def donde(self, como: str, destino: str = ""):
+        return mock.patch.object(actuar, "adonde", return_value=Adonde(destino=destino, como=como, carpeta="proyectos/faro",
+                                                                       nuevo=True))
+
+    def test_sin_hilo_un_pedido_le_abre_el_suyo_sin_la_bandera(self):
+        self.agente()
+        for direccion in ("proyecto:proyectos/faro", "idea:prod/I01"):
+            with self.subTest(direccion), self.donde("abrir"):
+                r = self.json_de("mensaje", direccion, "revisa el plano", "--modo", "pedido", "--json")
+            self.assertEqual((r["destino"], r["como"]), ("faro", "abierto"))
+        uno, dos = self.abiertos
+        self.assertEqual([a["direccion"] for a in self.abiertos], ["proyecto:proyectos/faro", "idea:prod/I01"])
+        # el pedido va dentro de su primer mensaje, dicho de quién es y cómo contestarle; y no le mueve la ventana a nadie
+        self.assertTrue(uno["pedido"].startswith("[pedido de molino"), uno["pedido"])
+        self.assertIn("revisa el plano", uno["pedido"])
+        self.assertIn('telar mensaje "molino"', uno["pedido"])
+        self.assertFalse(uno["foco"])
+        self.assertEqual((self.enviado, self.abierto), ([], []))
+
+    def test_un_encargo_le_abre_el_suyo_y_le_llega_a_su_casilla(self):
+        self.agente()
+        with self.donde("abrir"):
+            r = self.json_de("mensaje", "proyecto:proyectos/faro", "el informe", "--modo", "encargo", "--json")
+        (a,) = self.abiertos
+        self.assertEqual(a["pedido"], "")  # arranca con lo de siempre; el encargo, aparte, con su Encargo
+        (m,) = self.enviado
+        self.assertEqual((m["texto"], m["modo"]), ("el informe", "encargo"))
+        self.assertIn("faro", m["para"])
+        self.assertTrue(r["encargo"])
+
+    def test_un_aviso_no_abre_ni_despierta(self):
+        self.agente()
+        with self.donde("abrir"):
+            codigo, _, error = self.correr("mensaje", "proyecto:proyectos/faro", "ya está", "--modo", "aviso")
+        self.assertEqual(codigo, 2)
+        self.assertIn("--modo pedido", error)
+        self.assertIn("escríbele a otro", error)
+        for como in ("dormido", "bus"):
+            with self.subTest(como), self.donde(como, "faro"):
+                self.bien("mensaje", "proyecto:proyectos/faro", "ya está", "--modo", "aviso")
+        self.assertEqual([m["modo"] for m in self.enviado], ["aviso", "aviso"])
+        self.assertEqual((self.abiertos, self.despertados), ([], []))
+
+    def test_con_hilo_archivado_un_pedido_lo_retoma(self):
+        self.agente()
+        for como in ("dormido", "bus"):
+            with self.subTest(como), self.donde(como, "faro"):
+                r = self.json_de("mensaje", "proyecto:proyectos/faro", "sigue", "--modo", "pedido", "--json")
+            self.assertEqual((r["destino"], r["como"]), ("faro", "en su casilla"))
+        self.assertEqual(self.despertados, ["faro", "faro"])
+        self.assertEqual(self.abiertos, [])
+
+    def test_lo_aparte_sigue_pidiendo_la_bandera(self):
+        self.agente()
+        for argv in (["proyecto:proyectos/faro", "x", "--nuevo"], ["proyecto:proyectos/faro", "x", "--escribir"],
+                     ["proyecto:proyectos/faro"]):
+            with self.subTest(argv), self.donde("abrir"), \
+                    mock.patch.object(atajos, "abrir_unidad", side_effect=AssertionError("no debía abrir")):
+                codigo, _, error = self.correr("mensaje", *argv)
+                self.assertEqual(codigo, 2)
+                self.assertEqual(shlex.split(error.strip().splitlines()[-1]), ["telar", "--abrir", "mensaje", *argv])
+        self.assertEqual((self.abiertos, self.abierto, self.enviado), ([], [], []))
+
+    def test_una_tarea_de_un_proyecto_sin_hilo_le_abre_el_suyo(self):
+        """Con el contexto de la tarea, y en su historia; una casilla, por su documento; sin decir qué, lo de siempre."""
+        self.agente()
+        anotadas = []
+        with self.donde("abrir"), mock.patch.object(actuar, "_anotar", side_effect=lambda ctx, o, h, p: anotadas.append(
+                (o["direccion"], h.destino, p)) or ""), mock.patch.object(actuar, "lo_de_siempre", return_value="Veamos T1"):
+            for direccion in ("tarea:T1", "tarea:c-1a2b3c"):
+                r = self.json_de("mensaje", direccion, "revisa el plano", "--modo", "pedido", "--json")
+                self.assertEqual((r["destino"], r["como"]), ("faro", "abierto"))
+            self.bien("mensaje", "tarea:T1", "--modo", "pedido")
+        self.assertEqual([a["direccion"] for a in self.abiertos], ["tarea:T1", "tarea:c-1a2b3c", "tarea:T1"])
+        uno, _, tres = (a["pedido"] for a in self.abiertos)
+        self.assertTrue(uno.startswith("[pedido de molino"), uno)
+        self.assertIn("revisa el plano [contexto: Pedir el plano · tarea:T1", uno)
+        self.assertIn("\nVeamos T1\n", tres)
+        self.assertFalse(any(a["foco"] for a in self.abiertos))
+        self.assertEqual(anotadas, [("tarea:T1", "faro", "revisa el plano"), ("tarea:c-1a2b3c", "faro", "revisa el plano"),
+                                    ("tarea:T1", "faro", "Veamos T1")])
+        self.assertEqual((self.enviado, self.abierto), ([], []))
+
+    def test_un_encargo_sobre_una_tarea_le_llega_a_la_casilla_del_que_se_abre(self):
+        self.agente()
+        with self.donde("abrir"):
+            r = self.json_de("mensaje", "tarea:T1", "el informe", "--modo", "encargo", "--json")
+        self.assertEqual([a["pedido"] for a in self.abiertos], [""])
+        (m,) = self.enviado
+        self.assertEqual(m["modo"], "encargo")
+        self.assertTrue(m["texto"].startswith("el informe [contexto: Pedir el plano · tarea:T1"), m["texto"])
+        self.assertTrue(r["encargo"])
+
+    def test_una_tarea_con_el_hilo_de_su_proyecto(self):
+        """Vivo, a su casilla; cerrado o archivado, un pedido lo retoma y un aviso espera."""
+        self.agente()
+        for como in ("hilo", "dormido", "bus"):
+            with self.donde(como, "faro"):
+                r = self.json_de("mensaje", "tarea:T1", "sigue", "--modo", "pedido", "--json")
+                self.assertEqual((r["destino"], r["como"]), ("faro", "en su casilla"))
+        self.assertEqual(len(self.despertados), 3)
+        with self.donde("dormido", "faro"):
+            self.bien("mensaje", "tarea:T1", "ya está", "--modo", "aviso")
+        self.assertEqual((len(self.despertados), len(self.enviado), self.abiertos), (3, 4, []))
+
+    def test_un_aviso_sobre_una_tarea_no_abre(self):
+        self.agente()
+        with self.donde("abrir"):
+            codigo, _, error = self.correr("mensaje", "tarea:T1", "ya está", "--modo", "aviso")
+        self.assertEqual(codigo, 2)
+        self.assertIn("el proyecto de tarea:T1 no tiene un hilo", error)
+        self.assertIn("--sobre tarea:T1", error)
+        self.assertEqual((self.abiertos, self.enviado, self.abierto), ([], [], []))
+
+    def test_lo_aparte_de_una_tarea_y_la_que_no_tiene_proyecto_piden_la_bandera(self):
+        self.sin_proyecto()
+        self.agente()
+        for argv in (["tarea:T1", "x", "--nuevo"], ["tarea:T1", "--escribir"], ["tarea:T9", "x", "--modo", "pedido"]):
+            with self.subTest(argv), self.donde("abrir"):
+                codigo, _, error = self.correr("mensaje", *argv)
+                self.assertEqual(codigo, 2)
+                self.assertEqual(shlex.split(error.strip().splitlines()[-1]), ["telar", "--abrir", "mensaje", *argv])
+        self.assertEqual((self.abiertos, self.abierto, self.enviado), ([], [], []))
+
+    def test_lo_que_corta_el_freno_no_abre_nada(self):
+        from telar import cadenas
+
+        self.agente()
+        with self.donde("abrir"), mock.patch.object(cadenas, "corte", return_value=("hora", "«molino» ya mandó 120")):
+            codigo, _, error = self.correr("mensaje", "proyecto:proyectos/faro", "x", "--modo", "pedido")
+            self.assertEqual(codigo, 2)
+            self.assertIn("ya mandó 120", error)
+            self.assertEqual(shlex.split(error.strip().splitlines()[-1])[:3], ["telar", "--abrir", "mensaje"])
+            self.assertEqual(self.abiertos, [])
+            # lo aprueba la persona: con la bandera, se abre
+            self.bien("--abrir", "mensaje", "proyecto:proyectos/faro", "x", "--modo", "pedido")
+        self.assertEqual([a["foco"] for a in self.abiertos], [True])
+
+    def test_la_persona_en_su_terminal_lo_abre_y_va_a_el(self):
+        with self.donde("abrir"):
+            self.bien("mensaje", "proyecto:proyectos/faro", "x", "--modo", "pedido")
+        self.assertEqual([(a["foco"], a["pedido"]) for a in self.abiertos], [(True, "x")])
+
+    def test_apagada_todo_como_antes(self):
+        self.config("\n[mensaje]\npedido_abre_hilo = false\n")
+        self.agente()
+        with self.donde("abrir"):
+            codigo, _, error = self.correr("mensaje", "proyecto:proyectos/faro", "x", "--modo", "pedido")
+            self.assertEqual(codigo, 2)
+            self.assertIn("telar --abrir mensaje", error)
+            self.assertEqual(self.correr("mensaje", "proyecto:proyectos/faro", "x", "--modo", "encargo")[0], 2)
+            codigo, _, error = self.correr("mensaje", "tarea:T1", "x", "--modo", "pedido")
+            self.assertEqual(codigo, 2)
+            self.assertIn("telar --abrir mensaje", error)
+            self.bien("--abrir", "mensaje", "proyecto:proyectos/faro", "x", "--modo", "pedido")
+        self.assertEqual(self.abiertos, [])
+        self.assertEqual(self.abierto[0]["direccion"], "proyecto:proyectos/faro")  # por actuar, como siempre
+
+    def test_la_config_se_lee_y_se_valida(self):
+        from telar.config import ErrorDeConfig, desde_dict
+
+        self.assertTrue(desde_dict({}).mensaje_pedido_abre_hilo)
+        self.assertFalse(desde_dict({"mensaje": {"pedido_abre_hilo": False}}).mensaje_pedido_abre_hilo)
+        with self.assertRaises(ErrorDeConfig):
+            desde_dict({"mensaje": {"pedido_abre_hilo": "no"}})
 
 
 class LoGuardado(Mensajes):
@@ -622,9 +814,7 @@ class LosAlias(Mensajes):
         self.assertEqual(r["proyecto"], "proyectos/faro")
 
     def test_proyectos_abrir(self):
-        abierto = atajos.Abierta(hilo="faro", ruta="proyectos/faro", mensaje="Carga el faro", hecho="abierto") \
-            if hasattr(atajos, "Abierta") else SimpleNamespace(hilo="faro", ruta="proyectos/faro", mensaje="Carga el faro",
-                                                               hecho="abierto", model_dump=lambda **k: {"hilo": "faro"})
+        abierto = atajos.Abierto(hilo="faro", ruta="proyectos/faro", mensaje="Carga el faro", hecho="abierto")
         with mock.patch.object(atajos, "abrir_unidad", return_value=abierto) as va:
             self.alias("proyectos", "abrir", "proyectos/faro", "--json", nuevo="telar mensaje proyecto:proyectos/faro")
             self.bien("mensaje", "proyecto:proyectos/faro")

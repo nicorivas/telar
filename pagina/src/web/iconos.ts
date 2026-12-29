@@ -69,6 +69,8 @@ export const I = {
     sol: '\u{f522}', luna: '\u{f4ee}',
     // lo que se vende (un servicio, un producto): el paquete, el mismo glifo de la etapa de cierre (lo que se entrega)
     paquete: '\u{eb29}',
+    // el tablero de un tipo (una columna por cada valor de un campo, y sus tarjetas): el de un proyecto en columnas
+    tablero: '\u{eb30}',
 } as const;
 
 /** La etapa de un plazo (la fase que dice su fuente) como la clase de trabajo que hay en ella: preparar (la lista),

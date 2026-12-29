@@ -2,13 +2,14 @@
 // modo todo, que nunca es el de partida pero siempre está a un paso (su ícono en la cabecera, ⌥⇧4, «ver todo» en
 // táctica). Se dibuja con el componente (componentes/todo.ts):
 //
-//   sin buscar  cada pestaña del dashboard, entera a un clic, con lo que tiene en el mundo puesto y lo que queda en los
-//               otros cuando se sabe (lo que espera, las tareas, el calendario, los proyectos)
+//   sin buscar  cada pestaña del dashboard, entera a un clic, con lo que tiene en el mundo puesto cuando se sabe (lo que
+//               espera, las tareas, el calendario, los proyectos)
 //   buscando    lo que da `GET /buscar` (telar.servicios.buscar: lo que espera, las tareas, las casillas, los hilos, los
 //               proyectos, los objetos de cada tipo de un módulo que los lista —los documentos de un grafo— y los
-//               bloques), por fuente: lo del mundo puesto primero y lo de los otros al final, porque en todo el mundo
-//               ordena y no esconde. Se pide con el mundo puesto (`primero`): así lo suyo entra al tope de cada fuente
-//               aunque los otros tengan mucho más que calce; si el mundo cambia con Todo abierto, se vuelve a pedir
+//               bloques), por fuente, solo lo del mundo puesto (y lo sin clasificar); si el mundo cambia con Todo
+//               abierto, se vuelve a pedir
+//
+// Lo de otro mundo no se ve ni se cuenta (web/mundo.ts, `seVe`): para verlo se cambia el mundo, o se pone ambos.
 //
 // Un clic en una cosa la abre donde vive (su dirección; una casilla, o un objeto que es un documento, su documento en el
 // visor; la fila de un bloque, su pestaña); en una fuente, su pestaña entera, y si no tiene (los objetos de un módulo),
@@ -20,8 +21,9 @@ import * as ui from '../../web/ui';
 import * as mundo from '../../web/mundo';
 import * as listas from '../../web/listas';
 import * as proyectosLista from '../../web/proyectos-lista';
-import { abrirHallado, cuandoCorto, deFuente } from '../../web/hallados';
+import { abrirHallado, cuandoDe, deFuente } from '../../web/hallados';
 import { barraTodo, todo, type Cosa, type Fuente } from '../../componentes/todo';
+import { todasDe } from './dia';
 import { esDecision } from './tactica';
 import type { Accion, Pantalla, Tablero } from './pantalla';
 
@@ -43,7 +45,7 @@ function porMundo<T>(xs: readonly T[], de: (x: T) => string | undefined): Record
 export function cosaDe(h: cli.JsonHallado, clave: string): Cosa {
     const antes = h.fuente === 'tareas' ? h.id : h.fuente === 'esperas' ? h.estado.replace(/^avance:/, '') : '';
     const espera = h.fuente === 'esperas' || (h.fuente === 'hilos' && h.estado === 'espera');
-    const meta = h.pasada && h.estado ? h.estado : cuandoCorto(h.cuando) || (h.fuente.startsWith('objeto:') ? h.estado : '');
+    const meta = cuandoDe(h) || (h.fuente.startsWith('objeto:') ? h.estado : '');
     return { fuente: h.fuente, id: clave, titulo: h.titulo, antes, donde: h.donde, mundo: h.mundo,
         meta, pasada: h.pasada, tono: espera ? 'espera' : undefined };
 }
@@ -74,7 +76,7 @@ export class PantallaTodo implements Pantalla {
 
     constructor(private readonly t: Tablero, private readonly pestanas: () => PestanaDeTodo[],
         private readonly esperas: () => cli.JsonEspera[] | undefined) {
-        // otro mundo puesto con Todo abierto: lo hallado se vuelve a pedir con él primero (sin tocar el filtro); si Todo
+        // otro mundo puesto con Todo abierto: lo hallado se vuelve a pedir en él (sin tocar el filtro); si Todo
         // no está a la vista (el mundo nuevo puso otro modo), al volver a abrirse
         mundo.alCambiar(() => { if (this.t.pantalla === 'todo' && this.deOtroMundo()) this.rebuscar(); });
         // buscando no se ven las cuentas: al borrar lo buscado se pintan con lo de ahora
@@ -82,15 +84,15 @@ export class PantallaTodo implements Pantalla {
             alCambiar: () => { if (this.t.pantalla === 'todo' && !this.q) this.pintar(false); } });
     }
 
-    /** El mundo cuyo contenido va primero en cada fuente: el puesto ('' con ambos). */
-    private primero(): string { return mundo.puesto().mundo; }
+    /** El mundo en que se busca: el puesto ('' con ambos). */
+    private puesto(): string { return mundo.puesto().mundo; }
 
-    /** Si lo hallado se pidió con otro mundo primero que el puesto ahora. */
+    /** Si lo hallado se pidió con otro mundo que el puesto ahora. */
     private deOtroMundo(): boolean {
-        return !!this.buscado && !!this.resultado && this.resultado.q === this.buscado && (this.resultado.primero ?? '') !== this.primero();
+        return !!this.buscado && !!this.resultado && this.resultado.q === this.buscado && (this.resultado.primero ?? '') !== this.puesto();
     }
 
-    /** Lo buscado, de nuevo con el mundo puesto primero, sin tocar el filtro. */
+    /** Lo buscado, de nuevo en el mundo puesto, sin tocar el filtro. */
     private rebuscar(): void {
         clearTimeout(this.reintento);
         this.reintentos = 0;
@@ -113,26 +115,25 @@ export class PantallaTodo implements Pantalla {
         else if (this.q.trim() && this.deOtroMundo()) this.rebuscar();
         // sin nada que buscar todavía, que telar empiece a leer: mientras se escribe, se lee
         else void cli.prepararBusqueda();
-        // los proyectos, para su cuenta por mundo: al llegar (o al cambiar, con Todo abierto) se repinta
+        // los proyectos, para su cuenta: al llegar (o al cambiar, con Todo abierto) se repinta
         await proyectosLista.asegurar();
     }
 
-    /** Las pestañas, cada una como una fuente, con sus cuentas por mundo si se saben. */
+    /** Las pestañas, cada una como una fuente, con su cuenta en el mundo puesto si se sabe. */
     private fuentes(): Fuente[] {
         const d = this.t.dia();
         const esperas = this.esperas();
         const proyectos = proyectosLista.lista();
-        // las tareas: lo que lista su pestaña (las casillas de los documentos y lo de los proveedores), sin lo hecho
-        const tareas = (d?.pendientes ?? []).filter(f => f.clase !== 'evento' && !f.hecho);
+        // las tareas: lo que lista su pestaña (las casillas de los documentos y lo de los proveedores, también lo pospuesto), sin lo hecho
+        const tareas = (d ? todasDe(d) : []).map(p => p.fila).filter(f => f.clase !== 'evento');
         // los tipos que se muestran como iniciativas van en su propia fila; lo demás, en la de su pestaña
         const inis = listas.todas().filter(l => l.forma === 'iniciativas');
         const enProyectos = (x: cli.JsonProyecto) => !inis.some(l => listas.enLista(x, l.clave)) && x.lista !== '';
         const fuentes: Fuente[] = this.pestanas().filter(p => p.clave !== 'todo').map(p => {
             const [icono, color] = deFuente(p.clave);
-            // táctica, lo que espera (lo de un agente que pide esconderse fuera de su mundo no se cuenta ni se ve: web/mundo.ts,
-            // `deAgenteAjeno`)
-            const cuenta = p.clave === 'decisiones' && esperas ? porMundo(esperas.filter(e => !mundo.deAgenteAjeno(e) && !e.despues && esDecision(e)), e => e.mundo)
-                : p.clave === 'tactica' && esperas ? porMundo(esperas.filter(e => !mundo.deAgenteAjeno(e)), e => e.mundo)
+            // táctica, lo que espera
+            const cuenta = p.clave === 'decisiones' && esperas ? porMundo(esperas.filter(e => !e.despues && esDecision(e)), e => e.mundo)
+                : p.clave === 'tactica' && esperas ? porMundo(esperas, e => e.mundo)
                 : p.clave === 'revisar' && d ? porMundo(tareas, f => f.mundo)
                     : p.clave === 'calendario' && d?.agenda ? porMundo(d.agenda, f => f.mundo)
                         : p.clave === 'proyectos' && proyectos ? porMundo(proyectos.filter(enProyectos), x => x.mundo) : {};
@@ -142,7 +143,9 @@ export class PantallaTodo implements Pantalla {
         const i = fuentes.findIndex(f => f.clave === 'proyectos');
         if (i >= 0) {
             const [, color] = deFuente('iniciativas');
-            fuentes.splice(i + 1, 0, ...inis.map(l => ({ clave: `lista:${l.clave}`, nombre: l.nombre, icono: listas.iconoDeLista(l), color, dice: {},
+            // (sin las que solo tienen de otro mundo: ni se nombran)
+            const conAlgo = inis.filter(l => { const de = proyectos?.filter(x => listas.enLista(x, l.clave)); return !de?.length || de.some(x => mundo.seVe(x.mundo)); });
+            fuentes.splice(i + 1, 0, ...conAlgo.map(l => ({ clave: `lista:${l.clave}`, nombre: l.nombre, icono: listas.iconoDeLista(l), color, dice: {},
                 cuenta: proyectos ? porMundo(proyectos.filter(x => listas.enLista(x, l.clave)), x => x.mundo) : {} })));
         }
         return fuentes;
@@ -173,11 +176,10 @@ export class PantallaTodo implements Pantalla {
         let props;
         if (this.q && r) {
             this.porClave.clear();
-            // en todo, lo de otro mundo va al final; lo de un agente que pide esconderse fuera de su mundo (su hilo, lo que espera de él, lo de su
-            // carpeta), no sale (web/mundo.ts, `deAgenteAjeno`), ni se cuenta
-            const ajenos = r.fuentes.reduce((n, f) => n + f.hallados.filter(mundo.deAgenteAjeno).length, 0);
+            // telar ya buscó solo en el mundo puesto; mientras llega lo de uno recién puesto, lo de antes no se asoma
+            const ajenos = r.fuentes.reduce((n, f) => n + f.hallados.filter(x => !mundo.seVe(x.mundo)).length, 0);
             const halladas = r.fuentes.flatMap(f => f.hallados.flatMap((x, i) => {
-                if (mundo.deAgenteAjeno(x)) return [];
+                if (!mundo.seVe(x.mundo)) return [];
                 const k = `${f.clave}|${i}`; this.porClave.set(k, x); return [cosaDe(x, k)];
             }));
             props = { fuentes: this.fuentesDeBusqueda(r), mundos, puesto, buscado: this.q, halladas, filtro: this.filtro,
@@ -229,28 +231,28 @@ export class PantallaTodo implements Pantalla {
         clearTimeout(this.reintento);
         this.reintentos = 0;
         if (normalizar(q).length < 2) { this.resultado = undefined; this.buscado = ''; this.pintar(); return; }
-        if (!forzar && q === this.buscado && this.resultado && (this.resultado.primero ?? '') === this.primero()) return;
+        if (!forzar && q === this.buscado && this.resultado && (this.resultado.primero ?? '') === this.puesto()) return;
         this.buscado = q;
         this.filtro = '';
         this.pintar();
         await this.pedir(q, releer);
     }
 
-    /** Pide la búsqueda (con el mundo puesto primero) y la pone, si sigue siendo lo buscado en ese mundo. Si alguna
+    /** Pide la búsqueda (en el mundo puesto) y la pone, si sigue siendo lo buscado en ese mundo. Si alguna
      *  fuente vino tarde (telar no espera a la lenta más que su tope, y la sigue leyendo), la pide de nuevo al rato, hasta
      *  REINTENTOS veces: lo que faltaba llega solo, sin tocar el filtro; y si no cambió nada, sin repintar. */
     private async pedir(q: string, releer = false): Promise<void> {
-        const primero = this.primero();
-        const r = await cli.buscar(q, 30, releer, primero);
+        const puesto = this.puesto();
+        const r = await cli.buscar(q, 30, releer, puesto);
         // otra búsqueda, u otro mundo mientras llegaba: la que corresponde la pide quien la cambió
-        if (this.buscado !== q || this.primero() !== primero) return;
+        if (this.buscado !== q || this.puesto() !== puesto) return;
         const igual = !!r.datos && !!this.resultado && JSON.stringify(r.datos) === JSON.stringify(this.resultado);
         if (r.datos) { this.resultado = r.datos; this.error = ''; } else this.error = r.error ?? 'no se pudo buscar';
         if (this.t.pantalla === 'todo' && !igual) this.pintar();
         if (r.datos?.fuentes.some(f => f.tarde) && this.reintentos < PantallaTodo.REINTENTOS) {
             this.reintentos++;
             this.reintento = window.setTimeout(() => {
-                if (this.buscado === q && this.primero() === primero && this.t.pantalla === 'todo') void this.pedir(q);
+                if (this.buscado === q && this.puesto() === puesto && this.t.pantalla === 'todo') void this.pedir(q);
             }, 1500);
         }
     }
@@ -277,6 +279,6 @@ export class PantallaTodo implements Pantalla {
         const k = destino[clave] ?? clave;
         const p = this.pestanas().find(x => x.clave === k);
         if (p) await this.t.accion(p.accion, p.valor);
-        else if (clave === 'hilos') ui.estado('telar: los hilos están en la barra de la izquierda (en todo, con los de todos los mundos)', 5000);
+        else if (clave === 'hilos') ui.estado('telar: los hilos están en la barra de la izquierda', 5000);
     }
 }

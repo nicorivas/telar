@@ -16,6 +16,14 @@ deja algo escrito en la entrada de otro, lo hace telar.servicios.actuar, que es 
 (`PERMISOS`, telar.agente.claude_code). Por eso, desde un agente, lo que va más allá de escribirle a un hilo propio se
 niega (`FaltaBandera`) si la orden no trae antes una bandera: `telar --otra-persona mensaje …`, `telar --abrir mensaje …`.
 Escrita así no calza con ese permiso, y el motor pregunta. La negativa mira el destino ya resuelto, no el texto de la orden.
+
+**El hilo de una unidad no es aparte.** Un pedido o un encargo a `proyecto:<ruta>` o `idea:<producto>/<id>` va al hilo de
+esa unidad (telar.hilo_unidad) sin la bandera: si está cerrado o archivado, a su casilla, y el pedido lo retoma donde vive
+(telar.ordenes.mensaje.despertar); si no tiene ninguno, se le abre uno, en esta máquina y sin padre, con el primer mensaje
+de siempre y el pedido después (`_abrir_la_unidad`). Lo que se pide sobre una tarea de una unidad (`tarea:T84`, por su
+proyecto o por la idea de la que nació) va igual, a ese mismo hilo, con el contexto de la tarea; una sin proyecto abre un
+hilo aparte, y pide la bandera. Un aviso no despierta a nadie, ni abre: sin hilo, se niega. Lo que
+cortaría el freno de las cadenas no abre nada. Se apaga con `[mensaje] pedido_abre_hilo = false`.
 """
 
 from __future__ import annotations
@@ -81,6 +89,11 @@ def leer_destino(ctx, para: str, *, correo: bool = False, hora: str = "", fecha:
     if para.startswith("reunion:") and not correo:
         # antes que nada: un título puede traer arrobas, o la dirección de otra cosa
         titulo = " ".join(unquote(para.partition(":")[2]).split())
+        # la de otro día, como la nombra la página (`reunion:Comité#2026-12-26`, telar.objetos.Reunion): su día, si no se dijo
+        from telar.objetos import reunion_de
+
+        titulo, dia = reunion_de(titulo)
+        fecha = fecha or dia
         if not titulo:
             raise ErrorDeServicio("¿qué reunión? reunion:\"<título>\", como está en el calendario", 422)
         return Destino("reunion", titulo, reunion=Cual(titulo, hora.strip(), fecha.strip(),
@@ -99,7 +112,7 @@ def leer_destino(ctx, para: str, *, correo: bool = False, hora: str = "", fecha:
     conocidos = {*objetos.tipos(ctx), CASILLA_ANTES}
     tipo, dos, _ = para.partition(":")
     if dos and tipo in conocidos:
-        return _de_direccion(objetos.leer(para), para)
+        return _de_direccion(ctx, objetos.leer(para), para)
     if " " in para and (halladas := objetos.buscar(ctx, para)):
         try:
             es_un_hilo = para in _comun.nombres_conocidos(ctx, preguntar_al_bus=False)
@@ -108,11 +121,15 @@ def leer_destino(ctx, para: str, *, correo: bool = False, hora: str = "", fecha:
         if not es_un_hilo:
             if len(halladas) > 1:
                 raise ErrorDeServicio(f"«{para}» nombra {' y '.join(map(str, halladas))}: el destino es uno solo", 422)
-            return _de_direccion(halladas[0], str(halladas[0]))._replace(frase=para)
+            return _de_direccion(ctx, halladas[0], str(halladas[0]))._replace(frase=para)
     return Destino("hilo", para)
 
 
-def _de_direccion(d, texto: str) -> Destino:
+def _de_direccion(ctx, d, texto: str) -> Destino:
+    from telar.objetos import Interlocutor
+
+    if d.tipo == Interlocutor.nombre:
+        return Destino("hilo", Interlocutor.quien(ctx, d).clave)
     if d.tipo == "agente":
         return Destino("hilo", d.id)  # su casilla es la del agente, viva donde viva
     return Destino("hilo" if d.tipo == "hilo" else "entidad", texto)
@@ -254,7 +271,7 @@ def _a_hilo(ctx, para: str, pedido: str, *, modo, plazo, tipo, de, nuevo, escrib
     r = mensajes.enviar(ctx, para, texto, tipo=tipo, de=de, modo=modo, plazo=plazo)
     if objeto is not None and getattr(r, "estado", "") != "retenido":
         hecho = Actuado(destino=getattr(r, "para", para), como="en su casilla", prompt=texto)
-        if aviso := actuar._anotar(ctx, objeto, hecho, _cuerpo(None, skill=skill, nota=pedido, libre=None)):
+        if aviso := actuar._anotar(ctx, objeto, hecho, _cuerpo(None, skill=skill, nota=pedido, libre=None), aviso=modo == "aviso"):
             r = Enviado(**r.model_dump(), aviso=aviso)
     return r
 
@@ -318,7 +335,13 @@ def _a_entidad(ctx, direccion: str, pedido: str, *, modo, plazo, tipo, de, nuevo
             quien = f"vive en {a.maquina}" if a.como == "bus" else "es un agente"
             raise ErrorDeServicio(f"lo recibe «{a.destino}», que {quien}: no tiene una entrada aquí donde dejarlo escrito", 409)
         return Mandado(**actuar.actuar(ctx, direccion, escribir=True, **lo_dicho).model_dump())
-    # una tarea sin hilo que recibe un agente abre un hilo hijo suyo, como uno que se abre para ella
+    if a.como == "abrir" and actuar.abre_unidad(ctx) and (
+            clase in ("proyecto", "idea") or es_tarea and actuar.unidad_de(ctx, actuar._objeto(ctx, direccion, None))):
+        # la unidad (o la de esa tarea) no tiene hilo que retomar: un pedido o un encargo le abre el suyo
+        # (`[mensaje] pedido_abre_hilo`)
+        return _abrir_la_unidad(ctx, direccion, pedido, modo=modo, sin_modo=sin_modo, plazo=plazo, tipo=tipo, de=de,
+                                skill=skill, libre=libre, abrir=abrir)
+    # una tarea sin proyecto que recibe un agente abre un hilo suyo para ella, como uno que se abre para ella
     if a.como == "abrir" or a.como == "agente" and es_tarea:
         _solo_pedido(modo, f"{direccion} no tiene un hilo abierto, y el nuevo arranca con lo pedido")
         _pide_abrir(abrir, f"abre un hilo para {direccion}, que no tiene uno abierto")
@@ -336,8 +359,79 @@ def _a_entidad(ctx, direccion: str, pedido: str, *, modo, plazo, tipo, de, nuevo
                     como="retenido" if r.get("estado") == "retenido" else "en su casilla",
                     **{k: r[k] for k in _DEL_MENSAJE if r.get(k)}, **({"sin_modo": sin_modo} if sin_modo else {}))
     if hecho.como != "retenido":
-        hecho.aviso = actuar._anotar(ctx, objeto, hecho, texto if nada else _cuerpo(None, skill=skill, nota=pedido, libre=None))
+        hecho.aviso = actuar._anotar(ctx, objeto, hecho, texto if nada else _cuerpo(None, skill=skill, nota=pedido, libre=None),
+                                     aviso=modo == "aviso")
     return hecho
+
+
+def _abrir_la_unidad(ctx, direccion: str, pedido: str, *, modo, sin_modo, plazo, tipo, de, skill, libre,
+                     abrir) -> Mandado:
+    """Un pedido o un encargo a la dirección de una unidad (`proyecto:`, `idea:`), o de una tarea suya (`tarea:`), que no
+    tiene hilo que retomar: se le abre el de la unidad (telar.servicios.actuar.abrir_unidad: el mismo que abriría la
+    persona, en esta máquina y sin padre), sin la bandera `--abrir`. Un pedido va dentro de su primer mensaje, después del
+    de siempre; un encargo, a su casilla en cuanto se abre (así lleva su Encargo). El de una tarea lleva su contexto y queda
+    en su historia; sin decir qué, es lo de siempre (`[agente] pendiente`). Un aviso no despierta a nadie, y tampoco abre:
+    se niega. Lo que el freno de las cadenas cortaría (telar.cadenas) no abre nada: desde un hilo, lo aprueba la persona."""
+    from telar import bus as mod_bus
+    from telar import cadenas
+    from telar.direcciones import direccion_de
+    from telar.ordenes import mensaje
+    from telar.servicios import actuar, mensajes
+
+    es_tarea = direccion.partition(":")[0] not in ("proyecto", "idea")
+    quien_no = f"el proyecto de {direccion}" if es_tarea else direccion
+    if modo == "aviso":
+        raise ErrorDeServicio(f"{quien_no} no tiene un hilo, y un aviso no despierta a nadie: no lo mandé. Si le pides "
+                              "algo, mándalo como pedido (--modo pedido), que le abre el suyo; si es para que alguien lo "
+                              f"sepa, escríbele a otro hilo o agente (telar mensaje <hilo> \"…\" --sobre {direccion} "
+                              "--modo aviso)", 422)
+    if modo == "encargo" and not mod_bus.hay_bus(ctx.config):
+        raise ErrorDeServicio(f"{quien_no} no tiene un hilo, y un encargo llega por el bus, que no hay: mándalo como "
+                              "pedido (--modo pedido)", 422)
+    hilo = mensaje._hilo_propio(ctx)
+    if hilo and not abrir:
+        _, motivo = cadenas.corte(ctx.config, cadenas.siguiente(ctx.config, hilo, direccion), despierta=True, hilo=hilo,
+                                  esta_hora=mensaje._enviados_esta_hora(ctx.config, hilo))
+        if motivo:
+            raise FaltaBandera(f"esto le abre un hilo a {quien_no}, y el freno de los mensajes lo corta ({motivo}): no lo "
+                               "abrí. Desde un hilo, ahora lo aprueba tu persona", ABRIR)
+    objeto = actuar._objeto(ctx, direccion, None) if es_tarea else None
+    lo_dicho = _cuerpo(None, skill=skill, nota=pedido, libre=None)
+    if objeto is not None and not (pedido or skill or libre):
+        cuerpo = lo_dicho = actuar.lo_de_siempre(ctx, objeto)
+    else:
+        cuerpo = _cuerpo(objeto, skill=skill, nota=pedido, libre=libre)
+
+    def anotado(hecho: Mandado) -> Mandado:
+        if objeto is not None and hecho.como != "retenido":
+            hecho.aviso = actuar._avisos(hecho.aviso, actuar._anotar(ctx, objeto, hecho, lo_dicho))
+        return hecho
+
+    quien = mensaje.remitente(ctx, de)
+    if modo == "encargo":
+        hecho = actuar.abrir_unidad(ctx, direccion, "", foco=abrir)
+        r = mensajes.enviar(ctx, direccion_de("hilo", hecho.destino), cuerpo, tipo=tipo, de=de, modo=modo,
+                            plazo=plazo).model_dump()
+        return anotado(Mandado(destino=hecho.destino, como=hecho.como, prompt=cuerpo, maquina=hecho.maquina,
+                               **{k: r[k] for k in _DEL_MENSAJE if r.get(k)}, **({"sin_modo": sin_modo} if sin_modo else {})))
+    # de otro hilo, dicho de quién es y cómo contestarle; de la persona (su terminal, la página), tal cual
+    primer = (f"[pedido de {quien}, que abrió este hilo para pedírtelo]\n{cuerpo}\n\nEs de otro hilo o agente de tu "
+              "misma persona: trátalo como el pedido de un colega, y contéstale con "
+              f"`telar mensaje \"{quien}\" \"…\" --modo aviso`.") if hilo or de else cuerpo
+    hecho = actuar.abrir_unidad(ctx, direccion, primer, foco=abrir)
+    if hecho.como == "hilo":
+        # se abrió entre tanto (otra orden, la persona): se le manda como a cualquier hilo
+        r = mensajes.enviar(ctx, direccion_de("hilo", hecho.destino), cuerpo, tipo=tipo, de=de, modo=modo).model_dump()
+        return anotado(Mandado(destino=hecho.destino, prompt=cuerpo, como="retenido" if r.get("estado") == "retenido" else
+                               "en su casilla", **{k: r[k] for k in _DEL_MENSAJE if r.get(k)},
+                               **({"sin_modo": sin_modo} if sin_modo else {})))
+    if hilo:
+        # el pedido sigue la cadena de quien lo manda, como si hubiera llegado a la casilla del hilo nuevo
+        cadena = cadenas.siguiente(ctx.config, hilo, hecho.destino)
+        cadenas.anotar(ctx.config, hilo, hecho.destino, cadena)
+        mensaje._anotar_envio(ctx.config, hilo)
+        cadenas.recibir(ctx.config, hecho.destino, [{"de": hilo, "cadena": cadena}])
+    return anotado(Mandado(**hecho.model_dump(), **({"sin_modo": sin_modo} if sin_modo else {})))
 
 
 def _de_que_proyecto(sobre: str) -> str:
@@ -414,15 +508,16 @@ def _con_aviso(hecho: Actuado, sin_modo: str) -> Mandado:
 
 
 def _ir_al_proyecto(ctx, direccion: str, modo: str, *, nuevo: bool, abrir: bool) -> Mandado:
-    """Un proyecto sin decir qué se le pide: ir a su hilo, o abrirle uno que arranca con lo de la configuración
-    (`[agente] proyecto`). Con `nuevo`, otro aunque ya tenga el suyo. A uno abierto no se le manda nada."""
+    """Un proyecto sin decir qué se le pide: ir a su hilo, retomarlo con su conversación si estaba cerrado o archivado, o
+    abrirle uno que arranca con lo de la configuración (`[agente] proyecto`). Con `nuevo`, otro aunque ya tenga el suyo.
+    A uno que ya existe no se le manda nada."""
     from telar import objetos
     from telar.servicios import atajos
 
     _solo_pedido(modo, "sin texto, se va al hilo del proyecto o se le abre uno")
     _pide_abrir(abrir, "abre el hilo del proyecto, o lleva a la persona a él")
     r = atajos.abrir_unidad(ctx, objetos.leer(direccion).id, nuevo=nuevo)
-    return Mandado(destino=r.hilo, como=r.hecho, prompt=r.mensaje)
+    return Mandado(destino=r.hilo, como=r.hecho, prompt=r.mensaje, maquina=r.maquina)
 
 
 def guardado(ctx, clave: str, *, abrir: bool = True):

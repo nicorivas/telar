@@ -246,7 +246,7 @@ deCero();
     const cuenta = () => todo.raiz.textContent.replace(/\s+/g, ' ');
     assert.match(cuenta(), /3/);
     assert.match(tactica.raiz.textContent, /faro/i, 'la cuenta, por el nombre del proyecto');
-    assert.match(tareas.raiz.textContent, /faro/);
+    assert.ok(tareas.raiz.querySelector('.tarea[data-secproynombre*="faro" i]'));
 
     // cambia el nombre de uno y llega otro
     pedidos = []; todo.pintadas = tactica.pintadas = tareas.pintadas = 0;
@@ -254,7 +254,7 @@ deCero();
     avisar();
     await tanda();
     assert.equal(listas().length, 1);
-    assert.match(cuenta(), /4/); assert.match(tactica.raiz.textContent, /Faro del Norte/); assert.match(tareas.raiz.textContent, /Faro del Norte/);
+    assert.match(cuenta(), /4/); assert.match(tactica.raiz.textContent, /Faro del Norte/); assert.ok(tareas.raiz.querySelector('.tarea[data-secproynombre="Faro del Norte"]'));
     assert.deepEqual([todo, tactica, tareas].map(t => t.pintadas), [1, 1, 1]);
 
     // ninguna a la vista (otra pantalla, o el dashboard tapado por un hilo): nada

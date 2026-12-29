@@ -71,6 +71,8 @@ CATALOGO: tuple[Ajuste, ...] = (
     Ajuste("columnas", "terminal", "ancho", (), "columnas de 40 a 400, o 0: todo"),
     Ajuste("posicion", "terminal", "posición", ("izquierda", "centro", "derecha")),
     Ajuste("fondo", "terminal", "fondo", (), "ninguno (el fondo del tema), #rrggbb, imagen:… o un módulo"),
+    Ajuste("hilos", "hilos", "la lista de hilos", ("bandeja", "todos"),
+           "bandeja: a la vista solo los que te esperan, y los demás plegados detrás de contadores; todos: la lista entera"),
     Ajuste("etiquetas", "hilos", "solo con las etiquetas", (),
            "los hilos con alguna de estas etiquetas (trabajo, personal…); vacío: todos"),
     Ajuste("sin_etiqueta", "hilos", "los sin etiqueta", ("se-ven", "no-se-ven"), "con un filtro de etiquetas puesto"),
@@ -115,8 +117,8 @@ TERMINAL = ("columnas", "posicion", "fondo")
 #: es un modo: no se elige, no sale en la banda ni en ⚙ modos
 BASE: dict = {
     "barra": "abierta", "lado": "abierto", "cabecera": "visible", "acciones": "visible", "escribir": "oculta",
-    "pantalla_completa": "no", "etiquetas": "", "sin_etiqueta": "se-ven", "agentes": "", "proyectos": "", "negocios": "",
-    "iniciativas": "", "agrupar_iniciativas": "", "area": "", "glifos": "no", "estilo": "base", "iconos": "simbolos",
+    "pantalla_completa": "no", "hilos": "bandeja", "etiquetas": "", "sin_etiqueta": "se-ven", "agentes": "", "proyectos": "",
+    "negocios": "", "iniciativas": "", "agrupar_iniciativas": "", "area": "", "glifos": "no", "estilo": "base", "iconos": "simbolos",
     "campo": "", "filas": "tactica, decisiones, calendario", "mundo": "", "avisos": "todos", "aviso_version": "visible",
     "tema": "telar", "densidad": "auto", "icono": ""}
 

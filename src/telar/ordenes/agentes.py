@@ -285,7 +285,7 @@ def _eliminar(verbo: str, argv: list[str], ctx) -> int:
         if respuesta.strip().lower() not in ("s", "si", "sí", "y", "yes"):
             print("no se tocó nada")
             return 1
-    # sus hilos (el suyo, los que declara y sus hijos «Agente › …»), al archivo con su conversación: se cierran donde
+    # sus hilos (el suyo, los que declara y los de sus tareas, «Agente › …»), al archivo con su conversación: se cierran donde
     # vivan (en otra máquina, por el bus) y se pueden retomar
     from telar import hijos
 

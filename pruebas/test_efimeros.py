@@ -140,6 +140,34 @@ class Prompt(Prueba):
         self.assertIsNone(efimeros.json_efimero(r))
         self.assertEqual(efimeros.al_prompt(self.config, "Faro", "otra"), "")
 
+    def test_lo_que_claude_code_manda_solo_no_es_la_persona(self):
+        efimeros.anotar(self.est, "Faro", por="a mano")
+        for prompt in ("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>",
+                       "Another Claude session sent a message:\n<agent-message from=\"a1\">listo</agent-message>",
+                       "<agent-message from=\"a1\">listo</agent-message>",
+                       "<cross-session-message from=\"x\">hola</cross-session-message>"):
+            self.assertEqual(efimeros.al_prompt(self.config, "Faro", prompt), "", prompt)
+            self.assertTrue(efimeros.es(self.registro()), prompt)
+        self.assertEqual(efimeros.al_prompt(self.config, "Faro", "qué es <task-notification>?"), "dejó de ser efímero")
+
+    def test_un_cron_o_un_loop_que_suena_no_es_la_persona(self):
+        from telar.ordenes import agente as orden_agente
+
+        archivo = self.tmp / "s1.jsonl"
+        archivo.write_text("".join(json.dumps(
+            {"type": "assistant", "timestamp": "2027-01-15T12:00:00Z", "message": {"content": [
+                {"type": "tool_use", "name": nombre, "input": {"prompt": prompt}}]}}) + "\n"
+            for nombre, prompt in (("CronCreate", "mira el faro"), ("ScheduleWakeup", "/loop mira la lámpara"))),
+            encoding="utf-8")
+        efimeros.anotar(self.est, "Faro", por="a mano")
+        ctx = SimpleNamespace(config=self.config)
+        for prompt, sigue in (("mira el faro", True), ("/loop mira la lámpara", True), ("mira el muelle", False)):
+            carga = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": prompt, "transcript_path": str(archivo)})
+            with mock.patch.dict(os.environ, {"TELAR_HILO": "Faro"}), mock.patch("sys.stdin", io.StringIO(carga)), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO):
+                orden_agente._casilla(ctx)
+            self.assertEqual(efimeros.es(self.registro()), sigue, prompt)
+
     def test_el_aviso_es_el_de_la_casilla(self):
         self.assertEqual(efimeros._AVISO, casilla.AVISO)
 
@@ -163,12 +191,37 @@ class Prompt(Prueba):
                 orden_agente._casilla(ctx)
         self.assertEqual(self.registro()["deja"]["porque"], "la persona le escribió")
 
+    def test_lo_que_la_persona_le_manda_desde_otra_maquina_llega_a_su_casilla(self):
+        efimeros.anotar(self.est, "Faro", por="tarea T45", con_encargo=True)
+        casilla.dejar(self.config, "Faro", {"id": "m1", "texto": "hola", "de": "Telar"})
+        self.assertTrue(efimeros.es(self.registro()), "un mensaje de otro hilo no es la persona")
+        casilla.dejar(self.config, "Faro", {"id": "m2", "texto": "hola", "de": "el dashboard", "tipo": "persona"})
+        self.assertEqual(self.registro()["deja"]["porque"], "la persona le escribió")
+
     def test_renombrar_y_olvidar_lo_llevan(self):
         efimeros.anotar(self.est, "Faro", por="a mano")
         self.est.renombrar("Faro", "Faro 2")
         self.assertIn("Faro 2", efimeros.todos(self.est))
         self.est.olvidar("Faro 2")
         self.assertEqual(efimeros.todos(self.est), {})
+
+
+# ── si termina pidiéndole algo a la persona ──────────────────────────────────
+
+class PideAlgo(unittest.TestCase):
+    def test_lo_que_pide(self):
+        for texto in ("Lo dejé listo.\n\n¿Lo mando?", "Hay dos panaderías abiertas. Si me dices «sí», encargo en la primera.",
+                      "¿Cuál prefieres?\n\n- la primera\n- la segunda\n\nLas dos abren a las ocho.",
+                      "Falta la dirección: respóndeme con ella y sigo.", "**¿La cierro?**"):
+            self.assertTrue(efimeros.pide_algo(texto), texto)
+
+    def test_lo_que_no(self):
+        for texto in ("", "Revisé el correo: nada nuevo.", "Cerré la tarea y la anoté en su historia.",
+                      "Dejé este borrador:\n\n> Hola, ¿puedes venir el martes?\n\nEstá sin enviar.",
+                      "Lo busqué con `https://ejemplo.com/?q=pan` y https://ejemplo.com/?q=pan y no está.",
+                      "Quedó así:\n\n```\n¿seguro? [s/n]\n```",
+                      "¿Qué cambió? Tres archivos.\n\nEl primero, el índice.\n\nEl segundo, la portada.\n\nEl tercero, el pie."):
+            self.assertFalse(efimeros.pide_algo(texto), texto)
 
 
 # ── lo que queda pendiente ───────────────────────────────────────────────────
@@ -249,6 +302,38 @@ class Declarar(Prueba):
             with self.assertRaises(periodicos.ErrorDePeriodicos) as e:
                 periodicos.leer(ruta)
             self.assertIn(dice, str(e.exception))
+
+    def test_de_fabrica_es_efimero_el_que_abre_un_hilo(self):
+        ruta = self.tmp / "periodicos.toml"
+        cron = 'cuando = "0 9 * * *"\n'
+        ruta.write_text(f'[calla]\n{cron}mensaje = "/x"\n\n[si]\n{cron}mensaje = "/x"\nefimero = true\n\n'
+                        f'[no]\n{cron}mensaje = "/x"\nefimero = false\n\n[orden]\n{cron}comando = "ls"\n\n'
+                        f'[encarga]\n{cron}mensaje = "/x"\nagente = "secretaria"\n')
+        a = periodicos.leer(ruta)
+        espera = {"calla": True, "si": True, "no": False, "orden": False, "encarga": False}
+        self.assertEqual({p.nombre: p.se_cierra for p in a.procesos}, espera)
+        # lo que se dijo queda escrito, y lo que no, tampoco: guardar otro proceso no lo decide por la persona
+        periodicos.escribir(ruta, a)
+        self.assertEqual({p.nombre: p.efimero for p in periodicos.leer(ruta).procesos},
+                         {"calla": None, "si": True, "no": False, "orden": None, "encarga": None})
+        ctx = SimpleNamespace(config=config_de(self.tmp))
+        self.assertEqual({p["nombre"]: p["efimero"] for p in periodicos.resumen(ctx, a)}, espera)
+        # de encargar a un agente a abrir un hilo, y de vuelta
+        self.assertTrue(periodicos.cambiar(a, "encarga", agente="").se_cierra)
+        self.assertFalse(periodicos.cambiar(a, "si", agente="secretaria").se_cierra)
+        for cuerpo, vale in (({"mensaje": "/x"}, True), ({"mensaje": "/x", "efimero": False}, False), ({"comando": "ls"}, False)):
+            self.assertEqual(disparadores.uno("x", {"cuando": "0 9 * * *", **cuerpo}).proceso().se_cierra, vale)
+
+    def test_el_periodico_que_dice_que_no_queda_abierto(self):
+        config = config_de(self.tmp)
+        ctx, ahora = SimpleNamespace(config=config), datetime(2027, 1, 15, 9, 0)
+        for efimero, anotado in ((None, True), (False, False)):
+            p = periodicos.Proceso(nombre="correo", cuando="0 9 * * *", mensaje="/correo", hilo=f"✉ {efimero}", efimero=efimero)
+            with mock.patch("telar.movil.hilos", return_value=[]), mock.patch("telar.movil.crear"), \
+                    mock.patch("telar.encargos.liberar"), mock.patch("telar.agente.lanzar.anotar"):
+                codigo, dice, nombre = periodicos._abrir_hilo(ctx, p, self.tmp, ahora)
+            self.assertEqual((codigo, "efímero" in dice), (0, anotado), dice)
+            self.assertEqual(nombre in efimeros.todos(mod_estado.abrir(config)), anotado)
 
     def test_en_los_disparadores_de_reloj_y_de_cambio(self):
         from telar.config import ErrorDeConfig
@@ -377,6 +462,62 @@ class ConMux(Prueba):
             self.config, self.telar(), tabla=self.tabla, vistos={}, completo=True))
         self.assertEqual(r["Faro"], {"cerraria": False, "motivo": "1 mensaje(s) en su casilla"})
         self.assertNotIn("Molino", r)
+
+    def con_respuesta(self, texto: str, por: str = "tarea T45") -> None:
+        """«Faro», que abrió `por`, terminó con esta respuesta, en una conversación con un id de verdad."""
+        self.est.colgar("Faro", "")
+        efimeros.anotar(self.est, "Faro", por=por)
+        sid = "0000aaaa-faro"
+        self.est.anotar_sesion("Faro", sid, panel="%1")
+        self.est.anotar_atencion("Faro", Atencion.TERMINO, datetime.now() - timedelta(minutes=10))
+        archivo = self.tmp / "claude-config" / "projects" / "p" / f"{sid}.jsonl"
+        archivo.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in (
+            {"type": "user", "message": {"content": "¿alcanza para dos?"}},
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": texto}]}})), encoding="utf-8")
+        os.utime(archivo, (time.time() - 600, time.time() - 600))
+        self.tabla[101] = dormir.Proceso(101, 100, time.time() - 600, ("claude", "--resume", sid))
+
+    def test_el_que_termina_pidiendole_algo_a_la_persona_se_queda_y_la_lista_lo_muestra(self):
+        from telar import bandeja
+
+        self.con_respuesta("Alcanza para uno.\n\nSi me dices «sí», encargo otro.")
+        explica = lambda: efimeros.explicar(self.config, self.telar(), observaciones=dormir.observar(  # noqa: E731
+            self.config, self.telar(), tabla=self.tabla, vistos={}, completo=True))["Faro"]
+        self.assertEqual(explica(), {"cerraria": False, "motivo": efimeros.PIDIO})
+        self.assertTrue(efimeros.es(efimeros.todos(self.est)["Faro"]), "explicarlo no cambia nada")
+        cambios = efimeros.mirar(self.config, self.telar(), tabla=self.tabla, vistos={})
+        self.assertEqual(cambios, [f"«Faro» ya no es efímero: {efimeros.PIDIO}. Se queda abierto"])
+        self.assertEqual((self.mux.cerrados, "Faro" in self.est.archivados()), ([], False))
+        registro = efimeros.todos(self.est)["Faro"]
+        self.assertEqual(registro["deja"]["porque"], efimeros.PIDIO)
+        # terminó y ella no lo ha visto: ahora sí espera
+        fila = {"nombre": "Faro", "atencion": "termino", "sin_ver": True, "vivo": True}
+        self.assertEqual(bandeja.de_uno({**fila, "efimero": efimeros.json_efimero(registro)})["por"], ["respuesta"])
+        self.assertEqual(efimeros.mirar(self.config, self.telar(), tabla=self.tabla, vistos={}), [], "una sola vez")
+
+    def test_el_que_no_le_pide_nada_se_cierra(self):
+        self.con_respuesta("Alcanza para dos.")
+        self.assertEqual(len(efimeros.mirar(self.config, self.telar(), tabla=self.tabla, vistos={})), 1)
+        self.assertEqual(self.mux.cerrados, ["@1"])
+
+    def test_solo_el_de_una_tarea_el_de_un_periodico_o_un_hijo_se_cierra_igual(self):
+        for por in ("periódico ronda", "Telar"):
+            with self.subTest(por):
+                self.mux.ventanas["@1"] = "Faro"
+                self.mux.cerrados.clear()
+                self.est.desarchivar("Faro")
+                self.con_respuesta("¿Qué quedó sin mirar hoy?", por=por)
+                cambios = efimeros.mirar(self.config, self.telar(), tabla=self.tabla, vistos={})
+                self.assertEqual((len(cambios), self.mux.cerrados), (1, ["@1"]), cambios)
+                self.assertIn("Faro", self.est.archivados())
+
+    def test_su_contexto_le_dice_donde_dejar_lo_que_necesite(self):
+        from telar.ordenes import agente as orden_agente
+
+        self.assertEqual(orden_agente._como_efimero(self.est, "Faro"), [], "el de un hijo lo lee su padre")
+        self.est.colgar("Faro", "")
+        self.assertIn("telar decisiones nueva", orden_agente._como_efimero(self.est, "Faro")[0])
+        self.assertEqual(orden_agente._como_efimero(self.est, "Molino"), [])
 
     def test_telar_hilo_efimero_y_no(self):
         from telar.ordenes import hilo as orden_hilo

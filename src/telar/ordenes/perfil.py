@@ -29,6 +29,10 @@ def main(argv: list[str], ctx) -> int:
     perfil = ctx.perfil
     raiz = ctx.config.raiz
     alcance = {a.nombre: [str(d) for d in a.documentos(raiz)] for a in perfil.arquetipos}
+    # un `fuera` que no calza con nada no deja afuera a nadie: se avisa, como una clave que no se entiende
+    avisos = [*perfil.avisos, *(f"arquetipos.{a.nombre}.fuera: no calza{'' if len(s) == 1 else 'n'} con nada de {a.ruta}: "
+                                f"{', '.join(s)} (¿cambió de nombre o se fue?)"
+                                for a in perfil.arquetipos if (s := a.fuera_sueltos(raiz)))]
 
     if o.json:
         return _comun.escribir_json(
@@ -39,13 +43,16 @@ def main(argv: list[str], ctx) -> int:
                 "origen": str(perfil.origen) if perfil.origen else "",
                 "raiz": str(raiz),
                 # lo que dice y este telar no entiende (una clave que no conoce): se dejó fuera
-                "avisos": list(perfil.avisos),
+                # y un `fuera` que no calza con nada
+                "avisos": avisos,
                 "arquetipos": [
                     {
                         "nombre": a.nombre,
                         "descripcion": a.descripcion,
                         "ruta": a.ruta,
                         "documento": a.documento,
+                        # lo que calza con la ruta y no es unidad de este arquetipo
+                        "fuera": list(a.fuera),
                         "por_carpeta": a.por_carpeta,
                         # si sus unidades son programas (telar.programas): no salen en la lista de proyectos
                         "programa": a.programa,
@@ -89,7 +96,7 @@ def main(argv: list[str], ctx) -> int:
         print(_comun.tenue("  los pendientes, la primera lista de casillas. Ver docs/perfil.md."))
     else:
         print(_comun.fuerte(perfil.nombre or "sin nombre") + _comun.tenue(f"  ·  {perfil.origen}"))
-    for x in perfil.avisos:
+    for x in avisos:
         print(_comun.tenue(f"  aviso: {x}"))
 
     for a in perfil.arquetipos:
@@ -99,6 +106,8 @@ def main(argv: list[str], ctx) -> int:
         print(f"  {_comun.fuerte(a.nombre)}  {_comun.tenue(a.ruta)}  ({cuantos}{' · programas' if a.programa else ' · fuera de las listas' if a.fuera_de_listas else ''})")
         if a.descripcion:
             print(f"    {a.descripcion}")
+        if a.fuera:
+            print(f"    {'fuera':<12} " + _comun.tenue(", ".join(a.fuera)))
         for s in a.secciones:
             marcas = " · ".join(
                 filter(None, [s.tipo, "requerida" if s.requerida else "", f"máx {s.maximo}" if s.maximo else ""])

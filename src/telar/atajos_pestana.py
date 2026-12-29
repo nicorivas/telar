@@ -38,6 +38,7 @@ DE_TELAR: dict[str, str] = {
     "⌘K": "el buscador",
     "⌘M": "los mundos",
     "⌥M": "los modos",
+    "⌥H": "la barra de mensaje",
     "⌥⇧F": "foco y vuelta",
     "⌥⇧M": "el modo siguiente",
     **{f"⌥⇧{n}": "cambiar de modo" for n in range(10)},

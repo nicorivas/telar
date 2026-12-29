@@ -41,6 +41,8 @@ export interface Casilla {
     rapidas?: Rapida[];
     /** solo dice de qué son sus rápidas (el tamaño: rápida, larga), como el ícono padre del orden: no se aprieta */
     padre?: boolean;
+    /** algo que conviene saber antes de apretarla, al lado del ícono y tenue («su negocio: Ana Pérez», junto a asignar) */
+    dice?: string;
     /** su tecla, si la tiene (en «tareas»: ⏎ ver, h hecha, p posponer, a asignar): a la vista junto al ícono, como una
      *  tecla, y en el globo. La atiende quien pone las casillas */
     tecla?: string;
@@ -79,8 +81,8 @@ function rapida(p: PropsCasillas, c: Casilla, r: Rapida): string {
 
 function casilla(p: PropsCasillas, c: Casilla): string {
     const tecla = c.tecla ? `<kbd class="casilla-tecla">${esc(c.tecla)}</kbd>` : '';
-    const dentro = `<span class="i">${c.icono}</span>${tecla}<span class="casilla-nombre">${esc(c.nombre)}</span>`;
-    const globo = `${c.nombre}${c.tecla ? ` (${c.tecla})` : ''}: ${c.ayuda}`;
+    const dentro = `<span class="i">${c.icono}</span>${tecla}<span class="casilla-nombre">${esc(c.nombre)}</span>${c.dice ? `<span class="casilla-dice">${esc(c.dice)}</span>` : ''}`;
+    const globo = `${c.nombre}${c.tecla ? ` (${c.tecla})` : ''}: ${c.ayuda}${c.dice ? `\n${c.dice}` : ''}`;
     const boton = c.padre
         ? `<span class="casilla padre" style="--casilla-c: var(--${esc(c.color)})"${atributo('title', globo)}>${dentro}</span>`
         : `${marca(p, 'casilla', c.valor, c.color, globo)}${dentro}</a>`;

@@ -12,7 +12,7 @@
   .lado-divisor { align-self: stretch; background: var(--linea); }
   /* quieto mientras la lista corre, entre la barra de la pantalla y el pie, con su propio scroll si no cabe */
   #tarea-lado { position: sticky; top: var(--pantalla-barra-alto); min-width: 0; overflow-y: auto; white-space: normal;
-    max-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+    max-height: calc(100cqh - 2 * var(--pantalla-barra-alto)); }
   /* cerrado, sin elegida, o con la lista vacía por un filtro: la lista a todo el ancho */
   .tareas-dos:is(:not(:has(#tarea-lado > .det-cab)), :not(:has(#tareas-t > .tarea:not([hidden])))) {
     grid-template-columns: minmax(0, 1fr);

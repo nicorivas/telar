@@ -25,6 +25,7 @@ El esquema entero está en `docs/perfil.md`, y esa página manda.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -107,7 +108,8 @@ class Arquetipo:
 
     `ruta` es un glob relativo a la raíz. Si termina en `/`, cada coincidencia es
     una carpeta y el documento es `documento` dentro de ella; si no, cada
-    coincidencia es el documento mismo.
+    coincidencia es el documento mismo. `fuera` son las coincidencias que no son
+    unidades de este arquetipo (rutas o globs, relativos a la raíz como `ruta`).
     """
 
     nombre: str
@@ -124,6 +126,10 @@ class Arquetipo:
     #: los campos que se cambian desde telar en una unidad de este tipo (`campos`, telar.campos.Campo): su estado, su
     #: responsable, su plazo… Vacío: ninguno (el `estado` de una iniciativa sale de `[iniciativas]`, telar.campos)
     campos: tuple = ()
+    #: los que telar le pondría sin que los declare y este apaga (`prioridad: false`, telar.campos.apagados)
+    apagados: tuple[str, ...] = ()
+    #: los que declara con algo que este telar no conoce: no se leen ni se cambian (telar.campos.de_perfil)
+    ignorados: tuple[str, ...] = ()
     #: las `areas` del perfil que lo declara: son el campo `area` de sus unidades, y de las de ningún otro perfil
     #: (telar.campos, `de_areas`). Textos, o telar.campos.Opcion si salen de un archivo del repositorio
     areas: tuple = ()
@@ -135,6 +141,9 @@ class Arquetipo:
     #: el `montaje` del perfil que lo declara: dónde monta su repositorio los clones de los repositorios que nombran
     #: sus unidades (telar.repositorios), un patrón con `{nombre}`; "" si no lo dice
     montaje: str = ""
+    #: las carpetas (o documentos, si `ruta` no termina en `/`) que calzan con `ruta` y no son unidades de este arquetipo:
+    #: rutas o globs relativos a la raíz, sin `/` al final. Si otro arquetipo las toma, son de ese
+    fuera: tuple[str, ...] = ()
 
     @property
     def fuera_de_listas(self) -> bool:
@@ -149,21 +158,41 @@ class Arquetipo:
     def seccion(self, nombre: str) -> Seccion | None:
         return next((s for s in self.secciones if s.nombre == nombre), None)
 
+    def _hallazgos(self, raiz: Path) -> list[Path]:
+        """Lo que calza con `ruta` bajo `raiz`, ordenado: sin mirar `fuera` ni si el documento existe."""
+        patron = self.ruta.rstrip("/") if self.por_carpeta else self.ruta
+        return sorted(Path(raiz).glob(patron))
+
+    def queda_fuera(self, relativa: str) -> bool:
+        """Si una coincidencia de `ruta` (relativa a la raíz) es de las que `fuera` deja afuera."""
+        relativa = relativa.strip("/")
+        return any(calza(f, relativa) for f in self.fuera)
+
+    def fuera_sueltos(self, raiz: Path) -> list[str]:
+        """Los de `fuera` que no calzan con nada de lo que alcanza `ruta`: no dejan afuera a nadie (`telar perfil` lo avisa)."""
+        if not self.fuera:
+            return []
+        raiz = Path(raiz)
+        hay = [h.relative_to(raiz).as_posix() for h in self._hallazgos(raiz)]
+        return [f for f in self.fuera if not any(calza(f, h) for h in hay)]
+
     def documentos(self, raiz: Path) -> list[Path]:
         """Los documentos de este arquetipo bajo `raiz`, ordenados y existentes.
 
-        No lee ninguno: resuelve el glob y filtra lo que no está, y lo que vive en una
-        carpeta que empieza con `_` o `.`. Parsear es de otro módulo; esto solo dice
-        dónde mirar.
+        No lee ninguno: resuelve el glob y filtra lo que no está, lo que vive en una
+        carpeta que empieza con `_` o `.` y lo que el arquetipo deja afuera (`fuera`).
+        Parsear es de otro módulo; esto solo dice dónde mirar.
         """
         raiz = Path(raiz)
-        patron = self.ruta.rstrip("/") if self.por_carpeta else self.ruta
         salida: list[Path] = []
-        for hallazgo in sorted(raiz.glob(patron)):
+        for hallazgo in self._hallazgos(raiz):
+            relativa = hallazgo.relative_to(raiz)
             # `_perdidos/`, `.git/`: lo que empieza con _ o . es de la casa, no una unidad
             # de trabajo. Y además telar reserva las claves con _ en su estado, así que un
             # hilo así llamado perdería su conversación al archivarlo.
-            if any(parte.startswith(("_", ".")) for parte in hallazgo.relative_to(raiz).parts):
+            if any(parte.startswith(("_", ".")) for parte in relativa.parts):
+                continue
+            if self.fuera and self.queda_fuera(relativa.as_posix()):
                 continue
             destino = hallazgo / self.documento if self.por_carpeta else hallazgo
             if destino.is_file():
@@ -309,6 +338,30 @@ def _mapa(valor: object, contexto: str) -> dict:
     return valor
 
 
+def calza(patron: str, ruta: str) -> bool:
+    """Si una ruta calza con un glob, las dos desde la raíz y sin `/` al final: `*` y `?` no cruzan un `/`; `**/` es
+    cualquier camino, también ninguno. El mismo de la `fuera` de `.telar/tareas.yaml` (telar.tareas_de_carpeta)."""
+    partes = re.split(r"(\*\*/|\*|\?)", patron.strip("/"))
+    regla = "".join({"**/": "(?:[^/]+/)*", "*": "[^/]*", "?": "[^/]"}.get(p, re.escape(p)) for p in partes)
+    return re.fullmatch(regla, ruta.strip("/")) is not None
+
+
+def _fuera(valor: object, contexto: str) -> tuple[str, ...]:
+    """La `fuera` de un arquetipo: una ruta o una lista de rutas o globs, relativas a la raíz y sin salir de ella."""
+    if valor is None:
+        return ()
+    lista = [valor] if isinstance(valor, str) else valor
+    if not isinstance(lista, list):
+        raise ErrorDePerfil(f"{contexto}: se esperaba una lista de rutas, llegó {valor!r}")
+    salida = []
+    for x in lista:
+        x = _texto(x, contexto).strip()
+        if x.startswith("/") or ".." in Path(x).parts:
+            raise ErrorDePerfil(f"{contexto}: {x!r} debe ser relativa a la raíz y no salir de ella")
+        salida.append(x.strip("/"))
+    return tuple(dict.fromkeys(salida))
+
+
 def _sobran(cuerpo: dict, conocidas: set[str], contexto: str, avisos: list[str] | None) -> None:
     """Las claves de `cuerpo` que este telar no conoce: un aviso (en `avisos`), no un error. Un perfil escrito para un telar
     más nuevo (con una clave que llegó después) se lee igual en uno más viejo, sin lo que no entiende. Sin `avisos`, se
@@ -358,7 +411,8 @@ def _arquetipo(nombre: str, cuerpo: object, lector=None, avisos: list[str] | Non
     contexto = f"arquetipos.{nombre}"
     cuerpo = _mapa(cuerpo, contexto)
 
-    _sobran(cuerpo, {"ruta", "documento", "descripcion", "secciones", "etiqueta", "campos", "programa"}, contexto, avisos)
+    _sobran(cuerpo, {"ruta", "documento", "descripcion", "secciones", "etiqueta", "campos", "programa", "fuera"},
+            contexto, avisos)
 
     ruta = _texto(cuerpo.get("ruta"), f"{contexto}.ruta")
     if ruta.startswith("/") or ".." in Path(ruta).parts:
@@ -371,7 +425,8 @@ def _arquetipo(nombre: str, cuerpo: object, lector=None, avisos: list[str] | Non
     from telar import campos as mod_campos
 
     try:
-        campos = mod_campos.leer(cuerpo.get("campos"), f"{contexto}.campos", lector)
+        suyos, apagados = mod_campos.apagados(cuerpo.get("campos"), f"{contexto}.campos")
+        campos, ignorados = mod_campos.de_perfil(suyos, f"{contexto}.campos", lector, avisos if avisos is not None else [])
     except mod_campos.ErrorDeCampos as e:
         raise ErrorDePerfil(str(e)) from e
     programa = cuerpo.get("programa", False)
@@ -385,7 +440,10 @@ def _arquetipo(nombre: str, cuerpo: object, lector=None, avisos: list[str] | Non
         etiqueta=_texto(cuerpo.get("etiqueta", ""), f"{contexto}.etiqueta", obligatorio=False),
         secciones=tuple(_seccion(n, c, avisos, f"{contexto}.") for n, c in secciones.items()),
         campos=campos,
+        apagados=apagados,
+        ignorados=ignorados,
         programa=programa,
+        fuera=_fuera(cuerpo.get("fuera"), f"{contexto}.fuera"),
     )
 
 
@@ -498,6 +556,7 @@ def cargar(raiz: Path, *, ruta: Path | None = None) -> Perfil:
     explicita = ruta is not None
     destino = Path(ruta) if ruta is not None else Path(raiz) / NOMBRE_ARCHIVO
     local = None if explicita else Path(raiz) / NOMBRE_LOCAL
+    anotar(destino, *([local] if local is not None else []))
 
     if not destino.exists():
         if explicita:
@@ -549,6 +608,29 @@ def mezclar(base: dict, encima: dict) -> dict:
     return salida
 
 
+_ANOTADOS = threading.local()
+
+
+def anotar(*archivos) -> None:
+    """Deja dicho que leer el perfil miró esos archivos (existan o no): quien lo guarda (`cargar_todos_y_archivos`) sabe
+    así qué mirar para saber si cambió. Fuera de esa lectura no hace nada."""
+    lista = getattr(_ANOTADOS, "lista", None)
+    if lista is not None:
+        lista.extend(Path(x) for x in archivos)
+
+
+def cargar_todos_y_archivos(config) -> tuple[Perfil, tuple[Path, ...]]:
+    """`cargar_todos` y los archivos que miró para armarlo: los perfiles de cada repositorio (también los que no están) y
+    las listas que nombran (telar.vocabularios). Si ninguno cambió, el perfil sería el mismo."""
+    antes = getattr(_ANOTADOS, "lista", None)
+    _ANOTADOS.lista = []
+    try:
+        perfil = cargar_todos(config)
+        return perfil, tuple(dict.fromkeys(_ANOTADOS.lista))
+    finally:
+        _ANOTADOS.lista = antes
+
+
 def cargar_todos(config) -> Perfil:
     """El perfil de la raíz junto con los de los repositorios de `[repos]` que están dentro de ella.
 
@@ -574,7 +656,8 @@ def cargar_todos(config) -> Perfil:
     if not partes:
         return base
     partes.sort(key=lambda x: x[1].count("/"), reverse=True)
-    arquetipos = [replace(a, ruta=f"{rel}/{a.ruta}", repo=nombre) for nombre, rel, p in partes for a in p.arquetipos]
+    arquetipos = [replace(a, ruta=f"{rel}/{a.ruta}", fuera=tuple(f"{rel}/{f}" for f in a.fuera), repo=nombre)
+                  for nombre, rel, p in partes for a in p.arquetipos]
     acciones, vistas = [], set()
     for a in [x for _, _, p in partes for x in p.acciones] + list(base.acciones):
         if a.nombre not in vistas:

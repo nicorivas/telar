@@ -105,10 +105,8 @@ def escritorio() -> bool:
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and bool(shutil.which("xdg-open"))
 
 
-def pagina_de_aqui() -> str:
-    """La dirección por la que se entra a la página de esta máquina: la que dice el `telar serve` que corre (su `/salud`,
-    por el socket; `web_url` antes que la de su puerto), o la de costumbre (la de su servicio, o la IP de Tailscale en el
-    puerto de siempre)."""
+def _salud() -> dict:
+    """Lo que dice el `telar serve` de aquí en `/salud`, por su socket; {} si no contesta."""
     import http.client
     import json
     import socket
@@ -126,9 +124,31 @@ def pagina_de_aqui() -> str:
         c.request("GET", "/salud")
         r = c.getresponse()
         salud = json.loads(r.read() or b"{}") if r.status == 200 else {}
-        web = str(salud.get("web_url") or salud.get("web") or "")
+        return salud if isinstance(salud, dict) else {}
     except (OSError, ValueError, http.client.HTTPException):
-        web = ""
+        return {}
+
+
+def entrada_de_aqui() -> str:
+    """La dirección por la que la persona entra a la página de esta máquina desde cualquiera de las suyas, para un enlace
+    que se le da: la puerta, en un servidor que tiene una (`entrada` de `/salud` o, si `telar serve` no contesta, la de su
+    servicio); si no, `pagina_de_aqui`."""
+    from telar import instalacion, puerta
+
+    salud = _salud()
+    if salud:
+        return str(salud.get("entrada") or "").rstrip("/") or pagina_de_aqui(salud)
+    como = instalacion.pagina_del_servicio()
+    return como.get("web_url", "").rstrip("/") or puerta.entrada(como.get("web_socket", "")) or pagina_de_aqui(salud)
+
+
+def pagina_de_aqui(salud: dict | None = None) -> str:
+    """La dirección de la página de esta máquina para abrirla en su propio navegador: la que dice el `telar serve` que
+    corre (`salud`, su `/salud`; `web_url` antes que la de su puerto), o la de costumbre (la de su servicio, o la IP de
+    Tailscale en el puerto de siempre). No la de la puerta, que no deja entrar desde el servidor mismo: para un enlace,
+    `entrada_de_aqui`."""
+    salud = _salud() if salud is None else salud
+    web = str(salud.get("web_url") or salud.get("web") or "")
     if web:
         return web.rstrip("/")
     from telar import instalacion

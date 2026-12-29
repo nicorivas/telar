@@ -64,6 +64,7 @@ from pathlib import Path
 
 from telar import agente as mod_agente
 from telar import estado as mod_estado
+from telar import hilo_unidad
 from telar.agente import ErrorDeAgente
 from telar.agente import lanzar
 from telar.agente.base import (
@@ -202,7 +203,23 @@ def _como_agente(ctx, hilo: str) -> list[str]:
         cuando = datetime.fromtimestamp(relevo.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
         lineas.append(f"Tu último relevo (de {cuando}), lo que dejó escrito la conversación anterior al rotar: "
                       f"{relevo}. Si retomas trabajo, léelo primero.")
+    # su hilo de siempre, no el que abrió una tarea o un periódico suyo (telar.jerarquia)
+    if hilo in (a.nombre, a.clave):
+        lineas.append("No tienes subhilos (`telar hilo hijo` se niega): lo de un proyecto se le pide a su hilo (`telar mensaje "
+                      "proyecto:<ruta> \"…\" --modo pedido`), lo de otro oficio a su agente, y lo tuyo lo haces tú.")
     return lineas
+
+
+def _como_efimero(est, hilo: str) -> list[str]:
+    """Una línea si es efímero (telar.efimeros) y nadie lee su última respuesta: que lo que necesite de la persona no quede
+    solo ahí. La de un hijo la lee su padre."""
+    from telar import efimeros
+
+    if mod_estado.es_un_hilo(est.padre(hilo)) or not efimeros.es(efimeros.todos(est).get(hilo)):
+        return []
+    return ["Este hilo se cierra y se archiva solo cuando termines, y tu última respuesta no la lee nadie: lo que necesites de tu "
+            "persona va como decisión (`telar decisiones nueva`) o como nota (`telar nota \"…\"`, que lo deja abierto hasta que "
+            "la vea)."]
 
 
 def _familia(est, hilo: str) -> list[str]:
@@ -211,8 +228,8 @@ def _familia(est, hilo: str) -> list[str]:
     from telar import ramas as mod_ramas
 
     lineas = []
-    # lo mismo que telar.ordenes.hilo.padre_de, sin cargar esa orden: esto corre al empezar cada sesión
-    padre = est.padre(hilo)
+    # lo mismo que telar.ordenes.hilo.padre_que_lee, sin cargar esa orden: esto corre al empezar cada sesión
+    padre = p if mod_estado.es_un_hilo(p := est.padre(hilo)) else ""
     ramas = est.ramas()
     if padre:
         lineas.append(f"Cuelgas de «{padre}», el hilo que te encarga: cuando termines lo suyo, o si necesitas que decida "
@@ -250,7 +267,8 @@ def _familia(est, hilo: str) -> list[str]:
 
         lineas.append("Tus hilos hijos: " + ", ".join(f"«{h}» ({estado(h)})" for h in hijos)
                       + ". Te avisan al terminar un turno; abrir otro: `telar hilo hijo «Nombre» --texto \"…\"` (con "
-                      "`--rama`, en su propio worktree); lo último de uno: `telar hilo leer <hijo>`.")
+                      "`--rama`, en su propio worktree; desde el hilo de un proyecto, uno sin rama se cierra y se archiva "
+                      "solo al terminar, salvo con `--no-efimero`); lo último de uno: `telar hilo leer <hijo>`.")
         if any(h in ramas for h in hijos):
             lineas.append("Los hijos con rama los fusionas tú, no ellos: `telar hilo fusionar «Nombre»` cuando te avisen "
                           "que está lista (`--seguir` si sigue trabajando), o `telar hilo descartar «Nombre»`. Antes, "
@@ -288,6 +306,7 @@ def contexto(ctx) -> str:
     lineas.extend(_como_agente(ctx, hilo))
     # su familia: de quién cuelga y quiénes cuelgan de él (telar hilo padre / hijo)
     lineas.extend(_familia(est, hilo))
+    lineas.extend(_como_efimero(est, hilo))
     # su carpeta: Claude arranca en la raíz, y el CLAUDE.md de la carpeta del hilo no se lee solo (los de más abajo,
     # recién al tocar un archivo de ahí); y el relevo que dejó la conversación anterior (/relevo), si hay
     if vinculo:
@@ -339,9 +358,11 @@ def contexto(ctx) -> str:
     lineas.append("Lo que a tu persona le convenga recordar de esta conversación (una decisión, un dato, un pendiente) "
                   "puedes dejárselo como nota junto a su terminal: `telar nota \"…\"`. No es para hablarle: para eso, tu "
                   "respuesta o un mensaje.")
-    # mostrarle un documento: en la página, donde se comenta (telar.entrega.abrir), no en un file:// sin telar
-    lineas.append("Para mostrarle a tu persona un documento que hiciste (un .html, un .md): `telar abrir <ruta>`, en su "
-                  "navegador, donde lo comenta (lo lees con `telar comentarios`); no uses `open file://…`.")
+    # mostrarle un documento: en la página, donde se comenta (telar.entrega.abrir), no en un file:// sin telar. Y una imagen
+    # (telar.servicios.capturas): la ruta de un temporal no se abre desde el teléfono ni desde otra máquina
+    lineas.append("Para mostrarle a tu persona un documento (.html, .md): `telar abrir <ruta>`, donde lo comenta (`telar "
+                  "comentarios`). Una imagen: `telar mostrar <imagen…>`, con --pie cada una, y dale la URL que imprime; "
+                  "no uses `open file://…` ni rutas del temporal.")
     # las direcciones (telar.objetos): con una forma, un mensaje nombra algo y quien lo lee sabe abrirlo
     # el proyecto, con el de este hilo si tiene: la ruta es la carpeta relativa a la raíz, la misma del vínculo
     from telar.direcciones import direccion_de
@@ -369,12 +390,46 @@ def contexto(ctx) -> str:
                   "(`caduca` o `descartada`, por qué). Si lo deduces, «inferida: …».")
     if linea := _linea_hecho(ctx.config):
         lineas.append(linea)
+    if linea := _linea_productos(ctx.config):
+        lineas.append(linea)
     # lo que cada módulo instalado quiere que su agente sepa (`[contexto]` en su modulo.toml): entero a quien lo pide
     lineas.extend(_de_los_modulos(ctx.config, hilo))
     # lo que la persona ha dicho de qué decide ella: rige desde la próxima sesión, sin esperar a que alguien lo resuma
     if criterios := _criterios(ctx.config):
         lineas.append(criterios)
     return "\n".join(lineas)
+
+
+def _linea_productos(config) -> str:
+    """Si la raíz o un repositorio declara lo que vende (`.telar/productos.yaml`), cómo se llevan sus ideas: lo que decía
+    el contexto del módulo de productos, que telar absorbió (la pestaña «ideas» de proyectos). "" si no declara nada.
+    Sin importar telar.productos (pydantic): corre en el gancho de cada sesión, que no carga lo pesado; los nombres de sus
+    tipos, del archivo mismo."""
+    import yaml
+
+    from telar.perfil import carpeta_de_repo
+
+    tipos: list[str] = []
+    try:
+        carpetas = [Path(config.raiz).expanduser(), *(carpeta_de_repo(config, r) for r in getattr(config, "repos", ()) or ())]
+        for carpeta in carpetas:
+            archivo = carpeta / ".telar" / "productos.yaml"
+            if not archivo.is_file():
+                continue
+            datos = yaml.safe_load(archivo.read_text(encoding="utf-8")) or {}
+            p = datos.get("productos") if isinstance(datos, dict) else None
+            for t in [p] if isinstance(p, dict) else p if isinstance(p, list) else []:
+                if isinstance(t, dict) and t.get("arquetipo"):
+                    tipos.append(str(t.get("nombre") or "productos"))
+    except Exception:  # noqa: BLE001 - sin poder leerlo, el resto del contexto igual
+        return ""
+    if not tipos:
+        return ""
+    return (f"Lo que se vende ({', '.join(dict.fromkeys(tipos))}) tiene un backlog de ideas por producto: `telar productos` "
+            "lo lista; `telar productos crear <producto> \"título\"` y `telar productos cambiar idea:<producto>/<id> --campo "
+            "estado=priorizada` las crean y las mueven, y `telar productos tarea idea:<producto>/<id> \"título\"` abre una tarea "
+            "desde una. Una idea de mejora de un producto va a su backlog, no a la lista de tareas; tu persona las ve en la "
+            "pestaña «ideas» de proyectos.")
 
 
 def _de_los_modulos(config, hilo: str) -> list[str]:
@@ -470,11 +525,12 @@ def _casilla(ctx) -> int:
         from telar import casilla
 
         if evento == "UserPromptSubmit":
-            # un prompt de la persona (ni el primero ni el «↯» de otro hilo): un efímero deja de serlo (telar.efimeros)
+            # un prompt de la persona (ni el primero, ni el «↯» de otro hilo, ni uno automático): un efímero deja de serlo (telar.efimeros)
             try:
                 from telar import efimeros
 
-                efimeros.al_prompt(ctx.config, hilo, str(datos.get("prompt") or ""))
+                efimeros.al_prompt(ctx.config, hilo, str(datos.get("prompt") or ""),
+                                   str(datos.get("transcript_path") or ""))
             except Exception:  # noqa: BLE001 - anotarlo es un extra: el turno sigue igual
                 pass
             # un /relevo de la persona: telar empieza a operar su terminal desde ya (telar.rotacion, la barra lo dice)
@@ -1090,7 +1146,7 @@ def _abrir(o, ctx) -> int:
                                   "detalle": "tiene algo corriendo o más de un panel"})
             continue
         try:
-            lanz = lanzar.para_hilo(ctx.config, h.nombre, h.ruta)
+            lanz = lanzar.para_hilo(ctx.config, h.nombre, hilo_unidad.carpeta(ctx.config, h.ruta))
             tel.mux.abrir_pane(lanz.comando, reemplaza=ocioso, ruta=lanz.carpeta, foco=False)
             lanzar.anotar(ctx.config, h.nombre, lanz, tel.mux)
         except (ErrorDeAgente, ErrorDeMux) as e:

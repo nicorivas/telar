@@ -42,6 +42,7 @@ import { esc } from '../estilo';
 import { I } from '../web/iconos';
 import { item, type Accion, type Pieza, type Tono } from './item';
 import * as S from './senales';
+import { haceTrabajo, piezaTrabajo, senalTrabajo, type Trabajo } from './trabajo';
 import type { Barra } from './pantalla';
 import { tarjetaDeDecision } from './decision';
 import { tarjeta } from './tarjeta';
@@ -56,7 +57,7 @@ export const DISPOSICIONES: readonly { clave: Disposicion; nombre: string; que: 
 ];
 
 /** Cuántas decisiones se ven en Decidir, y cuántas filas en Hacer de lo que tiene un impedimento y de lo de
- *  hoy; lo demás, en «+N más». */
+ *  hoy; lo demás, en «+N más». Lo urgente se ve siempre, aunque pase del tope. */
 export const TOPE_DECIDIR = 3;
 export const TOPE_PEDIDAS = 6;
 export const TOPE_HACER = 3;
@@ -99,6 +100,9 @@ export interface Decision {
     prueba?: string;
     /** de una tarea: lo de su fila de siempre al pasar el mouse (otra fecha), antes de «abrirla donde vive» */
     acciones?: Accion[];
+
+    /** detiene una tarea urgente: el tope de Decidir no la corta */
+    urgente?: boolean;
 
     // ── lo de su línea (`filaDecision`: la de Decidir y la de la pestaña «decisiones») ──
     /** la tarea que detiene; sin ella, de dónde es (su cliente, su proyecto) */
@@ -192,6 +196,10 @@ export interface Quehacer {
     nota?: string;
     /** de una tarea de la persona, por qué no la hace un agente: su categoría en una palabra («pago») y su detalle */
     impedimento?: { que: string; detalle?: string };
+    /** es urgente y de la persona: va primero, y el tope de Hacer no la corta */
+    urgente?: boolean;
+    /** de una tarea: el hilo que la tiene en sus manos (componentes/trabajo.ts) */
+    trabajo?: Trabajo;
     porque?: Porque;
     /** lo que dice al pasar el mouse (si no, el título y la nota) */
     ayuda?: string;
@@ -274,7 +282,7 @@ export interface Tactica {
     ahora: Ahora;
     /** lo que la persona tiene que decidir, ya en su orden */
     decidir: Decision[];
-    /** las tareas que son suyas por un impedimento (y lo que un agente le dejó preparado, de antes), en su orden: primero
+    /** las tareas urgentes suyas, y las que lo son por un impedimento (y lo que un agente le dejó preparado, de antes), en su orden: primero
      *  en Hacer */
     pedidas?: Quehacer[];
     /** los hilos detenidos en su turno (un permiso, una pregunta en vivo): arriba de Decidir */
@@ -493,7 +501,8 @@ export function filaQuehacer(q: Quehacer): string {
         accion: q.clic?.accion ?? (q.tipo === 'tarea' ? 'tactica-tarea' : 'tactica-evento'), datos: { valor: q.clic ? q.clic.valor ?? '' : q.id },
         clases: ['tac-quehacer'],
         ayuda: q.ayuda ?? `${q.titulo}${q.nota ? `\n${q.nota}` : ''}`,
-        inicio: [RANURA[q.tipo]],
+        inicio: [q.trabajo ? { ...senalTrabajo(q.trabajo), hace: haceTrabajo(q.trabajo) } : RANURA[q.tipo]],
+        debajo: q.trabajo ? piezaTrabajo(q.trabajo) : undefined,
         // la hora de una reunión o un bloque; el impedimento o el tamaño de una tarea, delante: se ve aunque el título se corte
         prefijo: q.impedimento ? [{ texto: q.impedimento.que, tono: 'atencion', ayuda: `por qué no la hace un agente: ${q.impedimento.que}${q.impedimento.detalle ? ` · ${q.impedimento.detalle}` : ''}` }]
             : q.hora ? [{ texto: q.hora, tono: 'acento' }] : q.tamano ? [{ texto: q.tamano === 'rapida' ? 'rápida' : 'larga', tono: 'tenue' }] : [],
@@ -511,6 +520,9 @@ const mas = (n: number, de: string, que: string, ayuda: string): string => (n > 
         ayuda })
     : '');
 
+/** Las primeras, hasta el tope, y las urgentes que quedaron más abajo: lo urgente no se esconde en «+N más». */
+const hastaElTope = <T extends { urgente?: boolean }>(xs: readonly T[], tope: number): T[] => xs.filter((x, i) => i < tope || x.urgente);
+
 /** Una fila que dice que no hay nada. */
 export const nada = (texto: string): string => item({ clases: ['tac-nada'], inicio: [null], titulo: texto, apagada: true });
 
@@ -524,8 +536,9 @@ function decidir(t: Tactica): string {
     const n = t.decidir.length;
     const cab = n ? `<div class="tac-cab tac-via-cab" data-accion="tactica-via" data-valor="${DECIDIR.clave}" title="${esc(`${DECIDIR.que}\n\nclic: recorrerlas en «Contestar»`)}">`
         + `<span class="tac-nombre">${DECIDIR.nombre}</span><span class="tac-cuantas">· ${n}</span><span class="tac-tope tac-tecla">${DECIDIR.tecla}</span></div>` : cabecera(DECIDIR.nombre);
-    const filas = n ? t.decidir.slice(0, TOPE_DECIDIR).map(d => filaDecision(d)).join('')
-        + mas(n - TOPE_DECIDIR, DECIDIR.clave, 'en decisiones', 'verlas todas, en la pestaña «decisiones»') : nada('nada por decidir');
+    const vistas = hastaElTope(t.decidir, TOPE_DECIDIR);
+    const filas = n ? vistas.map(d => filaDecision(d)).join('')
+        + mas(n - vistas.length, DECIDIR.clave, 'en decisiones', 'verlas todas, en la pestaña «decisiones»') : nada('nada por decidir');
     const bloque = n || !t.vivo?.length ? `<section class="tac-bloque tac-via tac-via-decidir${n ? '' : ' vacia'}">${cab}${filas}</section>` : '';
     return `<div class="tac-vias">${vivo}${bloque}${paraDespues(t.despues ?? [], abiertas)}${contestadas(t, abiertas)}</div>`;
 }
@@ -555,12 +568,12 @@ const masAqui = (n: number, bloque: string, todas: boolean, que: string): string
     ? item({ accion: 'tactica-cuenta', datos: { valor: todasDe(bloque) }, clases: ['tac-mas'], inicio: [null],
         titulo: todas ? 'menos' : `+${n}${que ? ` ${que}` : ''} más`, ayuda: todas ? 'ver solo las primeras' : 'verlas todas, aquí' }) : '');
 
-/** Hacer: primero lo que es de la persona por un impedimento (destraba a alguien), con él a la vista; después lo de hoy
+/** Hacer: primero lo urgente de la persona y lo que es suyo por un impedimento (destraba a alguien), con él a la vista; después lo de hoy
  *  (la reunión si hay algo que preparar, el bloque del plan, las tareas), hasta el tope y con su tamaño delante; sin plan,
  *  lo dice. Su número cuenta las dos partes, como el de Decidir: lo que se ve y lo de «+N más». */
 function hacer(t: Tactica): string {
     const tu = t.pedidas ?? [];
-    const n = tu.length;
+    const n = tu.length, cortas = hastaElTope(tu, TOPE_PEDIDAS);
     const todas = (t.abiertas ?? []).includes(todasDe(HACER.clave));
     const total = n + t.hacer.length;
     const cab = `<div class="tac-cab" title="${esc(HACER.que)}"><span class="tac-nombre">${HACER.nombre}</span>${total ? `<span class="tac-cuantas">· ${total}</span>` : ''}</div>`;
@@ -572,7 +585,7 @@ function hacer(t: Tactica): string {
     // lo de hoy, bajo lo que tiene un impedimento: con su propia cabecera de grupo
     const hoy = n && filas.length ? item({ variante: 'submenu', clases: ['tac-hoy'], inicio: [null], titulo: 'hoy',
         sufijo: [{ texto: `· hasta ${TOPE_HACER}`, tono: 'tenue' }] }) : '';
-    return `<section class="tac-bloque tac-hacer">${cab}${(todas ? tu : tu.slice(0, TOPE_PEDIDAS)).map(filaQuehacer).join('')}${masAqui(n - TOPE_PEDIDAS, HACER.clave, todas, '')}`
+    return `<section class="tac-bloque tac-hacer">${cab}${(todas ? tu : cortas).map(filaQuehacer).join('')}${masAqui(n - cortas.length, HACER.clave, todas, '')}`
         + `${hoy}${filas.length ? filas.join('') : n ? '' : nada('nada que te toque hoy')}${mas(resto, HACER.clave, 'en tareas', 'verlas todas, en la lista de tareas')}${sinPlan}</section>`;
 }
 

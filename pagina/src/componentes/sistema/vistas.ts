@@ -42,17 +42,18 @@ export const FICHAS: Ficha[] = [
         archivos: ['src/vistas/dashboard/decisiones.ts', 'src/componentes/decisiones.ts'],
     },
     {
-        clave: 'tareas', nombre: 'tareas', nivel: 'vistas', que: 'lo que hay que revisar, y la lista entera a un clic',
+        clave: 'tareas', nombre: 'tareas', nivel: 'vistas', que: 'todas las de la persona en una tabla, de la más importante a la menos',
         pregunta: '¿Qué tengo pendiente, y qué va primero?',
-        abre: 'Abre en la revisión: arriba lo que espera a la persona y los cierres por confirmar; debajo, plegado y por proyecto, lo vencido, lo que no '
-            + 'tiene dueño y lo que no tiene próxima acción. La lista entera, de la más importante a la menos y sin tope, está a un clic. Se elige una, y al pie aparece lo que se le puede hacer y a quién escribirle.',
-        reglas: ['Arriba, el buscador con el orden y los filtros; mundo, área y estado rigen en todos los órdenes. Al pie, las casillas de la elegida y la barra de mensaje.',
-            'La de otra persona lo dice: «→ Ana». La propia no dice nada.',
-            'Por proyecto o por clase (mías, de un agente, cadencia, de otros), va en secciones que se pliegan. Una sola puede quedar abierta.',
+        abre: 'Es una tabla: una fila por tarea y una columna por dato, sin tope. Un clic en el nombre de una columna ordena por ella, y un clic en una celda cambia ese dato. '
+            + 'Un clic en el nombre abre la tarea al lado. Se elige una, y al pie aparece lo que se le puede hacer y a quién escribirle.',
+        reglas: ['Agrupar no es ordenar: parte la tabla en secciones que se pliegan (unidad, responsable, clase o revisión), y adentro de cada una rige la columna.',
+            'La que no está a la vista se cuenta, y se dice por qué.',
+            'Con la tarea abierta al lado, las columnas miden lo mismo y la tabla corre de lado: quedan fijos el nombre y los íconos de la fila.',
             'Un proyecto activo sin un paso con fecha es un «hueco», y un hito cercano dice quién lo prepara o «sin preparar».',
-            'Es igual en el computador y en el teléfono.'],
-        hecho: ['pantalla', 'buscador', 'orden', 'filtros', 'seccion', 'tarjeta', 'fila-tarea', 'pie', 'casillas', 'tarea', 'circulo'],
-        archivos: ['src/vistas/dashboard/lista-tareas.ts'],
+            'En el teléfono, el nombre arriba y los datos debajo, sin columnas.'],
+        hecho: ['pantalla', 'buscador', 'orden', 'filtros', 'tabla', 'seccion', 'tarjeta', 'item', 'fila-tarea', 'pie', 'casillas', 'tarea', 'circulo', 'encabezado', 'senal'],
+        archivos: ['src/vistas/dashboard/lista-tareas.ts', 'src/vistas/dashboard/campos-tareas.ts', 'src/vistas/dashboard/celdas-tarea.ts',
+            'src/vistas/dashboard/tareas-sueltas.ts'],
     },
     {
         clave: 'tarea', nombre: 'la ficha de una tarea', nivel: 'vistas', padre: 'tareas', que: 'una tarea entera, con su historia',
@@ -65,10 +66,19 @@ export const FICHAS: Ficha[] = [
     {
         clave: 'esperando', nombre: 'esperando', nivel: 'vistas', padre: 'tareas', que: 'lo que otros deben, por persona',
         pregunta: '¿Qué me deben, y quién?',
-        abre: 'Lo que se espera de otros se ordena por persona, porque se cobra por persona. Una sección por cada una, y en cada fila cuánto falta para el '
-            + 'plazo, hace cuánto se espera y lo último que pasó.',
-        reglas: ['Sale de las tareas. No hay otra lista de compromisos.'],
-        hecho: ['pantalla', 'seccion', 'buscador', 'filtros', 'item', 'fila-tarea'], archivos: ['src/vistas/dashboard/esperando.ts'],
+        abre: 'Lo que se espera de otros se ordena por persona, porque se cobra por persona. Es la tabla de tareas, con una sección por '
+            + 'persona; suma hace cuánto la tiene otro y, bajo el nombre, lo último que pasó.',
+        reglas: ['Sale de las tareas. No hay otra lista de compromisos.', 'Buscando o filtrando se abren las personas con algo que calza, aunque estén plegadas.'],
+        hecho: ['pantalla', 'seccion', 'buscador', 'filtros', 'tabla', 'item', 'fila-tarea', 'campo-editable', 'tareas', 'tarea'], archivos: ['src/vistas/dashboard/esperando.ts'],
+    },
+    {
+        clave: 'rutinas', nombre: 'rutinas', nivel: 'vistas', padre: 'tareas', que: 'lo que se repite, y si se hizo',
+        pregunta: '¿Qué se me está quedando de lo que se repite?',
+        abre: 'Una rutina se cumple o no se cumple, y la prueba está en otra parte: un archivo, una línea, una tarea cerrada. La vista busca esa prueba en vez de '
+            + 'preguntarle a la persona, y pone cada una en la sección de su estado.',
+        reglas: ['El estado se calcula al leerla. No se guarda.', 'Lo que otro no hizo se ve, y no se cuenta como atraso propio.',
+            'Una que se saltó, con su razón, no se ve como una hecha.', 'Si su prueba no se puede mirar, lo dice. No la da por atrasada.'],
+        hecho: ['pantalla', 'seccion', 'buscador', 'filtros', 'item', 'senal', 'circulo'], archivos: ['src/vistas/dashboard/rutinas.ts', 'src/componentes/rutinas.ts'],
     },
     {
         clave: 'proyectos', nombre: 'proyectos', nivel: 'vistas', que: 'los proyectos por cómo van, y el elegido al lado',
@@ -78,10 +88,10 @@ export const FICHAS: Ficha[] = [
         reglas: ['El estado lo dice su documento o su plazo. La vista no lo inventa.',
             'Donde dos fuentes se contradicen, la fila lo marca.',
             'Los negocios y las iniciativas usan la misma lista, con sus propias secciones.'],
-        hecho: ['pantalla', 'seccion', 'tabla', 'buscador', 'filtros', 'orden', 'item', 'encabezado', 'pestanas', 'campo-editable', 'fila-tarea', 'pie', 'senal', 'circulo', 'tarea', 'tactica', 'modo-mundo'],
+        hecho: ['pantalla', 'seccion', 'tabla', 'buscador', 'filtros', 'orden', 'item', 'encabezado', 'pestanas', 'campo-editable', 'prioridad', 'ir-hilo', 'fila-tarea', 'pie', 'senal', 'circulo', 'tareas', 'tarea', 'tactica', 'modo-mundo'],
         archivos: ['src/vistas/dashboard/proyectos.ts', 'src/vistas/dashboard/iniciativas.ts', 'src/vistas/dashboard/negocios.ts',
             'src/vistas/dashboard/columnas-proyecto.ts', 'src/vistas/dashboard/campos-grupo.ts', 'src/vistas/dashboard/filtros-proyecto.ts',
-            'src/vistas/dashboard/elegir-lista.ts', 'src/vistas/dashboard/plazo-proyecto.ts', 'media/css/proyectos.css'],
+            'src/vistas/dashboard/elegir-lista.ts', 'src/vistas/dashboard/plazo-proyecto.ts', 'src/vistas/dashboard/prioridad-unidad.ts', 'src/vistas/dashboard/hilo-unidad.ts', 'media/css/proyectos.css'],
     },
     {
         clave: 'calendario', nombre: 'calendario', nivel: 'vistas', que: 'el día y la semana, con el plan encima',
@@ -89,15 +99,15 @@ export const FICHAS: Ficha[] = [
         abre: 'El calendario separa lo que no se mueve de lo que uno se reservó. Una cita con otros va llena; un bloque propio, rayado; la rutina, apenas una '
             + 'línea. La semana suma arriba cuánto se va en cada cosa y cuánto queda libre.',
         reglas: ['El día y la semana son dos vistas de lo mismo, en la barra.', 'Una cita sin aceptar va solo con su borde.'],
-        hecho: ['pantalla', 'color', 'recto'],
+        hecho: ['pantalla', 'color', 'recto', 'direccion'],
         archivos: ['src/vistas/dashboard/plan.ts', 'src/vistas/dashboard/semana.ts', 'src/vistas/dashboard/clases.ts', 'media/css/plan.css'],
     },
     {
         clave: 'todo', nombre: 'todo', nivel: 'vistas', que: 'cada fuente entera, y un buscador sobre todas',
         pregunta: '¿Dónde está lo que busco?',
         abre: 'Todo es la vista sin filtros ni topes. Nunca es la de partida y siempre está a un paso. Sin buscar, muestra cada fuente con su cuenta; '
-            + 'buscando, lo hallado en cada una. Lo de otros mundos va al final, y va.',
-        reglas: ['El mundo ordena, no esconde.', 'Lo que no se pudo clasificar se ve siempre, con su marca.'],
+            + 'buscando, lo hallado en cada una. Con un mundo puesto, solo lo suyo.',
+        reglas: ['Lo de otro mundo no se ve ni se cuenta: para verlo, ambos.', 'Lo que no se pudo clasificar se ve siempre, con su marca.'],
         hecho: ['pantalla', 'buscador', 'filtros', 'item', 'senal', 'modo-mundo', 'tactica'],
         archivos: ['src/vistas/dashboard/todo.ts', 'src/componentes/todo.ts'],
     },
@@ -154,7 +164,7 @@ export const FICHAS: Ficha[] = [
             + 'comentarios y con qué se relaciona. Se corrige ahí mismo.',
         reglas: ['En su propia pestaña es la misma vista, a todo el ancho.', 'Seleccionar un tramo ofrece comentarlo.',
             'Mientras se edita, ningún atajo de la página corre.'],
-        hecho: ['ventana', 'pantalla', 'pestanas', 'hoja', 'dormido', 'botones', 'campo'],
+        hecho: ['ventana', 'pantalla', 'pestanas', 'hoja', 'dormido', 'botones', 'campo', 'direccion'],
         archivos: ['src/web/carpeta.ts', 'src/web/documento-lado.ts', 'src/web/comentarios.ts', 'src/web/editar.ts',
             'media/css/documento.css', 'media/css/comentarios.css'],
     },

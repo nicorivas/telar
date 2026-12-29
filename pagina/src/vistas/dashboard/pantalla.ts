@@ -5,41 +5,44 @@
 
 import type * as cli from '../../cli';
 import type { AccionDePantalla, VistaDePantalla } from '../../componentes/pantalla';
+import type { Abierto } from '../../web/barra-unica';
 import { I } from '../../web/iconos';
 import * as ui from '../../web/ui';
 import type { Dia } from './dia';
 import type { Paginas } from './pagina';
 import type { PantallaCalendario } from './plan';
 import type { PantallaProyectos } from './proyectos';
+import type { TareasSueltas } from './tareas-sueltas';
 import type { PantallaTareas } from './tareas';
 import type { MensajeDia, VistaDia } from './vista';
 
 /** Qué se ve en el dashboard. */
 export type NombrePantalla = 'bloque' | 'config' | 'proyectos' | 'seccion' | 'conversacion' | 'equipo' | 'agentes' | 'tarea'
-    | 'revisar' | 'pestana' | 'calendario' | 'tactica' | 'decisiones' | 'todo' | 'esperando';
+    | 'revisar' | 'pestana' | 'calendario' | 'tactica' | 'decisiones' | 'todo' | 'esperando' | 'rutinas';
 
 /** De qué pestaña fija (`dentro` de un bloque, config.DENTRO_DE) es cada pantalla, y con qué acción se vuelve a ella. */
 export const SECCION_DE_PANTALLA: Partial<Record<NombrePantalla, string>> = {
-    revisar: 'tareas', esperando: 'tareas', proyectos: 'proyectos', calendario: 'calendario',
+    revisar: 'tareas', esperando: 'tareas', rutinas: 'tareas', proyectos: 'proyectos', calendario: 'calendario',
 };
 /** Las subpestañas de fábrica de una sección, antes de las de los bloques (`dentro`): [acción que la abre, nombre,
  *  pantalla]. «tareas» abre en «pendientes», todas por importancia (lista-tareas.ts: juntó a foco y a la lista el
- *  14-dic-2026), y «esperando» es lo que otros le deben a la persona (esperando.ts). */
+ *  14-dic-2026), «esperando» es lo que otros le deben a la persona (esperando.ts) y «rutinas», lo que se repite (rutinas.ts). */
 export const SUBPESTANAS: Record<string, [string, string, NombrePantalla][]> = {
-    tareas: [['revisar', 'pendientes', 'revisar'], ['esperando', 'esperando', 'esperando']],
+    tareas: [['revisar', 'pendientes', 'revisar'], ['esperando', 'esperando', 'esperando'], ['rutinas', 'rutinas', 'rutinas']],
 };
 /** El ícono de cada vista de fábrica en la barra de su pantalla (por su nombre), y lo que dice su globo. La de un
  *  módulo (`dentro`) no trae ícono: va con su nombre. */
 export const ICONO_VISTA: Record<string, [string, string]> = {
     pendientes: [I.lista, 'todas las pendientes, por importancia: elige una y abajo están sus acciones'],
     esperando: [I.reloj, 'lo que otros te deben, por persona: lo que espera a alguien y lo delegado'],
+    rutinas: [I.repite, 'lo que se repite, y si se hizo: lo dice su prueba'],
     proyectos: [I.tabla, 'la lista de los proyectos, con su estado y su plazo'],
 };
 
 /** La barra de cada pantalla (componentes/pantalla.ts): su nombre y su tinta, cuando no los dice la pestaña que se ve
  *  (un bloque, la pestaña de un proveedor, una sección: esos los ponen ellos). */
 export const BARRA_DE: Partial<Record<NombrePantalla, [string, string]>> = {
-    revisar: ['tareas', 'cian'], esperando: ['tareas', 'cian'], tarea: ['tareas', 'cian'],
+    revisar: ['tareas', 'cian'], esperando: ['tareas', 'cian'], rutinas: ['tareas', 'cian'], tarea: ['tareas', 'cian'],
     proyectos: ['proyectos', 'verde'], calendario: ['calendario', 'azul'],
     decisiones: ['decisiones', 'amarillo'],
     config: ['configuración', 'dim'], agentes: ['agentes', 'violeta'], equipo: ['equipo', 'cian'],
@@ -85,6 +88,10 @@ export interface Pantalla {
     readonly acciones: Record<string, Accion>;
     /** la pestaña que se marca en la barra mientras se ve (sin esto, la de su nombre): la ficha, la de donde se abrió */
     pestanaMarcada?(): string;
+    /** lo que tiene abierto, para la barra de mensaje de la página (web/barra-unica.ts): la tarea elegida, el proyecto, la
+     *  reunión. Sin esto, o undefined, se habla de la pantalla misma (panel.ts, `abierto`). Cuando cambia sin repintarse,
+     *  avisa con `Tablero.cambioAbierto` */
+    abierto?(): Abierto | undefined;
 }
 
 /** Lo que el núcleo les da a todas. */
@@ -95,8 +102,8 @@ export interface Tablero {
     montar(): void;
     /** se le avisa a la página cuando el dashboard gana el foco o cambia la app que muestra (la barra marca su fila) */
     readonly alCambiarFoco?: (activo: boolean) => void;
-    /** el pie con la barra de mensaje sobre una dirección (la pestaña de un módulo, con lo elegido en su lienzo) */
-    pieDeMensaje?(direccion: string, sobre: string): string;
+    /** cambió lo que la pantalla tiene abierto (`Pantalla.abierto`): la barra de mensaje vuelve a preguntar. Repintar ya avisa */
+    cambioAbierto?(): void;
     /** traerlo al frente si otra pestaña del navegador lo tapa, sin releer */
     alFrente(): void;
     /** la vista montada (vista.ts), para lo que es de una sola pantalla: las cuentas de los proyectos */
@@ -131,6 +138,8 @@ export interface Tablero {
      *  dibuja su fila, el plan del día; cómo se dibuja una página */
     readonly proyectos: PantallaProyectos;
     readonly tareas: PantallaTareas;
+    /** unas tareas donde no hay una lista de ellas (las de un correo) */
+    readonly sueltas: TareasSueltas;
     readonly planes: PantallaCalendario;
     readonly paginas: Paginas;
     /** la ventana de «Contestar» sobre una decisión que espera, con la cola de Decidir: false si ya no está entre las que

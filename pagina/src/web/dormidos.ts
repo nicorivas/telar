@@ -12,7 +12,7 @@
 // lo lee de las fotos que la página ya trae (`fotos`, que pone navegador/app.ts), y despertarlo va a su máquina.
 //
 // Un hilo cerrado no se despierta: se retoma. Salvo el de un agente residente que se abre cuando le llega algo: su
-// conversación deja la caja, y escribirle va como mensaje, que su nodo le entrega abriéndolo (`abreAlEscribir`).
+// conversación deja escribirle en la barra de mensaje, y va como mensaje, que su nodo le entrega abriéndolo (`abreAlEscribir`).
 
 import type { JsonHilo, JsonSeccion } from '../cli';
 import type { DatosDormido } from './dormido';
@@ -47,6 +47,8 @@ export function dormidoAlla(hilo: string, maquina: string, otras: readonly Otra[
 export class Fotos {
     otras: readonly Otra[] = [];
     private oyentes = new Set<() => void>();
+    /** los hilos de todas (para saber de qué mundo es uno que aquí solo se nombra: web/mundo.ts, `seVeNombre`) */
+    hilos(): HiloDeFoto[] { return this.otras.flatMap(m => m.hilos); }
     poner(otras: readonly Otra[]): void {
         this.otras = otras;
         for (const f of this.oyentes) f();

@@ -124,6 +124,8 @@ la llave de `~/.config/telar/panel.llave` (`?k=…` la primera vez; después que
 
   `telar doctor` avisa si Tailscale no la sirve, la pasa a otro puerto o, en macOS, a la IP propia. En el servidor de una puerta (telar.puerta), quien
   administra corre con `--web-socket`, y ahí `--web-url` es la dirección de la puerta: no la uses para esto.
+  Tampoco hace falta para que los enlaces de `telar mostrar` lleven a la puerta: telar la lee de `/etc/telar/puerta.toml`
+  (`url`). Con `--web-url` y `--web-socket` la página deja su puerto, donde `telar desplegar` la comprueba.
 - **Las terminales de los hilos de otra máquina** (un hilo del laptop, visto desde el servidor) se reenvían a
   la página de esa máquina: su dirección viaja en la foto del nodo por el bus, y esa página acepta al
   servidor con el token del bus (`[bus] token`), el secreto que ya comparten las máquinas. Por eso cada

@@ -88,7 +88,8 @@ def lista(ctx, todos) -> dict:
                 proxima = ""
         salida.append({"nombre": d.nombre, "tipo": d.tipo, "cuando": d.cuando, "tecla": d.tecla, "al": d.al,
                        "tema": d.tema, "comando": d.comando, "mensaje": d.mensaje, "agente": d.agente, "hilo": d.hilo,
-                       "max_abiertos": d.max_abiertos, "efimero": d.efimero, "argumentos": list(d.argumentos), "carpeta": d.carpeta,
+                       "max_abiertos": d.max_abiertos, "efimero": d.tipo != "tecla" and d.proceso().se_cierra,
+                       "argumentos": list(d.argumentos), "carpeta": d.carpeta,
                        "descripcion": d.descripcion, "aparece": d.aparece, "activo": d.activo, "proxima": proxima,
                        "ultima": periodicos.ultima(ctx.config, d.nombre) if d.tipo != "tecla" else {}})
     return {"maquina": mod_bus.maquina(ctx.config), "corren_aqui": periodicos.corren_aqui(ctx.config),

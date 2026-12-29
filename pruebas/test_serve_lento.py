@@ -5,6 +5,7 @@ rutas resueltas viven lo que vive el pedido."""
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -159,3 +160,252 @@ class ElProcesoAparte(Prueba):
             serve._correr(mock.Mock(Server=mock.Mock()), mock.Mock(), [])
         self.assertEqual(durante[-1], (alla.MEMORIA_SERVE, True))
         self.assertEqual((alla.MEMORIA, self.aparte.ACTIVO), (0, False))
+
+
+PERFIL = '''version: 1
+nombre: casa
+arquetipos:
+  proyecto:
+    ruta: "proyectos/*/"
+    documento: README.md
+    secciones:
+      titulo: { tipo: linea, encabezado: '^#\\s+(.+)$' }
+'''
+
+
+class _ConUnaRaiz(Prueba):
+    """Una raíz de juguete con un perfil y dos proyectos, y la configuración que la nombra."""
+
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name).resolve()
+        self.raiz = base / "raiz"
+        for p in ("faro", "norte"):
+            (self.raiz / "proyectos" / p).mkdir(parents=True)
+            (self.raiz / "proyectos" / p / "README.md").write_text(f"# {p}\n", encoding="utf-8")
+        self.perfil = self.raiz / ".telar" / "perfil.yaml"
+        self.perfil.parent.mkdir()
+        self.perfil.write_text(PERFIL, encoding="utf-8")
+        config = base / "config.toml"
+        config.write_text(f'raiz = "{self.raiz}"\nestado = "{base / "estado"}"\n', encoding="utf-8")
+        os.environ.update(TELAR_CONFIG=str(config), TELAR_RAIZ=str(self.raiz), TELAR_ESTADO=str(base / "estado"))
+
+    def tocar(self, archivo: Path, texto: str) -> None:
+        """Lo escribe con otra fecha: dos escrituras en el mismo instante no se distinguen por la fecha."""
+        archivo.write_text(texto, encoding="utf-8")
+        st = archivo.stat()
+        os.utime(archivo, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+
+
+class ElPerfilDelServicio(_ConUnaRaiz):
+    """El servicio lee el perfil una vez y no en cada pedido (27-dic-2026): leerlo costaba decenas de milisegundos, y
+    lo que se guarda por perfil (las unidades, para el proyecto de cada tarea) se perdía con cada pedido. Se lee de
+    nuevo si cambia uno de los archivos de que sale, también uno que antes no estaba."""
+
+    def setUp(self):
+        super().setUp()
+        from telar import aparte
+
+        self.servicio = aparte.ContextoDelServicio()
+
+    def test_dos_pedidos_un_perfil(self):
+        with mock.patch.object(perfil, "cargar_todos", wraps=perfil.cargar_todos) as leer:
+            primero = self.servicio().perfil
+            for _ in range(5):
+                self.assertIs(self.servicio().perfil, primero)
+        self.assertEqual(leer.call_count, 1)
+        self.assertEqual([a.ruta for a in primero.arquetipos], ["proyectos/*/"])
+
+    def test_si_cambia_su_archivo_se_lee_de_nuevo(self):
+        antes = self.servicio().perfil
+        self.tocar(self.perfil, PERFIL.replace("proyectos/*/", "obras/*/"))
+        despues = self.servicio().perfil
+        self.assertIsNot(despues, antes)
+        self.assertEqual([a.ruta for a in despues.arquetipos], ["obras/*/"])
+
+    def test_uno_que_no_estaba_tambien_cuenta(self):
+        antes = self.servicio().perfil
+        self.tocar(self.perfil.parent / "local.yaml", "nombre: otra\n")
+        self.assertEqual(self.servicio().perfil.nombre, "otra")
+        self.assertEqual(antes.nombre, "casa")
+
+    def test_la_configuracion_no_se_lee_dos_veces_al_arrancar(self):
+        from telar import aparte
+
+        with mock.patch.object(aparte, "cargar_config", wraps=aparte.cargar_config) as leer:
+            uno, dos = self.servicio(), self.servicio()
+        self.assertIs(uno.config, dos.config)
+        self.assertEqual(leer.call_count, 1)
+
+
+class ElProyectoDeCadaTarea(_ConUnaRaiz):
+    """El proyecto de cada tarea sale de las unidades del perfil, que se guardan un momento. Se guardaban por perfil y
+    cada pedido traía el suyo: dos pedidos a la vez se borraban lo guardado y resolvían los globs del perfil tarea por
+    tarea (27-dic-2026: 214 veces en tres listas a la vez, 26 s, contra una vez y 1 s de a una)."""
+
+    def setUp(self):
+        super().setUp()
+        from telar.servicios import tipos
+
+        self.tipos = tipos
+        tipos._UNIDADES.clear()
+        self.addCleanup(tipos._UNIDADES.clear)
+
+    def test_dos_pedidos_intercalados_resuelven_una_vez(self):
+        from telar import lectura
+        from telar.cli import Contexto
+        from telar.config import cargar
+
+        uno, otro = Contexto(config=cargar(None)), Contexto(config=cargar(None))
+        self.assertIsNot(uno.perfil, otro.perfil)
+        with mock.patch.object(lectura, "indice", wraps=lectura.indice) as resolver:
+            for i in range(20):
+                ctx = (uno, otro)[i % 2]
+                self.assertEqual(self.tipos._proyecto_de(ctx, "proyectos/faro/notas"), "proyectos/faro")
+                self.assertEqual(self.tipos._proyecto_de(ctx, "otra/cosa"), "")
+        self.assertEqual(resolver.call_count, 1)
+
+    def test_otro_perfil_no_usa_lo_del_anterior(self):
+        from telar.cli import Contexto
+        from telar.config import cargar
+
+        self.assertEqual(self.tipos._proyecto_de(Contexto(config=cargar(None)), "proyectos/faro"), "proyectos/faro")
+        self.tocar(self.perfil, PERFIL.replace("proyectos/*/", "obras/*/"))
+        (self.raiz / "obras" / "faro").mkdir(parents=True)
+        (self.raiz / "obras" / "faro" / "README.md").write_text("# faro\n", encoding="utf-8")
+        nuevo = Contexto(config=cargar(None))
+        self.assertEqual(self.tipos._proyecto_de(nuevo, "proyectos/faro"), "")
+        self.assertEqual(self.tipos._proyecto_de(nuevo, "obras/faro/x"), "obras/faro")
+
+    def test_la_ruta_desde_la_raiz(self):
+        from telar.config import cargar
+
+        config = cargar(None)
+        self.assertEqual(self.tipos._desde_la_raiz(config, self.raiz / "proyectos" / "faro"), "proyectos/faro")
+        self.assertEqual(self.tipos._desde_la_raiz(config, self.raiz), ".")
+        hermana = self.raiz.parent / (self.raiz.name + "-otra") / "x"
+        self.assertEqual(self.tipos._desde_la_raiz(config, hermana), str(hermana))
+
+
+class LaConversacionDeUnHilo(Prueba):
+    """Sin su carpeta, la conversación de un hilo se busca en todas las carpetas de proyecto de Claude Code (en una
+    máquina con años de uso, más de mil), y la foto la pide por cada hilo vivo cada vez: se busca una vez y se recuerda
+    dónde estaba, mientras siga ahí."""
+
+    def setUp(self):
+        super().setUp()
+        from telar import rutas
+
+        self.rutas = rutas
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        for i in range(30):
+            (self.base / "projects" / f"-otra-{i}").mkdir(parents=True)
+        self.addCleanup(rutas._HALLADAS.clear)
+        antes = os.environ.get("CLAUDE_CONFIG_DIR")
+        os.environ["CLAUDE_CONFIG_DIR"] = str(self.base)
+        self.addCleanup(lambda: os.environ.pop("CLAUDE_CONFIG_DIR", None) if antes is None
+                        else os.environ.__setitem__("CLAUDE_CONFIG_DIR", antes))
+
+    def poner(self, carpeta: str, sid: str = "abc") -> Path:
+        ruta = self.base / "projects" / carpeta / f"{sid}.jsonl"
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_text("{}\n", encoding="utf-8")
+        return ruta
+
+    def test_se_busca_una_vez(self):
+        ruta = self.poner("-casa-faro")
+        with mock.patch.object(Path, "glob", autospec=True, side_effect=Path.glob) as buscar:
+            for _ in range(5):
+                self.assertEqual(self.rutas.conversacion("abc"), ruta)
+        self.assertEqual(buscar.call_count, 1)
+
+    def test_si_ya_no_esta_ahi_se_busca_de_nuevo(self):
+        vieja = self.poner("-casa-faro")
+        self.assertEqual(self.rutas.conversacion("abc"), vieja)
+        vieja.unlink()
+        self.assertIsNone(self.rutas.conversacion("abc"))
+        nueva = self.poner("-casa-norte")
+        self.assertEqual(self.rutas.conversacion("abc"), nueva)
+
+    def test_la_preferida_manda(self):
+        self.poner("-casa-faro")
+        suya = self.poner("-casa-norte")
+        self.assertEqual(self.rutas.conversacion("abc"), self.rutas.conversacion("abc"))
+        self.assertEqual(self.rutas.conversacion("abc", suya.parent), suya)
+
+
+class LosHilosDeOtrasMaquinas(Prueba):
+    """`ajenos.json` (lo que publican las otras máquinas de sus hilos) es el archivo más grande del estado, y cada lista
+    de hilos lo pedía varias veces: se lee una vez mientras no cambia."""
+
+    def setUp(self):
+        super().setUp()
+        from telar import estado
+
+        self.estado_mod = estado
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.est = estado.Estado(Path(tmp.name))
+        self.est.guardar_ajenos({"Faro": {"maquina": "laptop", "vinculo": "proyectos/faro", "etiquetas": ["a"]},
+                                 "Roto": {"maquina": ""}})
+
+    def test_se_lee_una_vez_mientras_no_cambia(self):
+        with mock.patch.object(self.estado_mod.Estado, "_leer", autospec=True,
+                               side_effect=self.estado_mod.Estado._leer) as leer:
+            for _ in range(4):
+                self.assertEqual(set(self.est.ajenos()), {"Faro"})
+        self.assertEqual([c.args[1] for c in leer.call_args_list], ["ajenos"])
+
+    def test_lo_que_uno_cambia_no_le_llega_al_siguiente(self):
+        self.est.ajenos()["Faro"]["vinculo"] = "otra/cosa"
+        self.assertEqual(self.est.ajenos()["Faro"]["vinculo"], "proyectos/faro")
+
+    def test_lo_que_cambia_se_lee(self):
+        self.assertEqual(self.est.ajenos()["Faro"]["maquina"], "laptop")
+        self.est.guardar_ajenos({"Faro": {"maquina": "servidor"}, "Norte": {"maquina": "laptop"}})
+        r = self.est.ajenos()
+        self.assertEqual((r["Faro"]["maquina"], set(r)), ("servidor", {"Faro", "Norte"}))
+
+
+class LasCasillasDeLosDocumentos(_ConUnaRaiz):
+    """`telar hoy` junta las casillas de todos los documentos de unidad en cada pedido: cientos de documentos, casi
+    ninguno cambiado desde el anterior. Las de uno se leen de nuevo solo si cambió, o si cambió con qué se lee."""
+
+    def setUp(self):
+        super().setUp()
+        from dataclasses import replace
+
+        from telar.cli import Contexto
+        from telar.config import cargar
+        from telar.ordenes import pendientes
+
+        self.pendientes = pendientes
+        self.addCleanup(pendientes._PENDIENTES.clear)
+        self.tocar(self.perfil, PERFIL + "      pendientes: { tipo: casillas, encabezado: '^##\\s+Pendientes' }\n")
+        self.ctx = Contexto(config=cargar(None))
+        self.arquetipo = self.ctx.perfil.arquetipos[0]
+        self.otro = replace(self.arquetipo)
+        self.doc = self.raiz / "proyectos" / "faro" / "README.md"
+        self.doc.write_text("# faro\n\n## Pendientes\n\n- [ ] Pintar la torre\n", encoding="utf-8")
+
+    def casillas(self, arquetipo=None) -> list[str]:
+        return [p.texto for p in self.pendientes._pendientes_de(self.ctx.config, self.doc, arquetipo or self.arquetipo,
+                                                               _comun.fuente_ficha(self.ctx.config))]
+
+    def test_un_documento_que_no_cambia_se_lee_una_vez(self):
+        with mock.patch.object(_comun, "leer_ficha", wraps=_comun.leer_ficha) as leer:
+            for _ in range(4):
+                self.assertEqual(self.casillas(), ["Pintar la torre"])
+        self.assertEqual(leer.call_count, 1)
+
+    def test_el_que_cambia_y_otro_arquetipo_se_leen_de_nuevo(self):
+        self.assertEqual(self.casillas(), ["Pintar la torre"])
+        self.tocar(self.doc, "# faro\n\n## Pendientes\n\n- [ ] Pintar la torre\n- [ ] Comprar pintura\n")
+        self.assertEqual(self.casillas(), ["Pintar la torre", "Comprar pintura"])
+        with mock.patch.object(_comun, "leer_ficha", wraps=_comun.leer_ficha) as leer:
+            self.casillas(self.otro)
+        self.assertEqual(leer.call_count, 1)

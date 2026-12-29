@@ -41,8 +41,21 @@ class ContextoDelServicio:
     def __init__(self) -> None:
         self._config = None
         self._marca: list | None = None
+        #: el perfil de esa configuración y la marca de los archivos de que salió: se lee de nuevo si uno cambia, y no
+        #: en cada pedido (leerlo cuesta decenas de milisegundos, y lo que se guarda por perfil se perdía con cada uno)
+        self._perfil = None
+        self._candado_perfil = threading.Lock()
 
     def __call__(self) -> Contexto:
+        marca = self._marca_config()
+        if self._config is None or marca != self._marca:
+            self._config = cargar_config()
+            # la marca con los archivos de la raíz que dice la configuración nueva: con los de antes (ninguno, la
+            # primera vez), el pedido siguiente la leía de nuevo
+            self._marca = self._marca_config()
+        return Contexto(config=self._config, _de_perfil=self._perfil_de)
+
+    def _marca_config(self) -> list:
         ruta = ruta_config()
         # la configuración y los módulos instalados (`modulos.toml`, al lado): instalar, activar o quitar uno desde la
         # página cambia el segundo, y la configuración se relee igual
@@ -56,9 +69,33 @@ class ContextoDelServicio:
                 marca.append(archivo.stat().st_mtime)
             except OSError:
                 marca.append(None)
-        if self._config is None or marca != self._marca:
-            self._config, self._marca = cargar_config(), marca
-        return Contexto(config=self._config)
+        return marca
+
+    def _perfil_de(self, config):
+        """El perfil de esa configuración: el guardado, si es de ella y ninguno de sus archivos cambió; si no, leído de
+        nuevo (uno a la vez: dos pedidos que llegan juntos no lo leen dos veces)."""
+        from telar.perfil import cargar_todos_y_archivos
+
+        with self._candado_perfil:
+            if self._perfil is not None:
+                de, archivos, marca, perfil = self._perfil
+                if de is config and _marca_de(archivos) == marca:
+                    return perfil
+            perfil, archivos = cargar_todos_y_archivos(config)
+            self._perfil = (config, archivos, _marca_de(archivos), perfil)
+            return perfil
+
+
+def _marca_de(archivos) -> list:
+    """Lo que cambia si cambia uno de esos archivos: su fecha y su tamaño (None si no está)."""
+    marca = []
+    for archivo in archivos:
+        try:
+            st = archivo.stat()
+            marca.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            marca.append(None)
+    return marca
 
 
 def _servicio(nombre: str):

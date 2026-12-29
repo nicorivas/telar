@@ -4,6 +4,8 @@
 // Arriba se dibuja; abajo, PantallaCalendario, el estado y las acciones de la pestaña, y el plan leído.
 
 import * as cli from '../../cli';
+import type { Abierto } from '../../web/barra-unica';
+import { escribir } from '../../componentes/direccion';
 import { esc } from '../../estilo';
 import * as ui from '../../web/ui';
 import { NOMBRE, cruces, queEs, vistos } from './clases';
@@ -71,7 +73,7 @@ function barraSemana(lunes: string, estaSemana: string): EnBarra {
 }
 
 export function htmlCalendario(d: Dia, evs: EventoCal[], notas: cli.JsonNotas | undefined, sel: string, ahora: Date, aviso: string,
-    general = '', hoyIso = d.fecha, cargando = false): string[] {
+    hoyIso = d.fecha, cargando = false): string[] {
     // el cuerpo del día; su id le dice a la página que ← y → cambian de día (dashboard/vista.ts)
     const h: string[] = ['<section class="bloque" id="cal-dia" style="--c: var(--azul)">'];
     // otro día que hoy: lo dice su primera línea (la barra no lleva la fecha); hoy no hace falta
@@ -86,7 +88,7 @@ export function htmlCalendario(d: Dia, evs: EventoCal[], notas: cli.JsonNotas | 
         return h;
     }
     const elegido = evs.find(e => e.id === sel) ?? evs.find(e => e.fin > ahora.getTime()) ?? evs[0];
-    h.push(`<div class="cal-dos"><div>${columnaCalendario(d, evs, elegido.id, ahora, notas)}</div><div class="cal-det">${htmlDetalle(elegido, notas, d.fecha)}${htmlEscribir(elegido, general)}</div></div></section>`);
+    h.push(`<div class="cal-dos"><div>${columnaCalendario(d, evs, elegido.id, ahora, notas)}</div><div class="cal-det">${htmlDetalle(elegido, notas, d.fecha)}</div></div></section>`);
     return h;
 }
 
@@ -138,14 +140,6 @@ function columnaCalendario(d: Dia, evs: EventoCal[], sel: string, ahora: Date, n
 function conRutas(html: string): string {
     return html.replace(/(^|[\s(:])((?:[\w.-]+\/)+[\w.-]+\.(?:md|json|html))(?=$|[\s).,;])/g,
         (_, antes: string, ruta: string) => `${antes}<a data-accion="abrir-ruta" data-valor="${ruta}" title="abrir ${ruta}">${ruta}</a>`);
-}
-
-/** El campo para escribirle al agente general sobre la reunión elegida (⌘⏎ envía). */
-function htmlEscribir(e: EventoCal, general: string): string {
-    if (!general) return '';
-    return `<div class="cal-escribir"><textarea id="ev-texto" data-evento="${esc(e.id)}" rows="3" spellcheck="false"`
-        + ` placeholder="Escríbele a ${esc(general)} sobre esta reunión. Le llega con la reunión, su proyecto y las notas (⌘⏎ envía)"></textarea>`
-        + `<a id="ev-enviar" data-accion="ev-escribir" data-campo="ev-texto" data-valor="${esc(e.id)}">enviar a ${esc(general)}</a></div>`;
 }
 
 function htmlDetalle(e: EventoCal, notas: cli.JsonNotas | undefined, fecha: string): string {
@@ -242,7 +236,6 @@ export class PantallaCalendario implements Pantalla {
         'evento-sel': v => { if (v) { this.eventoSel = v; this.pintarCalendario(); } },
         'cal-dia': v => v && this.moverDiaCal(v),
         'nota-evento': v => v && this.notaEvento(v),
-        'ev-escribir': (v, m) => v && this.escribirSobreEvento(v, m.datos ?? ''),
     };
 
     constructor(private readonly t: Tablero) {}
@@ -391,8 +384,7 @@ export class PantallaCalendario implements Pantalla {
         const ahora = new Date();
         const elegido = this.eventoSemana(this.semSel);
         this.semMostrado = elegido ? this.semSel : '';
-        const general = this.t.general()?.nombre ?? '';
-        const detalle = elegido ? htmlDetalle(elegido.e, elegido.d.notas, elegido.d.fecha) + htmlEscribir(elegido.e, general) : '';
+        const detalle = elegido ? htmlDetalle(elegido.e, elegido.d.notas, elegido.d.fecha) : '';
         const fallas = [...new Set(dias.map(d => d.dia?.sinRespuesta ? '' : d.dia?.error ?? '').filter(Boolean))];
         this.t.pintar([cuerpo('azul'),
             ...fallas.map(f => `<div class="vacio falla">${esc(f)}</div>`),
@@ -411,23 +403,38 @@ export class PantallaCalendario implements Pantalla {
         this.t.teclas.set('a', () => this.cambiarVista('semana'));
         const plan = this.planDe(d.fecha);
         this.t.pintar(htmlCalendario(d, eventosDelDia(d, plan), this.notas, this.eventoSel, new Date(), this.notasAviso,
-            this.t.general()?.nombre ?? '', this.t.dia()?.fecha ?? d.fecha, this.calCargando),
+            this.t.dia()?.fecha ?? d.fecha, this.calCargando),
             barraDia(d.fecha, this.t.dia()?.fecha ?? d.fecha));
     }
 
-    /** Lo que la persona le escribe al agente general sobre una reunión, con todo el contexto que el
-     *  agente necesita para no preguntar: la reunión, su proyecto, lo que dicen el plan y las notas. */
-    private async escribirSobreEvento(id: string, texto: string): Promise<void> {
-        // en la semana, el evento es el que se muestra al lado (los bloques del plan se llaman igual todos los días)
-        const deSemana = this.vista === 'semana' ? this.eventoSemana(this.semMostrado) : undefined;
-        const d = deSemana?.d.dia ?? this.diaCal();
-        const general = this.t.general();
-        if (!texto.trim() || !d) return;
-        if (!general) { void ui.aviso('telar: no hay un agente que reciba lo sin proyecto ([agentes] sin_proyecto)'); return; }
-        const plan = this.planDe(d.fecha);
-        const e = deSemana?.e.id === id ? deSemana.e : eventosDelDia(d, plan).find(x => x.id === id);
-        const notasDelDia = deSemana ? deSemana.d.notas : this.notas;
-        if (!e) return;
+    /** La reunión que se eligió, con su día y sus notas; undefined si no se eligió ninguna (la que se muestra sola, la que
+     *  viene, no cuenta). */
+    private elegida(): { e: EventoCal; fecha: string; notas?: cli.JsonNotas } | undefined {
+        if (this.vista === 'semana') {
+            const x = this.eventoSemana(this.semSel);
+            return x && { e: x.e, fecha: x.d.fecha, notas: x.d.notas };
+        }
+        const d = this.diaCal();
+        const e = d && this.eventoSel ? eventosDelDia(d, this.planDe(d.fecha)).find(x => x.id === this.eventoSel) : undefined;
+        return e && { e, fecha: d!.fecha, notas: this.notas };
+    }
+
+    /** La reunión elegida, para la barra de mensaje: de entrada le llega al agente general, con lo que necesita para no
+     *  preguntar; y queda anotado en el evento a quién se le pidió qué. */
+    abierto(): Abierto | undefined {
+        const x = this.elegida();
+        if (!x) return undefined;
+        const general = this.t.general(), { e, fecha } = x;
+        // su dirección es la de `telar mensaje reunion:<título>` (al hilo de su proyecto); la de otro día, con el día al final
+        // (`reunion:Comité#2026-12-26`: telar.objetos.Reunion)
+        return { llave: `evento:${fecha}|${e.id}`, sobre: `${escribir('reunion', e.titulo)}${fecha !== new Date().toLocaleDateString('sv') ? `#${fecha}` : ''}`, titulo: `la reunión «${e.titulo}» del ${fecha}`, clase: 'cosa',
+            contexto: () => this.contextoEvento(e, fecha, x.notas),
+            conversar: { sobre: `la reunión «${e.titulo}»` }, ...(general ? { a: general.nombre } : {}),
+            alEnviar: (r, texto) => void this.anotarPedido(e, fecha, r.destino, texto) };
+    }
+
+    /** El contexto de una reunión: cuál es, su proyecto, lo que dicen el plan y las notas. */
+    private async contextoEvento(e: EventoCal, fecha: string, notasDelDia?: cli.JsonNotas): Promise<cli.ContextoLibre> {
         const hm = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
         // de qué proyecto es: lo que telar recuerda para la serie o lo que deduce (sin hacer nada)
         let proyecto = '';
@@ -438,25 +445,21 @@ export class PantallaCalendario implements Pantalla {
             else proyecto = 'Proyecto: ninguno deducido.';
         }
         const notas = notasDe(e, notasDelDia).map(n => `${n.de}: ${n.texto}`);
-        const lineas = [
-            `[${miNombre()}, desde el calendario del dashboard] ${texto.trim()}`,
-            '',
-            `Contexto. La reunión: «${e.titulo}», ${d.fecha} de ${hm(e.inicio)} a ${hm(e.fin)}${e.lugar ? `, ${e.lugar}` : ''}${e.soloPlan ? ' (bloque del plan del día, no está en el calendario)' : ''}.`,
+        return { titulo: e.titulo, origen: 'el calendario', texto: [
+            `La reunión: «${e.titulo}», ${fecha} de ${hm(e.inicio)} a ${hm(e.fin)}${e.lugar ? `, ${e.lugar}` : ''}${e.soloPlan ? ' (bloque del plan del día, no está en el calendario)' : ''}.`,
             e.asistentes.length ? `Asistentes: ${e.asistentes.join(', ')}.` : '',
             proyecto,
             e.plan?.nota ? `El plan del día dice: ${e.plan.nota}` : '',
             e.plan?.ficha?.decision ? `Decisión que pide el plan: ${e.plan.ficha.decision}` : '',
             notas.length ? `Notas del evento: ${notas.join(' | ')}` : '',
-            `Id del evento: ${e.id}. Si lo que hagas es de esta reunión, déjale una nota: telar evento nota "${e.id}" "…" --de ${general.clave} --titulo "${e.titulo}" --inicio ${hm(e.inicio)} --dia ${d.fecha}`,
-        ].filter(Boolean);
-        const r = await ui.progreso({ titulo: `telar: escribiéndole a ${general.nombre}…` },
-            () => cli.encargar(general.clave, lineas.join('\n')));
-        if (!r.datos) { void ui.falla(`telar: no llegó a ${general.nombre}: ${r.error ?? 'sin respuesta'}`); return; }
-        // queda constancia en el evento: lo que se pidió y a quién
-        await cli.notaEvento(e.id, `A ${general.nombre}: ${texto.trim()}`, e.titulo, hm(e.inicio), d.fecha, miNombre());
-        await this.releerNotas(d.fecha);
-        if (!deSemana) this.eventoSel = id;
-        void ui.estado(`telar: enviado a ${general.nombre} (${r.datos.estado ?? ''})`, 6000);
+            `Id del evento: ${e.id}. Lo que se haga de esta reunión se deja como nota suya: telar evento nota "${e.id}" "…" --de <quién> --titulo "${e.titulo}" --inicio ${hm(e.inicio)} --dia ${fecha}`,
+        ].filter(Boolean).join('\n') };
+    }
+
+    /** Queda constancia en el evento: lo que se pidió y a quién. */
+    private async anotarPedido(e: EventoCal, fecha: string, destino: string, texto: string): Promise<void> {
+        await cli.notaEvento(e.id, `A ${destino}: ${texto}`, e.titulo, new Date(e.inicio).toTimeString().slice(0, 5), fecha, miNombre());
+        await this.releerNotas(fecha);
         if (this.t.pantalla === 'calendario') this.pintarCalendario();
     }
 

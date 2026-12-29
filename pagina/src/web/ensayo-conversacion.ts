@@ -3,7 +3,7 @@
 // (una respuesta como las que escribe un agente para la terminal: un párrafo, un título en negrita con su texto en la
 // línea siguiente, una lista numerada de líneas largas, una tabla, una de viñetas; lo que dijo entre herramientas, sus
 // pasos, un aviso del arnés y el paso en que va), para mirar y fotografiar cómo se lee (scripts/medir.py, con `--js`).
-// Lo que se le escriba no sale de la página: la caja manda por la terminal del hilo, y el hilo no existe. `quitar` lo
+// Lo que se le escriba no sale de la página: la barra de mensaje sigue siendo la de lo que hay debajo. `quitar` lo
 // deshace.
 
 import type { Leido } from './conversacion';

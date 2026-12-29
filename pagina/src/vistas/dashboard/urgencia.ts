@@ -12,8 +12,10 @@
 //                         dentro, lo que vence antes y, a igual fecha, lo que espera hace más
 //
 // Sin señales declaradas, todo empata en 1 a 3 y queda el orden de hoy. El peso es lo único que declara el agente que
-// salta la fila (lo decidió la persona el 17-nov): la prioridad de una tarea no, y no se deduce
-// de nada todavía. La `urgencia` con que se plantea una decisión es su peso, si no declara otro. Lo vencido hace más de 30 días es **deuda** (`esDeuda`, dia.ts) y no entra: va
+// salta la fila (lo decidió la persona el 17-nov), y no se deduce de nada todavía. La prioridad de una tarea no cambia este
+// orden, salvo una cosa (27-dic): las urgentes de la persona (dia.ts, `esUrgenteMia`) van primero en Hacer, y ni ellas ni la
+// decisión que detiene una tarea urgente quedan bajo «+N más» (tactica.ts, `armar`; componentes/tactica.ts, `hastaElTope`).
+// La `urgencia` con que se plantea una decisión es su peso, si no declara otro. Lo vencido hace más de 30 días es **deuda** (`esDeuda`, dia.ts) y no entra: va
 // al filtro «deuda» de tareas; salvo lo que tiene estrella, lo que alguien espera (un hilo, una persona), lo de peso alto y lo que
 // tiene una fecha dura.
 //

@@ -4,7 +4,9 @@
 // todas juntas, con lo guardado para todas las máquinas (`<raiz>/.telar/dashboard.toml`).
 //
 // Una lista es de una forma, no de un tipo: dos tipos que se muestran igual la comparten, y por eso su sección los nombra a los
-// dos. La tabla a lo ancho tiene sus columnas y su agrupación; su barra, la de la lista, así que sus filtros son los mismos.
+// dos. Salvo en las columnas de un tipo que tiene las suyas (`tipos.<clave>.lista`, las que se le crean al elegirlas en su
+// pestaña): ese tiene su propia sección, y la de su forma ya no lo nombra. La tabla a lo ancho tiene sus columnas y su
+// agrupación; su barra, la de la lista, así que sus filtros son los mismos.
 
 import * as cli from '../../../cli';
 import { item, type Accion } from '../../../componentes/item';
@@ -14,24 +16,30 @@ import { esc } from '../../../estilo';
 import { I } from '../../../web/iconos';
 import * as listas from '../../../web/listas';
 import { enNavegador } from '../../../web/memoria';
-import { type VistaColumnas, aLoAncho } from '../columnas-proyecto';
+import { type VistaColumnas, aLoAncho, listaDeTipo } from '../columnas-proyecto';
 import { type DeUnidades, type Elegible, type EnOrden, type Guardado, agrupacion, conCambio, elegirAgrupacion, guardadoDe, guardarOrden, menuDeUna, ordenColumnas, ordenFiltros } from '../elegir-lista';
 import { SIN_VOCABULARIO, nombresProgramas, vocabularioDe } from '../iniciativas';
 import { type ProductosLeidos, productosLeidos } from '../productos-lista';
 import type { MensajeDia } from '../vista';
 import type { FabricaParte } from './proyectos';
 
-/** Las listas que se usan: de cada forma, los tipos que se muestran así y las unidades de esos tipos. */
-interface EnUso { forma: listas.Forma; vista: VistaColumnas; nombre: string; unidades: cli.JsonProyecto[] }
+/** Las listas que se usan: de cada forma, los tipos que se muestran así y las unidades de esos tipos. `tipo`: la de un tipo con
+ *  sus columnas; `clave`, cómo se nombra su sección (la vista, o `<vista>:<tipo>`). */
+interface EnUso { forma: listas.Forma; vista: VistaColumnas; nombre: string; unidades: cli.JsonProyecto[]; tipo?: string; clave: string }
 const VISTAS: Record<listas.Forma, VistaColumnas[]> = { proyectos: ['lista', 'tabla'], negocios: ['comercial'], iniciativas: ['interno'], productos: ['productos', 'productos-tabla'] };
 
-export function enUso(lista: readonly cli.JsonProyecto[], que: 'columnas' | 'filtros'): EnUso[] {
+export function enUso(lista: readonly cli.JsonProyecto[], que: 'columnas' | 'filtros', g?: Guardado): EnUso[] {
     return (['proyectos', 'negocios', 'iniciativas', 'productos'] as const).flatMap(forma => {
-        const tipos = listas.todas().filter(t => t.forma === forma);
-        const unidades = lista.filter(p => tipos.some(t => listas.enLista(p, t.clave)));
-        if (!unidades.length) return [];
-        const nombre = tipos.filter(t => unidades.some(p => listas.enLista(p, t.clave))).map(t => t.nombre).join(', ');
-        return VISTAS[forma].slice(0, que === 'filtros' ? 1 : undefined).map(vista => ({ forma, vista, unidades, nombre: aLoAncho(vista) ? `${nombre} · tabla` : nombre }));
+        const tipos = listas.todas().filter(t => t.forma === forma && lista.some(p => listas.enLista(p, t.clave)));
+        const de = (ts: readonly listas.Lista[]) => lista.filter(p => ts.some(t => listas.enLista(p, t.clave)));
+        return VISTAS[forma].slice(0, que === 'filtros' ? 1 : undefined).flatMap((vista): EnUso[] => {
+            const ancho = (n: string) => (aLoAncho(vista) ? `${n} · tabla` : n);
+            // en las columnas, los tipos que tienen las suyas van aparte (solo con tipos declarados: sin ellos, cada tipo es su forma)
+            const propios = que === 'columnas' && g && listas.hayDeclaradas() ? tipos.filter(t => g.columnas[listaDeTipo(t.clave, vista)]) : [];
+            const comparten = tipos.filter(t => !propios.includes(t)), unidades = de(comparten);
+            return [...unidades.length ? [{ forma, vista, unidades, clave: vista, nombre: ancho(comparten.map(t => t.nombre).join(', ')) }] : [],
+                ...propios.map(t => ({ forma, vista, unidades: de([t]), tipo: t.clave, clave: `${vista}:${t.clave}`, nombre: ancho(`${t.nombre} (las suyas)`) }))];
+        });
     });
 }
 
@@ -60,7 +68,7 @@ const parteDeListas = (que: 'columnas' | 'filtros', suya: { icono: string; ayuda
     };
     // lo que dice `telar productos`: las columnas de los productos que salen de ahí (lo que muestra su declaración)
     let prods: ProductosLeidos | undefined;
-    const orden = (u: EnUso): EnOrden => { const d = { ...deTodos, productos: prods, unidades: u.unidades }; return que === 'columnas' ? ordenColumnas(u.vista, d, g) : ordenFiltros(u.forma, d, g); };
+    const orden = (u: EnUso): EnOrden => { const d = { ...deTodos, productos: prods, unidades: u.unidades }; return que === 'columnas' ? ordenColumnas(u.vista, d, g, u.tipo) : ordenFiltros(u.forma, d, g); };
     const usar = (nuevo: Partial<Guardado> | undefined): void => {
         if (!nuevo) return;
         g = { ...g, ...nuevo };
@@ -70,15 +78,16 @@ const parteDeListas = (que: 'columnas' | 'filtros', suya: { icono: string; ayuda
     const deLista = (u: EnUso): string => {
         const o = orden(u), masc = que === 'filtros';
         const a = que === 'columnas' ? agrupacion(u.vista, { ...deTodos, productos: prods, unidades: u.unidades }, g) : undefined;
-        return seccion({ clave: u.vista, titulo: u.nombre, abierta: plegado.abierta(u.vista, u.vista !== 'tabla'), accion: 'lista-abrir', datos: { valor: u.vista }, cuenta: o.ahora.filter(x => !x.fija && !x.nota).length,
+        return seccion({ clave: u.clave, titulo: u.nombre, abierta: plegado.abierta(u.clave, u.vista !== 'tabla'), accion: 'lista-abrir', datos: { valor: u.clave }, cuenta: o.ahora.filter(x => !x.fija && !x.nota).length,
             ayuda: `${masc ? 'los filtros de la barra' : 'las columnas'}: ${u.nombre}`,
-            acciones: o.fabrica ? [] : [hacer('lista-fabrica', u.vista, '', I.deshacer, masc ? 'volver a los de siempre: todos los que parten la lista' : `volver a las de fábrica: ${o.deFabrica}`)],
-            filas: () => (a ? item({ inicio: [{ icono: I.agrupar, tono: 'tenue' }], titulo: a.ahora === 'sin agrupar' ? a.ahora : `agrupada ${a.ahora}`, accion: 'lista-agrupar', datos: { valor: u.vista },
+            acciones: [...o.fabrica ? [] : [hacer('lista-fabrica', u.clave, '', I.deshacer, masc ? 'volver a los de siempre: todos los que parten la lista' : `volver a las de fábrica: ${o.deFabrica}`)],
+                ...o.compartidas ? [hacer('lista-compartidas', u.clave, '', I.deshacer, `dejar las suyas y ver las de su forma: ${o.compartidas}`)] : []],
+            filas: () => (a ? item({ inicio: [{ icono: I.agrupar, tono: 'tenue' }], titulo: a.ahora === 'sin agrupar' ? a.ahora : `agrupada ${a.ahora}`, accion: 'lista-agrupar', datos: { valor: u.clave },
                 ayuda: `por qué se parte en secciones${a.deSiempre ? ' (como siempre)' : ''}\nclic: elegir otro campo` }) : '')
-                + (o.ahora.length ? o.ahora.map((x, i) => filaElegible(u.vista, x, true, i, o.ahora.length)).join('') : item({ inicio: [null], titulo: masc ? 'sin filtros' : 'sin columnas', apagada: true }))
-                + (o.otras.length ? submenu({ clave: `${u.vista}:otras`, titulo: masc ? 'otros' : 'otras', cuenta: o.otras.length, ranuras: 1, abierta: plegado.abierta(`${u.vista}:otras`, false),
-                    accion: 'lista-abrir', datos: { valor: `${u.vista}:otras` }, ayuda: masc ? 'los que no se ven' : 'las que no se ven',
-                    filas: () => o.otras.map(x => filaElegible(u.vista, x, false)).join('') }) : '') });
+                + (o.ahora.length ? o.ahora.map((x, i) => filaElegible(u.clave, x, true, i, o.ahora.length)).join('') : item({ inicio: [null], titulo: masc ? 'sin filtros' : 'sin columnas', apagada: true }))
+                + (o.otras.length ? submenu({ clave: `${u.clave}:otras`, titulo: masc ? 'otros' : 'otras', cuenta: o.otras.length, ranuras: 1, abierta: plegado.abierta(`${u.clave}:otras`, false),
+                    accion: 'lista-abrir', datos: { valor: `${u.clave}:otras` }, ayuda: masc ? 'los que no se ven' : 'las que no se ven',
+                    filas: () => o.otras.map(x => filaElegible(u.clave, x, false)).join('') }) : '') });
     };
 
     const parte = {
@@ -101,18 +110,18 @@ const parteDeListas = (que: 'columnas' | 'filtros', suya: { icono: string; ayuda
         pintar(): void {
             const h = error ? [`<div class="fila falla">no se pudieron leer los proyectos: ${esc(error)}</div>`] : [];
             if (!lista) { ctx.pintar(error ? h : ['<div class="vacia">leyendo…</div>']); return; }
-            const us = enUso(lista, que);
+            const us = enUso(lista, que, g);
             ctx.pintar([...h, us.length ? secciones(us.map(deLista)) : '<div class="vacia">ningún tipo tiene unidades todavía: ⚙ proyectos › tipos</div>']);
         },
         async accion(nombre: string, valor: string, m?: MensajeDia): Promise<boolean> {
             if (!nombre.startsWith('lista-')) return false;
             if (nombre === 'lista-abrir') { plegado.alternar(valor); parte.pintar(); return true; }
             const [vista, clave] = nombre === 'lista-agrupar' ? [valor, ''] : JSON.parse(valor) as [string, string];
-            const u = enUso(lista ?? [], que).find(x => x.vista === vista);
+            const u = enUso(lista ?? [], que, g).find(x => x.clave === vista);
             if (!u) return true;
             if (nombre === 'lista-agrupar') { usar(await elegirAgrupacion(u.vista, agrupacion(u.vista, { ...deTodos, productos: prods, unidades: u.unidades }, g), m?.donde)); return true; }
             const o = orden(u);
-            const nuevas = nombre === 'lista-fabrica' ? null : nombre === 'lista-subir' ? conCambio(o, clave, -1) : nombre === 'lista-bajar' ? conCambio(o, clave, 1)
+            const nuevas = nombre === 'lista-compartidas' ? null : nombre === 'lista-fabrica' ? o.aFabrica ?? null : nombre === 'lista-subir' ? conCambio(o, clave, -1) : nombre === 'lista-bajar' ? conCambio(o, clave, 1)
                 : nombre === 'lista-menu' ? await menuDeUna(o, clave, m?.donde) : conCambio(o, clave, o.ahora.some(x => x.clave === clave) ? 'sacar' : 'poner');
             if (nuevas !== undefined) usar(await guardarOrden(o, nuevas));
             return true;

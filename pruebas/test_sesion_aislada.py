@@ -48,11 +48,16 @@ class SesionAislada(unittest.TestCase):
     def test_sin_marcas_de_lo_vivo(self):
         """Ni el servidor de tmux ni el panel ni el hilo de quien las corre; ninguna `TELAR_*` suya."""
         for clave in ("TMUX", "TMUX_PANE", "TELAR_HILO", "TELAR_CONFIG", "TELAR_ESTADO", "CLAUDE_CONFIG_DIR",
-                      "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "ZELLIJ"):
+                      "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "ZELLIJ", "INVOCATION_ID"):
             self.assertNotIn(clave, os.environ)
         sobran = [k for k in os.environ if k.startswith("TELAR_") and k not in comun.DE_LAS_PRUEBAS]
         # la única que queda la ponen las pruebas: lo que hacen lo hace la persona (telar.cambios.es_persona)
         self.assertEqual((sobran, os.environ["TELAR_CAMBIO_QUIEN"]), (["TELAR_CAMBIO_QUIEN"], "persona"))
+
+    def test_la_identidad_de_git_es_la_de_las_pruebas(self):
+        """No la de quien las corre, que en el CI no hay: la prueba que commitea sin decir quién corre igual en todas."""
+        r = subprocess.run(["git", "config", "--global", "--list"], capture_output=True, text=True, check=True)
+        self.assertEqual(r.stdout.split(), ["user.name=Prueba", "user.email=prueba@ejemplo.invalid"])
 
     def test_lo_que_lanza_una_prueba_tampoco_las_ve(self):
         r = subprocess.run([sys.executable, "-c", "import os, json; print(json.dumps(dict(os.environ)))"],

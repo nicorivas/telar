@@ -68,6 +68,22 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  /* una que se cambia con un clic (la prioridad, la primera de su fila): lo que se aprieta llega hasta el borde de la fila
+     y toma todo su alto, sin correr la señal (con ::before y no con relleno: el dashboard mide las cajas de otra forma,
+     dia.css, y el relleno la corría) */
+  &.cambia {
+    position: relative;
+    isolation: isolate;
+    overflow: visible;
+    cursor: pointer;
+
+    &::before { content: ""; position: absolute; z-index: -1; inset: 0 0 0 calc(-1 * var(--item-pad-x)); }
+    /* una que no es la primera: lo suyo, sin tapar la de antes; si es la última, hasta donde empieza el nombre */
+    &:not(:first-child)::before { left: 0; }
+    &:last-child:not(:first-child)::before { right: calc(-1 * var(--item-texto-sangria)); }
+    &:hover::before { background: var(--campo-fondo-editando); }
+  }
 }
 
 /* texto: el prefijo, el título y el sufijo; se corta con «…» antes de pisar el final */
@@ -274,3 +290,40 @@
 /* en el teléfono, cada celda ya es un blanco táctil con su ícono al medio y aire a los lados: el corte es solo su raya,
    en un carácter (una celda cuadrada de tres líneas apartaba dos grupos un tercio de la pantalla) */
 .angosto .corte { inline-size: 1ch; }
+
+/* una segunda línea, tenue si no dice su tono, bajo el título y en su columna (`debajo`: lo que espera un hilo, en la bandeja; qué hilo
+   tiene una tarea), a todo el ancho
+   de la fila: corrida lo que ocupan las ranuras del inicio (--ranuras, y las anchas, su texto y su aire: --anchas, en
+   letras) y lo que se corre la fila (--hondo). La fila crece una línea; lo demás queda en la primera (el texto toma el
+   espacio que queda, sin saltar a la de abajo), y las acciones que flotan, del alto de una línea */
+.item.con-debajo {
+  flex-wrap: wrap;
+
+  & > .item-texto { flex: 1 1 0; }
+
+  & .item-acciones {
+    bottom: auto;
+    height: calc(var(--item-alto) * 1em);
+  }
+}
+
+.item-debajo {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding-left: calc(var(--ranuras) * var(--item-ranura) + var(--anchas) * 1ch + var(--item-texto-sangria) + var(--hondo) * var(--item-hondo));
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  /* con partes (un texto que se corta y una cola que no: el «+N» de más decisiones) */
+  &:has(> .item-debajo-texto) { display: flex; }
+  & > .item-debajo-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  & > .item-debajo-mas { flex: none; padding-left: 1ch; }
+}
+
+/* en el teléfono la fila es alta (el blanco táctil): qué hilo tiene una tarea, o qué falta de una rutina, va pegado a su título, no a una fila de distancia */
+.angosto :is(.tarea, .tac-quehacer, .rutina).con-debajo > .item-debajo {
+  margin-top: calc((1.4 - var(--item-alto)) * .5em);
+  padding-bottom: calc((var(--item-alto) - 1.4) * .25em);
+  line-height: 1.4;
+}

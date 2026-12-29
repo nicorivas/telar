@@ -2,11 +2,12 @@
 
 import { I } from '../../web/iconos';
 import { barraMensaje } from '../mensaje';
+import { sobreMensaje } from '../mensaje-sobre';
 import type { Lamina } from './comun';
 
 export const LAMINA: Lamina = {
-    funcion: 'barraMensaje()', piezas: ['mensaje-'], ajenas: ['mensaje-fila'], apiladas: true, ancho: '64ch', escala: 1.4,
-    dibujo: () => barraMensaje({ llave: 'muestra', texto: 'pídele dos muestras más', placeholder: 'escríbele a faro',
+    funcion: 'barraMensaje()', piezas: ['mensaje-'], ajenas: ['mensaje-fila', 'direccion'], apiladas: true, ancho: '64ch', escala: 1.4,
+    dibujo: () => barraMensaje({ llave: 'muestra', texto: 'pídele dos muestras más', sobre: sobreMensaje({ direccion: 'tarea:T84', titulo: 'T84 · Pedir dos muestras' }), placeholder: 'escríbele a faro',
         destino: { valor: '', nombre: 'faro', icono: I.terminal, color: 'azul', detalle: 'su hilo' },
         dijo: { estado: 'llego', destino: 'faro', direccion: 'hilo:faro', texto: 'se le escribió' } }),
     secciones: [
@@ -26,7 +27,11 @@ export const LAMINA: Lamina = {
                 { selector: '.mensaje-destino-icono', en: .9, nombre: 'qué es', prop: 'destino.icono, color', token: '--mensaje-c', intencion: 'azul un hilo, verde uno nuevo, violeta un agente' },
                 { selector: '.mensaje-destino .mensaje-destino-nombre', nombre: 'el destino', prop: 'destino.nombre', intencion: 'ya viene puesto: el hilo de lo que se mira' },
                 { selector: '.mensaje-destino-mas', nombre: 'la flecha', prop: 'destino', intencion: 'se puede elegir otro' },
-                { selector: '.mensaje-campo', en: .55, nombre: 'el campo', prop: 'texto', intencion: 'sin caja: se escribe sobre la línea; lo no mandado se guarda' },
+                { selector: '.mensaje-sobre', en: .4, nombre: 'de qué', prop: 'sobre', intencion: 'la dirección de lo abierto, en su suelo: va con lo escrito' },
+                { selector: '.mensaje-sobre-x', nombre: 'quitarlo', prop: 'sobre', intencion: 'escribir sin contexto; un clic lo vuelve a poner' },
+                { selector: '.mensaje-lugar', en: .7, nombre: 'el lugar', prop: '(siempre)', token: '--mensaje-campo-fondo', intencion: 'en el suelo de la página: aquí se escribe; con el foco, en el acento' },
+                { selector: '.mensaje-lugar-icono', nombre: 'el lápiz', prop: '(siempre)', intencion: 'dice que aquí se escribe; no va en el teléfono' },
+                { selector: '.mensaje-campo', en: .55, nombre: 'el campo', prop: 'texto', intencion: 'sin caja: crece hasta ocho líneas; lo no mandado se guarda' },
                 { selector: '.mensaje-enviar', nombre: 'enviar', prop: '(siempre)', intencion: 'tenue, y en el acento cuando hay algo escrito' },
                 { nombre: 'la conversación', prop: 'conv', intencion: 'cuántos mensajes hay sobre esto y un clic para verlos; solo en el teléfono' },
             ],

@@ -71,11 +71,11 @@ class Proveedor:
     opciones: dict[str, object] = field(default_factory=dict)
 
 
-_DURACION = re.compile(r"(\d+(?:\.\d+)?)\s*(min|h|m|s)\s*")
+_DURACION = re.compile(r"(\d+(?:\.\d+)?)\s*(min|d|h|m|s)\s*")
 
 
 def duracion(valor: object) -> float:
-    """Una duración de la configuración, en segundos: «30m», «1h», «1h30m», «90s», o un número suelto (minutos). 0 (o
+    """Una duración de la configuración, en segundos: «30m», «1h», «1h30m», «90s», «7d», o un número suelto (minutos). 0 (o
     «0») es nada. Lo que no se entiende levanta ValueError, con lo que llegó."""
     if isinstance(valor, bool):
         raise ValueError(f"se esperaba una duración como «30m», llegó {valor!r}")
@@ -92,10 +92,10 @@ def duracion(valor: object) -> float:
     for m in _DURACION.finditer(texto):
         if m.start() != pos:
             break
-        total += float(m.group(1)) * {"h": 3600, "m": 60, "min": 60, "s": 1}[m.group(2)]
+        total += float(m.group(1)) * {"d": 86400, "h": 3600, "m": 60, "min": 60, "s": 1}[m.group(2)]
         pos = m.end()
     if pos != len(texto) or pos == 0:
-        raise ValueError(f"se esperaba una duración como «30m», «1h» o «90s» (0, nunca), llegó {valor!r}")
+        raise ValueError(f"se esperaba una duración como «30m», «1h», «90s» o «7d» (0, nunca), llegó {valor!r}")
     return total
 
 
@@ -114,7 +114,21 @@ class Hilos:
     #: segundos sin actividad tras los que el nodo duerme a un hilo: cierra su agente y deja su ventana, que lo retoma
     #: al abrirla o al llegarle algo (telar.dormir). 0 es nunca. Se escribe «30m», «1h», «90s» o minutos sueltos
     dormir_tras: float = 30 * 60.0
+    #: segundos sin actividad tras los que el nodo archiva y cierra el hilo de un proyecto, con la copia de su
+    #: conversación guardada (telar.archivar). 0 es nunca
+    archivar_tras: float = 7 * 86400.0
+    #: segundos sin actividad tras los que el hilo de una unidad se retoma con una nota de lo que cambió en ella
+    #: (telar.novedades). 0 es nunca
+    novedades_tras: float = 86400.0
+    #: si el nodo vincula solo, a su unidad, un hilo sin carpeta cuando no hay duda de cuál es (telar.vinculo_solo)
+    vincular_solo: bool = True
+    #: para saberlo por lo que escribe: cuántas escrituras hacen falta, y cuántas de cada 100 en la misma unidad
+    vincular_escrituras: int = 3
+    vincular_porcentaje: int = 80
 
+
+#: las duraciones de `[hilos]`
+TIEMPOS_DE_HILOS = ("dormir_tras", "archivar_tras", "novedades_tras")
 
 #: lo que flow le decía a Claude al pinchar una reunión, y el punto de partida de telar.
 REUNION_POR_DEFECTO = "/preparar-reunion {titulo} (hoy {hora}) · proyecto: {proyecto}"
@@ -366,7 +380,7 @@ class Resultado:
     #: entrada estándar). Se declara en la máquina donde vive el resultado; vacío, no recibe comentarios.
     comentar: tuple[str, ...] = ()
     #: si cada día es una lista de pasadas (una skill que corre varias veces al día, telar.pasadas), el esquema de cada
-    #: una: «pulso» o «libre»; vacío, el día es lo que la skill escriba, entero.
+    #: una: «pulso», «ciclo» o «libre»; vacío, el día es lo que la skill escriba, entero.
     pasadas: str = ""
 
 
@@ -386,7 +400,8 @@ class AvisoArchivo:
 @dataclass(frozen=True, slots=True)
 class Tipo:
     """Dónde viven los objetos de un tipo y con qué formato (`[tipos.<clave>]`, telar.tipos): una
-    carpeta con un archivo por objeto. Con `en`, viven en otra máquina del bus."""
+    carpeta con un archivo por objeto. Con `en`, viven en otra máquina del bus. De `rutina` solo dice `en`: sus carpetas las
+    declara cada repositorio (telar.rutinas)."""
 
     clave: str
     carpeta: str = ""
@@ -506,6 +521,9 @@ class Mundo:
     #: `<raiz>/.telar/arte/<clave>.txt`, telar.arte); vacío, el que le toca (el que se llama como el mundo, uno de
     #: fábrica que lo sugiere, o la órbita)
     arte: str = ""
+    #: el agente residente con que la persona habla en este mundo (su carpeta o su nombre, telar.mundos.interlocutor): el
+    #: único que la barra muestra siempre, y a quien lleva la dirección `interlocutor:`; vacío, ninguno
+    interlocutor: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -557,6 +575,18 @@ class AlDia:
     #: los repositorios que se traen solos después de cada fetch, si van solo atrás y nada se pisa: "raiz", nombres de
     #: `[repos]` o "todos"; vacío, ninguno (lo trae el botón del aviso)
     traer: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Capturas:
+    """Las capturas que un agente le muestra a su persona (`[capturas]`, telar.servicios.capturas)."""
+
+    #: la máquina adonde viajan al crearse, para verlas aunque esta se duerma; vacía, la de `[periodicos] en`
+    en: str = ""
+    #: a los cuántos días se borran solas; 0, nunca por días
+    dias: int = 30
+    #: lo que pueden pesar entre todas, en MB, antes de borrar las más viejas; 0, sin tope
+    tope_mb: int = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -768,6 +798,8 @@ class Config:
     iniciativas: Iniciativas = field(default_factory=Iniciativas)
     #: si los repositorios están al día con los de arriba (`[al_dia]`)
     al_dia: AlDia = field(default_factory=AlDia)
+    #: las capturas que se le muestran a la persona (`[capturas]`)
+    capturas: Capturas = field(default_factory=Capturas)
     #: la carpeta del socket propio de tmux (`[tmux] carpeta`, el `TMUX_TMPDIR` de telar), tal como se escribió; vacía,
     #: el socket de siempre (la regla de tmux). La fija `cli.main` para el proceso (telar.mux.tmux.fijar_carpeta) y la
     #: pone `telar tmux mudar-socket`, en el momento del reinicio de tmux: antes, nada cambia
@@ -779,6 +811,10 @@ class Config:
     mensaje_rondas: int = 6
     mensaje_presupuesto: int = 200
     mensaje_por_hora: int = 120
+    #: `[mensaje] pedido_abre_hilo`: un pedido o un encargo a `proyecto:<ruta>` o `idea:<producto>/<id>`, o a una tarea
+    #: suya, retoma o abre el hilo de esa unidad sin `telar --abrir` (telar.servicios.mandar); apagada, abrirlo lo
+    #: aprueba la persona
+    mensaje_pedido_abre_hilo: bool = True
     #: de qué archivo salió esta configuración; None si son puros valores por defecto.
     origen: Path | None = None
 
@@ -840,6 +876,21 @@ def _numero(valor: object, contexto: str) -> float:
     return float(valor)
 
 
+def _capturas(tabla: dict) -> Capturas:
+    """`[capturas]`: `en` (una máquina), `dias` y `tope_mb` (enteros; 0 quita ese límite)."""
+    sobra = set(tabla) - {"en", "dias", "tope_mb"}
+    if sobra:
+        raise ErrorDeConfig(f"capturas.{sorted(sobra)[0]}: no existe")
+    en = tabla.get("en", "")
+    if not isinstance(en, str):
+        raise ErrorDeConfig(f"capturas.en: se esperaba el nombre de una máquina, llegó {en!r}")
+    for clave in ("dias", "tope_mb"):
+        v = tabla.get(clave, 0)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            raise ErrorDeConfig(f"capturas.{clave}: se esperaba un entero desde 0 (0: sin ese límite), llegó {v!r}")
+    return Capturas(**{**tabla, "en": en.strip()})
+
+
 #: cada cuánto se trae lo de arriba con `[al_dia]` declarada y sin `cada` (segundos)
 AL_DIA_CADA = 300.0
 
@@ -895,9 +946,10 @@ SIN_MODO = ("avisar", "negar")
 
 def _mensaje(tabla: dict) -> dict:
     """`[mensaje]`: `sin_modo`, qué se hace con un mensaje que no dice su modo (telar.servicios.mensajes.con_modo), y los
-    frenos (telar.cadenas): `rondas`, `presupuesto` y `por_hora`, enteros desde 1. Solo lo que trae la tabla."""
+    frenos (telar.cadenas): `rondas`, `presupuesto` y `por_hora`, enteros desde 1; y `pedido_abre_hilo`, si un pedido a una
+    unidad retoma o abre su hilo sin que lo apruebe la persona (telar.servicios.mandar). Solo lo que trae la tabla."""
     frenos = ("rondas", "presupuesto", "por_hora")
-    sobra = set(tabla) - {"sin_modo", *frenos}
+    sobra = set(tabla) - {"sin_modo", "pedido_abre_hilo", *frenos}
     if sobra:
         raise ErrorDeConfig(f"mensaje: claves que telar no conoce: {', '.join(sorted(sobra))}")
     valor = tabla.get("sin_modo", SIN_MODO[0])
@@ -906,7 +958,11 @@ def _mensaje(tabla: dict) -> dict:
     for k in frenos:
         if k in tabla and (not isinstance(tabla[k], int) or isinstance(tabla[k], bool) or tabla[k] < 1):
             raise ErrorDeConfig(f"mensaje.{k}: un número entero desde 1, llegó {tabla[k]!r}")
-    return {"mensaje_sin_modo": valor, **{f"mensaje_{k}": tabla[k] for k in frenos if k in tabla}}
+    abre = tabla.get("pedido_abre_hilo", True)
+    if not isinstance(abre, bool):
+        raise ErrorDeConfig(f"mensaje.pedido_abre_hilo: true o false, llegó {abre!r}")
+    return {"mensaje_sin_modo": valor, "mensaje_pedido_abre_hilo": abre,
+            **{f"mensaje_{k}": tabla[k] for k in frenos if k in tabla}}
 
 
 def _tabla(valor: object, contexto: str) -> dict:
@@ -1007,18 +1063,68 @@ LISTAS_CON_COLUMNAS = ("proyectos", "proyectos_tabla", "comercial", "interno", "
 _CLAVE_COLUMNA = re.compile(r"[a-z][a-z0-9_]*(:[^\s,\[\]\"']+)?")
 
 
+#: las de un tipo, en su propia subtabla (`[dashboard.columnas.tipos.<clave>]`, con `lista` y `tabla`): un tipo que las
+#: tiene no usa las de su forma. Dentro de telar se nombran por su camino, `tipos.<clave>.lista`: así se juntan, se
+#: escriben y viajan a la página como las de una forma
+TIPOS_COLUMNAS = "tipos"
+#: las dos vistas que puede tener un tipo: su lista, y su tabla a lo ancho (solo en las formas que la tienen)
+VISTAS_DE_TIPO = ("lista", "tabla")
+_CLAVE_TIPO = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def lista_de_tipo(lista: str) -> tuple[str, str] | None:
+    """`tipos.<clave>.lista` → (la clave del tipo, `lista` o `tabla`); None si es la de una forma (`proyectos`)."""
+    partes = lista.split(".")
+    if len(partes) == 3 and partes[0] == TIPOS_COLUMNAS and _CLAVE_TIPO.fullmatch(partes[1]) and partes[2] in VISTAS_DE_TIPO:
+        return partes[1], partes[2]
+    return None
+
+
+def es_lista_con_columnas(lista: str) -> bool:
+    """Si se le eligen columnas: la de una forma (LISTAS_CON_COLUMNAS) o la de un tipo (`tipos.<clave>.lista`)."""
+    return lista in LISTAS_CON_COLUMNAS or lista_de_tipo(lista) is not None
+
+
+def _una_lista_de_columnas(nombre: str, v) -> tuple[str, ...]:
+    if not isinstance(v, list) or not all(isinstance(x, str) and _CLAVE_COLUMNA.fullmatch(x.strip()) for x in v):
+        raise ErrorDeConfig(f"dashboard.columnas.{nombre}: se esperaba una lista de columnas («plazo», «campo:gestor»),"
+                            f" llegó {v!r}")
+    return tuple(dict.fromkeys(x.strip() for x in v))
+
+
 def _columnas_dashboard(cuerpo) -> dict:
-    """`[dashboard.columnas]`: cada lista (LISTAS_CON_COLUMNAS) → las claves de sus columnas, en su orden, sin repetir.
+    """`[dashboard.columnas]`: cada lista (LISTAS_CON_COLUMNAS) → las claves de sus columnas, en su orden, sin repetir; y
+    las de cada tipo que tiene las suyas (`[dashboard.columnas.tipos.<clave>]`, `lista` y `tabla`), como `tipos.<clave>.lista`.
     Qué columnas hay lo sabe la página (depende de los campos que declara el perfil): una que no conoce, la salta."""
     tabla = _tabla(cuerpo, "dashboard.columnas")
     salida: dict[str, tuple[str, ...]] = {}
     for lista, v in tabla.items():
+        if lista == TIPOS_COLUMNAS:
+            for tipo, suyas in _tabla(v, f"dashboard.columnas.{TIPOS_COLUMNAS}").items():
+                donde = f"{TIPOS_COLUMNAS}.{tipo}"
+                if not isinstance(tipo, str) or not _CLAVE_TIPO.fullmatch(tipo):
+                    raise ErrorDeConfig(f"dashboard.columnas.{donde}: no es la clave de un tipo (minúsculas, números y guiones)")
+                for vista, xs in _tabla(suyas, f"dashboard.columnas.{donde}").items():
+                    if vista not in VISTAS_DE_TIPO:
+                        raise ErrorDeConfig(f"dashboard.columnas.{donde}.{vista}: no existe (hay {', '.join(VISTAS_DE_TIPO)})")
+                    salida[f"{donde}.{vista}"] = _una_lista_de_columnas(f"{donde}.{vista}", xs)
+            continue
         if lista not in LISTAS_CON_COLUMNAS:
-            raise ErrorDeConfig(f"dashboard.columnas.{lista}: no existe (hay {', '.join(LISTAS_CON_COLUMNAS)})")
-        if not isinstance(v, list) or not all(isinstance(x, str) and _CLAVE_COLUMNA.fullmatch(x.strip()) for x in v):
-            raise ErrorDeConfig(f"dashboard.columnas.{lista}: se esperaba una lista de columnas («plazo», «campo:gestor»),"
-                                f" llegó {v!r}")
-        salida[lista] = tuple(dict.fromkeys(x.strip() for x in v))
+            raise ErrorDeConfig(f"dashboard.columnas.{lista}: no existe (hay {', '.join(LISTAS_CON_COLUMNAS)}, "
+                                f"y las de un tipo en [dashboard.columnas.{TIPOS_COLUMNAS}.<clave>])")
+        salida[lista] = _una_lista_de_columnas(lista, v)
+    return salida
+
+
+def anidar_columnas(planas: dict) -> dict:
+    """Lo contrario de `_columnas_dashboard`: `tipos.<clave>.lista` → `{"tipos": {clave: {"lista": …}}}`, como va en el TOML."""
+    salida: dict = {}
+    for lista, v in planas.items():
+        t = lista_de_tipo(lista)
+        if t is None:
+            salida[lista] = v
+        else:
+            salida.setdefault(TIPOS_COLUMNAS, {}).setdefault(t[0], {})[t[1]] = v
     return salida
 
 
@@ -1216,13 +1322,16 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
 
     if "hilos" in datos:
         tabla = _tabla(datos["hilos"], "hilos")
-        sobra = set(tabla) - {"directorios", "tope", "dormir_tras"}
+        sobra = set(tabla) - {"directorios", "tope", "vincular_solo", "vincular_escrituras", "vincular_porcentaje", *TIEMPOS_DE_HILOS}
         if sobra:
             raise ErrorDeConfig(f"hilos.{sorted(sobra)[0]}: no existe")
-        try:
-            dormir_tras = duracion(tabla["dormir_tras"]) if "dormir_tras" in tabla else Hilos().dormir_tras
-        except ValueError as e:
-            raise ErrorDeConfig(f"hilos.dormir_tras: {e}") from e
+        tiempos = {}
+        for clave in TIEMPOS_DE_HILOS:
+            if clave in tabla:
+                try:
+                    tiempos[clave] = duracion(tabla[clave])
+                except ValueError as e:
+                    raise ErrorDeConfig(f"hilos.{clave}: {e}") from e
         dirs = tabla.get("directorios", [])
         if not isinstance(dirs, list) or not all(isinstance(d, str) and d.strip() for d in dirs):
             raise ErrorDeConfig(f"hilos.directorios: se esperaba una lista de carpetas, llegó {dirs!r}")
@@ -1232,7 +1341,19 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
         tope = tabla.get("tope", 8)
         if not isinstance(tope, int) or isinstance(tope, bool) or tope < 0:
             raise ErrorDeConfig(f"hilos.tope: se esperaba un número entero, llegó {tope!r}")
-        cambios["hilos"] = Hilos(directorios=tuple(d.strip().strip("/") for d in dirs), tope=tope, dormir_tras=dormir_tras)
+        vincular = {}
+        if "vincular_solo" in tabla:
+            if not isinstance(tabla["vincular_solo"], bool):
+                raise ErrorDeConfig(f"hilos.vincular_solo: se esperaba true o false, llegó {tabla['vincular_solo']!r}")
+            vincular["vincular_solo"] = tabla["vincular_solo"]
+        # más de la mitad: con menos, dos unidades podrían cumplirlo a la vez
+        for clave, bajo, alto in (("vincular_escrituras", 1, 50), ("vincular_porcentaje", 51, 100)):
+            if clave in tabla:
+                valor = tabla[clave]
+                if not isinstance(valor, int) or isinstance(valor, bool) or not bajo <= valor <= alto:
+                    raise ErrorDeConfig(f"hilos.{clave}: se esperaba un número entero de {bajo} a {alto}, llegó {valor!r}")
+                vincular[clave] = valor
+        cambios["hilos"] = Hilos(directorios=tuple(d.strip().strip("/") for d in dirs), tope=tope, **tiempos, **vincular)
 
     if "atajos" in datos:
         tabla = _tabla(datos["atajos"], "atajos")
@@ -1545,8 +1666,11 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
                     raise ErrorDeConfig(f"tipos.{clave}.{campo}: se esperaba un texto, llegó {v!r}")
                 valores[campo] = v.strip()
             valores["formato"] = valores["formato"] or "archivo"
-            if clave != "tarea":
-                raise ErrorDeConfig(f"tipos.{clave}: telar conoce el tipo «tarea»")
+            if clave not in ("tarea", "rutina"):
+                raise ErrorDeConfig(f"tipos.{clave}: telar conoce los tipos «tarea» y «rutina»")
+            if clave == "rutina" and (valores["carpeta"] or not valores["en"]):
+                raise ErrorDeConfig("tipos.rutina: solo lleva en (la máquina donde se leen); la carpeta la dice cada repositorio "
+                                    "en su .telar/rutinas.yaml")
             if valores["formato"] != "archivo":
                 raise ErrorDeConfig(f"tipos.{clave}.formato: por ahora, «archivo»")
             if not valores["carpeta"] and not valores["en"]:
@@ -1620,6 +1744,8 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
         cambios["iniciativas"] = _iniciativas(_tabla(datos["iniciativas"], "iniciativas"))
     if "al_dia" in datos:
         cambios["al_dia"] = _al_dia(_tabla(datos["al_dia"], "al_dia"))
+    if "capturas" in datos:
+        cambios["capturas"] = _capturas(_tabla(datos["capturas"], "capturas"))
     if "tmux" in datos:
         cambios["tmux_carpeta"] = _tmux(_tabla(datos["tmux"], "tmux"))
     if "mensaje" in datos:
@@ -1632,7 +1758,7 @@ def desde_dict(datos: dict, *, origen: Path | None = None, rotos: list | None = 
         "tipos", "repos", "vistas",  # `vistas`: ya leídas (telar.vistas.de_la_configuracion)
         "disparadores",  # leídos por _con_disparadores
         "terminal", "modos", "glifos", "temas", "instruccion", "mundos", "iniciativas", "avisos",
-        "al_dia", "tmux", "mensaje", "decisiones",
+        "al_dia", "capturas", "tmux", "mensaje", "decisiones",
     }
     if desconocidas:
         sobra = ", ".join(sorted(desconocidas))
@@ -1725,7 +1851,7 @@ def _temas_de_modos(modos: dict, temas: tuple[str, ...]) -> None:
 
 
 def _mundos(tabla: dict, *, temas: tuple[str, ...] | None = None) -> tuple[tuple[Mundo, ...], str]:
-    """`[mundos.<nombre>]` con `areas`, `rutas`, `etiquetas`, `horario`, `color`, `tema`, `modos` y `arte`, en su orden, y `[mundos] fuera`
+    """`[mundos.<nombre>]` con `areas`, `rutas`, `etiquetas`, `horario`, `color`, `tema`, `modos`, `arte` e `interlocutor`, en su orden, y `[mundos] fuera`
     (el que rige fuera de todo horario). Un área, una ruta o una etiqueta en dos mundos es un error: no se sabría a cuál
     pertenece lo que la tiene (una ruta dentro de otra sí vale: gana la más larga). `temas`, los que puede llevar uno (de
     fábrica y propios); sin ellos, los de fábrica."""
@@ -1746,10 +1872,10 @@ def _mundos(tabla: dict, *, temas: tuple[str, ...] | None = None) -> tuple[tuple
         if not re.fullmatch(r"[^\s,:/]+", nombre) or nombre == SIN_CLASIFICAR:
             raise ErrorDeConfig(f"mundos.{nombre}: un mundo se llama con una palabra, sin espacios, «,», «:» ni «/», "
                                 f"y no «{SIN_CLASIFICAR}» (es lo que no calza en ninguno)")
-        sobra = set(cuerpo) - {"areas", "rutas", "etiquetas", "horario", "color", "tema", "modos", "arte"}
+        sobra = set(cuerpo) - {"areas", "rutas", "etiquetas", "horario", "color", "tema", "modos", "arte", "interlocutor"}
         if sobra:
             raise ErrorDeConfig(f"mundos.{nombre}.{sorted(sobra)[0]}: no existe (areas, rutas, etiquetas, horario, color, "
-                                "tema, modos o arte)")
+                                "tema, modos, arte o interlocutor)")
         listas = {}
         for campo in ("areas", "rutas", "etiquetas"):
             valor = cuerpo.get(campo, [])
@@ -1783,8 +1909,13 @@ def _mundos(tabla: dict, *, temas: tuple[str, ...] | None = None) -> tuple[tuple
         if not isinstance(arte, str) or (arte and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", arte)):
             raise ErrorDeConfig(f"mundos.{nombre}.arte: la clave de un arte (minúsculas, números y guiones: «telar», "
                                 f"«cielo», o el nombre de un <raiz>/.telar/arte/<clave>.txt); llegó {arte!r}")
+        # el interlocutor: solo su forma (que ese agente exista lo dice `telar doctor`: su carpeta puede no haber llegado aquí)
+        interlocutor = cuerpo.get("interlocutor", "")
+        if not isinstance(interlocutor, str) or re.search(r"[/:@\n]", interlocutor) or len(interlocutor) > 80:
+            raise ErrorDeConfig(f"mundos.{nombre}.interlocutor: la carpeta o el nombre de un agente residente (telar agentes); "
+                                f"llegó {interlocutor!r}")
         mundos.append(Mundo(nombre=nombre, areas=listas["areas"], rutas=listas["rutas"], etiquetas=listas["etiquetas"],
-                            horario=tramos, color=color, tema=tema, modos=modos, arte=arte))
+                            horario=tramos, color=color, tema=tema, modos=modos, arte=arte, interlocutor=interlocutor.strip()))
     fuera = ajustes.get("fuera", "")
     if not isinstance(fuera, str) or (fuera and fuera not in [m.nombre for m in mundos]):
         raise ErrorDeConfig(f"mundos.fuera: el nombre de uno de los mundos declarados "

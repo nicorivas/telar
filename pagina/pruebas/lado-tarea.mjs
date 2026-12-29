@@ -49,7 +49,7 @@ const objeto = (id, campos, o = {}) => ({ direccion: `tarea:${id}`, tipo: 'tarea
     campos: { lugar: 'archivo', ...campos }, acciones: DEL_TIPO, ...o });
 const OBJETOS = {
     'far-3f9a': objeto('far-3f9a', { quien_la_tiene: 'persona', cierra_cuando: 'hay una foto de la torre', dueno: 'Leo', sobre: ['plano.md', 'https://ejemplo.cl/x'],
-        vence: '2026-12-26', antes: ['T672'], prioridad: 0, impedimento: 'presencia · en la torre', archivo: 'obras/faro/tareas/far-3f9a.md', repo: 'obras',
+        vence: '2026-12-26', antes: ['T672'], prioridad: 0, impedimento: 'presencia · en la torre', proyecto: 'obras/faro', mundo: 'trabajo', archivo: 'obras/faro/tareas/far-3f9a.md', repo: 'obras',
         contexto: 'Con **dos manos**, según [el plano](../plano.md). <b>no</b>', historia: HISTORIA }),
     T1: objeto('T1', { prioridad: 2, contexto: 'el cuerpo de T1', historia: HISTORIA }),
     T2: objeto('T2', { espera: 'pregunta:casa/x', historia: HISTORIA }, { estado: 'espera' }),
@@ -100,7 +100,7 @@ globalThis.VENTANAS = { campo: async () => contesta.shift(),
 
 const FILA = { texto: '', id: '', ref: '', proveedor: 'tareas', ficha: true, proyecto: '', cuando: '', hecho: false, direccion: '', origen: '' };
 const fila = (id, o = {}) => ({ ...FILA, texto: `la tarea ${id}`, id, ref: id, direccion: `tarea:${id}`, mia: true, ...o });
-let filas = [fila('far-3f9a'), fila('T1'), fila('T2', { decision: 'pregunta:casa/x' }),
+let filas = [fila('far-3f9a', { carpeta: 'obras/faro' }), fila('T1'), fila('T2', { decision: 'pregunta:casa/x' }), fila('T3'),
     fila('c-1a2b3c', { id: '', ref: 'obras/README.md:7', proveedor: '', ficha: false }), fila('leer-9', { proveedor: 'afuera', direccion: '' }), fila('T404'),
     fila('nada', { proveedor: 'otro', ficha: false, direccion: '', origen: 'el cuaderno' })];
 const dia = () => ({ ahora: '2026-12-24T10:00:00', fecha: '2026-12-24', nombreDia: 'jueves', semana: 52, agenda: [], declarados: ['tareas'], fallas: [], pendientes: filas,
@@ -127,7 +127,8 @@ const cual = () => lado().querySelector('.pantalla-nombre')?.textContent ?? '';
 const filaDe = id => [...raiz.querySelectorAll('#tareas-t .tarea')].find(f => f.dataset.valor.includes(`"${id}"`));
 const clic = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
 const tecla = key => w.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-const ir = async id => { clic(filaDe(id)); await dormir(180); };
+const nombreDe = id => filaDe(id).querySelector('.item-enlace');
+const ir = async id => { clic(nombreDe(id)); await dormir(180); };
 const boton = n => [...lado().querySelectorAll('.lado-acciones .boton')].find(b => b.textContent.trim().endsWith(n));
 const botones = () => [...lado().querySelectorAll('.lado-acciones .boton-texto')].map(b => b.textContent);
 const secciones = () => [...lado().querySelectorAll('h2.sec')].map(h => h.textContent.replace(/ \d+$/, ''));
@@ -141,21 +142,25 @@ await dormir(40);
 {
     lista.acciones['lado-cerrar']('');
     assert.equal(lado().innerHTML, '', 'cerrado');
+    clic(filaDe('T2')); await dormir(180);
+    assert.deepEqual([lado().innerHTML, JSON.parse(q('#tareas-t .tarea.activa').dataset.valor)[1]], ['', 'T2'], 'un clic en lo vacío de una fila solo la elige');
     await ir('T1');
-    assert.equal(cual(), 'T1', 'elegir una fila abre su detalle');
+    assert.equal(cual(), 'T1', 'su nombre abre su detalle');
     assert.ok(!filaDe('far-3f9a').hidden && q('.tareas-lista #tareas-t') && q('.tareas-lista #buscar-t'), 'con la lista a la vista, al lado');
     assert.match(lado().textContent, /el cuerpo de T1/);
     const orden = [...raiz.querySelectorAll('#tareas-t .tarea')].filter(f => !f.hidden).map(f => JSON.parse(f.dataset.valor)[2]);
+    const cruda = orden[orden.indexOf('T1') - 1];
     const nombre = i => orden[orden.indexOf('T1') + i].replace('obras/README.md:7', 'casilla'), sig = nombre(1), ant = nombre(-1);
     tecla('ArrowDown'); await dormir(180);
     assert.equal(cual(), sig, '↓: el de la siguiente');
     tecla('ArrowUp'); tecla('ArrowUp'); await dormir(180);
     assert.equal(cual(), ant, '↑ ↑: el de la anterior');
-    assert.equal(q('#tareas-t .tarea.activa'), filaDe(ant), 'y la fila, marcada');
-    assert.ok(q('#tareas-pie .mensaje').dataset.mensaje.endsWith(ant), 'y el pie, de la misma');
+    assert.equal(JSON.parse(q('#tareas-t .tarea.activa').dataset.valor)[2], cruda, 'y la fila, marcada');
+    assert.ok(!q('#tareas-pie .mensaje'), 'el pie, sin barra propia');
+    assert.ok(lista.abierto().fila.ref === cruda, 'y de esa habla la barra de la página');
     // la que llega tarde no pisa a la de ahora; vuelta a elegir, ya está leída
     let soltar; retener = { id: 'T404', hasta: new Promise(r => { soltar = r; }) };
-    clic(filaDe('T404')); await dormir(180);
+    clic(nombreDe('T404')); await dormir(180);
     assert.match(lado().textContent, /leyendo…/, 'mientras llega, su título y «leyendo…»');
     await ir('T1');
     soltar(); retener = null; await dormir(30);
@@ -174,7 +179,9 @@ await dormir(40);
     await ir('far-3f9a');
     assert.deepEqual(secciones(), ['campos', 'contexto', 'historia']);
     const c = campos();
-    assert.deepEqual(Object.keys(c), ['estado', 'quien_la_tiene', 'cierra_cuando', 'dueño', 'impedimento', 'vence', 'prioridad', 'sobre', 'antes'], 'los de su archivo, en su orden');
+    assert.deepEqual(Object.keys(c), ['estado', 'quien_la_tiene', 'cierra_cuando', 'dueño', 'impedimento', 'vence', 'prioridad', 'sobre', 'proyecto', 'mundo', 'antes'], 'los de su archivo, en su orden');
+    const globo = k => lado().querySelector(`.campo[data-campo="${k}"]`).title;
+    assert.ok(['proyecto', 'mundo'].every(k => /sale de su carpeta: múdala para cambiarlo/.test(globo(k))) && !/carpeta/.test(globo('dueno')), 'lo que sale de su carpeta lo dice');
     assert.match(c.estado, /activa/); assert.match(c.prioridad, /P0/, 'un cero se dice'); assert.match(c.antes, /T672/);
     assert.match(c.sobre, /data-valor="\/casa\/obras\/plano\.md"[^>]*>plano\.md<.*data-valor="https:\/\/ejemplo\.cl\/x"/, 'cada enlace, a donde lleva');
     const md = lado().querySelector('.det-md');
@@ -274,18 +281,17 @@ await dormir(40);
     assert.ok(!salieron.includes('volver'), 'sin salir del dashboard');
     tecla('ArrowUp'); await dormir();
     assert.equal(lado().innerHTML, '', 'cerrado, las flechas no lo abren');
-    assert.ok(localStorage.getItem('telar.tareas.lado'), 'y se recuerda');
     tecla('Escape');
     assert.ok(salieron.includes('volver'), 'otra vez ⎋, como siempre');
     await ir('T2');
-    assert.ok(cual() === 'T2' && !localStorage.getItem('telar.tareas.lado'), 'un clic en una fila lo abre');
+    assert.equal(cual(), 'T2', 'el nombre de una fila lo abre');
     clic(lado().querySelector('[data-accion="lado-cerrar"]'));
     assert.equal(lado().innerHTML, '', 'y su ✕ lo cierra');
 
     columnas = 1;
     const dos = () => q('.tareas-dos').classList.contains('viendo-detalle');
     lista.pintar();
-    clic(filaDe('T2')); await dormir(180);
+    clic(nombreDe('T2')); await dormir(180);
     clic(lado().querySelector('[data-accion="lado-volver"]'));
     lista.pintar();
     assert.ok(!dos(), 'en una columna, la elegida sola no tapa la lista');

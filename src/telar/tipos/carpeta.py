@@ -111,23 +111,23 @@ class Carpeta:
         usados = [int(m.group(1)) for p in self.ruta.glob("*.md") if (m := patron.fullmatch(p.stem))]
         return f"{prefijo}{max(usados, default=0) + 1:02d}"
 
-    def crear(self, objeto, *, prefijo: str = "T", id: str = ""):
+    def crear(self, objeto, *, prefijo: str = "T", id: str = "", texto: Callable[[object], str] | None = None):
         """Escribe un objeto nuevo y le da su identificador: el número que sigue al mayor de la carpeta con
         ese prefijo (T343 → T344). Lo elige quien escribe, con el candado tomado: dos que crean a la vez no
         eligen el mismo. `id`: el que ya tiene (uno que se muda de carpeta); si ya hay uno con él, ErrorDeVersion.
-        (el objeto con su id, su versión)."""
+        `texto`: cómo se escribe, si no es uno nuevo (el que se muda, sobre lo que decía su archivo). (el objeto con su id, su versión)."""
         self.ruta.mkdir(parents=True, exist_ok=True)
         with self._solo_yo():
             id = id or self._id_nuevo(prefijo)
             objeto = objeto.model_copy(update={"id": id})
-            texto = self.formato.nuevo(objeto)
-            releido = self.formato.leer(texto, id)
+            escrito = (texto or self.formato.nuevo)(objeto)
+            releido = self.formato.leer(escrito, id)
             ignora = set(getattr(self.formato, "IGNORA", ()))
             if releido.model_dump(exclude={"duplicadas", *ignora}) != objeto.model_dump(exclude={"duplicadas", *ignora}):
                 raise ErrorDeFormato(f"{id}: lo escrito no se relee igual; no se escribió")
             archivo = self._archivo(id)
             temporal = archivo.with_suffix(".md.tmp")
-            _escribir(temporal, texto)
+            _escribir(temporal, escrito)
             # sin pisar: si el archivo apareció (alguien lo escribió sin el candado), no se reemplaza
             try:
                 os.link(temporal, archivo)
@@ -136,7 +136,32 @@ class Carpeta:
             finally:
                 temporal.unlink(missing_ok=True)
             self._anotar(id, "crear")
-            return releido, version_de(texto)
+            return releido, version_de(escrito)
+
+    def texto(self, id: str, version: str) -> str:
+        """Lo que dice su archivo, si sigue en esa versión; si no, ErrorDeVersion."""
+        try:
+            texto = _leer(self._archivo(id))
+        except FileNotFoundError as e:
+            raise NoExiste(f"no hay {id}") from e
+        if version_de(texto) != version:
+            raise ErrorDeVersion(id, version, version_de(texto))
+        return texto
+
+    def reescribir(self, id: str, texto: Callable[[object], str], *, version: str):
+        """El mismo objeto, con su archivo escrito de otra manera (`texto(objeto)`), si sigue en esa versión. (el objeto, su versión)."""
+        with self._solo_yo():
+            objeto = self.formato.leer(self.texto(id, version), id)
+            nuevo = texto(objeto)
+            releido = self.formato.leer(nuevo, id)
+            ignora = {"duplicadas", *getattr(self.formato, "IGNORA", ())}
+            if releido.model_dump(exclude=ignora) != objeto.model_dump(exclude=ignora):
+                raise ErrorDeFormato(f"{id}: lo escrito no se relee igual; no se escribió")
+            temporal = self._archivo(id).with_suffix(".md.tmp")
+            _escribir(temporal, nuevo)
+            os.replace(temporal, self._archivo(id))
+            self._anotar(id, "crear")
+            return releido, version_de(nuevo)
 
     def _anotar(self, id: str, que: str) -> None:
         if self.anota is not None:

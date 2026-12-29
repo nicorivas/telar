@@ -40,7 +40,7 @@ export const LAMINA: Lamina = {
             clave: 'abajo', selector: enPlano('pie'), nombre: 'abajo', pregunta: '¿qué le hago?',
             intencion: 'El mismo pie de tareas, de borde a borde. Sin uno elegido, no está.',
             partes: [
-                { selector: enPlano('pie'), en: .1, nombre: 'el pie', prop: 'pie-elegido.ts', intencion: 'abrirlo, ir a su hilo, escribirle a alguien sobre él' },
+                { selector: enPlano('pie'), en: .1, nombre: 'el pie', prop: 'pie-elegido.ts', intencion: 'abrirlo, ir a su hilo, consolidar' },
             ],
         },
     ],

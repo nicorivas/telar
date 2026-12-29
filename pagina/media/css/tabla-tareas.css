@@ -1,0 +1,144 @@
+/* Las tareas en tabla (vistas/dashboard/tabla-tareas.ts), en «tareas», en el detalle de un proyecto, en «esperando» y en un correo: una fila por tarea y una columna
+   por cada cosa que se sabe de ella, sobre el marco de tabla.css. A la izquierda quedan fijos sus círculos, su código y su nombre; a la derecha, sus íconos, siempre a la vista. */
+
+@scope (.v-dia) {
+  /* en el escritorio la lista mide la pantalla y corre la tabla: el encabezado queda fijo arriba, y lo contado al pie, abajo */
+  .tareas-lista:not(.angosto *) { display: flex; flex-direction: column; height: calc(100cqh - 2 * var(--pantalla-barra-alto));
+
+    & > * { flex: none; }
+    & > .tabla { flex: 1 1 0; margin-top: .5lh; border-top: var(--borde); }
+  }
+  /* «esperando» lleva una columna más, «hace»: con el nombre más angosto caben todas */
+  .lista-esperando .tabla:has(> .tabla-cuerpo > .tareas-t) { --tabla-nombre: 28ch; }
+  /* «esperando» no lleva abajo las acciones de una elegida */
+  .lista-esperando > .tareas-lista:not(.angosto *) { height: calc(100cqh - var(--pantalla-barra-alto)); }
+  .lista-tareas .tareas-lista #tareas-t { margin-top: 0; }
+  .tabla:has(> .tabla-cuerpo > .tareas-t) { --tabla-marcas: 2; --tabla-nombre: 32ch; --entre-celdas: 1ch; }
+
+  /* con el detalle al lado, la tabla no se angosta: conserva el ancho que tenía sin él, y corre de lado. Ahí se sueltan los círculos y
+     el código, para que haya dónde correr; quedan fijos el nombre (qué fila es) y los íconos. Su barra se ve siempre, que es
+     lo que dice que hay más */
+  .tareas-dos { --tareas-ancho: calc(100cqi + 2 * var(--pantalla-margen)); }
+  .tareas-lista:not(.angosto *) > .tabla > .tabla-cuerpo { min-width: max(100%, var(--tareas-ancho, 100%)); }
+  :is(.tareas-lista, .det-pane, #tareas-sueltas):not(.angosto *) .tabla:has(> .tabla-cuerpo > .tareas-t) {
+    &::-webkit-scrollbar { width: 6px; height: 6px; }
+    &::-webkit-scrollbar-thumb { background: var(--linea); }
+    &::-webkit-scrollbar-corner { background: transparent; }
+  }
+  :is(.tareas-dos:has(> #tarea-lado > .det-cab) > .tareas-lista, .det-pane, #tareas-sueltas):not(.angosto *) .tabla:has(> .tabla-cuerpo > .tareas-t) {
+    & :is(.tabla-marca, .tabla-antes) { position: static; }
+    & .tabla-nombre { left: 0; box-shadow: none; }
+    /* dónde se corta lo que corre: una línea de arriba abajo, también entre fila y fila */
+    & .tabla-menu::before, &.corrida .tabla-nombre::after { content: ''; position: absolute; inset-block: -1px -.2lh; inline-size: 1px; background: var(--linea); }
+    & .tabla-menu::before { inset-inline-start: -1px; }
+    &.corrida .tabla-nombre::after { inset-inline-end: -1px; }
+  }
+
+  /* cada fila es su propia grilla, con los anchos que comparten (tabla-tareas.ts, `grilla`). El aire entre una y otra va dentro
+     de ella, y se montan un pixel: se recortan a su caja, y la línea de lo fijo no se corta entre las dos */
+  .tareas-t:not(.angosto *) {
+    & > .tabla-fila { display: grid; grid-template-columns: var(--tareas-columnas); column-gap: var(--entre-celdas); align-items: start; }
+    & > .tarea { margin-block-start: -1px; padding-block: 1px .2lh; background-clip: content-box; }
+    & > :not(.tarea) { margin-block-end: .2lh; }
+    & > .tabla-fila[hidden] { display: none; }
+
+    /* la que se va hecha (web/fiesta.ts): su copia, en las mismas columnas. Recorta sin correr: lo fijo sigue fijo */
+    & > .fiesta-fila { display: grid; align-content: start; overflow: clip; }
+    & > .fiesta-fila > .tabla-fila { display: grid; grid-template-columns: var(--tareas-columnas); column-gap: var(--entre-celdas); align-items: start; }
+  }
+
+  /* lo que no es una fila mide lo que se ve, y no corre; la primera sección va pegada al encabezado, cuya línea la aparta */
+  .tareas-t > .item.hito { position: sticky; left: 0; box-sizing: border-box; width: 100cqi; }
+  .tareas-t > .tareas-enc + .sep { display: none; }
+  .tareas-t > .tareas-enc + .sep + .item.cabecera { border-top: 0; }
+
+  .tareas-t :is(.tarea, .fiesta-copia) { line-height: var(--item-alto); color: var(--texto-tenue); }
+  /* la que todavía no tiene su contenido (por-partes.ts) guarda su lugar: lo que mide la mayoría */
+  .tareas-t > .tarea:empty { min-block-size: 2lh; }
+  /* las que no están a la vista no se miden ni se dibujan: con cientos, es casi todo lo que cuesta mostrar, filtrar y ordenar. La que se está
+     escribiendo sí, y puede salirse de su lugar */
+  .tareas-t > .tarea:not(.cerca, :has(.editando)) { content-visibility: auto; contain-intrinsic-block-size: auto 2lh; }
+  .tareas-t .tarea:hover { background: var(--item-fondo-hover); --tabla-fondo: var(--item-fondo-hover); }
+  .tareas-t .tarea.activa { background: var(--item-fondo-activa); --tabla-fondo: var(--item-fondo-activa); }
+  .tareas-t .tarea.activa > .tabla-marca { box-shadow: var(--item-marca-activa); }
+  .tareas-t .tarea.arrastrando { opacity: .5; }
+  .tareas-t .tarea.marcada .tarea-nombre { text-decoration: line-through; }
+
+  .tareas-t .tabla-marca { display: flex; padding-inline-start: var(--item-pad-x);
+
+    & > .item-ranura { flex: none; width: var(--item-ranura); min-width: 0; text-align: center; }
+    & [data-accion] { cursor: pointer; }
+  }
+  .tareas-t .tarea-codigo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* el nombre, en hasta dos líneas; su lápiz, al pasar el mouse; debajo, por qué está donde está */
+  .tareas-t :is(.tarea, .fiesta-copia) .tabla-nombre { white-space: normal; }
+  .tarea-titulo { display: flex; align-items: start; }
+  .tarea-nombre { display: -webkit-box; flex: 0 1 auto; overflow: hidden; padding: 0; color: var(--texto); white-space: normal; overflow-wrap: anywhere;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+
+    & > .item-enlace { cursor: pointer; }
+    & > .item-enlace:hover { color: var(--acento); }
+  }
+  .tarea-titulo > .celda.editando { display: block; flex: 1; }
+  .tarea-titulo > .celda.editando > .campo-entrada { inset-inline: 0; max-inline-size: none; padding-inline: 0; }
+  .tarea-titulo > .celda.editando .campo-input { flex: 1; }
+  .tarea-lapiz { flex: none; visibility: hidden; }
+  .tarea:hover .tarea-lapiz { visibility: visible; }
+  .tarea-notas { display: flex; flex-wrap: wrap; column-gap: 2ch; color: var(--texto-tenue); }
+  /* en «esperando», lo último que pasó: hasta dos líneas, corrido */
+  .tarea-ultimo { display: -webkit-box; overflow: hidden; padding-inline-start: 2ch; text-indent: -2ch; color: var(--texto-tenue); overflow-wrap: anywhere;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tareas-t:not([data-orden="revision"] *) .de-revision { display: none; }
+  .tarea-notas:not(:has(> :not(.de-revision))):not([data-orden="revision"] *) { display: none; }
+
+  .tareas-t .tarea-col { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+
+    & > .celda { display: block; }
+    &:has(.celda.editando > .campo-entrada) { overflow: visible; }
+    &.de-dueno:not(.angosto *) { min-width: 13ch; }
+  }
+  .tarea-tipo { cursor: pointer; }
+  .tarea-tipo:hover { color: var(--texto); }
+
+  .tareas-t .tabla-menu { display: flex; padding-inline: var(--entre-celdas) var(--item-pad-x);
+
+    & > .item-accion.cuadrada, & > .enc-celda { flex: none; inline-size: calc(var(--item-alto) * 1em); min-width: 0; margin-inline-start: 0; text-align: center; }
+    & > .puesta { color: var(--atencion); }
+  }
+
+  /* las de un correo, sus círculos bajo el título de la sección */
+  #tareas-sueltas:not(.angosto *) > .tabla { margin: .25lh 0 0 calc(-1 * var(--item-pad-x)); }
+  /* en el detalle de un proyecto y en un correo: de borde a borde, y corre de lado como «tareas» con el suyo abierto. Las de «algún día», plegadas abajo
+     en las mismas columnas */
+  :is(.det-pane, #tareas-sueltas) .tabla:has(> .tabla-cuerpo > .tareas-t) { --tabla-nombre: 28ch; }
+  .det-pane .tabla:has(> .tabla-cuerpo > .tareas-t) { margin-inline: calc(-1 * var(--pantalla-margen)); }
+  .det-pane .tabla .det-mas > summary { position: sticky; left: 0; box-sizing: border-box; width: 100cqi; margin-block-start: .5lh; padding-inline: var(--pantalla-margen); }
+
+  /* el teléfono: cada tarea en dos renglones, sin columnas. Arriba, sus círculos, su nombre, ✓ y ⋯; abajo, lo que dice de ella. El
+     encabezado es una tira de nombres que corre de lado: tocar uno ordena */
+  .tabla:has(> .tabla-cuerpo > .tareas-t):is(.angosto *) { overflow: visible; }
+  .tabla:is(.angosto *) > .tabla-cuerpo:has(> .tareas-t) { width: auto; }
+  .tareas-t:is(.angosto *) {
+    & > .tareas-enc { display: flex; gap: 2ch; overflow-x: auto; padding-inline: var(--pantalla-margen); }
+    & > .tareas-enc > :is(.tabla-marca, .tabla-antes, .tabla-nombre, .enc-celda, .tabla-menu) { position: static; flex: none; margin: 0; padding: 0; contain: none; }
+    & > .tareas-enc .enc-celda { display: flex; align-items: center; min-block-size: var(--tactil); min-width: 0; width: auto; }
+    & > .tareas-enc .item-ranura:not(.enc-celda) { display: none; }
+
+    & :is(.tarea, .fiesta-copia) { display: flex; flex-wrap: wrap; align-items: start; column-gap: 1.5ch; position: relative; padding: .3lh var(--pantalla-margen) .4lh var(--tarea-marca); border-bottom: var(--borde); line-height: 1.5; }
+    & :is(.tarea, .fiesta-copia)[hidden] { display: none; }
+    & :is(.tarea, .fiesta-copia) > * { position: static; box-sizing: border-box; flex: none; margin: 0; padding: 0; background: none; box-shadow: none; contain: none; }
+    --tarea-marca: calc(var(--pantalla-margen) + 2 * var(--item-ranura));
+    --tarea-botones: calc(2 * var(--tactil));
+    & :is(.tarea, .fiesta-copia) > .tabla-marca { position: absolute; inset-inline-start: 0; padding-inline-start: var(--pantalla-margen); }
+    & :is(.tarea, .fiesta-copia) > .tabla-nombre { order: 1; width: calc(100% - var(--tarea-botones) - 1.5ch); }
+    & :is(.tarea, .fiesta-copia) > .tabla-menu { order: 2; width: var(--tarea-botones); }
+    & :is(.tarea, .fiesta-copia) > .tabla-menu > .item-accion { inline-size: var(--tactil); min-block-size: var(--tactil); margin-block-end: calc(-.5 * var(--tactil)); }
+    & :is(.tarea, .fiesta-copia) > .tabla-menu > .item-accion:nth-child(-n + 2) { display: none; }
+    & :is(.tarea, .fiesta-copia) > .tarea-codigo { order: 3; }
+    & :is(.tarea, .fiesta-copia) > .tarea-col { order: 4; max-width: 60%; }
+    & :is(.tarea, .fiesta-copia) > .tarea-col .celda { padding-inline-end: 0; }
+    & :is(.tarea, .fiesta-copia) > .tarea-col:is(.de-tipo, .de-tamano, .de-hilo), & :is(.tarea, .fiesta-copia) > .tarea-col:has(.campo-vacio) { display: none; }
+    & .tarea-lapiz { display: none; }
+  }
+}

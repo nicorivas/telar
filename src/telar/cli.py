@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,9 +43,12 @@ ORDENES: dict[str, str] = {
     "fecha": "Cambiar una fecha (su inicio, su fin) donde vive: la celda de su documento, su tarea, su programa.",
     "fechas": "Lo que tiene día (actividades, hitos, sesiones), venga de donde venga.",
     "productos": "Lo que se vende y sus ideas: la lista, el backlog y el tablero; crear y mover una idea.",
+    "rutinas": "Lo que se repite, y si se hizo: cada rutina con su estado, calculado con su prueba.",
+    "rutina": "Una rutina: verla, marcarla hecha, saltar un periodo, pausarla o crear la tarea de su edición.",
     "aviso": "Un aviso en la pantalla de otra máquina, por el bus.",
     "archivo": "Mandar un archivo a la carpeta de entrada de otra máquina, por el bus.",
     "abrir": "Mostrarle un documento a la persona: en su navegador, con sus comentarios (en vez de open file://).",
+    "mostrar": "Mostrarle capturas a la persona: una dirección que las abre con un clic, en cualquiera de sus máquinas.",
     "cambio": "Avisar que algo cambió (las tareas), cuando lo escribió un programa de afuera: lo numera.",
     "commit": "Commitear solo unas rutas y subirlas, sin pisar lo que otros dejaron a medias.",
     "desplegar": "Dejar corriendo lo que está en main en todas las máquinas donde vive el repositorio.",
@@ -130,7 +134,7 @@ Banderas globales:
   -r, --raiz RUTA     raíz del repositorio de trabajo (pisa la de la configuración)
   -V, --version       la versión y nada más
   --otra-persona      con mensaje, desde un hilo: sí, es para otra persona
-  --abrir             con mensaje, desde un hilo: sí, abre un hilo o deja algo escrito en la entrada de otro
+  --abrir             con mensaje, desde un hilo: sí, abre un hilo aparte o deja algo escrito en la entrada de otro
   -h, --help          esto
 
 Órdenes:
@@ -155,11 +159,14 @@ class Contexto:
     #: lo que se dijo antes de la orden (`--otra-persona`, `--abrir`): telar.ordenes.mensaje lo pide desde un hilo
     permite: frozenset[str] = frozenset()
     _perfil: Perfil | None = None
+    #: de dónde sale el perfil, si no se lee de nuevo: el servicio guarda uno mientras sus archivos no cambian
+    #: (telar.aparte.ContextoDelServicio)
+    _de_perfil: Callable[[Config], Perfil] | None = None
 
     @property
     def perfil(self) -> Perfil:
         if self._perfil is None:
-            self._perfil = cargar_perfiles(self.config)
+            self._perfil = self._de_perfil(self.config) if self._de_perfil is not None else cargar_perfiles(self.config)
         return self._perfil
 
     @property

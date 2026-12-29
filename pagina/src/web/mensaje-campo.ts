@@ -28,10 +28,11 @@ export function conTeclas(texto: string, teclas: string, enTactil = tactil()): s
     return enTactil ? texto : `${texto} · ${teclas}`;
 }
 
-/** El campo crece con lo escrito, hasta su tope (mensaje.css: `--mensaje-lineas`): después corre por dentro. */
+/** El campo crece con lo escrito, hasta su tope (mensaje.css: `--mensaje-lineas`): después corre por dentro. Vacío, una
+ *  línea: lo que dice sin nada escrito no lo hace crecer. */
 export function crecer(campo: HTMLTextAreaElement): void {
-    campo.style.height = 'auto';
-    campo.style.height = `${campo.scrollHeight}px`;
+    campo.style.height = campo.value ? 'auto' : '';
+    if (campo.value) campo.style.height = `${campo.scrollHeight}px`;
 }
 
 /** Qué es una tecla en el campo: `enviar` (⏎, y ⌘⏎; con el teclado de la pantalla, solo ⌘⏎), `salir` (⎋: suelta el

@@ -476,12 +476,12 @@ const DATOS = (o = {}) => ({ listas: TIPOS.map(t => ({ ...t, carpetas: [], unida
 
     // la tabla es de un tipo que se muestra como los proyectos: elegirla en otro lleva al primero que lo es
     pantalla.vista = 'ventas';
-    assert.deepEqual(vistas(), ['lista*'], 'en los negocios, solo la lista');
+    assert.deepEqual(vistas(), ['lista*', 'tablero'], 'en los negocios, la lista y el tablero (por su etapa)');
     pantalla.abrir = pantalla.pintar = () => undefined;
     pantalla.acciones['proy-vista']('tabla');
     assert.deepEqual([activa(), vistas()], ['obras', ['lista', 'tabla*']]);
     pantalla.acciones['proy-vista']('ventas');
-    assert.deepEqual([activa(), vistas()], ['ventas', ['lista*']], 'la pestaña de otro tipo, en su lista');
+    assert.deepEqual([activa(), vistas()], ['ventas', ['lista*', 'tablero']], 'la pestaña de otro tipo, en su lista');
     pantalla.acciones['proy-vista']('obras');
     assert.deepEqual([activa(), vistas()], ['obras', ['lista', 'tabla*']], 'y de vuelta, la tabla que se tenía');
     pantalla.acciones['proy-vista']('lista');
@@ -496,7 +496,7 @@ const DATOS = (o = {}) => ({ listas: TIPOS.map(t => ({ ...t, carpetas: [], unida
     assert.equal(c.lista, 'obras', 'la que ya venía con su excepción');
 
     poner([p('b', 'ventas')], TIPOS);
-    assert.deepEqual([pantalla.cabecera().pestanas, vistas()], [undefined, ['lista*']], 'un solo tipo, sin pestañas; sin proyectos, sin tabla');
+    assert.deepEqual([pantalla.cabecera().pestanas, vistas()], [undefined, ['lista*', 'tablero']], 'un solo tipo, sin pestañas; sin proyectos, sin tabla');
     modo({ negocios: 'trato' });
     poner([p('a', undefined, 'proyecto')]);
     assert.deepEqual([pantalla.cabecera().pestanas, vistas()], [undefined, ['lista*', 'tabla']], 'sin declarar y sin negocios en el mundo, uno solo');

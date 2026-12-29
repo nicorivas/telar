@@ -192,9 +192,6 @@
   background: var(--mundo-c, var(--linea));
 }
 
-/* lo que el mundo deja afuera de la barra: la fila plegada al final de HILOS */
-.modos-otros { padding-bottom: var(--e-2); }
-
 /* ── Todo ── */
 
 .todo { container: todo / inline-size; }
@@ -202,7 +199,7 @@
 /* el buscador: la barra de un buscador (componentes/buscador.ts), de borde a borde (dia.css), y bajo ella los filtros */
 .todo-filtros { padding-block: var(--e-1); }
 
-/* cada grupo (una fuente, o lo de otros mundos): una sección; su cabecera trae sus líneas (como las de la barra), así
+/* cada grupo (una fuente): una sección; su cabecera trae sus líneas (como las de la barra), así
    que entre uno y otro, solo aire. Las fuentes, sin cabecera: bajo la línea del buscador, un poco de aire */
 .todo-grupo + .todo-grupo { margin-top: var(--e-2); }
 .todo-fuentes { margin-top: var(--e-1); }
@@ -225,9 +222,6 @@
 .todo-mas .item-titulo,
 .todo-nada .item-titulo { color: var(--texto-tenue); }
 .todo-mas:hover .item-titulo { color: var(--acento); }
-
-/* lo de otros mundos: su cabecera apagada (está, pero no es de aquí) */
-.todo-otros .todo-cab .item-titulo { color: var(--texto-tenue); }
 
 /* en un ancho chico, el título necesita el lugar: se va dónde vive (sigue en el globo) */
 @container todo (max-width: 64ch) {

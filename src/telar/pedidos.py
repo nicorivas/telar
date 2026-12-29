@@ -1,6 +1,7 @@
 """Lo que otra máquina le pide a esta sobre las tareas que viven aquí: los pedidos `tipo` y `tarea` del bus.
 
     python -m telar.pedidos tipo tarea lista --todas --json        los objetos de un tipo (telar.servicios.tipos)
+    python -m telar.pedidos tipo rutina lista --json               las rutinas de los repositorios de aquí (telar.rutinas)
     python -m telar.pedidos tarea T84 --proveedor tareas --json    la ficha de una tarea, o una de sus acciones
 
 `tipo` y `tarea` son nombres de pedidos, no de órdenes: los entienden las máquinas con otra versión de telar, y por eso no
@@ -23,6 +24,17 @@ from telar.servicios import ErrorDeServicio
 
 def _nada(o) -> None:
     """Un pedido del bus no avisa de ningún alias: nadie escribió la orden."""
+
+
+def _rutina(ctx, verbo: str, id: str, params: dict, version: str | None) -> dict:
+    """Las rutinas que otra máquina lee o cambia aquí (`[tipos.rutina] en`): siempre las de esta copia."""
+    from telar import rutinas
+
+    if verbo == "lista":
+        return rutinas.listar_aqui(ctx)
+    if not id:
+        raise ErrorDeServicio(f"«{verbo}» va con la dirección de la rutina", 422)
+    return rutinas.ver_aqui(ctx, id) if verbo == "ver" else rutinas.aplicar_aqui(ctx, id, verbo, params, version=version or "")
 
 
 def tipo(argv: list[str], ctx, *, ayuda: str = "", epilogo: str | None = None, avisar=_nada) -> int:
@@ -51,6 +63,8 @@ def tipo(argv: list[str], ctx, *, ayuda: str = "", epilogo: str | None = None, a
             raise ErrorDeServicio(f"--params: no es JSON ({e})", 422) from e
         if not isinstance(params, dict):
             raise ErrorDeServicio("--params: se esperaba un objeto JSON", 422)
+        if o.tipo == "rutina":
+            return _comun.escribir_json(_rutina(ctx, o.verbo, o.id, params, o.version))
         if o.verbo == "lista":
             # las que viven junto a lo suyo no: quien pregunta las lee en su propia copia (telar.tareas_de_carpeta)
             r = servicio.lista(ctx, o.tipo, todas=o.todas, mundos=tuple(o.mundo), de_carpeta=False)

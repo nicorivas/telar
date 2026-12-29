@@ -277,6 +277,7 @@ def listar(ctx) -> dict:
         })
     productos.sort(key=lambda p: p["titulo"].casefold())
     _con_tareas(ctx, productos, fallas)
+    _con_hilos(ctx, productos, fallas)
     return {"declaraciones": [_con_editables(ctx, x) for x in decl], "productos": productos, "fallas": fallas}
 
 
@@ -293,6 +294,25 @@ def _con_editables(ctx, d: Declaracion) -> dict:
     except Exception:  # noqa: BLE001 - sin editables, las ideas se cambian como antes
         salida["ideas"]["editables"] = {}
     return salida
+
+
+def _con_hilos(ctx, productos: list[dict], fallas: list[str]) -> None:
+    """El hilo de cada idea (telar.hilo_unidad: el vinculado a su archivo), como el de un proyecto en `telar proyectos`:
+    `hilo` ("" si no tiene), `vivo` y `hilo_en`, su máquina si es otra."""
+    from telar import hilo_unidad
+    from telar.ordenes import _comun
+
+    ideas = [i for p in productos for i in p["ideas"]]
+    if not ideas:
+        return
+    try:
+        suyos = hilo_unidad.cual(ctx, _comun.tejer(ctx, con_ficha=False))
+    except Exception as e:  # noqa: BLE001 - sin sus hilos, las ideas se ven igual
+        suyos = {}
+        fallas.append(f"los hilos de las ideas: {type(e).__name__}: {e}")
+    for i in ideas:
+        c = suyos.get(i["archivo"])
+        i.update(hilo=c.hilo if c else "", vivo=bool(c and c.vivo), hilo_en=c.maquina if c else "")
 
 
 def _con_tareas(ctx, productos: list[dict], fallas: list[str]) -> None:
@@ -363,6 +383,32 @@ def partir(direccion: str) -> tuple[str, str]:
         raise ErrorDeProductos(f"«{direccion}» no es la dirección de una idea (idea:<producto>/<id>)", 404)
     producto, id = resto.rsplit("/", 1)
     return producto, id
+
+
+def de_archivo(config, relativa: str) -> tuple[str, str] | None:
+    """La idea cuyo archivo es `relativa` (a la raíz): (producto, id). None si no es el archivo de una idea, o si las
+    declaraciones no se pueden leer. No lee el perfil: que ese producto lo sea lo dice `ver`."""
+    if not relativa.endswith(".md"):
+        return None
+    ruta = Path(relativa.strip("/"))
+    try:
+        decl = declaraciones(config)[0]
+    except OSError:
+        return None
+    for d in decl:
+        sufijo = Path(d.ideas.carpeta).parts
+        partes = ruta.parent.parts
+        producto = "/".join(partes[:-len(sufijo)] if sufijo else partes)
+        if producto and partes[len(partes) - len(sufijo):] == sufijo and (not d.repo or producto.startswith(f"{d.repo}/")):
+            return producto, ruta.stem
+    return None
+
+
+def ver_con_tareas(ctx, direccion: str) -> dict:
+    """`ver`, con las tareas abiertas que nacieron de ella."""
+    idea = ver(ctx, direccion)
+    _con_tareas(ctx, [{"ideas": [idea], "apuntan": {}}], [])
+    return idea
 
 
 def ver(ctx, direccion: str) -> dict:

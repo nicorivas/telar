@@ -44,6 +44,9 @@
 .plegado > .filtros-op { pointer-events: none; }
 .plegado > .filtros-op:not(.si) { display: none; }
 .plegado:has(> .filtros-op.si) > .filtros-nombre { display: none; }
+.filtros-mas { display: inline-flex; align-items: baseline; gap: 0 1ch; cursor: pointer; }
+.filtros-guardados[hidden] { display: none; }
+.filtros-mas:hover > :is(.filtros-nombre, .filtros-abrir) { color: var(--texto); }
 .filtros-nombre,
 .filtros-abrir { color: var(--texto-tenue); }
 .plegado:hover > .filtros-nombre,
@@ -65,9 +68,22 @@
   align-items: stretch;
   gap: 0;
 }
+/* los que rigen, en su renglón: cada uno en una pastilla con su ✕ */
+.filtros-puestos { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25lh 2ch; }
+.filtros-puestos[hidden] { display: none; }
+.filtros-puesto, .filtros-quitar { padding: 0; font: inherit; background: none; border: 0; cursor: pointer; text-align: start; }
+.filtros-puesto { padding-inline: 1ch; color: var(--acento); background: var(--hover); }
+.filtros-puesto .i { color: var(--texto-tenue); }
+.filtros-puesto:hover .i { color: var(--texto); }
+.filtros-puestos-nota { color: var(--atencion); }
+.filtros-puestos-tuyas { color: var(--texto-tenue); }
+.filtros-quitar { color: var(--acento); }
+.angosto :is(.filtros-puesto, .filtros-quitar) { min-block-size: calc(var(--tactil) * .75); }
+
 .angosto .filtros-grupo { flex: none; flex-wrap: nowrap; align-items: center; }
 .angosto .filtros-grupo:not(.plegado) > .filtros-op { min-inline-size: var(--celda-junta); align-self: stretch; padding-inline: calc(var(--hueco-cuarto) / 2); }
 .angosto .filtros-grupo.plegado { padding-inline: calc(var(--hueco-cuarto) / 2); }
+.angosto .filtros-mas { align-items: center; margin-inline-start: var(--hueco-cuarto); padding-inline: calc(var(--hueco-cuarto) / 2); }
 .angosto .filtros-grupo + .filtros-grupo { margin-inline-start: var(--hueco-cuarto); }
 .angosto .filtros > .filtros-grupo:last-child:not(.plegado) > .filtros-op:last-child,
 .angosto .filtros > .filtros-grupo.plegado:last-child { padding-inline-end: 0; }

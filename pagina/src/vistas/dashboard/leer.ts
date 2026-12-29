@@ -15,14 +15,14 @@
 //   ─ › MÁS ──────────────────────────────────    plegada: los temas, la fuente entera, las fechas y los enlaces
 //   sigue: el título del próximo
 //   ┌ ✓ relevante │ ✗ no relevante │ vincular │ guardar ┐   el pie de lo elegido (pie-elegido.ts): los actos
-//   └ [comentario ▾] escribe un comentario…   ➤ ┘         y, debajo, la barra de mensaje, que deja un comentario
+//   ╘ [comentario ▾] escribe un comentario…   ➤ ╛         y, debajo, la barra de mensaje de la página, que deja un comentario
 //
 // En el teléfono, una sola fila arriba y una abajo (web/juntar.ts, el enfoque): los actos van en íconos en la barra de la
-// pantalla, junto a «‹» y ← → (`actosEnBarra`), y el pie queda en la barra de mensaje.
+// pantalla, junto a «‹» y ← → (`actosEnBarra`), y abajo queda solo la barra de mensaje.
 //
 // **Tres actos independientes**, cada uno por su lado (desde el 28-nov-2026), por el `rol` de su acción en la ficha:
 // - relevante o no (`relevante`, `no-relevante`): un clic, sin pedir porqué; el elegido queda marcado;
-// - comentar (`comentar`): la barra de mensaje del pie, con «comentario» de destino (web/mensaje.ts, `propio`): ⏎ lo
+// - comentar (`comentar`): la barra de mensaje de la página, con «comentario» de destino (web/mensaje.ts, `propio`): ⏎ lo
 //   guarda en la ficha, con su fecha, cuantas veces se quiera; la misma barra puede mandarlo a un hilo o a un agente;
 // - vincular (`vincular`, `desvincular`): al tiro y sin guardar, en la ventana de vincular (vincular.ts, y su HTML en
 //   componentes/vincular.ts), que es la frase del vínculo: «esta lectura → tipo → nota, porque …», con la nota destino
@@ -301,9 +301,8 @@ export function html(c: Contexto): string {
     return `<div id="leer" class="leer">${cab}${deTexto}${aside}${secCom}${secMas}${seguir}</div>`;
 }
 
-/** El pie: los actos de la lectura (o, en una ficha sin roles, sus acciones tal cual) y, debajo, la barra de mensaje ya
- *  armada (`mensaje`: la de los comentarios). */
-export function pie(c: Contexto, mensaje: string): string {
+/** El pie: los actos de la lectura (o, en una ficha sin roles, sus acciones tal cual). */
+export function pie(c: Contexto): string {
     const p = c.pagina;
     const gira = circulo({ mov: 'gira', tam: 'chico' });
     const ocupado = (rol: string) => (c.ocupado === rol ? { enCurso: gira } : c.ocupado ? { estado: 'deshabilitado' as const } : {});
@@ -315,13 +314,13 @@ export function pie(c: Contexto, mensaje: string): string {
             .map(({ a, k }) => ({ texto: a.nombre.replace(/^[✓✗]\s*/, ''), datos: { 'leer-accion': String(k) },
                 icono: /^✓/.test(a.nombre) ? I.hecha : /^✗/.test(a.nombre) ? I.cerrar : undefined,
                 color: /^✓/.test(a.nombre) ? C.hecho : /^✗/.test(a.nombre) ? C.quitar : undefined, ayuda: a.pide ? `${a.nombre}: pide ${a.pide}` : a.nombre }));
-        return pieConBotones(botones, mensaje);
+        return pieConBotones(botones);
     }
     const botones: Boton[] = actos(c).map(a => ({ texto: a.texto, icono: a.icono, color: a.color, datos: { 'leer-rol': a.rol }, marcado: a.marcado,
         ayuda: a.ayuda, ...ocupado(a.rol) }));
-    // en el teléfono, los actos van arriba, en íconos en la barra de la pantalla (`actosEnBarra`): el pie queda en la
-    // barra de mensaje (dia.css, `.con-actos`)
-    return pieConBotones(botones, mensaje, 'con-actos');
+    // en el teléfono, los actos van arriba, en íconos en la barra de la pantalla (`actosEnBarra`): el pie no
+    // está (dia.css, `.con-actos`)
+    return pieConBotones(botones, 'con-actos');
 }
 
 /** Un acto de la lectura, como se ve: en el pie, con su palabra; en la barra del teléfono, su ícono con la palabra en el

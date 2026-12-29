@@ -12,12 +12,17 @@
 
 import { elegirUna, marcaUna } from './elegir-una';
 import { siNo } from './si-no';
+import { direccion as dirPieza } from './direccion';
+import * as IH from './ir-hilo';
+import * as PR from './prioridad';
+import { filasMenu, opcionesEditor } from './campo-editable';
 import { propsVentanaIconos } from './iconos-grilla';
 import { modelo } from '../modelo';
 import { BarraHilos, type Guardado, type PestanaDashboard } from '../vistas/hilos';
 import { esc } from '../estilo';
 import { accion, item, type Accion, type Item, type Pieza } from './item';
 import { BARRA, HISTORIAS } from './muestras';
+import { ESCENAS_BANDEJA, type EscenaBandeja } from './muestras-bandeja';
 import { ATENCION_I, C, ETAPA_I, I, PRIO_I } from '../web/iconos';
 import { MINIMO, TEMAS, TEXTOS, medir, todos as todosLosTemas, type Tema } from './temas';
 import * as colores from '../web/colores';
@@ -587,6 +592,28 @@ const seccionBotonesFormas = (): string => '<section class="cat-botones"><table 
 
 // ── nuevo: el + de crear uno, y su lugar en la cabecera ──
 
+/** La dirección: una de cada clase que la página nombra, en cada tema y densidad. */
+function seccionDireccion(): string {
+    const filas: [string, string, string][] = [
+        ['tarea', 'una tarea con su archivo', dirPieza({ direccion: 'tarea:T18', titulo: 'T18 · Cerrar el acuerdo de precios' })],
+        ['proyecto', 'su carpeta', dirPieza({ direccion: 'proyecto:proyectos/informe', titulo: 'Informe trimestral' })],
+        ['hilo', 'en otra máquina, con @', dirPieza({ direccion: 'hilo:Faro@servidor', titulo: 'el hilo «Faro»' })],
+        ['pestaña', 'con sus filtros y lo buscado', dirPieza({ direccion: 'pestana:tareas?área=Norte&buscar=libros', titulo: 'tareas · área Norte · «libros»' })],
+        ['líneas', 'lo marcado en el visor', dirPieza({ direccion: 'archivo:docs/plan.md#L12-L18', titulo: 'plan.md: «las tres etapas»' })],
+        ['reunión', 'por su título; otro día, al final', dirPieza({ direccion: 'reunion:Comité#2026-12-26', titulo: 'la reunión «Comité» del 2026-12-26' })],
+        ['otra', 'un tipo que no se conoce: el ícono de una dirección', dirPieza({ direccion: 'correo:3c4d' })],
+    ];
+    const h = ['<section>',
+        '<p class="dim">La usa la barra de mensaje para decir de qué se habla (de qué tarea, qué pestaña con qué filtros, qué líneas). Se ve la dirección; cómo se llama, en el globo.</p>',
+        `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
+    for (const [nombre, nota, html] of filas) {
+        h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
+        for (const c of columnasElegidas()) h.push(celda(c, html));
+    }
+    h.push('</div></section>');
+    return h.join('');
+}
+
 /** El «sí o no»: en sí y en no, en cada tema y densidad, y dónde está. */
 function seccionSiNo(): string {
     const filas: [string, string, string][] = [
@@ -596,6 +623,57 @@ function seccionSiNo(): string {
     const h = ['<section>',
         '<p class="dim">Lo usan ⚙ glifos, un proceso periódico («corre solo») y la instrucción. La marca sola, las grillas de agentes de ⚙ modos y ⚙ mundos.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
+    for (const [nombre, nota, html] of filas) {
+        h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
+        for (const c of columnasElegidas()) h.push(celda(c, html));
+    }
+    h.push('</div></section>');
+    return h.join('');
+}
+
+/** La prioridad: su señal en cada nivel, la que no se cambia aquí, la de una lista propia, y el menú que abre. */
+function seccionPrioridad(): string {
+    const fila = (titulo: string, p: Parameters<typeof PR.senal>) => item({ titulo, inicio: [PR.senal(...p)] });
+    const hace = { accion: 'x', id: 'x' };
+    const propias = ['urgente', 'este mes', 'puede esperar'];
+    const menu = (valor: string) => ventana({ lugar: 'junto', clase: 'ventana-menu',
+        cuerpo: `<div class="ventana-lista m-lista">${filasMenu(opcionesEditor(PR.PRIORIDAD, valor), valor ? Number(valor) - 1 : 3)}</div>` });
+    const filas: [string, string, string][] = [
+        ['los cuatro niveles', 'un clic en la señal abre el menú; el resto de la fila la abre a ella',
+            [...PR.NIVELES.map(n => fila(n.valor, [n.nivel, { hace }])), fila('ninguna', [0, { hace }])].join('')],
+        ['no se cambia aquí', 'se ve igual; el globo dice por qué', fila('faro', [1, { porque: 'es de otra máquina: se cambia allá' }])],
+        ['archivada', 'tenue', fila('faro', [2, { tenue: true }])],
+        ['una lista propia', 'la que declara un perfil: por su lugar, la primera como alta y la última como baja',
+            propias.map(v => fila(v, [PR.nivelDe(v, propias), { nombre: v, hace }])).join('')],
+        ['el menú', 'junto a la señal, con la de ahora marcada', menu('2')],
+        ['sin prioridad', '«ninguna» es una más, y lleva la ✓', menu('')],
+    ];
+    const h = ['<section>',
+        '<p class="dim">Está en la barra de hilos y en las listas, el tablero y el detalle de proyectos.</p>',
+        `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
+    for (const [nombre, nota, html] of filas) {
+        h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
+        for (const c of columnasElegidas()) h.push(celda(c, html));
+    }
+    h.push('</div></section>');
+    return h.join('');
+}
+
+/** El hilo de una cosa: su ícono en cada estado, y junto a una prioridad. */
+function seccionIrHilo(): string {
+    const hace = { accion: 'x', id: 'x' };
+    const fila = (titulo: string, h: IH.DeHilo, antes: Pieza[] = []) => item({ titulo, inicio: [...antes, IH.senalHilo(h, hace)] });
+    const filas: [string, string, string][] = [
+        ['abierto', 'el clic va a él', fila('faro', { hilo: 'Faro', vivo: true })],
+        ['dormido', 'va a él; lo despierta su ⏎', fila('molino', { hilo: 'Molino', vivo: true, dormido: true })],
+        ['cerrado', 'lo retoma con su última conversación', fila('huerto', { hilo: 'Huerto' })],
+        ['archivado', 'sale del archivo y se retoma', fila('imprenta', { hilo: 'Imprenta', archivado: true })],
+        ['en otra máquina', 'abierto allá, en su color; cerrado o dormido, tenue',
+            fila('vivero', { hilo: 'Vivero', vivo: true, maquina: 'servidor' }) + fila('informe', { hilo: 'Informe', maquina: 'servidor' })],
+        ['ninguno', 'le abre uno', fila('almanaque', { hilo: '' })],
+        ['en su fila', 'la última ranura, después de la prioridad', fila('faro', { hilo: 'Faro', vivo: true }, [PR.senal(1, { hace })])],
+    ];
+    const h = ['<section>', `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, html] of filas) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
         for (const c of columnasElegidas()) h.push(celda(c, html));
@@ -1254,11 +1332,19 @@ function seccionSubmenu(): string {
     return h.join('');
 }
 
+/** Las escenas de la bandeja, cada una en su página entera. */
+const enlacesBandeja = (): string => Object.entries(ESCENAS_BANDEJA).map(([k, e]) =>
+    `<a href="#barra/ver/${k}" target="_blank">${esc(e.nombre)}</a>`).join(' · ') + ' · <a href="#barra/ver/esperan/todos" target="_blank">todos, sin plegar</a>';
+
 function seccionBarra(): string {
+    const grilla = (datos = '') => `<div class="cat-grilla" style="${columnas(false)}"${datos}>${titulos(false)}`
+        + `${columnasElegidas().map(c => celda(c, '<div class="lista-de-muestra"></div>', 'barra-completa')).join('')}</div>`;
     return '<section>'
-        + '<p class="dim">La de verdad, con hilos de mentira: agentes con y sin hilo, hijos, de otra máquina, viajando, cerrándose, archivados. Las cabeceras se pliegan; lo demás dice qué haría.</p>'
-        + `<div class="cat-grilla" style="${columnas(false)}">${titulos(false)}`
-        + `${columnasElegidas().map(c => celda(c, '<div class="lista-de-muestra"></div>', 'barra-completa')).join('')}</div></section>`;
+        + '<p class="dim">La de verdad, con hilos de mentira. De fábrica es una bandeja: a la vista, lo que te espera; lo demás, tras sus contadores. '
+        + `El botón junto a buscar muestra todos. En la página entera: ${enlacesBandeja()}.</p>`
+        + grilla()
+        + '<h3>todos, sin plegar</h3><p class="dim">Agentes con y sin hilo, hijos, de otra máquina, viajando, cerrándose, archivados. Las cabeceras se pliegan; lo demás dice qué haría.</p>'
+        + `${grilla(' data-todos="1"')}</section>`;
 }
 
 function seccionAvisos(): string {
@@ -1583,6 +1669,9 @@ interface ModoEntero {
     plegada?: boolean;
     /** en el teléfono, la lista (la barra) en vez del detalle */
     lista?: boolean;
+    /** los hilos de la barra, si no son los de siempre (muestras.ts); y si se ven todos, sin plegar */
+    bandeja?: EscenaBandeja;
+    todos?: boolean;
 }
 
 /** La página entera de un modo, a lo ancho de la ventana (para las capturas): la cabecera con su línea del día y, en un
@@ -1626,10 +1715,31 @@ MODOS_ENTEROS.avisos = ([clave, extra = '']) => {
         plegada: extra === 'plegada', lista: extra !== 'hilo' };
 };
 
-// #rutinas/ver/vista: «tareas › rutinas» (prototipo, catalogo-rutinas.ts) como la página entera, el jueves inventado a las
+// #barra/ver/<escena>[/todos]: la página entera con la bandeja de hilos en una de sus escenas (muestras-bandeja.ts), o con la
+// lista entera; en el teléfono, la lista
+MODOS_ENTEROS.barra = ([clave, extra = '']) => {
+    const e = ESCENAS_BANDEJA[clave], tac = MODOS_ENTEROS.tactica(['lado', 'reunion']);
+    return e && tac ? { ...tac, titulo: `la barra de hilos · ${e.nombre}${extra ? ` · ${extra}` : ''}`, lista: true, bandeja: e, todos: extra === 'todos' } : null;
+};
+
+/** Una barra del catálogo: la bandeja o todos, y con quién se habla, sin tocar lo de la página de verdad. */
+function barraDeMuestra(todos = false, e?: EscenaBandeja): BarraHilos {
+    const b = new BarraHilos();
+    let como = todos ? 'todos' : 'bandeja';
+    b.comoSeVe = { es: () => como, poner: v => { como = v; } };
+    b.interlocutores = () => e?.interlocutores ?? [];
+    b.estado = memoria();
+    if (e?.abiertas) void b.estado.update('telar.cabeceras', Object.fromEntries(e.abiertas.map(k => [k, true])));
+    b.aqui = BARRA.aqui;
+    b.mostrado = e ? '' : BARRA.mostrado;
+    b.otras = e?.otras ?? BARRA.otras;
+    return b;
+}
+
+// #rutinas/ver/vista: «tareas › rutinas» con rutinas inventadas (catalogo-rutinas.ts) como la página entera, el jueves inventado a las
 // 10:30: en un laptop con la barra de hilos, en un teléfono la pantalla sola
 MODOS_ENTEROS.rutinas = () => ({ nombre: 'tareas', ahora: RU.AHORA_MIN, pantalla: `<div class="cat-rut-pantalla">${RU.pantalla()}</div>`,
-    titulo: 'tareas · rutinas (prototipo)', pestanas: BARRA.pestanas, activa: 'tareas' });
+    titulo: 'tareas · rutinas', pestanas: BARRA.pestanas, activa: 'tareas' });
 
 /** «tareas › rutinas» en un marco (catalogo-rutinas.ts), como Táctica: el primer tema elegido; en el teléfono, la densidad
  *  amplia. */
@@ -1791,6 +1901,7 @@ const DIBUJOS: Record<string, Pestana[]> = {
     botones: [pes('forma', 'en su pie', seccionBotones), estados(seccionBotonesEstados), pes('foco', 'el foco y ⏎', seccionBotonesFoco), pes('hoy', 'las que destruyen', seccionBotonesHoy)],
     campo: [pes('formas', 'las formas de hoy', seccionCampo), pes('donde', 'dónde está', CF.seccionDonde)],
     'si-no': [estados(seccionSiNo)],
+    direccion: [estados(seccionDireccion)],
     'elegir-una': [estados(seccionElegirUna)],
     item: [estados(seccionItem)],
     tarjeta: [estados(seccionTarjeta)],
@@ -1807,6 +1918,8 @@ const DIBUJOS: Record<string, Pestana[]> = {
     casillas: [estados(seccionCasillas)],
     mensaje: [estados(() => CMS.seccionEstados(columnasElegidas(), celda, titulos(), anchas())),
         pes('lista', 'la lista', () => CMS.seccionLista(columnasElegidas(), celda, titulos(), anchas())), pes('donde', 'dónde va', CMS.seccionDonde)],
+    'ir-hilo': [estados(seccionIrHilo)],
+    prioridad: [estados(seccionPrioridad)],
     'campo-editable': [estados(() => CE.seccionEstados(columnasElegidas(), celda, titulos(), anchas(), op.ancho === 'telefono')),
         pes('editores', 'editores', () => CE.seccionEditores(columnasElegidas(), celda, titulos(), anchas())),
         pes('probar', 'probar', () => CE.seccionProbar(html => celda(columnasElegidas()[0], html), op.ancho === 'telefono', avisar)),
@@ -1831,7 +1944,7 @@ const DIBUJOS: Record<string, Pestana[]> = {
     todo: [estados(() => conModos(MM.seccionTodo))],
     // el taller
     'por-hacer': [pes('lista', 'lo que falta', seccionPorHacer)],
-    rutinas: [pes('vista', 'la vista', () => RU.seccionVista(marcoRutinas)), pes('calculo', 'cómo se calcula', RU.seccionCalculo), pes('archivo', 'el archivo', RU.seccionArchivo)],
+    rutinas: [pes('vista', 'la vista', () => RU.seccionVista(marcoRutinas)), pes('archivo', 'el archivo', RU.seccionArchivo)],
     equipo: [pes('vista', 'la vista', () => conEquipo(EQ.seccionVista)), estados(() => conEquipo(EQ.seccionEstados)), pes('privacidad', 'privacidad', () => conEquipo(EQ.seccionPrivacidad)),
         pes('fuentes', 'de dónde sale', () => conEquipo(EQ.seccionFuentes)), pes('donde', 'dónde vive', () => conEquipo(EQ.seccionDonde))],
     'modos-mundos': [pes('controles', 'los tres lugares', () => conModos(MM.seccionControles)), pes('cambia', 'qué cambiaba cada modo', () => conModos(MM.seccionCambia)),
@@ -1963,6 +2076,7 @@ function pintar(): void {
     // un modo a pantalla completa (#<modo>/ver/…): la página entera, sin el catálogo alrededor
     const entera = modoEntero();
     document.body.classList.toggle('cat-entera', !!entera);
+    if (entera?.bandeja) { modelo.hilos = entera.bandeja.hilos; modelo.secciones = entera.bandeja.secciones; }
     if (entera) {
         raiz.innerHTML = `${paginaDeModo(entera, window.innerWidth <= 700)}<div id="cat-aviso" hidden></div>`;
         document.title = `telar · ${entera.titulo}`;
@@ -1975,11 +2089,7 @@ function pintar(): void {
     }
     // las barras de verdad, una por tema; la de un modo a pantalla completa, con su pestaña a la vista en DASHBOARD
     for (const el of raiz.querySelectorAll<HTMLElement>('.lista-de-muestra')) {
-        const b = new BarraHilos();
-        b.estado = memoria();
-        b.aqui = BARRA.aqui;
-        b.mostrado = BARRA.mostrado;
-        b.otras = BARRA.otras;
+        const b = barraDeMuestra(entera ? entera.todos : !!el.closest('[data-todos]'), entera?.bandeja);
         b.pestanasDashboard = () => BARRA.pestanas;
         if (entera && el.closest('[data-modo-entero]')) {
             b.pestanasDashboard = () => entera.pestanas;
@@ -2021,7 +2131,7 @@ function avisar(texto: string): void {
 
 // lo que la barra hace sola (plegar un grupo, ordenar, la columna de máquinas) se deja pasar; lo demás (ir a un hilo,
 // archivar, plegar la barra, que cambiaría el modo de la página de verdad) se para aquí y se dice
-const DE_LA_BARRA = new Set(['seccion', 'orden-grupo', 'ver-maquina']);
+const DE_LA_BARRA = new Set(['seccion', 'orden-grupo', 'ver-maquina', 'ver-bandeja']);
 
 document.addEventListener('click', e => {
     const t = e.target as HTMLElement;
@@ -2093,7 +2203,7 @@ document.addEventListener('click', e => {
     if (CDE.atender(t, avisar)) { e.stopPropagation(); e.preventDefault(); return; }
     const tac = t.closest<HTMLElement>('[data-accion^="tactica-"], [data-accion="decisiones-releer"], .dec-franja');
     if (tac?.closest('.muestra')) { e.stopPropagation(); e.preventDefault(); atenderTactica(tac); return; }
-    // las rutinas (prototipo): una sección se pliega y el filtro rige; lo demás dice qué haría
+    // las rutinas de muestra: una sección se pliega y el filtro rige; lo demás dice qué haría
     if (t.closest('.muestra') && RU.atender(t, avisar, pintar)) { e.stopPropagation(); e.preventDefault(); return; }
     // el campo editable (prototipo): lo vivo se edita de verdad (guardar es de mentira); lo quieto dice qué haría
     if (CE.atender(t, avisar)) { e.stopPropagation(); e.preventDefault(); return; }
@@ -2164,10 +2274,7 @@ function pintarModos(r: MM.Ruta): void {
     raiz.innerHTML = `${conModos(() => MM.pagina(r))}<div id="cat-aviso" hidden></div>`;
     document.title = MM.titulo(r);
     for (const el of raiz.querySelectorAll<HTMLElement>('.lista-de-muestra')) {
-        const b = new BarraHilos();
-        b.estado = memoria();
-        b.aqui = BARRA.aqui;
-        b.mostrado = BARRA.mostrado;
+        const b = barraDeMuestra();
         MM.prepararBarra(el, b);
         b.montar(el);
         barras.push(b);

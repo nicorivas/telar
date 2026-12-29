@@ -329,6 +329,9 @@ class LoQueImportan(Prueba):
             (Path(tmp) / ".telar").mkdir()
             (Path(tmp) / ".telar" / "preguntas.yaml").write_text("criterios: criterios.md\n", encoding="utf-8")
             (Path(tmp) / "criterios.md").write_text("# Criterios\n\n## Registro\n\n- 2026-12-01 · algo\n", encoding="utf-8")
+            # y lo que se vende, que pone en el contexto cómo llevar sus ideas (sin cargar telar.productos)
+            (Path(tmp) / ".telar" / "productos.yaml").write_text("productos:\n  - arquetipo: servicio\n    nombre: servicios\n",
+                                                                 encoding="utf-8")
             from telar import casilla
 
             c = SimpleNamespace(estado=Path(tmp) / "estado")

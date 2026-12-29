@@ -60,7 +60,8 @@ def consultar_aqui(config, nombre: str, dia: str) -> dict:
     if cfg is None:
         return {"ok": False, "error": f"no hay proveedor activo «{nombre}» en esta máquina"}
     items, fallas = mod_prov.consultar([cfg], date.fromisoformat(dia) if dia else date.today())
-    return {"ok": True, "items": [item_a_dict(i) for i in items], "fallas": fallas}
+    return {"ok": True, "items": [item_a_dict(i) for i in items], "fallas": fallas,
+            "reparos": [f for f in fallas if isinstance(f, mod_prov.Reparo)]}
 
 
 # ── lo consultado, por un rato (en `telar serve`) ──
@@ -71,7 +72,8 @@ def consultar_aqui(config, nombre: str, dia: str) -> dict:
 # hacer otra. Cualquier pedido a la API que cambia algo lo olvida (`olvidar`, telar.api): marcar una tarea hecha y
 # volver a pedir el día trae la lista nueva. Una tarea que cambie por otro lado (un agente que la cierra con la CLI, otra
 # máquina) también, porque telar la numera (telar.cambios); lo que no se numera (un evento del calendario) se ve a lo más
-# MEMORIA segundos después. Una consulta con fallas no se guarda: la próxima vuelve a preguntar. Fuera del
+# MEMORIA segundos después. Una consulta con fallas no se guarda: la próxima vuelve a preguntar (salvo
+# que sean solo de archivos que no se entienden, `proveedores.Reparo`: preguntar de nuevo no los arregla). Fuera del
 # servicio (la CLI) MEMORIA es 0 y se consulta siempre.
 
 #: cuántos segundos sirve lo consultado (0: nada se guarda). `telar serve` lo pone en MEMORIA_SERVE
@@ -107,6 +109,8 @@ def _clave(proveedores: list, dia: date) -> tuple:
 def consultar(config, proveedores: list, dia: date) -> tuple[list[Item], list[str]]:
     """Como `proveedores.consultar`, pero los que viven en otra máquina se le piden a ella. Con MEMORIA, lo de hace menos
     de MEMORIA segundos, si no se olvidó desde entonces."""
+    from telar import proveedores as mod_prov
+
     if MEMORIA <= 0:
         return _consultar(config, proveedores, dia)
     clave = _clave(proveedores, dia)
@@ -121,7 +125,7 @@ def consultar(config, proveedores: list, dia: date) -> tuple[list[Item], list[st
             return list(hay[1]), list(hay[2])
         items, fallas = _consultar(config, proveedores, dia)
         with _candado:
-            if not fallas and desde == _olvidos:
+            if all(isinstance(f, mod_prov.Reparo) for f in fallas) and desde == _olvidos:
                 _guardado[clave] = (time.monotonic(), list(items), list(fallas), hasta)
         return items, fallas
 
@@ -139,7 +143,8 @@ def _consultar(config, proveedores: list, dia: date) -> tuple[list[Item], list[s
         r = mod_bus.pedir(config, en, "proveedor", {"nombre": p.nombre, "dia": dia.isoformat()}, espera=ESPERA)
         if r.get("ok"):
             items.extend(item_de_dict(d) for d in r.get("items", []))
-            fallas.extend(r.get("fallas", []))
+            dichos = set(r.get("reparos", []))
+            fallas.extend(mod_prov.Reparo(f) if f in dichos else f for f in r.get("fallas", []))
             continue
         # allá no responde: lo de aquí, que puede estar atrasado, y dicho
         mas, fallas_aqui = mod_prov.consultar([p], dia)

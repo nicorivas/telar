@@ -138,6 +138,8 @@ PERMISOS = (
     "Bash(telar agente casilla --leer:*)",
     # anotar en lo hecho, para que la persona lo vea: solo escribe en ese registro, y con quién lo firma telar (telar.hecho)
     "Bash(telar hecho:*)",
+    # mostrarle imágenes: copia las que se nombran a la carpeta de telar, en las máquinas de la persona (telar.servicios.capturas)
+    "Bash(telar mostrar:*)",
     # leer entero lo que explica un módulo del que solo le llegó una línea al arrancar
     "Bash(telar modulos contexto:*)",
 )
@@ -188,13 +190,29 @@ class ClaudeCode(AgenteBase):
         sid = conversacion if isinstance(conversacion, str) else conversacion.id
         return rutas.conversacion(sid) if sid else None
 
+    def carpeta_conversaciones(self) -> Path | None:
+        from telar import rutas
+
+        return rutas.proyectos()
+
+    def archivos_de(self, conversacion: Conversacion | str) -> list[Path]:
+        """El `.jsonl` y lo de su carpeta `<id>/` (los resultados que guardó aparte, sus subagentes), sin los enlaces."""
+        archivo = self.archivo_de(conversacion)
+        if archivo is None:
+            return []
+        junto = archivo.with_suffix("")
+        if junto.is_symlink() or not junto.is_dir():
+            return [archivo]
+        return [archivo, *sorted(p for p in junto.rglob("*") if p.is_file() and not p.is_symlink())]
+
     def mensajes(self, conversacion: Conversacion | str) -> list[dict] | None:
+        archivo = self.archivo_de(conversacion)
+        return self.mensajes_de(archivo) if archivo is not None else None
+
+    def mensajes_de(self, archivo: Path) -> list[dict] | None:
         """Lee el `.jsonl`: lo que escribió la persona, lo que contestó el agente, y una
         línea por herramienta. El razonamiento no se guarda legible y se omite, igual que
         los mensajes que son solo resultados de herramientas."""
-        archivo = self.archivo_de(conversacion)
-        if archivo is None:
-            return None
         salida: list[dict] = []
         try:
             lineas = archivo.read_text(encoding="utf-8", errors="replace").splitlines()

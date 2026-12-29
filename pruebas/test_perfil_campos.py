@@ -291,6 +291,18 @@ class ElPerfilDeUnRepositorio(Prueba):
         self.assertEqual((r["commit"], r["aviso"]), ("subido", "queda commiteado en «casa», y sube solo"))
         self.assertIn("plazo: { tipo: fecha }", sh(self.raiz, "show", "origin/main:.telar/perfil.yaml"))
 
+    def test_la_prioridad_se_declara_salvo_donde_esta_apagada(self):
+        suya = {"tipo": "lista", "valores": ["urgente", "puede esperar"]}
+        apagada = PERFIL.replace('    ruta: "charlas/*/"\n', '    ruta: "charlas/*/"\n    campos: { prioridad: false }\n')
+        self.assertNotEqual(apagada, PERFIL)
+        self.archivo.write_text(apagada)
+        with self.assertRaisesRegex(ErrorDeServicio, "tiene apagado «prioridad»") as e:
+            self.agregar("prioridad", suya)
+        self.assertEqual(e.exception.codigo, 409)
+        self.assertEqual(self.archivo.read_text(), apagada, "no escribió nada")
+        self.archivo.write_text(PERFIL)
+        self.assertTrue(self.agregar("prioridad", suya)["cambio"], "la de fábrica no cuenta como declarada")
+
     def test_volver_a_como_estaba_no_deja_commit(self):
         self.agregar("estado", ESTADO)
         r = perfil_campos.quitar(self.ctx(), "taller", "charla", "estado")

@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -45,8 +46,8 @@ LLAVE_JUGUETE = "llave-de-juguete"
 
 def juguete() -> Path:
     """Este proceso (y lo que lance) aislado como las pruebas, con una configuración de juguete: una raíz con un
-    README, la máquina «laptop», sin bus, unas 30 tareas de juguete (`sembrar_tareas`), una docena de proyectos
-    (`sembrar_proyectos`) y la llave LLAVE_JUGUETE.
+    README, la máquina «laptop», sin bus, unas 40 tareas de juguete (`sembrar_tareas`), una docena de proyectos
+    (`sembrar_proyectos`), dos agentes con su conversación (`sembrar_agentes`), unas capturas (`sembrar_capturas`) y la llave LLAVE_JUGUETE.
     Devuelve la raíz. Lo borra todo al salir."""
     sys.path.insert(0, str(RAIZ / "pruebas"))
     sys.path.insert(0, str(RAIZ / "src"))
@@ -60,10 +61,14 @@ def juguete() -> Path:
     tareas = sesion / "tareas"
     sembrar_tareas(tareas)
     sembrar_proyectos(raiz)
+    sembrar_en_carpeta(raiz)
+    sembrar_agentes(raiz)
+    sembrar_capturas(sesion)
     config = sesion / "config.toml"
     config.write_text(f'raiz = "{raiz}"\n\n[bus]\nmaquina = "laptop"\n\n[tipos.tarea]\ncarpeta = "{tareas}"\n\n'
                       f'[proveedores.tareas]\ntipo = "tipo"\ncarpeta = "{tareas}"\n\n'
-                      '[mundos.trabajo]\nrutas = ["proyectos/", "negocios/", "mejoras/", "servicios/", "productos/"]\n\n[mundos.personal]\nrutas = ["casa/"]\n\n'
+                      '[mundos.trabajo]\nrutas = ["proyectos/", "negocios/", "mejoras/", "servicios/", "productos/"]\ninterlocutor = "oficina"\n\n'
+                      '[mundos.personal]\nrutas = ["casa/"]\ninterlocutor = "hogar"\n\n[agentes]\ncarpeta = "agentes"\n\n'
                       '[iniciativas]\nestados = ["idea", "preparación", "en curso", "en pausa", "terminada"]\n\n[repos.huerta]\nruta = "huerta"\n\n'
                       f'[vistas.gantt]\naparece = "pestana"\nnombre = "gantt"\ndentro = "proyectos"\ncomando = {json.dumps(GANTT_DE_JUGUETE)}\n',
                       encoding="utf-8")
@@ -116,7 +121,14 @@ TAREAS_DE_JUGUETE = [
     ("Corregir los ejercicios de la segunda sesión del taller", 2, 3, "larga", "", "", "", "proyectos/taller", "trabajo"),
     ("Cambiar la clave del wifi de la casa", 3, None, "rapida", "", "", "", "", "personal"),
     ("Juntar los comprobantes para la declaración anual", 1, 25, "larga", "", "", "", "", "personal"),
-    ("Pensar el tema del próximo boletín", 2, None, "", "", "", "", "proyectos/informe", "trabajo"),
+    ("Pensar el tema del próximo boletín", 2, None, "", "", "", "", "mejoras/boletin", "trabajo"),
+]
+
+#: las de un negocio, que heredan su responsable si no dicen de quién son (telar.herencia): [título, dueño, quien_la_tiene, negocio]
+DE_UN_NEGOCIO = [
+    ("Mandar la propuesta corregida al vivero", "", "persona", "negocios/vivero"),
+    ("Llamar a la cooperativa por la fecha de inicio", "", "persona", "negocios/cooperativa"),
+    ("Pedir los papeles que faltan a la cooperativa", "Leo", "persona", "negocios/cooperativa"),
 ]
 
 #: las que nacen del ritmo de un proyecto (`clase: cadencia`), y las que todavía no se muestran (`desde`): [título, prioridad, días
@@ -130,11 +142,17 @@ CADENCIA_DE_JUGUETE = [
     ("Mandar la invitación del taller de enero", 2, 11, 15, "proyectos/taller", ""),
 ]
 
+#: las que están en «algún día», de la persona: la lista las cuenta al pie
+ALGUN_DIA_DE_JUGUETE = [("Aprender a injertar frutales", "personal"), ("Visitar el jardín botánico con el equipo", "trabajo"),
+                        ("Tomar el curso de cerámica", "personal"), ("Escribir la historia del huerto con quienes lo empezaron", "trabajo")]
+
 #: quién puede mover algunas de esas tareas: {su número: [quien_la_tiene, impedimento]}. Con un impedimento y sin dueño, es de la
 #: persona, y la lista abre con ellas
 LA_TIENE_DE_JUGUETE = {
+    2: ("persona", "solo-ella · es su proveedor"), 10: ("persona", "acceso · están en su cuaderno"), 27: ("persona", "solo-ella · los corrige ella"),
     4: ("persona", "presencia · hay que ir al taller"), 18: ("persona", "firma · el acuerdo"), 21: ("persona", "presencia · la biblioteca"),
     24: ("persona", "firma · los documentos"), 32: ("persona", "solo-ella · lo cuenta quien estuvo"),
+    33: ("persona", "presencia · la sesión"), 35: ("persona", "solo-ella · la presenta ella"),  # estas dos, pospuestas
     8: ("agente", ""), 15: ("agente", ""), 20: ("agente", ""), 31: ("agente", ""),
 }
 
@@ -170,7 +188,10 @@ arquetipos:
     ruta: "negocios/*/"
     secciones: *secciones
     campos:
-      responsable: { tipo: persona, valores: [Ines, Leo], en: "{campo:Responsable}", vacio: sin responsable }
+      # en capas: lo escrito a mano manda; vacío, vale lo que dice la agenda de ventas (telar.capas)
+      responsable: { tipo: persona, valores: [Ines, Leo], en: "{campo:Responsable}", vacio: sin responsable, capas: [asignado, propietario], de_sus_tareas: true }
+      asignado: { tipo: persona, nombre: "agenda: asignado a", valores: [Ines, Leo], vacio: sin asignar, al_cambiar: [echo, "la agenda de juguete lo tomó"] }
+      propietario: { tipo: persona, nombre: "agenda: propietario", vacio: sin propietario, manda: la agenda de ventas }
       urgencia: { tipo: lista, valores: { de: docs/vocabularios.yaml, lista: urgencias, excepto: [ninguna] }, en: "{campo:Urgencia}", vacio: sin urgencia }
       producto: { tipo: referencia, a: [servicio, producto], vacio: sin producto }
   mejora:
@@ -201,6 +222,14 @@ arquetipos:
     descripcion: Una charla que se da en un taller. No declara campos, para declarárselos en ⚙ proyectos › campos.
     ruta: "taller/charlas/*/"
     secciones: *secciones
+  juego:
+    descripcion: Un juego propio, sin cliente. Su tipo, «juegos», tiene sus columnas (las de los proyectos no le sirven).
+    ruta: "juegos/*/"
+    secciones: *secciones
+    campos:
+      estado: { tipo: lista, valores: [idea, prototipo, jugable], en: "{frontmatter:estado}", vacio: sin estado }
+      repositorio: { tipo: texto, en: "{frontmatter:repositorio}", vacio: sin repositorio }
+      publico: { tipo: lista, nombre: público, valores: [{valor: "true", nombre: "sí"}, {valor: "false", nombre: "no"}], en: "{frontmatter:publico}", vacio: sin decir }
 """
 #: las listas que el perfil de juguete toma de un archivo (telar.vocabularios): mapas, textos, sinónimos y una con excepciones
 VOCABULARIOS_DE_JUGUETE = """# Las listas de este repositorio. Sus scripts las validan, y telar las lee de aquí.
@@ -239,6 +268,14 @@ carpetas = ["taller/charlas/*/"]
 nombre = "lo que se vende"
 forma = "productos"
 carpetas = ["servicios/*/*/", "productos/*/"]
+
+[dashboard.listas.juegos]
+icono = "estrella"
+carpetas = ["juegos/*/"]
+
+# un tipo con sus columnas: los juegos se muestran como proyectos, pero no con las de los proyectos
+[dashboard.columnas.tipos.juegos]
+lista = ["estado", "campo:repositorio", "campo:publico", "pendientes"]
 """
 #: lo que se vende (telar.productos): sus dos tipos, con lo que muestra cada uno
 PRODUCTOS_DE_JUGUETE = """productos:
@@ -248,16 +285,25 @@ PRODUCTOS_DE_JUGUETE = """productos:
   - arquetipo: producto
     nombre: productos
 """
-#: las fichas de lo que se vende: [carpeta, título, su frontmatter, sus ideas: (título, estado)]
+#: las fichas de lo que se vende: [carpeta, título, su frontmatter, sus ideas: (título, estado[, su valor y su esfuerzo])]
 FICHAS_DE_JUGUETE = [
     ("servicios/riego/goteo", "Riego por goteo", {"estado": "vigente", "responsable": "Ines", "repositorios": "[{ruta: huerta, nombre: huerta}, acme/goteo]"},
-     [("Sensor de humedad", "idea"), ("Riego nocturno", "priorizada"), ("Manguera de colores", "descartada")]),
-    ("servicios/riego/aspersion", "Aspersión de huertos", {"estado": "piloto", "responsable": "Leo"}, [("Boquillas de bajo caudal", "evaluando")]),
+     [("Sensor de humedad", "idea", "alto", "medio"), ("Riego nocturno", "priorizada", "medio", "bajo"), ("Manguera de colores", "descartada"),
+      ("Aviso de heladas", "idea", "alto", "bajo"), ("Riego por zonas", "idea", "bajo", "alto")]),
+    ("servicios/riego/aspersion", "Aspersión de huertos", {"estado": "piloto", "responsable": "Leo", "prioridad": "alta"}, [("Boquillas de bajo caudal", "evaluando", "medio", "medio")]),
     ("servicios/sur/analisis", "Análisis de suelos", {"estado": "vigente"}, []),
     ("productos/almanaque", "Almanaque de siembra", {"estado": "piloto", "area": "Sur", "repositorios": "acme/almanaque"}, [("Versión para imprimir", "en-curso"), ("Edición de invierno", "lanzada")]),
 ]
 #: lo que usa cada uno: la unidad que lo nombra en su campo `producto`
 USAN_DE_JUGUETE = {"negocios/vivero": "goteo", "negocios/imprenta": "Almanaque de siembra", "negocios/cooperativa": "servicios/riego/aspersion"}
+#: la prioridad de cada una, en su frontmatter (telar.campos, `PRIORIDAD`): con la palabra, y una con el número, que se lee
+#: igual. Las demás, sin prioridad
+PRIORIDADES_DE_JUGUETE = {"proyectos/huerto": "media", "proyectos/informe": "alta", "casa/mudanza": "baja", "negocios/imprenta": "1",
+                          "negocios/cooperativa": "baja", "mejoras/plantillas": "media"}
+#: lo que dice de cada negocio la agenda de ventas (las capas de su responsable), en su frontmatter: en el vivero no coincide
+#: con lo dicho a mano, y en la cooperativa nadie dijo nada a mano
+AGENDA_DE_JUGUETE = {"negocios/vivero": {"asignado": "Leo", "propietario": "Ines"}, "negocios/imprenta": {"asignado": "Leo", "propietario": "Ines"},
+                     "negocios/cooperativa": {"propietario": "Ines"}}
 #: los proyectos de juguete: [carpeta, título, estado, sus demás filas]
 PROYECTOS_DE_JUGUETE = [
     ("proyectos/huerto", "Huerto comunitario", "Activo", {"Área": "Norte", "Responsable": "Ines", "Código": "P-01"}),
@@ -274,6 +320,9 @@ PROYECTOS_DE_JUGUETE = [
     ("mejoras/plantillas", "Plantillas de informes", "idea", {"dueno": "Leo"}),
     ("taller/charlas/compost", "Compost en el balcón", "Activo", {}),
     ("taller/charlas/lluvia", "Juntar agua de lluvia", "Activo", {}),
+    ("juegos/trompo", "Trompo de madera", "jugable", {"repositorio": "acme/trompo", "publico": "true"}),
+    ("juegos/cometa", "Cometa de papel", "prototipo", {"repositorio": "acme/cometa", "publico": "false"}),
+    ("juegos/casitas", "Casitas", "idea", {}),
 ]
 
 
@@ -297,6 +346,27 @@ def cronograma_de_juguete(ruta: str) -> str:
     return "\n## Cronograma\n\n| Actividad | Fecha | Estado | Clase |\n|---|---|---|---|\n" + "".join(filas) if filas else ""
 
 
+#: los proyectos de juguete con sus tareas en su carpeta (telar.tareas_de_carpeta), cada uno con el prefijo de sus ids, y las que
+#: tienen: [ruta, id, título, prioridad, tamaño, dueño]. A los demás no se muda ninguna: no dicen su prefijo
+CON_TAREAS_DE_JUGUETE = {"proyectos/huerto": "hue", "proyectos/taller": "tal"}
+EN_SU_CARPETA_DE_JUGUETE = [
+    ("proyectos/huerto", "hue-3f9a", "Comprar las semillas de otoño y anotar cuáles prendieron", 0, "rapida", "Leo"),
+    ("proyectos/huerto", "hue-07c2", "Medir el agua que gasta cada cantero en una semana", 2, "larga", "Ines"),
+]
+
+
+def sembrar_en_carpeta(raiz: Path) -> None:
+    """La declaración de las tareas que viven junto a lo suyo y las de EN_SU_CARPETA_DE_JUGUETE, en la carpeta de su proyecto."""
+    (raiz / ".telar" / "tareas.yaml").write_text('version: 1\ncarpetas: ["proyectos/*/tareas"]\n', encoding="utf-8")
+    for ruta, id, titulo, pri, tamano, dueno in EN_SU_CARPETA_DE_JUGUETE:
+        carpeta = raiz / ruta / "tareas"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        (carpeta / f"{id}.md").write_text(
+            f"---\ntitulo: {titulo}\nestado: activa\nquien_la_tiene: persona\ncierra_cuando: está anotado\ndueno: {dueno}\nsobre: {ruta}\n"
+            f"creada: 2026-10-01\nprioridad: {pri}\ntamano: {tamano}\n---\n\nUna tarea de juguete.\n\n## Historia\n\n- 2026-10-01 [creada] a mano\n",
+            encoding="utf-8")
+
+
 def sembrar_proyectos(raiz: Path) -> None:
     """Los proyectos de juguete (PROYECTOS_DE_JUGUETE), cada uno con su README, el perfil que los declara y sus tipos. Y un
     repositorio adentro, sin perfil."""
@@ -308,18 +378,68 @@ def sembrar_proyectos(raiz: Path) -> None:
     (raiz / "huerta").mkdir(exist_ok=True)
     (raiz / "huerta" / "README.md").write_text("# Huerta\n\nUn repositorio de juguete.\n", encoding="utf-8")
     sembrar_productos(raiz)
+    sembrar_rutinas(raiz)
     for ruta, titulo, estado, filas in PROYECTOS_DE_JUGUETE:
         carpeta = raiz / ruta
         carpeta.mkdir(parents=True, exist_ok=True)
-        if ruta.startswith("mejoras/"):
-            texto = "---\n" + "".join(f"{k}: {v}\n" for k, v in {"estado": estado, **filas}.items()) + f"---\n\n# {titulo}\n"
+        suyo = {k: v for k, v in (("producto", USAN_DE_JUGUETE.get(ruta)), ("prioridad", PRIORIDADES_DE_JUGUETE.get(ruta))) if v} | AGENDA_DE_JUGUETE.get(ruta, {})
+        if ruta in CON_TAREAS_DE_JUGUETE:
+            suyo["prefijo_tareas"] = CON_TAREAS_DE_JUGUETE[ruta]
+        if ruta.startswith(("mejoras/", "juegos/")):
+            texto = "---\n" + "".join(f"{k}: {v}\n" for k, v in {"estado": estado, **filas, **suyo}.items()) + f"---\n\n# {titulo}\n"
         else:
             tabla = "".join(f"| **{k}** | {v} |\n" for k, v in {"Estado": estado, **filas}.items())
             texto = f"# {titulo}\n\n## Ficha\n\n| Campo | Detalle |\n|---|---|\n{tabla}\n## Pendientes\n\n- [ ] el primer paso\n"
-            if ruta in USAN_DE_JUGUETE:
-                texto = f"---\nproducto: {USAN_DE_JUGUETE[ruta]}\n---\n\n{texto}"
+            if suyo:
+                texto = "---\n" + "".join(f"{k}: {v}\n" for k, v in suyo.items()) + f"---\n\n{texto}"
             texto += cronograma_de_juguete(ruta)
         (carpeta / "README.md").write_text(texto, encoding="utf-8")
+
+
+#: los agentes de juguete: [carpeta, nombre, mundo, para qué es, su conversación (lo de la persona y lo del agente, por turnos)]
+AGENTES_DE_JUGUETE = [
+    ("oficina", "Oficina", "trabajo", "ordenar el día de trabajo", [
+        "¿Qué me espera hoy?", "Dos cosas:\n\n1. El presupuesto del huerto: la versión nueva está lista para que la mires.\n"
+        "2. La visita del jueves: falta confirmar la hora.\n\nLo demás avanza solo.",
+        "Confirma la hora para las 10", "Quedó a las 10, y está en el calendario."]),
+    ("hogar", "Hogar", "personal", "las cosas de la casa", [
+        "¿Qué falta para el fin de semana?", "La lista de las compras está armada. Falta elegir entre la caminata y el museo: el sábado "
+        "anuncian lluvia, así que propongo el **museo**.", "El museo", "Anotado: el sábado a las 11, el museo."]),
+]
+
+
+def sembrar_agentes(raiz: Path) -> None:
+    """Dos agentes residentes de juguete (AGENTES_DE_JUGUETE), el interlocutor de cada mundo, cada uno con su hilo cerrado y la
+    conversación que tuvo: en el estado y en la carpeta del agente de este hogar aislado, como los dejaría telar."""
+    import datetime as dt
+
+    from telar import rutas
+
+    vinculos, sesiones, de_agente = {}, {}, {}
+    antes = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=40)
+    for n, (clave, nombre, mundo, para, turnos) in enumerate(AGENTES_DE_JUGUETE, 1):
+        carpeta = raiz / "agentes" / clave
+        carpeta.mkdir(parents=True, exist_ok=True)
+        (carpeta / "CLAUDE.md").write_text(f"# {nombre}\n\nUn agente de juguete.\n", encoding="utf-8")
+        (carpeta / "agente.toml").write_text(f'nombre = "{nombre}"\npara = "{para}"\nmundo = "{mundo}"\n', encoding="utf-8")
+        sid = f"00000000-0000-4000-8000-{n:012}"
+        lineas, padre = [], None
+        for i, texto in enumerate(turnos):
+            suyo, uuid = i % 2 == 0, f"{n:08}-0000-4000-8000-{i:012}"
+            mensaje = {"role": "user", "content": texto} if suyo else {
+                "id": f"msg_{n}_{i}", "type": "message", "role": "assistant", "model": "juguete", "stop_reason": "end_turn",
+                "content": [{"type": "text", "text": texto}], "usage": {"input_tokens": 10, "output_tokens": 10}}
+            lineas.append({"type": "user" if suyo else "assistant", "uuid": uuid, "parentUuid": padre, "sessionId": sid, "cwd": str(carpeta),
+                           "timestamp": (antes + dt.timedelta(minutes=i)).strftime("%Y-%m-%dT%H:%M:%S.000Z"), "message": mensaje})
+            padre = uuid
+        donde = rutas.claude() / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(carpeta))
+        donde.mkdir(parents=True, exist_ok=True)
+        (donde / f"{sid}.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lineas), encoding="utf-8")
+        vinculos[nombre], sesiones[nombre], de_agente[nombre] = f"agentes/{clave}", [sid], clave
+    estado = Path(os.environ["XDG_STATE_HOME"]) / "telar"
+    estado.mkdir(parents=True, exist_ok=True)
+    for archivo, datos in (("vinculos", vinculos), ("sesiones", sesiones), ("de_agente", de_agente)):
+        (estado / f"{archivo}.json").write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
 
 
 def sembrar_productos(raiz: Path) -> None:
@@ -334,10 +454,99 @@ def sembrar_productos(raiz: Path) -> None:
         fm = "".join(f"{k}: {v}\n" for k, v in frontmatter.items())
         (carpeta / "README.md").write_text(f"---\n{fm}---\n\n# {titulo}\n\nLo que se vende, de juguete.\n\n## Pendientes\n\n- [ ] revisar el precio\n",
                                            encoding="utf-8")
-        for i, (idea, estado) in enumerate(ideas, 1):
+        for i, (idea, estado, *nivel) in enumerate(ideas, 1):
             (carpeta / "backlog").mkdir(exist_ok=True)
-            (carpeta / "backlog" / f"I{i:02}.md").write_text(f"---\ntitulo: {idea}\nestado: {estado}\n---\n\nUna idea de juguete.\n\n## Historia\n\n"
+            mas = f"valor: {nivel[0]}\nesfuerzo: {nivel[1]}\n" if nivel else ""
+            (carpeta / "backlog" / f"I{i:02}.md").write_text(f"---\ntitulo: {idea}\nestado: {estado}\n{mas}---\n\nUna idea de juguete: lo que "
+                                                             "propone y **por qué**.\n\n## Historia\n\n"
                                                              f"- {hoy} [creada] a mano\n", encoding="utf-8")
+
+
+#: (nombre, cada, quién, prueba, los días de sus pruebas contados desde hoy, desde, más campos, historia): una de cada estado
+RUTINAS_DE_JUGUETE = [
+    ("Plan del día", "1 día", "yo", "archivo planes/{fecha}.md", [-2, -1, 0], -20, "prepara: periodico:planear\n", []),
+    ("Regar los almácigos", "2 días", "yo", "linea riego.md", [-6], -20, "", []),
+    ("Boletín a los vecinos", "14 días", "yo", "archivo boletines/{fecha}.md", [-14], -60, "prepara: skill:boletin\n", []),
+    ("Afilar las herramientas", "7 días", "yo", "archivo filo/{fecha}.md", [-14], -60, "", ["-2 [saltada] {-7} · llovió toda la semana"]),
+    ("Balance de la caja", "trimestre", "yo", "archivo cajas/{fecha}.md", [], 0, "", []),
+    ("Cuentas del mes", "mes", "yo", "archivo cuentas/{fecha}.md", [], 0, "", []),
+    ("Revisar los canteros", "3 días", "Leo", "archivo canteros/{fecha}.md", [-9], -30, "", []),
+    ("Medir la humedad", "1 día", "agente:Oficina", "archivo humedad/{fecha}.csv", [-1], -10, "", []),
+    ("Mirar la semana entera", "viernes", "yo", "", [], -30, "", ["-9 [hecha] a mano"]),
+    ("Reunión del taller", "martes", "yo", "minuta reuniones/", [], -30, "", []),
+    ("Clase de cerámica", "7 días", "yo", "archivo clases/{fecha}.md", [-12], -60, "", ["-10 [pausada] vuelve en marzo"]),
+    ("Revisión del huerto", "lunes", "yo", "archivo huerto/{fecha}.md", [], 20, "", []),
+]
+
+
+def sembrar_rutinas(raiz: Path) -> None:
+    """Lo que se repite, de juguete (RUTINAS_DE_JUGUETE): la declaración, un archivo por rutina y sus pruebas, contadas desde hoy."""
+    import datetime as dt
+    import re
+
+    en = lambda n: (dt.date.today() + dt.timedelta(days=int(n))).isoformat()  # noqa: E731
+    (raiz / ".telar" / "rutinas.yaml").write_text("carpeta: rutinas\n", encoding="utf-8")
+    (raiz / "rutinas").mkdir(exist_ok=True)
+    for nombre, cada, quien, prueba, dias, desde, mas, historia in RUTINAS_DE_JUGUETE:
+        slug = re.sub(r"[^a-z]+", "-", nombre.lower().translate(str.maketrans("áéíóú", "aeiou")))
+        pasado = [f"- {en(x.split(' ', 1)[0])} " + re.sub(r"\{(-?\d+)\}", lambda m: en(m[1]), x.split(" ", 1)[1]) for x in historia]
+        (raiz / "rutinas" / f"{slug}.md").write_text(
+            f"---\nnombre: {nombre}\ncada: {cada}\nquien: {quien}\n{mas}" + (f"prueba: {prueba}\n" if prueba else "") + f"desde: {en(desde)}\n---\n"
+            "Una rutina de juguete: qué es y qué no dice su prueba.\n\n## Historia\n" + "\n".join([f"- {en(min(desde, 0))} [creada] a mano", *pasado]) + "\n",
+            encoding="utf-8")
+        clase, _, donde = prueba.partition(" ")
+        for n in dias:
+            f = raiz / donde.replace("{fecha}", en(n))
+            f.parent.mkdir(exist_ok=True)
+            with f.open("a", encoding="utf-8") as a:
+                a.write(f"- {en(n)}: hecho\n" if clase == "linea" else "Una prueba de juguete.\n")
+
+
+#: las capturas de juguete, siempre con la misma dirección: `scripts/medir.py obj:capturas:20260101-ca97a5`
+CAPTURAS_DE_JUGUETE = "20260101-ca97a5"
+
+
+def png_de_juguete(ancho: int, alto: int, tinta: tuple[int, int, int]) -> bytes:
+    """Un dibujo de una pantalla: una barra arriba y filas de distinto largo, para ver si se corta, se estira o se corre."""
+    import struct
+    import zlib
+
+    fondo, barra, tenue = b"\x1e\x1e\x2e", b"\x31\x32\x44", b"\x58\x5b\x70"
+    filas = []
+    for y in range(alto):
+        if y < 44:
+            fila = barra * ancho
+        elif y % 30 < 14 and 60 < y < alto - 30:
+            k = y // 30
+            uno, largo = 90 + k * 37 % 60, min(ancho - 40, 160 + k * 97 % (ancho * 2 // 3))
+            fila = fondo * 20 + bytes(tinta) * uno + fondo * 12 + tenue * max(0, largo - uno - 12)
+        else:
+            fila = b""
+        filas.append(b"\0" + (fila + fondo * ancho)[:ancho * 3])
+    trozo = lambda t, x: struct.pack(">I", len(x)) + t + x + struct.pack(">I", zlib.crc32(t + x))  # noqa: E731
+    return (b"\x89PNG\r\n\x1a\n" + trozo(b"IHDR", struct.pack(">IIBBBBB", ancho, alto, 8, 2, 0, 0, 0))
+            + trozo(b"IDAT", zlib.compress(b"".join(filas))) + trozo(b"IEND", b""))
+
+
+def sembrar_capturas(sesion: Path) -> None:
+    """Cuatro capturas de juguete (`telar mostrar`): dos de escritorio, una de teléfono y una sin pie."""
+    from types import SimpleNamespace
+
+    from telar.config import Capturas
+    from telar.servicios import capturas
+
+    carpeta = sesion / "dibujos"
+    carpeta.mkdir(exist_ok=True)
+    dibujos = [("antes.png", 1440, 900, (137, 180, 250)), ("despues.png", 1440, 900, (166, 227, 161)),
+               ("telefono.png", 390, 844, (249, 226, 175)), ("sin-pie.png", 700, 260, (245, 194, 231))]
+    for nombre, ancho, alto, tinta in dibujos:
+        (carpeta / nombre).write_bytes(png_de_juguete(ancho, alto, tinta))
+    g = capturas.guardar(SimpleNamespace(capturas=Capturas()), [carpeta / n for n, *_ in dibujos], "La barra nueva, antes y después",
+                         ["Antes: cada fila corta su texto donde caiga, y no se sabe cuánto falta por leer",
+                          "Después: la fila corta en la última palabra entera", "Lo mismo en el teléfono"], hilo="Faro", maquina="laptop")
+    de = capturas.carpeta()
+    (de / g.id).rename(de / CAPTURAS_DE_JUGUETE)
+    capturas._anotar(de / CAPTURAS_DE_JUGUETE, g.model_copy(update={"id": CAPTURAS_DE_JUGUETE}))
 
 
 def sembrar_tareas(carpeta: Path) -> None:
@@ -355,6 +564,13 @@ def sembrar_tareas(carpeta: Path) -> None:
         cuerpo = "\n".join(f"{k}: {v}" for k, v in campos if v)
         (carpeta / f"T{i}.md").write_text(f"---\n{cuerpo}\n---\n\nUna tarea de juguete.\n\n## Historia\n\n"
                                           f"- {(hoy - dt.timedelta(days=30)).isoformat()} [creada] a mano\n", encoding="utf-8")
+    for i, (titulo, dueno, quien, proyecto) in enumerate(DE_UN_NEGOCIO, 95):
+        cuerpo = "\n".join(f"{k}: {v}" for k, v in (("titulo", titulo), ("estado", "activa"), ("prioridad", "1"), ("proyecto", proyecto),
+                           ("mundo", "trabajo"), ("tamaño", "rapida"), ("dueño", dueno), ("quien_la_tiene", quien), ("vence", hoy.isoformat())) if v)
+        (carpeta / f"T{i}.md").write_text(f"---\n{cuerpo}\n---\n\nUna tarea de juguete.\n", encoding="utf-8")
+    for i, (titulo, mundo) in enumerate(ALGUN_DIA_DE_JUGUETE, 101):
+        (carpeta / f"T{i}.md").write_text(f"---\ntitulo: {titulo}\nestado: algun-dia\nmundo: {mundo}\nquien_la_tiene: persona\n"
+                                          "impedimento: presencia · hay que ir\n---\n\nUna tarea de juguete.\n", encoding="utf-8")
     # una que se cerró por deducción y nadie ha confirmado (docs/contratos.md, «Quién cierra»)
     hace = lambda dias: (hoy - dt.timedelta(days=dias)).isoformat()
     (carpeta / "T90.md").write_text(f"---\ntitulo: Avisar a los vecinos del corte de agua\nestado: hecha\nproyecto: proyectos/huerto\nmundo: trabajo\n"

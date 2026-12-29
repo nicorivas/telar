@@ -7,7 +7,7 @@
 //   junto a eso, encima del iframe, y la tecla c (con el foco en el iframe, la atiende el script) hace lo mismo;
 // · las marcas: la página le manda cada hilo con lo que dice hoy y su vecindario, y el script lo busca y lo resalta sin
 //   tocar el DOM del .html (sus scripts siguen andando), con su número; un clic en uno abre su hilo aquí, y pasar el mouse
-//   lo enciende en la barra;
+//   lo enciende en la barra. Uno resuelto no se manda, salvo mientras está abierto en la barra (`Capa.enElTexto`);
 // · ⎋ con el foco en el iframe es de la página: cierra lo abierto, y la siguiente, el visor.
 //
 // Solo se atiende lo que viene del iframe de este visor (`event.source`) y con el origen de un iframe aislado ("null"); y
@@ -67,7 +67,7 @@ export class CapaHtml extends Capa {
 
     protected marcar(): void {
         const ayuda = (id: string, c?: { autor: string; cuerpo: string }) => `${this.numero(id)} · ${c?.autor ?? ''}: ${recorte(c?.cuerpo ?? '')}`;
-        const marcas: MarcaHtml[] = this.hilos.filter(h => h.anclado && h.inicio !== null && h.fin !== null && h.fin > h.inicio)
+        const marcas: MarcaHtml[] = this.hilos.filter(h => this.enElTexto(h) && h.anclado && h.inicio !== null && h.fin !== null && h.fin > h.inicio)
             .map(h => ({ id: h.id, n: this.numero(h.id), estado: h.estado === 'resuelto' ? 'resuelto' : 'abierto',
                 texto: h.actual ?? h.cita, antes: h.antes, despues: h.despues, inicio: h.inicio ?? 0, ayuda: ayuda(h.id, h.comentarios[0]) }));
         if (this.nuevo && this.abierta === '+') {

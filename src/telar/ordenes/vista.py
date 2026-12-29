@@ -24,7 +24,8 @@ Una vista se declara en `[vistas.<clave>]`, en la configuración o en el `modulo
                                        un comentario sobre ese día: lo atiende el `comentar` declarado, en la máquina
                                        donde vive (`en`); dice qué abrió
 
-Si lleva pasadas (`pasadas = "pulso"`: una skill que corre varias veces al día; ver telar.pasadas), cada día es una lista
+Si lleva pasadas (`pasadas = "pulso"`: una skill que corre varias veces al día; `"ciclo"`: el reporte de un proceso
+nocturno, con lo que falta corregir en las tareas; ver telar.pasadas), cada día es una lista
 que se va llenando:
 
     telar vista pulso --agregar < pasada.json
@@ -345,6 +346,12 @@ def _agregar(ctx, o) -> int:
     return 0
 
 
+def _cuantos(p: dict, que: str) -> int:
+    """Cuántos hallazgos o casillas trae la validación de las tareas de una pasada de un ciclo."""
+    v = p.get("validacion_tareas")
+    return len(v[que]) if isinstance(v, dict) and isinstance(v.get(que), list) else 0
+
+
 def _resumen(p: dict) -> str:
     """Una pasada en una línea: lo que cambió, como la de la página («3 nuevas · 2 avanzadas · 1 borrador»); sin cambios,
     lo que llegó de cada fuente. Lo que falló, al final."""
@@ -355,7 +362,8 @@ def _resumen(p: dict) -> str:
         partes.append(f"{por_decidir} por decidir")
     for n, una, varias in ((len(p.get("decisiones") or []) - por_decidir, "decisión que ya no espera", "decisiones que ya no esperan"), (len(t.get("nuevas") or []), "nueva", "nuevas"), (len(t.get("avanzadas") or []), "avanzada", "avanzadas"),
                            (len(t.get("cerradas") or []), "cerrada", "cerradas"), (len(p.get("borradores") or []), "borrador", "borradores"),
-                           (len(p.get("hechos") or []), "hecha", "hechas")):
+                           (len(p.get("hechos") or []), "hecha", "hechas"),
+                           (_cuantos(p, "hallazgos"), "hallazgo", "hallazgos"), (_cuantos(p, "casillas"), "casilla sin tarea", "casillas sin tarea")):
         if n:
             partes.append(f"{n} {una if n == 1 else varias}")
     fuentes = [f for f in p.get("fuentes") or [] if isinstance(f, dict)]
@@ -397,7 +405,7 @@ def _sin_ver(ctx, o) -> int:
         # en qué mundos tiene algo sin ver, si hay mundos y no se pidió uno
         en = [k or "sin clasificar" for k in p.get("sin_ver_en") or []] if r.por_mundo and not o.mundo else []
         cola = "  ".join(x for x in (marcas, f"sin ver en {', '.join(en)}" if en else "") if x)
-        print(f"{p.get('id', '')}  {_resumen(p) if r.esquema == 'pulso' else ''}" + (_comun.tenue(f"  {cola}") if cola else ""))
+        print(f"{p.get('id', '')}  {_resumen(p) if r.esquema in pasadas.CON_PARTES else ''}" + (_comun.tenue(f"  {cola}") if cola else ""))
         for d in p.get("decisiones") or []:
             if isinstance(d, dict):
                 print(_comun.tenue(f"  {d.get('id', '')}" + (f"  {d['titulo']}" if d.get("titulo") else "")))

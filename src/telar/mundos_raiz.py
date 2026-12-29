@@ -25,7 +25,7 @@ configuración de una máquina solo agrega lo que es de ella. Las reglas (`junta
 - un mundo existe si lo dice la raíz, aunque la máquina no lo nombre. Uno que solo dice una máquina existe ahí y nada más; el
   orden es el de la raíz, con los de la máquina donde ella los puso (`_en_orden`);
 - las rutas y las etiquetas se suman: las de la raíz y las de la máquina;
-- lo demás (horario, color, tema, arte, modos) y `fuera`: lo que diga la máquina pisa a la raíz, campo por campo, solo ahí;
+- lo demás (horario, color, tema, arte, modos, interlocutor) y `fuera`: lo que diga la máquina pisa a la raíz, campo por campo, solo ahí;
 - una ruta o una etiqueta que la raíz le da a un mundo y la máquina a otro es, ahí, del que dice la máquina;
 - las rutas absolutas son de la máquina (`~/worktrees/x-`), y las `areas` de antes también: en la raíz no se aceptan;
 - un nombre de `[antes]` no vuelve a ser un mundo porque una máquina todavía lo diga: lo suyo es del mundo como se llama
@@ -53,7 +53,7 @@ __all__ = ["ARCHIVO", "CAMPOS", "archivo_de", "leer_raiz", "juntar", "leidos", "
 #: los mundos en la raíz, relativo a ella: valen en todas las máquinas que comparten esa raíz por git
 ARCHIVO = Path(".telar") / "mundos.toml"
 #: lo que dice un mundo en la raíz, en el orden en que se escribe
-CAMPOS = ("rutas", "etiquetas", "horario", "color", "tema", "arte", "modos")
+CAMPOS = ("rutas", "etiquetas", "horario", "color", "tema", "arte", "modos", "interlocutor")
 #: lo que se suma entre la raíz y la máquina; lo demás, se pisa
 SE_SUMAN = ("rutas", "etiquetas")
 #: la cabeza de ese archivo, cuando telar lo crea

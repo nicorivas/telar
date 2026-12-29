@@ -15,6 +15,9 @@ Son suyas, y ninguna más:
 - su **trabajo propio**: la activa a su nombre, sin impedimento, en un repositorio que dice a quiénes no les vale
   (`solo_con_impedimento`, telar.tareas_de_carpeta), si ella no está entre esas. Para la que está, o si no lo dice, no hay.
 
+El dueño de una que no lo dice es el responsable de su unidad, si el repositorio lo declara así (telar.herencia): llega ya
+puesto en lo que se mira (`dueno` de un ítem, `hereda` de una tarea).
+
 Y ninguna antes de su `desde`: hasta ese día no pide atención (telar.tipos.tarea.Tarea.por_aparecer), ni la que tiene un
 impedimento ni la que espera su decisión, que se ve igual entre las decisiones.
 
@@ -37,7 +40,10 @@ from typing import Callable
 
 from telar.tipos.tarea import es_despues
 
-__all__ = ["Mias", "nombres", "su_nombre"]
+__all__ = ["Mias", "nombres", "su_nombre", "es_urgente", "primero_las_urgentes"]
+
+#: hasta qué prioridad es urgente una tarea de la persona: P0 y P1
+URGENTE = 1
 
 #: cada cuánto se vuelve a preguntar a git cómo se llama la persona, en segundos
 NOMBRE_VIGENCIA = 600
@@ -72,6 +78,26 @@ def su_nombre(config, nombre: str) -> bool:
     que mira la página (dia.ts, `esMiNombre`)."""
     primera = _primera(nombre)
     return bool(primera) and primera in {_primera(n) for n in nombres(config)}
+
+
+def es_urgente(fila: dict) -> bool:
+    """Si esa fila (docs/contratos.md, «Una fila de tarea») es una **urgente de la persona**: suya (`mia`, o `sera_mia` si la
+    pospuso), y con prioridad P0 o P1, o esperando una decisión suya. No mira la fecha: una P1 sin plazo, o pospuesta, urge igual. Es lo mismo que mira la página
+    (dia.ts, `esUrgenteMia`)."""
+    p = fila.get("prioridad")
+    return bool(fila.get("mia") or fila.get("sera_mia")) and (bool(fila.get("decision")) or (isinstance(p, int) and p <= URGENTE))
+
+
+def primero_las_urgentes(filas: list[dict]) -> list[dict]:
+    """Las mismas, con las urgentes de la persona arriba (la prioridad más alta primero, y entre iguales la que vence antes);
+    las demás, en el orden en que venían. Toda lista que se corta pasa por aquí antes: una urgente no queda en el «y N más»."""
+    def lugar(f: dict) -> tuple:
+        if not es_urgente(f):
+            return (1, 0, "")
+        p = f.get("prioridad")
+        return (0, p if isinstance(p, int) else 9, str(f.get("cuando") or "9999"))
+
+    return sorted(filas, key=lugar)
 
 
 class Mias:
@@ -122,14 +148,31 @@ class Mias:
             return self.de_ella(dueno) if dueno.strip() else not repo
         return bool(repo and dueno.strip()) and self._propio(repo, dueno)
 
-    def tarea(self, t) -> bool:
-        return not t.cerrada_ya and not t.por_aparecer(self.dia) and self._es(
-            activa=t.estado == "activa", impedimento=t.impedimento, dueno=t.dueno, quien=t.quien_la_tiene,
+    def tarea(self, t, *, pospuesta: bool = False) -> bool:
+        """Si es suya hoy; con `pospuesta`, si lo será el día que toque."""
+        return not t.cerrada_ya and (pospuesta or not t.por_aparecer(self.dia)) and self._es(
+            activa=t.estado == "activa", impedimento=t.impedimento, dueno=t.dueno or getattr(t, "hereda", ""), quien=t.quien_la_tiene,
             decision=t.decision_que_espera, repo=t.repo)
+
+    def sera_tarea(self, t) -> bool:
+        """`sera`, de una tarea del tipo que sigue abierta: la pospuesta y la de «algún día»."""
+        if t.cerrada_ya:
+            return False
+        if t.estado == "algun-dia":
+            return self.sera({"algun_dia": True, "dueno": t.dueno or getattr(t, "hereda", "")}, repo=t.repo)
+        return t.por_aparecer(self.dia) and self.tarea(t, pospuesta=True)
+
+    def sera(self, datos: dict, *, repo: str) -> bool:
+        """De una que la lista pone aparte, si es de ella: la pospuesta, el día que toque; la que se cerró por deducción, si no era
+        así; la de «algún día», a su nombre o, en la carpeta única, sin dueño (todavía no hay qué se lo impida a un agente)."""
+        if datos.get("algun_dia"):
+            dueno = str(datos.get("dueno") or "")
+            return self.de_ella(dueno) if dueno.strip() else not repo
+        return self.item({**datos, "aparece": "", "hecha": False}, repo=repo)
 
     def item(self, datos: dict, *, repo: str) -> bool:
         d = {k: str(datos.get(k) or "") for k in ("espera", "impedimento", "dueno", "quien_la_tiene", "decision")}
-        return not datos.get("hecha") and self._aparecio(datos) and self._es(
+        return not datos.get("hecha") and not datos.get("algun_dia") and self._aparecio(datos) and self._es(
             activa=not d["espera"], impedimento=d["impedimento"], dueno=d["dueno"], quien=d["quien_la_tiene"], decision=d["decision"],
             repo=repo)
 

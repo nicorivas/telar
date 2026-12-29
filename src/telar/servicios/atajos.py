@@ -2,7 +2,8 @@
 telar.ordenes.proyectos).
 
 Un atajo abre un hilo nuevo con el agente y su mensaje como primer prompt, o, si es de un agente residente,
-le encarga el mensaje y lleva a su hilo. Abrir una unidad va a su hilo, o le abre uno.
+le encarga el mensaje y lleva a su hilo. Abrir una unidad va a su hilo, lo retoma con su conversación si estaba cerrado
+o archivado, o le abre uno.
 
 Lo usan `telar mensaje --guardado` (y su alias, `telar atajo`), `telar mensaje proyecto:…` (y su alias, `telar proyectos
 abrir`) y `POST /atajos/{tecla}`, `POST /proyectos/abrir`.
@@ -34,7 +35,10 @@ class Abierto(BaseModel):
     hilo: str
     ruta: str
     mensaje: str = ""
+    #: «ya estaba» (se fue a él), «retomado» (estaba cerrado o archivado: con su conversación) o «abierto» (uno nuevo)
     hecho: str
+    #: dónde vive ese hilo, si es en otra máquina
+    maquina: str = ""
 
 
 def lista(ctx) -> Atajos:
@@ -70,8 +74,8 @@ def _al_agente(ctx, atajo) -> AtajoHecho:
 
 
 def abrir_unidad(ctx, ruta: str, *, nuevo: bool = False) -> Abierto:
-    """Ir al hilo de esa unidad (una carpeta del perfil, relativa a la raíz) o abrirle uno. Con `nuevo`, otro aunque ya
-    tenga el suyo abierto."""
+    """Ir al hilo de esa unidad (una carpeta del perfil, relativa a la raíz), retomarlo o abrirle uno
+    (telar.ordenes.proyectos.abrir). Con `nuevo`, otro aunque ya tenga el suyo."""
     from telar.agente import ErrorDeAgente
     from telar.mux import ErrorDeMux
     from telar.ordenes import _comun

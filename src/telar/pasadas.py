@@ -4,7 +4,7 @@ y hasta cuál vio la persona (`pasadas` en su `[vistas.<clave>]`).
     [vistas.pulso]
     carpeta = "~/.local/state/telar/pulso"
     en = "servidor"          # la máquina donde vive: ahí se agrega, se lee y se marca lo visto
-    pasadas = "pulso"        # el esquema de cada pasada: «pulso» (ver `validar`) o «libre» (solo su id)
+    pasadas = "pulso"        # el esquema de cada pasada: «pulso» (ver `validar`), «ciclo» o «libre» (solo su id)
 
 Cada día es un `<prefijo>AAAA-MM-DD.json` en la carpeta, con `{"pasadas": [...]}` en el orden en que llegaron; se
 lee como cualquier resultado (`telar vista pulso [dia|ultimo]`, telar.resultados). El día de una pasada es el
@@ -25,6 +25,10 @@ pasada la medianoche es del día en que empezó.
   leerla telar trae cómo está cada una ahora (abierta, contestada, retirada, vencida). Al agregarla desde un hilo, telar
   le suma las que ese hilo o su agente planteó mientras corría. **El barrido** (`barrido`): cuántas tareas vencidas
   revisó, cuántas cerró y cuántas siguen vivas.
+- **El reporte de un ciclo** (`pasadas = "ciclo"`): lo que entrega el proceso que corre de noche sobre un repositorio. Es
+  una pasada de pulso con un campo más, `validacion_tareas` (lo de `telar tareas validar --json`): los `hallazgos` y las
+  `casillas` sueltas. Ahí lo que falta corregir y lo que falló (una fuente con `error`) son la noticia: cuentan como lo
+  que cambió, cada cosa en su mundo (el de su tarea o el de su archivo). Nunca es el registro de «lo hecho».
 - **El mundo de cada cosa** (`[mundos]`, telar.mundos): cada tarea, lo que te espera, cada borrador y cada fuente de
   una pasada de pulso puede decir su `mundo`. Al leerlas, telar lo resuelve (`clasificar`): una tarea con dirección
   (`tarea:T580`; en un borrador, su `tarea`) es del mundo de la tarea misma (`mundos.de_tarea`), y ese manda; si no
@@ -66,7 +70,9 @@ from telar import cambios
 from telar.direcciones import _DIRECCION
 
 #: los esquemas que una vista puede declarar en `pasadas`
-ESQUEMAS = ("pulso", "libre")
+ESQUEMAS = ("pulso", "ciclo", "libre")
+#: los que se leen como una pasada de pulso: con sus fuentes, sus cambios, sus decisiones y el mundo de cada cosa
+CON_PARTES = ("pulso", "ciclo")
 #: el id de una pasada: la hora local en que empezó (con segundos si hacen falta para que sea única en el día; con
 #: milésimas, el que telar le pone a una cosa suelta, que así no choca con el de ninguna pasada)
 ID = re.compile(r"(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?")
@@ -95,13 +101,20 @@ COMO = ("hecha", "caduca", "descartada")
 DECISIONES = "decisiones"
 #: los números de un barrido de tareas vencidas
 BARRIDO = ("revisadas", "cerradas", "vivas")
+#: lo que revisó la validación de las tareas en un ciclo (`validacion_tareas`), y cómo se llama la fuente que la cuenta
+VALIDACION = "validacion_tareas"
+FUENTE_VALIDACION = "validacion-tareas"
+HALLAZGOS, CASILLAS = f"{VALIDACION}.hallazgos", f"{VALIDACION}.casillas"
 #: los grupos de una pasada de pulso cuyas cosas llevan mundo, y el campo con la dirección de su tarea ("" si no tienen)
 CON_MUNDO = (("fuentes", ""), ("tareas.nuevas", "id"), ("tareas.avanzadas", "id"), ("tareas.cerradas", "id"),
-             ("te_esperan", "id"), ("borradores", "tarea"), ("hechos", "id"), (DECISIONES, "tarea"))
+             ("te_esperan", "id"), ("borradores", "tarea"), ("hechos", "id"), (DECISIONES, "tarea"),
+             (HALLAZGOS, "id"), (CASILLAS, ""))
 #: los grupos que son lo que cambió en una pasada: lo que muestra la página (cada cosa con su causa, `por`; una decisión
 #: dice la suya al abrirla). Lo demás
 #: (las fuentes, lo que te espera, las vencidas sin propuesta) se guarda y no es un cambio
-CAMBIOS = ("tareas.nuevas", "tareas.avanzadas", "tareas.cerradas", "borradores", "hechos", DECISIONES)
+CAMBIOS = ("tareas.nuevas", "tareas.avanzadas", "tareas.cerradas", "borradores", "hechos", DECISIONES, HALLAZGOS, CASILLAS)
+#: los cambios que nadie hizo en la pasada: no se deshacen ni se comentan ahí (una decisión se contesta o se retira ella)
+SIN_COSA = (DECISIONES, HALLAZGOS, CASILLAS)
 
 
 #: qué de lo hecho se anota aquí y qué no, como se les dice a los agentes (el contexto de cada sesión y la skill hilos)
@@ -309,6 +322,53 @@ def _pulso(r: _Revision, p: dict) -> None:
                 r.mal(f"vencidas_sin_propuesta[{i}]", f"una dirección (tarea:T405); {que}")
 
 
+def _ciclo(r: _Revision, p: dict) -> None:
+    """El esquema de una pasada de un ciclo: el de pulso y, si viene, `validacion_tareas`, con la forma de `telar tareas
+    validar --json`. Las casillas, una por una (cada una con su `carpeta`) o agrupadas por carpeta, como las da la orden."""
+    if p.get("modo") == SUELTO:
+        return r.mal("modo", f"{' | '.join(MODOS)}; una cosa suelta va en el registro de lo hecho (telar hecho)")
+    _pulso(r, p)
+    if VALIDACION not in p or (v := r.objeto(p[VALIDACION], VALIDACION)) is None:
+        return
+    for i, h in enumerate(r.lista(v, "hallazgos", f"{VALIDACION}.")):
+        donde = f"{HALLAZGOS}[{i}]."
+        if r.objeto(h, donde.rstrip(".")) is None:
+            continue
+        r.texto(h, "archivo", donde, vacio=False)
+        r.texto(h, "id", donde)  # vacío: un archivo de la carpeta que no se llama como una tarea
+        r.entero(h, "comprobacion", donde, 1)
+        r.texto(h, "motivo", donde, vacio=False)
+        r.texto(h, "mundo", donde, opcional=True)
+    for i, c in enumerate(r.lista(v, "casillas", f"{VALIDACION}.")):
+        donde = f"{CASILLAS}[{i}]."
+        if r.objeto(c, donde.rstrip(".")) is None:
+            continue
+        r.texto(c, "carpeta", donde)
+        if "lista" not in c:
+            _casilla(r, c, donde)
+            continue
+        for j, x in enumerate(r.lista(c, "lista", donde)):
+            if r.objeto(x, f"{donde}lista[{j}]") is not None:
+                _casilla(r, x, f"{donde}lista[{j}].")
+
+
+def _casilla(r: _Revision, x: dict, donde: str) -> None:
+    r.texto(x, "archivo", donde, vacio=False)
+    r.entero(x, "linea", donde, 1)
+    r.texto(x, "texto", donde)
+    r.texto(x, "mundo", donde, opcional=True)
+
+
+def _casillas_sueltas(p: dict) -> dict:
+    """La pasada (ya validada) con las casillas de su validación una por una: las que vienen agrupadas por carpeta (`lista`),
+    cada una con su `carpeta`. En disco hay una sola forma."""
+    v = p.get(VALIDACION)
+    if not isinstance(v, dict) or not any("lista" in c for c in v["casillas"]):
+        return p
+    sueltas = [x for c in v["casillas"] for x in ([{"carpeta": c["carpeta"], **y} for y in c["lista"]] if "lista" in c else [c])]
+    return {**p, VALIDACION: {**v, "casillas": sueltas}}
+
+
 def _suelta(r: _Revision, p: dict) -> None:
     """Una cosa suelta (`modo` «suelto», `telar hecho`): quién la hizo y qué. Sin `id`, se lo pone telar al agregarla."""
     if "id" in p:
@@ -366,7 +426,7 @@ def nombrados(pasada: dict) -> list[tuple[str, str]]:
 def avisos(esquema: str, pasada: object, declarados: tuple[str, ...]) -> list[str]:
     """Lo que no rechaza una pasada pero se le dice a quien la escribe: un mundo que no está en `declarados` (queda sin
     clasificar). Sin mundos declarados, nada: ahí todo es sin clasificar."""
-    if esquema != "pulso" or not isinstance(pasada, dict) or not declarados:
+    if esquema not in CON_PARTES or not isinstance(pasada, dict) or not declarados:
         return []
     return [f"{donde}: «{m}» no es un mundo de aquí ({', '.join(declarados)}); queda sin clasificar"
             for donde, m in nombrados(pasada) if m not in declarados]
@@ -385,6 +445,8 @@ def validar(esquema: str, pasada: object) -> list[str]:
         return [f"pesa {peso // 1024} KB: una pasada llega hasta {MAX_PASADA // 1024} KB"]
     if esquema == "pulso":
         _pulso(r, pasada)
+    elif esquema == "ciclo":
+        _ciclo(r, pasada)
     elif esquema == "libre":
         _id(r, pasada)
     else:
@@ -396,9 +458,11 @@ def validar(esquema: str, pasada: object) -> list[str]:
 
 def _cosas(p: dict):
     """(grupo, índice, cosa, el campo con la dirección de su tarea) de cada cosa de una pasada que lleva mundo."""
-    tareas = p.get("tareas") if isinstance(p.get("tareas"), dict) else {}
     for grupo, campo in CON_MUNDO:
-        lista = tareas.get(grupo[len("tareas."):]) if grupo.startswith("tareas.") else p.get(grupo)
+        clave, _, sub = grupo.partition(".")
+        lista = p.get(clave)
+        if sub:
+            lista = lista.get(sub) if isinstance(lista, dict) else None
         if isinstance(lista, list):
             for i, x in enumerate(lista):
                 if isinstance(x, dict):
@@ -411,6 +475,18 @@ def _tarea(direccion: object) -> str:
     return m.group("id") if m and m.group("tipo") == "tarea" and not m.group("maquina") else ""
 
 
+def _tarea_de(grupo: str, x: dict, campo: str) -> str:
+    """El id de la tarea de una cosa de ese grupo, "" si no tiene: un hallazgo dice el id solo (`far-0a35`); lo demás, su
+    dirección en `campo`."""
+    if grupo == HALLAZGOS:
+        return x["id"] if isinstance(x.get("id"), str) else ""
+    return _tarea(x.get(campo)) if campo else ""
+
+
+def _fallo(f: dict) -> bool:
+    return isinstance(f.get("error"), str) and bool(f["error"].strip())
+
+
 def _vencidas(p: dict) -> list[str]:
     v = p.get("vencidas_sin_propuesta")
     return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
@@ -418,7 +494,7 @@ def _vencidas(p: dict) -> list[str]:
 
 def tareas_de(p: dict) -> set[str]:
     """Los ids de las tareas que nombra una pasada por su dirección (sus cosas y sus vencidas sin propuesta)."""
-    ids = {_tarea(x.get(campo)) for _, _, x, campo in _cosas(p) if campo} | {_tarea(v) for v in _vencidas(p)}
+    ids = {_tarea_de(grupo, x, campo) for grupo, _, x, campo in _cosas(p)} | {_tarea(v) for v in _vencidas(p)}
     return ids - {""}
 
 
@@ -445,27 +521,37 @@ def mundos_de_tareas(ctx, ids: set[str]) -> dict[str, str]:
         return {}
 
 
-def clasificar(pasada: dict, declarados: tuple[str, ...], de_tareas: dict[str, str]) -> dict:
+def clasificar(pasada: dict, declarados: tuple[str, ...], de_tareas: dict[str, str], *, esquema: str = "pulso",
+               de_ruta=lambda ruta: "") -> dict:
     """La pasada con el mundo de cada cosa resuelto (una copia: la de disco no cambia). Una cosa con la dirección de una
     tarea que se clasifica (`de_tareas`, {id: mundo}) es de ese mundo; si no, del que dijo el agente si es uno de
     `declarados`; si no, "" (sin clasificar). Agrega `mundos_vencidas` ({dirección: mundo}, el de cada vencida sin
     propuesta, por su tarea), `mundos` (los de todas sus cosas, sin repetir, en el orden de `declarados` y "" al final;
     [""] si no trae ninguna: la pasada misma es sin clasificar) y `mundos_cambios` (los de lo que cambió: decisiones,
     tareas, borradores y hechos; [] si no cambió nada). Cada cambio lleva además su `cosa`, su lugar en la pasada entera
-    (`hechos[0]`, `tareas.nuevas[2]`): con él se lo nombra aunque la página muestre solo los de un mundo (`cosa_de`)."""
+    (`hechos[0]`, `tareas.nuevas[2]`): con él se lo nombra aunque la página muestre solo los de un mundo (`cosa_de`).
+
+    Un hallazgo o una casilla sin tarea que se clasifique ni mundo dicho es del mundo de su archivo (`de_ruta`) y, si tampoco,
+    del de la fuente que los cuenta (`validacion-tareas`). Con `esquema` «ciclo», la pasada lo dice (`esquema`), una fuente que
+    falló es también lo que cambió, y una sin nada que contar es de los mundos de sus fuentes, no sin clasificar."""
     v = json.loads(json.dumps(pasada))
     vistos: set[str] = set()
     cambios: set[str] = set()
+    de_la_validacion = ""
     for grupo, i, x, campo in _cosas(v):
-        m = de_tareas.get(_tarea(x.get(campo)), "") if campo else ""
+        m = de_tareas.get(_tarea_de(grupo, x, campo), "")
         if not m:
             dijo = x.get("mundo")
             m = dijo if isinstance(dijo, str) and dijo in declarados else ""
+        if not m and grupo in (HALLAZGOS, CASILLAS):
+            m = de_ruta(str(x.get("archivo") or "")) or de_la_validacion
+        if grupo == "fuentes" and x.get("fuente") == FUENTE_VALIDACION:  # las fuentes van antes, en CON_MUNDO
+            de_la_validacion = m
         x["mundo"] = m
         vistos.add(m)
-        if grupo in CAMBIOS:
+        if grupo in CAMBIOS or (esquema == "ciclo" and grupo == "fuentes" and _fallo(x)):
             cambios.add(m)
-            if grupo != DECISIONES:  # lo que se dice de una decisión se le dice a ella, no al registro
+            if grupo in CAMBIOS and grupo not in SIN_COSA:
                 x["cosa"] = f"{grupo}[{i}]"
     vencidas = {d: de_tareas.get(_tarea(d), "") for d in _vencidas(v)}
     if vencidas:
@@ -474,19 +560,21 @@ def clasificar(pasada: dict, declarados: tuple[str, ...], de_tareas: dict[str, s
     orden = lambda c: [m for m in declarados if m in c] + ([""] if "" in c else [])  # noqa: E731
     v["mundos"] = orden(vistos) or [""]
     v["mundos_cambios"] = orden(cambios)
+    if esquema == "ciclo":
+        v["esquema"] = esquema
     return v
 
 
 def cosa_de(p: dict, cosa: str) -> dict | None:
-    """Uno de los cambios de una pasada, por su lugar (`hechos[0]`); None si no está, o si es una decisión (se contesta o se
-    retira ella)."""
-    return next((x for grupo, i, x, _ in _cosas(p) if grupo in CAMBIOS and grupo != DECISIONES and f"{grupo}[{i}]" == cosa), None)
+    """Uno de los cambios de una pasada, por su lugar (`hechos[0]`); None si no está, o si es de los `SIN_COSA`."""
+    return next((x for grupo, i, x, _ in _cosas(p) if grupo in CAMBIOS and grupo not in SIN_COSA and f"{grupo}[{i}]" == cosa), None)
 
 
 def hay_cambios(p: dict) -> bool:
     """Si la pasada (o lo que se ve de ella: `para_mundo`) cambió algo: una decisión planteada, una tarea
-    nueva, avanzada o cerrada, un borrador, u otra cosa hecha (`hechos`)."""
-    return any(True for grupo, _, _, _ in _cosas(p) if grupo in CAMBIOS)
+    nueva, avanzada o cerrada, un borrador, u otra cosa hecha (`hechos`); y en la de un ciclo, algo que corregir en las
+    tareas o una fuente que falló."""
+    return any(grupo in CAMBIOS or (p.get("esquema") == "ciclo" and grupo == "fuentes" and _fallo(x)) for grupo, _, x, _ in _cosas(p))
 
 
 def por_partes(p: dict) -> bool:
@@ -519,10 +607,18 @@ def para_mundo(pasada: dict, mundo: str) -> dict:
 
     v = dict(pasada)
     for grupo, _ in CON_MUNDO:
-        if not grupo.startswith("tareas.") and grupo in v:
+        if "." not in grupo and grupo in v:
             v[grupo] = filtrar(v[grupo], nuevo if grupo in CAMBIOS else (lambda m: _ve(m, mundo)))
     if isinstance(v.get("tareas"), dict):
         v["tareas"] = {k: filtrar(l, nuevo) for k, l in v["tareas"].items()}
+    if isinstance(v.get(VALIDACION), dict):
+        antes = v[VALIDACION]
+        v[VALIDACION] = {k: filtrar(l, nuevo) for k, l in antes.items()}
+        cuantas = [sum(len(x[k]) for k in ("hallazgos", "casillas") if isinstance(x.get(k), list)) for x in (antes, v[VALIDACION])]
+        if cuantas[0] != cuantas[1] and isinstance(v.get("fuentes"), list):
+            # su fuente contaba también lo que no se ve
+            v["fuentes"] = [{**f, "llegaron": cuantas[1], "nota": ""} if isinstance(f, dict) and f.get("fuente") == FUENTE_VALIDACION
+                            else f for f in v["fuentes"]]
     de = v.get("mundos_vencidas") if isinstance(v.get("mundos_vencidas"), dict) else {}
     if "vencidas_sin_propuesta" in v:
         v["vencidas_sin_propuesta"] = [d for d in _vencidas(v) if _ve(str(de.get(d) or ""), mundo)]
@@ -546,7 +642,7 @@ def _declarado(config, clave: str):
     if r is None:
         raise ErrorDePasada(f"no hay un resultado «{clave}» ([vistas.{clave}] con carpeta o en)")
     if not r.pasadas:
-        raise ErrorDePasada(f"«{clave}» no lleva pasadas: falta pasadas = \"pulso\" (o \"libre\") en su [vistas.{clave}]")
+        raise ErrorDePasada(f"«{clave}» no lleva pasadas: falta pasadas = \"pulso\" (o \"ciclo\", o \"libre\") en su [vistas.{clave}]")
     return r
 
 
@@ -684,6 +780,8 @@ def agregar_local(config, clave: str, pasadas: list, *, saltar_repetidas: bool =
     if errores:
         return {"ok": False, "error": errores[0] if len(errores) == 1 else f"{len(errores)} problemas; el primero: {errores[0]}",
                 "errores": errores}
+    if r.pasadas == "ciclo":
+        pasadas = [_casillas_sueltas(p) for p in pasadas]
     agregadas, ya, distintas, en_el_dia = [], [], [], {}
     try:
         with _candado(r):
@@ -868,24 +966,37 @@ def _ya_visto(visto: dict, marcas: dict[str, dict], ultimo: str):
     return ya
 
 
+def _donde_se_ve(v: dict) -> list[str]:
+    """Los mundos en que se ve una pasada clasificada ("" en todos): los de lo que cambió; sin cambios, sin clasificar, salvo
+    la de un ciclo, que es de los de sus fuentes. Lo mismo que hace la página (componentes/pulso.ts, `dondeSeVe`)."""
+    return v["mundos_cambios"] or (v["mundos"] if v.get("esquema") == "ciclo" else [""])
+
+
 def _con_sin_ver(config, r, crudas: list[tuple[dict, str]], declarados: tuple[str, ...], ya_visto, ctx) -> list[dict]:
     """Cada pasada (con por dónde va en el registro, `_orden`) clasificada (`clasificar`, las tareas con la configuración de
     `ctx`), con `llego` (ese orden) y con `sin_ver_en`: los mundos de lo que cambió que todavía no se ven (`ya_visto`), de
     la última que llegó a la primera. La que no cambió nada es sin clasificar: se ve («sin cambios») con cualquier mundo y
-    no cuenta."""
+    no cuenta. La de un ciclo sin novedades es de los mundos de sus fuentes."""
     de_tareas = {}
     ctx = ctx or SimpleNamespace(config=config)
-    if r.pasadas == "pulso":
+    con_partes = r.pasadas in CON_PARTES
+    if con_partes:
         from telar import pasadas_decisiones
 
         crudas = list(zip(pasadas_decisiones.resolver(ctx, [p for p, _ in crudas]), [o for _, o in crudas]))
-    if r.pasadas == "pulso" and declarados:
+    if con_partes and declarados:
         de_tareas = mundos_de_tareas(ctx, set().union(*(tareas_de(p) for p, _ in crudas)))
+    from telar import mundos
+
+    def de_ruta(ruta: str) -> str:
+        return mundos.de_ruta(config, ruta) if ruta else ""
+
     lista = []
     for p, orden in sorted(crudas, key=lambda x: x[1], reverse=True):
-        v = clasificar(_con_los_nombres_de_hoy(config, p), declarados, de_tareas) if r.pasadas == "pulso" else {**p, "mundos": [""], "mundos_cambios": [""]}
+        v = clasificar(_con_los_nombres_de_hoy(config, p), declarados, de_tareas, esquema=r.pasadas, de_ruta=de_ruta) if con_partes \
+            else {**p, "mundos": [""], "mundos_cambios": [""]}
         v["llego"] = orden
-        v["sin_ver_en"] = [k for k in v["mundos_cambios"] or [""] if not ya_visto(k, str(p.get("id", "")), orden)]
+        v["sin_ver_en"] = [k for k in _donde_se_ve(v) if not ya_visto(k, str(p.get("id", "")), orden)]
         lista.append(v)
     return lista
 
@@ -897,7 +1008,7 @@ def sin_ver_local(config, clave: str, tope: int = TOPE_SIN_VER, *, ctx=None) -> 
     mundo puesto. Cada una clasificada (`clasificar`, las tareas con la configuración de `ctx`), con `sin_ver_en`: los
     mundos en que tiene algo sin ver ("" lo sin clasificar). Lo de un mundo está visto hasta lo marcado con ambos o con
     ese mundo; sin nada marcado, lo que no es del último día que hay. Siempre `{"ok": …}`, con `visto`, `vistos` y
-    `esquema`."""
+    `esquema`; en un ciclo, además `ultimas` (`_ultimas`)."""
     from telar import mundos
 
     declarados = mundos.declarados(config)
@@ -912,15 +1023,23 @@ def sin_ver_local(config, clave: str, tope: int = TOPE_SIN_VER, *, ctx=None) -> 
             del_dia_, llegadas = _leer_dia_entero(_archivo(r, d))
             for p in del_dia_:
                 orden = _orden(p, llegadas)
-                if not all(ya_visto(k, str(p.get("id", "")), orden) for k in ("", *declarados)):
+                if r.pasadas == "ciclo" or not all(ya_visto(k, str(p.get("id", "")), orden) for k in ("", *declarados)):
                     crudas.append((p, orden))
     except (ErrorDePasada, OSError) as e:
         return {"ok": False, "error": str(e)}
-    lista = [v for v in _con_sin_ver(config, r, crudas, declarados, ya_visto, ctx) if v["sin_ver_en"]]
+    todas = _con_sin_ver(config, r, crudas, declarados, ya_visto, ctx)
+    lista = [v for v in todas if v["sin_ver_en"]]
     con = [p for p in lista if p["mundos_cambios"]]
     por_mundo = {m: sum(1 for p in con if m in p["sin_ver_en"] or "" in p["sin_ver_en"]) for m in declarados}
     return {"ok": True, "clave": clave, "nombre": r.nombre or clave, "esquema": r.pasadas, "visto": visto, "vistos": marcas,
-            "total": len(lista), "con_cambios": len(con), "por_mundo": por_mundo, "pasadas": lista[:tope]}
+            "total": len(lista), "con_cambios": len(con), "por_mundo": por_mundo, "pasadas": lista[:tope],
+            **({"ultimas": _ultimas(todas, declarados)} if r.pasadas == "ciclo" else {})}
+
+
+def _ultimas(todas: list[dict], declarados: tuple[str, ...]) -> dict[str, str]:
+    """{mundo: el id de la última pasada que se ve con él, vista o no} ("" con ambos); un mundo sin ninguna, fuera. Un ciclo
+    es de un repositorio, casi siempre de un solo mundo: con otro puesto, la página no tiene ni que nombrarlo."""
+    return {m: p["id"] for m in ("", *declarados) if (p := next((x for x in todas if not m or {m, ""} & set(_donde_se_ve(x))), None))}
 
 
 def del_dia_local(config, clave: str, dia: str = "", *, ctx=None) -> dict:

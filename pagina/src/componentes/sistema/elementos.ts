@@ -64,10 +64,25 @@ export const FICHAS: Ficha[] = [
         clave: 'campo', nombre: 'campo', nivel: 'elementos', que: 'una línea donde se escribe',
         abre: 'El campo es una línea. Abajo, porque sobre ella se escribe. No lleva caja: la caja encierra lo que se abre aparte, y un campo no se '
             + 'abre, está. Cuando recibe varias líneas, crece hacia abajo y la línea baja con él. Así se ve hasta dónde se puede escribir.',
-        reglas: ['Con el foco, la línea toma el acento. Nada más cambia.',
+        reglas: ['Con el foco, la línea toma el acento. Nada más cambia, salvo en la barra de mensaje.',
+            'En la barra de mensaje, el campo va en su lugar: el suelo de la página, con el lápiz delante. Así se encuentra sin leer.',
+            'Con el foco, ese lugar toma el acento en el lápiz y en la línea, y su suelo, un matiz.',
             'La línea a la izquierda no es un campo: es lo que cuelga de otra cosa, como el porqué de una relación.',
             'Todavía hay campos con caja y cada hoja dibuja el suyo. Falta el componente único; dónde está cada uno, en «dónde está».'],
         hecho: ['recto', 'letra', 'color'], archivos: [],
+    },
+    {
+        clave: 'direccion', nombre: 'dirección', nivel: 'elementos', que: 'cómo se nombra una cosa de telar donde se ve',
+        abre: 'Cada cosa de telar tiene una dirección: tarea:T18, proyecto:informe, hilo:Faro. Es la misma que escribe un agente y la que abre '
+            + '«telar objeto». Donde se muestra, va entera, con el ícono de su clase delante y en su propio suelo, para que se reconozca aparte de '
+            + 'lo que la rodea. Cómo se llama la cosa va en el globo, no en la línea.',
+        reglas: ['Se ve la dirección, no el nombre: tarea:T84 y no «Pedir dos muestras». Así se lee igual que como la recibe el agente.',
+            'El ícono es el de su clase, el mismo de su pestaña: ✓ una tarea, la carpeta un proyecto. Uno que no se conoce lleva el de una dirección.',
+            'El tipo y el ícono, tenues; el id, en el texto. Si no cabe, se corta el id con «…» y la dirección entera queda en el globo.',
+            'Lo que no tiene cosa propia sigue el mismo esquema: una pestaña con sus filtros (pestana:tareas?área=Norte), unas líneas '
+                + '(archivo:docs/plan.md#L12-L18), una reunión (reunion:Comité).',
+            'Se distingue por su suelo, no por su tamaño: la misma letra y el mismo alto que el texto de al lado.'],
+        hecho: ['icono', 'color', 'letra', 'recto'], archivos: ['src/componentes/direccion.ts', 'media/css/direccion.css'],
     },
     {
         clave: 'si-no', nombre: 'sí o no', nivel: 'elementos', que: 'una marca con dos estados',

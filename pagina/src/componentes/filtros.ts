@@ -19,6 +19,9 @@
 // pasa si no queda ninguna; su `siempre` es la opción que las suelta todas («todas»). Plegado, su menú queda abierto mientras
 // se eligen (`data-varias`), y en la barra se leen todas las que rigen.
 //
+// Los que rigen se dicen además en su propio renglón (`filtrosPuestos`): un filtro guardado de otro día escondía tareas sin que se
+// notara, porque su único rastro era una palabra en otro color.
+//
 // Este componente es la marca; lo que hace (esconder filas, recontar, recordar lo elegido) lo atiende la vista que lo
 // usa: le llega `data-accion` (`filtro`) con `data-id` (`grupo:clave`), y con `marcarFiltros` y `contarFiltro` pone la
 // que rige y las cuentas sin redibujar. Cómo se ve: media/css/filtros.css. Su página, en /componentes: «filtros».
@@ -60,6 +63,9 @@ export interface PropsFiltros {
     grupos: GrupoFiltro[];
     /** la orden de la página que cumple un clic en una opción */
     accion?: string;
+    /** los que se tocan poco, detrás de un solo «filtrar» (`data-accion="filtro-mas"`): un clic abre el menú de los grupos, y uno de ellos
+     *  el suyo. Lo que rige de ellos se ve en su renglón (`filtrosPuestos`) */
+    guardados?: GrupoFiltro[];
     /** clases de la vista, además de `filtros` */
     clase?: string;
 }
@@ -79,8 +85,8 @@ const opcion = (g: GrupoFiltro, o: OpcionFiltro, accion: string): string => {
 
 export function filtros(p: PropsFiltros): string {
     const accion = p.accion ?? 'filtro';
-    const grupos = p.grupos.filter(g => g.opciones.length);
-    if (!grupos.length) return '';
+    const grupos = p.grupos.filter(g => g.opciones.length), guardados = (p.guardados ?? []).filter(g => g.opciones.length);
+    if (!grupos.length && !guardados.length) return '';
     // el padre va dentro del primer grupo: si la fila se parte, no queda solo en su renglón
     const padre = `<span class="filtros-padre i" title="filtrar la lista">${I.filtro}</span>`;
     const grupo = (g: GrupoFiltro, i: number): string => {
@@ -90,7 +96,24 @@ export function filtros(p: PropsFiltros): string {
         return `<span class="filtros-grupo plegado" data-grupo="${esc(g.clave)}" data-accion="filtro-abrir" data-id="${esc(g.clave)}"`
             + `${g.activas ? ' data-varias="1"' : ''} title="${esc(`${g.nombre}: elegir${g.activas ? ' una o varias' : ''}`)}">${ops}</span>`;
     };
-    return `<div class="filtros${p.clase ? ` ${esc(p.clase)}` : ''}">${grupos.map(grupo).join('')}</div>`;
+    const mas = guardados.length ? `<span class="filtros-mas" data-accion="filtro-mas" role="button" title="${esc(`filtrar por ${guardados.map(g => g.nombre).join(', ')}`)}">`
+        + `${grupos.length ? '' : padre}<span class="filtros-nombre">filtrar</span><span class="filtros-abrir i">${I.abierto}</span></span>`
+        + `<span class="filtros-guardados" hidden>${guardados.map(g => grupo({ ...g, plegado: true }, 1)).join('')}</span>` : '';
+    return `<div class="filtros${p.clase ? ` ${esc(p.clase)}` : ''}">${grupos.map(grupo).join('')}${mas}</div>`;
+}
+
+/** Un filtro que rige, para decirlo aparte: su `grupo:clave` y lo que dice («área: taller»). */
+export interface FiltroPuesto { id: string; texto: string }
+
+/** Los filtros que rigen, bajo la fila de los filtros: cada uno en una pastilla con su ✕ (`filtro-quitar`), cuántas `tuyas` esconden y
+ *  «quitar filtros» (`filtros-quitar`). `nota`: por qué están, si no los puso ella recién. Sin ninguno, ''. */
+export function filtrosPuestos(p: { puestos: readonly FiltroPuesto[]; tuyas: number; nota?: string }): string {
+    if (!p.puestos.length) return '';
+    return (p.nota ? `<span class="filtros-puestos-nota">${esc(p.nota)}</span>` : '')
+        + p.puestos.map(x => `<button type="button" class="filtros-puesto" data-accion="filtro-quitar" data-id="${esc(x.id)}" title="${esc(`quitar «${x.texto}»`)}">`
+            + `${esc(x.texto)} <span class="i">${I.cerrar}</span></button>`).join('')
+        + (p.tuyas ? `<span class="filtros-puestos-tuyas">${p.tuyas === 1 ? 'esconden 1 tuya' : `esconden ${p.tuyas} tuyas`}</span>` : '')
+        + `<button type="button" class="filtros-quitar" data-accion="filtros-quitar" title="ver la lista entera">quitar filtros</button>`;
 }
 
 /** Lo que el globo dice que hace un clic, al final: se quita para poner lo de ahora, y no va en un menú. */

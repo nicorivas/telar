@@ -51,15 +51,15 @@ _ENLACE = re.compile(r"\]\((?:\./)?[^/()\s#]+/([^/()\s#]+)\.md(?:#[^)]*)?\)")
 _CERCA = ("```", "~~~")
 
 
-def orden(python: str = "") -> str:
-    """El comando del driver, con el intérprete de telar (el que corre esto, si no se dice) y sus rutas citadas. Lleva dónde
+def orden(python: str = "", modulo: str = "telar.fusion_indice") -> str:
+    """El comando del driver (o el de otro `modulo` que se corre igual: telar.fusion_tarea), con el intérprete de telar (el que corre esto, si no se dice) y sus rutas citadas. Lleva dónde
     está el paquete en `PYTHONPATH`: git corre el driver desde la raíz del repositorio, y así lo encuentra también un telar
     que no está instalado (el de una copia de trabajo)."""
     import shlex
 
     paquete = shlex.quote(str(Path(__file__).resolve().parent.parent))
     return (f"PYTHONPATH={paquete}${{PYTHONPATH:+:$PYTHONPATH}} {shlex.quote(python or sys.executable)} "
-            "-m telar.fusion_indice %O %A %B %L %P %S %X %Y")
+            f"-m {modulo} %O %A %B %L %P %S %X %Y")
 
 
 def _id(linea: str) -> str | None:
@@ -222,7 +222,7 @@ def fusionar(base: Path, nuestro: Path, suyo: Path, *, marcas: int = 7, ruta: st
 
 def _escribir(ruta: Path, contenido: bytes) -> None:
     """Escribe de una vez: o queda lo de antes, o lo nuevo entero."""
-    fd, tmp = tempfile.mkstemp(dir=ruta.parent, prefix=".telar-indice-")
+    fd, tmp = tempfile.mkstemp(dir=ruta.parent, prefix=".telar-fusion-")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(contenido)
@@ -233,16 +233,21 @@ def _escribir(ruta: Path, contenido: bytes) -> None:
 
 
 def main(argv: list[str]) -> int:
-    """`%O %A %B [%L [%P [%S %X %Y]]]`: deja el resultado en `%A`; 0 si quedó sin choque, 1 si no."""
+    return correr(argv, fusionar, DRIVER, "telar.fusion_indice", "README.md")
+
+
+def correr(argv: list[str], fusionar, driver: str, modulo: str, sin_ruta: str) -> int:
+    """Lo que git le pide a un driver, `%O %A %B [%L [%P [%S %X %Y]]]`, con ese `fusionar`: deja el resultado en `%A`; 0 si
+    quedó sin choque, 1 si no. `sin_ruta`: cómo se llama el archivo si git no dice `%P`."""
     if len(argv) < 3:
-        print("uso: python -m telar.fusion_indice %O %A %B %L %P %S %X %Y", file=sys.stderr)
+        print(f"uso: python -m {modulo} %O %A %B %L %P %S %X %Y", file=sys.stderr)
         return 2
     base, nuestro, suyo = (Path(x) for x in argv[:3])
     try:
         marcas = int(argv[3]) if len(argv) > 3 and argv[3].isdigit() and int(argv[3]) > 0 else 7
     except ValueError:
         marcas = 7
-    ruta = argv[4] if len(argv) > 4 and argv[4] != "%P" else "README.md"
+    ruta = argv[4] if len(argv) > 4 and argv[4] != "%P" else sin_ruta
     dichas = argv[5:8]
     # un git de antes de 2.44 no reemplaza %S %X %Y: se usa la ruta
     etiquetas = tuple(x if x and x not in ("%S", "%X", "%Y") else ruta for x in (*dichas, "", "", "")[:3])
@@ -250,16 +255,16 @@ def main(argv: list[str]) -> int:
     try:
         r = fusionar(base, nuestro, suyo, marcas=marcas, ruta=ruta, etiquetas=etiquetas)
     except Exception as e:  # noqa: BLE001 - sin poder fusionar, %A queda como estaba y git lo da por choque
-        print(f"telar-indice: {ruta}: {type(e).__name__}: {e}", file=sys.stderr)
+        print(f"{driver}: {ruta}: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
     if r is None:
-        print(f"telar-indice: {ruta}: git merge-file no pudo fusionarlo", file=sys.stderr)
+        print(f"{driver}: {ruta}: git merge-file no pudo fusionarlo", file=sys.stderr)
         return 1
     contenido, limpio = r
     try:
         _escribir(nuestro, contenido)
     except OSError as e:
-        print(f"telar-indice: {ruta}: no pude escribir el resultado: {e}", file=sys.stderr)
+        print(f"{driver}: {ruta}: no pude escribir el resultado: {e}", file=sys.stderr)
         return 1
     return 0 if limpio else 1
 

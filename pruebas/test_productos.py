@@ -255,6 +255,30 @@ class IdeasYTareas(LosProductos):
         with self.assertRaises(productos.ErrorDeProductos):
             productos.desde_tarea(self.ctx, self.t.id, "proyectos/faro")
 
+    def test_el_contexto_del_agente_dice_como_llevar_las_ideas(self):
+        from types import SimpleNamespace
+
+        from telar.ordenes import agente
+
+        linea = agente._linea_productos(self.ctx.config)
+        self.assertIn("telar productos crear <producto>", linea)
+        self.assertIn("va a su backlog, no a la lista de tareas", linea)
+        self.assertEqual(agente._linea_productos(SimpleNamespace(raiz="/no/existe", repos=())), "")
+
+    def test_una_idea_se_crea_desde_la_coleccion(self):
+        from telar import objetos
+        from telar.servicios import ErrorDeServicio
+
+        h = objetos.hacer(self.ctx, "idea:", "crear", {"producto": "proyectos/molino", "titulo": "Aviso de stock",
+                                                        "texto": "Cuando baja del mínimo.", "estado": "evaluando", "valor": ""})
+        self.assertTrue(h.direccion.startswith("idea:proyectos/molino/"))
+        self.assertEqual((h.objeto.titulo, h.objeto.estado), ("Aviso de stock", "evaluando"))
+        self.assertIn("Cuando baja del mínimo.", h.objeto.resumen)
+        with self.assertRaises(ErrorDeServicio):
+            objetos.hacer(self.ctx, "idea:", "crear", {"producto": "proyectos/molino", "titulo": " "})
+        with self.assertRaises(ErrorDeServicio):
+            objetos.hacer(self.ctx, "idea:", "borrar", {})
+
     def test_una_idea_abre_una_tarea_y_la_muestra(self):
         from telar import objetos, productos
         from telar.servicios import tipos as st

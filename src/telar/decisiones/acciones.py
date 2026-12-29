@@ -98,7 +98,11 @@ def subir(repo: Path, rutas: list, mensaje: str, *, esperar: bool = False, local
     como las tareas (telar.servicios.tipos.subir): quien contesta no espera el push."""
     if not _en_git(repo):
         return {"estado": "sin git", "detalle": "el repositorio no es de git: el archivo quedó escrito, sin commit"}
+    from telar import solo_aqui
+
+    marca = solo_aqui.marca()
     argv = [sys.executable, "-m", "telar", "commit", "--automatico", "-m", mensaje, *(["--json"] if esperar else []),
+            *(["--marca", marca] if marca else []),
             *(["--local"] if local else []), "--",
             *[str(r) for r in rutas]]
     if not esperar:

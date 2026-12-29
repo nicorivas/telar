@@ -136,10 +136,11 @@ def de_carpeta(listas, ruta: str) -> Lista | None:
 def de_unidad(config, arquetipo, frontmatter: dict) -> str:
     """La clave de la lista de una unidad: la que dice su documento (`lista:`) o, si no dice una que exista, la de su
     carpeta. "" si no se lista, o si no hay listas declaradas."""
-    return _entre(config.dashboard_listas, arquetipo, frontmatter)
+    return de_tipos(config.dashboard_listas, arquetipo, frontmatter)
 
 
-def _entre(listas, arquetipo, frontmatter: dict) -> str:
+def de_tipos(listas, arquetipo, frontmatter: dict) -> str:
+    """`de_unidad`, entre esas listas (las declaradas, o `actuales`)."""
     if arquetipo.fuera_de_listas:
         return ""
     escrito = str(frontmatter.get("lista") or "")
@@ -247,10 +248,10 @@ def para_la_configuracion(ctx) -> dict:
     cuantas, excepciones, de_cada = Counter(), Counter(), Counter()
     for arquetipo, documento in lectura.indice(ctx.perfil, raiz).values():
         fm = frontmatter_de(documento)
-        suya = _entre(listas, arquetipo, fm)
+        suya = de_tipos(listas, arquetipo, fm)
         de_cada[suya] += 1
         cuantas[arquetipo.ruta] += 1
-        excepciones[arquetipo.ruta] += suya != _entre(listas, arquetipo, {})
+        excepciones[arquetipo.ruta] += suya != de_tipos(listas, arquetipo, {})
     hay = _asignables(ctx.perfil)
     carpetas = []
     for a in hay:

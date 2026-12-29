@@ -75,7 +75,7 @@ class LaDeclaracion(Prueba):
         self.assertEqual(r.mundos[0], {"nombre": "trabajo", "areas": ["equipo", "cliente"],
                                        "rutas": ["empresa/", "clientes/acme-", "~/worktrees/empresa-"],
                                        "etiquetas": [], "color": "cian", "horario": [], "tema": "", "modos": [],
-                                       "arte": ""})
+                                       "arte": "", "interlocutor": ""})
         self.assertEqual(r.mundos_fuera, "")
 
 

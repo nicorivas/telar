@@ -344,6 +344,8 @@ class Telar:
     dormidos: dict[str, dict] = field(default_factory=dict)
     #: hilo → lo anotado de los efímeros de aquí (telar.efimeros): se cierran solos cuando terminaron su trabajo
     efimeros: dict[str, dict] = field(default_factory=dict)
+    #: hilo → lo anotado de los que telar vinculó solo, o de la unidad que les propone (telar.vinculo_solo)
+    solos: dict[str, dict] = field(default_factory=dict)
     #: los hilos archivados aquí que el bus dice de otra máquina, con cuál (`_de_otra`): se ven en el archivo de aquí
     #: como de allá, y retomarlos va allá (los cerrados de otra no se listan aquí: están en su foto)
     de_otra: dict[str, str] = field(default_factory=dict)
@@ -548,6 +550,12 @@ def tejer(ctx, *, con_ficha: bool = True, todos: bool = True) -> Telar:
                        for h, r in (est.abiertos_por() if est is not None else {}).items()}
     except Exception:  # noqa: BLE001 - sin poder leerlo, nadie abrió nada
         abierto_por = {}
+    # los que abrió un periódico que es de un agente (`de`, telar.periodicos) o una tarea sin proyecto (telar.hijos): suyos,
+    # con su ícono y su mundo, sin colgar de él. No entran en `Agente.hilos`: no son su sesión (que se rota, recibe encargos y, con `siempre`, no se cierra)
+    for h, r in abierto_por.items():
+        clave = r.get("agente") or ""
+        if clave in iconos and not mod_estado.es_un_hilo(str(r.get("por") or "")):
+            de_agente.setdefault(h, (clave, iconos[clave]))
     try:
         sueltos = frozenset(est.sueltos()) if est is not None else frozenset()
     except Exception:  # noqa: BLE001 - sin poder leerlo, ninguno se soltó
@@ -570,6 +578,9 @@ def tejer(ctx, *, con_ficha: bool = True, todos: bool = True) -> Telar:
     from telar import efimeros as mod_efimeros
 
     efimeros = mod_efimeros.todos(est) if est is not None else {}
+    from telar import vinculo_solo
+
+    solos = vinculo_solo.todos(est) if est is not None else {}
     try:
         from telar import rotacion as mod_rotacion
 
@@ -606,6 +617,7 @@ def tejer(ctx, *, con_ficha: bool = True, todos: bool = True) -> Telar:
         sueltos=sueltos,
         dormidos=dormidos,
         efimeros=efimeros,
+        solos=solos,
         de_otra=de_otra,
         notas=notas,
         operaciones=operaciones,
@@ -925,9 +937,12 @@ def _cuentas_notas(c: dict | None) -> dict:
 
 
 def json_hilo(hilo: Hilo, tel: Telar, *, con_ficha: bool = True) -> dict:
+    from telar import hilo_unidad, vinculo_solo
     from telar.direcciones import direccion_de
 
+    anotado = getattr(tel, "solos", {}).get(hilo.nombre)
     desde = tel.estado.atenciones().get(hilo.nombre, (None, None))[1] if tel.estado else None
+    por = str((tel.abierto_por.get(hilo.nombre) or {}).get("por") or "")
     cuerpo = {
         "id": hilo.id,
         "nombre": hilo.nombre,
@@ -941,14 +956,20 @@ def json_hilo(hilo: Hilo, tel: Telar, *, con_ficha: bool = True) -> dict:
         # sus etiquetas («trabajo», «personal»): los modos de la página filtran la lista por ellas
         "etiquetas": list(hilo.etiquetas),
         # del que cuelga: el que se le puso (`telar hilo padre`) o, si no, el que lo abrió, salvo que se haya soltado
-        # (`telar hilo padre ninguno`); "" si de ninguno. La página no vuelve a mirar `abierto_por` para esto
-        "padre": hilo.padre or ("" if hilo.nombre in tel.sueltos else (tel.abierto_por.get(hilo.nombre) or {}).get("por") or ""),
+        # (`telar hilo padre ninguno`) o que pueda ser el de su unidad (estado.de_unidad); "" si de ninguno: un periódico o una tarea que lo abrió no es un hilo. La página
+        # no vuelve a mirar `abierto_por` para esto
+        "padre": hilo.padre or (por if hilo.nombre not in tel.sueltos and mod_estado.es_un_hilo(por) else ""),
         # el agente residente del que es (su carpeta) y su ícono; "" si no es de ninguno
         "agente": tel.de_agente.get(hilo.nombre, ("", ""))[0],
         "icono": tel.de_agente.get(hilo.nombre, ("", ""))[1],
-        # quién lo abrió, si no fue la persona: {por (el hilo o el periódico), agente, icono, cuando}; null si ella
+        # quién lo abrió, si no fue la persona: {por (el hilo, el periódico o la tarea), agente, icono, cuando}; null si ella
         "abierto_por": tel.abierto_por.get(hilo.nombre),
         "vinculado": hilo.vinculado,
+        # sin carpeta, la unidad que telar le propone porque hay duda (telar.vinculo_solo): {unidad, motivo, cuando}; `telar
+        # hilo vincular --propuesto` la acepta. null si ninguna
+        "propuesta": vinculo_solo.json_propuesta(anotado, hilo.vinculado),
+        # si su carpeta se la puso telar solo: {unidad, motivo, cuando}; null si no
+        "vinculado_solo": vinculo_solo.json_vinculado_solo(anotado, ruta_relativa(hilo.vinculo, tel.raiz)),
         "ruta": str(hilo.ruta) if hilo.ruta else "",
         # su carpeta relativa a la raíz de la máquina de su agente («.», la raíz; `../`, fuera), y cómo se muestra
         # (`ruta_legible`: la relativa, la raíz o la ruta con «~»; nunca «.» ni «..»): la barra del hilo la dice
@@ -972,7 +993,10 @@ def json_hilo(hilo: Hilo, tel: Telar, *, con_ficha: bool = True) -> dict:
         # con ella apagada lo sigue aquí desde la copia de aquí (telar.seguir); "" si es de aquí
         "dueno": getattr(tel, "de_otra", {}).get(hilo.nombre, ""),
         # su rama propia, si es un hijo que trabaja en su worktree (telar.ramas): {rama, base, ruta}; null si no
-        "rama": _rama(tel, hilo.nombre),
+        "rama": (rama := _rama(tel, hilo.nombre)),
+        # si puede ser el hilo de la unidad de su carpeta (telar.hilo_unidad): no un hijo, ni uno con rama propia, efímero
+        # o de un agente residente. La página elige entre estos el que nombra cada proyecto
+        "de_unidad": hilo.vinculado and hilo_unidad.cuenta_hilo(tel, hilo, rama),
         # si espera a la persona, qué pide y de qué clase («permiso», «pregunta», «confiar»: telar.confiar), si se
         # sabe; null si no espera o no se sabe
         "espera": _espera(tel, hilo),

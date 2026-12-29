@@ -42,7 +42,14 @@ if str(RAIZ / "src") not in sys.path:
 #: Las que apuntan a lo vivo de quien corre las pruebas y se quitan, además de las `TELAR_*`, de otro multiplexor
 #: (`ZELLIJ_*`) y de la sesión de Claude Code que las lanzó (`telar.entorno`): su servidor de tmux y su panel, la
 #: configuración de su Claude Code, y dónde guarda su historia y su configuración la shell que abre un panel de prueba.
-VIVAS = ("TMUX", "TMUX_PANE", "CLAUDE_CONFIG_DIR", "HISTFILE", "ZDOTDIR", "GIT_CONFIG_GLOBAL")
+#: Y la marca de systemd de que esto corre en una unidad suya: el runner de GitHub es una, y `telar tmux mudar-socket`
+#: le preguntaba a systemctl por ella (25-dic-2026).
+VIVAS = ("TMUX", "TMUX_PANE", "CLAUDE_CONFIG_DIR", "HISTFILE", "ZDOTDIR", "GIT_CONFIG_GLOBAL", "INVOCATION_ID")
+
+#: La identidad de git de las pruebas, en el `.gitconfig` del hogar de la sesión: la misma en toda máquina, tenga o no
+#: una quien las corre. Las que commitean sin decir quién pueden, y un `git config --global` de una prueba escribe ahí.
+#: Antes era la de la persona: una prueba que la necesitaba pasaba en el servidor y no en el CI, que no tiene (25-dic-2026).
+GITCONFIG = "[user]\n\tname = Prueba\n\temail = prueba@ejemplo.invalid\n"
 
 #: Las `TELAR_*` que no son de la persona sino de las pruebas: dicen cuáles corren (y se leen al importar). Pasan.
 DE_LAS_PRUEBAS = ("TELAR_NATS_SERVER",)
@@ -88,7 +95,6 @@ def aislar_sesion() -> Path:
     heredada = _sesion_heredada()
     trabajador = os.environ.get("PYTEST_XDIST_WORKER", "")
     HILO_DE_AFUERA = os.environ.get("TELAR_HILO", "")
-    gitconfig = _identidad_git() if heredada is None else ""  # antes de tocar nada: se lee donde la persona la tenga
     for clave in [*VIVAS, *(k for k in os.environ if k.startswith("TELAR_") and k not in DE_LAS_PRUEBAS)]:
         os.environ.pop(clave, None)
     if heredada is None:
@@ -97,8 +103,6 @@ def aislar_sesion() -> Path:
     elif trabajador and heredada.name.startswith(PREFIJO):
         SESION = heredada / trabajador  # el que reparte la borra al terminar, con su tmux
         SESION.mkdir(exist_ok=True)
-        if (heredada / "casa" / ".gitconfig").is_file():
-            gitconfig = (heredada / "casa" / ".gitconfig").read_text(encoding="utf-8")
     else:
         SESION = heredada
     for variable, carpeta in XDG.items():
@@ -108,8 +112,8 @@ def aislar_sesion() -> Path:
     os.environ["TMUX_TMPDIR"] = str(SESION / "tmux")
     casa = SESION / "casa"
     casa.mkdir(exist_ok=True)
-    if gitconfig:
-        (casa / ".gitconfig").write_text(gitconfig, encoding="utf-8")
+    if not (casa / ".gitconfig").exists():
+        (casa / ".gitconfig").write_text(GITCONFIG, encoding="utf-8")
     os.environ["HOME"] = str(casa)
     os.environ[MARCA] = str(SESION)
     # Lo que hacen las pruebas lo hace la persona, salvo la que diga otra cosa: sin terminal (pytest, el CI), telar lo tomaría
@@ -241,21 +245,6 @@ def _revisar_cada_prueba() -> None:
 def _ninguno(prueba: unittest.TestCase) -> None:
     if quiso := intentos():
         prueba.fail(reproche(quiso))
-
-
-def _identidad_git() -> str:
-    """El nombre y el correo de git de quien corre las pruebas, como `.gitconfig` para el hogar de la sesión: las que
-    commitean en un repositorio temporal sin decir quién siguen pudiendo, y un `git config --global` de una prueba
-    escribe ahí, no en el de la persona. Lo demás de su configuración de git no pasa."""
-    lineas = []
-    for clave in ("user.name", "user.email"):
-        try:
-            r = subprocess.run(["git", "config", "--global", "--get", clave], capture_output=True, text=True)
-        except OSError:  # sin git
-            return ""
-        if r.returncode == 0 and r.stdout.strip():
-            lineas.append(f"\t{clave.split('.')[1]} = {r.stdout.strip()}")
-    return "[user]\n" + "\n".join(lineas) + "\n" if lineas else ""
 
 
 def _cerrar_sesion(carpeta: Path) -> None:

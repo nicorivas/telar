@@ -53,13 +53,17 @@ import { LAMINA as pantalla } from './pantalla';
 import { LAMINA as partes } from './partes';
 import { LAMINA as pestanas } from './pestanas';
 import { LAMINA as pie } from './pie';
+import { LAMINA as irHilo } from './ir-hilo';
+import { LAMINA as prioridad } from './prioridad';
 import { LAMINA as proyectos } from './proyectos';
 import { LAMINA as pulso } from './pulso';
 import { LAMINA as recto } from './recto';
 import { LAMINA as redondo } from './redondo';
+import { LAMINA as rutinas } from './rutinas';
 import { LAMINA as seccion } from './seccion';
 import { LAMINA as senal } from './senal';
 import { LAMINA as siNo } from './si-no';
+import { LAMINA as direccion } from './direccion';
 import { LAMINA as elegirUna } from './elegir-una';
 import { LAMINA as tabla } from './tabla';
 import { LAMINA as tactica } from './tactica';
@@ -122,13 +126,17 @@ export const LAMINAS: Record<string, Lamina | PorHacer> = {
     partes,
     pestanas,
     pie,
+    'ir-hilo': irHilo,
+    prioridad,
     proyectos,
     pulso,
     recto,
     redondo,
+    rutinas,
     seccion,
     senal,
     'si-no': siNo,
+    direccion,
     'elegir-una': elegirUna,
     tabla,
     tactica,

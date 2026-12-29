@@ -13,7 +13,7 @@
 
 import * as cli from '../cli';
 import { modelo } from '../modelo';
-import { modosDelMundo, mundoAhora, type Mundo, type MundoPuesto } from '../componentes/modos-mundos';
+import { modosDelMundo, mundoAhora, segunHorario, type Mundo, type MundoPuesto } from '../componentes/modos-mundos';
 
 const CLAVE = 'telar.mundo.a-mano';
 const leerLocal = (): { mundo: string; desde: number } | null => {
@@ -29,11 +29,12 @@ const guardarLocal = (v: { mundo: string; desde: number } | null) => {
 let mundos: Mundo[] = [];
 /** si ya llegaron de la API (antes, no se sabe cuál rige: el tema espera) */
 let recibidos = false;
+/** cuándo llegaron, y qué decían: una configuración pedida antes de eso no los pisa, y una que dice lo mismo no repinta */
+let recibidoA = 0;
+let dicen = '';
 let fuera = '';
 let aMano = leerLocal();
 let actual: MundoPuesto = { mundo: '', por: 'sin-horario' };
-/** en todo, el mundo ordena y no esconde (lo pone web/modos.ts) */
-let soloOrdena = false;
 const oyentes = new Set<() => void>();
 
 /** Si ya se sabe qué mundos hay (llegaron de la API, aunque sean ninguno). */
@@ -49,61 +50,48 @@ export const puesto = (): MundoPuesto => actual;
 /** El mundo puesto como objeto, o undefined con ambos. */
 export const mundo = (): Mundo | undefined => mundos.find(m => m.clave === actual.mundo);
 
-/** Si una cosa de ese mundo se ve con el puesto: lo suyo y lo sin clasificar (undefined o ""); con ambos, todo; y en
- *  todo (el modo), todo: ahí el mundo ordena y no esconde. */
-export function seVe(de: string | undefined): boolean {
-    return soloOrdena || enElPuesto(de);
-}
+/** El mundo que rige por horario ahora, aunque se haya puesto otro a mano ("" ambos). */
+export const delHorario = (): string => segunHorario(mundos, new Date(), fuera).mundo;
+/** Las carpetas de los agentes con que se habla en el mundo puesto; con ambos, el de cada mundo. */
+export const interlocutores = (): string[] => mundos.filter(m => !actual.mundo || m.clave === actual.mundo)
+    .flatMap(m => (m.interlocutor ? [m.interlocutor] : []));
 
-/** Lo mismo, también en todo: lo que se ve sin buscarlo, la barra de hilos, obedece al mundo puesto en todos los modos
- *  (en todo, lo de otro mundo va a la fila plegada del final, «de personal 7»: ordenado al final, sin quedar a la vista
- *  de una pantalla compartida). */
-export function enElPuesto(de: string | undefined): boolean {
+/** Si una cosa de ese mundo se ve con el puesto: lo suyo y lo sin clasificar (undefined o ""); con ambos, todo. Rige en
+ *  toda la página y en todos los modos: lo de otro mundo no se ve, no se cuenta y no se nombra, tampoco buscándolo. Para
+ *  verlo se cambia el mundo, o se pone ambos. (Lo que la persona abrió, el hilo que mira, no se esconde: vistas/hilos.ts) */
+export function seVe(de: string | undefined): boolean {
     return !mundos.length || !actual.mundo || !de || de === actual.mundo;
 }
 
+/** Lo mismo, por su nombre de siempre (la barra de hilos, la pantalla de proyectos). */
+export const enElPuesto = seVe;
+
 /** Qué pasa con un agente residente con otro mundo puesto (`fuera_de_su_mundo` en su agente.toml, cli.FueraDeSuMundo):
- *  lo que trae `GET /mundos` (lo último escrito desde ⚙ mundos) y, si no, su sección de `telar config`; sin saberlo,
- *  al-final (el de fábrica). `clave`: la de su carpeta, con o sin `agente:`. */
+ *  lo que trae `GET /mundos` (lo último escrito desde ⚙ mundos) y, si no, su sección de `telar config`. Lo que no sea
+ *  «ver» es esconder, el de fábrica (también el «al-final» de antes). `clave`: la de su carpeta, con o sin `agente:`. */
 export function fueraDe(clave: string | undefined): cli.FueraDeSuMundo {
-    if (!clave) return 'al-final';
+    if (!clave) return 'esconder';
     const suya = clave.startsWith('agente:') ? clave : `agente:${clave}`;
-    return delAgente(suya)?.fuera_de_su_mundo ?? modelo.secciones.find(s => s.clave === suya)?.fuera_de_su_mundo ?? 'al-final';
+    const dice = delAgente(suya)?.fuera_de_su_mundo ?? modelo.secciones.find(s => s.clave === suya)?.fuera_de_su_mundo;
+    return dice === 'ver' ? 'ver' : 'esconder';
 }
 
-/** Si es de un agente residente (`agente`: su hilo o un hijo suyo, lo que espera de él, lo que vive en su carpeta si su
- *  agente.toml declara su mundo) que pide esconderse fuera de su mundo (`fuera_de_su_mundo = "esconder"`), con otro
- *  mundo puesto: eso no se nombra en ninguna parte (⌘K, Todo, Táctica, la instrucción, la franja), tampoco
- *  en el modo todo, donde lo demás de otro mundo va al final. Solo ⚙ (modos, mundos) lo nombra, para configurarlo. El
- *  caso: el Jardín (personal) con el trabajo puesto y la pantalla compartida. Con al-final o ver, lo suyo va como
- *  lo demás, por su mundo. */
-export const deAgenteAjeno = (x: { agente?: string; mundo?: string }): boolean => !!x.agente && escondido(x.agente, x.mundo);
+/** Si un hilo se nombra con el mundo puesto: por su mundo; y el de siempre de un agente que se ve en todos (`ver`),
+ *  siempre, como su agente. */
+export const seVeHilo = (h: { nombre: string; mundo?: string; agente?: string }): boolean => seVe(h.mundo)
+    || modelo.secciones.some(s => s.grupo === 'agentes' && s.nombre === h.nombre && fueraDe(s.clave) === 'ver');
 
-/** Si ese agente pide esconderse fuera de su mundo y lo suyo, de ese mundo, no es del puesto (también en todo). */
-const escondido = (agente: string, de: string | undefined): boolean => fueraDe(agente) === 'esconder' && !enElPuesto(de);
-
-/** Lo mismo para un hilo: el de un agente que pide esconderse, o un hijo suyo (cuelga de él, `padre`, aunque no trabaje
- *  en su carpeta), por su mundo. `hilos`: dónde buscar a sus padres (los de aquí y los de las fotos de las otras máquinas). */
-export function hiloDeAgenteAjeno(h: { nombre: string; agente?: string; padre?: string; mundo?: string },
-    hilos: readonly { nombre: string; agente?: string; padre?: string }[]): boolean {
-    if (enElPuesto(h.mundo)) return false;
-    const vistos = new Set<string>();
-    for (let x: typeof hilos[number] | undefined = h; x && !vistos.has(x.nombre); x = x.padre ? hilos.find(y => y.nombre === x!.padre) : undefined) {
-        if (x.agente) return escondido(x.agente, h.mundo);
-        vistos.add(x.nombre);
-    }
-    return false;
+/** Si se puede nombrar a quien solo se conoce por su nombre (el de un mensaje, el de un aviso): el hilo de aquí o de
+ *  `otras` (los de las fotos de las otras máquinas) o, sin hilo, el agente. Uno que no se conoce, sí: es sin clasificar. */
+export function seVeNombre(nombre: string, otras: readonly { nombre: string; mundo?: string; agente?: string }[] = []): boolean {
+    const h = modelo.hilos.find(x => x.nombre === nombre) ?? otras.find(x => x.nombre === nombre);
+    if (h) return seVeHilo(h);
+    const a = modelo.secciones.find(s => s.grupo === 'agentes' && s.nombre === nombre);
+    return !a || seVeAgente(a);
 }
 
-/** El mundo que filtra ahora: el puesto, salvo con ambos o en todo (ahí no filtra ninguno: ""). */
-export const filtrando = (): string => (soloOrdena || !mundos.length ? '' : actual.mundo);
-
-/** Si el mundo filtra (lo de siempre) o solo ordena (en todo): lo pone el modo. Avisa si cambió. */
-export function ordenarSolo(si: boolean): void {
-    if (si === soloOrdena) return;
-    soloOrdena = si;
-    for (const f of oyentes) f();
-}
+/** El mundo que filtra ahora: el puesto, en todos los modos; con ambos o sin mundos, ninguno (""). */
+export const filtrando = (): string => (!mundos.length ? '' : actual.mundo);
 
 export function alCambiar(f: () => void): () => void {
     oyentes.add(f);
@@ -145,13 +133,26 @@ export function siguiente(): void {
     poner(ciclo[(ciclo.indexOf(actual.mundo) + 1) % ciclo.length]);
 }
 
+const loQueDicen = (cfg: Pick<cli.JsonConfig, 'mundos' | 'mundos_fuera'> | undefined): string => JSON.stringify([cfg?.mundos_fuera ?? '',
+    (cfg?.mundos ?? []).map(m => [m.nombre, m.color, m.tema ?? '', (m.horario ?? []).map(t => [t.dias, t.desde, t.hasta]), m.modos ?? [],
+        m.arte ?? '', m.interlocutor ?? ''])]);
+
+/** Lo que trae la configuración que la página relee cada minuto (modelo.ts): si un mundo cambió por fuera de ella (a mano, en
+ *  otra máquina, en otra pestaña), se aplica sin recargar. No pisa lo que llegó después de pedirla: lo recién escrito aquí. */
+export function alDia(datos: Pick<cli.JsonConfig, 'mundos' | 'mundos_fuera'>, pedida: number): void {
+    if (pedida <= recibidoA || loQueDicen(datos) === dicen) return;
+    recibir(datos);
+}
+
 /** Los mundos de la configuración, como los da `telar config` (con su color y su horario ya leídos). */
 export function recibir(cfg: Pick<cli.JsonConfig, 'mundos' | 'mundos_fuera'> | undefined): void {
     mundos = (cfg?.mundos ?? []).map(m => ({ clave: m.nombre, nombre: m.nombre, color: m.color, tema: m.tema ?? '',
         horario: (m.horario ?? []).map(t => ({ dias: t.dias, desde: t.desde, hasta: t.hasta })), modos: m.modos ?? [],
-        arte: m.arte ?? '' }));
+        arte: m.arte ?? '', interlocutor: m.interlocutor ?? '' }));
     fuera = cfg?.mundos_fuera ?? '';
     recibidos = true;
+    recibidoA = Date.now();
+    dicen = loQueDicen(cfg);
     // lo elegido a mano de un mundo que ya no se declara, no vale
     if (aMano?.mundo && !mundos.some(m => m.clave === aMano!.mundo)) { aMano = null; guardarLocal(null); }
     aplicar(true);
@@ -171,22 +172,16 @@ export const delAgente = (clave: string): cli.JsonAgenteMundo | undefined =>
 
 /** Si un agente residente se ve con el mundo puesto: con hilos suyos abiertos (`deSusHilos`, el mundo de cada uno), si
  *  alguno se ve; sin ninguno, por el suyo (el de su agente.toml, la etiqueta de su hilo o su carpeta: el que trae su
- *  sección de `telar config` y, si no, `GET /mundos`; sin saberlo, se ve). Lo usan la barra, ⌘K, la instrucción y la
- *  vista de agentes. `ve`: con qué se mira cada mundo (`seVe`: en el modo todo, todo; la barra pasa `enElPuesto`, que
- *  obedece al mundo también en todo). Lo que diga el agente (`fueraDe`) manda: con «esconder», `enElPuesto` en todas
- *  (no sale ni en todo); con «ver», se ve en todos los mundos; con «al-final» (el de fábrica), `ve`. */
-export function seVeAgente(a: { clave: string; mundo?: string }, deSusHilos: readonly (string | undefined)[] = [],
-    ve: (de: string | undefined) => boolean = seVe): boolean {
-    const fuera = fueraDe(a.clave);
-    if (fuera === 'ver') return true;
-    const mirar = fuera === 'esconder' ? enElPuesto : ve;
-    if (deSusHilos.length) return deSusHilos.some(m => mirar(m));
-    return mirar(a.mundo ?? delAgente(a.clave)?.mundo);
+ *  sección de `telar config` y, si no, `GET /mundos`; sin saberlo, se ve). Uno que pide verse (`fueraDe`, «ver») se ve en
+ *  todos los mundos. Lo usan la barra, ⌘K, la instrucción y la vista de agentes. */
+export function seVeAgente(a: { clave: string; mundo?: string }, deSusHilos: readonly (string | undefined)[] = []): boolean {
+    if (fueraDe(a.clave) === 'ver') return true;
+    if (deSusHilos.length) return deSusHilos.some(m => seVe(m));
+    return seVe(a.mundo ?? delAgente(a.clave)?.mundo);
 }
 
-/** Los agentes residentes (sus secciones) que se nombran con el mundo puesto, por `seVeAgente` con sus hilos vivos: ⌘K
- *  (web/buscador-hilos.ts) y los destinos de la instrucción (web/instruccion.ts). En el modo todo, también los de otro
- *  mundo, salvo los que piden esconderse. */
+/** Los agentes residentes (sus secciones) que se nombran con el mundo puesto, por `seVeAgente` con sus hilos vivos: ⌘K y
+ *  la barra de mensaje (web/buscador-hilos.ts) y los destinos de la instrucción (web/instruccion.ts). */
 export function agentesQueSeVen<T extends { clave: string; nombre: string; mundo?: string }>(agentes: readonly T[],
     hilos: readonly { nombre: string; vivo: boolean; archivado: boolean; mundo?: string }[]): T[] {
     return agentes.filter(a => seVeAgente(a, hilos.filter(h => h.nombre === a.nombre && h.vivo && !h.archivado).map(h => h.mundo)));
@@ -248,6 +243,7 @@ export function montar(): void {
     // lo de cada mundo y de qué mundo es cada agente (la barra esconde así a uno sin hilo de otro mundo); un telar más
     // viejo, sin `GET /mundos`, da los mundos en `GET /config`
     void leerDetalle().then(e => { if (e) void cli.config().then(r => { if (r.datos) recibir(r.datos); }); });
+    modelo.conConfig.event(() => { if (modelo.config) alDia(modelo.config.datos, modelo.config.pedida); });
     setInterval(() => aplicar(), 30_000);
     // al volver a la pestaña después de un rato (el portátil dormido), al tiro
     document.addEventListener('visibilitychange', () => { if (!document.hidden) aplicar(); });

@@ -65,8 +65,8 @@ export const aviso = avisoCon('aviso');
 export const falla = avisoCon('falla');
 export const info = avisoCon('info');
 
-/** Una línea que se va sola. */
-export function estado(texto: string, ms = 4000): void { interfaz.avisar(texto, 'info', ms); }
+/** Una línea que se va sola; con `boton`, algo que hacer mientras se ve (deshacer). Devuelve cómo quitarla antes. */
+export function estado(texto: string, ms = 4000, boton?: { texto: string; hacer: () => void }): () => void { return interfaz.avisar(texto, 'info', ms, boton); }
 
 /** Mientras corre `trabajo`, se dice que algo pasa (salvo `discreto`: lo que corre no necesita aviso). */
 export async function progreso<T>(o: { titulo: string; discreto?: boolean }, trabajo: () => Promise<T>): Promise<T> {

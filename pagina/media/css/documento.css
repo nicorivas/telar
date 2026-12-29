@@ -116,6 +116,20 @@ body.solo-archivo .v-documento .doc-barra [data-accion="doc-cerrar"] { display: 
       font: inherit;
     }
 
+    /* una imagen: entera a lo ancho, sin agrandarla; un clic la abre a toda la pantalla (web/imagen-grande.ts) */
+    & .doc-imagen {
+      display: block;
+      max-width: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      cursor: zoom-in;
+
+      & img { display: block; max-width: 100%; height: auto; }
+      &:focus-visible { outline: 1px solid var(--acento); }
+    }
+
     /* un .html dibujado: sobre blanco, como en una pestaña del navegador, porque el suyo puede no tener fondo; llena lo que
        queda de la ventana */
     & iframe {
@@ -353,6 +367,86 @@ body.solo-archivo .v-documento .doc-barra [data-accion="doc-cerrar"] { display: 
   .pantalla-accion.apagada,
   .pantalla-accion.apagada:hover { color: var(--texto-apagado); cursor: default; }
 
+  /* ── editar un fragmento donde se lee (web/fragmento.ts) ── */
+
+  /* de cuál es el lápiz: el fondo apenas, como una fila bajo el mouse */
+  .frag-mirado { background: var(--hover); }
+
+  /* la lista de adentro de un ítem es de otros fragmentos: sin el fondo del suyo */
+  li.frag-mirado > :is(ul, ol, pre, p, blockquote, table) { background: var(--ventana-fondo); }
+
+  /* el lápiz: una celda sola, junto al fragmento; en uno que escribe un programa, apagado */
+  .frag-lapiz {
+    position: absolute;
+    z-index: 2;
+    display: inline-flex;
+    gap: 1ch;
+    align-items: center;
+    box-sizing: border-box;
+    padding: 0 .5ch;
+    border: 0;
+    border-radius: 0;
+    background: var(--ventana-fondo);
+    color: var(--amarillo);
+    font-family: var(--letra), iconos, monospace;
+    font-size: var(--tam);
+    line-height: var(--alto);
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible { outline: 1px solid currentcolor; }
+    &.apagada { color: var(--texto-apagado); cursor: default; }
+
+    /* con el dedo: del alto que se aprieta, con su palabra y la sombra de lo que flota */
+    &.con-dedo {
+      min-height: var(--tactil);
+      padding: 0 var(--h-2);
+      border: var(--borde);
+      box-shadow: var(--ventana-sombra-junto);
+    }
+  }
+
+  /* el editor chico: en la letra de la página (lo que se escribe es markdown), con su raya, en el lugar del fragmento */
+  .frag-caja {
+    display: block;
+    margin: 0 0 var(--e-2);
+    border: var(--borde);
+    border-left: 2px solid var(--amarillo);
+    background: var(--superficie);
+    color: var(--texto);
+    font-family: var(--letra), iconos, monospace;
+    font-size: var(--tam);
+    font-weight: normal;
+    line-height: var(--alto);
+    text-align: left;
+
+    /* en una celda angosta, lo que hace falta para escribir */
+    &.de-celda { min-width: min(36ch, 70cqw); margin: 0; }
+
+    & .botonera { margin-top: 0; }
+    & .frag-estado { padding: var(--e-1) var(--h-1); border-top: var(--borde); }
+
+    & .frag-choque {
+      border-bottom: var(--borde);
+
+      & p { margin: 0; padding: var(--e-1) var(--h-1) 0; }
+    }
+
+    & .frag-afuera {
+      margin: 0;
+      padding: var(--e-1) var(--h-1);
+      border: 0;
+      background: none;
+      font: inherit;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    & .tenue { color: var(--texto-tenue); }
+    & .atencion { color: var(--atencion); }
+    & .peligro { color: var(--peligro); }
+  }
+
   /* ── los datos del frontmatter, en la barra: cada clave en gris y su valor debajo, como está escrito ── */
 
   .doc-datos {
@@ -374,6 +468,9 @@ body.solo-archivo .v-documento .doc-barra [data-accion="doc-cerrar"] { display: 
   & .doc-cuerpo.editando { padding-bottom: 0; }
   & .doc-medio:has(> .doc-cuerpo.editando) > .doc-lado { display: none; }
   & .doc-editor-teclas { display: none; }
+
+  /* guardar y cancelar un fragmento: del alto de un dedo */
+  & .frag-caja .boton { align-items: center; min-height: var(--tactil); }
 
   & .doc-lado {
     position: absolute;

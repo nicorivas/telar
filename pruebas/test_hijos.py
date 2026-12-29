@@ -1,4 +1,5 @@
-"""Los hilos hijos de un agente (telar.hijos): su nombre, y que una tarea sin proyecto abra uno."""
+"""Los hilos de las tareas sin proyecto (telar.hijos): su nombre, y que llevar una abra el suyo. Que nazca suelto y efímero,
+en test_jerarquia.py."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ class ElNombre(Prueba):
 
 
 class SinProyecto(Prueba):
-    def test_una_tarea_sin_proyecto_abre_un_hijo_del_agente(self):
+    def test_una_tarea_sin_proyecto_abre_un_hilo_del_agente(self):
         from telar.ordenes import pendiente
 
         general = SimpleNamespace(nombre="Secretaría", clave="secretaria")
@@ -37,5 +38,5 @@ class SinProyecto(Prueba):
                 mock.patch.object(hijos, "abrir", return_value={"hilo": "Secretaría › T454 Hacer el informe Faro", "nuevo": True, "maquina": "telar"}) as abrir:
             datos, linea = pendiente.llevar(ctx, "T454", texto="/tarea T454", enviar=True, fila=fila)
         abrir.assert_called_once_with(ctx, general, "T454", "Hacer el informe Faro", "/tarea T454")
-        self.assertEqual((datos["destino"], datos["maquina"], datos["hijo_de"]), ("Secretaría › T454 Hacer el informe Faro", "telar", "Secretaría"))
-        self.assertIn("hijo de Secretaría", linea)
+        self.assertEqual((datos["destino"], datos["maquina"], datos["hilo_de"]), ("Secretaría › T454 Hacer el informe Faro", "telar", "Secretaría"))
+        self.assertIn("hilo nuevo, de Secretaría", linea)

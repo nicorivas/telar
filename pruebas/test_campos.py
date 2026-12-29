@@ -332,7 +332,7 @@ class EnUnRepositorio(Prueba):
         o = objetos.ver(self.ctx(), "proyecto:iniciativas/faro")
         self.assertEqual(o.version, campos.version_de(self.ficha("iniciativas/faro")))
         e = o.editables
-        self.assertEqual(list(e), ["estado", "responsable", "plazo", "horas", "funcion", "proxima_decision", "peso"],
+        self.assertEqual(list(e), ["estado", "responsable", "plazo", "horas", "funcion", "prioridad"],
                          "el estado de [iniciativas], los del perfil y los que telar ya conoce")
         self.assertEqual(e["estado"]["valor"], "activo")
         self.assertEqual(e["estado"]["valores"][2], {"valor": "en curso", "clase": "curso"})
@@ -434,16 +434,74 @@ class EnUnRepositorio(Prueba):
             self.cambiar("proyectos/alero", "area", "Obras")
         self.assertEqual(x.exception.codigo, 403)
 
-    def test_lo_proximo_por_decidir_y_el_peso_de_una_iniciativa(self):
+    def test_proxima_decision_es_un_campo_solo_si_el_perfil_lo_declara(self):
+        with self.assertRaises(ErrorDeServicio) as e:
+            self.cambiar("iniciativas/faro", "proxima_decision", "si se abre en marzo")
+        self.assertEqual(e.exception.codigo, 404)
+        perfil = self.raiz / ".telar" / "perfil.yaml"
+        con = PERFIL.replace("      funcion:", "      proxima_decision: {tipo: texto, nombre: próxima decisión}\n      funcion:", 1)
+        self.assertNotEqual(con, PERFIL)
+        perfil.write_text(con)
         self.cambiar("iniciativas/faro", "proxima_decision", "si se abre en marzo")
-        self.cambiar("iniciativas/faro", "peso", "Alto")
-        self.assertIn("proxima_decision: si se abre en marzo\npeso: alto\n---\n", self.ficha("iniciativas/faro"))
-        with self.assertRaises(ErrorDeServicio) as e:
-            self.cambiar("iniciativas/faro", "peso", "enorme")
-        self.assertEqual(e.exception.codigo, 422, "el peso es una lista cerrada")
-        with self.assertRaises(ErrorDeServicio) as e:
-            self.cambiar("proyectos/alero", "peso", "alto")
-        self.assertEqual(e.exception.codigo, 404, "solo de una iniciativa")
+        self.assertIn("proxima_decision: si se abre en marzo\n---\n", self.ficha("iniciativas/faro"))
+
+    # ── la prioridad: la tiene toda unidad, sin declararla ──
+
+    def test_la_prioridad_se_escribe_con_palabras(self):
+        from telar import objetos
+
+        for ruta in ("iniciativas/molino", "proyectos/alero"):
+            with self.subTest(ruta=ruta):
+                antes = self.ficha(ruta)
+                e = objetos.ver(self.ctx(), f"proyecto:{ruta}").editables["prioridad"]
+                self.assertEqual((e["tipo"], e["valor"], e["vacio"], e["en"]), ("lista", "", "sin prioridad", "{frontmatter:prioridad}"))
+                self.assertEqual(e["valores"], [{"valor": "alta"}, {"valor": "media"}, {"valor": "baja"}])
+                self.assertEqual(self.cambiar(ruta, "prioridad", "Alta")["valor"], "alta")
+                self.assertIn("\nprioridad: alta\n", self.ficha(ruta))
+                self.assertEqual(self.cambiar(ruta, "prioridad", "3")["valor"], "baja", "el número del hilo se escribe con su palabra")
+                self.assertIn("\nprioridad: baja\n", self.ficha(ruta))
+                self.assertEqual(self.cambiar(ruta, "prioridad", "")["deshecho"], True)
+                self.assertEqual(self.ficha(ruta), antes, "quitarla lo deja como estaba")
+        for malo in ("P1", "0", "4", "alto"):
+            with self.subTest(malo=malo), self.assertRaises(ErrorDeServicio) as x:
+                self.cambiar("proyectos/alero", "prioridad", malo)
+            self.assertEqual(x.exception.codigo, 422)
+
+    def test_la_prioridad_escrita_con_numero_vale_lo_mismo(self):
+        from telar.servicios import proyectos
+
+        f = self.raiz / "iniciativas/molino/README.md"
+        f.write_text(f.read_text().replace("---\n", "---\nprioridad: 1   # como en un hilo\n", 1))
+        r = proyectos.lista(self.ctx())
+        c = campos.PRIORIDAD
+        for k in ("iniciativa", "proyecto"):
+            self.assertEqual(r.campos[k]["prioridad"]["sinonimos"], {"1": "alta", "2": "media", "3": "baja"}, "la página la lee igual")
+        molino = next(p.model_dump() for p in r.proyectos if p.model_dump()["ruta"] == "iniciativas/molino")
+        self.assertEqual((molino["valores"]["prioridad"], campos.canonico(c, "1")), ("1", "alta"))
+        self.assertEqual([campos.canonico(c, x) for x in ("2", "Media", "3", "baja", "")], ["media", "media", "baja", "baja", ""])
+        self.assertEqual(self.cambiar("iniciativas/molino", "prioridad", "media")["antes"], "1")
+        self.assertIn("prioridad: media   # como en un hilo\n", self.ficha("iniciativas/molino"))
+
+    def test_el_arquetipo_declara_la_suya_o_la_apaga(self):
+        from telar import objetos
+
+        def con(suya: str) -> dict:
+            (self.raiz / ".telar" / "perfil.yaml").write_text(PERFIL.replace(
+                '      cliente: {tipo: texto, en: "{ruta:-1}"}\n', f'      cliente: {{tipo: texto, en: "{{ruta:-1}}"}}\n{suya}'))
+            return objetos.ver(self.ctx(), "proyecto:proyectos/alero").editables
+
+        e = con("      prioridad: {tipo: lista, valores: [urgente, normal], vacio: sin decidir}\n")
+        self.assertEqual([x["valor"] for x in e["prioridad"]["valores"]], ["urgente", "normal"])
+        e = con('      apuro: {tipo: numero, en: "{frontmatter:prioridad}"}\n')
+        self.assertNotIn("prioridad", e, "su misma línea, con otro nombre")
+        self.assertNotIn("prioridad", con("      prioridad: false\n"))
+        with self.assertRaises(ErrorDeServicio) as x:
+            self.cambiar("proyectos/alero", "prioridad", "alta")
+        self.assertEqual(x.exception.codigo, 404)
+        self.assertIn("prioridad", objetos.ver(self.ctx(), "proyecto:iniciativas/faro").editables, "la apaga ese arquetipo, y no los demás")
+        for malo in ("cliente", "otro"):
+            with self.subTest(malo=malo), self.assertRaises(campos.ErrorDeCampos):
+                campos.apagados({malo: False})
 
     # ── escribir ──
 
@@ -1120,7 +1178,7 @@ class UnRepositorioDeEquipo(Prueba):
         from telar import objetos
 
         e = objetos.ver(self.ctx(), "proyecto:equipo/operacion/proyectos/faro").editables
-        self.assertEqual(list(e), ["estado", "estado_por", "gestor", "plazo"])
+        self.assertEqual(list(e), ["estado", "estado_por", "gestor", "plazo", "prioridad"])
         self.assertEqual((e["estado"]["valor"], e["estado"]["nombre"], e["estado"]["vacio"]), ("terminado", "estado a mano", "el del PMO"))
         self.assertEqual(e["estado_por"]["valor"], "entregado; falta cerrarlo en el PMO")
         self.assertEqual((e["gestor"]["valor"], e["gestor"]["solo_lectura"]), ("Ana Pérez", "lo manda el PMO: se cambia allá"))
@@ -1128,7 +1186,7 @@ class UnRepositorioDeEquipo(Prueba):
         m = objetos.ver(self.ctx(), "proyecto:equipo/operacion/proyectos/molino").editables
         self.assertEqual(m["estado"]["valor"], "", "sin corrección: rige el del PMO")
         i = objetos.ver(self.ctx(), "proyecto:equipo/operacion/iniciativas/club").editables
-        self.assertEqual(list(i), ["estado", "dueno", "plazo", "proxima_decision", "peso"], "el estado de [iniciativas]; funcion no")
+        self.assertEqual(list(i), ["estado", "dueno", "plazo", "prioridad"], "el estado de [iniciativas]; funcion no")
         self.assertEqual([x["valor"] for x in i["dueno"]["valores"]], ["Carla Soto"], "una explicación larga no es una persona")
 
     def test_las_areas_son_de_las_unidades_del_perfil_que_las_declara(self):

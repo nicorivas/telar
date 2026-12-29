@@ -259,8 +259,8 @@ class Traer(ConRepos):
         self.assertEqual((r["ok"], r["estado"]), (False, "fallo"))
 
 
-class TraerSolo(ConRepos):
-    """`[al_dia] traer`: lo del botón, después de cada fetch y sin que nadie lo pida."""
+class ConTraer(ConRepos):
+    """Con el equipo en `[al_dia] traer`."""
 
     def setUp(self):
         super().setUp()
@@ -276,6 +276,10 @@ class TraerSolo(ConRepos):
 
     def cabeza(self, carpeta=None) -> str:
         return sh(carpeta or self.aqui, "rev-parse", "HEAD").strip()
+
+
+class TraerSolo(ConTraer):
+    """`[al_dia] traer`: lo del botón, después de cada fetch y sin que nadie lo pida."""
 
     def test_apagado_de_fabrica_no_trae(self):
         self.escribir_config()
@@ -445,6 +449,324 @@ class TraerSolo(ConRepos):
         self.assertIn("apagado", dice()[0][1])
         self.escribir_config()
         self.assertEqual(dice(), [])
+
+
+class JuntarSolo(ConTraer):
+    """El que divergió y se trae solo: si lo suyo son solo commits automáticos de telar, se junta con un merge y se sube."""
+
+    def automatico(self, archivo: str, texto: str, mensaje: str = "tareas: x completar") -> str:
+        from telar import git
+
+        commit(self.aqui, archivo, texto, mensaje)
+        corto = sh(self.aqui, "rev-parse", "--short", "HEAD").strip()
+        git.anotar(self.estado, git.Resultado(repo=str(self.aqui), rama="main", commit=corto, estado="commiteado"), mensaje, automatico=True)
+        return self.cabeza()
+
+    def en_el_origen(self) -> str:
+        return subprocess.run(["git", "-C", str(self.origen), "rev-parse", "main"], capture_output=True, text=True).stdout.strip()
+
+    def nada_cambio(self, antes: str, arriba: str) -> None:
+        self.assertEqual((self.cabeza(), self.en_el_origen()), (antes, arriba))
+        self.assertFalse((self.aqui / ".git" / "MERGE_HEAD").exists())
+        self.assertEqual(sh(self.aqui, "stash", "list"), "")
+
+    def test_solo_automaticos_se_junta_con_un_merge_y_sube(self):
+        suyos = [self.automatico("c.md", f"{i}\n", f"tareas: t-{i} completar") for i in range(2)]
+        self.subir_alla(3)
+        de_alla = self.cabeza(self.alla)
+        (self.aqui / "a.md").write_text("a medias\n")
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"], d["atras"], d["sin_subir"]), ("al-dia", None, 0, 0))
+        self.assertEqual((d["traido_solo"]["llegaron"], d["traido_solo"]["subidos"]), (3, 3), "los dos suyos y el merge")
+        self.assertEqual(self.en_el_origen(), self.cabeza())
+        self.assertEqual(sh(self.aqui, "log", "-1", "--format=%P").split(), [de_alla, suyos[-1]], "un merge: ningún hash cambió")
+        self.assertEqual((self.aqui / "a.md").read_text(), "a medias\n", "lo sin commitear queda")
+        self.assertEqual(((self.aqui / "b.md").read_text(), (self.aqui / "c.md").read_text()), ("allá 2\n", "1\n"))
+        self.assertEqual(sh(self.aqui, "status", "--porcelain").split(), ["M", "a.md"])
+        # y la otra máquina, que ahora va solo atrás, avanza hasta el mismo commit
+        sh(self.alla, "pull", "-q", "--ff-only")
+        self.assertEqual(self.cabeza(self.alla), self.cabeza())
+
+    def test_con_un_commit_de_otro_no(self):
+        self.automatico("c.md", "1\n")
+        commit(self.aqui, "d.md", "mío\n", "tareas: x completar")  # con el título de uno de telar, y no lo es
+        self.subir_alla(1)
+        antes, arriba = self.cabeza(), self.en_el_origen()
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]["estado"]), ("divergido", "divergido"))
+        self.assertIn("uno no lo hizo telar solo", d["intento_solo"]["detalle"])
+        self.nada_cambio(antes, arriba)
+
+    def test_un_commit_que_un_rebase_cambio_no_se_reconoce(self):
+        self.automatico("c.md", "1\n")
+        sh(self.aqui, "commit", "-q", "--amend", "-m", "tareas: x completar, corregido")
+        self.subir_alla(1)
+        antes, arriba = self.cabeza(), self.en_el_origen()
+        self.assertEqual(self.vuelta()["intento_solo"]["estado"], "divergido")
+        self.nada_cambio(antes, arriba)
+
+    def test_con_choque_no(self):
+        self.automatico("a.md", "aquí\n")
+        self.subir_alla(1, "a.md")
+        antes, arriba = self.cabeza(), self.en_el_origen()
+        for _ in range(2):
+            d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]["estado"]), ("divergido", "choque"))
+        self.assertIn("a.md", d["intento_solo"]["detalle"])
+        self.assertEqual((self.aqui / "a.md").read_text(), "aquí\n")
+        self.nada_cambio(antes, arriba)
+        self.assertEqual(len(self.registro()), 1, "se dice una vez")
+
+    def subio_aparte(self, d: dict, antes: str, arriba: str, indice: str, sucio: str) -> None:
+        """Lo de aquí quedó arriba, y aquí no cambió nada: la copia queda atrás."""
+        self.assertEqual((d["estado"], d["sin_subir"], d["intento_solo"]["estado"]), ("atras", 0, "pisaria"))
+        self.assertEqual((d["traido_solo"]["llegaron"], d["traido_solo"]["subidos"]), (0, 2))
+        padres = subprocess.run(["git", "-C", str(self.origen), "log", "-1", "--format=%P", "main"], capture_output=True, text=True).stdout.split()
+        self.assertEqual(padres, [arriba, antes], "un merge con lo de los dos, y nunca a la fuerza")
+        self.assertEqual((self.cabeza(), sh(self.aqui, "ls-files", "-s"), sh(self.aqui, "status", "--porcelain")), (antes, indice, sucio))
+        self.assertEqual(sh(self.aqui, "stash", "list"), "")
+
+    def test_si_pisaria_lo_sin_commitear_sube_aparte(self):
+        self.automatico("c.md", "1\n")
+        self.subir_alla(1, "a.md")
+        (self.aqui / "a.md").write_text("a medias\n")
+        antes, arriba = self.cabeza(), self.en_el_origen()
+        indice, sucio = sh(self.aqui, "ls-files", "-s"), sh(self.aqui, "status", "--porcelain")
+        d = self.vuelta()
+        self.subio_aparte(d, antes, arriba, indice, sucio)
+        self.assertEqual((self.aqui / "a.md").read_text(), "a medias\n")
+        self.assertIn("a.md", d["intento_solo"]["detalle"])
+        self.assertEqual(json.loads((self.estado / "commits.log").read_text().splitlines()[-1])["como"], "aparte")
+        # la vuelta siguiente, sin nada nuevo, no sube ni repite nada
+        fusion = self.en_el_origen()
+        otra = self.vuelta()
+        self.assertEqual((otra["intento_solo"], otra["traido_solo"], self.en_el_origen()), (d["intento_solo"], d["traido_solo"], fusion))
+        # otra acción, con lo sucio todavía ahí: sube igual, y mientras tanto no se dice que no se pudo
+        self.automatico("d.md", "2\n")
+        self.assertEqual(rad.por_juntar(self.config(), self.aqui), (False, rad.PROXIMA))
+        self.assertEqual((self.vuelta()["sin_subir"], (self.aqui / "a.md").read_text()), (0, "a medias\n"))
+        # al soltarlo, la copia se pone al día
+        sh(self.aqui, "checkout", "-q", "--", "a.md")
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"], self.cabeza()), ("al-dia", None, self.en_el_origen()))
+        self.assertEqual(((self.aqui / "c.md").read_text(), (self.aqui / "d.md").read_text()), ("1\n", "2\n"))
+
+    def test_si_pisaria_y_no_se_cumple_algo_no_sube_aparte(self):
+        self.automatico("c.md", "1\n")
+        self.subir_alla(1, "a.md")
+        (self.aqui / "a.md").write_text("a medias\n")
+        hook = self.aqui / ".git" / "hooks" / "pre-push"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\necho 'hoy no' >&2\nexit 1\n")
+        hook.chmod(0o755)
+        antes, arriba = self.cabeza(), self.en_el_origen()
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]["estado"]), ("divergido", "no-subio"))
+        self.nada_cambio(antes, arriba)
+        hook.unlink()
+        commit(self.aqui, "e.md", "mío\n", "a mano")
+        antes = self.cabeza()
+        self.assertEqual(self.vuelta()["intento_solo"]["estado"], "divergido")
+        self.nada_cambio(antes, arriba)
+        self.assertEqual((self.aqui / "a.md").read_text(), "a medias\n")
+
+    def test_un_ignorado_que_llega_tampoco_se_pisa_al_juntar(self):
+        (self.aqui / ".git" / "info" / "exclude").write_text("llave.env\n")
+        (self.aqui / "llave.env").write_text("mía\n")
+        self.automatico("c.md", "1\n")
+        self.subir_alla(1, "llave.env")
+        antes, arriba = self.cabeza(), self.en_el_origen()
+        indice, sucio = sh(self.aqui, "ls-files", "-s"), sh(self.aqui, "status", "--porcelain")
+        self.subio_aparte(self.vuelta(), antes, arriba, indice, sucio)
+        self.assertEqual((self.aqui / "llave.env").read_text(), "mía\n")
+
+    def test_a_medias_de_algo_no_se_junta(self):
+        self.automatico("c.md", "1\n")
+        self.subir_alla(1)
+        antes, arriba = self.cabeza(), self.en_el_origen()
+        (self.aqui / ".git" / "CHERRY_PICK_HEAD").write_text(antes + "\n")
+        self.assertEqual(self.vuelta()["intento_solo"]["estado"], "a-medias")
+        self.nada_cambio(antes, arriba)
+
+    def test_fuera_de_traer_no(self):
+        self.escribir_config()
+        self.automatico("c.md", "1\n")
+        self.subir_alla(1)
+        antes, arriba = self.cabeza(), self.en_el_origen()
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]), ("divergido", None))
+        self.assertEqual(rad.traer(self.config(), "equipo")["estado"], "divergido", "el botón tampoco junta")
+        self.nada_cambio(antes, arriba)
+
+    def test_con_subir_false_no(self):
+        self.CONFIG = self.CONFIG.replace('ruta = "{equipo}"\n', 'ruta = "{equipo}"\nsubir = false\n')
+        self.escribir_config('\n[al_dia]\ntraer = ["equipo"]\n')
+        self.automatico("c.md", "1\n")
+        self.subir_alla(1)
+        antes, arriba = self.cabeza(), self.en_el_origen()
+        self.assertIn("subir = false", self.vuelta()["intento_solo"]["detalle"])
+        self.nada_cambio(antes, arriba)
+
+    def test_el_indice_de_tareas_de_un_readme_no_choca(self):
+        """Cada tarea que nace cambia el índice de su README, en las dos copias a la vez."""
+        from test_fusion_indice import l, leeme
+
+        commit(self.aqui, ".gitattributes", "README.md merge=telar-indice\n", "atributos")
+        commit(self.aqui, "README.md", leeme(l("far-0001")), "índice")
+        sh(self.aqui, "push", "-q"), sh(self.alla, "pull", "-q")
+        self.automatico("README.md", leeme(l("far-0001"), l("far-aaaa")), "tareas: far-aaaa add")
+        commit(self.alla, "README.md", leeme(l("far-0001"), l("far-bbbb")), "tareas: far-bbbb add")
+        sh(self.alla, "push", "-q")
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]), ("al-dia", None))
+        self.assertEqual((self.aqui / "README.md").read_text(), leeme(l("far-0001"), l("far-aaaa"), l("far-bbbb")))
+
+    def test_la_misma_tarea_en_las_dos_copias_no_choca(self):
+        """La página anota en una tarea, y en la otra máquina un agente la cierra en el mismo minuto."""
+        from test_fusion_tarea import ABIERTA, CERRADA, CON_NOTA
+
+        commit(self.aqui, ".gitattributes", "**/tareas/*-????.md merge=telar-tarea\n", "atributos")
+        (self.aqui / "tareas").mkdir()
+        commit(self.aqui, "tareas/far-3f9a.md", ABIERTA, "una tarea")
+        sh(self.aqui, "push", "-q"), sh(self.alla, "pull", "-q")
+        self.automatico("tareas/far-3f9a.md", CON_NOTA, "tareas: far-3f9a nota")
+        commit(self.alla, "tareas/far-3f9a.md", CERRADA, "tareas: far-3f9a completar")
+        sh(self.alla, "push", "-q")
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]), ("al-dia", None))
+        hecho = (self.aqui / "tareas" / "far-3f9a.md").read_text()
+        for x in ("estado: hecha\n", "cerrada: 2026-12-28\n", "[nota] instrucción a «Faro»", "[cierre] listo"):
+            self.assertIn(x, hecho)
+        self.assertNotIn("quien_la_tiene", hecho)
+
+    def test_una_ruta_relativa_se_lee_desde_la_raiz(self):
+        self.escribir_config('\n[repos.otro]\nruta = "equipo"\n[al_dia]\ntraer = ["otro"]\n')
+        self.assertEqual({r.name for r in rad.se_traen_solos(self.config())[0]}, {"equipo"})
+
+    def test_solo_sin_subir_se_sube_aunque_no_llegue_nada(self):
+        self.automatico("c.md", "1\n")
+        (self.aqui / "a.md").write_text("a medias\n")
+        antes = self.cabeza()
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"], self.en_el_origen(), self.cabeza()), ("al-dia", None, antes, antes))
+        self.assertEqual((d["traido_solo"]["llegaron"], d["traido_solo"]["subidos"]), (0, 1))
+        self.assertEqual((self.aqui / "a.md").read_text(), "a medias\n")
+        self.assertEqual(self.vuelta()["traido_solo"], d["traido_solo"], "sin nada nuevo, no se dice de nuevo")
+        self.assertEqual(len(self.registro()), 1)
+
+    def test_solo_sin_subir_no_se_sube_si_algo_no_se_cumple(self):
+        def no_sube():
+            antes, arriba = self.cabeza(), self.en_el_origen()
+            d = self.vuelta()
+            self.assertEqual((d["estado"], d["traido_solo"], d["intento_solo"]), ("sin-subir", None, None))
+            self.nada_cambio(antes, arriba)
+
+        self.automatico("c.md", "1\n")
+        with self.subTest("fuera de traer"):
+            self.escribir_config()
+            no_sube()
+        with self.subTest("subir = false"):
+            de_antes, self.CONFIG = self.CONFIG, self.CONFIG.replace('ruta = "{equipo}"\n', 'ruta = "{equipo}"\nsubir = false\n')
+            self.escribir_config('\n[al_dia]\ntraer = ["equipo"]\n')
+            no_sube()
+            self.CONFIG = de_antes
+        self.escribir_config('\n[al_dia]\ntraer = ["equipo"]\n')
+        with self.subTest("a medias"):
+            f = self.aqui / ".git" / "CHERRY_PICK_HEAD"
+            f.write_text(self.cabeza() + "\n")
+            no_sube()
+            f.unlink()
+        with self.subTest("con uno de otro"):
+            commit(self.aqui, "d.md", "mío\n", "a mano")
+            no_sube()
+            self.assertEqual(rad.por_juntar(self.config(), self.aqui),
+                             (True, "uno no lo hizo telar solo («a mano»): telar sube solo cuando todos son suyos"))
+
+    def test_si_la_subida_de_lo_de_aqui_no_pasa_se_dice(self):
+        self.automatico("c.md", "1\n")
+        hook = self.aqui / ".git" / "hooks" / "pre-push"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\necho 'hoy no' >&2\nexit 1\n")
+        hook.chmod(0o755)
+        arriba = self.en_el_origen()
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]["estado"], d["traido_solo"], self.en_el_origen()), ("sin-subir", "no-subio", None, arriba))
+        self.assertTrue(d["intento_solo"]["detalle"].startswith("no pude subir lo de aquí ("))
+        self.assertEqual(self.doctor(en=3600)[0][:2], ("commits sin subir", "falla"))
+        hook.unlink()
+        self.assertEqual((self.vuelta()["estado"], self.doctor(en=3600)[0][0]), ("al-dia", "traer solo"))
+
+    def test_si_la_subida_no_pasa_se_dice_y_se_reintenta(self):
+        self.automatico("c.md", "1\n")
+        self.subir_alla(2)
+        arriba = self.en_el_origen()
+        hook = self.aqui / ".git" / "hooks" / "pre-push"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\necho 'hoy no' >&2\nexit 1\n")
+        hook.chmod(0o755)
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"]["estado"], d["traido_solo"]["llegaron"]), ("sin-subir", "no-subio", 2))
+        self.assertIn("hoy no", d["intento_solo"]["detalle"])
+        self.assertEqual(self.en_el_origen(), arriba, "nunca a la fuerza")
+        self.assertEqual(self.vuelta()["intento_solo"], d["intento_solo"])
+        junto = self.cabeza()
+        hook.unlink()
+        d = self.vuelta()
+        self.assertEqual((d["estado"], d["intento_solo"], self.en_el_origen(), self.cabeza()), ("al-dia", None, junto, junto))
+        self.assertEqual((d["traido_solo"]["llegaron"], d["traido_solo"]["subidos"]), (2, 2))
+
+    def test_el_doctor_dice_por_que_no(self):
+        from types import SimpleNamespace
+
+        from telar.ordenes import doctor
+
+        self.automatico("a.md", "aquí\n")
+        self.subir_alla(1, "a.md")
+        self.vuelta()
+        [r] = doctor._traer_solos(SimpleNamespace(config=self.config()))
+        self.assertEqual(r["estado"], doctor.AVISO)
+        self.assertIn("chocan en a.md", r["dice"])
+
+    def doctor(self, en: float = 0) -> list[tuple[str, str, str]]:
+        """Lo que dicen de `equipo` «commits sin subir» y «traer solo», en `en` segundos."""
+        import time
+        from types import SimpleNamespace
+
+        from telar.ordenes import doctor
+
+        ctx, dichos, ahora = SimpleNamespace(config=self.config()), set(), time.time()
+        with mock.patch.object(doctor.time, "time", return_value=ahora + en):
+            filas = doctor._sin_subir(ctx, dichos)
+        return [(r["nombre"], r["estado"], r["dice"]) for r in [*filas, *doctor._traer_solos(ctx, dichos)]]
+
+    def test_el_doctor_dice_la_causa_una_vez(self):
+        self.automatico("a.md", "aquí\n")
+        # la vuelta los sube: mientras le toque, nada; si ya debió pasar, no está corriendo
+        self.assertEqual([n for n, *_ in self.doctor(en=600)], ["traer solo"])
+        [(_, estado, dice), _] = self.doctor(en=3600)
+        self.assertEqual(estado, "falla")
+        self.assertIn("no ha pasado (¿corre telar serve?)", dice)
+        # llegó algo, y la vuelta no pudo
+        self.subir_alla(1, "a.md")
+        self.vuelta()
+        filas = self.doctor(en=3600)
+        self.assertEqual([(n, e) for n, e, _ in filas], [("commits sin subir", "falla"), ("traer solo", "ok")])
+        self.assertEqual(sum("chocan en a.md" in dice for *_, dice in filas), 1)
+        self.assertEqual(self.doctor()[0][1], "aviso")  # recién, un aviso
+
+    def test_lo_que_se_le_dice_a_la_pagina(self):
+        from telar import git, solo_aqui
+
+        corto = self.automatico("a.md", "aquí\n")[:7]
+        git.anotar(self.estado, git.Resultado(repo=str(self.aqui), rama="main", commit=corto, estado="commiteado"), "tareas: x completar",
+                   automatico=True, marcas=("a" * 12,))
+        quedo = lambda: solo_aqui.como_quedaron(self.config(), ["a" * 12])["a" * 12]
+        self.assertEqual((quedo()["una_vez"], quedo()["repo"], quedo()["motivo"]), (True, "equipo", rad.PROXIMA))
+        self.subir_alla(1, "a.md")
+        self.vuelta()
+        self.assertIn("chocan en a.md", quedo()["motivo"])
+        self.escribir_config()  # fuera de `traer`
+        self.assertEqual((quedo()["una_vez"], quedo()["motivo"]), (True, "telar no sube solo en ese repositorio"))
 
 
 class LaConfiguracion(Prueba):

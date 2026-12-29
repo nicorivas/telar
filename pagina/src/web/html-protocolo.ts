@@ -42,7 +42,8 @@ export type DelHtml =
      *  antes no manda ni una ni la otra) */
     | { telar: typeof MARCA; tipo: 'falla'; caso: CasoDocumento; error: string; ruta?: string; navego?: boolean };
 
-/** Un tramo que marcar: lo que dice hoy, su vecindario y por dónde estaba (una pista). */
+/** Un tramo que marcar: lo que dice hoy, su vecindario y por dónde estaba (una pista). Un `resuelto` se manda solo mientras
+ *  está abierto en la barra. */
 export interface MarcaHtml {
     id: string; n: number; estado: 'abierto' | 'resuelto' | 'nuevo';
     texto: string; antes: string; despues: string; inicio: number;

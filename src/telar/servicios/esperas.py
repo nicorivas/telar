@@ -68,7 +68,15 @@ def _orden(e: Espera) -> tuple:
 
 def esperas(ctx, *, tipos: tuple[str, ...] = (), mundos: tuple[str, ...] = ()) -> Esperas:
     """Lo que espera a la persona, de todos los tipos (o solo de `tipos`) y de todos los mundos (o solo de `mundos`:
-    sus nombres, o `sin-clasificar`)."""
+    sus nombres, o `sin-clasificar`). Las tareas se leen una vez: sirven a las propuestas, a las decisiones que cuelgan de ellas y
+    a las contestadas."""
+    from telar.objetos import UnaLectura
+
+    with UnaLectura() as lectura:
+        return _esperas(ctx, tipos, mundos, lectura)
+
+
+def _esperas(ctx, tipos: tuple[str, ...], mundos: tuple[str, ...], lectura) -> Esperas:
     from telar import despues as mod_despues
     from telar import mundos as mod_mundos
     from telar import objetos
@@ -91,7 +99,7 @@ def esperas(ctx, *, tipos: tuple[str, ...] = (), mundos: tuple[str, ...] = ()) -
     if fuentes:
         alla = mod_despues.de_tareas(ctx) if "tarea" in fuentes else ""
         with ThreadPoolExecutor(max_workers=len(fuentes) + 2, thread_name_prefix="esperas") as hilos:
-            futuros = {n: hilos.submit(t.esperando, ctx) for n, t in fuentes.items()}
+            futuros = {n: hilos.submit(lectura.en, t.esperando, ctx) for n, t in fuentes.items()}
             # los hilos, para el mundo de lo que nombra uno: a la par con las fuentes, no después
             if clasificador is not None and set(fuentes) - {"tarea"}:
                 hilos.submit(clasificador.preparar)
@@ -123,7 +131,7 @@ def esperas(ctx, *, tipos: tuple[str, ...] = (), mundos: tuple[str, ...] = ()) -
                 e.mundo = clasificador.de_espera(e)
             else:
                 e.mundo = mod_mundos.vigente(ctx.config, e.mundo)  # lo que diga una fuente que no es de esta configuración no es un mundo de aquí
-            # de qué agente es: lo de uno de otro mundo no se nombra fuera de él, ni en el modo todo de la página
+            # de qué agente es
             e.agente = e.agente or clasificador.agente_de_espera(e)
     else:
         for e in salida:

@@ -60,11 +60,11 @@ await build({
     stdin: { contents: `export * as P from './componentes/pestanas'; export * as PW from './web/pestanas';
         export * as M from './componentes/mensaje'; export * as MW from './web/mensaje';
         export { modelo } from './modelo'; export * as mundo from './web/mundo'; export * as buscadorHilos from './web/buscador-hilos';
-        export { I } from './web/iconos'; export { PantallaListaTareas } from './vistas/dashboard/lista-tareas'; export { yo } from './vistas/dashboard/dia';`,
+        export * as UI from './web/ui'; export { I } from './web/iconos'; export { PantallaListaTareas } from './vistas/dashboard/lista-tareas'; export { yo } from './vistas/dashboard/dia';`,
     resolveDir: src, loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning', loader: { '.css': 'text' },
 });
-const { P, PW, M, MW, modelo, mundo, buscadorHilos, I, PantallaListaTareas, yo } = require(outfile);
+const { P, PW, M, MW, UI, modelo, mundo, buscadorHilos, I, PantallaListaTareas, yo } = require(outfile);
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 const q = s => document.querySelector(s);
 const tecla = (el, key, o = {}) => el.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o }));
@@ -249,22 +249,19 @@ const montar = c => { document.body.innerHTML = MW.barra(c); return q('.mensaje'
 const campo = () => q('.mensaje-campo');
 const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('input', { bubbles: true })); };
 
-// ── 3. el selector respeta el mundo: lo del puesto, también en el modo todo; en el orden y con los íconos de ⌘K ──
+// ── 3. el selector respeta el mundo: solo lo del puesto; en el orden y con los íconos de ⌘K ──
 {
     montar({ direccion: 'tarea:T84', fila: FILA, sobre: 'T84' });
     await dormir(20);
     const nombres = () => MW.opciones(MW.estado('tarea:T84')).map(o => (o.separador ? `[${o.label}]` : o.label));
     const esperado = ['conversar sobre esto', 'su hilo · Faro', 'hilo nuevo', '[hilos]', 'Libre', 'Molino', 'Viejo', '[agentes]', 'Cartero', 'Archivista'];
     assert.deepEqual(nombres(), esperado, 'conversar (web/conversar.ts), su hilo, uno nuevo, los hilos (abiertos y recientes primero) y los agentes: los del trabajo y los sin mundo');
-    // ⌘K, en el modo todo, muestra lo de otro mundo (al final); la barra no
-    mundo.ordenarSolo(true);
-    try {
+    // ⌘K, lo mismo: nada de otro mundo
+    {
         const [fh, fa] = buscadorHilos.fuentes({ otras: () => [], mostrar() {}, orden() {} });
         const k = [...fh.resultados(''), ...fa.resultados('')].map(r => r.titulo);
-        assert.ok(k.includes('Casa') && k.includes('Huerta'), 'en todo, ⌘K nombra lo de otro mundo');
-        assert.ok(!k.includes('Jardín') && !k.some(t => t.startsWith('Jardín')), 'menos lo de un agente que pide esconderse');
-        assert.deepEqual(nombres(), esperado, 'la barra, en todo, igual: solo lo del mundo puesto');
-    } finally { mundo.ordenarSolo(false); }
+        assert.ok(k.includes('Faro') && k.includes('Cartero') && !k.some(t => ['Casa', 'Huerta'].includes(t) || t.startsWith('Jardín')), '⌘K no nombra lo de otro mundo');
+    }
     // los íconos de ⌘K: abierto lleno, sin ventana vacío, archivado su ícono, el agente el suyo; y sus tintas
     const op = Object.fromEntries(MW.opciones(MW.estado('tarea:T84')).map(o => [o.label, o]));
     assert.equal(op.Libre.icono, I.lleno); assert.equal(op.Molino.icono, I.vacio); assert.equal(op.Viejo.icono, I.archivar);
@@ -325,6 +322,43 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
     tecla(campo(), 'Escape');
     assert.notEqual(document.activeElement, campo());
     assert.deepEqual(aLaPagina, []);
+}
+
+// ── 4b. una tarea sin proyecto: la recibe un hilo del agente para ella, y la línea dice ese, no solo el agente ──
+{
+    const antes = [actuar, adonde], abiertas = [];
+    const HILO = 'Cartero › T45 Comprar pan';
+    adonde = { destino: 'Cartero', como: 'agente', maquina: '', carpeta: '', nuevo: true, contexto: '', falta: '', titulo: 'Comprar pan', propio: false };
+    actuar = () => ({ destino: HILO, como: 'encargado', prompt: '…', maquina: 'servidor' });
+    montar({ direccion: 'tarea:T45', sobre: 'T45' });
+    await dormir(20);
+    assert.equal(q('.mensaje-destino-nombre').textContent, 'Cartero', 'antes de enviar, el agente');
+    escribir('¿alcanza para dos?');
+    q('.mensaje-enviar').click();
+    await dormir(20);
+    assert.ok(q('.mensaje-dijo.estado-llego'));
+    assert.match(q('.mensaje-dijo').textContent, /enviado a «Cartero › T45 Comprar pan».*en servidor/, 'el hilo de la tarea, y en qué máquina');
+    UI.usarNavegacion({ mostrar: que => abiertas.push(que), ordenes: {} });
+    q('.mensaje-dijo .mensaje-a').click();
+    assert.deepEqual(abiertas.map(decodeURIComponent), [`obj:hilo:${HILO}@servidor`], 'un clic abre ese hilo, allá');
+
+    // los errores, cada uno a la vista con su motivo y lo escrito de vuelta: el servidor, la red y un destino que no está
+    for (const [falla, dice] of [
+        [() => ({ error: 'Cartero vive en servidor y el bus no llegó: fuera de línea' }), /no se envió a «Cartero».*fuera de línea/],
+        [() => { throw new Error('se cortó'); }, /no se envió a «Cartero».*la API no respondió: se cortó/],
+        [() => ({ error: 'no hay un hilo «Fantasma»' }), /no se envió a «Cartero».*no hay un hilo «Fantasma»/],
+    ]) {
+        actuar = falla;
+        escribir('sigue ahí');
+        q('.mensaje-enviar').click();
+        await dormir(20);
+        assert.ok(q('.mensaje-dijo.estado-error .mensaje-dijo-circulo .circulo'), 'el aro, en el tono de peligro');
+        assert.match(q('.mensaje-dijo').textContent, dice);
+        assert.equal(campo().value, 'sigue ahí', 'lo escrito vuelve');
+    }
+    [actuar, adonde] = antes;
+    montar({ direccion: 'tarea:T84', fila: FILA, sobre: 'T84' });
+    await dormir(20);
 }
 
 // ── 5. si no llega: por qué, y lo escrito vuelve; repintar no pierde nada ──
@@ -407,7 +441,8 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
     assert.equal(q('.mensaje-destino-nombre').textContent, 'Fantasma');
     assert.ok(q('.mensaje').classList.contains('buscando'));
     escribir('hola'); tecla(campo(), 'Enter');
-    await dormir(10_500);
+    // (se rinde a los 10 s; en una máquina cargada, algo más)
+    for (let i = 0; i < 100 && !/no encuentro/.test(q('.mensaje-dijo').textContent); i++) await dormir(200);
     assert.ok(!pedidos.some(p => p.ruta === '/api/actuar'), 'no se envía a nadie');
     assert.match(q('.mensaje-dijo').textContent, /no encuentro a «Fantasma»: elige a quién/);
     // un destino pedido de otro mundo no se respeta: el de fábrica
@@ -474,7 +509,7 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
         'con otro destino, la barra de siempre');
 }
 
-// ── 8. la lista de tareas: arriba el buscador y los filtros, las filas, y abajo las acciones de la elegida y la barra ──
+// ── 8. la lista de tareas: arriba el buscador y los filtros, las filas, y abajo las acciones de la elegida; de cuál se habla ──
 {
     MW.olvidar();
     yo.persona = 'ana';
@@ -494,35 +529,35 @@ const escribir = t => { campo().value = t; campo().dispatchEvent(new w.Event('in
     const i = s => pintado.indexOf(s);
     assert.ok(i('id="revisar" class="lista-tareas a-sangre"') >= 0, 'de borde a borde');
     assert.ok(i('id="buscar-t"') >= 0 && i('id="buscar-t"') < i('class="filtros') && i('class="filtros') < i('id="tareas-t"')
-        && i('id="tareas-t"') < i('pie-acciones') && i('pie-acciones') < i('class="mensaje'), 'de arriba abajo: buscador, filtros, filas, acciones, mensaje');
+        && i('id="tareas-t"') < i('pie-acciones'), 'de arriba abajo: buscador, filtros, filas, acciones');
+    assert.ok(!pintado.includes('class="mensaje'), 'sin barra propia: la de la página (web/barra-unica.ts) habla de la elegida');
     document.body.innerHTML = pintado;
     const refs = () => [...document.querySelectorAll('#tareas-t .tarea')].map(t => JSON.parse(t.dataset.valor)[1]);
-    // todas, sin tope: primero la vencida, después la de hoy, y lo demás por urgencia (la deuda, con lo demás)
+    // todas, sin tope: primero las vencidas, después la de hoy, y lo demás por urgencia
     assert.equal(refs().length, 5, 'todas las pendientes, sin tope');
-    assert.deepEqual(refs().slice(0, 2), ['T2', 'T3'], 'arriba la vencida, después la de hoy');
+    assert.deepEqual(refs().slice(0, 2), ['T4', 'T2'], 'arriba las vencidas, la más vencida primero');
     assert.ok(q('#tareas-t .tarea').classList.contains('activa'), 'elegida, la primera');
-    assert.equal(q('.mensaje').dataset.mensaje, 'tarea:T2', 'la barra es de la elegida');
-    assert.match(campo().placeholder, /sobre T2/);
-    assert.match(q('.tarea[data-tamano="larga"]').textContent, /larga/, 'el tamaño, en sus datos');
-    assert.ok(q('.filtros-op[data-id="modo:todas"]').classList.contains('si'), 'abre en todas');
+    assert.equal(f.abierto(), undefined, 'la primera no la eligió la persona: se habla de la pantalla');
+    assert.ok(q('.tarea[data-tamano="larga"]') && !q('.tarea').firstElementChild, 'el tamaño, en sus datos; lo que va en cada fila lo pone la vista (por-partes.ts)');
+    assert.ok(q('.filtros-op[data-id="ver:mias"]'), 'qué ver, a la vista');
     assert.ok(q('.filtros-grupo[data-grupo="tamano"]'), 'el tamaño (lo que eran gestión y concentración), un filtro');
     // elegir otra: la marca y el pie, sin repintar la lista
     parciales = [];
     const antes = pintado;
-    const otra = [...document.querySelectorAll('[data-accion="tareas-elegir"]')].find(t => t.dataset.valor.includes('"T5"'));
+    const otra = [...document.querySelectorAll('#tareas-t .tarea')].find(t => t.dataset.valor.includes('"T5"'));
     f.acciones['tareas-elegir'](otra.dataset.valor);
     assert.equal(pintado, antes, 'elegir no repinta');
-    assert.deepEqual(parciales, ['tareas-pie', 'tarea-lado'], 'su pie y su detalle');
+    assert.deepEqual(parciales, ['tareas-pie'], 'solo su pie: el detalle, cerrado, lo abre su nombre');
     assert.ok(otra.classList.contains('activa') && document.querySelectorAll('#tareas-t .tarea.activa').length === 1, 'la elegida, marcada');
-    assert.equal(q('.mensaje').dataset.mensaje, 'tarea:T5');
-    assert.match(otra.textContent, /leo/, 'la delegada, con su marca');
+    assert.deepEqual([f.abierto().direccion, f.abierto().sobre, f.abierto().clase], ['tarea:T5', 'tarea:T5', 'cosa'], 'elegida a mano: se habla de ella, por su dirección');
+    assert.equal(otra.dataset.resp, 'leo', 'la delegada, con su responsable');
     // el pie de una larga: bloquear tiempo
-    f.acciones['tareas-elegir']([...document.querySelectorAll('[data-accion="tareas-elegir"]')].find(t => t.dataset.valor.includes('"T3"')).dataset.valor);
+    f.acciones['tareas-elegir']([...document.querySelectorAll('#tareas-t .tarea')].find(t => t.dataset.valor.includes('"T3"')).dataset.valor);
     assert.match(q('#tareas-pie').textContent, /bloquear tiempo/);
-    // sin pendientes, ni acciones ni barra
+    // sin pendientes, ni acciones ni de qué hablar
     DIA.pendientes = [];
     f.pintar();
-    assert.ok(!pintado.includes('pie-acciones') && !pintado.includes('class="mensaje'), 'nada que decidir: sin acciones ni barra');
+    assert.ok(!pintado.includes('pie-acciones') && !f.abierto(), 'nada que decidir: sin acciones, y se habla de la pantalla');
 }
 
 // ── 9. en el teléfono (el teclado de la pantalla): ⏎ es una línea nueva, se envía con el ícono, y la ayuda no dice ⏎ ──

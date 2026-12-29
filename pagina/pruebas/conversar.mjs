@@ -1,5 +1,5 @@
-// Prueba de «conversar sobre esto» (web/conversar.ts, el destino «conversar» de web/mensaje.ts y la conversación sin su
-// caja de web/conversacion.ts), con un DOM (happy-dom), un modelo de mentira y un telar de mentira: un fetch que contesta
+// Prueba de «conversar sobre esto» (web/conversar.ts, el destino «conversar» de web/mensaje.ts y la conversación en un
+// panel de web/conversacion.ts), con un DOM (happy-dom), un modelo de mentira y un telar de mentira: un fetch que contesta
 // lo ligado (`/api/conversar`) y la conversación de un hilo de juguete (`/api/hilos/leer`), y anota lo que se le pide.
 // Ningún hilo de verdad: nada sale de la prueba.
 //
@@ -10,8 +10,7 @@
 //   repintar deja el mismo panel (no lo vuelve a montar); ⌄ y ⌃ lo cierran (su fila) y lo abren, y se recuerda;
 //   otra lectura no lo muestra; y al volver (o al abrir la página de nuevo, leído lo ligado) la barra sigue la
 //   conversación de entrada;
-// · en «tareas»: «conversar» en la lista, pero de entrada sigue «su hilo»; el pie lleva el hueco entre las acciones y la
-//   barra, y el teléfono también;
+// · en «tareas»: «conversar» en la lista, pero de entrada sigue «su hilo», con el hueco encima de la barra;
 // · el ensayo: una conversación de juguete en la barra a la vista, sin que nada salga de la página;
 // · en el teléfono: la conversación cerrada de entrada (su alto, aparte del escritorio), y el ícono de la barra de mensaje
 //   con cuántos mensajes tiene, que la abre (al alto de la última vez) y la cierra, y se recuerda; al enviar, se abre sola.
@@ -66,12 +65,11 @@ w.fetch = fetchDeMentira;
 
 await build({
     stdin: { contents: `export * as MW from './web/mensaje'; export * as CV from './web/conversar'; export { separarContexto } from './web/conversacion';
-        export { modelo } from './modelo'; export * as mundo from './web/mundo'; export { I } from './web/iconos';
-        export { pieConBotones, pieElegido } from './vistas/dashboard/pie-elegido';`,
+        export { modelo } from './modelo'; export * as mundo from './web/mundo'; export { I } from './web/iconos';`,
     resolveDir: src, loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning', loader: { '.css': 'text' },
 });
-const { MW, CV, separarContexto, modelo, mundo, I, pieConBotones, pieElegido } = require(outfile);
+const { MW, CV, separarContexto, modelo, mundo, I } = require(outfile);
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 const q = s => document.querySelector(s);
 const tecla = (el, key, o = {}) => el.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o }));
@@ -123,10 +121,10 @@ const propio = { nombre: 'comentario', icono: 'C', color: 'violeta', detalle: 'q
     dicho: 'guardado en la ficha', enviar: async t => { PROPIOS.push(t); } };
 const LECTURA = (clave = 'leer:l:k') => ({ contexto: { texto: 'lectura: Rojas\nvínculos con mis notas:\n- propuesta: apoya Costos (obra/costos.md)', titulo: 'Rojas', origen: 'la pestaña «leer»' },
     nombre: 'Rojas', sobre: 'esta lectura', llave: clave, a: MW.PROPIO, propio, conversar: { sobre: 'la lectura «Rojas»' } });
-/** la ficha, como la pinta la vista: el pie con sus botones y la barra (con su hueco); repintar llama a la barra de nuevo */
+/** la página: lo que se lee y, abajo, la barra (con su hueco); repintar llama a la barra de nuevo */
 const pintarFicha = c => {
     const antes = MW.foco(document.body);
-    document.body.innerHTML = `<div class="v-dia"><div id="ficha-tarea"><div id="leer" class="leer">el texto</div>${pieConBotones([], MW.barra(c))}</div></div>`;
+    document.body.innerHTML = `<div class="v-dia"><div id="ficha-tarea"><div id="leer" class="leer">el texto</div></div></div><div id="pie">${MW.barra(c)}</div>`;
     MW.alPintar(document.body, antes);
 };
 {
@@ -136,8 +134,8 @@ const pintarFicha = c => {
     assert.ok(pedidos.some(p => p.ruta === '/api/conversar' && p.metodo === 'GET'), 'lee lo ligado, una vez');
     assert.equal(destino(), 'comentario', 'sin conversación, de entrada el comentario');
     assert.equal(q('.conv').childElementCount, 0, 'y el hueco, vacío');
-    // en el pie: las acciones, el hueco y la barra, en ese orden
-    assert.deepEqual([...q('.pie-elegido').children].map(x => x.className.split(' ')[0]), ['pie-acciones', 'conv', 'mensaje']);
+    // el hueco, encima de la barra
+    assert.deepEqual([...q('#pie').children].map(x => x.className.split(' ')[0]), ['conv', 'mensaje']);
     const ops = MW.opciones(MW.estado('leer:l:k'));
     assert.deepEqual(ops.slice(0, 2).map(o => o.valor), [MW.PROPIO, MW.CONVERSAR], 'conversar, después del comentario');
     assert.equal(ops[1].label, 'conversar sobre esto');
@@ -170,7 +168,7 @@ const pintarFicha = c => {
     assert.deepEqual(msjs(), ['usuario:¿qué dice\ndel costo?', 'agente:sí: ¿qué dice\ndel costo?'], 'lo que dijo cada uno, sin los pasos del agente');
     assert.match(panel.querySelector('.conv-fila').textContent, /conversación.*2 mensajes/s);
     assert.ok(!panel.querySelector('.v-conversacion footer:not([hidden])'), 'sin la caja de la conversación: escribe la barra');
-    // repintar la ficha deja el mismo panel, con lo que ya leyó
+    // repintar deja el mismo panel, con lo que ya leyó
     pintarFicha(LECTURA());
     assert.equal(q('.conv > .conv-panel'), panel, 'el mismo elemento, en el hueco nuevo');
     // ⌄ lo cierra (queda su fila), ⌃ lo abre; se recuerda
@@ -221,19 +219,19 @@ const pintarFicha = c => {
     assert.ok(q('.conv > .conv-panel'), 'y su panel, en su hueco');
 }
 
-// ── 5. en «tareas»: conversar en la lista, pero de entrada su hilo; el hueco en el pie ──
+// ── 5. en «tareas»: conversar en la lista, pero de entrada su hilo ──
 {
     const FILA = { texto: 'Pedir las bolsas', id: 'T84', ref: 'T84', proveedor: 'tareas', direccion: 'tarea:T84', ficha: true, hecho: false, en_curso: false,
         origen: 'tareas', cuando: null, url: '', hilo: '', ruta: '' };
-    document.body.innerHTML = pieElegido({ grupos: [], accion: 'x' }, MW.barra({ direccion: 'tarea:T84', fila: FILA, sobre: 'T84' }));
+    document.body.innerHTML = `<div id="pie">${MW.barra({ direccion: 'tarea:T84', fila: FILA, sobre: 'T84' })}</div>`;
     MW.alPintar(document.body);
     await dormir(30);
     assert.equal(destino(), 'Faro', 'sin conversación, de entrada su hilo');
     assert.deepEqual(MW.opciones(MW.estado('tarea:T84')).slice(0, 2).map(o => o.valor), [MW.CONVERSAR, ''], 'conversar, antes de su hilo');
-    assert.deepEqual([...q('.pie-elegido').children].map(x => x.className.split(' ')[0]), ['pie-acciones', 'conv', 'mensaje']);
+    assert.deepEqual([...q('#pie').children].map(x => x.className.split(' ')[0]), ['conv', 'mensaje']);
     // con conversación, ella de entrada (su panel está encima); `primero: false` lo deja en su hilo
     CV.olvidar(); MW.olvidar(); ligadasDelServidor = { 'tarea:T84': { hilo: '❝ Pedir las bolsas', desde: '' } };
-    document.body.innerHTML = pieElegido({ grupos: [], accion: 'x' }, MW.barra({ direccion: 'tarea:T84', fila: FILA, sobre: 'T84' }));
+    document.body.innerHTML = `<div id="pie">${MW.barra({ direccion: 'tarea:T84', fila: FILA, sobre: 'T84' })}</div>`;
     MW.alPintar(document.body);
     await dormir(40);
     assert.equal(destino(), 'conversación');

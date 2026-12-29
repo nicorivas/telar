@@ -1,16 +1,15 @@
-// La lámina de todo: buscando, lo hallado por fuente y lo de otros mundos al final.
+// La lámina de todo: buscando, lo hallado por fuente.
 
 import { enPlano, plano, type Lamina } from './comun';
 
 export const LAMINA: Lamina = {
     funcion: 'todo()', piezas: ['plano-caja'], apiladas: true, ancho: '54ch', escala: 1.2,
-    dibujo: () => plano('"barra" "buscar" "filtros" "fuente" "mas" "otros"', [
+    dibujo: () => plano('"barra" "buscar" "filtros" "fuente" "mas"', [
         { clave: 'barra', dice: 'todo' },
         { clave: 'buscar', dice: 'buscar en todo · 23 de 412' },
         { clave: 'filtros', dice: 'tareas 12 · correos 6 · hilos 5' },
         { clave: 'fuente', dice: '▾ tareas  12', filas: 4 },
         { clave: 'mas', dice: '+8 más en tareas' },
-        { clave: 'otros', dice: '▸ en otros mundos  2', filas: 1 },
     ]),
     secciones: [
         {
@@ -28,13 +27,6 @@ export const LAMINA: Lamina = {
             partes: [
                 { selector: enPlano('fuente'), en: .58, nombre: 'una fuente', prop: 'loHallado()', intencion: 'las primeras, con la palabra resaltada' },
                 { selector: enPlano('mas'), en: .46, nombre: 'las demás', prop: '+N', intencion: 'llevan a la fuente entera, con lo buscado' },
-            ],
-        },
-        {
-            clave: 'otros', selector: enPlano('otros'), nombre: 'los otros mundos', pregunta: '¿y si no es de aquí?',
-            intencion: 'El mundo ordena, no esconde.',
-            partes: [
-                { selector: enPlano('otros'), en: .3, nombre: 'al final', prop: 'SIN_CLASIFICAR', intencion: 'lo de los otros; lo que no se pudo clasificar va arriba, con su marca' },
             ],
         },
     ],

@@ -9,7 +9,8 @@
 // 3. El enfoque (web/juntar.ts), en un DOM: una ficha con «‹» en el teléfono deja una sola fila arriba (`enfoque`); el
 //    detalle de un proyecto en una columna, también (`enfoque-detalle`); un hilo, la lista o el escritorio, no. Lo que se
 //    va al «⋯» primero: lo que no es `primero` (las flechas y los actos de una lectura se quedan). Y al bajar leyendo, la
-//    fila se esconde (`barra-escondida`), sin un temblor del dedo, y vuelve al subir o cerca de arriba.
+//    fila se esconde (`barra-escondida`), sin un temblor del dedo, y vuelve al subir o cerca de arriba. Rehacer sin que nada
+//    haya cambiado no escribe nada en la página (si no, su observador lo volvía a pedir en cada cuadro).
 // 4. Su CSS: sin la cabecera ni su fila, la barra sin título y hasta el borde, los actos solo en el teléfono, en su
 //    tinta y el puesto marcado; el pie sin la fila de los actos; la conversación, una hoja que no se ve cerrada; todo bajo
 //    .angosto.
@@ -124,7 +125,7 @@ const { desbordar } = require(salida);
     const salidaJ = path.join(path.dirname(salida), 'juntar.cjs');
     await build({ entryPoints: [path.join(aqui, '..', 'src', 'web', 'juntar.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: salidaJ,
         logLevel: 'warning', loader: { '.css': 'text' } });
-    for (const k of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'requestAnimationFrame', 'localStorage', 'sessionStorage', 'CSS'])
+    for (const k of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'requestAnimationFrame', 'localStorage', 'sessionStorage', 'CSS', 'MutationObserver'])
         globalThis[k] = k === 'window' ? w : w[k] ?? globalThis[k];
     const J = require(salidaJ);
     const d = w.document;
@@ -183,6 +184,26 @@ const { desbordar } = require(salida);
     assert.ok(!d.body.classList.contains('barra-escondida'), 'en el detalle de un proyecto, la de arriba se queda');
     d.body.classList.remove('enfoque', 'enfoque-detalle'); ir(700);
     assert.equal(clases(), '', 'fuera del enfoque, nada');
+
+    // lo que ya está como debe no se vuelve a escribir: una clase que se quita sin estar, o un hidden igual, avisan a quien
+    // mira la página (su propio observador, y la barra de mensaje), que rehacía en cada cuadro, para siempre, y la barra se
+    // repintaba con él: un clic en su destino no llegaba
+    const anotado = [];
+    const mo = new w.MutationObserver(r => anotado.push(...r));
+    // (en el teléfono, lo de cada fila se rehace, y eso lo descarta el observador del módulo: aquí, lo del <body>)
+    const quieto = (que, f, soloBody = false) => {
+        f(); mo.takeRecords();
+        f();
+        const r = mo.takeRecords().filter(x => !soloBody || x.target === d.body);
+        assert.deepEqual(r.map(x => `${x.attributeName} ${x.target.id || x.target.tagName}`), [], `${que}: la segunda vez, nada`);
+    };
+    mo.observe(d.body, { attributes: true, subtree: true, attributeFilter: ['class', 'hidden', 'style'] });
+    pagina(LISTA); d.body.classList.remove('angosto');
+    quieto('en el escritorio', () => J.acomodar());
+    pagina(FICHA);
+    quieto('en el teléfono, con una ficha', () => J.acomodar(), true);
+    quieto('al bajar leyendo, sin moverse', () => ir(700), true);
+    mo.disconnect();
 }
 
 // 4. su CSS
@@ -196,8 +217,8 @@ const { desbordar } = require(salida);
     assert.match(pantalla, /\.pantalla-boton\.solo-angosto:not\(:is\(\.angosto \*\)\) \{ display: none; \}/, 'los actos, solo en el teléfono');
     assert.match(pantalla, /\.pantalla-accion\.leer-acto\.si \{ background: color-mix/, 'el puesto, con la marca de la casa');
     assert.match(dia, /\.pie-elegido\.con-actos:is\(\.angosto \*\) > \.pie-acciones \{ display: none; \}/, 'el pie, sin la fila de los actos');
-    assert.match(dia, /\.conv-panel\.cerrado:is\(\.angosto \*\) \{ display: none; \}/, 'la conversación cerrada no se ve');
-    assert.match(dia, /\.pie-elegido:is\(\.angosto \*\) > \.conv \{[^}]*position: absolute;[^}]*bottom: 100%;/, 'una hoja sobre lo que se lee');
+    assert.match(mensaje, /\.angosto #pie \.conv-panel\.cerrado \{ display: none; \}/, 'la conversación cerrada no se ve');
+    assert.match(mensaje, /\.angosto #pie > \.conv \{[^}]*position: absolute;[^}]*bottom: 100%;/, 'una hoja sobre lo que se lee');
     assert.match(mensaje, /\.mensaje-conv:not\(:is\(\.angosto \*\)\) \{ display: none; \}/, 'su ícono, solo en el teléfono');
     assert.match(mensaje, /\.angosto :is\(\.mensaje-destino-nombre, \.mensaje-destino-mas\) \{ display: none; \}/, 'el destino, solo su ícono');
     // nada del enfoque fuera del teléfono

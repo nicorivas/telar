@@ -27,7 +27,8 @@ enviarla**: quien decide apretar Enter es la persona.
 Abrir siempre un hilo nuevo dejaba dos agentes trabajando el mismo proyecto sin
 saber uno del otro. Esa es la razón de que el destino se busque antes de crear
 nada. Si el hilo del proyecto está dormido (archivado, o sin ventana), se **retoma** con su
-conversación y la frase como primer mensaje, aquí o en la máquina donde vive; y un pendiente
+conversación y la frase como primer mensaje, aquí o en la máquina donde vive; si el proyecto no tiene, se le abre
+el suyo, que arranca con su primer mensaje de siempre y la frase después; y un pendiente
 sin proyecto, con `[agentes] sin_proyecto = "secretaria"`, se le encarga a ese agente residente
 (un encargo) en vez de abrir un hilo.
 
@@ -42,6 +43,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+from telar import hilo_unidad
 from telar.agente import ErrorDeAgente
 from telar.agente import lanzar
 from telar.modelo import Hilo
@@ -118,18 +120,30 @@ def _encontrar(ctx, tel, ref: str, proveedor: str, fila: dict | None) -> dict:
 
 
 def llevar(ctx, ref: str, *, nuevo: bool = False, donde: bool = False, texto: str = "", enviar: bool = False,
-           proveedor: str = "", fila: dict | None = None, a: str = "") -> tuple[dict, str]:
+           proveedor: str = "", fila: dict | None = None, a: str = "", unidad: str | None = None) -> tuple[dict, str]:
     """Lleva el pendiente al hilo donde se trabaja (o solo dice adónde, con `donde`). (lo que pasó, en el
     contrato de `--json`; y en una línea, para la terminal). `ErrorDeServicio` si no se pudo.
 
-    Con `a`, a ese hilo o agente (su nombre exacto, de esta máquina o de otra) y no al de la tarea."""
+    Con `a`, a ese hilo o agente (su nombre exacto, de esta máquina o de otra) y no al de la tarea.
+
+    `unidad`: la de la tarea, si ya se sabe (telar.servicios.actuar.unidad_de; "" si no tiene); sin decirla, la que dice su
+    fila. Con una, va a su hilo (telar.hilo_unidad): el vivo, o el que `_a_la_unidad` retoma o abre."""
     from telar.servicios import ErrorDeServicio
 
     tel = _comun.tejer(ctx)
     fila = _encontrar(ctx, tel, ref, proveedor, fila)
-    elegido = None
+    elegido = suyo = None
+    if a or nuevo:
+        unidad = ""
+    elif unidad is None:
+        from telar.servicios.actuar import unidad_de
+
+        unidad = unidad_de(ctx, {"tipo": "tarea", "fila": fila})
     if a:
         destino, alla, elegido = destino_elegido(ctx, tel, a)
+    elif unidad:
+        suyo = hilo_unidad.elegir(ctx, tel, unidad)
+        destino, alla = tel.por_nombre(suyo.hilo) if suyo is not None and suyo.vivo else None, None
     else:
         destino = _destino(tel, fila)
         # sin hilo aquí, el de otra máquina (la foto de su espejo): se le escribe por el bus
@@ -138,6 +152,9 @@ def llevar(ctx, ref: str, *, nuevo: bool = False, donde: bool = False, texto: st
     fila = _con_direccion(ctx, fila)
     primero = texto or mensaje(agente.pendiente_nuevo, fila)
     texto = texto or mensaje(agente.pendiente, fila)
+
+    if unidad and destino is None:
+        return _a_la_unidad(ctx, tel, unidad, suyo, fila, texto=texto, primero=primero, donde=donde, enviar=enviar)
 
     if alla is not None:
         nombre, maquina = alla
@@ -175,15 +192,15 @@ def llevar(ctx, ref: str, *, nuevo: bool = False, donde: bool = False, texto: st
         return ({"ref": fila["ref"], "texto": primero, "destino": general.nombre, "creado": r.estado == "abierto",
                  "enviado": True, "encargo": r.estado}, f"{fila['ref']} → «{general.nombre}»: encargado ({r.estado})")
     if general is not None:
-        # sin proyecto, al agente de los pendientes: un hilo hijo suyo para esta tarea (telar.hijos), no la cola de su
-        # hilo de siempre, donde se mezclaban todas
+        # sin proyecto, al agente de los pendientes: un hilo suyo para esta tarea (telar.hijos), que no cuelga de él, y no
+        # la cola de su hilo de siempre, donde se mezclaban todas
         from telar import hijos
 
         r = hijos.abrir(ctx, general, fila["ref"], fila.get("texto", ""), primero)
         donde = f" en {r['maquina']}" if r["maquina"] else ""
         return ({"ref": fila["ref"], "texto": primero, "destino": r["hilo"], "maquina": r["maquina"], "creado": r["nuevo"],
-                 "enviado": True, "hijo_de": general.nombre},
-                f"{fila['ref']} → «{r['hilo']}»{donde}: {'hilo nuevo, hijo de ' + general.nombre if r['nuevo'] else 'su hilo, ya abierto'}")
+                 "enviado": True, "hilo_de": general.nombre},
+                f"{fila['ref']} → «{r['hilo']}»{donde}: {'hilo nuevo, de ' + general.nombre if r['nuevo'] else 'su hilo, ya abierto'}")
 
     hilo, creado, problema = _llevar(ctx, tel, destino, fila, nuevo=nuevo, primero=primero)
     if hilo is None:
@@ -205,6 +222,53 @@ def llevar(ctx, ref: str, *, nuevo: bool = False, donde: bool = False, texto: st
     modo = "abierto con el agente trabajándolo" if con_agente else "enviado" if enviar else "escrito, sin enviar"
     return ({"ref": fila["ref"], "texto": texto, "destino": hilo.nombre, "creado": creado,
              "enviado": enviar or con_agente}, f"{fila['ref']} → «{hilo.nombre}»{' (nuevo)' if creado else ''}: {modo}")
+
+
+def _a_la_unidad(ctx, tel: _comun.Telar, unidad: str, suyo, fila: dict, *, texto: str, primero: str, donde: bool,
+                 enviar: bool) -> tuple[dict, str]:
+    """Una tarea cuya unidad no tiene un hilo abierto aquí (`suyo`, el que da telar.hilo_unidad, o None): lo mismo que un
+    pedido a `proyecto:<ruta>`. Uno cerrado se retoma con `primero` como su primer mensaje, o le llega por el bus si vive en
+    otra máquina, que lo retoma; si no hay ninguno se le abre el suyo (telar.ordenes.proyectos.abrir), que arranca con el
+    mensaje de siempre y `texto` después. Lo que devuelve, como `llevar`."""
+    from telar import bus as mod_bus
+    from telar.ordenes.proyectos import abrir
+    from telar.servicios import ErrorDeServicio, actuar
+
+    datos = {"ref": fila["ref"], "texto": texto, "destino": suyo.hilo if suyo else "",
+             **({"maquina": suyo.maquina} if suyo and suyo.maquina else {})}
+    en = f" (en {suyo.maquina})" if suyo and suyo.maquina else ""
+    if donde:
+        return ({**datos, "vivo": bool(suyo and suyo.vive), "ruta": fila.get("ruta", ""), "proyecto": unidad,
+                 "nuevo": suyo is None},
+                f"{fila['ref']} → " + (f"«{suyo.hilo}»{en or ' (habría que retomarlo)'}" if suyo
+                                       else f"un hilo nuevo, el de {unidad} (habría que abrirlo)"))
+    if suyo is not None and suyo.maquina and mod_bus.hay_bus(ctx.config):
+        r = actuar._por_el_bus(ctx, suyo.hilo, suyo.maquina, texto)
+        return ({**datos, "creado": False, "enviado": True, **({"retomado": True} if r.como == "retomado" else {}),
+                 **({"aviso": r.aviso} if r.aviso else {})},
+                f"{fila['ref']} → «{suyo.hilo}» en {suyo.maquina}: en su casilla (bus)")
+    if tel.mux is None or not tel.viva:
+        raise ErrorDeServicio(tel.aviso or "la sesión no está viva: primero telar tejer", 409)
+    lo_pedido = primero if suyo is not None else texto
+    try:
+        r = abrir(ctx, tel, unidad, pedido=lo_pedido)
+        if r["hecho"] == "abierto" and not ctx.config.agente.nombre:
+            # sin agente que arranque con ello, se le escribe a la terminal nueva
+            from telar import dormir
+
+            hilo = next(h for h in tel.mux.hilos() if h.nombre == r["hilo"])
+            dormir.escribir(ctx.config, tel, hilo, lo_pedido, enviar=enviar)
+            return ({**datos, "destino": r["hilo"], "creado": True, "enviado": enviar},
+                    f"{fila['ref']} → «{r['hilo']}» (nuevo)")
+    except ValueError as e:
+        raise ErrorDeServicio(str(e), 404) from e
+    except (ErrorDeMux, ErrorDeAgente) as e:
+        raise ErrorDeServicio(f"no pude abrir el hilo de {unidad}: {e}", 502) from e
+    creado = r["hecho"] == "abierto"
+    return ({**datos, "texto": lo_pedido, "destino": r["hilo"], "creado": creado, "enviado": True,
+             **({} if creado else {"retomado": True})},
+            f"{fila['ref']} → «{r['hilo']}»"
+            + (" (nuevo): abierto con el agente trabajándolo" if creado else f"{en}: retomado"))
 
 
 def _buscar(ctx, tel: _comun.Telar, ref: str, *, proveedor: str = "") -> dict | None:
@@ -484,12 +548,12 @@ def _llevar(
     elif fila.get("proyecto"):
         # una tarea sin hilo que dice cuál es su proyecto: el nuevo trabaja en esa carpeta, no en la raíz
         ruta = tel.raiz / fila["proyecto"]
-    carpeta_hilo = ruta if ruta is not None and ruta.is_dir() else None
+    carpeta_hilo = hilo_unidad.carpeta(ctx.config, ruta)
     lanz = None
     try:
         if ctx.config.agente.nombre:
             lanz = lanzar.nuevo(ctx.config, nombre, carpeta_hilo, primero)
-        abierto = tel.mux.crear(nombre, ruta=lanz.carpeta if lanz else ruta,
+        abierto = tel.mux.crear(nombre, ruta=lanz.carpeta if lanz else carpeta_hilo,
                                 comando=lanz.comando if lanz else None)
     except (ErrorDeMux, ErrorDeAgente) as e:
         return None, False, f"no pude abrir un hilo: {e}"
@@ -523,8 +587,11 @@ def _retomar(ctx, tel: _comun.Telar, destino: Hilo, primero: str) -> tuple[Hilo 
     else:
         if not destino.sesiones or not ctx.config.agente.nombre:
             return None, ""
+        from telar import novedades
+
+        primero = novedades.con_nota(ctx, tel, destino, primero)
         try:
-            lanz = lanzar.para_hilo(ctx.config, destino.nombre, destino.ruta if destino.ruta and destino.ruta.is_dir() else None,
+            lanz = lanzar.para_hilo(ctx.config, destino.nombre, hilo_unidad.carpeta(ctx.config, destino.ruta),
                                     mensaje=primero)
             if lanz is None or not lanz.retoma:
                 return None, ""

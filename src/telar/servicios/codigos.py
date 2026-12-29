@@ -71,13 +71,17 @@ def _es_tarea(codigo: str) -> bool:
             or tarea.FORMA_CON_PREFIJO.fullmatch(codigo) is not None)
 
 
-def _de_proyecto(ctx, codigo: str, alias) -> dict | None:
+def _de_proyecto(ctx, codigo: str, alias, ids=None) -> dict | None:
     """La tarea de proyecto de la copia de aquí con ese id, o la que se llamaba así antes de mudarse (`antes`; `alias()` da
-    los de telar.tareas_de_carpeta.alias): su dirección, su título y su estado. None si no es de ninguna."""
+    los de telar.tareas_de_carpeta.alias): su dirección, su título y su estado. None si no es de ninguna. `ids()`, si va:
+    los de todas las de aquí y sus alias (telar.tareas_de_carpeta.ids), leídos una vez para todos los códigos de un hilo,
+    que así no buscan uno por uno en cada carpeta de tareas los que no son de ninguna."""
     from telar import tareas_de_carpeta
     from telar.servicios import tipos as servicio_tipos
 
     try:
+        if ids is not None and codigo not in ids():
+            return None
         if tareas_de_carpeta.buscar(ctx.config, codigo):
             id = codigo
         elif len(nuevos := alias().get(codigo, [])) == 1:
@@ -167,6 +171,7 @@ def _aqui(ctx, hilo: str, *, codigo: str, buscar: str, de_otra: bool) -> Codigos
     from telar.tipos import tarea as tarea_mod
 
     alias = functools.cache(lambda: tareas_de_carpeta.alias(ctx.config))
+    ids = functools.cache(lambda: tareas_de_carpeta.ids(ctx.config))
     indice, tareas_en = _tareas(ctx)
     salida.tareas_en = tareas_en
     definidos = c.defs if c else {}
@@ -183,7 +188,7 @@ def _aqui(ctx, hilo: str, *, codigo: str, buscar: str, de_otra: bool) -> Codigos
                 return {"tipo": "tarea", "direccion": f"tarea:{codigo}", "titulo": t.titulo, "estado": t.estado}
             except Exception:  # noqa: BLE001 - no está en la carpeta única: puede ser una que se mudó
                 pass
-        if (suya := _de_proyecto(ctx, codigo, alias)) is not None:
+        if (suya := _de_proyecto(ctx, codigo, alias, ids)) is not None:
             return suya
         if indice is None and tareas_en and codigo.startswith(tarea_mod.PREFIJO):
             return {"tipo": "tarea", "direccion": f"tarea:{codigo}"}

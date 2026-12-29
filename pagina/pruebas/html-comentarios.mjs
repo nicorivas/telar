@@ -9,6 +9,8 @@
 //   lado del archivo, marcado `"sobre": "dibujado"`, con la línea del archivo;
 // · el tramo comentado se ve resaltado en el iframe (Custom Highlight API) con su número, sin tocar el DOM del .html, y
 //   con los colores del tema que se ve (cambiarlo los cambia); un clic en el número abre su hilo en la barra;
+// · uno resuelto no deja resaltado ni número (sigue en la lista, plegado; abierto desde ahí se ve su tramo), su tramo se
+//   comenta de nuevo, y reabrirlo lo vuelve a marcar;
 // · lo que dibujó un script desde sus datos se ancla en el archivo; lo que calculó (una suma) no se puede comentar, y se dice;
 // · la tecla c en el iframe comenta, y ⎋ cierra lo abierto y después el visor;
 // · editar el archivo: el hilo se reubica (otra línea) y sigue resaltado; si la cita desaparece, queda «sin ancla»;
@@ -335,6 +337,55 @@ try {
         await p.click('.estado-documento [data-accion="doc-atras"]');
         const h = await marcoDe(p);
         assert.equal(await h.textContent('h1'), 'Con enlace');
+        await p.click('.doc-barra [data-accion="doc-cerrar"]');
+    });
+
+    await revisar('un resuelto no deja marca: su tramo se comenta de nuevo, y reabrirlo la vuelve a dibujar', async () => {
+        const doc = path.join(raiz, 'planes', 'corto.html'), lado = path.join(raiz, 'planes', '.corto.html.marginalia.json');
+        const suyos = () => JSON.parse(readFileSync(lado, 'utf8')).hilos;
+        writeFileSync(doc, '<!doctype html><meta charset="utf-8"><body><h1>Plan corto</h1><p>Empieza en marzo.</p><p id="total">listo</p></body>');
+        await p.evaluate(() => window.telar.mostrar('arch:planes/corto.html'));
+        const g = await marcoDe(p);
+        const marcados = async n => {
+            await g.waitForFunction(k => document.querySelectorAll('#telar-comentar-capa span').length === k, n, { timeout: 5000 });
+            return Object.values(await resaltados(g)).flat();
+        };
+        const comentar = async (texto, id) => {
+            await seleccionar(g, 'Plan corto');
+            await p.click('.coment-flota [data-coment="comentar"]');
+            await escribir(p, texto);
+            await p.waitForSelector(`.coment-fila.activa[data-hilo="${id}"]`, { timeout: 5000 });
+        };
+        await comentar('otro título', 'h1');
+        assert.deepEqual(await marcados(1), ['Plan corto']);
+        // resolverlo: se cierra, y se van su resaltado y su número; en la lista, plegado
+        await p.click('.coment-tarjeta [data-coment="resolver"]');
+        assert.deepEqual(await marcados(0), []);
+        await p.waitForSelector('.coment-resueltos .coment-fila[data-hilo="h1"]', { state: 'attached', timeout: 5000 });
+        assert.equal(await p.isVisible('.coment-fila[data-hilo="h1"]'), false, 'plegado');
+        const ancla = suyos()[0].ancla;
+        // un clic en el tramo no lo abre
+        await g.click('h1');
+        await p.waitForTimeout(200);
+        assert.equal(await p.$('.coment-tarjeta'), null);
+        // abrirlo desde la lista muestra su tramo; cerrarlo lo quita
+        await p.click('.coment-resueltos > summary');
+        await p.click('.coment-fila[data-hilo="h1"]');
+        assert.deepEqual(await marcados(1), ['Plan corto']);
+        await p.click('.coment-tarjeta [data-coment="cerrar"]');
+        assert.deepEqual(await marcados(0), []);
+        // el mismo tramo, un hilo nuevo; el resuelto, como estaba
+        await comentar('más corto', 'h2');
+        assert.deepEqual(await marcados(1), ['Plan corto']);
+        assert.deepEqual(await numeros(g), ['1']);
+        assert.deepEqual(suyos().map(h => [h.id, h.estado, h.ancla.cita]), [['h1', 'resuelto', 'Plan corto'], ['h2', 'abierto', 'Plan corto']]);
+        assert.deepEqual(suyos()[0].ancla, ancla);
+        // reabrirlo lo vuelve a marcar, también cerrado
+        await p.click('.coment-fila[data-hilo="h1"]');
+        await p.click('.coment-tarjeta [data-coment="reabrir"]');
+        await p.waitForFunction(() => !document.querySelector('.coment-resueltos'), null, { timeout: 5000 });
+        await p.click('.coment-tarjeta [data-coment="cerrar"]');
+        assert.deepEqual(await marcados(2), ['Plan corto', 'Plan corto']);
         await p.click('.doc-barra [data-accion="doc-cerrar"]');
     });
 

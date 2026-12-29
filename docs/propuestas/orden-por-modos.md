@@ -73,7 +73,7 @@ preguntas.
      distinguen por su ícono y el puesto va en violeta, como la vista que se ve de una pantalla; el mundo, por su color: su
      nombre y la línea bajo la cabecera. Táctica lleva el único número junto a su ícono cuando no es la que se ve. Lo que
      cambia cada modo (lo que se ve, las filas de DASHBOARD, la barra, la terminal, los avisos), Todo con su buscador
-     (`componentes/todo.ts`: lo de los otros mundos se cuenta y va al final, no se esconde), las escenas del mundo y cómo se
+     (`componentes/todo.ts`; lo de los otros mundos se contaba e iba al final: desde el 26-dic no se ve), las escenas del mundo y cómo se
      pasa de los modos de hoy. Lo que se queda desde ya es el horario de un mundo (`leerTramo`, `mundoAhora` en
      `componentes/modos-mundos.ts`, con su prueba): `[mundos.<n>] horario = "lun-vie 9:00-19:00"` (o una lista), `[mundos]
      fuera` para lo de fuera de todo horario (sin eso, ambos), y un cambio a mano dura hasta el próximo cambio del
@@ -87,7 +87,7 @@ preguntas.
    - **(b) hecha** (sin el contenido de estrategia, que entra con su paso 4): los cuatro modos de fábrica en `[modos]`
      (`estandar` es alias de `tactica`; uno propio dice su `base`; `filas` y `mundo` son ajustes nuevos), a la vista en la
      cabecera con ⌥⇧1–4 y ⌥⇧0; poner uno lleva a su vista y la página abre en táctica. El mundo (web/mundo.ts) filtra
-     la barra (con «de personal N» al final de HILOS), lo que espera y el número, las tareas, los proyectos, el día y la
+     la barra (con «de personal N» al final de HILOS, hasta el 26-dic), lo que espera y el número, las tareas, los proyectos, el día y la
      línea del día; los eventos dicen su mundo por su área (`[proveedores.<n>] area`).
    - **La banda** (17-nov, lo pidió la persona: la cabecera tenía demasiado): los modos y el mundo pasan a un segundo
      nivel de la cabecera, de borde a borde (la variante B, con el mundo como botón y su menú, sin las opciones a la

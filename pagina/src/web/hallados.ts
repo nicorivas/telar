@@ -3,10 +3,8 @@
 // documentos del grafo). Lo usan las dos búsquedas de la página: Todo (vistas/dashboard/todo.ts), que la pide entera y
 // la muestra por fuente, y ⌘K (web/buscador.ts), que mientras se escribe pide solo esas tres, en un solo pedido por cada
 // cosa escrita. El pedido es el mismo (cli.buscar) y el orden lo da telar: lo que lo tiene en el título primero, lo que
-// ya pasó al final y, con `primero` (el mundo puesto), lo de ese mundo antes que lo de los otros. Aquí no se puntúa nada.
-// ⌘K, que se abre en cualquier momento a la vista de quien mire la pantalla, no muestra lo de otro mundo mientras uno
-// filtra (`ve`; con ambos o en el modo todo, todo): lo de otro mundo se busca en Todo, donde va al final y dice de cuál es.
-// Lo de un agente que pide esconderse fuera de su mundo (`ajeno`: lo de la carpeta de uno que declara su mundo), ni en todo.
+// ya pasó al final. Aquí no se puntúa nada.
+// ⌘K y Todo encuentran solo lo del mundo puesto (se le pide así a telar, y `ve` lo revisa); con ambos, todo.
 
 import * as cli from '../cli';
 import * as ui from './ui';
@@ -47,6 +45,10 @@ export function cuandoCorto(iso: string): string {
     return a && m && dd ? `${Number(dd)}-${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(m) - 1] ?? m}` : '';
 }
 
+/** Lo que va al final de una cosa hallada: de lo que ya pasó, su estado; de una tarea pospuesta, desde qué día se muestra; de lo
+ *  demás, cuándo. */
+export const cuandoDe = (h: cli.JsonHallado): string => (h.pasada && h.estado ? h.estado : h.datos?.desde ? `desde el ${cuandoCorto(h.datos.desde)}` : cuandoCorto(h.cuando));
+
 /** Cuántos de cada fuente se le piden a telar por cada cosa escrita en ⌘K (el buscador muestra hasta ocho por grupo). */
 export const POR_PEDIDO = 8;
 
@@ -62,15 +64,10 @@ export const EN_K = [
 /** Lo que usan las fuentes de telar en ⌘K; las pruebas lo cambian (pruebas/buscador.mjs). */
 export interface DeHallados {
     buscar: typeof cli.buscar;
-    /** el mundo cuyo contenido va primero ('' con ambos) */
-    primero: () => string;
-    /** el nombre de un mundo, para decir de cuál es uno de los otros */
-    nombreMundo: (clave: string) => string;
-    /** si lo de ese mundo se ve con el puesto (web/mundo.ts, `seVe`): lo de otro mundo no sale en ⌘K, que está a la vista
-     *  de quien mira la pantalla; se busca en Todo («buscar en todo», la última fila), que lo pone al final */
+    /** el mundo puesto ('' con ambos): se busca solo en él */
+    puesto: () => string;
+    /** si lo de ese mundo se ve con el puesto (web/mundo.ts, `seVe`): lo de otro mundo no sale */
     ve: (mundo: string | undefined) => boolean;
-    /** si es de un agente que pide esconderse fuera de su mundo, con otro puesto (web/mundo.ts, `deAgenteAjeno`): no sale, ni en el modo todo */
-    ajeno: (h: cli.JsonHallado) => boolean;
     preparar: () => unknown;
     /** si telar no alcanzó a leer una fuente (viene `tarde` y sin nada): cuántas veces más preguntar, y cada cuánto */
     reintentos: number;
@@ -78,36 +75,33 @@ export interface DeHallados {
 }
 
 /** Una cosa hallada, como fila del buscador: su título y un detalle corto (de una tarea, su número, su proyecto y cuándo
- *  vence, o su estado si ya pasó; de lo demás, dónde vive), y de qué mundo es, si es de otro que el puesto. Abrirla es
- *  lo mismo que en Todo. */
-export function resultadoDe(h: cli.JsonHallado, primero: string, nombreMundo: (clave: string) => string = c => c): Resultado {
+ *  vence, o su estado si ya pasó; de lo demás, dónde vive). Abrirla es lo mismo que en Todo. */
+export function resultadoDe(h: cli.JsonHallado): Resultado {
     const donde = h.donde || h.datos?.ruta_abs || '';
-    const otro = !!primero && !!h.mundo && h.mundo !== primero;
-    const partes = h.fuente === 'tareas' ? [h.id, donde, h.pasada && h.estado ? h.estado : cuandoCorto(h.cuando)] : [donde];
-    return { titulo: h.titulo, icono: deFuente(h.fuente)[0], detalle: [...partes, otro ? nombreMundo(h.mundo) : ''].filter(Boolean).join(' · '),
+    const partes = h.fuente === 'tareas' ? [h.id, donde, cuandoDe(h)] : [donde];
+    return { titulo: h.titulo, icono: deFuente(h.fuente)[0], detalle: partes.filter(Boolean).join(' · '),
         abrir: () => abrirHallado(h) };
 }
 
 /** Cuánto vale lo que telar contestó para algo escrito (ms): dentro, escribirlo de nuevo no vuelve a preguntar. */
 const VIGENCIA = 5000;
 
-/** Una respuesta de telar para lo escrito, con el mundo que se pidió primero. */
-interface Ronda { datos: cli.JsonBusqueda; primero: string }
-
 /** El pedido que comparten las fuentes de ⌘K: uno por cada cosa escrita, con las tres fuentes, aunque lo pidan las
  *  tres (el buscador les pregunta a todas a la vez). Si alguna vino `tarde` y sin nada, la ronda siguiente, tras la
  *  pausa, pregunta solo por esas; también una vez para todas. Recuerda las últimas pocas cosas escritas, unos segundos
  *  (lo de una anterior que sigue reintentando no borra lo último), salvo lo que falló. */
 class Pedido {
-    private readonly rondas = new Map<string, { desde: number; suyas: Promise<Ronda>[] }>();
+    private readonly rondas = new Map<string, { desde: number; suyas: Promise<cli.JsonBusqueda>[] }>();
     constructor(private readonly d: DeHallados) {}
 
-    ronda(q: string, vez: number): Promise<Ronda> {
-        let de = this.rondas.get(q);
+    ronda(q: string, vez: number): Promise<cli.JsonBusqueda> {
+        // otro mundo puesto es otra búsqueda
+        const clave = `${this.d.puesto()}|${q}`;
+        let de = this.rondas.get(clave);
         // lo de hace rato no vale (al volver a abrir ⌘K, lo de ahora): solo la primera ronda dice desde cuándo
         if (!de || (!vez && Date.now() - de.desde > VIGENCIA)) {
-            this.rondas.delete(q);
-            this.rondas.set(q, de = { desde: Date.now(), suyas: [] });
+            this.rondas.delete(clave);
+            this.rondas.set(clave, de = { desde: Date.now(), suyas: [] });
             for (const viejo of [...this.rondas.keys()].slice(0, -4)) this.rondas.delete(viejo);
         }
         const { suyas } = de;
@@ -119,49 +113,47 @@ class Pedido {
         return nueva;
     }
 
-    private async pedir(q: string, vez: number, antes: Promise<Ronda>[]): Promise<Ronda> {
+    private async pedir(q: string, vez: number, antes: Promise<cli.JsonBusqueda>[]): Promise<cli.JsonBusqueda> {
         let fuentes: string[] = EN_K.map(k => k.fuente);
         if (vez) {
             if (!antes[vez - 1]) throw new Error('lo escrito ya venció');   // de una consulta vieja: el buscador la descarta
-            const previa = (await antes[vez - 1]).datos;
+            const previa = await antes[vez - 1];
             fuentes = previa.fuentes.filter(f => f.tarde && !f.hallados.length).map(f => f.clave);
             await new Promise(ok => setTimeout(ok, this.d.pausa));
         }
-        const primero = this.d.primero();
-        const r = await this.d.buscar(q, POR_PEDIDO, false, primero, fuentes, true);
+        const r = await this.d.buscar(q, POR_PEDIDO, false, this.d.puesto(), fuentes, true);
         if (!r.datos) throw new Error(r.error ?? 'no se pudo buscar');
-        return { datos: r.datos, primero };
+        return r.datos;
     }
 }
 
 /** Las fuentes remotas de ⌘K que pregunta a telar: los proyectos, las tareas y los documentos del grafo, cada una en su
- *  grupo y en el orden en que vienen (los de los otros mundos, al final, y solo si el puesto los deja ver: `ve`), con un solo `GET /buscar` por cada cosa
+ *  grupo y en el orden en que vienen, solo las del mundo puesto (`ve`), con un solo `GET /buscar` por cada cosa
  *  escrita (Pedido). Al abrirse la ventana, que telar empiece a leer (como al abrir Todo). Si telar no alcanzó a leer
  *  una, se vuelve a preguntar por ella unas veces; una respuesta que no sirve (falla) es un error, y el buscador no
  *  muestra nada de ella. Una fuente que esa máquina no tiene (sin tareas, o sin módulo que liste documentos) no
  *  muestra nada. */
 /** La de un tipo de objeto de un módulo que pide salir en ⌘K (`[objetos.<tipo>] buscador`: los chats de whatsapp), en su
- *  grupo, después de las de telar: un pedido propio por cada cosa escrita, con el mundo puesto primero; lo de otro mundo
+ *  grupo, después de las de telar: un pedido propio por cada cosa escrita, en el mundo puesto; lo de otro
  *  (el que dice el objeto, `campos.mundo`) no sale, como en las demás. Abrirlo es abrir su objeto: su vista, con sus
  *  acciones (marcar un chat de foco). */
 export function fuenteDeObjetos(tipo: string, plural: string, orden: number, o: Partial<DeHallados> = {}): Fuente {
     const d: DeHallados = {
-        buscar: cli.buscar, primero: () => mundo.puesto().mundo, preparar: () => undefined,
-        nombreMundo: c => mundo.declarados().find(m => m.clave === c)?.nombre ?? c, ve: mundo.seVe, ajeno: mundo.deAgenteAjeno, reintentos: 3, pausa: 1000, ...o,
+        buscar: cli.buscar, puesto: () => mundo.puesto().mundo, preparar: () => undefined,
+        ve: mundo.seVe, reintentos: 3, pausa: 1000, ...o,
     };
     const fuente = `objeto:${tipo}`;
     return {
         clave: fuente, nombre: plural, orden, color: deFuente(fuente)[1], remota: true,
         resultados: async (q: string) => {
             for (let vez = 0; ; vez++) {
-                const primero = d.primero();
-                const r = await d.buscar(q, POR_PEDIDO, false, primero, [fuente], true);
+                const r = await d.buscar(q, POR_PEDIDO, false, d.puesto(), [fuente], true);
                 if (!r.datos) throw new Error(r.error ?? 'no se pudo buscar');
                 const f = r.datos.fuentes.find(x => x.clave === fuente);
                 if (!f) return [];
                 if (f.tarde && !f.hallados.length && vez < d.reintentos) { await new Promise(ok => setTimeout(ok, d.pausa)); continue; }
                 if (f.falla && !f.hallados.length) throw new Error(f.falla);
-                return f.hallados.filter(h => d.ve(h.mundo) && !d.ajeno(h)).map(h => resultadoDe(h, primero, d.nombreMundo));
+                return f.hallados.filter(h => d.ve(h.mundo)).map(resultadoDe);
             }
         },
     };
@@ -169,8 +161,8 @@ export function fuenteDeObjetos(tipo: string, plural: string, orden: number, o: 
 
 export function fuentesDeTelar(o: Partial<DeHallados> = {}): Fuente[] {
     const d: DeHallados = {
-        buscar: cli.buscar, primero: () => mundo.puesto().mundo, preparar: () => cli.prepararBusqueda(),
-        nombreMundo: c => mundo.declarados().find(m => m.clave === c)?.nombre ?? c, ve: mundo.seVe, ajeno: mundo.deAgenteAjeno, reintentos: 3, pausa: 1000, ...o,
+        buscar: cli.buscar, puesto: () => mundo.puesto().mundo, preparar: () => cli.prepararBusqueda(),
+        ve: mundo.seVe, reintentos: 3, pausa: 1000, ...o,
     };
     const pedido = new Pedido(d);
     return EN_K.map((k, i): Fuente => ({
@@ -179,12 +171,12 @@ export function fuentesDeTelar(o: Partial<DeHallados> = {}): Fuente[] {
         preparar: i ? undefined : d.preparar,
         resultados: async (q: string) => {
             for (let vez = 0; ; vez++) {
-                const { datos, primero } = await pedido.ronda(q, vez);
+                const datos = await pedido.ronda(q, vez);
                 const f = datos.fuentes.find(x => x.clave === k.fuente);
                 if (!f) return [];   // esta máquina no la tiene
                 if (f.tarde && !f.hallados.length && vez < d.reintentos) continue;
                 if (f.falla && !f.hallados.length) throw new Error(f.falla);
-                return f.hallados.filter(h => d.ve(h.mundo) && !d.ajeno(h)).map(h => resultadoDe(h, primero, d.nombreMundo));
+                return f.hallados.filter(h => d.ve(h.mundo)).map(resultadoDe);
             }
         },
     }));

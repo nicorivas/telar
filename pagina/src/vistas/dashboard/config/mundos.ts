@@ -145,16 +145,15 @@ const nombreEnColor = (clave: string): string => {
 /** Qué pasa con un agente fuera de su mundo (`fuera_de_su_mundo` en su agente.toml), en palabras: lo que dice cada
  *  opción del selector de la grilla. */
 export const FUERA: Record<cli.FueraDeSuMundo, { texto: string; ayuda: (mundo: string) => string }> = {
-    'al-final': { texto: 'al final', ayuda: m => `con otro mundo puesto, la barra no lo muestra; ⌘K, la vista de agentes y la instrucción, solo en el modo todo, al final (el de fábrica). Lo de ${m}` },
-    esconder: { texto: 'esconder', ayuda: m => `con otro mundo puesto no sale en ninguna parte, ni en el modo todo: ni él, ni sus hilos, ni lo que espera de él, ni lo de su carpeta; solo aquí, para configurarlo. Lo de ${m}` },
+    esconder: { texto: 'esconder', ayuda: m => `con otro mundo puesto no sale en ninguna parte, como todo lo de otro mundo; solo aquí, para configurarlo (el de fábrica). Lo de ${m}` },
     ver: { texto: 'ver', ayuda: m => `sale en todos los mundos, como uno sin clasificar (lo suyo sigue siendo de ${m})` },
 };
 
-/** Qué pasa con un agente fuera de su mundo: se elige una de las tres; un clic escribe su agente.toml. Uno sin mundo sale en
+/** Qué pasa con un agente fuera de su mundo: se elige una de las dos; un clic escribe su agente.toml. Uno sin mundo sale en
  *  todos: no tiene qué elegir. */
 export function selectorFuera(a: cli.JsonAgenteMundo): string {
     if (!a.mundo) return '<span class="dim" title="sin mundo: sale en todos">—</span>';
-    const elegido = a.fuera_de_su_mundo ?? 'al-final';
+    const elegido = a.fuera_de_su_mundo === 'ver' ? 'ver' : 'esconder';
     return elegirUna({ nombre: `${a.nombre}, fuera de su mundo`, elegida: `${a.clave} ${elegido}`, accion: 'mundo-agente-fuera',
         opciones: cli.FUERAS.map(f => ({ valor: `${a.clave} ${f}`, texto: FUERA[f].texto,
             ayuda: `${a.nombre}: ${FUERA[f].ayuda(a.mundo)}${f === elegido ? '' : ' · un clic lo escribe en su agente.toml'}` })) });
@@ -205,6 +204,7 @@ const CAMPOS: { clave: cli.CampoMundo; nombre: string; ayuda: string }[] = [
     { clave: 'color', nombre: 'color', ayuda: 'su tinta en la página' },
     { clave: 'tema', nombre: 'tema', ayuda: 'los colores de la página mientras rige: le gana al tema del modo' },
     { clave: 'arte', nombre: 'arte', ayuda: 'el dibujo animado de su tarjeta en la ventana de mundos (⌘M)' },
+    { clave: 'interlocutor', nombre: 'interlocutor', ayuda: 'el agente con que hablas en él: el único que la barra muestra siempre, y el que abre «interlocutor:»' },
     { clave: 'modos', nombre: 'modos', ayuda: 'los de la banda de modos que tiene mientras rige; el primero es al que entra la página' },
     { clave: 'etiquetas', nombre: 'etiquetas', ayuda: 'un hilo con una de estas es de este mundo, viva donde viva' },
     { clave: 'areas', nombre: 'áreas', ayuda: 'lo de antes: una tarea que todavía dice una de estas áreas es de este mundo' },
@@ -342,6 +342,10 @@ export const mundosSeccion: FabricaSeccion = ctx => {
                 editable: { tipo: 'lista', nombre: 'color', ayuda: campoDe('color').ayuda, vacio: `por orden: ${m.color}`,
                     valores: d.tintas.map(c => ({ valor: c, tinta: c, ...deOtro(c) ? { ayuda: `la de ${deOtro(c)}` } : {} })) },
                 valor: () => suyo()?.color_propio ?? '', guardar: v => mundo.ajustar(m.nombre, { color: v || null }) };
+            todos[`${m.nombre} interlocutor`] = {
+                editable: { tipo: 'lista', nombre: 'interlocutor', ayuda: campoDe('interlocutor').ayuda, vacio: 'ninguno',
+                    valores: d.agentes.map(a => ({ valor: a.clave, nombre: a.nombre })) },
+                valor: () => suyo()?.interlocutor ?? '', guardar: v => mundo.ajustar(m.nombre, { interlocutor: v || null }) };
             // las listas, separadas por coma; lo que ya es de otro mundo, se dice antes de mandar
             const listas = {
                 etiquetas: 'un hilo con una de estas es de este mundo, viva donde viva: le ganan a su carpeta. Separadas por coma',
@@ -370,7 +374,7 @@ export const mundosSeccion: FabricaSeccion = ctx => {
         /** el nombre de uno que se elige abajo, y lo que hay ahora */
         const fila = (campo: string, hay: string, fijas: { accion: string; icono: string; ayuda: string; datos: Record<string, string> }[] = []) =>
             item({ titulo: campoDe(campo).nombre, inicio: [null], sufijo: [{ texto: hay, tono: 'tenue' }], ayuda: campoDe(campo).ayuda, fijas });
-        return campos.filas([`${m.nombre} color`, `${m.nombre} etiquetas`, `${m.nombre} rutas`,
+        return campos.filas([`${m.nombre} color`, `${m.nombre} interlocutor`, `${m.nombre} etiquetas`, `${m.nombre} rutas`,
             // las áreas son lo de antes: se ven mientras queden (para quitarlas), y no se ofrecen
             ...m.areas.length ? [`${m.nombre} areas`] : []])
             + fila('tema', m.tema ? nombreTema(m.tema) : 'el del modo', m.tema ? [{ accion: 'config', icono: I.editar, datos: { valor: `temas:${m.tema}` },
@@ -532,7 +536,7 @@ export const mundosSeccion: FabricaSeccion = ctx => {
                 }
                 case 'mundo-agentes-ver': verMundo = valor === AMBOS ? '' : valor; seccion.pintar(); return true;
                 case 'mundo-agente-fuera': {
-                    // «<agente> <al-final|esconder|ver>»: se escribe en su agente.toml y se sube; la página lo aplica al tiro
+                    // «<agente> <esconder|ver>»: se escribe en su agente.toml y se sube; la página lo aplica al tiro
                     const i = valor.lastIndexOf(' ');
                     const f = valor.slice(i + 1) as cli.FueraDeSuMundo;
                     if (i > 0 && cli.FUERAS.includes(f)) guardo(await mundo.ponerFueraDeSuMundo(valor.slice(0, i), f));

@@ -23,7 +23,6 @@ assert.ok(seVeEn('trabajo', 'trabajo'));
 assert.ok(!seVeEn('personal', 'trabajo'));
 assert.ok(seVeEn('', 'trabajo'), 'sin clasificar: en todos');
 assert.ok(seVeEn('personal', ''), 'ambos: todos');
-assert.ok(seVeEn('personal', 'trabajo', true), 'en todo el mundo ordena y no esconde');
 
 // 2. por qué: la etiqueta de su hilo, la ruta que calza con su carpeta, o nada
 assert.match(porQue({ clave: 'vigia', mundo: 'trabajo', por: 'etiqueta', valor: 'oficina' }), /etiqueta «oficina» de su hilo/);
@@ -66,8 +65,8 @@ assert.match(nombreNuevo('trabajo', ['trabajo']), /ya hay/);
 for (const malo of ['mi mundo', 'a.b', 'a/b', 'a,b', 'x:y', '', 'x"y']) assert.notEqual(nombreNuevo(malo, []), '', malo);
 for (const de of ['sin-clasificar', 'fuera']) assert.match(nombreNuevo(de, []), /es de telar/);
 
-// 4. qué pasa con un agente fuera de su mundo (`fuera_de_su_mundo` en su agente.toml), en la grilla de ⚙ mundos: las tres,
-// la elegida marcada (sin la línea, al-final); uno sin mundo no tiene qué elegir. Un clic escribe por `PUT
+// 4. qué pasa con un agente fuera de su mundo (`fuera_de_su_mundo` en su agente.toml), en la grilla de ⚙ mundos: las dos,
+// la elegida marcada (sin la línea, o con el «al-final» de antes, esconder); uno sin mundo no tiene qué elegir. Un clic escribe por `PUT
 // /mundos/agentes/<clave>` y lo que vuelve se aplica al tiro: `fueraDe` lo dice
 {
     globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
@@ -77,24 +76,24 @@ for (const de of ['sin-clasificar', 'fuera']) assert.match(nombreNuevo(de, []), 
     const C = require(salidaC);
     const jardin = { clave: 'jardin', nombre: 'Jardín', carpeta: 'agentes/jardin/', mundo: 'personal', por: 'agente.toml', valor: '' };
     const elegido = h => [...h.matchAll(/aria-pressed="(true|false)" data-accion="mundo-agente-fuera" data-valor="([^"]+)"/g)].filter(m => m[1] === 'true').map(m => m[2]);
-    assert.deepEqual(elegido(C.selectorFuera(jardin)), ['jardin al-final'], 'sin la línea, al-final');
-    const h = C.selectorFuera({ ...jardin, fuera_de_su_mundo: 'esconder' });
-    assert.deepEqual(elegido(h), ['jardin esconder']);
-    assert.deepEqual([...h.matchAll(/data-valor="jardin ([a-z-]+)"/g)].map(m => m[1]), ['al-final', 'esconder', 'ver'], 'las tres, en ese orden');
-    assert.match(h, />al final</);
-    assert.match(h, /ni en el modo todo/, 'esconder dice qué hace');
+    assert.deepEqual(elegido(C.selectorFuera(jardin)), ['jardin esconder'], 'sin la línea, esconder');
+    assert.deepEqual(elegido(C.selectorFuera({ ...jardin, fuera_de_su_mundo: 'al-final' })), ['jardin esconder'], 'el valor de antes, de un telar sin actualizar');
+    const h = C.selectorFuera({ ...jardin, fuera_de_su_mundo: 'ver' });
+    assert.deepEqual(elegido(h), ['jardin ver']);
+    assert.deepEqual([...h.matchAll(/data-valor="jardin ([a-z-]+)"/g)].map(m => m[1]), ['esconder', 'ver'], 'las dos, en ese orden');
+    assert.match(h, /no sale en ninguna parte/, 'esconder dice qué hace');
     assert.doesNotMatch(C.selectorFuera({ ...jardin, mundo: '' }), /mundo-agente-fuera/, 'sin mundo: sale en todos, nada que elegir');
     const pedidos = [];
     globalThis.fetch = async (url, o = {}) => {
         pedidos.push([o.method, String(url).replace(/^.*?(\/mundos)/, '$1'), JSON.parse(o.body ?? 'null')]);
         return { ok: true, status: 200, json: async () => ({ ok: true, mundos: [{ nombre: 'trabajo', color: '', horario: [], areas: [], rutas: [], etiquetas: [], color_propio: '' },
             { nombre: 'personal', color: '', horario: [], areas: [], rutas: [], etiquetas: [], color_propio: '' }], fuera: 'trabajo', tintas: [],
-            agentes: [{ ...jardin, fuera_de_su_mundo: 'esconder' }] }) };
+            agentes: [{ ...jardin, fuera_de_su_mundo: 'ver' }] }) };
     };
-    assert.equal(C.mundo.fueraDe('jardin'), 'al-final');
-    assert.equal(await C.mundo.ponerFueraDeSuMundo('agente:jardin', 'esconder'), '');
-    assert.deepEqual(pedidos, [['PUT', '/mundos/agentes/jardin', { fuera_de_su_mundo: 'esconder' }]], 'un pedido, con la clave de su carpeta');
-    assert.equal(C.mundo.fueraDe('jardin'), 'esconder', 'lo que vuelve se aplica al tiro');
+    assert.equal(C.mundo.fueraDe('jardin'), 'esconder');
+    assert.equal(await C.mundo.ponerFueraDeSuMundo('agente:jardin', 'ver'), '');
+    assert.deepEqual(pedidos, [['PUT', '/mundos/agentes/jardin', { fuera_de_su_mundo: 'ver' }]], 'un pedido, con la clave de su carpeta');
+    assert.equal(C.mundo.fueraDe('jardin'), 'ver', 'lo que vuelve se aplica al tiro');
 }
 
 // 5. las carpetas de la raíz (src/vistas/dashboard/config/mundos-carpetas.ts): un círculo por mundo en cada fila; un clic en un

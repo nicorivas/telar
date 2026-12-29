@@ -104,6 +104,23 @@ class LaPaginaDeLaMaquina(ConCarpeta):
         for malo in ("javascript:alert(1)", "http://a/b", "http://a:8780/pty?x", "ftp://a", 3, ""):
             self.assertEqual(m.validar(foto(web=malo), "laptop")["web"], "", malo)
 
+    def test_la_entrada_va_aparte_y_no_cambia_adonde_se_reenvia(self):
+        puerto, puerta = "http://100.1.2.3:8780", "https://faro.ejemplo.ts.net"
+        m.guardar(self.config, "laptop", json.dumps(foto(web=puerto, entrada=puerta)))
+        self.assertEqual((m.web_de(self.config, "laptop"), m.entrada_de(self.config, "laptop")), (puerto, puerta))
+        for mala in ({}, {"entrada": "javascript:alert(1)"}, {"entrada": 3}):  # sin puerta, o un telar de antes
+            m.guardar(self.config, "laptop", json.dumps(foto(web=puerto, **mala)))
+            self.assertEqual(m.entrada_de(self.config, "laptop"), puerto, mala)
+        self.assertEqual(m.entrada_de(self.config, "otra"), "")
+
+    def test_la_foto_solo_lleva_la_entrada_si_es_otra(self):
+        from types import SimpleNamespace
+
+        tel = SimpleNamespace(hilos=[], sesion="")
+        self.assertEqual(m.foto(tel, maquina="a", web="http://a:1", entrada="https://b")["entrada"], "https://b")
+        for igual in ("", "http://a:1"):
+            self.assertNotIn("entrada", m.foto(tel, maquina="a", web="http://a:1", entrada=igual))
+
     def test_web_de_solo_si_esta_en_linea(self):
         m.guardar(self.config, "laptop", json.dumps(foto(web="http://100.1.2.3:8780")))
         self.assertEqual(m.web_de(self.config, "laptop"), "http://100.1.2.3:8780")
@@ -224,7 +241,7 @@ class SusAgentes(ConCarpeta):
         (carpeta / "agente.toml").write_text('nombre = "Cocina"\nmundo = "personal"\n')
         c = mod_config.desde_dict({"raiz": str(self.base), "agentes": {"carpeta": "agentes"}})
         self.assertEqual(m.agentes_de(c), [{"clave": "cocina", "nombre": "Cocina", "mundo": "personal",
-                                            "fuera_de_su_mundo": "al-final"}])
+                                            "fuera_de_su_mundo": "esconder"}])
         self.assertEqual(m.agentes_de(mod_config.desde_dict({"raiz": str(self.base)})), [], "sin carpeta de agentes, ninguno")
         tel = SimpleNamespace(sesion="faro", hilos=[])
         self.assertEqual(m.foto(tel, maquina="telar", agentes=m.agentes_de(c))["agentes"][0]["mundo"], "personal")

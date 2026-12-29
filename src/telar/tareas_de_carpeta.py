@@ -14,6 +14,7 @@ cualquiera: telar no adivina.
     fuera: [archivo/tareas]            # las que calzan y no son de tareas
     rige: true                         # una nueva dice quién la tiene y qué la cierra (telar.servicios.exigir)
     solo_con_impedimento: [Ana Pérez]  # a quién no se le deja una activa sin decir qué le impide a un agente hacerla
+    hereda_dueno: true                 # la de una persona puede no decir `dueno`, si su unidad tiene un responsable (telar.herencia)
 
 Va en un archivo aparte y no en `perfil.yaml`, que un telar de antes rechaza entero si trae una clave que no conoce. Por lo
 mismo, una clave de aquí que este telar no conoce se ignora. La carpeta de `[tipos.tarea]` nunca es una de estas.
@@ -69,6 +70,9 @@ MINIMO = 5.0
 #: las carpetas que no se recorren, además de las ocultas
 NO_SE_RECORREN = frozenset({"node_modules", "__pycache__", "venv"})
 
+#: los documentos de una carpeta en que una casilla abierta ya no es una tarea (`casillas_sueltas`)
+DOCUMENTOS = ("README.md", "HANDOFF.md")
+
 
 class ErrorDeDeclaracion(ValueError):
     """Lo que declara el repositorio (su `.telar/tareas.yaml`, el prefijo de un README) no se puede usar."""
@@ -86,6 +90,8 @@ class Declaracion:
     #: las personas a las que una tarea activa solo se les deja con su impedimento: para ellas no vale el trabajo propio
     #: (telar.tipos.validar). None si no lo dice: entonces es la persona de la instalación
     solo_con_impedimento: tuple[str, ...] | None = None
+    #: si a una tarea de una persona le basta el responsable de su unidad como `dueno` (telar.herencia)
+    hereda_dueno: bool = False
 
     def nombre_para(self, relativa: str) -> str:
         """El nombre de la carpeta de tareas que le toca a esa carpeta del repositorio («tareas»), si la declaración la
@@ -162,6 +168,9 @@ def declaraciones(config) -> tuple[list[Declaracion], list[str]]:
         exige = str(datos.get("rige") or "").strip().lower()  # el lector deja cada valor como texto
         if exige not in ("", "true", "false"):
             fallas.append(f"{r.nombre}: {DECLARACION}: `rige` es true o false, no «{exige}»: no se exige nada al crear")
+        hereda = str(datos.get("hereda_dueno") or "").strip().lower()
+        if hereda not in ("", "true", "false"):
+            fallas.append(f"{r.nombre}: {DECLARACION}: `hereda_dueno` es true o false, no «{hereda}»: la de una persona dice su dueno")
         personas = None
         if "solo_con_impedimento" in datos:
             personas = tuple(mod_repos.lista_de(datos["solo_con_impedimento"]))
@@ -169,13 +178,18 @@ def declaraciones(config) -> tuple[list[Declaracion], list[str]]:
                 fallas.append(f"{r.nombre}: {DECLARACION}: `solo_con_impedimento` es una lista de nombres, y «{mal}» no es uno: "
                               "sigue siendo la persona de cada instalación")
                 personas = None
-        salida.append(Declaracion(r.nombre, r.ruta.resolve(), carpetas, fuera, exige == "true", personas))
+        salida.append(Declaracion(r.nombre, r.ruta.resolve(), carpetas, fuera, exige == "true", personas, hereda == "true"))
     return salida, fallas
 
 
 def rige(config, lugar: Lugar) -> bool:
     """Si el repositorio de ese lugar exige una fila válida a la tarea que nace en él (`rige: true`)."""
     return any(d.rige for d in declaraciones(config)[0] if d.raiz == lugar.raiz)
+
+
+def hereda_dueno(config, raiz: Path) -> bool:
+    """Si en el repositorio de esa raíz una tarea de una persona puede no decir su `dueno` (`hereda_dueno: true`)."""
+    return any(d.hereda_dueno for d in declaraciones(config)[0] if d.raiz == Path(raiz).resolve())
 
 
 def solo_con_impedimento(config, raiz: Path) -> tuple[str, ...] | None:
@@ -248,6 +262,26 @@ def _recorridas(config, d: Declaracion) -> list[str]:
         return halladas
 
 
+def documentos(d: Declaracion, desde: Path, *, hondo: bool = True) -> list[Path]:
+    """Los `README.md` y `HANDOFF.md` de `desde` y (`hondo`) de lo que tiene adentro, en las carpetas donde esa declaración
+    pone tareas, tengan ya su `tareas/` o no. No entra en lo que no es del repositorio (`_recorrer`)."""
+    hallados, pila = [], [desde]
+    while pila:
+        aqui = pila.pop()
+        try:
+            hijas = list(os.scandir(aqui))
+        except OSError:
+            continue
+        if aqui != d.raiz and any(e.name == ".git" for e in hijas):
+            continue
+        if d.nombre_para(aqui.relative_to(d.raiz).as_posix()):
+            hallados += [Path(e.path) for e in hijas if e.name in DOCUMENTOS and e.is_file()]
+        if hondo:
+            pila += [Path(e.path) for e in hijas
+                     if not e.name.startswith(".") and e.name not in NO_SE_RECORREN and e.is_dir(follow_symlinks=False)]
+    return sorted(hallados)
+
+
 def _guardar_recorridos(config) -> None:
     destino = _guardado(config)
     try:
@@ -317,15 +351,51 @@ def lugar_de(config, carpeta: Path) -> tuple[Lugar | None, str]:
     return Lugar(d.repo, d.raiz, carpeta / nombre), ""
 
 
-def prefijo(lugar: Lugar) -> str:
+def sin_tareas(config, rutas) -> dict[str, str]:
+    """De esas rutas (desde la raíz de telar), las que no pueden tener tareas en su carpeta → por qué, en las palabras de quien
+    elige una en la página: ahí no se puede mudar ninguna (telar.servicios.tipos.mover). {} si ningún repositorio las declara.
+    Una pasada: las declaraciones y los repositorios se leen una vez, y cada README, a lo más una."""
+    decl, _ = declaraciones(config)
+    if not decl:
+        return {}
+    raiz, unica = str(Path(config.raiz).expanduser().resolve()), _la_unica(config)
+    de = {str(d.raiz): d for d in decl}
+    # el repositorio es el más hondo que la contiene, como en `lugar_de`
+    repos = sorted((str(r.ruta.resolve()) for r in mod_repos.repos(config)), key=len, reverse=True)
+    leidos: dict[Path, str] = {}
+
+    def por_que(ruta: str) -> str:
+        aqui = os.path.realpath(os.path.join(raiz, ruta))
+        aqui = aqui if os.path.isdir(aqui) else os.path.dirname(aqui)
+        d = de.get(next((r for r in repos if f"{aqui}/".startswith(f"{r}/")), ""))
+        if d is None:
+            return "su repositorio no lleva tareas"
+        carpeta = Path(aqui)
+        if not (nombre := d.nombre_para(aqui[len(str(d.raiz)) + 1:])):
+            return "su carpeta no lleva tareas"
+        if unica and mod_repos.llave(carpeta / nombre) == unica:
+            return "es la carpeta de las tareas sueltas"
+        try:
+            return "" if prefijo(Lugar(d.repo, d.raiz, carpeta / nombre), leidos) else "falta el prefijo en su README"
+        except ErrorDeDeclaracion:
+            return "el prefijo que dice su README no sirve"
+
+    return {ruta: porque for ruta in rutas if (porque := por_que(ruta))}
+
+
+def prefijo(lugar: Lugar, leidos: dict[Path, str] | None = None) -> str:
     """El prefijo de los identificadores de una carpeta: el que dice su README, o el de la más cercana hacia arriba que lo
-    diga, sin salir del repositorio. "" si ninguna; ErrorDeDeclaracion si el que dice no sirve."""
+    diga, sin salir del repositorio. "" si ninguna; ErrorDeDeclaracion si el que dice no sirve. `leidos`: lo que ya dijo cada
+    README en la misma pasada."""
+    leidos = {} if leidos is None else leidos
     for c in (lugar.carpeta, *lugar.carpeta.parents):
         leeme = c / "README.md"
-        try:
-            dicho = (frontmatter.valores(leeme.read_text(encoding="utf-8")).get(CLAVE_PREFIJO) or "").strip()
-        except (OSError, UnicodeDecodeError):
-            dicho = ""
+        if (dicho := leidos.get(c)) is None:
+            try:
+                dicho = (frontmatter.valores(leeme.read_text(encoding="utf-8")).get(CLAVE_PREFIJO) or "").strip()
+            except (OSError, UnicodeDecodeError):
+                dicho = ""
+            leidos[c] = dicho
         if dicho:
             if not _PREFIJO.fullmatch(dicho):
                 raise ErrorDeDeclaracion(f"{leeme}: {CLAVE_PREFIJO}: «{dicho}» no sirve: son de 2 a 5 letras minúsculas, "
@@ -480,6 +550,43 @@ def enlazadas(texto: str, nombre: str = "tareas") -> dict[str, int] | None:
     for i in range(*rango):
         for id in patron.findall(lineas[i]):
             salida.setdefault(id, i + 1)
+    return salida
+
+
+#: lo que va en la línea antes de una lista de casillas que no son tareas (una lista de verificación): la deja afuera
+MARCA_NO_TAREAS = "<!-- no son tareas -->"
+_NO_TAREAS = re.compile(r"\s*<!--\s*no son tareas\s*-->\s*", re.I)
+
+
+def casillas_sueltas(documento: Path, nombre: str = "tareas") -> list[tuple[int, str]]:
+    """Las casillas abiertas de un documento que no enlazan a una tarea que existe, en la carpeta `nombre` de al lado o de
+    más arriba: [(en qué línea, desde 1, su texto)]. No cuentan las de un bloque de código ni las de una lista con
+    `MARCA_NO_TAREAS` antes (entre las dos, solo líneas en blanco), que termina en la primera línea sin sangría que no es
+    una viñeta."""
+    try:
+        lineas = documento.read_text(encoding="utf-8").split("\n")
+    except (OSError, UnicodeDecodeError):
+        return []
+    enlace = re.compile(rf"\]\(((?:\./|(?:\.\./)+)?{re.escape(nombre)}/([^/()\s#]+)\.md)(?:#[^)]*)?\)")
+    salida, codigo, fuera = [], False, ""
+    for n, l in enumerate(lineas, 1):
+        cerca = l.lstrip().startswith(("```", "~~~"))
+        vineta = not codigo and not cerca and _VINETA.match(l)
+        if fuera and not codigo and l.strip() and not vineta and (fuera == "espera" or not l[0].isspace()):
+            fuera = ""
+        if cerca:
+            codigo = not codigo
+        elif codigo:
+            continue
+        elif _NO_TAREAS.fullmatch(l):
+            fuera = "espera"
+        elif vineta:
+            fuera = fuera and "lista"
+            if fuera or (texto := vinetas._texto(l)) is None or not vinetas._abierta(l):
+                continue
+            if not any(tipo.FORMA_CON_PREFIJO.fullmatch(id) and (documento.parent / ruta).is_file()
+                       for ruta, id in enlace.findall(l)):
+                salida.append((n, texto))
     return salida
 
 

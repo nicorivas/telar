@@ -43,7 +43,7 @@ export function pintar(): void {
     // el punto, dentro de los botones que muestran la barra: siempre al final de lo suyo (salir de foco se rehace al
     // cambiar de modo, y entonces se pone de nuevo)
     const p = punto(l);
-    for (const id of ['volver', 'salir-modo']) {
+    for (const id of ['volver', 'salir-modo', 'partida-lista']) {
         const b = document.getElementById(id);
         if (!b) continue;
         let s = b.querySelector<HTMLElement>(':scope > .franja-punto-lugar');

@@ -128,7 +128,10 @@ def resuelta(ctx) -> ConfigResuelta:
         },
         "calendario": _calendario(cfg),
         "terminal": {"columnas": cfg.terminal.columnas, "posicion": cfg.terminal.posicion, "fondo": cfg.terminal.fondo},
-        "hilos": {"directorios": list(cfg.hilos.directorios), "tope": cfg.hilos.tope, "dormir_tras": cfg.hilos.dormir_tras},
+        "hilos": {"directorios": list(cfg.hilos.directorios), "tope": cfg.hilos.tope, "dormir_tras": cfg.hilos.dormir_tras,
+                  "archivar_tras": cfg.hilos.archivar_tras, "novedades_tras": cfg.hilos.novedades_tras,
+                  "vincular_solo": cfg.hilos.vincular_solo, "vincular_escrituras": cfg.hilos.vincular_escrituras,
+                  "vincular_porcentaje": cfg.hilos.vincular_porcentaje},
         "agente": {
             "nombre": cfg.agente.nombre,
             "carpeta": cfg.agente.carpeta,
@@ -312,7 +315,7 @@ def _agentes(cfg) -> list[dict]:
     a-pedido o no: si escribirle lo abre cuando está cerrado). Con `[mundos]`, cada uno con
     su `mundo` (telar.mundos.por_que_agente: lo que declara su agente.toml, la etiqueta de su hilo o su carpeta; ""
     sin clasificar), para que la página no muestre ni un momento a uno de otro mundo mientras lee lo demás, y qué pasa
-    con él con otro mundo puesto (`fuera_de_su_mundo`: al-final, esconder o ver, de su agente.toml)."""
+    con él con otro mundo puesto (`fuera_de_su_mundo`: esconder o ver, de su agente.toml)."""
     from telar import agentes as mod_agentes
     from telar import estado as mod_estado
     from telar import mundos
@@ -481,16 +484,17 @@ class Columnas(BaseModel):
 
 
 def columnas(ctx, lista: str, claves: list[str] | None) -> Columnas:
-    """Las columnas de una lista del dashboard (`proyectos`, `proyectos_tabla`…), en su orden, escritas en
+    """Las columnas de una lista del dashboard (`proyectos`, `proyectos_tabla`…, o las de un tipo: `tipos.<clave>.lista`), en su orden, escritas en
     `[dashboard.columnas]` de la raíz, para todas las máquinas (telar.columnas_raiz), y sacadas de la configuración de esta;
     sin `raiz`, en la de esta. None vuelve a las de fábrica (borra la línea). Lo escrito en la raíz se commitea y se sube al
     rato, solo ese archivo."""
     from telar import columnas_raiz
-    from telar.config import LISTAS_CON_COLUMNAS, ErrorDeConfig
+    from telar.config import LISTAS_CON_COLUMNAS, ErrorDeConfig, es_lista_con_columnas
     from telar.servicios import ErrorDeServicio
 
-    if lista not in LISTAS_CON_COLUMNAS:
-        raise ErrorDeServicio(f"no hay una lista «{lista}» con columnas: {', '.join(LISTAS_CON_COLUMNAS)}", 422)
+    if not es_lista_con_columnas(lista):
+        raise ErrorDeServicio(f"no hay una lista «{lista}» con columnas: {', '.join(LISTAS_CON_COLUMNAS)}, "
+                              "o la de un tipo (tipos.<clave>.lista, tipos.<clave>.tabla)", 422)
     valor = None if claves is None else list(dict.fromkeys(c.strip() for c in claves if c.strip()))
     try:
         ahora, destino = columnas_raiz.cambiar(ctx.config, lista, valor)

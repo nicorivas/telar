@@ -43,7 +43,7 @@ const WEB = /\bhttps?:\/\/[^\s<>"'`]+/g;
 
 /** Los tipos de objeto de una dirección (`tipo:id`, /api/objetos/tipos): los de telar hasta que la página sabe los
  *  de su máquina, que pueden traer más (los de sus módulos: `usarTipos`). */
-let DIRECCION = direccion(['archivo', 'hilo', 'proyecto', 'tarea']);
+let DIRECCION = direccion(['archivo', 'capturas', 'hilo', 'proyecto', 'tarea']);
 
 /** La dirección de un objeto: un tipo conocido, «:» y su id hasta un espacio, una comilla, un paréntesis o una coma
  *  (con `@máquina`, quizás, al final). No pegada detrás de una letra, `/`, `.` o `@`: ni `subtarea:x` ni lo de una

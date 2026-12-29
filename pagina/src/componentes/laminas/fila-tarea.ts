@@ -17,7 +17,7 @@ export const LAMINA: Lamina = {
             intencion: 'Cuatro ranuras, siempre las mismas. Las dos primeras se leen sin leer; las otras dos son texto de ancho fijo, y en una lista hacen columnas.',
             partes: [
                 { selector: '.item-ranura', n: 0, nombre: 'la prioridad', prop: 'prioridad', intencion: 'un círculo chico; la urgente, lleno y en rojo' },
-                { selector: '.item-ranura', n: 1, nombre: 'el estado', prop: 'enCurso, rev', intencion: 'un hilo la trabaja o te espera; vacío si no pasa nada' },
+                { selector: '.item-ranura', n: 1, nombre: 'el estado', prop: 'trabajo, rev', intencion: 'el del hilo que la tiene en sus manos, o te espera; vacío si no pasa nada' },
                 { selector: '.item-ranura', n: 2, nombre: 'el código', prop: 'ref', intencion: 'con él se la nombra en cualquier parte' },
                 { selector: '.item-ranura', n: 3, en: .2, nombre: 'el proyecto', prop: 'proyecto', intencion: 'un clic lleva a él; dentro de un proyecto no se repite' },
             ],

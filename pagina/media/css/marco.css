@@ -176,7 +176,7 @@ body[data-cabecera="oculta"] #salir-modo {
   border-bottom: var(--borde);
 }
 .angosto .cab-izq { padding-inline-start: var(--pantalla-margen); }
-.angosto.en-detalle .cab-izq { padding-inline-start: 0; }
+.angosto .cab-izq:has(.cab-volver.hay) { padding-inline-start: 0; }
 .angosto .cab-der { align-items: center; margin-right: 0; }
 .angosto :is(.cab-der > a:not([hidden]), .cab-volver) {
   align-items: center;
@@ -191,6 +191,28 @@ body[data-cabecera="oculta"] #salir-modo {
 .angosto .cab-fila .cab-izq .cab-volver { justify-content: flex-start; min-inline-size: var(--tactil); padding-inline-start: var(--pantalla-margen); }
 .angosto .cab-volver .i { display: inline-block; inline-size: auto; }
 
+
+/* la barra de mensaje de la página (web/barra-unica.ts): una sola, siempre abajo, bajo lo que se ve; la lista de hilos sigue
+   hasta el borde. En el teléfono, bajo la lista también. Sobre ella, el panel de su conversación (mensaje.css) */
+body { grid-template-rows: auto minmax(0, 1fr) auto; }
+#barra { grid-row: 2 / 4; }
+#marcos { grid-row: 2; }
+#pie {
+  position: relative;
+  grid-column: -2 / -1;
+  grid-row: 3;
+  min-width: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0);
+  background: var(--mensaje-fondo);
+
+  &[hidden] { display: none; }
+}
+body[data-cabecera="oculta"] :is(#barra, #marcos) { grid-row: 1; }
+body[data-cabecera="oculta"] #pie { grid-row: 2; }
+body[data-cabecera="oculta"], body.solo, body.angosto.enfoque { grid-template-rows: minmax(0, 1fr) auto; }
+body:is(.solo, .angosto.enfoque) :is(#marcos) { grid-row: 1; }
+body:is(.solo, .angosto.enfoque) #pie { grid-row: 2; }
+body.angosto #barra { grid-row: 2; }
 
 /* a la derecha: arriba la barra de acciones del hilo que se ve (sus vistas, su carpeta), y abajo sus vistas */
 #marcos {
@@ -481,11 +503,19 @@ body[data-arrastra="lado"] #lado { border-left-color: var(--acento); }
 /* angosto (el celular): la cabecera, y abajo la lista o el detalle, de a uno («‹ hilos» vuelve a la lista) */
 body.angosto { grid-template-columns: 1fr; }
 
-/* en un celular, viendo un hilo, ese lugar es para volver a la lista */
-body.angosto.en-detalle .cab-volver { display: inline-flex; }
+/* en un celular, ese lugar es para volver: del detalle, a la lista o a los mundos; de la lista, a los mundos (web/pasos.ts) */
+body.angosto .cab-volver.hay { display: inline-flex; }
+/* a los mundos, con su palabra: es la salida de la conversación con que se entró */
+.angosto .cab-volver.a-mundos .txt { display: inline; white-space: pre; }
+.angosto .cab-fila .cab-izq .cab-volver.a-mundos { gap: .5ch; padding-inline-end: var(--h-1); }
 
 body.angosto.en-lista #marcos,
-body.angosto.en-detalle #barra { display: none; }
+body.angosto.en-detalle #barra,
+body.angosto.en-mundos :is(#marcos, #barra, #pie, #banda) { display: none; }
+
+/* donde se elige el mundo, en el teléfono (componentes/partida.ts, mundos.css): toda la pantalla, bajo la cabecera */
+#partida { display: none; }
+body.angosto.en-mundos #partida { display: flex; grid-row: 2 / 4; min-height: 0; }
 
 /* el enfoque (web/juntar.ts): leyendo una ficha (una lectura, una tarea) o el detalle de un proyecto, una sola fila arriba,
    la de la ficha. Sin la cabecera ni la banda (y sin su fila: lo demás, a la de abajo); el área segura de arriba, con el fondo

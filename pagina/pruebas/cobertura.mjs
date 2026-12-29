@@ -134,9 +134,9 @@ lista.pintar();
 assert.equal(raiz.querySelectorAll('#tareas-t > .hito').length, 2, 'repintar no los repite');
 
 // ── 5. los filtros ──
-filtro('modo:vencidas');
+filtro('ver:vencidas');
 assert.deepEqual(nombres(), ['Faro'], 'con otro filtro, los huecos no');
-filtro('modo:todas');
+filtro('ver:mias');
 buscar('puer');
 assert.deepEqual(nombres(), ['Puerto'], 'por su nombre');
 buscar('');
@@ -144,8 +144,8 @@ buscar('');
 filas = [...filas, tarea('T9', 'obras/puerto', 4)];
 lista.pintar();
 assert.equal(dice('Puerto'), '1 próxima X');
-orden('dias');
-assert.deepEqual([nombres(), raiz.querySelectorAll('#tareas-t > .hito').length], [[], 0], 'con otro orden se van');
+orden('proy');
+assert.deepEqual([nombres(), raiz.querySelectorAll('#tareas-t > .hito').length], [[], 0], 'sin agrupar se van');
 
 console.log('cobertura: ok');
 process.exit(0);

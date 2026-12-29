@@ -18,7 +18,7 @@ await build({ stdin: { contents: [
     "export { htmlListaProyectos, filtrosProyectos } from './vistas/dashboard/proyectos';",
     "export { htmlIniciativas, filtrosIniciativas, vocabularioDe, catalogoIniciativas } from './vistas/dashboard/iniciativas';",
     "export { htmlNegocios, etapaNegocio, catalogoNegocios, montoDe, filtrosNegocios } from './vistas/dashboard/negocios';",
-    "export { primeraCasilla, htmlDetalleProyecto, htmlPieProyecto, verReadme } from './vistas/dashboard/proyectos';",
+    "export { htmlDetalleProyecto, htmlPieProyecto, verReadme } from './vistas/dashboard/proyectos';",
     "export { fueraDeLaBarra } from './componentes/pantalla';",
     "export { montarDia } from './vistas/dashboard/vista';",
     "export { I, ETAPA_I } from './web/iconos';",
@@ -117,7 +117,7 @@ function reglas(texto) {
     assert.equal(faro.querySelector('.item-prefijo')?.textContent, 'Cliente Uno', 'el cliente, adelante');
     assert.equal(faro.querySelector('.item-enlace')?.textContent, 'Cliente Uno · Faro de la costa', 'los dos, el enlace');
     assert.equal(faro.querySelector('.item-titulo')?.textContent, '· Faro de la costa', 'el nombre, el título del ítem (lo que se estira)');
-    assert.equal(faro.querySelectorAll('.item-inicio > .item-ranura').length, 2, 'la fase y la etapa, cada una en su ranura');
+    assert.equal(faro.querySelectorAll('.item-inicio > .item-ranura').length, 3, 'la fase, la etapa y el hilo, cada una en su ranura');
     assert.ok(faro.querySelector('.item-ranura .circulo'), 'la fase, un círculo');
     assert.ok(faro.querySelector('.item-aviso.tono-atencion')?.title.includes('sin horas cargadas'), 'lo que no cuadra, al final');
     const meta = faro.querySelector('.item-fin > .item-meta');
@@ -360,12 +360,21 @@ function reglas(texto) {
     assert.ok(!h.querySelector('.filtros'), 'sin filtros');
 }
 
-// 6. proyectos › interno: el próximo paso que sale del README (la primera casilla abierta, fuera del código), y en la
+// 6. proyectos › interno: el próximo paso (su tarea abierta más urgente, y nada más), y en la
 //    página las ideas plegadas de entrada (se abren y se recuerda) y los filtros «me toca» y «sin próximo paso»
 {
-    assert.equal(P.primeraCasilla('# X\n\n```\n- [ ] no, es código\n```\n- [x] hecha\n- [ ] **Llamar** a `alguien` <!-- id: c-1 -->\n- [ ] otra'), 'Llamar a alguien');
-    assert.equal(P.primeraCasilla('- [>] en curso\n- [ ] después'), 'en curso', 'una en curso también');
-    assert.equal(P.primeraCasilla('sin casillas'), '');
+    const uno = (slug, fm = {}) => ({ ruta: `casa/iniciativas/${slug}`, direccion: `proyecto:casa/iniciativas/${slug}`, nombre: slug, arquetipo: 'iniciativa', modificado: null, hilo: '', vivo: false, frontmatter: fm });
+    const inis = [uno('riego', { proxima_decision: '¿abrimos en marzo?' }), uno('cerco', { proxima_decision: '¿abrimos en marzo?' }), uno('pozo')];
+    P.LP.recibir({ proyectos: inis, campos: {} }, {});
+    const tarea = (texto, slug, o = {}) => ({ texto, ref: texto, proveedor: 'tareas', proyecto: `casa/iniciativas/${slug}`, prioridad: 2, ...o });
+    let hoy = { fecha: '2026-10-05', pendientes: [tarea('regar', 'riego'), tarea('**Pedir** la manguera', 'riego/planos', { prioridad: 1 }), tarea('hecha', 'pozo', { hecho: true, prioridad: 0 }),
+        { texto: 'una casilla', ref: 'pozo:1', ruta: 'casa/iniciativas/pozo', hecho: false }] };
+    const pantalla = new P.PantallaProyectos({ pantalla: 'otra', dia: () => hoy });
+    assert.deepEqual([...pantalla.proximos(inis).values()], [{ texto: 'Pedir la manguera', de: 'tarea' }, { texto: '', de: '' }, { texto: '', de: '' }],
+        'su tarea abierta más urgente; ni su proxima_decision ni una casilla ni una hecha lo son');
+    hoy = undefined;
+    assert.equal(pantalla.proximos(inis), undefined, 'sin leer las tareas, no se dice');
+    P.LP.olvidar();
     const u = (slug, fm) => ({ ruta: `casa/iniciativas/${slug}`, nombre: slug, arquetipo: 'iniciativa', modificado: null, hilo: '', vivo: false, frontmatter: { programa: 'plan', ...fm } });
     const xs = [u('mia', { dueno: 'Yo Mismo', estado: 'en curso' }), u('ajena', { dueno: 'Otra', estado: 'en curso' }), u('idea', { estado: 'idea' })];
     const o = { voc: P.vocabularioDe({ estados: ['idea', 'en curso'] }), esMia: d => d === 'Yo Mismo',
@@ -416,7 +425,11 @@ function reglas(texto) {
     assert.ok(x.textContent === '\u{ea76}' && /^cerrar el detalle/.test(x.title), 'la ✕ de productos: su glifo y «cerrar el detalle» en su globo');
     assert.equal(P.htmlDetalleProyecto(undefined), '', 'sin elegido, nada: ni «elige un proyecto»');
     const pie = dom(P.htmlPieProyecto({ p, pendientes: [], aviso: '', readme: '' }));
-    assert.match(pie.querySelector('.casilla[data-valor="hilo"]').title, /^retomar su hilo: «Faro» \(dormido\)/, 'retomar su hilo, con su nombre en el globo');
+    assert.match(pie.querySelector('.casilla[data-valor="hilo"]').title, /^retomar su hilo: «Faro»: sigue su última conversación/, 'retomar su hilo, con su nombre en el globo');
+    const globo = (o) => dom(P.htmlPieProyecto({ p: { ...p, ...o }, pendientes: [], aviso: '', readme: '' })).querySelector('.casilla[data-valor="hilo"]').title;
+    assert.match(globo({ hilo_en: 'servidor' }), /^retomar su hilo: «Faro», en servidor: sigue/, 'uno de otra máquina dice dónde vive');
+    assert.match(globo({ vivo: true, hilo_en: 'servidor' }), /^ir a su hilo: «Faro», en servidor/);
+    assert.match(globo({ hilo: '' }), /^abrir con el agente: un hilo nuevo/);
     assert.ok(!h.querySelector('h3, .det-ir, .det-titulo'), 'sin el título en negrita ni la palabra «retomar su hilo»');
     const va = cab.querySelector('.det-va');
     assert.ok(va && va.previousElementSibling === nav && va.nextElementSibling?.classList.contains('pestanas'), 'cómo va, entre la barra y las pestañas');
@@ -463,12 +476,16 @@ function reglas(texto) {
     const doc = h.querySelector('[data-pane="documento"]');
     assert.ok(doc.querySelector('.prosa.prosa-md.det-doc[data-base="casa/proyectos/faro"]'), 'el documento, con la prosa compartida');
     assert.ok(!doc.querySelector('details'), 'sin secciones plegadas a mano');
-    const ranuras = (x) => x.querySelectorAll('.item-inicio > .item-ranura').length;
-    const pend = [...h.querySelectorAll('[data-pane="pendientes"] .item.tarea')];
+    // en la tabla de «tareas» (tabla-tareas.ts), sin el tipo ni la unidad
+    const cols = (x) => [...x.querySelectorAll('.tareas-enc [data-col]')].map(c => c.dataset.col);
+    const pend = [...h.querySelectorAll('[data-pane="pendientes"] .tareas-t > .tarea')];
     assert.equal(pend.length, 4);
-    assert.ok(pend.every(x => ranuras(x) === 2), 'las casillas del documento, sin la ranura del código');
+    assert.ok(!pend.some(x => x.querySelector('.tarea-codigo')), 'las casillas del documento, sin la columna del código');
+    assert.deepEqual(cols(h.querySelector('[data-pane="pendientes"]')), ['prioridad', 'nombre', 'vence', 'dueno', 'tamano', 'desde', 'estrella']);
+    assert.equal(res.querySelector('.tareas-enc'), null, 'en el resumen, sin encabezado');
+    assert.equal(pend[0].querySelector('.tarea-nombre > [data-accion]').dataset.valor, 'faro:1', 'su nombre la lleva a su hilo');
     const mixto = dom(P.htmlDetalleProyecto({ p, pendientes: [fila('T7', 'una tarea', { ficha: true, proveedor: 'tareas' }), ...casillas], aviso: '', readme: r }));
-    assert.ok([...mixto.querySelectorAll('[data-pane="pendientes"] .item.tarea')].every(x => ranuras(x) === 3), 'con alguna tarea que lo tiene, todas con la ranura');
+    assert.ok([...mixto.querySelectorAll('[data-pane="pendientes"] .tarea')].every(x => x.querySelector('.tarea-codigo')), 'con alguna tarea que lo tiene, todas con la columna');
     assert.doesNotMatch(css, /var\(--(dim|fg|azul|bg)\)/, 'los colores, los semánticos (--texto-tenue, --texto, --acento, --superficie), no las tintas');
     assert.doesNotMatch(css, /--celda-cuadrada|\d\.\d+lh|\b1\.5ch\b/, 'los espacios, los tokens (--e-…, --h-…, --item-…)');
     assert.ok(reglas(css).some(r => r.cabeza.includes('.item.activa .item-acciones')), 'el ⋯ de la fila elegida, a la vista');
@@ -732,7 +749,7 @@ function reglas(texto) {
             'en la tabla, su columna antes del proyecto');
         const filaT = tc.querySelector('.proy[data-valor="casa/proyectos/faro"]');
         assert.deepEqual([...filaT.children].map(c => c.dataset.col ?? c.className.split(' ')[0]), ['at', 'campo:codigo', 'que', 'plazo', 'menu-fila']);
-        assert.match(tc.querySelector('#proyectos').getAttribute('style'), /var\(--item-ranura\)\) calc\(5ch \+ var\(--celda-marca\)\) minmax/,
+        assert.match(tc.querySelector('#proyectos').getAttribute('style'), /var\(--tabla-ranura-de-mas, 0ch\)\) calc\(5ch \+ var\(--celda-marca\)\) minmax/,
             'y en la grilla, antes del nombre, del ancho de lo más largo que dice: su nombre («código», 6) no la ensancha');
     }
     // la lista con una columna quitada (cuántos pendientes) y dos agregadas (el área, cortada, y el gestor, que se cambia)
@@ -764,11 +781,11 @@ function reglas(texto) {
     assert.equal(t.querySelector('.proy-cols .cuando-p').dataset.ordenP, 'plazo', 'el plazo ordena');
     assert.ok(!t.querySelector('.proy-cols .hilo-p').dataset.ordenP, 'el hilo, no');
     assert.equal(t.querySelector('#proyectos').getAttribute('style'),
-        'grid-template-columns: calc(var(--item-pad-x) + var(--item-ranura)) minmax(var(--tabla-nombre), 1fr) fit-content(16ch) fit-content(13ch) calc(var(--item-ranura) + var(--item-pad-x))',
+        'grid-template-columns: calc(var(--item-pad-x) + var(--tabla-marcas, 1) * var(--item-ranura) + var(--tabla-ranura-de-mas, 0ch)) minmax(var(--tabla-nombre), 1fr) fit-content(16ch) fit-content(13ch) calc(var(--item-ranura) + var(--item-pad-x))',
         'la grilla: el nombre se lleva lo que sobra, cada columna lo de su valor más largo, con su tope');
     const ft = t.querySelector('[data-valor="casa/proyectos/faro"]');
     assert.deepEqual([...ft.children].map(c => c.className.split(' ')[0] === 'col-p' ? c.dataset.col : c.className.split(' ')[0]), ['at', 'que', 'hilo', 'plazo', 'menu-fila']);
-    assert.ok(ft.querySelector('.hilo-p').classList.contains('tenue') && /dormido/.test(ft.querySelector('.hilo-p').title), 'un hilo dormido, tenue');
+    assert.ok(ft.querySelector('.hilo-p').classList.contains('tenue') && /\(cerrado\)/.test(ft.querySelector('.hilo-p').title), 'un hilo cerrado, tenue');
     // en el CSS: lo que no cabe en una celda, cortado; y en la lista angosta, las elegidas ceden con cuántos pendientes
     assert.match(css, /\.proy-dos\.extendida :is\(\.proy, \.proy-cols\) > \.col-p \{[^}]*text-overflow: ellipsis/);
     assert.match(css, /\.proy-lista \.item \.col-p \{[^}]*text-overflow: ellipsis/);
@@ -812,14 +829,15 @@ function reglas(texto) {
     assert.ok(a.querySelector('.item-texto').textContent.indexOf('N-01') < a.querySelector('.item-texto').textContent.indexOf('Cliente a'), 'y antes del cliente');
     assert.ok(!dom(P.htmlNegocios(negs, '', undefined, { elegidas: [] }).join('')).querySelector('.item-meta'), 'ninguna: solo el nombre');
 
-    // interno: lo suyo (quién la lleva, su estado en palabras, su programa, lo próximo por decidir, su peso) y lo común
+    // interno: lo suyo (quién la lleva, su estado en palabras, su programa) y lo común, con la prioridad de su perfil
     const voc = P.vocabularioDe({ estados: ['idea', 'en curso', 'pausada', 'terminada'] });
     const i = (slug, fm, o = {}) => ({ ruta: `casa/ini/${slug}`, nombre: slug, arquetipo: 'iniciativa', modificado: null, hilo: '', vivo: false, frontmatter: fm, ...o });
-    const inis = [i('club', { estado: 'en curso', peso: 'alto' }), i('canales', { programa: 'club', dueno: 'Ana', estado: 'en curso', proxima_decision: '¿abrimos en marzo?', peso: 'medio' })];
-    const declI = { iniciativa: { dueno: { tipo: 'persona', nombre: 'dueño' }, codigo: { tipo: 'texto', nombre: 'código', columna: 'antes' } } };
+    const inis = [i('club', { estado: 'en curso' }), i('canales', { programa: 'club', dueno: 'Ana', estado: 'en curso' }, { valores: { prioridad: 'media' } })];
+    const declI = { iniciativa: { dueno: { tipo: 'persona', nombre: 'dueño' }, codigo: { tipo: 'texto', nombre: 'código', columna: 'antes' },
+        prioridad: { tipo: 'lista', nombre: 'prioridad', valores: [{ valor: 'alta' }, { valor: 'media' }, { valor: 'baja' }], vacio: 'sin prioridad' } } };
     const catI = P.catalogoIniciativas(inis, 'programa', { voc, declaraciones: declI });
     const clavesI = catI.map(c => c.clave);
-    for (const k of ['plazo', 'dueno', 'pendientes', 'estado', 'programa', 'proxima', 'peso', 'tocado', 'hilo', 'tipo', 'campo:codigo'])
+    for (const k of ['plazo', 'dueno', 'pendientes', 'estado', 'programa', 'campo:prioridad', 'tocado', 'hilo', 'tipo', 'campo:codigo'])
         assert.ok(clavesI.includes(k), `interno: ${k}`);
     assert.ok(!clavesI.includes('campo:dueno'), 'quién la lleva, una vez: «dueño», que ya se cambia en su celda');
     assert.deepEqual(P.COL.deFabrica(catI, 'interno'), ['nombre', 'plazo', 'dueno', 'pendientes'], 'de fábrica, como siempre');
@@ -827,14 +845,13 @@ function reglas(texto) {
     const declP = { iniciativa: { programa: { tipo: 'referencia', nombre: 'programa', valores: [{ valor: 'club', nombre: 'Club' }] } } };
     const catP = P.catalogoIniciativas(inis, 'programa', { voc, declaraciones: declP }).map(c => c.clave);
     assert.ok(catP.includes('campo:programa') && !catP.includes('programa'), 'el programa declarado es su campo, no otra columna');
-    const hi = dom(P.htmlIniciativas(inis, 'programa', { voc, elegidas: ['nombre', 'estado', 'programa', 'proxima', 'peso'], declaraciones: declI }));
+    const hi = dom(P.htmlIniciativas(inis, 'programa', { voc, elegidas: ['nombre', 'estado', 'programa', 'campo:prioridad'], declaraciones: declI }));
     const canales = hi.querySelector('[data-valor="casa/ini/canales"]');
-    assert.deepEqual([...canales.querySelectorAll('.item-meta > .col-p')].map(c => c.dataset.col), ['estado', 'programa', 'proxima', 'peso'], 'las elegidas');
+    assert.deepEqual([...canales.querySelectorAll('.item-meta > .col-p')].map(c => c.dataset.col), ['estado', 'programa', 'campo:prioridad'], 'las elegidas');
     const est = canales.querySelector('[data-col="estado"] .ini-estado[data-accion="ini-estado"]');
     assert.ok(est && est.dataset.valor === 'casa/ini/canales' && /en curso/.test(est.textContent), 'el estado en palabras, que un clic cambia');
     assert.equal(canales.querySelector('[data-col="programa"]').textContent, 'club', 'su programa, el de su sección');
-    assert.equal(canales.querySelector('[data-col="proxima"]').textContent, '¿abrimos en marzo?');
-    assert.equal(canales.querySelector('[data-col="peso"]').textContent, 'medio');
+    assert.equal(canales.querySelector('.item-inicio > .item-ranura')?.dataset.accion, 'proy-prioridad', 'y su señal, en la primera ranura');
     assert.ok(hi.querySelector('[data-id="ini:club"]') || hi.querySelector('[data-sec="ini:club"]'), 'y sigue agrupada por programa');
     assert.ok(!canales.querySelector('.dueno-i, .tareas-p'), 'las que se quitaron no están');
 }
@@ -905,28 +922,21 @@ function reglas(texto) {
 }
 
 // 10. el pie de la pantalla con uno elegido (pie-elegido.ts, el mismo de «tareas»): sus acciones (abrir su README, ir a
-//     su hilo, consolidar, el ⋯) y debajo la barra de mensaje, que la pantalla da ya dibujada con la dirección de la
-//     unidad. Va fuera del detalle, de borde a borde, pegado abajo; sin elegido, no hay pie
+//     su hilo, consolidar, el ⋯). La barra de mensaje es la de la página (web/barra-unica.ts), que habla de él. Va fuera del detalle, de borde a borde, pegado abajo; sin elegido, no hay pie
 {
     const p = { ruta: 'casa/proyectos/faro', nombre: 'Faro', arquetipo: 'proyecto', modificado: null, hilo: '', vivo: false, estado: 'Activo', estado_completo: 'Activo' };
-    const barra = '<div class="mensaje" data-mensaje="proyecto:casa/proyectos/faro"><div class="mensaje-fila"></div></div>';
-    const det = { p, pendientes: [], aviso: '', readme: '', mensaje: barra };
+    const det = { p, pendientes: [], aviso: '', readme: '' };
     assert.ok(!dom(P.htmlDetalleProyecto(det)).querySelector('.mensaje, .casillas'), 'ni la barra ni las acciones en el detalle');
     const pie = dom(P.htmlPieProyecto(det)).firstElementChild;
     assert.ok(pie.matches('.pie-elegido'), 'el pie de lo elegido, el de «tareas»');
-    assert.ok(pie.firstElementChild.matches('.pie-acciones') && pie.lastElementChild.dataset.mensaje === 'proyecto:casa/proyectos/faro',
-        'arriba las acciones, abajo la barra con su dirección');
+    assert.ok(pie.children.length === 1 && pie.firstElementChild.matches('.pie-acciones'), 'solo sus acciones: sin barra propia');
     assert.deepEqual([...pie.querySelectorAll('.casilla')].map(c => [c.dataset.accion, c.dataset.valor]),
         [['proy-pie', 'readme'], ['proy-pie', 'hilo'], ['proy-pie', 'consolidar'], ['proy-pie', 'menu']], 'su README, su hilo, consolidar y el ⋯');
     assert.match(pie.querySelector('.casilla[data-valor="hilo"]').title, /^abrir con el agente/, 'sin hilo, abrírselo con el agente');
     assert.equal(P.htmlPieProyecto(undefined), '', 'sin elegido, sin pie');
     assert.match(css, /#proy-pie:has\(\.pie-elegido\) \{[^}]*position: sticky; bottom: 0;/, 'pegado abajo de la pantalla');
     assert.ok(!/\.extendida[^{]*#proy-(pie|det)[^{]*\{ display: none/.test(css), 'en la tabla extendida, el detalle y su pie también se ven');
-    // debajo de la barra, un hueco del alto de una fila (y el área segura del teléfono), que la grilla y el detalle restan
-    const dia = readFileSync(path.join(aqui, '..', 'media', 'css', 'dia.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    assert.match(dia, /--pie-hueco: calc\(var\(--item-alto\) \* 1em \+ env\(safe-area-inset-bottom/, 'el hueco: una fila, más el área segura');
-    assert.match(dia, /\.pie-elegido::after \{[^}]*height: var\(--pie-hueco\)/, 'debajo de la barra de mensaje');
-    assert.match(css, /#dia:has\(#proy-pie \.pie-elegido\) #proy-det \{ max-height: calc\([^}]*var\(--pie-hueco\)/, 'el detalle termina encima del pie');
+    assert.match(css, /#dia:has\(#proy-pie \.pie-elegido\) #proy-det \{ max-height: calc\(100cqh - var\(--cabecera-alto\) - var\(--pantalla-barra-alto\)\)/, 'el detalle termina encima del pie');
     assert.ok(reglas(css).some(r => r.contenedor.includes('780px') && r.cabeza.includes('.proy-dos:not(.viendo-detalle) ~ #proy-pie')),
         'en una columna, el pie es de la pantalla del detalle: en la lista no va');
     // la de verdad (web/mensaje.ts), por la dirección de la unidad: de ella sale su contexto (`POST /actuar`)
@@ -950,7 +960,7 @@ function reglas(texto) {
     const enc = h.querySelector('#proyectos > .encabezado:first-child');
     assert.ok(enc && enc.classList.contains('item') && enc.classList.contains('encabezado-item'), 'arriba, un ítem de encabezado');
     assert.ok(!enc.dataset.accion, 'que no elige nada');
-    assert.equal(enc.querySelectorAll('.item-inicio > .item-ranura').length, 2, 'con las ranuras de sus filas, vacías');
+    assert.equal(enc.querySelectorAll('.item-inicio > .item-ranura').length, 3, 'con las ranuras de sus filas, vacías');
     const fila = h.querySelector('.proy[data-valor="casa/proyectos/faro"]');
     const meta = (x) => [...x.querySelectorAll('.item-meta > span')];
     assert.deepEqual(meta(enc).map(c => c.dataset.col), meta(fila).map(c => c.dataset.col), 'las mismas columnas que sus filas, en su orden');
@@ -989,7 +999,7 @@ function reglas(texto) {
         estado: 'Negociación', estado_completo: 'Negociación', modificado: '2026-11-20T10:00:00Z', hilo: '', vivo: false });
     const hn = dom(P.htmlNegocios([neg('a'), neg('b')], '', undefined, { elegidas: ['nombre', 'tocado', 'pendientes', 'plazo'] }).join(''));
     const en = hn.querySelector('#proyectos > .encabezado:first-child');
-    assert.equal(en.querySelectorAll('.item-ranura').length, 1, 'comercial: la ranura de su etapa');
+    assert.equal(en.querySelectorAll('.item-ranura').length, 2, 'comercial: la ranura de su etapa y la del hilo');
     assert.deepEqual(meta(en).map(c => [c.dataset.col, c.dataset.ordenP ?? '']), [['tocado', 'plazo'], ['pendientes', 'pend'], ['plazo', '']]);
     assert.deepEqual(meta(en).map(c => c.className.split(' ')[1]), meta(hn.querySelector('.proy')).map(c => c.className.split(' ')[0]),
         'con la clase de siempre de las suyas (su ancho, en proyectos.css)');
@@ -1001,7 +1011,7 @@ function reglas(texto) {
     const ei = hi.querySelector('#iniciativas > .encabezado:first-child');
     assert.deepEqual(meta(ei).map(c => c.dataset.col), ['dueno', 'pendientes'], 'interno, de fábrica: sin plazo si ninguna lo tiene aquí');
     assert.ok(!ei.querySelector('[data-orden-p]'), 'y nada ordena: van por grupo');
-    assert.equal(ei.querySelectorAll('.item-ranura').length, 2);
+    assert.equal(ei.querySelectorAll('.item-ranura').length, 2, 'la de su estado y la del hilo (con prioridad en su perfil, tres)');
     const plazoA = { plazo: (q) => (q.ruta.endsWith('/a') ? '<span class="celda">1-dic</span>' : null) };
     const hi2 = dom(P.htmlIniciativas([ini('a'), ini('b')], 'programa', { celdas: plazoA }));
     assert.deepEqual(meta(hi2.querySelector('.encabezado')).map(c => c.dataset.col), ['plazo', 'dueno', 'pendientes'], 'con alguna, su plazo');
@@ -1481,8 +1491,8 @@ function reglas(texto) {
     w.document.body.innerHTML = '';
 }
 
-// 15. en las otras subvistas: el área también en los negocios y las iniciativas; en una iniciativa, lo próximo por decidir
-//     y su peso; lo del CRM solo se lee, y dice de dónde sale
+// 15. en las otras subvistas: el área también en los negocios y las iniciativas; en una iniciativa, los campos que
+//     declare su perfil (la próxima decisión, el peso); lo del CRM solo se lee, y dice de dónde sale
 {
     const AREA = { tipo: 'lista', nombre: 'área', en: '{frontmatter:area}', vacio: 'sin área', abierta: true, valores: [] };
     const celda = (q, k) => `<span class="celda editable" data-campo="${k}">${q.valores?.[k] ?? 'vacío'}</span>`;
@@ -1494,10 +1504,10 @@ function reglas(texto) {
     const ini = { ruta: 'casa/ini/a', nombre: 'a', arquetipo: 'iniciativa', modificado: null, hilo: '', vivo: false, frontmatter: { peso: 'alto' }, valores: { peso: 'alto' } };
     const decl = { iniciativa: { proxima_decision: { tipo: 'texto', nombre: 'próxima decisión' }, peso: { tipo: 'lista', nombre: 'peso', vacio: 'sin peso', valores: [{ valor: 'alto' }] }, area: AREA } };
     const cat = P.catalogoIniciativas([ini], '', { declaraciones: decl }).map(c => c.clave);
-    assert.ok(['proxima', 'peso', 'area'].every(k => cat.filter(x => x === k).length === 1) && !cat.some(k => k.startsWith('campo:')), 'cada una, una vez');
-    const hi = dom(P.htmlIniciativas([ini], '', { elegidas: ['campo:peso', 'proxima', 'area'], declaraciones: decl, celdas: { campo: celda } }));
+    assert.ok(['campo:proxima_decision', 'campo:peso', 'area'].every(k => cat.filter(x => x === k).length === 1) && !cat.includes('proxima'), 'cada una, una vez; la que declara su perfil, como cualquier otra');
+    const hi = dom(P.htmlIniciativas([ini], '', { elegidas: ['campo:peso', 'campo:proxima_decision', 'area'], declaraciones: decl, celdas: { campo: celda } }));
     assert.deepEqual([...hi.querySelectorAll('.proy .col-p')].map(c => [c.dataset.col, c.querySelector('.celda')?.dataset.campo]),
-        [['peso', 'peso'], ['proxima', 'proxima_decision'], ['area', 'area']], 'se cambian en su celda');
+        [['campo:peso', 'peso'], ['campo:proxima_decision', 'proxima_decision'], ['area', 'area']], 'se cambian en su celda');
 }
 
 // la celda elegida con el teclado, a la vista (web/tabla.ts): la que quedó bajo el nombre fijo o pasado el borde corre la
@@ -1662,6 +1672,39 @@ function reglas(texto) {
     assert.deepEqual([propio.estado, P.seccionDe(propio), propio.estado_propio.calza, P.desacuerdo(propio)], ['En ejecución', 'curso', false, 'su documento dice: Terminado']);
 }
 
+// 23b. un campo en capas (telar.capas): la lista y la ficha dicen lo que rige y de dónde sale; las capas no tienen fila propia
+//      en la ficha, y sí su columna; poner una nueva deja al día la unidad entera
+{
+    const persona = (o) => ({ tipo: 'persona', valores: [{ valor: 'Ana' }, { valor: 'Bruno' }], ...o });
+    const campos = { venta: { responsable: persona({ nombre: 'responsable', en: '{frontmatter:responsable}', vacio: 'sin responsable' }),
+        asignado: persona({ nombre: 'agenda: asignado a', en: '{frontmatter:asignado}', vacio: 'sin asignar', capa_de: 'responsable' }) } };
+    const capas = (mano, valor, conflicto) => ({ mano, de: mano ? 'mano' : 'asignado', origen: mano ? 'a mano' : 'agenda: asignado a', pila: [{ campo: 'asignado', nombre: 'agenda: asignado a', valor }],
+        ...(conflicto ? { conflicto: { campo: 'asignado', nombre: 'agenda: asignado a', valor, actualiza: 'asignado', a_proposito: false } } : {}) });
+    const p = { ruta: 'casa/faro', direccion: 'proyecto:casa/faro', nombre: 'faro', interno: true, arquetipo: 'venta', modificado: null, hilo: '', vivo: false, estado: 'Activo', estado_completo: 'Activo',
+        version: 'v1', plazo: null, frontmatter: { responsable: 'Ana', asignado: 'Bruno' }, valores: { responsable: 'Ana', asignado: 'Bruno' },
+        bloqueados: { asignado: 'es una capa de «responsable»' }, capas: { responsable: capas('Ana', 'Bruno', true) } };
+    const pantalla = new P.PantallaProyectos({ pantalla: 'otra' });
+    P.LP.recibir({ proyectos: [p], campos }, {});
+    pantalla.usarCampos();
+    const ficha = () => dom(P.htmlDetalleProyecto({ p, pendientes: [], aviso: '', readme: '', direccion: p.direccion, campos: Object.keys(campos.venta) }));
+    assert.deepEqual([...ficha().querySelectorAll('.det-campos .campo')].map(x => x.dataset.campo), ['responsable'], 'una capa va en la de su campo');
+    assert.equal(ficha().querySelector('.campo .campo-valor').textContent, 'Ana · a mano');
+    assert.match(ficha().querySelector('.campo-conflicto').textContent, /agenda: asignado a dice «Bruno» · actualizar agenda: asignado a · dejar así, a propósito/);
+    const fila = () => dom(P.htmlNegocios([p], '', undefined, { elegidas: ['dueno', 'campo:asignado'], declaraciones: campos, celdas: pantalla.celdas() }).join('')).querySelector('.proy');
+    assert.equal(fila().querySelector('[data-col="dueno"] .campo-texto').textContent, 'Ana · a mano');
+    assert.ok(fila().querySelector('[data-col="dueno"] .campo-fin.tono-atencion'), 'y avisa');
+    assert.equal(fila().querySelector('[data-col="campo:asignado"] .campo-texto').textContent, 'Bruno', 'la capa, en su columna si se la elige');
+    // se quita lo dicho a mano: rige la capa, y el documento ya no dice nada
+    pantalla.poner(p.direccion, 'responsable', 'Bruno', 'v2', capas('', 'Bruno'));
+    assert.deepEqual([p.valores.responsable, p.frontmatter.responsable, p.version], ['Bruno', undefined, 'v2']);
+    assert.equal(fila().querySelector('[data-col="dueno"] .campo-texto').textContent, 'Bruno · agenda: asignado a');
+    // se actualizó la capa: su columna también lo dice
+    pantalla.poner(p.direccion, 'responsable', 'Ana', 'v3', capas('Ana', 'Ana'));
+    assert.deepEqual([p.valores.asignado, p.frontmatter.asignado, p.frontmatter.responsable], ['Ana', 'Ana', 'Ana']);
+    assert.ok(!ficha().querySelector('.campo-conflicto'));
+    P.WC.usar(null); P.WC.reiniciar();
+}
+
 // 24. al día sola (web/cambios.ts): un aviso de `proyectos` relee solo esa unidad, sin perder el lugar; lo que la página misma
 //     guardó no relee nada; lo que llega mientras se guarda espera; y al volver a la pantalla solo se pide si quedó atrás
 {
@@ -1758,9 +1801,25 @@ function reglas(texto) {
     P.modelo.hilos = [{ nombre: 'Faro', relativa: 'casa/faro', vinculado: true, vivo: true }];
     pantalla.alCambiarHilos();
     assert.deepEqual([pantalla.lista[0].hilo, pantalla.lista[0].vivo], ['Faro', true]);
-    P.modelo.hilos = [{ nombre: 'Faro', relativa: 'casa/faro', vinculado: true, vivo: false }];
+    P.modelo.hilos = [{ nombre: 'Faro', relativa: 'casa/faro', vinculado: true, vivo: false, sesiones: ['s1'] }];
     pantalla.alCambiarHilos();
-    assert.equal(pantalla.lista[0].vivo, false);
+    assert.deepEqual([pantalla.lista[0].hilo, pantalla.lista[0].vivo], ['Faro', false], 'cerrado: el que se retoma');
+    // cuál, con la regla de telar (telar.hilo_unidad): ni un hijo ni uno sin conversación; el vivo más reciente; el cerrado, después
+    const hilo = (nombre, o) => ({ nombre, relativa: 'casa/faro', vinculado: true, vivo: true, de_unidad: true, sesiones: ['s'], ...o });
+    const con = (...hilos) => { P.modelo.hilos = hilos; pantalla.alCambiarHilos(); const { hilo, vivo, hilo_en } = pantalla.lista[0]; return [hilo, vivo, hilo_en ?? '']; };
+    const viejo = '2026-12-01T10:00:00', nuevo = '2026-12-05T10:00:00';
+    Object.assign(pantalla.lista[0], { hilo: 'Faro', vivo: false });
+    assert.deepEqual(con(hilo('Hijo', { de_unidad: false, actividad: nuevo }), hilo('Faro', { vivo: false })), ['Faro', false, ''], 'el hijo vivo no tapa al suyo');
+    assert.deepEqual(con(hilo('Uno', { actividad: viejo }), hilo('Dos', { actividad: nuevo })), ['Dos', true, ''], 'de dos vivos, el más reciente');
+    assert.deepEqual(con(hilo('Uno', { actividad: viejo }), hilo('Dos', { actividad: nuevo, vivo: false })), ['Uno', true, ''], 'el vivo, antes');
+    assert.deepEqual(con(hilo('Uno', { vivo: false, actividad: viejo }), hilo('Dos', { vivo: false, actividad: nuevo })), ['Uno', false, ''], 'al cerrarse, el suyo sigue siendo él: cuál de los cerrados es lo dice telar');
+    assert.deepEqual(con(hilo('Uno', { vivo: false, dueno: 'servidor' })), ['Uno', false, 'servidor'], 'y dónde vive');
+    assert.deepEqual(con(hilo('Uno', { vivo: false, sesiones: [] })), ['', false, ''], 'sin conversación no se retoma: no lo nombra');
+    assert.deepEqual(con(hilo('Uno', { vivo: false })), ['', false, ''], 'y uno cerrado que telar no dijo, tampoco');
+    // uno de otra máquina que aquí no se conoce: lo dijo telar, y se queda; uno vivo aquí le gana
+    Object.assign(pantalla.lista[0], { hilo: 'Lejano', vivo: false, hilo_en: 'servidor' });
+    assert.deepEqual(con(hilo('Uno', { vivo: false })), ['Lejano', false, 'servidor']);
+    assert.deepEqual(con(hilo('Uno', {})), ['Uno', true, '']);
     assert.deepEqual(listas(), []);
     P.modelo.leido = false; P.modelo.hilos = [];
     C.olvidarTodo(); P.WC.reiniciar(); Object.assign(globalThis, antes);

@@ -164,6 +164,8 @@ export const periodicos: FabricaSeccion = ctx => {
 
     const agentes = () => datos?.agentes ?? [];
     const agenteDe = (clave: string) => agentes().find(a => a.clave === clave);
+    /** De quién es el hilo nuevo que abre: de un agente, o hijo de otro hilo. */
+    const dueno = (p: cli.JsonPeriodico) => p.de ? `, de ${agenteDe(p.de)?.nombre ?? p.de}` : p.padre ? `, hijo de ${p.padre}` : '';
     /** Dónde corre el agente de ese destino: sus skills son las de su carpeta. */
     const carpetaDe = (destino: Destino, carpeta: string) => (destino.startsWith('agente:') ? agenteDe(destino.slice(7))?.carpeta ?? '' : carpeta);
 
@@ -243,7 +245,12 @@ export const periodicos: FabricaSeccion = ctx => {
             lista.push('--mensaje', mensaje);
             if (d.destino.startsWith('agente:')) lista.push('--agente', d.destino.slice(7));
             else {
-                lista.push('--agente', '', '--hilo', d.hilo.trim(), '--padre', d.padre.trim(), '--max', d.max.trim() || '1', '--carpeta', d.carpeta.trim());
+                // de un agente residente, `--de`: es suyo sin colgar de él; de otro hilo, `--padre`. El telar de la máquina donde
+                // viven puede ser de antes y no saber de `--de`: solo si lo tiene o lo tenía
+                const deAgente = agentes().find(a => a.nombre === d.padre.trim());
+                lista.push('--agente', '', '--hilo', d.hilo.trim(), '--padre', deAgente ? '' : d.padre.trim());
+                if (deAgente || f.p.de) lista.push('--de', deAgente?.clave ?? '');
+                lista.push('--max', d.max.trim() || '1', '--carpeta', d.carpeta.trim());
                 if (args.length) lista.push(...args.map(a => `--arg=${a}`));
                 else if (f.original) lista.push('--sin-args');
             }
@@ -327,7 +334,7 @@ export const periodicos: FabricaSeccion = ctx => {
         const filas: [string, string][] = [
             ['qué', p.tipo === 'mensaje' ? (skill ? `/${skill}${texto ? ` · y después: ${texto}` : ''}` : `prompt: ${texto}`) : `$ ${p.comando}`],
             ['a quién', dst?.tipo === 'agente' ? `${ag}${dst.inferido ? ' (se lo encarga el comando)' : ''}: comparte su casilla con los de su grupo`
-                : dst?.tipo === 'hilo' ? `un hilo nuevo, «${p.hilo || p.nombre}»${p.padre ? `, hijo de ${p.padre}` : ''}, en ${p.carpeta || '~'} · hasta ${p.max_abiertos} abierto(s)` : 'nadie: el comando corre solo'],
+                : dst?.tipo === 'hilo' ? `un hilo nuevo, «${p.hilo || p.nombre}»${dueno(p)}, en ${p.carpeta || '~'} · hasta ${p.max_abiertos} abierto(s)` : 'nadie: el comando corre solo'],
             ...(p.cuando ? [['cuándo', `${horasDe(c, p) || '—'} · cron ${p.cuando}`] as [string, string]] : []),
             ...(p.al ? [['al cambiar', `${alCambiar(p)} · ${diceFreno(p)}`] as [string, string]] : []),
             ...(p.proxima ? [['la próxima', `${diaHora(p.proxima)} (en ${enCuanto(p.proxima)})`] as [string, string]] : []),
@@ -393,7 +400,7 @@ export const periodicos: FabricaSeccion = ctx => {
             ...(p.al ? [['al cambiar', `${alCambiar(p)} · ${diceFreno(p)}`] as [string, string]] : []),
             ['cuándo', `${p.cuando || 'sin horario'}${p.proxima ? ` · la próxima ${diaHora(p.proxima)} (en ${enCuanto(p.proxima)})` : ''}`],
             p.tipo === 'mensaje' ? ['prompt', p.mensaje] : ['comando', p.comando],
-            ...(p.tipo === 'mensaje' ? [['a quién', ag ? `${ag}, en su sesión de siempre` : `un hilo nuevo, «${p.hilo || p.nombre}»${p.padre ? `, hijo de ${p.padre}` : ''} · hasta ${p.max_abiertos} abierto(s)`] as [string, string]] : []),
+            ...(p.tipo === 'mensaje' ? [['a quién', ag ? `${ag}, en su sesión de siempre` : `un hilo nuevo, «${p.hilo || p.nombre}»${dueno(p)} · hasta ${p.max_abiertos} abierto(s)`] as [string, string]] : []),
             ...(p.despues?.length ? [['usa lo de', p.despues.join(', ')] as [string, string]] : []),
             ...(p.argumentos.length && !ag ? [['argumentos', p.argumentos.join(' ')] as [string, string]] : []),
             ...(p.carpeta && !ag ? [['carpeta', p.carpeta] as [string, string]] : []),
@@ -420,10 +427,12 @@ export const periodicos: FabricaSeccion = ctx => {
         const otros = (datos?.procesos ?? []).filter(x => x.nombre !== f.original);
         const tras = otros.map(x => siNo({ si: (p.despues ?? []).includes(x.nombre), texto: x.nombre, ayuda: x.descripcion, datos: { 'per-tras': x.nombre } })).join('');
         const dice = f.skill ? `/${f.skill}${f.texto ? ` ${f.texto}` : ''}` : f.texto;
-        // de quién es hijo cada hilo que abre: nadie, o el hilo de un agente (o el que diga el archivo, si es otro)
-        const candidatos = [...new Set([...agentes().map(a => a.nombre), ...(p.padre ? [p.padre] : [])])];
-        const padres = [opcion('data-per-padre', '', !p.padre, 'nadie', 'va suelto en la barra'),
-            ...candidatos.map(n => opcion('data-per-padre', n, p.padre === n, esc(n), `cuelga de «${n}»`))].join('');
+        // de quién es cada hilo que abre: de nadie, de un agente (sin colgar de él) o hijo del que diga el archivo
+        const suyo = p.de ? agenteDe(p.de)?.nombre ?? p.de : p.padre ?? '';
+        const candidatos = [...new Set([...agentes().map(a => a.nombre), ...(suyo ? [suyo] : [])])];
+        const padres = [opcion('data-per-padre', '', !suyo, 'nadie', 'va suelto en la barra'),
+            ...candidatos.map(n => opcion('data-per-padre', n, suyo === n, esc(n),
+                agentes().some(a => a.nombre === n) ? `es de ${n}: con su ícono, su mundo y sus etiquetas` : `cuelga de «${n}»`))].join('');
         ctx.pintar([`<div id="form-per" class="${p.al ? 'con-al ' : ''}tipo-${p.tipo} destino-${f.destino === 'hilo' ? 'hilo' : 'agente'}" data-destino="${esc(f.destino)}">`,
             item({ titulo: f.original ? `editar «${f.original}»` : 'un proceso nuevo', ...datos?.maquina ? { sufijo: [{ texto: `en ${datos.maquina}`, tono: 'tenue' }] } : {} }),
             campo('nombre', `<input id="per-nombre" value="${esc(p.nombre)}" placeholder="resumen-diario" spellcheck="false"${f.original ? ' disabled' : ''}>`,
@@ -442,8 +451,8 @@ export const periodicos: FabricaSeccion = ctx => {
             `<div class="solo-hilo">`,
             campo('hilo', `<input id="per-hilo" value="${esc(p.hilo)}" placeholder="${esc(p.nombre || 'el nombre del proceso')}">`, 'su nombre; se le agrega la fecha y la hora'),
             campo('abiertos', `<input id="per-max" type="number" min="1" value="${p.max_abiertos}">`, 'con tantos sin cerrar, esa vez no abre otro'),
-            campo('cuelga de', `<span class="elegir-una">${padres}</span>`,
-                'opcional: en la barra, cada hilo que abre va debajo de ese (el de un agente), hereda sus etiquetas y le avisa al terminar cada turno'),
+            campo('es de', `<span class="elegir-una">${padres}</span>`,
+                'opcional: cada hilo que abre es de ese agente (su ícono, su mundo, sus etiquetas), sin colgar de él en la barra'),
             campo('argumentos', `<textarea id="per-args" rows="3" spellcheck="false">${esc(p.argumentos.join('\n'))}</textarea>`, 'para el agente, uno por línea (permisos, herramientas)'),
             `</div></div><div class="solo-comando">`,
             campo('comando', `<input id="per-comando" value="${esc(p.comando)}" placeholder="~/bin/resumen --corto" spellcheck="false">`, 'una línea de bash; su salida queda en el log'),

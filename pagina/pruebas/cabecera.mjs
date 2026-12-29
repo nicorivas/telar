@@ -98,7 +98,10 @@ const indice = readFileSync(path.join(aqui, '..', '..', 'src', 'telar', 'web', '
     doc.body.classList.add('angosto');
     await new Promise(r => setTimeout(r, 0));
     assert.equal($('#visto').textContent, 'hilos', 'en la lista del teléfono, «hilos»');
-    doc.body.classList.replace('en-lista', 'en-detalle');
+    doc.body.classList.replace('en-lista', 'en-mundos');
+    await new Promise(r => setTimeout(r, 0));
+    assert.equal($('#visto').textContent, 'mundos', 'donde se elige el mundo, «mundos»');
+    doc.body.classList.replace('en-mundos', 'en-detalle');
     await new Promise(r => setTimeout(r, 0));
     assert.equal($('#visto').textContent, 'Informe', 'en el detalle, lo que se mira');
     await w.happyDOM.close();

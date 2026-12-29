@@ -17,6 +17,8 @@ export interface PropsOrden {
     opciones: OpcionOrden[];
     /** la clave que rige ahora, o '' si la lista va como la da telar */
     activa: string;
+    /** qué hace el grupo, si no ordena: agrupar la lista en secciones */
+    agrupa?: boolean;
     /** la orden de la página que cumple un clic en una opción */
     accion?: string;
 }
@@ -36,8 +38,8 @@ export function orden(p: PropsOrden): string {
     const opcion = (o: OpcionOrden): string => {
         const si = o.clave === p.activa;
         return `<span class="ord${si ? ' si' : ''}${esIcono(o.icono) ? ' i' : ''}" data-accion="${esc(accion)}" data-id="${esc(`${p.grupo}:${o.clave}`)}"`
-            + ` title="${esc(`ordenar por ${o.ayuda}${si ? ' (clic: volver al orden de telar)' : ''}`)}">${o.icono}</span>`;
+            + ` title="${esc(`${p.agrupa ? 'agrupar' : 'ordenar'} por ${o.ayuda}${si ? p.agrupa ? ' (clic: sin agrupar)' : ' (clic: volver al orden de telar)' : ''}`)}">${o.icono}</span>`;
     };
-    return `${CORTE_ORDEN}<span class="orden" title="ordenar la lista"><span class="orden-padre i">${I.ordenar}</span>`
+    return `${CORTE_ORDEN}<span class="orden" title="${p.agrupa ? 'agrupar la lista en secciones' : 'ordenar la lista'}"><span class="orden-padre i">${p.agrupa ? I.agrupar : I.ordenar}</span>`
         + p.opciones.map(opcion).join('') + `</span>${CORTE_ORDEN}`;
 }

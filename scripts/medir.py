@@ -8,6 +8,7 @@
     python3 scripts/medir.py --lista                                       las pantallas que la página tiene hoy
     python3 scripts/medir.py proyectos --captura --sesion mi-rama          la página y el navegador quedan vivos
     python3 scripts/medir.py --cerrar mi-rama                              y así se apagan
+    python3 scripts/medir.py proyectos --telefono --mostrar "La fila nueva"   las capturas, donde la persona las ve
 
 Con `--sesion <nombre>`, la primera corrida levanta la página y el navegador y los deja vivos (un guardián de fondo los
 cuida); las siguientes solo recargan, cuando lo editado ya está compilado, y navegan: unos 4 s en vez de 10. La sesión
@@ -15,6 +16,10 @@ se cierra con `--cerrar <nombre>`, cuando termina quien la abrió (el agente: el
 una shell) o a los `--inactiva` minutos sin uso (15). Con `--captura` se esconden de fábrica las ventanas que salen
 solas y tapan (la de un chat de WhatsApp): `--con-modal` las deja. `--esperar-carga 8` espera a que la carga de la
 máquina baje de 8 antes de empezar.
+
+`--mostrar "<título>"` hace las capturas y se las muestra a la persona (`telar mostrar`): imprime la dirección que las abre con
+un clic, en cualquiera de sus máquinas, cada una con su pantalla y su tamaño de pie. Es lo que se le pasa a quien pidió verlas,
+no las rutas del temporal.
 
 Levanta la página con `scripts/dev.py --juguete` en un puerto libre propio: el código de esta copia con **datos de
 juguete**, aislado como las pruebas (sin la configuración, los hilos, los agentes ni los archivos de la persona; una
@@ -230,6 +235,8 @@ def analizador() -> argparse.ArgumentParser:
     a.add_argument("--todos", action="store_true", help="todos los elementos que calzan (hasta 20), no solo el primero")
     a.add_argument("--captura", nargs="?", const="", default=None, metavar="CARPETA",
                    help="una captura PNG de cada pantalla (sin carpeta, una nueva en el temporal)")
+    a.add_argument("--mostrar", metavar="TITULO", help="mostrarle las capturas de esta corrida a la persona, con este título "
+                   "(telar mostrar): imprime la dirección que las abre. Trae --captura")
     a.add_argument("--js", metavar="JS", help="correr esto en cada pantalla antes de medir (una promesa se espera "
                    "dejando su resultado en window, nunca colgada); su resultado sale en la salida")
     a.add_argument("--esperar", metavar="CSS", help="en cada pantalla, esperar además a que esto aparezca")
@@ -282,6 +289,10 @@ def analizar(argv: list[str]) -> argparse.Namespace:
         a.error("--sesion levanta su página: sin --url")
     if o.url and not o.datos_reales:
         a.error("--url entra con la llave de la persona a una página que ya corre, con sus datos: va con --datos-reales")
+    if o.mostrar is not None:
+        if not o.mostrar.strip():
+            a.error("--mostrar pide un título: qué se muestra")
+        o.captura = "" if o.captura is None else o.captura
     if o.sin_modal is None:
         o.sin_modal = o.captura is not None
     if o.cerrar:
@@ -1029,6 +1040,8 @@ class Corrida:
         self.url = ""
         self.resultados: list[Resultado] = []
         self.capturas = ""
+        #: con --mostrar: lo que dio `telar mostrar` (su dirección y su url), o `error`
+        self.mostradas: dict = {}
         self.lista: dict = {}
         #: la sesión viva, si se pidió (--sesion): sus archivos, y lo que se dice de ella en la salida
         self.viva = Sesion(o.sesion, self.estado) if o.sesion else None
@@ -1307,6 +1320,26 @@ def _corto(e: Exception) -> str:
     return t.replace("page.waitForFunction: ", "").replace("page.evaluate: ", "")[:300]
 
 
+def mostrar(c: Corrida, telar: list[str] | None = None) -> dict:
+    """Las capturas de esta corrida, donde la persona las ve: `telar mostrar` de esta copia, con el entorno de quien llamó
+    (sus máquinas y su página, no las de juguete). Lo que dio, o `error`. `telar`: la orden, para las pruebas."""
+    hechas = [r for r in c.resultados if r.captura and Path(r.captura).is_file()]
+    if not hechas:
+        return {"error": "no quedó ninguna captura que mostrar"}
+    tam = TELEFONO if c.o.telefono else f"{c.o.ventana[0]}×{c.o.ventana[1]}"
+    orden = [*(telar or [sys.executable, "-m", "telar"]), "mostrar", "--json", f"--titulo={c.o.mostrar.strip()}",
+             *(f"--pie={r.pantalla.removeprefix('pestana:')} · {tam}" for r in hechas), *(str(Path(r.captura).resolve()) for r in hechas)]
+    entorno = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [str(RAIZ / "src"), os.environ.get("PYTHONPATH", "")]))}
+    try:
+        r = subprocess.run(orden, env=entorno, capture_output=True, text=True, timeout=300)
+        datos = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        return {"error": f"telar mostrar: {type(e).__name__}"}
+    if not isinstance(datos, dict):
+        return {"error": (r.stderr.strip().splitlines() or [f"telar mostrar salió con {r.returncode}"])[-1]}
+    return datos
+
+
 def _archivo(nombre: str) -> str:
     return re.sub(r"[^\w.-]+", "-", normal(nombre)).strip("-")[:60] or "pantalla"
 
@@ -1373,6 +1406,11 @@ def texto(c: Corrida, total: float, error: str = "") -> str:
                 f" · la carga sigue en {k['despues']:g} (≥ {k['tope_carga']:g}) después de {k['espera_s']:.0f} s: medí igual")
     lineas += [f"aviso: {a}" for a in c.avisos]
     lineas.append(pie)
+    if x := c.mostradas:
+        if x.get("error"):
+            lineas.append(f"mostrar: no se pudieron mostrar: {x['error']} (las capturas siguen en {c.capturas})")
+        else:
+            lineas += [f"mostrar: {x['direccion']}, para la persona:", x["url"], *([x["aviso"]] if x.get("aviso") else [])]
     if error:
         lineas.append(f"medir: {error}")
     return "\n".join(lineas)
@@ -1380,7 +1418,8 @@ def texto(c: Corrida, total: float, error: str = "") -> str:
 
 def salida_json(c: Corrida, total: float, error: str = "") -> str:
     return json.dumps({"url": c.url, "ventana": TELEFONO if c.o.telefono else list(c.o.ventana), "segundos": round(total, 2),
-                       "error": error, "capturas": c.capturas, **({"lista": c.lista} if c.lista else {}),
+                       "error": error, "capturas": c.capturas, **({"mostradas": c.mostradas} if c.mostradas else {}),
+                       **({"lista": c.lista} if c.lista else {}),
                        "datos": "juguete" if c.juguete else "reales", "raiz_juguete": c.raiz_juguete,
                        "sesion": c.info_sesion or None, "carga": c.carga, "avisos": c.avisos, "sin_modal": c.o.sin_modal,
                        "pantallas": [r.__dict__ for r in c.resultados]}, ensure_ascii=False, indent=1)
@@ -1401,7 +1440,7 @@ def main_guardian(argv: list[str]) -> int:
 
 
 def main(argv: list[str] | None = None, *, ab: str = "agent-browser", dev: list[str] | None = None,
-         estado: Path | None = None) -> int:
+         estado: Path | None = None, telar: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if "--guardian" in argv:
         return main_guardian(argv)
@@ -1431,10 +1470,12 @@ def main(argv: list[str] | None = None, *, ab: str = "agent-browser", dev: list[
         for s, v in viejas.items():
             signal.signal(s, v)
     total = time.monotonic() - inicio
+    if o.mostrar is not None and error != "interrumpido":
+        c.mostradas = mostrar(c, telar)
     print(salida_json(c, total, error) if o.json else texto(c, total, error), flush=True)
     if error:
         return 3
-    return 1 if any(not r.ok for r in c.resultados) else 0
+    return 1 if any(not r.ok for r in c.resultados) or c.mostradas.get("error") else 0
 
 
 if __name__ == "__main__":

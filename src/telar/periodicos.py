@@ -14,9 +14,10 @@ que no se apaga). Cada proceso es una tabla con su nombre:
     cuando = "0 9-19/2 * * *"
     mensaje = "/correo"                # …un prompt: abre un hilo con el agente, que se puede mirar
     hilo = "✉ correo"                  # el nombre del hilo (se le agrega la fecha y la hora)
-    padre = "Secretaría"               # cuelga de ese hilo en la barra (el de un agente), y le avisa al terminar
+    de = "secretaria"                  # es de ese agente residente: su ícono, su mundo y sus etiquetas, sin colgar de él
+    padre = "Faro"                     # o, en vez de `de`, cuelga de ese hilo en la barra (el de un proyecto) y le avisa
     max_abiertos = 2                   # si ya hay tantos abiertos sin cerrar, esta vez no abre
-    efimero = true                     # cada hilo se cierra solo (archivado) al terminar (telar.efimeros)
+    efimero = false                    # que cada hilo quede abierto: de fábrica se cierra solo (archivado) al terminar
     argumentos = ["--permission-mode", "acceptEdits"]   # para el agente, después del prompt
     carpeta = "~/trabajo"              # dónde corre (por defecto, el hogar)
     activo = false                     # pausado: no corre, pero no se olvida
@@ -74,7 +75,7 @@ MARCA_FIN = "# <<< telar periodicos"
 NOMBRE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 #: el log de cada proceso no crece sin fin: al pasar de esto se queda con la mitad más nueva
 MAX_LOG = 512 * 1024
-CLAVES = ("cuando", "al", "que", "direccion", "quien", "pausa", "por_hora", "comando", "mensaje", "agente", "hilo", "padre",
+CLAVES = ("cuando", "al", "que", "direccion", "quien", "pausa", "por_hora", "comando", "mensaje", "agente", "hilo", "de", "padre",
           "max_abiertos", "efimero", "argumentos", "carpeta", "descripcion", "activo", "despues")
 #: lo que espera uno que corre al cambiar: `cambio:<colección>` (telar.cambios)
 AL = re.compile(r"cambio:([a-z0-9-]{1,40})")
@@ -99,11 +100,16 @@ class Proceso:
     mensaje: str = ""
     agente: str = ""
     hilo: str = ""
-    #: el hilo del que cuelga cada hilo que abre (el de un agente: «Cuaderno»), como uno abierto con `telar hilo hijo`
+    #: el agente residente del que es cada hilo que abre (su carpeta o su nombre): lleva su ícono, su mundo y sus etiquetas,
+    #: y no cuelga de él, que no tiene subhilos (telar.jerarquia)
+    de: str = ""
+    #: el hilo del que cuelga cada hilo que abre (el de un proyecto), como uno abierto con `telar hilo hijo`. Si es el de un
+    #: agente residente, vale como `de` (y `telar doctor` lo dice)
     padre: str = ""
     max_abiertos: int = 1
-    #: cada hilo que abre se cierra solo, archivado, cuando terminó su trabajo (telar.efimeros)
-    efimero: bool = False
+    #: si cada hilo que abre se cierra solo, archivado, cuando terminó su trabajo (telar.efimeros). None, no se dijo: sí, si
+    #: abre uno (`se_cierra`)
+    efimero: bool | None = None
     argumentos: tuple[str, ...] = ()
     carpeta: str = ""
     descripcion: str = ""
@@ -129,6 +135,16 @@ class Proceso:
     @property
     def tipo(self) -> str:
         return "mensaje" if self.mensaje else "comando"
+
+    @property
+    def abre_hilo(self) -> bool:
+        """Si abre un hilo nuevo por corrida: con `mensaje` y sin `agente` (ese encargo va al hilo de siempre del agente)."""
+        return bool(self.mensaje.strip()) and not self.agente
+
+    @property
+    def se_cierra(self) -> bool:
+        """Si los hilos que abre son efímeros: sí, salvo `efimero = false`."""
+        return self.abre_hilo and self.efimero is not False
 
     @property
     def coleccion(self) -> str:
@@ -173,13 +189,19 @@ class Proceso:
             raise ErrorDePeriodicos(f"«{self.nombre}»: `agente` va con `mensaje` (lo que se le encarga)")
         if self.padre and (self.agente or not self.mensaje.strip()):
             raise ErrorDePeriodicos(f"«{self.nombre}»: `padre` es de los que abren un hilo nuevo (con `mensaje` y sin `agente`)")
+        if self.de and (self.agente or not self.mensaje.strip()):
+            raise ErrorDePeriodicos(f"«{self.nombre}»: `de` es de los que abren un hilo nuevo (con `mensaje` y sin `agente`)")
+        if self.de and self.padre:
+            raise ErrorDePeriodicos(f"«{self.nombre}»: `de` (es de un agente) o `padre` (cuelga de un hilo), uno de los dos")
+        if "\n" in self.de:
+            raise ErrorDePeriodicos(f"«{self.nombre}»: `de` es un agente residente, en una línea")
         if "\n" in self.padre:
             raise ErrorDePeriodicos(f"«{self.nombre}»: `padre` es el nombre de un hilo, en una línea")
         if self.max_abiertos < 1:
             raise ErrorDePeriodicos(f"«{self.nombre}»: max_abiertos va desde 1")
-        if not isinstance(self.efimero, bool):
+        if self.efimero is not None and not isinstance(self.efimero, bool):
             raise ErrorDePeriodicos(f"«{self.nombre}»: efimero es true o false")
-        if self.efimero and (self.agente or not self.mensaje.strip()):
+        if self.efimero and not self.abre_hilo:
             raise ErrorDePeriodicos(f"«{self.nombre}»: `efimero` es de los que abren un hilo nuevo (con `mensaje` y sin `agente`)")
         if "\n" in self.comando or "\n" in self.cuando:
             raise ErrorDePeriodicos(f"«{self.nombre}»: el comando y el horario van en una línea")
@@ -316,8 +338,8 @@ def _proceso(nombre: str, cuerpo: dict, **de_quien) -> Proceso:
                    pausa=cuerpo.get("pausa", PAUSA), por_hora=cuerpo.get("por_hora", POR_HORA),
                    comando=str(cuerpo.get("comando", "")), mensaje=str(cuerpo.get("mensaje", "")),
                    agente=str(cuerpo.get("agente", "")), hilo=str(cuerpo.get("hilo", "")),
-                   padre=str(cuerpo.get("padre", "")), max_abiertos=int(cuerpo.get("max_abiertos", 1)),
-                   efimero=cuerpo.get("efimero", False), argumentos=tuple(str(x) for x in cuerpo.get("argumentos", ())),
+                   de=str(cuerpo.get("de", "")), padre=str(cuerpo.get("padre", "")), max_abiertos=int(cuerpo.get("max_abiertos", 1)),
+                   efimero=cuerpo.get("efimero"), argumentos=tuple(str(x) for x in cuerpo.get("argumentos", ())),
                    activo=bool(cuerpo.get("activo", True)), despues=_lista(cuerpo.get("despues", ())),
                    **{"carpeta": str(cuerpo.get("carpeta", "")), "descripcion": str(cuerpo.get("descripcion", "")), **de_quien})
 
@@ -502,13 +524,20 @@ def cambiar(a: Archivo, nombre: str, **campos) -> Proceso:
     if campos.get("comando"):
         campos.setdefault("mensaje", "")
         campos.setdefault("agente", "")
+        campos.setdefault("de", "")
         campos.setdefault("padre", "")
-        campos.setdefault("efimero", False)
+        campos.setdefault("efimero", None)
     if campos.get("agente"):
+        campos.setdefault("de", "")
         campos.setdefault("padre", "")
-        campos.setdefault("efimero", False)
+        campos.setdefault("efimero", None)
     if campos.get("mensaje"):
         campos.setdefault("comando", "")
+    # uno de los dos: ponerle uno le quita el otro
+    if campos.get("de"):
+        campos.setdefault("padre", "")
+    elif campos.get("padre"):
+        campos.setdefault("de", "")
     nuevo = replace(p, **campos)
     nuevo.validar()
     a.procesos[a.procesos.index(p)] = nuevo
@@ -719,7 +748,8 @@ def _correr(ctx, p: Proceso, ahora: datetime | None, manual: bool, por: str) -> 
                 **({"por": por} if por else {})}
     _anotar(ctx.config, p.nombre, {**registro, "corriendo": True})
     with open(ruta_log, "a", encoding="utf-8") as f:
-        f.write(f"\n── {ahora:%Y-%m-%d %H:%M:%S} · {p.nombre} ──\n" + (f"por {por}\n" if por else ""))
+        # la hora de la máquina, sin zona: así la lee `_del_log`
+        f.write(f"\n── {ahora.astimezone():%Y-%m-%d %H:%M:%S} · {p.nombre} ──\n" + (f"por {por}\n" if por else ""))
         f.flush()
         if p.tipo == "comando":
             try:
@@ -864,11 +894,12 @@ def _abrir_hilo(ctx, p: Proceso, carpeta: Path, ahora: datetime) -> tuple[int, s
     if not ctx.config.agente.nombre:
         return 1, "un proceso con `mensaje` necesita un agente: [agente] nombre en config.toml", ""
     nombre = f"{p.nombre_hilo} {ahora:%m/%d %H:%M}"
+    suyo = agente_de(ctx.config, p.de or p.padre)
     from telar import encargos
 
     encargos.liberar(ctx.config, 1)  # bajo `[agente] max_vivos`: antes de abrir, se cierran ociosas
     est = None
-    if p.efimero:
+    if p.se_cierra:
         # antes de abrir su ventana: su primer prompt (este mensaje) puede llegar al gancho antes de que esto termine
         from telar import efimeros
         from telar import estado as mod_estado
@@ -879,33 +910,54 @@ def _abrir_hilo(ctx, p: Proceso, carpeta: Path, ahora: datetime) -> tuple[int, s
         palabras, sid = mod_agente.obtener(ctx.config.agente.nombre, ctx.config).nuevo_con_id(p.mensaje)
         palabras = [*palabras, *p.argumentos]  # después del prompt: hay banderas que se tragan lo que sigue
         mod_movil.crear(nombre, str(carpeta), lanzar.envolver(palabras, nombre), ctx.config.sesion)
-        lanzar.anotar(ctx.config, nombre, lanzar.Lanzamiento(comando=[], carpeta=carpeta, nueva=sid), por=f"periódico {p.nombre}")
+        lanzar.anotar(ctx.config, nombre, lanzar.Lanzamiento(comando=[], carpeta=carpeta, nueva=sid), por=f"periódico {p.nombre}",
+                      agente=suyo.clave if suyo else "")
     except (ErrorDeAgente, RuntimeError, OSError) as e:
         if est is not None:
             efimeros.olvidar(est, nombre)
         return 1, f"no pude abrir el hilo: {e}", ""
     cerre = f" (cerré {', '.join(f'«{v}»' for v in viejos)}: de otro día y quietos)" if viejos else ""
-    efimero = " (efímero: se cierra solo al terminar)" if p.efimero else ""
-    return 0, f"abrí «{nombre}»{efimero}{_colgar(ctx.config, nombre, p.padre)}{cerre}", nombre
+    efimero = " (efímero: se cierra solo al terminar)" if p.se_cierra else ""
+    return 0, f"abrí «{nombre}»{efimero}{_de_quien(ctx.config, nombre, p, suyo)}{cerre}", nombre
 
 
-def _colgar(config, hilo: str, padre: str) -> str:
-    """El hilo recién abierto cuelga de `padre` y hereda sus etiquetas, como uno abierto con `telar hilo hijo`: en la
+def agente_de(config, nombre: str):
+    """El agente residente (telar.agentes) que se llama así: por su carpeta, su nombre o el hilo que es suyo. None si no es
+    ninguno (o no se pudieron leer)."""
+    if not nombre:
+        return None
+    from telar import agentes as mod_agentes
+    from telar import estado as mod_estado
+    from telar import jerarquia
+
+    try:
+        de_hilo = jerarquia.duenos(config, mod_estado.abrir(config))
+    except Exception:  # noqa: BLE001 - sin poder leer los agentes, el hilo se abre igual
+        return None
+    quien = mod_agentes.ficha(nombre)
+    return de_hilo.get(nombre) or next((a for h, a in de_hilo.items() if mod_agentes.ficha(h) == quien), None)
+
+
+def _de_quien(config, hilo: str, p: Proceso, agente) -> str:
+    """De quién queda el hilo recién abierto, con sus etiquetas. De `agente`, sin colgar de él: ya quedó anotado con él
+    (`abierto_por`), y de ahí salen su ícono y su mundo. O hijo de `padre`, como uno abierto con `telar hilo hijo`: en la
     barra va debajo, y el padre recibe el aviso de cada turno que termina. Lo que no se pudo, se dice (el hilo ya está
     abierto igual)."""
-    if not padre:
-        return ""
+    de = agente.nombre if agente is not None else p.padre
+    if not de:
+        return f" (no hay un agente «{p.de}»: quedó suelto)" if p.de else ""
     from telar import estado as mod_estado
 
     try:
         est = mod_estado.abrir(config)
-        est.colgar(hilo, padre)
-        heredadas = est.etiquetas().get(padre, ())
+        if agente is None:
+            est.colgar(hilo, de)
+        heredadas = est.etiquetas().get(de, ())
         if heredadas and not est.etiquetas().get(hilo):
             est.etiquetar(hilo, list(heredadas))
     except (ValueError, OSError) as e:
-        return f" (no pude colgarlo de «{padre}»: {e})"
-    return f", hijo de «{padre}»"
+        return f" (no pude dejarlo con «{de}»: {e})"
+    return f", de «{de}»" if agente is not None else f", hijo de «{de}»"
 
 
 def resumen(ctx, a: Archivo, ahora: datetime | None = None) -> list[dict]:
@@ -919,7 +971,7 @@ def resumen(ctx, a: Archivo, ahora: datetime | None = None) -> list[dict]:
                        "al": p.al, "que": list(p.que), "direccion": list(p.direccion), "quien": list(p.quien),
                        "pausa": p.pausa, "por_hora": p.por_hora,
                        "comando": p.comando, "mensaje": p.mensaje, "agente": p.agente, "hilo": p.hilo,
-                       "padre": p.padre, "max_abiertos": p.max_abiertos, "efimero": p.efimero,
+                       "de": p.de, "padre": p.padre, "max_abiertos": p.max_abiertos, "efimero": p.se_cierra,
                        "argumentos": list(p.argumentos), "carpeta": p.carpeta, "descripcion": p.descripcion,
                        "activo": p.activo, "modulo": p.modulo, "disparador": p.disparador,
                        "proxima": sig.isoformat(timespec="minutes") if sig else "",

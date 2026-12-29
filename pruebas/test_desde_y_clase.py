@@ -125,13 +125,14 @@ class ElTipo(Prueba):
 
 
 class EnLasListas(Dos):
-    """Hasta su día no está en las listas ni es de la persona; las listas dicen cuántas son, y se pueden pedir."""
+    """Hasta su día no es de la persona hoy, pero está en las listas con su día; las de otros se cuentan, y se pueden pedir."""
 
     def setUp(self):
         super().setUp()
         base = "---\ntitulo: {}\nestado: activa\ndueno: ana\nimpedimento: firma · la carta\nsobre: proyectos/faro\n{}---\n"
         self.escribir({"casa/tareas/T8.md": base.format("Próxima", f"desde: {dia(3)}\nvence: {dia(9)}\nclase: cadencia\n"),
                        "casa/tareas/T9.md": base.format("De hoy", f"desde: {dia(0)}\n"),
+                       "casa/tareas/T10.md": f"---\ntitulo: De otro\nestado: activa\ndueno: Faro\nsobre: proyectos/faro\ndesde: {dia(2)}\n---\n",
                        "casa/obras/proyectos/faro/tareas/far-aaaa.md": base.format("Próxima del faro", f"desde: {dia(1)}\n")})
 
     def ids(self, filas) -> set[str]:
@@ -167,12 +168,14 @@ class EnLasListas(Dos):
     def test_mias(self):
         self.assertEqual({t.id: t.mia for t in st.lista(self.ctx).tareas if t.id in ("T8", "T9", "far-aaaa")},
                          {"T8": False, "T9": True, "far-aaaa": False})
+        self.assertEqual({t.id for t in st.lista(self.ctx).tareas if t.sera_mia}, {"T8", "far-aaaa"}, "lo serán ese día")
+        self.assertLessEqual({"T8", "T9", "far-aaaa"}, {t.id for t in st.lista(self.ctx, mias=True).tareas})
 
     def test_la_coleccion_dice_cuantas_y_las_da_si_se_piden(self):
         def suyas(**f):
             r = objetos.listar(self.ctx, "tarea:", lugar="archivo", **f)
             return [o.id for o in r.objetos if o.id in ("T8", "T9", "far-aaaa")], r.proximas
-        self.assertEqual(suyas(), (["T9"], 2))
+        self.assertEqual((sorted(suyas()[0]), suyas()[1]), (["T8", "T9", "far-aaaa"], 1), "las suyas van; la de otro, contada")
         self.assertEqual(suyas(proximas=True), (["far-aaaa", "T8"], 0), "la que aparece antes, primero")
         self.assertEqual(sorted(suyas(todas=True)[0]), ["T8", "T9", "far-aaaa"])
 
@@ -184,16 +187,20 @@ class EnLasListas(Dos):
             with redirect_stdout(io.StringIO()) as s:
                 self.assertEqual(orden.main(list(argv), self.ctx), 0)
             return s.getvalue()
-        self.assertIn("2 próximas: todavía no toca (--proximas)", dice(objeto, "tarea:"))
+        self.assertIn("1 próxima de otros: todavía no toca (--proximas)", dice(objeto, "tarea:"))
+        self.assertIn(f"cadencia  · desde el {dia(3)}", dice(objeto, "tarea:"), "la suya va con las demás, y dice su día")
         salida = dice(objeto, "tarea:", "--proximas")
         self.assertIn("Próxima", salida)
         self.assertIn(f"cadencia  · desde el {dia(3)}", salida)
         self.assertNotIn("De hoy", salida)
-        self.assertIn("2 próximas", dice(orden_hoy))
+        # en el día van con las demás, y su fila dice cuándo; la que ya toca, no lo dice
+        dia_dicho = dice(orden_hoy)
+        self.assertRegex(dia_dicho, r"T8 .*Próxima  desde el \d+-[a-z]{3}")
+        self.assertNotRegex(dia_dicho, r"De hoy .*desde el")
 
     def test_en_los_pendientes(self):
         r = sp.pendientes(self.ctx, proveedores=True)
-        self.assertEqual((self.ids(r.pendientes), r.proximas), ({"T9"}, 2))
+        self.assertEqual((self.ids(r.pendientes), r.proximas), ({"T8", "T9", "far-aaaa"}, 1))
         # quien busca una por su nombre la encuentra igual
         self.assertEqual(sp.llevar(self.ctx, "T8", donde=True).model_dump()["ref"], "T8")
 

@@ -22,12 +22,6 @@ export const FICHAS: Ficha[] = [
         hecho: [], archivos: [],
     },
     {
-        clave: 'rutinas', nombre: 'rutinas (prototipo)', nivel: 'taller', que: 'lo que se repite, con la prueba de que se hizo',
-        abre: 'Una rutina se cumple o no se cumple, y la prueba está en otra parte: un archivo, un registro, una cita. La vista busca esa prueba en vez de '
-            + 'preguntarle a la persona. No está en la página.',
-        hecho: ['pantalla', 'seccion', 'filtros', 'item', 'senal', 'circulo'], archivos: [],
-    },
-    {
         clave: 'equipo', nombre: 'equipo (prototipo)', nivel: 'taller', que: 'las personas del equipo: su 1:1, sus compromisos, su carga',
         abre: 'Una fila por persona y, al abrirla, lo que hay entre ella y quien mira: cuándo fue el último 1:1, qué se deben, cuánto carga. Lo privado va aparte '
             + 'y no se trae hasta pedirlo. No está en la página.',

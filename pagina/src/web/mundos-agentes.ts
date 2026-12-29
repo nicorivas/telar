@@ -14,9 +14,9 @@ import { leerTramo } from '../componentes/modos-mundos';
 export interface AgenteMundo { clave: string; carpeta?: string; mundo: string; por: '' | 'ruta' | 'etiqueta' | 'agente.toml'; valor: string }
 
 /** Si un agente de ese mundo ("" sin clasificar) sale con el mundo elegido ("" ambos): lo suyo y lo sin clasificar;
- *  con ambos, todos. `soloOrdena`: en el modo todo, el mundo ordena y no esconde nada. */
-export const seVeEn = (deAgente: string, elegido: string, soloOrdena = false): boolean =>
-    soloOrdena || !elegido || !deAgente || deAgente === elegido;
+ *  con ambos, todos. En todos los modos, también en todo. */
+export const seVeEn = (deAgente: string, elegido: string): boolean =>
+    !elegido || !deAgente || deAgente === elegido;
 
 /** Por qué un agente es de su mundo, en una frase: lo que declara su agente.toml, la etiqueta de su hilo o la ruta que
  *  calza con su carpeta. */

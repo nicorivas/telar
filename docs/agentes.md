@@ -223,7 +223,8 @@ que `telar objeto` abre) y que puede dejarle a su persona una nota con lo que le
 (`telar nota "…"`, `docs/notas-del-hilo.md`: memoria, no una manera de hablarle), qué de lo que hace anotar en «lo hecho»
 (`telar hecho`, si hay dónde), que para mostrarle un documento que
 hizo (un .html, un .md) se usa `telar abrir <ruta>`, su visor en el navegador de la persona, donde se comenta, y no `open
-file://…`, el formato de una casilla de pendientes que escriba en un documento (`- [ ] @Nombre Apellido: qué hacer`,
+file://…`, que una imagen o una captura se le muestra con `telar mostrar <imagen…>`, que da la dirección que las abre
+en cualquiera de sus máquinas, y nunca con la ruta de un temporal, el formato de una casilla de pendientes que escriba en un documento (`- [ ] @Nombre Apellido: qué hacer`,
 `@deadline(…)` si tiene fecha, sin la marca es del `responsable:` del documento, y una tarea no se copia como casilla:
 [perfil.md](perfil.md), «El formato de una casilla»), más una línea por cada módulo que les explica algo a los agentes,
 o su texto entero si lo pide `[agente] contexto_modulos` o el `agente.toml` del residente

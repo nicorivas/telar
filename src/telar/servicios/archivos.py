@@ -23,7 +23,12 @@ preparación de una reunión, la página y la memoria de un lienzo). En el naveg
   si el archivo cambió en el disco desde entonces (un agente, otro editor), se niega con 409 y no lo toca. Se
   escribe en su lugar (el mismo archivo, el mismo inodo, sin temporal ni rename), con un candado (`flock`) entre
   comparar y escribir: quien lo vigila (un servidor de desarrollo, un editor) ve un cambio del archivo de siempre.
-  No commitea. En otra máquina, su nodo, por el bus (`archivo-escribir`), con sus límites.
+  Lo que guarda la persona en el visor (`visor`) queda en un commit de ese archivo solo, y el hilo dueño del documento
+  recibe un aviso (telar.ediciones_visor). En otra máquina, su nodo, por el bus (`archivo-escribir`), con sus límites.
+- **Cambiar un fragmento** (`escribir_fragmento`): lo mismo, pero solo un párrafo, un título, un ítem, un bloque de código
+  o una celda (telar.fragmento): el resto queda byte a byte. Si el archivo cambió desde que se abrió y el fragmento
+  no, se pone sobre lo nuevo; si el fragmento también cambió, 409 con lo que dice ahora. Lo que escribe un programa
+  (telar.generados) no se cambia: 403. En otra máquina, `archivo-fragmento`.
 
 - **En otra máquina**: `leer_en` con `maquina` se lo pide al nodo de esa máquina por el bus, que lo lee con
   sus propios límites (su raíz, sus repos, sus apps): el visor de la página abre `servidor:docs/x.md` sin
@@ -114,6 +119,8 @@ class EscritoMd(BaseModel):
     bytes: int
     version: str
     maquina: str = ""  # dónde se escribió, si fue en otra máquina
+    aviso: str = ""  # lo que la persona tiene que saber de su commit (que no lo hubo, y por qué); "" si quedó en uno
+    movido: bool = False  # un fragmento: el archivo había cambiado desde que se abrió, y se puso sobre lo nuevo
 
 
 def _raiz(ctx) -> Path:
@@ -629,27 +636,44 @@ def no_editable(ctx, p: Path) -> str:
     return ""
 
 
-def escribir_md(ctx, ruta: str, texto: str, version: str) -> EscritoMd:
-    """Guarda `texto` en el .md `ruta` (de la raíz, o absoluto), si sigue siendo el de `version`. 409 si cambió."""
+def escribir_md(ctx, ruta: str, texto: str, version: str, *, visor: bool = False) -> EscritoMd:
+    """Guarda `texto` en el .md `ruta` (de la raíz, o absoluto), si sigue siendo el de `version`. 409 si cambió. `visor`: lo
+    guardó la persona, y va con su commit y el aviso a su dueño (telar.ediciones_visor)."""
     p = _resolver(ctx, ruta)
     if razon := no_editable(ctx, p):
         raise ErrorDeServicio(f"{ruta}: {razon}", 403)
-    return guardar_texto(ctx, p, ruta, texto, version)
+    return guardar_texto(ctx, p, ruta, texto, version, visor=visor)
 
 
-def guardar_texto(ctx, p: Path, ruta: str, texto: str, version: str) -> EscritoMd:
+def guardar_texto(ctx, p: Path, ruta: str, texto: str, version: str, *, visor: bool = False) -> EscritoMd:
     """Escribe `texto` en `p` (ya resuelto, y ya visto que se puede editar: `no_editable`, o el entregable de una decisión)
     si sigue siendo el de `version`. 409 si cambió, sin tocarlo. `ruta`: cómo lo nombró quien lo pide."""
+    if not version:
+        raise ErrorDeServicio("¿qué versión se abrió? (sin ella se podría pisar un cambio de afuera)", 422)
+
+    def hacer(actual: bytes) -> bytes:
+        if version_de(actual) != version:
+            raise ErrorDeServicio(f"{ruta} cambió en el disco desde que se abrió (un agente u otro editor): no se "
+                                  "guardó, para no pisar ese cambio", 409)
+        return texto.encode("utf-8")
+
+    return _en_su_lugar(ctx, p, ruta, hacer, visor=visor, cabe=len(texto.encode("utf-8")))
+
+
+def _en_su_lugar(ctx, p: Path, ruta: str, hacer, *, visor: bool, cabe: int = 0) -> EscritoMd:
+    """Cambia `p` por `hacer(lo que dice ahora)`, con un candado entre leerlo y escribirlo; si `hacer` lanza, no se toca.
+    `cabe`: el largo de lo que se va a escribir, si ya se sabe."""
     from telar.servicios.documentos import TOPE_MOSTRAR
 
     if razon := secreto(ctx, p):
         raise ErrorDeServicio(f"{ruta}: {razon}", 403)
-    if not version:
-        raise ErrorDeServicio("¿qué versión se abrió? (sin ella se podría pisar un cambio de afuera)", 422)
-    datos = texto.encode("utf-8")
-    # lo que el visor muestra entero es lo que se edita: lo más grande, que muestra solo su comienzo, no llega aquí
-    if len(datos) > TOPE_MOSTRAR:
-        raise ErrorDeServicio(f"pasa de {mb(TOPE_MOSTRAR)}: no se guarda desde aquí", 413)
+
+    def revisar(largo: int) -> None:
+        # lo que el visor muestra entero es lo que se edita: lo más grande, que muestra solo su comienzo, no llega aquí
+        if largo > TOPE_MOSTRAR:
+            raise ErrorDeServicio(f"pasa de {mb(TOPE_MOSTRAR)}: no se guarda desde aquí", 413)
+
+    revisar(cabe)
     if not p.is_file():
         raise ErrorDeServicio(f"{ruta} ya no está: alguien lo movió o lo borró desde que se abrió", 409)
     import fcntl
@@ -658,9 +682,9 @@ def guardar_texto(ctx, p: Path, ruta: str, texto: str, version: str) -> EscritoM
         # en su lugar: el mismo archivo (su inodo, sus permisos, sus enlaces duros), no uno nuevo en su nombre
         with open(p, "r+b") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
-            if version_de(f.read()) != version:
-                raise ErrorDeServicio(f"{ruta} cambió en el disco desde que se abrió (un agente u otro editor): no se "
-                                      "guardó, para no pisar ese cambio", 409)
+            antes = f.read()
+            datos = hacer(antes)
+            revisar(len(datos))
             f.seek(0)
             f.write(datos)
             f.truncate()
@@ -669,38 +693,140 @@ def guardar_texto(ctx, p: Path, ruta: str, texto: str, version: str) -> EscritoM
     except PermissionError as e:
         raise ErrorDeServicio(f"{ruta}: no tengo permiso para escribirlo", 403) from e
     cambios.anotar(ctx.config, "archivos", f"archivo:{p}", "escribir")
-    return EscritoMd(ruta=str(p), bytes=len(datos), version=version_de(datos))
+    aviso = ""
+    if visor:
+        from telar import ediciones_visor
+
+        aviso = ediciones_visor.guardado(ctx, p, antes, datos)
+    return EscritoMd(ruta=str(p), bytes=len(datos), version=version_de(datos), aviso=aviso)
 
 
-def escribir_md_en(ctx, ruta: str, texto: str, version: str, maquina: str = "") -> EscritoMd:
-    """`escribir_md`, aquí o en `maquina` (por el bus, a su nodo: `archivo-escribir`). Una ruta `máquina:ruta` también
-    vale. Un nodo con un telar de antes no lo atiende, y se dice así."""
+class Fragmento(BaseModel):
+    """Un cambio de la persona en un fragmento de un .md (telar.fragmento)."""
+
+    ruta: str
+    #: el texto entero que se abrió, y su versión: contra él se ubica el fragmento si el archivo cambió
+    base: str
+    version: str
+    #: el tramo en `base`, en unidades UTF-16 (las de un string de JavaScript), y su clase: bloque o celda
+    inicio: int
+    fin: int
+    clase: str = "bloque"
+    #: lo que queda en su lugar
+    texto: str
+
+
+def escribir_fragmento(ctx, f: Fragmento, *, visor: bool = False) -> EscritoMd:
+    """Cambia un fragmento del .md `f.ruta` y deja el resto byte a byte. Si el archivo cambió desde que se abrió pero el
+    fragmento no, se pone sobre lo nuevo (`movido`). Si el fragmento también cambió, 409 y no se toca: en `datos`, `afuera` (lo
+    que dice ahora), `actual` y `version` (el archivo entero, para volver a mandarlo eligiendo) e `inicio` y `fin` (dónde
+    está ahora; None si no se sabe). 403 si es de lo que escribe un programa."""
+    from telar import generados
+    from telar.anclaje import a_utf16, de_utf16
+    from telar.fragmento import Cambiado, ErrorDeFragmento, poner
+
+    p = _resolver(ctx, f.ruta)
+    if razon := no_editable(ctx, p):
+        raise ErrorDeServicio(f"{f.ruta}: {razon}", 403)
+    if version_de(f.base.encode("utf-8")) != f.version:
+        raise ErrorDeServicio("el texto que se abrió no es el de esa versión: vuelve a abrir el archivo", 422)
+    inicio, fin = de_utf16(f.base, f.inicio), de_utf16(f.base, f.fin)
+    movido = False
+
+    def generado(texto: str, i: int, j: int) -> None:
+        a = texto.count("\n", 0, i)
+        b = a if i == j and f.clase == "bloque" else texto.count("\n", 0, max(i, j - 1)) + 1
+        if r := generados.toca(generados.regiones(texto), a, b):
+            raise ErrorDeServicio(f"eso no se edita aquí: {r.porque}", 403)
+
+    def hacer(crudo: bytes) -> bytes:
+        nonlocal movido
+        try:
+            actual = crudo.decode("utf-8")
+        except UnicodeDecodeError as e:
+            raise ErrorDeServicio(f"{f.ruta} ya no es UTF-8 válido: cambiarlo desde aquí tocaría lo que no se pudo leer", 409) from e
+        try:
+            puesto = poner(f.base, actual, inicio, fin, f.clase, f.texto)
+        except ErrorDeFragmento as e:
+            raise ErrorDeServicio(str(e), 422) from e
+        except Cambiado as c:
+            generado(f.base, inicio, fin)
+            donde = {"inicio": None, "fin": None} if c.inicio is None else \
+                {"inicio": a_utf16(actual, c.inicio), "fin": a_utf16(actual, c.fin)}
+            raise ErrorDeServicio(f"{f.ruta}: ese fragmento cambió en el disco desde que lo abriste: no se guardó, para no "
+                                  "pisar ese cambio", 409,
+                                  {"afuera": c.afuera, "actual": actual, "version": version_de(crudo), **donde}) from c
+        generado(actual, puesto.inicio, puesto.fin)
+        movido = puesto.movido
+        return puesto.texto.encode("utf-8")
+
+    e = _en_su_lugar(ctx, p, f.ruta, hacer, visor=visor)
+    return e.model_copy(update={"movido": movido})
+
+
+def _donde(ctx, ruta: str, maquina: str = "") -> tuple[str, str]:
+    """(la máquina, "" si es esta; la ruta allá) de una ruta que puede venir como `máquina:ruta`."""
     from telar import bus as mod_bus
 
     if not maquina and (m := re.match(r"([A-Za-z0-9][\w-]*):(?!//)(.+)", ruta)):
         maquina, ruta = m.group(1), m.group(2)
     if not maquina or not mod_bus.hay_bus(ctx.config) or maquina == mod_bus.maquina(ctx.config):
-        return escribir_md(ctx, ruta, texto, version)
-    r = mod_bus.pedir(ctx.config, maquina, "archivo-escribir", {"ruta": ruta, "texto": texto, "version": version},
-                      espera=20)
+        return "", ruta
+    return maquina, ruta
+
+
+def _guardar_alla(ctx, maquina: str, verbo: str, pedido: dict) -> EscritoMd:
+    """Lo que se guarda en otra máquina, por el bus, a su nodo. Uno con un telar de antes no lo atiende, y se dice así."""
+    from telar import bus as mod_bus
+
+    r = mod_bus.pedir(ctx.config, maquina, verbo, pedido, espera=20)
     if not r.get("ok"):
-        error = r.get("error") or f"{maquina} no pudo guardar {ruta}"
+        error = r.get("error") or f"{maquina} no pudo guardar {pedido['ruta']}"
         if r.get("sin_servicio") or r.get("viejo"):
             error = f"{maquina} tiene un telar de antes, que no sabe guardar: actualízalo allá para editar ahí ({error})"
-        raise ErrorDeServicio(error, int(r.get("codigo") or 502))
+        raise ErrorDeServicio(error, int(r.get("codigo") or 502), r.get("datos") or None)
     return EscritoMd(**{**r["escrito"], "maquina": maquina})
 
 
-def escribir_para_otra(ctx, pedido: dict) -> dict:
-    """Lo que responde el nodo a `archivo-escribir`: lo guardado, o el error con su código (409 si cambió)."""
+def escribir_md_en(ctx, ruta: str, texto: str, version: str, maquina: str = "", *, visor: bool = False) -> EscritoMd:
+    """`escribir_md`, aquí o en `maquina` (por el bus, a su nodo: `archivo-escribir`). Una ruta `máquina:ruta` también
+    vale."""
+    maquina, ruta = _donde(ctx, ruta, maquina)
+    if not maquina:
+        return escribir_md(ctx, ruta, texto, version, visor=visor)
+    return _guardar_alla(ctx, maquina, "archivo-escribir",
+                         {"ruta": ruta, "texto": texto, "version": version, **({"visor": True} if visor else {})})
+
+
+def escribir_fragmento_en(ctx, f: Fragmento, *, visor: bool = False) -> EscritoMd:
+    """`escribir_fragmento`, aquí o en la máquina de `máquina:ruta` (por el bus, a su nodo: `archivo-fragmento`)."""
+    maquina, ruta = _donde(ctx, f.ruta)
+    f = f.model_copy(update={"ruta": ruta})
+    if not maquina:
+        return escribir_fragmento(ctx, f, visor=visor)
+    return _guardar_alla(ctx, maquina, "archivo-fragmento", {**f.model_dump(), **({"visor": True} if visor else {})})
+
+
+def escribir_para_otra(ctx, pedido: dict, *, fragmento: bool = False) -> dict:
+    """Lo que responde el nodo a `archivo-escribir` y, con `fragmento`, a `archivo-fragmento`: lo guardado, o el error con
+    su código (409 si cambió) y sus datos."""
+    from pydantic import ValidationError
+
     try:
-        ruta = str(pedido.get("ruta", ""))
+        ruta, visor = str(pedido.get("ruta", "")), pedido.get("visor") is True
         if ruta and "\x00" not in ruta and vetado(ctx, _resolver(ctx, ruta)):
             raise ErrorDeServicio(f"{ruta}: no se escribe desde otra máquina ([bus] no_leer)", 403)
-        e = escribir_md(ctx, ruta, str(pedido.get("texto", "")), str(pedido.get("version", "")))
+        if fragmento:
+            try:
+                f = Fragmento.model_validate(pedido)
+            except ValidationError as e:
+                raise ErrorDeServicio(f"el pedido no se entiende: {e.error_count()} campos mal", 422) from e
+            e = escribir_fragmento(ctx, f, visor=visor)
+        else:
+            e = escribir_md(ctx, ruta, str(pedido.get("texto", "")), str(pedido.get("version", "")), visor=visor)
         return {"ok": True, "escrito": e.model_dump()}
     except ErrorDeServicio as e:
-        return {"ok": False, "error": str(e), "codigo": e.codigo}
+        return {"ok": False, "error": str(e), "codigo": e.codigo, **({"datos": e.datos} if e.datos else {})}
 
 # ── dejar en la entrada: lo que se arrastra a un hilo, en ~/telar-entrada/ de su máquina ─────────────────────
 

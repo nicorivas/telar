@@ -28,8 +28,14 @@ su repositorio (`{ de: ruta, lista: clave }`, telar.vocabularios).
 
 **Los que salen de otra declaración** son campos como los demás, sin nada propio más adelante: las `areas` de un perfil son
 un campo `area` en sus arquetipos, y en los de ningún otro perfil (`de_areas`: una lista abierta, en el frontmatter, con esas opciones), el
-vocabulario de `[iniciativas]` es el `estado` de una iniciativa (`de_iniciativas`), y lo que se lee de su ficha, su
-`proxima_decision` y su `peso` (`DE_INICIATIVA`). Un arquetipo que declara uno con esa clave (o en esa misma línea) manda.
+vocabulario de `[iniciativas]` es el `estado` de una iniciativa (`de_iniciativas`). Un arquetipo que declara uno con esa
+clave (o en esa misma línea) manda.
+
+**La prioridad** (`PRIORIDAD`) la tiene toda unidad que se lista, sin que nadie la declare: `prioridad:` en su documento,
+con los niveles de un hilo (alta, media, baja, o ninguna). Se escribe con la palabra, que se entiende al leer el archivo, y
+se lee también con el número del hilo (`1`, `2`, `3`). No es la de una tarea (P0 a P3), que vive en el archivo de la tarea
+y no pasa por aquí. Un arquetipo la declara a su manera, como cualquier otro, o la apaga con `prioridad: false`
+(`apagados`): así se apaga también cualquier otro de los que salen de otra declaración.
 
 **Lo que entrega telar** (`editable`): cada campo con su tipo, sus valores ya resueltos (las personas, con las que ya se
 usan en ese campo y las que conoce telar), su `valor` de ahora y, si no se puede cambiar, `solo_lectura` con el porqué.
@@ -49,6 +55,9 @@ página lo dice hasta que la persona lo da por visto.
 repositorio del documento (`correr_al_cambiar`); si no sale bien (falla, no está o no contesta en `ESPERA_ORDEN`), el
 documento no cambia y el porqué es lo último que dijo (502, o 504). Así la otra fuente (un CRM) se entera en el mismo
 gesto; bajarla al documento es del programa que la sincroniza.
+
+**Un campo en capas** (`capas`, telar.capas): vacío, vale lo que dice otro de su arquetipo. Lo que se entrega como su `valor` es
+lo que rige, y lo escrito en él va en `capas.mano`; cambiarlo escribe eso, y nada más.
 
 **Declararlos** desde la página o con `telar campos`, sin abrir el perfil: telar.perfil_campos.
 """
@@ -71,7 +80,7 @@ TIPOS = ("lista", "persona", "fecha", "texto", "numero", "referencia")
 CERRADOS = ("lista", "referencia")
 #: lo que puede llevar la declaración de un campo
 CLAVES = {"tipo", "nombre", "plural", "valores", "sinonimos", "vacio", "en", "manda", "min", "max", "entero", "unidad",
-          "largo", "desde", "escribir", "a", "vacios", "columna", "al_cambiar", "abierta"}
+          "largo", "desde", "escribir", "a", "vacios", "columna", "al_cambiar", "abierta", "capas", "de_sus_tareas"}
 #: dónde va la columna de un campo, de fábrica (`columna`): antes del nombre (en la lista y la tabla de proyectos), o
 #: después de él (en toda vista que la tenga)
 COLUMNAS = ("antes", "despues")
@@ -95,6 +104,10 @@ CLASES = ("idea", "preparacion", "curso", "pausa", "terminada", "descartada")
 
 class ErrorDeCampos(ValueError):
     """La declaración de un campo no se entiende."""
+
+
+class ClaveDesconocida(ErrorDeCampos):
+    """Una declaración con una clave que este telar no conoce: la de uno más nuevo, o una mal escrita."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +164,12 @@ class Campo:
     #: si sus `valores` salen de un archivo del repositorio, de cuál (telar.vocabularios.Fuente). Si ese archivo no se lee, no
     #: tiene valores y no se cambia
     fuente: object = None
+    #: los campos de su arquetipo de los que sale su valor cuando este está vacío, en orden (telar.capas)
+    capas: tuple[str, ...] = ()
+    #: de qué campo es capa este, si lo es (lo pone telar.capas.revisar): no se cambia por su cuenta
+    capa_de: str = ""
+    #: una persona: la heredan las tareas de la unidad que no dicen de quién son
+    de_sus_tareas: bool = False
 
     @property
     def alias(self) -> tuple[tuple[str, str], ...]:
@@ -230,7 +249,7 @@ def uno(clave: str, cuerpo, contexto: str, lector=None) -> Campo:
         raise ErrorDeCampos(f"{contexto}: «{clave}» no sirve de nombre de campo (letras, números, _ y -)")
     sobra = set(cuerpo) - CLAVES
     if sobra:
-        raise ErrorDeCampos(f"{contexto}: claves que telar no conoce: {', '.join(sorted(sobra))}")
+        raise ClaveDesconocida(f"{contexto}: claves que telar no conoce: {', '.join(sorted(map(str, sobra)))}")
     tipo = cuerpo.get("tipo", "texto")
     if tipo not in TIPOS:
         raise ErrorDeCampos(f"{contexto}.tipo: {tipo!r} no es uno de {', '.join(TIPOS)}")
@@ -274,6 +293,12 @@ def uno(clave: str, cuerpo, contexto: str, lector=None) -> Campo:
     al_cambiar = _orden(cuerpo.get("al_cambiar"), f"{contexto}.al_cambiar")
     if al_cambiar and cuerpo.get("manda"):
         raise ErrorDeCampos(f"{contexto}: con `manda` no se cambia aquí, así que `al_cambiar` no correría nunca")
+    capas = cuerpo.get("capas") or ()
+    if not isinstance(capas, (list, tuple)) or not all(isinstance(x, str) and x.strip() for x in capas) or len(set(capas)) < len(capas):
+        raise ErrorDeCampos(f"{contexto}.capas: los campos de donde sale su valor si está vacío, una lista en orden y sin repetir")
+    de_sus_tareas = cuerpo.get("de_sus_tareas", False)
+    if not isinstance(de_sus_tareas, bool) or (de_sus_tareas and tipo != "persona"):
+        raise ErrorDeCampos(f"{contexto}.de_sus_tareas: true o false, y solo en una persona (la heredan sus tareas sin dueño)")
     largo = cuerpo.get("largo", 0)
     if isinstance(largo, bool) or not isinstance(largo, int) or largo < 0:
         raise ErrorDeCampos(f"{contexto}.largo: se esperaba un entero ≥ 0")
@@ -288,7 +313,7 @@ def uno(clave: str, cuerpo, contexto: str, lector=None) -> Campo:
               unidad=_texto(cuerpo.get("unidad"), f"{contexto}.unidad"), largo=largo,
               desde=_texto(cuerpo.get("desde"), f"{contexto}.desde"), escribir=_texto(cuerpo.get("escribir"), f"{contexto}.escribir"),
               a=tuple(" ".join(x.split()) for x in a), vacios=tuple(" ".join(str(x).split()) for x in vacios), columna=columna,
-              al_cambiar=al_cambiar, abierta=abierta, fuente=fuente)
+              al_cambiar=al_cambiar, abierta=abierta, fuente=fuente, capas=tuple(x.strip() for x in capas), de_sus_tareas=de_sus_tareas)
     if c.desde and not re.fullmatch(r"[A-Za-z_][\w-]*", c.desde):
         raise ErrorDeCampos(f"{contexto}.desde: la clave del frontmatter donde se anota el día del cambio")
     if c.min is not None and c.max is not None and c.min > c.max:
@@ -318,7 +343,30 @@ def leer(datos, contexto: str = "campos", lector=None) -> tuple[Campo, ...]:
         return ()
     if not isinstance(datos, dict):
         raise ErrorDeCampos(f"{contexto}: se esperaba un mapa (campo: su forma)")
-    return tuple(uno(str(k), v, f"{contexto}.{k}", lector) for k, v in datos.items())
+    salida = tuple(uno(str(k), v, f"{contexto}.{k}", lector) for k, v in datos.items())
+    for c in salida:
+        if c.capas or c.de_sus_tareas:
+            raise ErrorDeCampos(f"{contexto}.{c.clave}: `capas` y `de_sus_tareas` son de los campos de un perfil")
+    return salida
+
+
+def de_perfil(datos, contexto: str, lector, avisos: list[str]) -> tuple[tuple[Campo, ...], tuple[str, ...]]:
+    """(los campos que declara un arquetipo de un perfil, los que se ignoran). Como `leer`, con `capas` (telar.capas), y con
+    una diferencia: un campo con una clave que este telar no conoce no deja sin leer el perfil. Se ignora ese campo entero, y no
+    solo la clave, que podía decir que no se cambia; `avisos` lo dice."""
+    from telar import capas
+
+    if datos is None or not isinstance(datos, dict):
+        return leer(datos, contexto, lector), ()
+    salida, ignorados = [], []
+    for k, v in datos.items():
+        try:
+            salida.append(uno(str(k), v, f"{contexto}.{k}", lector))
+        except ClaveDesconocida as e:
+            ignorados.append(str(k))
+            avisos.append(f"{e}; este telar ignora ese campo (¿de un telar más nuevo, o mal escrita?)")
+    cs, mas = capas.revisar(tuple(salida), tuple(ignorados), contexto, avisos)
+    return cs, (*ignorados, *mas)
 
 
 def _norma(texto: str) -> str:
@@ -354,11 +402,14 @@ def de_iniciativas(ini) -> Campo | None:
                  sinonimos=tuple(ini.sinonimos), en="{frontmatter:estado}", desde="estado_desde")
 
 
-#: lo que se lee de la ficha de una iniciativa, además de su estado: lo próximo por decidir y cuánto importa
-DE_INICIATIVA = (
-    Campo(clave="proxima_decision", tipo="texto", nombre="próxima decisión", vacio="sin próxima decisión"),
-    Campo(clave="peso", tipo="lista", nombre="peso", plural="pesos", vacio="sin peso",
-          valores=(Opcion("alto"), Opcion("medio"), Opcion("bajo"))))
+#: la prioridad de una unidad, con los niveles de un hilo (telar.hilos: 1 alta, 2 media, 3 baja): se escribe con la palabra
+#: y se lee también con el número
+PRIORIDAD = Campo(clave="prioridad", tipo="lista", nombre="prioridad", plural="prioridades", vacio="sin prioridad",
+                  valores=(Opcion("alta"), Opcion("media"), Opcion("baja")), sinonimos=(("1", "alta"), ("2", "media"), ("3", "baja")))
+
+
+#: los que telar le pone a un arquetipo sin que los declare, y que él puede apagar (`apagados`)
+DE_FABRICA = ("prioridad", "area", "lista")
 
 
 def de_areas(areas, fuente=None) -> tuple[Campo, ...]:
@@ -381,6 +432,18 @@ def de_listas(listas) -> tuple[Campo, ...]:
         return ()
     return (Campo(clave="lista", tipo="lista", nombre="tipo", plural="tipos", vacio="el de su carpeta",
                   valores=(*(Opcion(x.clave, x.nombre) for x in listas), Opcion(NINGUNA, "no se lista"))),)
+
+
+def apagados(datos, contexto: str = "campos") -> tuple[dict, tuple[str, ...]]:
+    """(los campos que un arquetipo declara, las claves que apaga). Se apaga con `false` uno que telar le pone sin que lo
+    declare (`DE_FABRICA`). ErrorDeCampos si apaga otro: uno propio no se apaga, se quita."""
+    if not isinstance(datos, dict):
+        return datos, ()
+    fuera = tuple(str(k) for k, v in datos.items() if v is False)
+    for k in fuera:
+        if k not in DE_FABRICA:
+            raise ErrorDeCampos(f"{contexto}.{k}: con `false` se apaga uno que pone telar ({', '.join(DE_FABRICA)}); uno propio se quita")
+    return {k: v for k, v in datos.items() if v is not False}, fuera
 
 
 def sin_los_de(propios: tuple[Campo, ...], otros: tuple[Campo, ...]) -> tuple[Campo, ...]:
@@ -521,6 +584,8 @@ def editable(c: Campo, valor: str, *, personas: list[dict] | None = None, solo_l
         d["largo"] = c.largo or LARGO
     if c.columna:
         d["columna"] = c.columna
+    if c.capa_de:
+        d["capa_de"] = c.capa_de
     if solo_lectura:
         d["solo_lectura"] = solo_lectura
     return d
@@ -536,6 +601,10 @@ def declaracion(c: Campo) -> dict:
         d["vacios"] = list(c.vacios)
     if c.al_cambiar:
         d["al_cambiar"] = list(c.al_cambiar)
+    if c.capas:
+        d["capas"] = list(c.capas)
+    if c.de_sus_tareas:
+        d["de_sus_tareas"] = True
     if c.fuente is not None:
         d["fuente"] = {"de": c.fuente.de, "lista": c.fuente.lista, "archivo": str(c.fuente.archivo),
                        **({"excepto": list(c.fuente.excepto)} if c.fuente.excepto else {}),
@@ -545,7 +614,7 @@ def declaracion(c: Campo) -> dict:
 
 def sin_valor(e: dict) -> dict:
     """Un editable sin lo de un objeto (su valor y su porqué): la declaración de una columna, para una tabla."""
-    return {k: v for k, v in e.items() if k not in ("valor", "solo_lectura")}
+    return {k: v for k, v in e.items() if k not in ("valor", "solo_lectura", "capas")}
 
 
 # ── las personas ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -790,6 +859,14 @@ class _Pendiente:
     config: object = None
     #: el mensaje del commit, si no es un campo de un objeto (un perfil: telar.perfil_campos)
     mensaje: str = ""
+    #: las de la página que lo pidió (telar.solo_aqui), una por cambio; sin subida, ninguna: la línea del campo ya lo dice
+    marcas: list = field(default_factory=list)
+
+    def marcar(self) -> None:
+        from telar import solo_aqui
+
+        if self.subir and (m := solo_aqui.marca()):
+            self.marcas.append(m)
 
 
 _pendientes: dict[str, _Pendiente] = {}
@@ -833,11 +910,12 @@ def _commitear(p: _Pendiente) -> str:
     """El commit de ese archivo, solo ese, y su subida si va (telar.temas.subir); lo que choca o falla, a `subidas`.
     Cómo terminó (el `estado` de telar.git.Resultado: commiteado, subido, nada, choque, fallo, apartado), o
     `sin-git` si el archivo no está en un repositorio."""
-    from telar import temas
+    from telar import git, temas
 
     config = p.config
     try:
-        res = temas.subir(p.archivo, estado=getattr(config, "estado", None), empujar=p.subir, mensaje=_mensaje(p))
+        res = temas.subir(p.archivo, estado=getattr(config, "estado", None), empujar=p.subir, mensaje=_mensaje(p),
+                          marcas=p.marcas)
     except Exception as e:  # noqa: BLE001 - un commit que falla no tumba la API: queda dicho
         _anotar_subida(config, p.archivo, "fallo", f"{type(e).__name__}: {e}")
         return "fallo"
@@ -845,6 +923,8 @@ def _commitear(p: _Pendiente) -> str:
         return "sin-git"
     if res.estado in ("choque", "fallo", "apartado"):
         _anotar_subida(config, p.archivo, res.estado, res.detalle)
+    elif p.subir and res.estado == "commiteado" and git.tiene_remoto(Path(res.repo)):
+        _anotar_subida(config, p.archivo, "sin-arriba", git.motivo_corto(res.json()))
     else:
         _anotar_subida(config, p.archivo, "", "")
     return res.estado
@@ -889,6 +969,7 @@ def commit_de(config, archivo: Path, antes: str, nuevo: str, mensaje, *, diferid
             p.original = None  # otro lo tocó entre medio
         if p.original == nuevo:
             return {"espera": 0, "deshecho": True}
+        p.marcar()
         p.escrito, p.mensaje = nuevo, mensaje(p.original if p.original is not None else antes)
         if diferido:
             espera = ESPERA if espera is None else espera
@@ -1080,6 +1161,7 @@ def escribir(ctx, documento: Path, c: Campo, valor, version: str = "", *, direcc
                     viejo.reloj.cancel()
                 return salida
             p.escrito = nuevo
+            p.marcar()
             _pendientes[str(doc)] = p
             if diferido:
                 espera = ESPERA if espera is None else espera
@@ -1163,22 +1245,24 @@ def visto(config, archivo: str) -> bool:
 
 def declarados(ctx, arquetipo, *, solo_suyos: bool = False) -> tuple[Campo, ...]:
     """Los campos de un arquetipo: los que declara; si su tipo se muestra como las iniciativas (telar.listas), su `estado`
-    del vocabulario de `[iniciativas]` y lo que se lee de su ficha; el `area` de las `areas` de su perfil; y su `lista`, la
-    excepción al tipo de su carpeta. Lo que él declara manda sobre los demás. `solo_suyos`, sin los que son de todo el
-    perfil ni los de la ficha."""
+    del vocabulario de `[iniciativas]`; su `prioridad`; el `area` de las `areas` de su perfil; y
+    su `lista`, la excepción al tipo de su carpeta. Lo que él declara manda sobre los demás, y los que apaga no van.
+    `solo_suyos`, sin los que son de todo el perfil."""
     from telar import listas
 
     propios = tuple(getattr(arquetipo, "campos", ()) or ())
-    iniciativa = listas.es_iniciativa(ctx.config, arquetipo)
-    if iniciativa and not any(c.clave == "estado" for c in propios):
+    if listas.es_iniciativa(ctx.config, arquetipo) and not any(c.clave == "estado" for c in propios):
         estado = de_iniciativas(ctx.config.iniciativas)
         if estado is not None:
             propios = (estado, *propios)
     if solo_suyos:
         return propios
-    # un programa no va en ningún tipo (junta proyectos), ni lo de `listar: false`
-    tipo = () if arquetipo.fuera_de_listas else de_listas(ctx.config.dashboard_listas)
-    return (*propios, *sin_los_de(propios, (*(DE_INICIATIVA if iniciativa else ()), *de_areas(getattr(arquetipo, "areas", ()), getattr(arquetipo, "areas_de", None)), *tipo)))
+    # un programa no va en ningún tipo (junta proyectos), ni lo de `listar: false`: sin lista, tampoco hay qué priorizar en ella
+    listada = () if arquetipo.fuera_de_listas else (PRIORIDAD, *de_listas(ctx.config.dashboard_listas))
+    otros = (*listada[:1], *de_areas(getattr(arquetipo, "areas", ()), getattr(arquetipo, "areas_de", None)), *listada[1:])
+    # ni el que declara de una manera que este telar no entiende: el de fábrica diría otra cosa en su lugar
+    apagados_ = (*getattr(arquetipo, "apagados", ()), *getattr(arquetipo, "ignorados", ()))
+    return (*propios, *(c for c in sin_los_de(propios, otros) if c.clave not in apagados_))
 
 
 def _bloqueo(ctx, c: Campo, fm: dict) -> str:
@@ -1188,6 +1272,8 @@ def _bloqueo(ctx, c: Campo, fm: dict) -> str:
 
     if c.manda:
         return f"lo manda {c.manda}: se cambia allá"
+    if c.capa_de:
+        return f"es una capa de «{c.capa_de}»: cambia ese, y actualiza esta desde su aviso"
     if c.fuente is not None and c.fuente.error:
         return _sin_fuente(c)
     if c.clave == "estado" and c.desde == "estado_desde":
@@ -1347,21 +1433,33 @@ def _resolver(ctx, arquetipo, cs: tuple[Campo, ...], documento: Path, unidades: 
         salida[c.clave] = r
         if cache is not None:
             cache[clave] = r
+    for c in cs:
+        # uno en capas ofrece también a quienes dicen ellas (ya se juntaron: son campos de su arquetipo)
+        if c.capas and c.tipo == "persona":
+            suyas = [x for k in (c.clave, *c.capas) if k in salida for x in salida[k]["personas"]]
+            lista = sorted({_norma(x["valor"]): x for x in reversed(suyas)}.values(), key=lambda d: _norma(d.get("nombre") or d["valor"]))
+            salida[c.clave] = {"personas": lista, "yo": salida[c.clave]["yo"]}
     return salida
 
 
 def _editables_de(ctx, arquetipo, documento: Path, texto: str, cs: tuple[Campo, ...], resueltos: dict) -> dict[str, dict]:
-    from telar import frontmatter
+    from telar import capas, frontmatter
 
     fm = frontmatter.valores(texto)
     hermanas = filas_de(cs)
     partes = partes_de(ctx, arquetipo, documento) if any(c.parte is not None for c in cs) else ()
     salida = {}
+    leidos = {c.clave: leer_valor(c, texto, fm, hermanas, arquetipo, partes) for c in cs}
+    por = {c.clave: c for c in cs}
     for c in cs:
-        valor, porque = leer_valor(c, texto, fm, hermanas, arquetipo, partes)
+        valor, porque = leidos[c.clave]
         porque = _bloqueo(ctx, c, fm) or porque
         r = resueltos.get(c.clave, {})
-        salida[c.clave] = editable(r.get("campo", c), valor, personas=r.get("personas"), yo=r.get("yo", ""), solo_lectura=porque)
+        suyas = capas.estado(c, por, {k: v for k, (v, _) in leidos.items()}, fm) if c.capas else None
+        salida[c.clave] = editable(r.get("campo", c), capas.valor_de(suyas) if suyas else valor, personas=r.get("personas"),
+                                   yo=r.get("yo", ""), solo_lectura=porque)
+        if suyas:
+            salida[c.clave]["capas"] = suyas
     return salida
 
 
@@ -1390,8 +1488,8 @@ def de_unidad(ctx, ruta: str, *, unidades: dict | None = None, cache: dict | Non
 
 def por_tipo(ctx, unidades_lista: list[dict]) -> dict[str, dict]:
     """Para `telar proyectos --json`: la declaración de cada arquetipo que tiene campos (sus columnas, sin valores), y
-    en cada unidad de esos, `version`, `valores` (lo que dice cada campo) y `bloqueados` (el porqué de los que no se
-    cambian en ella). Devuelve {arquetipo: {campo: declaración}}; las unidades se completan en su lugar."""
+    en cada unidad de esos, `version`, `valores` (lo que dice cada campo; en uno con `capas`, lo que rige), `capas` (lo de esos:
+    telar.capas.estado) y `bloqueados` (el porqué de los que no se cambian en ella). Devuelve {arquetipo: {campo: declaración}}; las unidades se completan en su lugar."""
     from telar import vinetas
 
     unidades = _unidades(ctx)
@@ -1420,7 +1518,28 @@ def por_tipo(ctx, unidades_lista: list[dict]) -> dict[str, dict]:
         bloqueados = {k: e["solo_lectura"] for k, e in eds.items() if e.get("solo_lectura")}
         if bloqueados:
             u["bloqueados"] = bloqueados
+        en_capas = {k: e["capas"] for k, e in eds.items() if e.get("capas")}
+        if en_capas:
+            u["capas"] = en_capas
     return salida
+
+
+def _unidad(unidades: dict, ruta: str) -> tuple[str, object, Path]:
+    """(su ruta, su arquetipo, su documento) de una unidad del perfil; 404 si no está."""
+    from telar.servicios import ErrorDeServicio
+
+    relativa = ruta.strip().strip("/")
+    if relativa not in unidades:
+        raise ErrorDeServicio(f"el perfil no tiene una unidad «{ruta}» (telar proyectos)", 404)
+    arquetipo, documento = unidades[relativa]
+    return relativa, arquetipo, Path(documento)
+
+
+def _relativo(ctx, documento: Path) -> str:
+    """La ruta de un documento desde la raíz, si está adentro; si no, entera."""
+    raiz = Path(ctx.config.raiz).expanduser().resolve()
+    doc = Path(documento).resolve()
+    return doc.relative_to(raiz).as_posix() if doc.is_relative_to(raiz) else str(doc)
 
 
 def cambiar_unidad(ctx, ruta: str, clave: str, valor, version: str = "", *, diferido: bool = True,
@@ -1432,16 +1551,13 @@ def cambiar_unidad(ctx, ruta: str, clave: str, valor, version: str = "", *, dife
     from telar.servicios import ErrorDeServicio
 
     unidades = _unidades(ctx)
-    relativa = ruta.strip().strip("/")
-    if relativa not in unidades:
-        raise ErrorDeServicio(f"el perfil no tiene una unidad «{ruta}» (telar proyectos)", 404)
-    arquetipo, documento = unidades[relativa]
+    relativa, arquetipo, documento = _unidad(unidades, ruta)
     cs = {c.clave: c for c in declarados(ctx, arquetipo)}
     if clave not in cs:
         raise ErrorDeServicio(f"un {arquetipo.nombre} no tiene un campo «{clave}» que se cambie"
                               + (f": {', '.join(cs)}" if cs else " (su perfil no declara campos)"), 404)
     c = cs[clave]
-    from telar import frontmatter, vinetas
+    from telar import capas, frontmatter, vinetas
 
     try:
         fm = frontmatter.valores(vinetas._leer(Path(documento)))
@@ -1451,12 +1567,16 @@ def cambiar_unidad(ctx, ruta: str, clave: str, valor, version: str = "", *, dife
     if porque:
         raise ErrorDeServicio(f"{c.nombre or c.clave}: {porque}", 403)
     c = con_usados(ctx, referencia(ctx, c, unidades), unidades)
-    r = escribir(ctx, Path(documento), c, valor, version, direccion=direccion_de("proyecto", relativa), diferido=diferido,
-                 espera=espera, hoy=hoy, hermanas=filas_de(cs.values()), arquetipo=arquetipo)
-    raiz = Path(ctx.config.raiz).expanduser().resolve()
-    doc = Path(documento).resolve()
-    return {"direccion": direccion_de("proyecto", relativa), "campo": clave,
-            "archivo": doc.relative_to(raiz).as_posix() if doc.is_relative_to(raiz) else str(doc), **r}
+    try:
+        r = escribir(ctx, Path(documento), c, valor, version, direccion=direccion_de("proyecto", relativa), diferido=diferido,
+                     espera=espera, hoy=hoy, hermanas=filas_de(cs.values()), arquetipo=arquetipo)
+    except ErrorDeServicio as e:
+        if c.capas and e.codigo == 409:  # lo que dice ahora, con de dónde sale
+            e.datos = {**(e.datos or {}), "capas": capas.de_documento(ctx, arquetipo, documento, clave)}
+        raise
+    if c.capas:
+        r["capas"] = capas.de_documento(ctx, arquetipo, documento, clave)
+    return {"direccion": direccion_de("proyecto", relativa), "campo": clave, "archivo": _relativo(ctx, documento), **r}
 
 
 def con_campos(arquetipo, cs: tuple[Campo, ...]):

@@ -74,8 +74,12 @@ class TareaConVersion(tipo_tarea.Tarea):
     #: por qué no se sabe quién la mueve (telar.tipos.validar.motivo); "" si se sabe, o si el archivo no lo dice y no tiene
     #: por qué decirlo (la carpeta única)
     fuera_de_formato: str = ""
+    #: el responsable de su unidad, si ella no dice su `dueno` y lo hereda (telar.herencia); "" si no. No está en su archivo
+    hereda: str = ""
     #: si es de la persona de la instalación, «mías» (telar.mias): lo sabe la máquina que responde
     mia: bool = False
+    #: si lo será cuando deje de estar aparte: pospuesta, el día que toque; en «algún día», si se retoma (telar.lista_tareas)
+    sera_mia: bool = False
     #: lo que no se pudo hacer al escribirla y conviene saber: no hay dónde anotarla en el índice, o fue a la carpeta única
     aviso: str = ""
 
@@ -103,6 +107,8 @@ class Borrada(BaseModel):
     #: la dirección que tenía (`tarea:<id>`)
     direccion: str = ""
     borrada: bool = True
+    #: lo que decía su archivo: quien la muda desde otra máquina escribe la nueva sobre esto. "" si no se sabe
+    contenido: str = ""
 
 
 def _tipo(ctx, clave: str):
@@ -172,9 +178,10 @@ def _con_version(par) -> TareaConVersion:
     return TareaConVersion(**t.model_dump(), version=v)
 
 
-def _con_mundo(ctx, t: TareaConVersion) -> TareaConVersion:
+def _con_mundo(ctx, t: TareaConVersion, h=None) -> TareaConVersion:
     """La tarea con su mundo según la configuración de aquí: la de otra máquina trae el de allá, o ninguno. Y con su
-    proyecto, si el archivo dice de qué trata y no de qué proyecto es."""
+    proyecto, si el archivo dice de qué trata y no de qué proyecto es, y lo que hereda de él (`h`: telar.herencia.DeSuUnidad,
+    una por lista)."""
     from telar import mundos
 
     de_donde = t.proyecto
@@ -182,65 +189,127 @@ def _con_mundo(ctx, t: TareaConVersion) -> TareaConVersion:
         de_donde = tareas_de_carpeta.primera_ruta(t.sobre)
         t.proyecto = _proyecto_de(ctx, de_donde)
     t.mundo = mundos.de_tarea(ctx.config, t.mundo, t.proyecto or de_donde, t.area)
+    t.hereda = _lo_que_hereda(ctx, h, t, t.proyecto)
     if tipo_tarea.dice_quien(t):
-        t.fuera_de_formato = validar.motivo(t, quien_es=quien_es(ctx))
+        from telar.herencia import con_dueno
+
+        t.fuera_de_formato = validar.motivo(con_dueno(t, t.hereda), quien_es=quien_es(ctx))
     return t
 
 
-#: las unidades del perfil, por un momento: (cuándo, cuáles), por raíz. Resolver sus globs cuesta decenas de milisegundos, y
-#: una lista pregunta por el proyecto de cada tarea
-_UNIDADES: dict[str, tuple[float, frozenset[str]]] = {}
+def _lo_que_hereda(ctx, h, t, proyecto: str, repo: str = "") -> str:
+    from telar.herencia import DeSuUnidad
+
+    if t.cerrada_ya:
+        return ""
+    return (h or DeSuUnidad(ctx)).heredado(proyecto, dueno=t.dueno, quien=t.quien_la_tiene, espera=t.espera,
+                                           impedimento=t.impedimento, repo=repo)
+
+
+#: las unidades del perfil, por un momento: raíz → (de qué perfil, cuándo, cuáles). Resolver sus globs cuesta decenas de
+#: milisegundos, y una lista pregunta por el proyecto de cada tarea. Por raíz y no por perfil: con una llave por perfil,
+#: dos pedidos a la vez (cada uno con el suyo) se borraban lo guardado y lo recalculaban tarea por tarea
+_UNIDADES: dict[str, tuple[object, float, dict]] = {}
 UNIDADES_VIGENCIA = 10.0
+
+
+def unidades(ctx) -> dict:
+    """Las del perfil (telar.lectura.indice): ruta → (su arquetipo, su documento). Las de hace un momento sirven."""
+    from telar import lectura
+
+    perfil, raiz = getattr(ctx, "perfil", None), Path(ctx.config.raiz)
+    if perfil is None:
+        return {}
+    de, cuando, unidades = _UNIDADES.get(str(raiz), (None, 0.0, None))
+    if unidades is None or (de is not perfil and de != perfil) or time.monotonic() - cuando > UNIDADES_VIGENCIA:
+        unidades = lectura.indice(perfil, raiz)
+        _UNIDADES[str(raiz)] = (perfil, time.monotonic(), unidades)
+    return unidades
 
 
 def _proyecto_de(ctx, ruta: str) -> str:
     """El proyecto de una ruta (desde la raíz de telar): la unidad del perfil más cercana hacia arriba, que es lo que telar
     reconoce como proyecto. "" si ninguna la contiene."""
-    from telar import lectura
     from telar.fechas import unidad_de
 
-    perfil, raiz = getattr(ctx, "perfil", None), Path(ctx.config.raiz)
-    if perfil is None or not ruta:
-        return ""
-    llave = f"{raiz}\0{id(perfil)}"
-    cuando, unidades = _UNIDADES.get(llave, (0.0, None))
-    if unidades is None or time.monotonic() - cuando > UNIDADES_VIGENCIA:
-        unidades = frozenset(lectura.indice(perfil, raiz))
-        _UNIDADES.clear()
-        _UNIDADES[llave] = (time.monotonic(), unidades)
-    return unidad_de(ruta.strip("/"), unidades)
+    return unidad_de(ruta.strip("/"), unidades(ctx)) if ruta else ""
+
+
+#: la raíz de cada configuración, resuelta: `_desde_la_raiz` corre por cada tarea de una lista
+_RAICES: dict[str, str] = {}
 
 
 def _desde_la_raiz(config, ruta: Path) -> str:
     """Una ruta desde la raíz de telar; absoluta, si está fuera de ella."""
-    try:
-        return ruta.relative_to(Path(config.raiz).expanduser().resolve()).as_posix()
-    except ValueError:
-        return str(ruta)
+    clave = str(config.raiz)
+    if (raiz := _RAICES.get(clave)) is None:
+        raiz = _RAICES[clave] = str(Path(clave).expanduser().resolve())
+    # con el texto y no con Path.relative_to, que es lo que más costaba de una lista: las dos rutas ya vienen normalizadas
+    texto = str(ruta)
+    if texto == raiz:
+        return "."
+    if texto.startswith(raiz.rstrip("/") + "/"):
+        return texto[len(raiz.rstrip("/")) + 1:]
+    return texto
 
 
-def _de_carpeta(ctx, lugar, t, version: str, aviso: str = "", *, es=None) -> TareaConVersion:
+def _de_carpeta(ctx, lugar, t, version: str, aviso: str = "", *, es=None, memo: dict | None = None) -> TareaConVersion:
     """Una tarea que vive junto a lo suyo, con su proyecto y su mundo (telar.tareas_de_carpeta): los de la carpeta donde
-    está, que es la de lo que dice en `sobre`."""
-    from telar import mundos
+    está, que es la de lo que dice en `sobre`. `memo`: lo ya derivado en la misma lista (el proyecto de una carpeta, el
+    mundo de un proyecto), que se repite de una tarea a otra."""
+    from telar import herencia, mundos
 
+    memo = {} if memo is None else memo
+    if (ind := memo.get(("indice", lugar))) is None:
+        ind = memo[("indice", lugar)] = tareas_de_carpeta.indice(ctx.config, lugar)
     x = TareaConVersion(**t.model_dump(), version=version, repo=lugar.repo, aviso=aviso,
-                        archivo=_desde_la_raiz(ctx.config, tareas_de_carpeta.indice(ctx.config, lugar).carpeta.archivo(t.id)))
-    primera = tareas_de_carpeta.primera_ruta(t.sobre)
-    donde = lugar.raiz / primera if primera and (lugar.raiz / primera).exists() else lugar.carpeta
-    donde = _desde_la_raiz(ctx.config, donde)
-    x.proyecto = _proyecto_de(ctx, donde)
-    x.mundo = mundos.de_tarea(ctx.config, t.mundo, x.proyecto or donde, t.area)
+                        archivo=_desde_la_raiz(ctx.config, ind.carpeta.archivo(t.id)))
+    donde = _de_que_trata(ctx, lugar, t)
+    if (proyecto := memo.get(("proyecto", donde))) is None:
+        proyecto = memo[("proyecto", donde)] = _proyecto_de(ctx, donde)
+    x.proyecto = proyecto
+    clave = ("mundo", t.mundo, x.proyecto or donde, t.area)
+    if (mundo := memo.get(clave)) is None:
+        mundo = memo[clave] = mundos.de_tarea(ctx.config, t.mundo, x.proyecto or donde, t.area)
+    x.mundo = mundo
+    if (h := memo.get("herencia")) is None:
+        h = memo["herencia"] = herencia.DeSuUnidad(ctx)
+    x.hereda = _lo_que_hereda(ctx, h, t, donde, lugar.repo)
+    if x.hereda:
+        if (basta := memo.get(("hereda_dueno", lugar.raiz))) is None:
+            basta = memo[("hereda_dueno", lugar.raiz)] = tareas_de_carpeta.hereda_dueno(ctx.config, lugar.raiz)
+        t = herencia.con_dueno(t, x.hereda) if basta else t
     x.fuera_de_formato = validar.motivo(t, quien_es=es or quien_es(ctx, lugar.raiz))
     return x
+
+
+def _de_que_trata(ctx, lugar, t) -> str:
+    """La ruta, desde la raíz de telar, de lo que trata una tarea que vive en ese lugar: la primera de `sobre`, o su carpeta."""
+    primera = tareas_de_carpeta.primera_ruta(t.sobre)
+    return _desde_la_raiz(ctx.config, lugar.raiz / primera if primera and (lugar.raiz / primera).exists() else lugar.carpeta)
+
+
+def con_su_dueno(ctx, lugar, t, h=None):
+    """Una tarea de ese lugar como la mira la fila que exige su repositorio (telar.tipos.validar): con el responsable de su
+    unidad como dueño, si no dice uno y el repositorio lo acepta (`hereda_dueno: true`). Si no, la misma."""
+    from telar import herencia
+
+    if t.dueno.strip() or t.quien_la_tiene != "persona" or not tareas_de_carpeta.hereda_dueno(ctx.config, lugar.raiz):
+        return t
+    return herencia.con_dueno(t, _lo_que_hereda(ctx, h, t, _de_que_trata(ctx, lugar, t), lugar.repo))
 
 
 def subir(archivo, mensaje: str, *, mas: tuple = (), local: bool = False) -> None:
     """Commitea ese archivo (y los de `mas`) y lo sube (`telar commit`), en un proceso aparte que sobrevive a quien llamó:
     quien pidió el cambio no espera el push, y una orden suelta que termina no se lo lleva. Si falla, lo dice
-    `telar doctor`. `local`: sin subir, en un repositorio que no sube solo."""
+    `telar doctor`, y si lo pidió la página, ella en el momento (telar.solo_aqui). `local`: sin subir, en un repositorio que
+    no sube solo."""
+    from telar import solo_aqui
+
+    marca = solo_aqui.marca()
     try:
-        subprocess.Popen([sys.executable, "-m", "telar", "commit", "--automatico", *(["--local"] if local else []), "-m",
+        subprocess.Popen([sys.executable, "-m", "telar", "commit", "--automatico", *(["--local"] if local else []),
+                          *(["--marca", marca] if marca else []), "-m",
                           mensaje, "--", str(archivo), *map(str, mas)],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
@@ -272,7 +341,8 @@ def lista(ctx, clave: str = "tarea", *, todas: bool = False, area: str = "", pro
           dueno: str | None = None, vence_hasta: str = "", mundos: tuple[str, ...] = (), impedimento: str = "",
           inferidas: bool = False, mias: bool = False, de_carpeta: bool = True) -> Tareas:
     """Los objetos, desde el índice. Por defecto las abiertas; `todas`, también las cerradas; `inferidas`, solo las que se
-    cerraron sin una fuente directa (`TareaConVersion.inferida`); `mias`, solo las de la persona (telar.mias). `mundos`: solo las de
+    cerraron sin una fuente directa (`TareaConVersion.inferida`); `mias`, solo las de la persona (telar.mias), también las pospuestas y
+    las de «algún día» (`sera_mia`). `mundos`: solo las de
     esos mundos de `[mundos]` (`sin-clasificar`, las que no calzan en ninguno). `area`: el filtro de antes, que se traduce
     a su mundo (telar.mundos.filtro_de_antes). `impedimento`: solo las de la persona con uno de esa categoría (`*`, con
     cualquiera). `de_carpeta`: también las que viven junto a lo suyo, de la copia de aquí."""
@@ -281,7 +351,9 @@ def lista(ctx, clave: str = "tarea", *, todas: bool = False, area: str = "", pro
     if impedimento not in ("", "*") and impedimento not in tipo_tarea.IMPEDIMENTOS:
         raise ErrorDeServicio(f"«{impedimento}» no es un impedimento: {', '.join(tipo_tarea.IMPEDIMENTOS)}", 422)
 
-    todas = todas or inferidas
+    from telar.herencia import DeSuUnidad
+
+    todas, h = todas or inferidas, DeSuUnidad(ctx)
     propias, sus_fallas = lista_de_carpetas(ctx, todas) if de_carpeta and clave == "tarea" else ([], {})
     if clave == "tarea" and de_carpeta and not _declarado(ctx, clave) and hay(ctx):
         tareas, fallas = [], {}  # esta máquina no tiene la carpeta única: solo hay de estas
@@ -292,13 +364,13 @@ def lista(ctx, clave: str = "tarea", *, todas: bool = False, area: str = "", pro
         except ErrorDeServicio as e:
             if not propias:
                 raise
-            r = Tareas(fallas={"[tipos.tarea]": str(e)})  # las de aquí se leyeron: se dan, y se dice lo que falta
-        tareas, fallas = [_con_mundo(ctx, x) for x in r.tareas], dict(r.fallas)
+            r = Tareas(tareas=[], fallas={"[tipos.tarea]": str(e)})  # las de aquí se leyeron: se dan, y se dice lo que falta
+        tareas, fallas = [_con_mundo(ctx, x, h) for x in r.tareas], dict(r.fallas)
     else:
         ind = indice(ctx, clave)
-        # el proyecto se mira después: el de una que dice `sobre` se deduce
-        tareas = [_con_mundo(ctx, _con_version(x)) for x in ind.consultar(
-            lambda x: (todas or not x.cerrada_ya) and _pasa(x, "" if x.sobre else proyecto, dueno, vence_hasta, impedimento))]
+        # el proyecto y el dueño se miran después: el de una que dice `sobre` se deduce, y el dueño puede ser heredado
+        tareas = [_con_mundo(ctx, _con_version(x), h) for x in ind.consultar(
+            lambda x: (todas or not x.cerrada_ya) and _pasa(x, "" if x.sobre else proyecto, None, vence_hasta, impedimento))]
         fallas = dict(ind.fallas)
     repetidas = {x.id for x in tareas} & {x.id for x in propias}
     fallas |= sus_fallas | {id: f"hay dos tareas con ese id: en la carpeta de las tareas y en {next(x.archivo for x in propias if x.id == id)}"
@@ -307,7 +379,7 @@ def lista(ctx, clave: str = "tarea", *, todas: bool = False, area: str = "", pro
     salida = con_mia(ctx, *(x for x in [*tareas, *(x for x in propias if x.id not in repetidas)]
                              if (x.inferida or not inferidas) and _pasa(x, proyecto, dueno, vence_hasta, impedimento)
                              and mod_mundos.calza(x.mundo, filtro)))
-    return Tareas(tareas=[x for x in salida if x.mia or not mias], fallas=fallas)
+    return Tareas(tareas=[x for x in salida if x.mia or x.sera_mia or not mias], fallas=fallas)
 
 
 def mias_de(ctx, dia: _dt.date | None = None):
@@ -322,7 +394,7 @@ def con_mia(ctx, *tareas: TareaConVersion) -> list[TareaConVersion]:
     """Las mismas, y si cada una es de la persona de aquí (telar.mias): la de otra máquina trae lo que diría la de allá."""
     m = mias_de(ctx)
     for t in tareas:
-        t.mia = m.tarea(t)
+        t.mia, t.sera_mia = m.tarea(t), m.sera_tarea(t)
     return list(tareas)
 
 
@@ -335,7 +407,13 @@ def lista_de_carpetas(ctx, todas: bool = False, cual=None) -> tuple[list[TareaCo
     """Las que viven junto a lo suyo, en la copia de aquí, y por qué no se leyó alguna (`todas`, `cual`: tareas_de_carpeta.leer)."""
     leidas, fallas = tareas_de_carpeta.leer(ctx.config, todas=todas, cual=cual)
     de_cada: dict = {}  # una vez por repositorio: cada dueño se mira una sola vez
-    return [_de_carpeta(ctx, *x, es=de_cada.setdefault(x[0].raiz, quien_es(ctx, x[0].raiz))) for x in leidas], fallas
+    memo: dict = {}
+    salida = []
+    for x in leidas:
+        if (es := de_cada.get(x[0].raiz)) is None:
+            es = de_cada[x[0].raiz] = quien_es(ctx, x[0].raiz)
+        salida.append(_de_carpeta(ctx, *x, es=es, memo=memo))
+    return salida, fallas
 
 
 def hay(ctx) -> bool:
@@ -408,7 +486,7 @@ def _pasa(t, proyecto, dueno, vence_hasta, impedimento="") -> bool:
     return ((not proyecto or t.proyecto == proyecto)
             and (not impedimento or bool(t.impedimento)
                  and impedimento in ("*", tipo_tarea.categoria_impedimento(t.impedimento)))
-            and (dueno is None or t.dueno == dueno) and (not vence_hasta or bool(t.vence and t.vence <= vence_hasta)))
+            and (dueno is None or (t.dueno or getattr(t, "hereda", "")) == dueno) and (not vence_hasta or bool(t.vence and t.vence <= vence_hasta)))
 
 
 def _por_antes(ctx, id: str) -> str:
@@ -622,7 +700,20 @@ def aplicar(ctx, id: str, accion: str, params: dict | None = None, *, version: s
     otra máquina: ella despierta las de su copia)."""
     if accion == "unir":
         return _aplicar(ctx, id, accion, params, version=version, clave=clave)
-    return _por_su_nombre(_aplicar, ctx, id, accion, params, version=version, clave=clave, de_carpeta=de_carpeta)
+    hecho = _por_su_nombre(_aplicar, ctx, id, accion, params, version=version, clave=clave, de_carpeta=de_carpeta)
+    if clave == "tarea" and accion in ("cerrar", "completar"):
+        _soltar_su_hilo(ctx, hecho)
+    return hecho
+
+
+def _soltar_su_hilo(ctx, t: TareaConVersion) -> None:
+    """Una tarea cerrada deja de estar en manos de un hilo (telar.trabajos). Que no se pueda no deshace el cierre."""
+    from telar import trabajos
+
+    try:
+        trabajos.cerrar(ctx.config, t.direccion)
+    except Exception as e:  # noqa: BLE001 - la tarea ya está cerrada
+        log.warning("tarea:%s se cerró, y no pude olvidar qué hilo la tenía: %s", t.id, e)
 
 
 def _aplicar(ctx, id: str, accion: str, params: dict | None = None, *, version: str | None = None,
@@ -651,7 +742,7 @@ def _aplicar(ctx, id: str, accion: str, params: dict | None = None, *, version: 
     fn = CONOCIDOS[clave].ACCIONES.get(accion) or getattr(CONOCIDOS[clave], "INTERNAS", {}).get(accion)
     if fn is None:
         raise ErrorDeServicio(f"no hay una acción «{accion}»: {', '.join(CONOCIDOS[clave].ACCIONES)}", 422)
-    fn = con_lo_de_aqui(ctx, accion, fn, lugar.raiz if lugar is not None else None)
+    fn = con_lo_de_aqui(ctx, accion, fn, lugar.raiz if lugar is not None else None, lugar=lugar)
     if lugar is not None:
         return _aplicar_en_carpeta(ctx, lugar, id, accion, fn, params, version)
     if accion == "editar":
@@ -695,11 +786,11 @@ def es_agente(ctx, nombre: str) -> bool:
         return False
 
 
-def con_lo_de_aqui(ctx, accion: str, fn, raiz: Path | None = None):
+def con_lo_de_aqui(ctx, accion: str, fn, raiz: Path | None = None, *, lugar=None):
     """La acción, con lo que el tipo no sabe y la configuración sí: si a quien se le asigna es un agente, cómo se llama la
     persona a la que se le pasa, y quién la tiene cuando vuelve a estar activa: el tipo dice un agente si no guarda un
     impedimento, y si su dueño es otra persona del equipo (`quien_es`, con el directorio del repositorio `raiz`), la tiene
-    ella. Solo cambia algo en una tarea que dice quién la tiene."""
+    ella (`lugar`: donde vive, si su dueño puede ser el de su unidad). Solo cambia algo en una tarea que dice quién la tiene."""
     if accion in ("asignar", "pasar"):
         @functools.wraps(fn)
         def con(t, *args, **params):
@@ -719,9 +810,13 @@ def con_lo_de_aqui(ctx, accion: str, fn, raiz: Path | None = None):
     @functools.wraps(fn)
     def vuelve(t, *args, **params):
         hecho = fn(t, *args, **params)
-        if (tipo_tarea.dice_quien(hecho) and t.estado != "activa" and hecho.estado == "activa"
-                and hecho.quien_la_tiene == "agente" and not hecho.impedimento and hecho.dueno.strip()
-                and quien_es(ctx, raiz)(hecho.dueno) == "equipo"):
+        if not (tipo_tarea.dice_quien(hecho) and t.estado != "activa" and hecho.estado == "activa"
+                and hecho.quien_la_tiene == "agente" and not hecho.impedimento):
+            return hecho
+        de = hecho.dueno
+        if not de.strip() and lugar is not None:
+            de = con_su_dueno(ctx, lugar, hecho.model_copy(update={"quien_la_tiene": "persona"})).dueno
+        if de.strip() and quien_es(ctx, raiz)(de) == "equipo":
             hecho = hecho.model_copy(update={"quien_la_tiene": "persona"})
         return hecho
 
@@ -752,9 +847,9 @@ def _aplicar_en_carpeta(ctx, lugar, id: str, accion: str, fn, params: dict, vers
 def _editar_en_carpeta(ctx, lugar, params: dict) -> dict:
     """Lo que se puede editar de una tarea que vive junto a lo suyo. Su proyecto y su mundo salen de dónde está, y dónde
     está, de lo primero que dice `sobre`: cambiarlos sería mudar el archivo, que lleva su identificador."""
-    if (fijos := [k for k in ("proyecto", "mundo", "area") if k in params]):
-        raise ErrorDeServicio(f"{', '.join(fijos)}: en una tarea que vive en {lugar.relativa or lugar.repo} sale de su carpeta, "
-                              "y no se escribe", 409)
+    if (fijos := [{"proyecto": "la unidad", "mundo": "el mundo", "area": "el área"}[k] for k in ("proyecto", "mundo", "area") if k in params]):
+        raise ErrorDeServicio(f"{' y '.join(fijos)} de esta tarea {'sale' if len(fijos) == 1 else 'salen'} de la carpeta donde vive "
+                              f"({lugar.relativa or lugar.repo}): para cambiarlo, múdala a otra (mover --params '{{\"a\": \"<carpeta>\"}}')", 409)
     if "sobre" not in params:
         return params
     sobre = _errores(lambda: tipo_tarea.las_referencias(params["sobre"]), "editar")
@@ -1009,9 +1104,11 @@ def _borrar_en_la_unica(ctx, id: str, *, version: str | None = None, clave: str 
         # la máquina donde viven puede ser de antes de las direcciones
         return hecho.model_copy(update={"direccion": hecho.direccion or objetos.direccion_de(clave, hecho.id)})
     ind = indice(ctx, clave)
+    version = version or _errores(lambda: ind.obtener(id), "borrar")[1]
+    texto = _errores(lambda: ind.carpeta.texto(id, version), "borrar")
     _errores(lambda: ind.borrar(id, version=version), "borrar")
     subir(Path(ind.carpeta.ruta) / f"{id}.md", mensaje or f"tareas: {id} rm")
-    return Borrada(id=id, direccion=objetos.direccion_de(clave, id))
+    return Borrada(id=id, direccion=objetos.direccion_de(clave, id), contenido=texto)
 
 
 # ── mudar una tarea ──
@@ -1102,13 +1199,13 @@ def _con_fila(t: tipo_tarea.Tarea, campos: dict) -> tipo_tarea.Tarea:
 def mover(ctx, id: str, params: dict | None = None, *, version: str | None = None) -> TareaConVersion:
     """Mudar una tarea a otra carpeta de tareas, de este repositorio o de otro (`a`, que se lee como una ruta de `sobre`; y
     `motivo`; los de telar.servicios.exigir.CAMPOS, lo que le falte para el repositorio adonde va, y los de TAMBIEN). Lleva el prefijo del destino: si cambia, tiene un id nuevo y el de antes va a `antes`, por el que se la
-    sigue nombrando; si no, conserva el suyo. En el origen no queda nada: el archivo se borra y su línea sale del índice;
+    sigue nombrando; si no, conserva el suyo. La que vuelve adonde ya vivió recupera el que tenía ahí. En el origen no queda nada: el archivo se borra y su línea sale del índice;
     git guarda la historia. También una de la carpeta única (`T672`), que se borra aquí o en la máquina que la escribe
     (el `borrar` de siempre); si esa máquina no contesta, la nueva queda y la de allá sigue viva, y `aviso` lo dice. A la
     carpeta única no se muda ninguna.
 
     Primero se escribe el destino y después se borra el origen: si borrar no se puede (cambió desde que se leyó), se
-    deshace lo del destino y no quedan dos. En el mismo repositorio, un commit; en dos, uno en cada uno, con el mismo
+    deshace lo del destino y no quedan dos. El archivo nuevo se escribe sobre el que tenía: lo que telar no conoce llega igual. En el mismo repositorio, un commit; en dos, uno en cada uno, con el mismo
     mensaje."""
     params = dict(params or {})
     a = str(params.pop("a", "") or "").strip()
@@ -1133,7 +1230,7 @@ def mover(ctx, id: str, params: dict | None = None, *, version: str | None = Non
     if origen is not None and origen.ruta.resolve() == destino.ruta.resolve():
         raise ErrorDeServicio(f"{t.id} ya vive en {origen.relativa or origen.repo}", 409)
     # lo que se escribe: el archivo como está, no lo que deduce quien lo lee
-    alla, ind_o, ind_u, de = "", None, None, None
+    alla, ind_o, ind_u, de, texto_o = "", None, None, None, ""
     if origen is not None:
         ind_o = tareas_de_carpeta.indice(ctx.config, origen)
         cruda, version_o = _errores(lambda: ind_o.obtener(t.id), "mover")
@@ -1146,6 +1243,8 @@ def mover(ctx, id: str, params: dict | None = None, *, version: str | None = Non
             cruda, version_o = _errores(lambda: ind_u.obtener(t.id), "mover")
             de = Path(ind_u.carpeta.ruta)
         desde, viejo_archivo = "la carpeta de las tareas", (Path(ind_u.carpeta.ruta) / f"{t.id}.md" if ind_u else None)
+    if (ind_s := ind_o or ind_u) is not None:
+        texto_o = _errores(lambda: ind_s.carpeta.texto(t.id, version_o), "mover")
     # entrar a un repositorio es nacer en él: si exige una fila, tiene que traerla. Dentro del mismo, ya estaba
     entra = origen is None or origen.raiz.resolve() != destino.raiz.resolve()
     repetir = {"orden": f"telar objeto {t.direccion} mover", "que": "no se mudó",
@@ -1160,6 +1259,9 @@ def mover(ctx, id: str, params: dict | None = None, *, version: str | None = Non
     if entra:
         exigir.fila(ctx, destino, cruda, **repetir)
     sigue = bool(tipo_tarea.FORMA_CON_PREFIJO.fullmatch(t.id)) and t.id.rsplit("-", 1)[0] == prefijo
+    # la que vuelve adonde ya vivió recupera el id que tenía ahí, si ninguna otra lo tomó: deshacer una mudanza la deja igual
+    vuelve = "" if sigue else next((x for x in reversed(cruda.antes) if tipo_tarea.FORMA_CON_PREFIJO.fullmatch(x)
+                                    and x.rsplit("-", 1)[0] == prefijo and not tareas_de_carpeta.buscar(ctx.config, x)), "")
     sobre, salen = _sobre_en(ctx, cruda.sobre, dicho[0], origen, destino)
     hacia = f"{destino.relativa or destino.repo} ({destino.repo})"
     puestos = [k for k, v in campos.items() if v]
@@ -1167,7 +1269,7 @@ def mover(ctx, id: str, params: dict | None = None, *, version: str | None = Non
              + (f": {motivo}" if motivo else ""))
     movida = tipo_tarea._con(
         cruda, "mover", texto, sobre=sobre, proyecto="", mundo="", area="",
-        antes=list(dict.fromkeys(cruda.antes + ([] if sigue else [t.id]))),
+        antes=[x for x in dict.fromkeys(cruda.antes + ([] if sigue else [t.id])) if x != vuelve],
         contexto=_enlaces_desde(cruda.contexto, de, destino.ruta),
         conexiones=[_enlaces_desde(x, de, destino.ruta) for x in cruda.conexiones])
     if not movida.quien_la_tiene and movida.estado not in tipo_tarea.TERMINALES:
@@ -1178,7 +1280,9 @@ def mover(ctx, id: str, params: dict | None = None, *, version: str | None = Non
     ind_d = tareas_de_carpeta.indice(ctx.config, destino)
     usados = ids(ctx, red=False)
     ind_d.carpeta.ocupado = lambda x: x in usados
-    hecha, version_d = _errores(lambda: ind_d.crear(movida, prefijo=prefijo, id=t.id if sigue else ""), "mover")
+    formato, formato_o = ind_d.carpeta.formato, ind_s.carpeta.formato if ind_s is not None else tipo_tarea.ARCHIVO
+    hecha, version_d = _errores(lambda: ind_d.crear(movida, prefijo=prefijo, id=t.id if sigue else vuelve,
+                                                    texto=(lambda x: formato.sobre_lo_que_era(texto_o, formato_o, x)) if texto_o else None), "mover")
     if nueva_carpeta:
         tareas_de_carpeta.olvidar(ctx.config, destino.raiz)
     escrito_d, aviso = tareas_de_carpeta.al_indice(destino, hecha.id, None, hecha)
@@ -1208,7 +1312,17 @@ def mover(ctx, id: str, params: dict | None = None, *, version: str | None = Non
         raise
     if alla:
         try:
-            _borrar_en_la_unica(ctx, t.id, version=version_o, mensaje=mensaje)
+            texto_o = _borrar_en_la_unica(ctx, t.id, version=version_o, mensaje=mensaje).contenido
+            # lo que decía allá llega al borrarla: la nueva, que se escribió con lo que se sabía de ella, se rehace sobre eso
+            falta = "" if texto_o else f"{alla} no dijo el texto de su archivo"
+            if texto_o:
+                try:
+                    hecha, version_d = _errores(lambda: ind_d.reescribir(hecha.id, lambda x: formato.sobre_lo_que_era(texto_o, formato_o, x),
+                                                                         version=version_d), "mover")
+                except ErrorDeServicio as e:
+                    falta = str(e)
+            if falta:
+                aviso = "; ".join(x for x in (aviso, f"si {t.id} tenía algo que telar no conoce, no llegó: está en el git de {alla} ({falta})") if x)
         except ErrorDeServicio as e:
             if e.codigo == 409:
                 deshacer()

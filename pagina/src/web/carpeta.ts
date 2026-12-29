@@ -42,6 +42,8 @@
 //   (CodeMirror), el disquete (o ⌘S) lo guarda y el lápiz otra vez (o ⎋) vuelve a leer, con los comentarios anclados en el
 //   texto nuevo. Solo un .md de la raíz (de esta máquina o de otra, por el bus); los demás, con el lápiz apagado, que dice
 //   por qué. Salir con cambios sin guardar, por donde sea, pregunta.
+// · Editar un fragmento donde se lee (web/fragmento.ts): un párrafo, un título, un ítem, un bloque de código o una celda, con
+//   el lápiz que aparece a su lado; el resto del documento sigue dibujado.
 //
 // Fuera de editar, solo lee el archivo: lo único que escribe es el de sus comentarios, al lado. Sus estilos, en
 // media/css/documento.css (con @scope, en `.v-documento`).
@@ -57,10 +59,14 @@ import { Capa } from './comentarios';
 import { CapaHtml } from './comentarios-html';
 import { delHtml } from './html-protocolo';
 import { Lado, type Cuenta } from './documento-lado';
+import * as barraUnica from './barra-unica';
 import { Edicion } from './editar';
+import { Fragmentos, type Generado } from './fragmento';
 import * as frontmatter from './frontmatter';
 import * as fuente from './fuente';
+import { deLineas, escribir as escribirDireccion } from '../componentes/direccion';
 import { I } from './iconos';
+import { abrirImagen } from './imagen-grande';
 import { copiar } from './portapapeles';
 import * as ui from './ui';
 import { abrirVentana } from './ventana';
@@ -74,6 +80,8 @@ export interface Documento {
     markdown?: string; texto?: string;
     /** la ruta del archivo cuando no se muestra entero (un binario, el resto de uno muy grande): se ofrece bajarlo */
     descarga?: string;
+    /** una imagen que la página muestra: su ruta, para pedirla a `/api/archivos/bajar` con `ver` */
+    imagen?: string;
     /** lo que pesa el archivo, en bytes: lo dice mientras llega un .html grande */
     bytes?: number;
     /** lo que hay que saber de lo que se muestra (que se cortó) */
@@ -85,6 +93,8 @@ export interface Documento {
      *  qué no se guarda desde aquí ("" si se puede) */
     version?: string;
     solo_lectura?: string;
+    /** los tramos que escribe un programa, que no se editan en su lugar; sin ellos, un telar de antes, que no sabe */
+    generados?: Generado[] | null;
     /** no estaba donde se pidió y se halló en otra máquina: cuál (también si es esta) */
     hallado_en?: string;
     /** lo que no se pudo (con `error`, la frase): qué pasó, la ruta, dónde se buscó y la carpeta más cercana que sí está */
@@ -119,6 +129,8 @@ interface Estado {
     editable?: { ruta: string; texto: string; version: string; razon: string };
     /** editándolo (web/editar.ts) */
     edicion?: Edicion;
+    /** lo que se edita en su lugar, de a un fragmento (web/fragmento.ts) */
+    fragmentos?: Fragmentos;
     /** vuelve a dibujar la primera fila del documento que se muestra (al entrar y salir de editar) */
     pintarBarra?: () => void;
     /** lo que no se pudo mostrar (la ruta que se copia, la carpeta que se abre) y la animación de su fondo */
@@ -126,6 +138,11 @@ interface Estado {
     /** deja de escuchar al iframe de un .html dibujado (lo que avisa si no llegó) */
     soltarMarco?: () => void;
     fondo?: { parar(): void };
+    /** el archivo que se muestra, desde la raíz o entero (con «máquina:» si es de otra); y lo marcado en él */
+    ruta?: string;
+    marcado?: string;
+    /** las líneas de la fuente de lo marcado, desde 1 (las de sus bloques: `data-src`, web/fuente.ts); sin ellas, no se sabe */
+    lineas?: [number, number];
     /** el archivo que se muestra, como lo quiere `/ver?ruta=…` (su pestaña propia): solo en la ventana, no en `/ver` */
     pestana?: string;
 }
@@ -193,7 +210,7 @@ export function abrir(hilo: string, archivo: string, markdown: (texto: string) =
             const si = !desdeAdentro; desdeAdentro = false;
             if (!si) return false;
             // editando con cambios sin guardar: pregunta, y cierra solo si se descartaron o se guardaron
-            const ed = abierto && estados.get(abierto.el)?.edicion;
+            const ed = abierto && enEdicion(abierto.el);
             if (ed?.sucia) { const cerrarla = abierto!.cerrar; void ed.salir().then(ok => { if (ok) cerrarla(true); }); return false; }
             return true;
         },
@@ -203,9 +220,13 @@ export function abrir(hilo: string, archivo: string, markdown: (texto: string) =
             const el = d.querySelector<HTMLElement>('.v-documento')!;
             abierto = { el, cerrar: f => { devolver = f; cerrar(undefined); } };
             void montar(el, hilo, archivo, markdown, { cerrar: () => cerrar(undefined) });
+            // la barra de mensaje de la página, adentro: la ventana deja quieto lo de abajo
+            const soltarBarra = barraUnica.encima(el.parentElement!, () => loAbierto(el));
             return () => {
+                soltarBarra();
                 estados.get(el)?.capa?.soltar();
                 estados.get(el)?.edicion?.soltar();
+                estados.get(el)?.fragmentos?.soltar();
                 estados.get(el)?.fondo?.parar();
                 if (abierto?.el === el) abierto = undefined;
             };
@@ -221,10 +242,59 @@ export function cerrar(devolverFoco = true): void {
     void dejarDeEditar(a.el).then(ok => { if (ok) a.cerrar(devolverFoco); });
 }
 
+/** Lo que se está editando en el visor: el archivo entero o un fragmento. */
+function enEdicion(el: HTMLElement): Edicion | Fragmentos | undefined {
+    const st = estados.get(el);
+    return st?.edicion ?? (st?.fragmentos?.abierto ? st.fragmentos : undefined);
+}
+
 /** Si se puede dejar lo que se muestra: no se está editando, o se salió de editar (preguntando, si había cambios). */
 async function dejarDeEditar(el: HTMLElement): Promise<boolean> {
-    const ed = estados.get(el)?.edicion;
+    const ed = enEdicion(el);
     return !ed || await ed.salir();
+}
+
+/** De qué se habla en un visor (`el`), para la barra de mensaje: el archivo que muestra (`archivo:<ruta>`) y, si hay algo
+ *  marcado en él, sus líneas (`archivo:<ruta>#L12-L18`: componentes/direccion.ts, `deLineas`) y lo marcado, entero, como
+ *  contexto. Una carpeta, o lo que no se pudo leer, por lo que se sabe: el archivo pedido, o el hilo de la carpeta. */
+export function loAbierto(el: HTMLElement): barraUnica.Abierto {
+    const st = estados.get(el);
+    const ruta = st?.ruta ?? '', maquina = MAQUINA.exec(ruta)?.[0] ?? '', nombre = nombreVisible(ruta || st?.archivo || st?.hilo || '');
+    if (!ruta) return { llave: `visor:${st?.hilo ?? ''}|${st?.archivo ?? ''}`, clase: 'pantalla', conversar: false,
+        sobre: st?.archivo ? escribirDireccion('archivo', st.archivo) : escribirDireccion('hilo', st?.hilo ?? ''), titulo: nombre,
+        contexto: { titulo: nombre, origen: 'el visor de archivos', texto: `la persona mira ${st?.archivo || `la carpeta del hilo ${st?.hilo ?? ''}`}` } };
+    const direccion = escribirDireccion('archivo', ruta.slice(maquina.length), maquina.slice(0, -1)), marcado = st?.marcado ?? '';
+    const corto = marcado.replace(/\s+/g, ' ').trim();
+    const lineas = marcado && st?.lineas ? deLineas(direccion, ...st.lineas) : direccion;
+    return { llave: direccion, direccion, clase: 'cosa', sobre: lineas,
+        titulo: corto ? `${nombre}: «${corto.length > 60 ? `${corto.slice(0, 59).trimEnd()}…` : corto}»` : nombre,
+        ...marcado ? { contexto: { titulo: nombre, origen: 'lo marcado en el visor', texto: marcado, direccion: lineas } } : {} };
+}
+
+/** Las líneas de la fuente (desde 1) de lo seleccionado en `cuerpo`: las de los bloques donde empieza y donde termina. */
+function lineasDe(sel: Selection, cuerpo: HTMLElement): [number, number] | undefined {
+    const bloque = (n: Node | null) => (n?.nodeType === Node.ELEMENT_NODE ? n as Element : n?.parentElement)?.closest<HTMLElement>('[data-src]');
+    const r = sel.rangeCount ? sel.getRangeAt(0) : undefined;
+    const a = fuente.lineas(bloque(r?.startContainer ?? null)?.dataset.src), b = fuente.lineas(bloque(r?.endContainer ?? null)?.dataset.src);
+    if (!a || !b || !cuerpo.contains(bloque(r!.startContainer)!)) return undefined;
+    // data-src: desde 0, la última sin contar
+    return [Math.min(a[0], b[0]) + 1, Math.max(a[1], b[1])];
+}
+
+/** Lo marcado en el documento: de eso se habla en la barra de mensaje. Ir a escribir en ella se lleva la selección, y lo marcado
+ *  se queda; marcar otra cosa lo cambia, y soltarlo (un clic en el texto) lo quita. */
+function seguirMarcado(el: HTMLElement): void {
+    el.ownerDocument?.addEventListener('selectionchange', () => {
+        const st = estados.get(el);
+        // en la barra, o en la lista de su destino (un menú, que se lleva el foco y colapsa la selección), lo marcado sigue
+        if (!st || !el.isConnected || document.activeElement?.closest?.('.mensaje, .ventana-menu')) return;
+        const sel = getSelection(), cuerpo = partes(el).cuerpo;
+        const n = sel?.anchorNode, marcado = sel && !sel.isCollapsed && n && cuerpo?.contains(n) ? sel.toString().trim().slice(0, 8000) : '';
+        if (marcado === (st.marcado ?? '')) return;
+        st.marcado = marcado;
+        st.lineas = marcado && sel && cuerpo ? lineasDe(sel, cuerpo) : undefined;
+        barraUnica.alDia();
+    });
 }
 
 /** Si el visor está abierto. */
@@ -236,7 +306,7 @@ export const estaAbierto = (): boolean => !!abierto;
 function ir(el: HTMLElement, hilo: string, archivo: string): void {
     const st = estados.get(el);
     if (!st) return;
-    if (st.edicion) { void dejarDeEditar(el).then(ok => { if (ok) ir(el, hilo, archivo); }); return; }
+    if (enEdicion(el)) { void dejarDeEditar(el).then(ok => { if (ok) ir(el, hilo, archivo); }); return; }
     st.historial.push({ hilo: st.hilo, archivo: st.archivo });
     void montar(el, hilo, archivo, st.markdown);
 }
@@ -250,7 +320,7 @@ function abrirEnPestana(ruta: string): void { void abrirPestana(direccionVer(rut
 /** Al anterior; false si no hay. */
 function atras(el: HTMLElement): boolean {
     const st = estados.get(el);
-    if (st?.edicion) { if (st.historial.length) void dejarDeEditar(el).then(ok => { if (ok) atras(el); }); return !!st.historial.length; }
+    if (st && enEdicion(el)) { if (st.historial.length) void dejarDeEditar(el).then(ok => { if (ok) atras(el); }); return !!st.historial.length; }
     // lo que no está, adonde navegó un .html dibujado: volver es volver a él
     if (st?.falla?.alHtml) { void montar(el, st.hilo, st.archivo, st.markdown); return true; }
     const previo = st?.historial.pop();
@@ -283,9 +353,9 @@ function barra(nombre: string, ruta: string, previo: { hilo: string; archivo: st
     const editando = !!o.editar?.editando;
     const editar = !o.editar ? [] : o.editar.razon
         ? [{ accion: 'doc-editar', icono: I.editar, clase: 'apagada', ayuda: `no se edita desde aquí: ${o.editar.razon}` }]
-        : editando ? [{ accion: 'doc-guardar', icono: I.guardar, tono: 'amarillo', ayuda: 'guardar (⌘S): en el archivo, sin commitear; si cambió en el disco desde que lo abriste, no lo pisa' },
+        : editando ? [{ accion: 'doc-guardar', icono: I.guardar, tono: 'amarillo', ayuda: 'guardar (⌘S): en el archivo, y queda en un commit; si cambió en el disco desde que lo abriste, no lo pisa' },
             { accion: 'doc-editar', icono: I.editar, tono: 'amarillo', si: true, ayuda: 'dejar de editar (⎋): vuelve a leer; si hay cambios sin guardar, pregunta' }]
-        : [{ accion: 'doc-editar', icono: I.editar, tono: 'amarillo', ayuda: 'editar (e): el texto fuente del .md, en el lugar de lo dibujado' }];
+        : [{ accion: 'doc-editar', icono: I.editar, tono: 'amarillo', ayuda: 'editar (e): el texto fuente del .md entero, en el lugar de lo dibujado. Para cambiar un párrafo, un ítem o una celda, el lápiz que aparece a su lado' }];
     return barraPantalla({
         volver,
         nombre, literal: true, ayuda: ruta || nombre,
@@ -333,11 +403,13 @@ function contenido(d: Documento, o: { pedido?: string; volver?: string } = {}): 
             + (d.archivos ?? []).map(a => enlace(a.ruta, a.nombre, a.nombre.endsWith('/') ? 'dir' : '')).join('')
             + (d.archivos?.length ? '' : '<p class="nada">vacía</p>') + '</nav>';
     }
-    const archivo = d.ver ? marcoHtml(d)
-        : d.markdown !== undefined && d.markdown !== '' ? `<div class="md doc-contenido${lecturaPuesta() ? ' prosa prosa-md' : ''}">${fuente.dibujar(d.markdown)}</div>`
+    const archivo = d.imagen ? `<button type="button" class="doc-imagen" data-accion="doc-imagen" title="verla grande">`
+            + `<img src="${esc(`${direccionBajar(d.imagen)}&ver=1`)}" alt="${esc(nombreDe(d.imagen))}"></button>`
+        : d.ver ? marcoHtml(d)
+        : d.markdown !== undefined && d.markdown !== '' ? `<div class="md doc-contenido${lecturaPuesta() ? ' prosa prosa-md' : ''}">${fuente.dibujar(d.markdown, { fragmentos: true })}</div>`
         : `<pre class="doc-texto doc-contenido" data-src="0-${(d.texto ?? '').split('\n').length}">${esc(d.texto ?? '')}</pre>`;
     return aviso + `<article${d.ver ? ` class="con-iframe${cargando(d) ? ' cargando' : ''}"` : ''}>${archivo}`
-        + (d.descarga ? `<p><a href="${direccionBajar(d.descarga)}" download>bajar ${esc(d.archivo.split('/').pop() ?? '')}</a></p>` : '')
+        + (d.descarga || d.imagen ? `<p><a href="${direccionBajar(d.descarga || d.imagen || '')}" download>bajar ${esc(d.archivo.split('/').pop() ?? '')}</a></p>` : '')
         + '</article>';
 }
 
@@ -428,9 +500,10 @@ export function fallaDe(d: Documento, pedido: string, volver?: string): Paramete
 }
 
 /** Lee el archivo (o la carpeta) y lo dibuja en el visor `el`. Sin `o`, sigue en el que estaba (un clic adentro); con él,
- *  empieza de nuevo (sin a qué volver), y `o.cerrar` es la ✕. */
+ *  empieza de nuevo (sin a qué volver), y `o.cerrar` es la ✕. `quieto`: es el mismo, que se vuelve a leer después de editar un
+ *  fragmento: lo de antes queda a la vista hasta que llega, y no se mueve de donde estaba. */
 export async function montar(el: HTMLElement, hilo: string, archivo: string, markdown: (texto: string) => string,
-    o?: { cerrar?: () => void }): Promise<void> {
+    o?: { cerrar?: () => void }, quieto = false): Promise<void> {
     el.classList.add('v-documento');
     let st = estados.get(el);
     if (!st || o) {
@@ -448,8 +521,14 @@ export async function montar(el: HTMLElement, hilo: string, archivo: string, mar
     st.soltarMarco?.();
     st.soltarMarco = undefined;
     st.pestana = undefined;
+    st.ruta = undefined;
+    st.marcado = st.lineas = undefined;
     st.edicion?.soltar();
     st.edicion = undefined;
+    // el fragmento recién guardado sigue puesto hasta que llega lo nuevo: soltarlo ya mostraría un instante lo de antes
+    const conFragmentos = st.fragmentos;
+    if (!quieto) conFragmentos?.soltar();
+    st.fragmentos = undefined;
     st.editable = undefined;
     st.pintarBarra = undefined;
     st.hilo = hilo; st.archivo = archivo;
@@ -467,7 +546,7 @@ export async function montar(el: HTMLElement, hilo: string, archivo: string, mar
         el.dataset.listo = '1';
         return;
     }
-    if (partes(el).cuerpo) poner(el, barra(nombreVisible(archivo || hilo), archivo, previo), '<p class="nada">leyendo…</p>');
+    if (!quieto && partes(el).cuerpo) poner(el, barra(nombreVisible(archivo || hilo), archivo, previo), '<p class="nada">leyendo…</p>');
     let d: Documento;
     try {
         const r = await fetch(`/api/hilos/documento?hilo=${encodeURIComponent(hilo)}&archivo=${encodeURIComponent(archivo)}`, { cache: 'no-store' });
@@ -476,7 +555,7 @@ export async function montar(el: HTMLElement, hilo: string, archivo: string, mar
     } catch (e) {
         d = { hilo, titulo: hilo, error: `la API no respondió: ${(e as Error).message}` };
     }
-    if (st.n !== n) return;
+    if (st.n !== n) { conFragmentos?.soltar(); return; }
     // la ruta del archivo desde la raíz, o entera (con `~`, o con «máquina:» si es de otra), que es como la quieren
     // `/api/archivos/ver`, los comentarios y el grafo: la de uno de la carpeta de un hilo (`doc:`) es relativa a ella. «no
     // existe» es lo que dice la API de uno que no está
@@ -498,11 +577,18 @@ export async function montar(el: HTMLElement, hilo: string, archivo: string, mar
         razon: d.solo_lectura || (d.version ? '' : `${d.maquina ? `${d.maquina} tiene` : 'la API es de'} un telar de antes, que no sabe guardar`) };
     // su pestaña propia (`/ver`, la de `telar abrir`): desde la ventana, que tiene a qué volver; en `/ver` misma, no
     st.pestana = existe && st.cerrar ? enRaiz : undefined;
+    st.ruta = existe ? enRaiz : undefined;
+    barraUnica.alDia();
     const fila = () => barra(visible, d.archivo || d.carpeta || archivo, previo,
         { html: !!d.ver, md: esMd, editar: st.editable && { editando: !!st.edicion, razon: st.editable.razon }, pestana: !!st.pestana });
     st.pintarBarra = () => { const b = partes(el).barra; if (b) b.innerHTML = fila(); };
     const volver = previo ? nombreDe(previo.archivo) || previo.hilo || 'lo anterior' : undefined;
+    const dondeIba = quieto ? partes(el).cuerpo?.scrollTop ?? 0 : 0;
+    const conFoco = quieto && !!partes(el).cuerpo?.contains(document.activeElement);
+    if (quieto) conFragmentos?.soltar();
     poner(el, fila(), contenido(d, { pedido: archivo, volver }));
+    const alLugar = partes(el).cuerpo;
+    if (quieto && alLugar) { alLugar.scrollTop = dondeIba; if (conFoco) alLugar.focus({ preventScroll: true }); }
     if (d.error) {
         const f = fallaDe(d, archivo, volver);
         st.falla = { ruta: f.ruta, carpeta: f.carpeta ?? '', descarga: d.descarga ?? '' };
@@ -512,13 +598,18 @@ export async function montar(el: HTMLElement, hilo: string, archivo: string, mar
     if (partes(el).cuerpo) ponerLectura(el, esMd && lecturaPuesta());
     // la barra de la derecha: con un archivo que se ve; no con una carpeta ni un error
     const lado = st.lado;
-    if (lado && existe) lado.empezar(); else lado?.ocultar();
+    if (!lado || !existe) lado?.ocultar(); else if (!quieto) lado.empezar();
     if (lado && existe && esMd) datos(lado, d.markdown!);
     el.dataset.listo = '1';
     // sus comentarios: un .md o un texto que se muestra entero, y un .html dibujado (sobre lo que se ve, por su iframe:
     // web/comentarios-html.ts)
     const cuerpo = partes(el).cuerpo;
     const cont = cuerpo?.querySelector<HTMLElement>(d.ver ? 'article' : '.doc-contenido');
+    if (cuerpo && cont && st.editable && !st.editable.razon) {
+        const { ruta, texto, version } = st.editable;
+        st.fragmentos = new Fragmentos({ cuerpo, contenido: cont, ruta, texto, version, generados: d.generados ?? null, maquina: d.maquina,
+            releer: () => { if (estados.get(el) === st && st.n === n) void montar(el, st.hilo, st.archivo, st.markdown, undefined, true); } });
+    }
     const marco = d.ver ? cuerpo?.querySelector<HTMLIFrameElement>('article iframe') : undefined;
     if (lado && existe && cuerpo && cont && !d.descarga) {
         const texto = d.markdown || d.texto || '';
@@ -531,7 +622,7 @@ export async function montar(el: HTMLElement, hilo: string, archivo: string, mar
         st.capa = marco ? new CapaHtml(p, marco, { escape: () => escape(el) }) : new Capa(p);
         void st.capa.cargar();
     } else if (lado && existe) {
-        lado.lugar('comentarios').innerHTML = '<p class="nada">este archivo no se muestra entero: no se comenta</p>';
+        lado.lugar('comentarios').innerHTML = `<p class="nada">${d.imagen ? 'una imagen' : 'este archivo no se muestra entero:'} no se comenta</p>`;
         lado.decidir(0);
     }
     if (existe) void conexiones(el, enRaiz, markdown, n);
@@ -594,8 +685,11 @@ function escape(el: HTMLElement): void {
 /** Los clics y las teclas del visor: una vez por elemento. */
 function atender(el: HTMLElement): void {
     el.dataset.atendido = '1';
+    seguirMarcado(el);
     el.addEventListener('keydown', e => {
         const st = estados.get(el);
+        // editando un fragmento, con el foco en otra parte: ⎋ deja el fragmento, no el documento
+        if (e.key === 'Escape' && st?.fragmentos?.abierto) { e.preventDefault(); e.stopPropagation(); void st.fragmentos.salir(); return; }
         if (e.key === 'Escape' && st?.capa?.cerrarTarjeta()) { e.preventDefault(); e.stopPropagation(); return; }
         if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
         const t = e.target as HTMLElement;
@@ -628,6 +722,10 @@ function atender(el: HTMLElement): void {
             else if (accion === 'doc-codigo') alternarCodigo(el, a);
             else if (accion === 'doc-pestana') { if (st?.pestana) abrirEnPestana(st.pestana); }
             else if (accion === 'doc-lectura') alternarLectura(el);
+            else if (accion === 'doc-imagen') {
+                const img = a.querySelector('img');
+                if (img) void abrirImagen([{ src: img.src, pie: img.alt, ancho: img.naturalWidth, alto: img.naturalHeight }]);
+            }
             else if (accion.startsWith('falla-')) hacerFalla(el, accion);
             return;
         }
@@ -676,6 +774,9 @@ async function alternarEdicion(el: HTMLElement): Promise<void> {
     if (!st?.editable || !cuerpo) return;
     if (st.edicion) { await st.edicion.salir(); return; }
     if (st.editable.razon) { ui.estado(`«${nombreDe(st.archivo)}» no se edita desde aquí: ${st.editable.razon}`); return; }
+    if (st.fragmentos?.abierto && !await st.fragmentos.salir()) return;
+    if (!st.editable) return; // salir del fragmento volvió a leer el archivo: el lápiz otra vez, sobre lo nuevo
+    st.fragmentos?.esconder();
     const n = st.n;
     const releer = () => { if (estados.get(el) === st && st.n === n) void montar(el, st.hilo, st.archivo, st.markdown); };
     const ed = new Edicion(cuerpo, { ruta: st.editable.ruta, texto: st.editable.texto, version: st.editable.version, nombre: st.archivo.split('/').pop() || st.archivo }, {

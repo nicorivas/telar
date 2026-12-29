@@ -47,7 +47,7 @@ export class PantallaAgentes implements Pantalla {
     /** cada lectura, la suya: una que llega después de otra más nueva no la pisa */
     private vez = 0;
     private recibida = 0;
-    private eliminados: { clave: string; nombre: string; carpeta: string; maquina?: string }[] = [];
+    private eliminados: { clave: string; nombre: string; carpeta: string; maquina?: string; mundo?: string }[] = [];
 
     readonly acciones: Record<string, Accion> = {
         'agentes-leer': () => this.leer(),
@@ -231,9 +231,8 @@ export class PantallaAgentes implements Pantalla {
         if (this.error) h.push(`<div class="fila falla">${esc(this.error)}</div>`);
         for (const p of this.problemas) h.push(`<div class="fila dim">${esc(p)}</div>`);
         if (!this.lista) h.push('<div class="fila dim">leyendo…</div>');
-        // los del mundo puesto (web/mundo.ts, `seVeAgente`: lo suyo y lo sin clasificar; con ambos o en todo, todos, salvo
-        // uno que pide esconderse fuera de su mundo; y uno que pide verse, siempre): los de otro no se nombran, solo se
-        // cuentan, como en la barra
+        // los del mundo puesto (web/mundo.ts, `seVeAgente`: lo suyo y lo sin clasificar; con ambos, todos; y uno que pide
+        // verse, siempre): los de otro no se nombran ni se cuentan, como en la barra
         const visibles = (this.lista ?? []).filter(x => mundo.seVeAgente({ clave: x.agente.clave, mundo: x.mundo }));
         for (const x of visibles) {
             const a = x.agente;
@@ -266,11 +265,11 @@ export class PantallaAgentes implements Pantalla {
                 + '</div>');
         }
         if (this.lista && !this.lista.length) h.push('<div class="fila dim">no hay agentes: [agentes] carpeta en la configuración</div>');
-        const fuera = (this.lista?.length ?? 0) - visibles.length;
-        if (fuera) h.push(`<div class="fila dim">${fuera === 1 ? 'uno más, de otro mundo' : `${fuera} más, de otros mundos`}: se ven con ese mundo puesto</div>`);
-        if (this.eliminados.length) {
+        else if (this.lista && !visibles.length) h.push('<div class="fila dim">ningún agente en este mundo</div>');
+        const eliminados = this.eliminados.filter(e => mundo.seVe(e.mundo));
+        if (eliminados.length) {
             h.push('<div class="subcab"><b>Eliminados</b><span class="dim"> · su carpeta, aparte; sus hilos, en el archivo</span></div>');
-            for (const e of this.eliminados) {
+            for (const e of eliminados) {
                 const donde = e.carpeta || `en ${e.maquina ?? 'otra máquina'}: el movimiento todavía no llega a esta`;
                 h.push(`<div class="fila dim">${esc(e.nombre)} · ${esc(donde)}<span class="der">`
                     + `<a data-accion="agente-restaurar" data-valor="${esc(e.clave)}">${I.desarchivar} traer de vuelta</a></span></div>`);

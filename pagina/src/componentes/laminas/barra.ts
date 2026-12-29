@@ -25,7 +25,7 @@ export const LAMINA: Lamina = {
             clave: 'abierto', selector: `${enPlano('agentes')}, ${enPlano('hilos')}, ${enPlano('archivo')}`, todas: true, nombre: 'lo abierto', pregunta: '¿quién trabaja, y en qué?',
             intencion: 'Cada hilo es una fila, en una sola grilla: la prioridad, el estado, la máquina y el nombre.',
             partes: [
-                { selector: enPlano('agentes'), en: .55, nombre: 'los agentes', prop: 'seccion', intencion: 'los residentes, cada uno con los hilos que abrió debajo' },
+                { selector: enPlano('agentes'), en: .55, nombre: 'los agentes', prop: 'seccion', intencion: 'los residentes, uno por línea: un agente no tiene subhilos' },
                 { selector: enPlano('hilos'), en: .45, nombre: 'los hilos', prop: 'seccion, item', intencion: 'los vivos; un hijo, bajo su padre y corrido. Su buscador filtra también el archivo' },
                 { selector: enPlano('archivo'), en: .35, nombre: 'el archivo', prop: 'submenu()', intencion: 'adentro de los hilos, plegado: uno archivado sigue siendo un hilo' },
             ],

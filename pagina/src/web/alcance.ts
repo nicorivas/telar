@@ -104,7 +104,7 @@ export function avisosHechos(m: MaquinaAlcance, ahora = Date.now(), dura = 30 * 
 /** El cuadro de un hilo de una máquina fuera de línea, en su terminal (o, con `conversacion`, en su conversación, la
  *  vista del teléfono): qué pasa, lo que le espera en cola y la banda de botones (componentes/boton.ts: «la tecla en el
  *  pie», con el ícono de cada uno en el lugar de la tecla). Los botones llevan `data-accion`: `despertar` (en cola para
- *  cuando vuelva) y, en la terminal, `escribirle` (su conversación, que tiene la caja) y `reintentar`. */
+ *  cuando vuelva) y, en la terminal, `escribirle` (su conversación, donde la barra de mensaje le escribe) y `reintentar`. */
 export function panelFuera(hilo: string, m: MaquinaAlcance, ahora = Date.now(), o: { conversacion?: boolean } = {}): string {
     const suyos = (m.cola ?? []).filter(p => p.hilo === hilo);
     const enCola = suyos.length > 0;
@@ -114,7 +114,7 @@ export function panelFuera(hilo: string, m: MaquinaAlcance, ahora = Date.now(), 
             ...(enCola ? { estado: 'deshabilitado' as const } : {}) },
         ...o.conversacion ? [] : [
             { texto: 'escribirle', accion: 'escribirle', icono: I.conversacion, color: C.ir,
-                ayuda: 'su conversación, con la caja para escribirle: el mensaje espera en el bus y le llega al volver' },
+                ayuda: 'su conversación, donde se le escribe en la barra de abajo: el mensaje espera en el bus y le llega al volver' },
             { texto: 'reintentar', accion: 'reintentar', icono: I.retomar, color: C.otro, ayuda: 'volver a abrir su terminal' }],
     ];
     const que = o.conversacion

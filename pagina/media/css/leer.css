@@ -280,8 +280,8 @@
     grid-column: 2;
     position: sticky;
     top: var(--pantalla-barra-alto);
-    min-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco));
-    max-height: calc(100cqh - 2 * var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco));
+    min-height: calc(100cqh - 2 * var(--pantalla-barra-alto));
+    max-height: calc(100cqh - 2 * var(--pantalla-barra-alto));
     overflow: auto;
     border-left: var(--borde);
 

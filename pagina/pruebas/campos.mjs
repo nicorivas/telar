@@ -151,6 +151,8 @@ for (const letra of ['e', 'r', 'p', 'j', 'k']) assert.equal(t(1, 0, letra), null
     assert.match(guardado, /<div class="campo-linea" role="status" data-campo="estado" title="estado: en curso → en pausa">cambiado · <a data-accion="campo-deshacer" data-campo="estado" title="vuelve a «en curso» \(⌘Z\)">deshacer<\/a><\/div>/);
     const falla = CE.campoFila({ campo: ESTADO, valor: 'en curso', estado: 'error', cambio: { antes: 'en curso', ahora: 'en pausa', falla: 'telar no contestó' } });
     assert.match(falla, /campo-linea tono-peligro" role="alert".*no se guardó: telar no contestó · <a data-accion="campo-reintentar"/);
+    const definitiva = CE.lineaCambio(ESTADO, { antes: 'en curso', ahora: 'en pausa', falla: 'esa ya está', definitiva: true });
+    assert.ok(/no se guardó: esa ya está<\/div>$/.test(definitiva), 'lo que se repetiría no ofrece reintentar');
     const choque = CE.lineaCambio(ESTADO, { antes: 'en curso', ahora: 'en pausa', choque: { valor: 'terminada', quien: 'Bruno', cuando: 'hace 2 min' } });
     assert.match(choque, /estado cambió mientras lo mirabas: ahora dice «terminada» \(Bruno, hace 2 min\) · <a data-accion="campo-mio"[^>]*>poner «en pausa»<\/a> · <a data-accion="campo-suyo"/);
     assert.match(CE.lineaCambio(ESTADO, { antes: 'en curso', ahora: 'en pausa', deshecho: true }), /deshecho: estado vuelve a «en curso»/);
@@ -367,7 +369,7 @@ const tecla = (k) => document.querySelector('input.buscar').dispatchEvent(new w.
     clic(linea.querySelector('[data-accion="campo-mio"]'));
     await esperar(20);
     assert.deepEqual(pedidos.at(-1), ['estado', 'idea', 'v9']);
-    // no se guardó: vuelve a lo de antes, con el porqué y reintentar
+    // no se guardó: vuelve a lo de antes, con el porqué y, si pudo ser pasajero, reintentar
     proxima = { error: 'telar no contestó' };
     await WC.guardar(DIR, 'estado', 'en pausa', 'fila');
     assert.match(campo('estado').textContent, /idea/);
@@ -375,7 +377,7 @@ const tecla = (k) => document.querySelector('input.buscar').dispatchEvent(new w.
     // en un repositorio de equipo: guardado, y se dice que sube con la sincronización
     proxima = { datos: { direccion: DIR, campo: 'estado', valor: 'en pausa', antes: 'idea', version: 'v20', cambio: true, deshecho: false, subir: false, espera: 10, archivo: '' } };
     await WC.guardar(DIR, 'estado', 'en pausa', 'fila');
-    assert.match(campo('estado').querySelector('.campo-linea').textContent, /guardado · se sube con la próxima sincronización · deshacer/);
+    assert.match(campo('estado').querySelector('.campo-linea').textContent, /guardado solo en esta máquina · se sube con la próxima sincronización · deshacer/);
     // desde una lista: la línea al pie, con el nombre del objeto
     await WC.guardar(DIR, 'estado', 'terminada', 'celda');
     assert.ok(!campo('estado').querySelector('.campo-linea'), 'no bajo el campo');
@@ -467,6 +469,102 @@ const tecla = (k) => document.querySelector('input.buscar').dispatchEvent(new w.
     assert.ok(!document.querySelector('dialog'));
     WC.usar(null);
     WC.reiniciar();
+    raiz.remove();
+}
+
+// ── 12. un campo en capas (telar.capas): se ve lo que rige y de dónde sale, se cambia lo dicho a mano, y su conflicto se
+//        resuelve de un clic; «actualizar» sale de telar, así que pregunta antes y sin un sí no pide nada ──
+{
+    const DIR = 'proyecto:negocios/faro';
+    const pila = (asignado, propietario = 'Carla') => [{ campo: 'asignado', nombre: 'agenda: asignado a', valor: asignado }, { campo: 'propietario', nombre: 'agenda: propietario', valor: propietario }];
+    const con = (mano, asignado, a_proposito) => ({ ...CE.conMano({ mano: '', de: '', origen: '', pila: pila(asignado) }, mano),
+        ...(a_proposito === undefined ? {} : { conflicto: { ...pila(asignado)[0], actualiza: 'asignado', a_proposito } }) });
+    const obj = { direccion: DIR, titulo: 'Faro', version: 'v1', editables: { responsable: { tipo: 'persona', nombre: 'responsable', vacio: 'sin responsable',
+        valor: 'Bruno', capas: con('', 'Bruno'), valores: [{ valor: 'Ana' }, { valor: 'Bruno' }, { valor: 'Carla' }] } } };
+    const raiz = document.createElement('div');
+    document.body.appendChild(raiz);
+    const sup = {
+        objeto: d => (d === DIR ? obj : undefined),
+        poner: (d, c, v, ver, capas) => { Object.assign(obj.editables[c], { valor: v, capas }); if (ver) obj.version = ver; },
+        repintar: () => { raiz.innerHTML = WC.detalle(DIR, ['responsable']) + `<div id="fila">${WC.celda(DIR, 'responsable')}</div><div id="pie">${WC.linea('celda')}</div>`; },
+    };
+    const guardados = [], resueltos = [], preguntas = [];
+    let proxima, si = false;
+    const datos = (campo, valor, antes, version, capas, o = {}) => ({ datos: { direccion: DIR, campo, valor, antes, version, cambio: true, deshecho: false, subir: true, espera: 10, archivo: '', capas, ...o } });
+    // lo que se pidió y no ha contestado: un clic espera a que conteste, y no un rato
+    let enVuelo = Promise.resolve();
+    const dar = () => { const x = (async () => { await esperar(5); const r = proxima; proxima = undefined; return r; })(); enVuelo = x; return x; };
+    WC.usar(sup, { guardar: (...x) => { guardados.push(x); return dar(); }, resolver: (...x) => { resueltos.push(x); return dar(); },
+        confirmar: async (...x) => { preguntas.push(x); return si; }, avisar() {}, menu: (...x) => CM.elegirValor(...x) });
+    sup.repintar();
+    const campo = () => raiz.querySelector('.campo[data-campo="responsable"]'), celda = () => raiz.querySelector('#fila .celda');
+    const salida = k => raiz.querySelector(`.campo-conflicto [data-accion="campo-${k}"]`);
+    const clic = async el => { el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); await esperar(15); await enVuelo; await esperar(5); };
+
+    // nadie dijo nada a mano: rige la primera capa que dice algo
+    assert.equal(campo().querySelector('.campo-valor').textContent, 'Bruno · agenda: asignado a');
+    assert.match(campo().title, /a mano: —\nagenda: asignado a: Bruno ← rige\nagenda: propietario: Carla/, 'todas, en su globo');
+    assert.ok(!raiz.querySelector('.campo-conflicto') && !celda().querySelector('.campo-fin'));
+    // el menú: ninguna es «la de ahora», porque nadie la escribió, y no hay nada que quitar
+    await clic(campo());
+    assert.ok(!document.querySelector('dialog .m-lista .item-meta'), 'sin ✓');
+    assert.ok(!/quitar|seguir a/.test(document.querySelector('dialog .m-lista').textContent));
+    tecla('Escape');
+    await esperar(5);
+    // decir otro a mano: rige ese, y telar dice el conflicto
+    proxima = datos('responsable', 'Ana', '', 'v2', con('Ana', 'Bruno', false));
+    await WC.guardar(DIR, 'responsable', 'Ana', 'fila');
+    assert.deepEqual(guardados[0], [DIR, 'responsable', 'Ana', 'v1']);
+    assert.equal(campo().querySelector('.campo-valor').textContent, 'Ana · a mano');
+    assert.equal(raiz.querySelector('.campo-conflicto').textContent.trim().replace(/^\S+ /, ''), 'agenda: asignado a dice «Bruno» · actualizar agenda: asignado a · dejar así, a propósito');
+    assert.match(campo().querySelector('[data-accion="campo-deshacer"]').title, /vuelve a «agenda: asignado a \(Bruno\)»/, 'deshacer no lo deja vacío');
+    assert.ok(celda().querySelector('.campo-fin.tono-atencion') || celda().querySelector('.campo-hecho'), 'la celda lo marca');
+    // el menú ofrece volver a seguirla
+    await clic(campo());
+    assert.match(document.querySelector('dialog .m-lista').textContent, /seguir a agenda: asignado a.*Bruno/);
+    tecla('Escape');
+    await esperar(5);
+    // actualizar pregunta, con lo que hay y lo que queda; sin un sí, no pide nada
+    await clic(salida('actualizar'));
+    assert.deepEqual(preguntas[0], ['¿Poner «Ana» en agenda: asignado a, de «Faro»?', 'Ahora dice «Bruno». El cambio sale de telar a ese sistema, y no se deshace desde aquí.', 'actualizar']);
+    assert.equal(resueltos.length, 0, 'nada salió');
+    si = true;
+    // la otra fuente no lo toma: se dice, y sus salidas siguen ahí
+    proxima = { error: 'la agenda no contestó', estado: 502 };
+    await clic(salida('actualizar'));
+    assert.deepEqual(resueltos[0], [DIR, 'responsable', { hacer: 'actualizar', mano: 'Ana', capa: 'Bruno', version: 'v2' }]);
+    assert.match(campo().querySelector('.campo-linea[role="alert"]').textContent, /agenda: asignado a no se actualizó: la agenda no contestó/);
+    assert.ok(salida('actualizar'));
+    // dejarlo así: no pregunta (no sale de telar), y ofrece volver a avisar
+    proxima = datos('responsable_a_proposito', 'Ana en vez de Bruno', '', 'v3', con('Ana', 'Bruno', true));
+    await clic(salida('a-proposito'));
+    assert.deepEqual([resueltos[1][2].hacer, preguntas.length], ['a_proposito', 2]);
+    assert.equal(raiz.querySelector('.campo-conflicto').textContent, 'a propósito: agenda: asignado a dice «Bruno» · volver a avisar');
+    assert.ok(!celda().querySelector('.campo-fin'), 'la celda ya no avisa');
+    proxima = datos('responsable_a_proposito', '', 'Ana en vez de Bruno', 'v4', con('Ana', 'Bruno', false));
+    await clic(salida('avisar'));
+    assert.ok(celda().querySelector('.campo-fin.tono-atencion'));
+    // cambió mientras se miraba (409): se ve lo de ahora, y no se hizo nada
+    proxima = { error: 'responsable cambió desde que lo miraste', estado: 409, cuerpo: { version: 'v5', capas: con('Ana', 'Carla', false) } };
+    await clic(salida('actualizar'));
+    assert.match(raiz.querySelector('.campo-conflicto').textContent, /dice «Carla»/);
+    assert.match(campo().querySelector('.campo-linea[role="alert"]').textContent, /cambió desde que lo miraste/);
+    // y lo toma: lo dice, con lo que contestó, y no ofrece deshacer (⌘Z tampoco)
+    proxima = datos('asignado', 'Ana', 'Carla', 'v6', con('Ana', 'Ana'), { orden: 'negocio 7' });
+    await clic(salida('actualizar'));
+    assert.equal(resueltos.at(-1)[2].version, 'v5');
+    assert.equal(campo().querySelector('.campo-linea').textContent, 'agenda: asignado a ahora dice «Ana» · negocio 7');
+    assert.ok(!raiz.querySelector('.campo-conflicto') && !raiz.querySelector('[data-accion="campo-deshacer"]'));
+    assert.equal(await WC.deshacer(), false);
+    // no se guardó: vuelve lo de antes, con sus capas
+    proxima = { error: 'telar no contestó' };
+    await WC.guardar(DIR, 'responsable', '', 'fila');
+    assert.equal(campo().querySelector('.campo-valor').textContent, 'Ana · a mano');
+    // sin una capa que se pueda actualizar, solo dejarlo así
+    assert.ok(!CE.campoFila({ campo: RESPONSABLE, valor: 'Ana', capas: { ...con('Ana', 'Bruno', false), conflicto: { ...pila('Bruno')[0], actualiza: '', a_proposito: false } } }).includes('campo-actualizar'));
+    WC.usar(null);
+    WC.reiniciar();
+    raiz.remove();
 }
 
 // ── lo que no subió de un campo cambiado: la franja lo dice, con ver y ✓ visto ──

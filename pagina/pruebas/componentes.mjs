@@ -43,6 +43,8 @@ assert.match(todo, /^<div class="item agente activa hondo3" data-accion="ir" dat
     'la variante, los estados y el hondo (hasta 3), y lo que lleva el clic');
 assert.match(todo, /<span class="item-inicio"><span class="item-ranura tono-p1"><span class="i">P<\/span><\/span><span class="item-ranura"><\/span>/,
     'la ranura vacía queda, sin nada');
+assert.match(item({ titulo: 'x', inicio: [{ circulo: {}, ayuda: 'a"b', hace: { accion: 'cambiar', id: 'faro', datos: { valor: '<r>' } } }] }),
+    /<span class="item-ranura cambia" data-accion="cambiar" data-id="faro" data-valor="&lt;r&gt;" title="a&quot;b">/, 'una ranura que se cambia con un clic: su acción es suya, no la de la fila');
 assert.match(todo, /<span class="item-ranura tono-atencion ancha" title="vive en servidor" style="width: 8ch">servidor<\/span>/, 'una ranura ancha, con texto');
 assert.match(todo, /<span class="item-prefijo tono-agente">A<\/span> <span class="item-titulo">faro<\/span> <span class="item-sufijo tono-tenue">◇<\/span>/,
     'prefijo, título y sufijo, separados por un espacio');
@@ -1067,13 +1069,14 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.deepEqual(h1.lista.map(q => [q.tipo, q.id, q.nota ?? q.porque?.texto]), [['bloque', 'f', 'el foco del día'],
         ['tarea', 'tarea:T2', 'venció el 12-nov'], ['tarea', 'tarea:T1', 'vence hoy'], ['tarea', 'tarea:T3', 'el plan: hoy']],
         'sin nada que preparar, la reunión no ocupa lugar; el bloque, y las tareas de hoy en su orden');
-    assert.equal(h1.resto, 2, 'quedan fuera, para el pie: la de esta semana y la deuda (no las de otros, ni las con algo de un agente, ni las hechas)');
+    assert.deepEqual(h1.resto.map(p => p.ref).sort(), ['T4', 'T5', 'T7'], 'quedan fuera, para el pie: la de esta semana, la deuda y la que dejó un agente si no está en Decidir (no las de otros ni las hechas)');
     assert.equal(h1.demas, 1, 'y aparte, las que no son suyas');
     // «mía» lo dice telar (`mia`), no la falta de dueño ni el plan: sin nada suyo, Hacer no se lee como un día libre
     const ajenas = { ...d, pendientes: [t('T1', { cuando: '2026-11-17', mia: false }), t('T3', { mia: false }), t('T9', { dueno: 'ana', cuando: '2026-11-17', mia: undefined }),
         t('T10', { impedimento: 'firma · la notaría' }), t('T11', { decision: 'pregunta:casa/x' })] };
     const h3 = quehaceres(ajenas, [], undefined, new Set(['T3']), AHORA);
-    assert.deepEqual([h3.lista, h3.pedidas.map(x => x.q.id), h3.resto, h3.demas], [[], ['tarea:T10'], 0, 3], 'la del impedimento, y nada más; la que espera su decisión va en Decidir');
+    assert.deepEqual([h3.lista, h3.pedidas.map(x => x.q.id), h3.resto.map(p => p.ref), h3.demas], [[], ['tarea:T10'], ['T11'], 3], 'la del impedimento, y nada más; la que espera una decisión que no está en Decidir se cuenta');
+    assert.deepEqual(quehaceres(ajenas, [], undefined, new Set(), AHORA, new Set(['pregunta:casa/x'])).resto, [], 'y la que está en Decidir, no');
     const vacia = armarTactica({ dia: { ...ajenas, pendientes: ajenas.pendientes.slice(0, 3), eventos: [] }, esperas: [], ahora: AHORA, pestanas: [] }).tactica;
     assert.deepEqual(vacia.resto.filter(r => r.cuenta).map(r => [r.cuenta, r.nombre, r.clic]), [[3, 'tareas de agentes, terceros o el equipo, o sin dueño', { accion: 'revisar', valor: 'otros' }]]);
     const conAlgo = { ...sinNada, plan: { ficha: { decision: 'el presupuesto' } } };
@@ -1151,10 +1154,11 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.deepEqual(reunionDe('["C","15:00",null,null,null]'), { titulo: 'C', hora: '15:00', enlace: '', evento: '', asistentes: [] }, 'sin enlace ni id');
     assert.equal(DESPLEGADA, 'telar.tactica.ahora');
     // el pie: cuántas tareas quedan, y las fuentes (los bloques, los feeds) con lo que dicen de sí; las fijas, no
-    assert.deepEqual(resto(4, [{ clave: 'tactica', accion: 'pantalla', valor: 'tactica', nombre: 'táctica', aviso: '' },
+    const quedan = ['T4', 'T5'].map(id => ({ ref: id, dias: id === 'T4' ? null : -2, fila: { ficha: true, mia: true } }));
+    assert.deepEqual(resto(quedan, [{ clave: 'tactica', accion: 'pantalla', valor: 'tactica', nombre: 'táctica', aviso: '' },
         { clave: 'bloque:mensajes', accion: 'bloque', valor: 'mensajes', nombre: 'mensajes', aviso: '3 sin leer' },
         { clave: 'pestana:leer', accion: 'pestana', valor: 'leer', nombre: 'leer', aviso: '' }]).map(r => [r.texto ?? `${r.cuenta} ${r.nombre}`, r.clic.accion, r.clic.valor ?? '']),
-        [['4 tareas más', 'revisar', ''], ['mensajes: 3 sin leer', 'bloque', 'mensajes'], ['leer', 'pestana', 'leer']]);
+        [['2 tareas más (1 vencida, 1 sin fecha)', 'revisar', 'mias'], ['0 tuyas en el otro mundo', 'revisar', 'otro-mundo'], ['0 para algún día', 'revisar', 'algun-dia'], ['mensajes: 3 sin leer', 'bloque', 'mensajes'], ['leer', 'pestana', 'leer']]);
 
     // todo junto, con el día de mentira del catálogo (componentes/muestras-tactica.ts)
     const { ESTADOS } = await armar('muestras-tactica');
@@ -1290,49 +1294,51 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
 
     // Todo
     const T = await armar('todo');
-    const { todo, barraTodo, cuantas, enOtros, resaltar, POR_FUENTE } = T;
+    const { todo, barraTodo, cuantas, resaltar, POR_FUENTE } = T;
     const f = (clave, cuenta) => ({ clave, nombre: clave, icono: 'I', color: 'cian', cuenta, dice: { trabajo: 'algo', '': 'todo' } });
     const fuentes = [f('tareas', { trabajo: 10, personal: 4, 'sin-clasificar': 2 }), f('correo', { trabajo: 3, personal: 1, 'sin-clasificar': 0 })];
-    assert.deepEqual([cuantas(fuentes[0], 'trabajo'), enOtros(fuentes[0], 'trabajo'), cuantas(fuentes[0], ''), enOtros(fuentes[0], '')], [12, 4, 16, 0],
-        'con un mundo: lo suyo y lo sin clasificar; lo de los otros, aparte');
+    assert.deepEqual([cuantas(fuentes[0], 'trabajo'), cuantas(fuentes[0], '')], [12, 16],
+        'con un mundo: lo suyo y lo sin clasificar; con ambos, todo');
     assert.equal(resaltar('Armar la Vitrina', 'vitrina'), 'Armar la <span class="todo-hallado">Vitrina</span>');
     assert.equal(resaltar('La vitrína', 'vitrina'), 'La <span class="todo-hallado">vitrína</span>', 'sin tildes ni mayúsculas');
     assert.ok(resaltar('<b>vitrina', 'vitrina').startsWith('&lt;b&gt;'), 'lo escrito se escapa');
-    // sin buscar: una fila por fuente, con lo que queda en el otro mundo
+    // sin buscar: una fila por fuente, sin decir lo que queda en el otro mundo
     const sinBuscar = todo({ fuentes, mundos, puesto: 'trabajo' });
     assert.equal((sinBuscar.match(/class="item todo-fuente"/g) ?? []).length, 2);
-    assert.match(sinBuscar, /data-valor="tareas".*tareas<\/span> <span class="item-sufijo">12<\/span>.*\+4 en personal/s);
+    assert.match(sinBuscar, /data-valor="tareas".*tareas<\/span> <span class="item-sufijo">12<\/span>/);
+    assert.doesNotMatch(sinBuscar, /personal|otros mundos/);
     assert.match(sinBuscar, /id="todo-cuenta">15</, 'la cuenta del buscador: todo lo del mundo');
-    // buscando: por fuente, hasta el tope y «+N más»; lo de los otros mundos, al final; lo sin clasificar, con su marca
+    // buscando: por fuente, hasta el tope y «+N más»; lo de los otros mundos, en ninguna parte; lo sin clasificar, con su marca
     const c = (fuente, i, mundo = 'trabajo') => ({ fuente, id: `${fuente}:${i}`, titulo: `vitrina ${i}`, mundo });
     const halladas = [...[1, 2, 3, 4, 5, 6].map(i => c('tareas', i)), c('tareas', 7, 'personal'), c('correo', 8, 'sin-clasificar')];
     const buscando = todo({ fuentes, mundos, puesto: 'trabajo', buscado: 'vitrina', halladas });
-    assert.equal((buscando.match(/data-valor="tareas:\d"/g) ?? []).length, POR_FUENTE + 1, `${POR_FUENTE} del mundo y la del otro, al final`);
+    assert.equal((buscando.match(/data-valor="tareas:\d"/g) ?? []).length, POR_FUENTE, `${POR_FUENTE} del mundo, y la del otro no`);
     assert.match(buscando, /\+2 más<\/span> <span class="item-sufijo tono-tenue">en tareas, con «vitrina»/);
-    assert.ok(buscando.indexOf('data-valor="correo:8"') < buscando.indexOf('en otros mundos'), 'lo sin clasificar va con lo del mundo');
     assert.match(buscando, /data-valor="correo:8".*todo-mundo sin">sin clasificar/s);
-    assert.match(buscando, /en otros mundos.*data-valor="tareas:7".*style="--mundo-c: var\(--magenta\)">personal/s);
+    assert.doesNotMatch(buscando, /tareas:7|personal|otros mundos/, 'lo de otro mundo ni se ve ni se nombra');
+    assert.match(todo({ fuentes, mundos, puesto: 'trabajo', buscado: 'vitrina', halladas: [c('tareas', 7, 'personal')] }), /nada con «vitrina» en este mundo/);
     assert.match(buscando, /id="todo-cuenta">7 de 15</);
     assert.match(buscando, /data-accion="todo-filtro" data-id="fuente:tareas".*filtros-cuenta">6</s, 'cuántas de cada fuente');
-    // con ambos, nada va a «otros mundos»: cada una dice el suyo
+    // con ambos, todo, y cada una dice el suyo
     const conAmbos = todo({ fuentes, mundos, puesto: '', buscado: 'vitrina', halladas });
-    assert.ok(!conAmbos.includes('en otros mundos'));
+    assert.match(conAmbos, /style="--mundo-c: var\(--cian\)">trabajo/);
+    assert.match(todo({ fuentes, mundos, puesto: '', buscado: 'vitrina', halladas, filtro: 'tareas' }), /data-valor="tareas:7".*style="--mundo-c: var\(--magenta\)">personal/s);
     // una fuente entera: lo hecho, al final; la barra vuelve a Todo
     const entera = todo({ fuentes, mundos, puesto: 'trabajo', abierta: { fuente: 'tareas', total: 12,
         cosas: [{ ...c('tareas', 1), pasada: true }, c('tareas', 2)] } });
     assert.ok(entera.indexOf('tareas:2') < entera.indexOf('hechas y descartadas') && entera.indexOf('hechas y descartadas') < entera.indexOf('tareas:1'));
     assert.match(entera, /… y 10 más/);
     // las cuentas, en el globo del título: a la vista, la barra lleva solo el título y los botones
-    assert.equal(barraTodo({ fuentes, mundos, puesto: 'trabajo' }).ayuda, '15 en trabajo · y 5 en los otros');
+    assert.equal(barraTodo({ fuentes, mundos, puesto: 'trabajo' }).ayuda, '15 en trabajo');
     const bt = barraTodo({ fuentes, mundos, puesto: 'trabajo', abierta: { fuente: 'tareas', total: 12, cosas: [] } });
     assert.deepEqual([bt.nombre, bt.volver?.accion, bt.ayuda], ['tareas', 'todo-volver', '12 · todas, sin filtros · trabajo']);
     // filtrado a una fuente, todo lo suyo, sin «+N más» (una sin pestaña, como los objetos de un módulo, se ve entera así)
     const filtrado = todo({ fuentes, mundos, puesto: 'trabajo', buscado: 'vitrina', halladas, filtro: 'tareas' });
-    assert.equal((filtrado.match(/data-valor="tareas:\d"/g) ?? []).length, 7, 'las seis del mundo y la del otro');
+    assert.equal((filtrado.match(/data-valor="tareas:\d"/g) ?? []).length, 6, 'las seis del mundo');
     assert.ok(!filtrado.includes('más</span>'));
     assert.ok(!filtrado.includes('correo:8'), 'solo la fuente filtrada');
     // en la página (vistas/dashboard/todo.ts): los documentos de un grafo, una fuente más (`objeto:doc`), con su ícono y
-    // su tinta; lo que no tiene fecha dice su estado al final («12 conexiones»); el mundo ordena: el del otro, al final
+    // su tinta; lo que no tiene fecha dice su estado al final («12 conexiones»); el del otro mundo no sale
     const outfile = path.join(path.dirname(salida), 'todo-vista.cjs');
     await build({ entryPoints: [path.join(aqui, '..', 'src', 'vistas', 'dashboard', 'todo.ts')], bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning' });
     const { cosaDe, deFuente } = require(outfile);
@@ -1351,11 +1357,10 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         mundos, puesto: 'trabajo', buscado: 'vitrina',
         halladas: [cosaDe(doc('vitrina vieja', 'personal', 3), 'objeto:doc|0'), cosaDe(doc('vitrina', 'trabajo', 12), 'objeto:doc|1')] });
     assert.match(conDocs, /data-fuente="objeto:doc">.*documentos.*data-valor="objeto:doc\|1".*12 conexiones/s);
-    assert.ok(conDocs.indexOf('objeto:doc|1') < conDocs.indexOf('en otros mundos') && conDocs.indexOf('en otros mundos') < conDocs.indexOf('objeto:doc|0'),
-        'el documento personal, al final, en otros mundos');
+    assert.ok(!conDocs.includes('objeto:doc|0'), 'el documento personal, en ninguna parte');
 }
 // 18. el mundo puesto de la página (web/mundo.ts): lo elegido a mano, el siguiente, lo que se ve (lo suyo y lo sin
-// clasificar), y en todo (el modo), que solo ordena. Sin horarios, para no depender de la hora en que corre la prueba
+// clasificar). Sin horarios, para no depender de la hora en que corre la prueba
 {
     const outfile = path.join(path.dirname(salida), 'mundo-web.cjs');
     await build({ entryPoints: [path.join(aqui, '..', 'src', 'web', 'mundo.ts')], bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning' });
@@ -1370,10 +1375,7 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.ok(W.seVe('personal') && W.seVe('') && W.seVe(undefined) && !W.seVe('trabajo'), 'lo suyo y lo sin clasificar');
     W.poner('casa');
     assert.equal(W.puesto().mundo, 'personal', 'uno que no se declara no se pone');
-    W.ordenarSolo(true);
-    assert.ok(W.seVe('trabajo') && W.filtrando() === '', 'en todo, el mundo ordena y no esconde');
-    assert.ok(!W.enElPuesto('trabajo') && W.enElPuesto('personal') && W.enElPuesto(''), 'pero la barra obedece al mundo también en todo');
-    W.ordenarSolo(false);
+    assert.ok(!W.enElPuesto('trabajo') && W.enElPuesto('personal') && W.enElPuesto(''), 'la barra también');
     W.siguiente();
     assert.equal(W.puesto().mundo, '', 'después de personal (el último), ambos');
     W.siguiente();
@@ -1393,23 +1395,25 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     await build({ entryPoints: [path.join(aqui, '..', 'src', 'vistas', 'dashboard', 'iniciativas.ts')], bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning' });
     const N = require(outfile);
     const u = (slug, nombre, fm = {}, o = {}) => ({ ruta: `casa/iniciativas/${slug}`, nombre, arquetipo: 'iniciativa', modificado: null, hilo: '', vivo: false, frontmatter: fm, ...o });
-    const club = u('club-lectura', 'Club de lectura', { estado: 'en curso', dueno: 'Ana', peso: 'alto' });
-    const canales = u('canales', 'Canales', { programa: 'club-lectura', dueno: 'Ana', peso: 'medio', proxima_decision: '¿Abrimos <el> canal?' });
+    // su prioridad, el campo de fábrica (telar.campos, `PRIORIDAD`): la palabra, o el número que se lee igual
+    const PRI = v => ({ valores: { prioridad: v } });
+    const DECL = { iniciativa: { prioridad: { tipo: 'lista', nombre: 'prioridad', en: '{frontmatter:prioridad}', vacio: 'sin prioridad',
+        valores: [{ valor: 'alta' }, { valor: 'media' }, { valor: 'baja' }], sinonimos: { 1: 'alta', 2: 'media', 3: 'baja' } } } };
+    const club = u('club-lectura', 'Club de lectura', { estado: 'en curso', dueno: 'Ana' }, PRI('alta'));
+    const canales = u('canales', 'Canales', { programa: 'club-lectura', dueno: 'Ana', proxima_decision: 'no se lee' }, PRI('media'));
     const boletin = u('boletin', 'Boletín', { programa: 'Club-Lectura' }, { estado: 'Activo' });
-    const encuentros = u('encuentros', 'Encuentros', { programa: 'club-lectura', peso: 'alto' });
-    const costos = u('costos', 'Tablero de costos', { programa: 'gestion', peso: 'Bajo' });
+    const encuentros = u('encuentros', 'Encuentros', { programa: 'club-lectura' }, PRI('1'));
+    const costos = u('costos', 'Tablero de costos', { programa: 'gestion' }, PRI('Baja'));
     const inventario = u('inventario', 'Inventario', { dueno: 'Bruno' });
-    const bodega = u('bodega', 'Bodega', { peso: 'enorme' });
+    const bodega = u('bodega', 'Bodega', {}, PRI('enorme'));
     const todas = [inventario, costos, boletin, canales, club, encuentros, bodega];
-    // lo que se lee: el estado del frontmatter o, si no lo dice, el de su tabla; un peso que no es alto, medio ni bajo no va
-    assert.deepEqual(N.deIniciativa(canales, 'programa'), { dueno: 'Ana', estado: '', proxima: '¿Abrimos <el> canal?', peso: 'medio', grupo: 'club-lectura', programa: 'club-lectura',
+    // lo que se lee: el estado del frontmatter o, si no lo dice, el de su tabla
+    assert.deepEqual(N.deIniciativa(canales, 'programa'), { dueno: 'Ana', estado: '', grupo: 'club-lectura', programa: 'club-lectura',
         visto: { escrito: '', valor: '', fuera: false, fuente: '', cambia: false } });
     assert.equal(N.deIniciativa(boletin, 'programa').estado, 'Activo');
-    assert.equal(N.deIniciativa(costos, 'programa').peso, 'bajo');
-    assert.equal(N.deIniciativa(bodega, 'programa').peso, undefined);
     assert.equal(N.deIniciativa(canales, '').grupo, '', 'sin campo, sin grupo');
-    // los grupos: el programa con la suya primero (sus hijas por peso y nombre), el que no la tiene después, y las sin programa
-    const gs = N.agrupar(todas, 'programa');
+    // los grupos: el programa con la suya primero (sus hijas por prioridad y nombre), el que no la tiene después, y las sin programa
+    const gs = N.agrupar(todas, 'programa', undefined, DECL);
     assert.deepEqual(gs.map(g => [g.clave, g.nombre, g.cabeza?.nombre ?? null, g.hijas.map(x => x.nombre)]), [
         ['club-lectura', 'Club de lectura', 'Club de lectura', ['Encuentros', 'Canales', 'Boletín']],
         ['gestion', 'gestion', null, ['Tablero de costos']],
@@ -1423,26 +1427,30 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     const conProg = N.agrupar(todas, 'programa', progs);
     assert.deepEqual(conProg.map(g => [g.clave, g.nombre, !!g.programa]), [['club-lectura', 'Club de lectura', false], ['gestion', 'Gestión interna', true], ['', 'sin programa', false]]);
     assert.match(N.htmlIniciativas(todas, 'programa', { programas: progs }), /Gestión interna/, 'su sección, con el nombre del programa');
-    assert.match(N.comoVaIniciativa(costos, 'programa', undefined, progs).partes.join(' '), /programa Gestión interna/, 'y el detalle');
+    assert.match(N.comoVaIniciativa(costos, 'programa', undefined, progs).join(' '), /programa Gestión interna/, 'y el detalle');
     // la que encabeza no va dentro de su grupo aunque diga ser de él
     const propia = u('club-lectura', 'Club', { programa: 'club-lectura' });
     assert.deepEqual(N.agrupar([propia, canales], 'programa').map(g => [g.cabeza?.nombre, g.hijas.map(x => x.nombre)]), [['Club', ['Canales']]]);
     // su vista (proyectos › interno), con las piezas de la casa (componentes/seccion.ts): cada grupo una sección, con su
     // separador y cuántas tiene; dentro, cada fila un ítem, la que lo encabeza primera
-    const h = N.htmlIniciativas(todas, 'programa', { sel: canales.ruta, cuentas: new Map([[canales.ruta, 3]]) });
+    const h = N.htmlIniciativas(todas, 'programa', { declaraciones: DECL, sel: canales.ruta, cuentas: new Map([[canales.ruta, 3]]), proximos: new Map([[canales.ruta, { texto: '¿Abrimos <el> canal?', de: 'tarea' }]]) });
     assert.match(h, /^<div id="iniciativas"><div class="item encabezado encabezado-item proy-enc">[^]*?<\/div><div class="sep"><\/div><div class="item cabecera ini-grupo" data-accion="proy-seccion" data-id="ini:club-lectura" data-grupo="club-lectura" data-sec="ini:club-lectura"/,
         'arriba, los nombres de sus columnas; y cada grupo, una sección con su separador (la línea de arriba), que se pliega en la página');
     assert.match(h, /<span class="item-titulo">Club de lectura<\/span> <span class="item-sufijo tono-tenue">4<\/span>/, 'el grupo, con cuántas tiene (la que lo encabeza, también)');
     assert.ok(h.indexOf('data-id="ini:club-lectura"') < h.indexOf('ini-cabeza') && h.indexOf('ini-cabeza') < h.indexOf('casa/iniciativas/encuentros'), 'la que lo encabeza, primera en él');
-    assert.match(h, /<div class="item activa con-enlace proy ini" data-valor="casa\/iniciativas\/canales" data-grupo="club-lectura"[^>]*data-pend="3"/, 'la elegida, con sus pendientes');
+    assert.match(h, /<div class="item activa con-enlace proy ini" data-valor="casa\/iniciativas\/canales"[^>]*data-grupo="club-lectura"[^>]*data-pend="3"[^>]*data-prioridad="2"/, 'la elegida, con sus pendientes');
     assert.match(h, /data-id="ini:gestion"[^>]*title="programa «gestion»: ninguna iniciativa se llama así/, 'un programa sin la suya: su nombre');
     assert.match(h, /data-id="ini:"[^>]*><span class="item-inicio">.*?<span class="item-titulo">sin programa<\/span> <span class="item-sufijo tono-tenue">2<\/span>/);
     assert.ok(h.indexOf('ini-cabeza') < h.indexOf('data-id="ini:gestion"') && h.indexOf('data-id="ini:gestion"') < h.indexOf('data-id="ini:"'), 'en su orden');
     assert.ok(h.includes('&lt;el&gt;') && !h.includes('<el>'), 'lo escrito se escapa');
     const filaDe = (html, slug) => { const i = html.indexOf(`data-valor="casa/iniciativas/${slug}"`); return html.slice(html.lastIndexOf('<div class="item', i), html.indexOf('</div>', i)); };
-    assert.match(filaDe(h, 'canales'), /<span class="item-ranura" title="peso medio"><span class="circulo tam-chico" style="--lleno: 50%"><\/span><\/span>/, 'el peso, el círculo de Táctica, en su ranura');
-    assert.match(filaDe(h, 'canales'), /<span class="item-enlace"[^>]*><span class="item-titulo">Canales<\/span><\/span> <span class="item-sufijo tono-tenue" title="próximo paso \(lo próximo por decidir\): ¿Abrimos &lt;el&gt; canal\?">¿Abrimos &lt;el&gt; canal\?<\/span>/,
-        'lo próximo por decidir, tras el nombre y tenue: se corta antes que él');
+    assert.match(filaDe(h, 'canales'), /<span class="item-inicio"><span class="item-ranura tono-p2 cambia" data-accion="proy-prioridad" data-valor="casa\/iniciativas\/canales" title="prioridad media · clic: cambiarla"><span class="circulo tam-chico" style="--lleno: 50%"><\/span><\/span>/,
+        'la prioridad, la señal de un hilo, en su primera ranura: un clic la cambia');
+    assert.match(filaDe(h, 'bodega'), /class="item-ranura tono-p0 cambia"[^>]*title="prioridad «enorme», que no es una de las suyas · clic: cambiarla"/, 'una que no es ninguna: el punto, y lo dice');
+    assert.match(filaDe(h, 'boletin'), /class="item-ranura tono-p0 cambia"[^>]*title="sin prioridad · clic: cambiarla"/);
+    assert.ok(!N.htmlIniciativas(todas, 'programa').includes('proy-prioridad'), 'un perfil que la apaga: sin su ranura');
+    assert.match(filaDe(h, 'canales'), /<span class="item-enlace"[^>]*><span class="item-titulo">Canales<\/span><\/span> <span class="item-sufijo tono-tenue" title="próximo paso \(su tarea más urgente\): ¿Abrimos &lt;el&gt; canal\?">¿Abrimos &lt;el&gt; canal\?<\/span>/,
+        'su próximo paso, tras el nombre y tenue: se corta antes que él');
     assert.match(filaDe(h, 'canales'), /<span class="item-meta"><span class="dueno-i" title="dueño: Ana\nsu perfil no lo declara como campo: se cambia en su documento">Ana<\/span><span class="tareas-p"[^>]*>3<\/span><\/span>/, 'al final, quién la lleva y cuántos pendientes');
     assert.match(filaDe(h, 'canales'), /<span class="item-acciones"><span class="item-accion item-menu cuadrada" data-accion="proy-menu" data-valor="casa\/iniciativas\/canales"/, 'su ⋯, el menú del ítem');
     assert.ok(!h.includes('class="fila'), 'ninguna fila hecha a mano');
@@ -1483,8 +1491,8 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
         assert.equal(N.agrupar([u('x', 'X', { funcion: 'ofertas' }), u('y', 'Y')], 'funcion').at(-1).nombre, 'sin función', 'agrupadas por función: «sin función»');
     }
     // cómo va, para el detalle
-    assert.deepEqual(N.comoVaIniciativa(canales, 'programa').partes, ['<span class="ini-estado" title="sin estado"><span class="ini-e-txt dim">sin estado</span></span>',
-        'Ana', 'próxima decisión: ¿Abrimos &lt;el&gt; canal?', 'peso medio', 'programa club-lectura']);
+    assert.deepEqual(N.comoVaIniciativa(canales, 'programa'), ['<span class="ini-estado" title="sin estado"><span class="ini-e-txt dim">sin estado</span></span>',
+        'Ana', 'programa club-lectura']);
 
     // el estado, con el vocabulario de `[iniciativas]`: su círculo y su color, un sinónimo como el suyo, uno fuera del
     // vocabulario marcado, y las de una fuente externa (su ficha dice `estado_fuente`) con «fuente: …» y sin el clic que
@@ -1516,7 +1524,9 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.deepEqual([N.estadoDe(boletin).valor, N.estadoDe(boletin).cambia, N.estadoDe(piloto).fuera, N.estadoDe(p01).fuente], ['Activo', false, false, 'sheet'],
         'sin vocabulario: lo escrito (o el de su tabla), nada está fuera y no se cambia aquí; la fuente, como la dice');
     const hv = N.htmlIniciativas([club, boletin, piloto, plan, activa, p01, p02, sinEstado], 'programa', { voc: VOC });
-    const ranura = slug => /<span class="item-ranura[^"]*"[^>]*>(?:(?!<span class="item-ranura).)*?<\/span><\/span><\/span><span class="item-texto">/s.exec(filaDe(hv, slug))?.[0] ?? '';
+    // la del estado, sin la última: la del hilo (componentes/ir-hilo.ts)
+    const sinHilo = h => h.replace(/<span class="item-ranura[^"]*" data-accion="proy-hilo"[^>]*><span class="i">[^<]*<\/span><\/span>/, '');
+    const ranura = slug => /<span class="item-ranura[^"]*"[^>]*>(?:(?!<span class="item-ranura).)*?<\/span><\/span><\/span><span class="item-texto">/s.exec(sinHilo(filaDe(hv, slug)))?.[0] ?? '';
     assert.match(ranura('club-lectura'), /^<span class="item-ranura tono-trabajando" title="estado: en curso\nclic: cambiarlo"><span class="ini-estado cambia" data-accion="ini-estado" data-valor="casa\/iniciativas\/club-lectura" data-estado="en curso" data-clase="curso"><span class="circulo tam-chico" style="--lleno: 50%"><\/span><\/span>/,
         'del vocabulario: su círculo en el color de su clase, y el clic lo cambia (no elige la fila)');
     assert.match(ranura('activa'), /title="estado: en curso\nsu ficha dice «Activa», que vale como «en curso»/, 'el sinónimo, como el suyo');
@@ -1533,9 +1543,9 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.ok(!N.htmlIniciativas([club], 'programa').includes('data-accion="ini-estado"'), 'sin vocabulario, no se cambia aquí');
     // el detalle: el estado (un clic lo cambia), desde cuándo, su nota y la fuente
     const conDesde = u('club-lectura', 'Club', { estado: 'activa', estado_desde: '2026-11-02', estado_nota: 'abrió la <segunda> cohorte' });
-    assert.match(N.comoVaIniciativa(conDesde, 'programa', VOC).partes[0],
+    assert.match(N.comoVaIniciativa(conDesde, 'programa', VOC)[0],
         /^<a class="ini-estado cambia" data-accion="ini-estado-cab" data-valor="casa\/iniciativas\/club-lectura"[\s\S]*<b>en curso<\/b><\/span><\/a> <span class="dim">desde 2026-11-02<\/span> <span class="dim ini-nota">\(abrió la &lt;segunda&gt; cohorte\)<\/span>$/);
-    assert.deepEqual(N.comoVaIniciativa(p01, 'programa', VOC).partes.slice(0, 2).map(x => x.replace(/<[^>]+>/g, '')), ['idea (la sincroniza la planilla)', 'fuente: Sheet']);
+    assert.deepEqual(N.comoVaIniciativa(p01, 'programa', VOC).slice(0, 2).map(x => x.replace(/<[^>]+>/g, '')), ['idea (la sincroniza la planilla)', 'fuente: Sheet']);
 }
 // un ensayo de Táctica (`window.telar.ensayoTactica`) no sale a la API que escribe: sus tareas son de mentira y sus números
 // pueden ser los de tareas de verdad. Cada acción de su HTML es de las que Táctica atiende sin tocarla (DE_ENSAYO); lo demás
@@ -2011,7 +2021,6 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.deepEqual([marcaUna(true).circulo, marcaUna(false).circulo], [{ figura: 'centro' }, { lleno: 0 }]);
 }
 
-console.log('componentes: ok');
 
 // el ícono (componentes/catalogo-iconos.ts): cada dibujo con más de un nombre está declarado, y lo declarado sigue siendo cierto
 {
@@ -2020,3 +2029,35 @@ console.log('componentes: ok');
     const declarados = REPETIDOS.map(r => [...r.nombres].sort().join(' ')).sort();
     assert.deepEqual(hay, declarados, 'un glifo con dos nombres se declara en REPETIDOS (a propósito o por decidir)');
 }
+
+// ── la dirección (componentes/direccion.ts): se ve entera, con el ícono de su clase; las de lo que no tiene cosa propia
+// (una pestaña con sus filtros, unas líneas, una reunión) siguen el esquema y escapan lo que telar.direcciones escapa ──
+{
+    const { readFileSync } = await import('node:fs');
+    const D = await armar('direccion');
+    const { I } = await armar('../web/iconos');
+    const sinIcono = h => h.replace(/<span class="i direccion-icono">[^<]*<\/span>/, '').replace(/<[^>]+>/g, '');
+    const h = D.direccion({ direccion: 'tarea:T18', titulo: 'T18 · Cerrar el acuerdo' });
+    assert.equal(sinIcono(h), 'tarea:T18', 'se ve la dirección, entera');
+    assert.ok(h.includes(`<span class="i direccion-icono">${I.hecha}</span>`), 'una tarea, con ✓');
+    assert.match(h, /title="T18 · Cerrar el acuerdo \(tarea:T18\)"/, 'cómo se llama, en el globo');
+    assert.ok(D.direccion({ direccion: 'correo:3c4d' }).includes(I.direccion), 'una que no conoce, con el de una dirección');
+    assert.match(D.direccion({ direccion: 'hilo:Faro@servidor' }), /direccion-maquina">@servidor/, 'la máquina, tenue');
+    assert.equal(D.escribir('hilo', 'Faro@casa'), 'hilo:Faro%40casa', 'escapa como telar.direcciones');
+    assert.equal(D.escribir('hilo', '◌ a solas', 'servidor'), 'hilo:◌%20a%20solas@servidor');
+    assert.equal(D.escribir('reunion', 'Comité (lunes)'), 'reunion:Comité%20%28lunes%29');
+    assert.equal(D.dePestana('tareas', [['área', 'Norte'], ['estado', 'activa'], ['estado', 'en espera']], 'libros'),
+        'pestana:tareas?área=Norte&estado=activa&estado=en%20espera&buscar=libros', 'los filtros, uno por valor; lo buscado al final');
+    assert.equal(D.dePestana('tareas', [['tipo', 'a&b=c']]), 'pestana:tareas?tipo=a%26b%3Dc', 'lo que cortaría un filtro, escapado');
+    assert.equal(D.dePestana('calendario'), 'pestana:calendario', 'sin filtros, la pestaña');
+    assert.equal(D.deLineas('archivo:docs/plan.md', 12, 18), 'archivo:docs/plan.md#L12-L18');
+    assert.equal(D.deLineas('archivo:docs/plan.md@servidor', 4, 4), 'archivo:docs/plan.md#L4@servidor', 'una sola, y la máquina al final');
+    assert.equal(D.deLineas('archivo:docs/plan.md'), 'archivo:docs/plan.md', 'sin líneas, el archivo');
+    assert.deepEqual(D.partir('archivo:docs/plan.md#L4@servidor'), { tipo: 'archivo', id: 'docs/plan.md#L4', maquina: 'servidor' });
+    const css = readFileSync(path.join(aqui, '..', 'media', 'css', 'direccion.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.ok(!/border-radius|font-size|font-weight|#[0-9a-f]{3,8}\b|rgb\(/i.test(css), 'direccion.css: sin esquinas, sin otro tamaño, solo tokens');
+    assert.match(css, /background: var\(--direccion-fondo\)/, 'se aparta por su suelo');
+    assert.ok(/'si-no', 'direccion'/.test(readFileSync(path.join(aqui, '..', 'scripts', 'navegador.mjs'), 'utf8')), 'su hoja, en marco.css');
+}
+
+console.log('componentes: ok');

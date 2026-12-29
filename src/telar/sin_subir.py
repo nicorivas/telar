@@ -38,6 +38,27 @@ _MARCAS = tuple(f'"{n}"'.encode() for n in ESCRIBEN)
 TOPE = 40
 
 
+def escrituras(linea: bytes) -> list[tuple[str, str]]:
+    """Lo que escribió el agente en una línea de su conversación: (cuándo, ruta absoluta) por cada archivo; [] casi siempre."""
+    if b'"tool_use"' not in linea or not any(m in linea for m in _MARCAS):
+        return []
+    try:
+        d = json.loads(linea)
+    except ValueError:
+        return []
+    if not isinstance(d, dict):
+        return []
+    mensaje = d.get("message")
+    contenido = mensaje.get("content") if isinstance(mensaje, dict) else None
+    salida = []
+    for x in contenido if isinstance(contenido, list) else []:
+        if isinstance(x, dict) and x.get("type") == "tool_use" and x.get("name") in ESCRIBEN:
+            ruta = (x.get("input") or {}).get(ESCRIBEN[x["name"]])
+            if isinstance(ruta, str) and ruta.startswith("/"):
+                salida.append((str(d.get("timestamp") or ""), ruta))
+    return salida
+
+
 def escritos(archivo: Path, sid: str = "") -> set[Path]:
     """Los archivos que escribió la conversación `archivo` (y sus subagentes, en `<sid>/subagents/`), como rutas de
     esta máquina (telar.rutas.de_aqui: la conversación pudo seguir en otra)."""
@@ -52,18 +73,7 @@ def escritos(archivo: Path, sid: str = "") -> set[Path]:
             continue
         with f:
             for linea in f:
-                if b'"tool_use"' not in linea or not any(m in linea for m in _MARCAS):
-                    continue
-                try:
-                    d = json.loads(linea)
-                except ValueError:
-                    continue
-                contenido = ((d.get("message") or {}) if isinstance(d, dict) else {}).get("content")
-                for x in contenido if isinstance(contenido, list) else []:
-                    if isinstance(x, dict) and x.get("type") == "tool_use" and x.get("name") in ESCRIBEN:
-                        ruta = (x.get("input") or {}).get(ESCRIBEN[x["name"]])
-                        if isinstance(ruta, str) and ruta.startswith("/"):
-                            salida.add(ruta)
+                salida.update(ruta for _, ruta in escrituras(linea))
     return {rutas.de_aqui(r) for r in salida}
 
 

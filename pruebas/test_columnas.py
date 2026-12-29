@@ -195,6 +195,67 @@ class EnLaRaiz(ConDosMaquinas):
         self.assertIn("no se leen", str(doctor._columnas(SimpleNamespace(config=self.de(self.cfg_a)))))
 
 
+class LasDeUnTipo(ConDosMaquinas):
+    """Un tipo puede tener sus columnas (`[dashboard.columnas.tipos.<clave>]`, `lista` y `tabla`): las de su forma no lo
+    tocan, y un tipo sin las suyas sigue con ellas. Dentro de telar se nombran `tipos.<clave>.lista`."""
+
+    def test_se_leen_por_su_camino_y_lo_que_no_vale_se_niega(self):
+        cfg = mod_config.desde_dict({"dashboard": {"columnas": {"proyectos": ["plazo"], "tipos": {
+            "proyectos": {"lista": ["estado", "estado"]}, "experimentos": {"lista": ["campo:estado", "campo:publico"], "tabla": []}}}}})
+        self.assertEqual(cfg.dashboard_columnas, {"proyectos": ("plazo",), "tipos.proyectos.lista": ("estado",),
+                                                  "tipos.experimentos.lista": ("campo:estado", "campo:publico"), "tipos.experimentos.tabla": ()},
+                         "el tipo «proyectos» y la forma `proyectos` no se confunden")
+        for malo, dice in (({"tipos": {"x": {"tablero": []}}}, "dashboard.columnas.tipos.x.tablero: no existe"),
+                           ({"tipos": {"X y": {"lista": []}}}, "no es la clave de un tipo"),
+                           ({"tipos": {"x": {"lista": "plazo"}}}, "dashboard.columnas.tipos.x.lista: se esperaba"),
+                           ({"tipos": ["x"]}, "dashboard.columnas.tipos: se esperaba una tabla")):
+            with self.subTest(malo=malo), self.assertRaises(mod_config.ErrorDeConfig) as e:
+                mod_config.desde_dict({"dashboard": {"columnas": malo}})
+            self.assertIn(dice, str(e.exception))
+
+    def test_se_escriben_en_su_subtabla_y_al_volver_se_va(self):
+        columnas_raiz.cambiar(self.de(self.cfg_a), "proyectos", ["plazo"])
+        ahora, _ = columnas_raiz.cambiar(self.de(self.cfg_a), "tipos.experimentos.lista", ["campo:estado", "campo:repositorio"])
+        self.assertEqual(ahora, {"proyectos": ("plazo",), "tipos.experimentos.lista": ("campo:estado", "campo:repositorio")})
+        texto = self.archivo.read_text()
+        self.assertIn('[dashboard.columnas.tipos.experimentos]\nlista = ["campo:estado", "campo:repositorio"]', texto)
+        self.assertEqual(self.de(self.cfg_a).dashboard_columnas, ahora, "se vuelve a leer igual")
+        self.assertTrue(columnas_raiz.mensaje_de(self.archivo).startswith("columnas: la lista de proyectos, la lista de experimentos ("))
+        ahora, _ = columnas_raiz.cambiar(self.de(self.cfg_a), "tipos.experimentos.tabla", ["campo:publico"])
+        ahora, _ = columnas_raiz.cambiar(self.de(self.cfg_a), "tipos.experimentos.lista", None)
+        self.assertEqual(ahora, {"proyectos": ("plazo",), "tipos.experimentos.tabla": ("campo:publico",)})
+        ahora, _ = columnas_raiz.cambiar(self.de(self.cfg_a), "tipos.experimentos.tabla", None)
+        self.assertEqual(ahora, {"proyectos": ("plazo",)}, "de vuelta a las de su forma")
+        self.assertNotIn("[dashboard.columnas.tipos", self.archivo.read_text(), "sin una subtabla vacía")
+
+    def test_sin_raiz_en_la_maquina(self):
+        cfg = self.base / "sola.toml"
+        cfg.write_text('[dashboard]\norden = ["ahora"]\n')
+        ahora, donde = columnas_raiz.cambiar(mod_config.cargar(cfg), "tipos.juegos.lista", ["campo:estado"])
+        self.assertEqual((ahora, donde), ({"tipos.juegos.lista": ("campo:estado",)}, cfg))
+        self.assertEqual(mod_config.cargar(cfg).dashboard_columnas, ahora)
+        columnas_raiz.cambiar(mod_config.cargar(cfg), "tipos.juegos.lista", None)
+        self.assertEqual(cfg.read_text(), '[dashboard]\norden = ["ahora"]\n')
+
+    def test_doctor_las_nombra(self):
+        from telar.ordenes import doctor
+
+        self.cfg_a.write_text(self.cfg_a.read_text() + '\n[dashboard.columnas.tipos.juegos]\nlista = ["area"]\n')
+        (r,) = doctor._columnas(SimpleNamespace(config=self.de(self.cfg_a)))
+        self.assertIn("solo en esta máquina: la lista de juegos", str(r))
+
+    @unittest.skipIf(api is None, "sin fastapi")
+    def test_la_api(self):
+        api.app.dependency_overrides[api.contexto] = lambda: SimpleNamespace(config=self.de(self.cfg_a))
+        self.addCleanup(api.app.dependency_overrides.clear)
+        c = TestClient(api.app)
+        r = c.put("/config/columnas", json={"lista": "tipos.juegos.lista", "columnas": ["campo:estado", "nombre"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["columnas"], {"tipos.juegos.lista": ["campo:estado", "nombre"]})
+        for mala in ("tipos.juegos.tablero", "tipos.Juegos.lista", "tipos.juegos"):
+            self.assertEqual(c.put("/config/columnas", json={"lista": mala, "columnas": []}).status_code, 422, mala)
+
+
 class PorQueSeAgrupa(ConDosMaquinas):
     """`[dashboard.agrupar]`: por qué campo se agrupa cada lista, al lado de sus columnas."""
 

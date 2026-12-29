@@ -5,7 +5,8 @@
 //   la otra. Cada opción dice cuántas quedarían, y las elegidas suman lo que se ve;
 // · «sin área» y «sin proyecto»: lo que no dice nada se puede pedir. Un negocio no va «en ejecución»;
 // · en la revisión rigen también, sobre sus secciones y sobre los huecos, y elegirlos no saca de ella;
-// · se cruzan con el responsable; lo elegido se recuerda al recargar, aunque los proyectos lleguen después que las tareas.
+// · se cruzan con el responsable; lo elegido se recuerda al recargar, aunque los proyectos lleguen después que las tareas;
+// · el producto (si hay productos): el que su proyecto es o usa; uno que usa dos está en los dos, y rige también en la revisión.
 // Corre en Node: npm run prueba:filtro-area-estado
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -29,7 +30,15 @@ globalThis.matchMedia = w.matchMedia = () => ({ matches: false, addEventListener
 w.HTMLElement.prototype.scrollIntoView = () => {};
 const estilo = w.getComputedStyle.bind(w);
 globalThis.getComputedStyle = w.getComputedStyle = el => (el.classList?.contains('tareas-dos') ? { gridTemplateColumns: '600px 1px 400px' } : estilo(el));
-globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '{}', headers: new Headers() });
+// lo que se vende (telar productos): el Vigía lo usan Faro y Puerto; el Tablero, solo Puerto
+const usa = ruta => ({ ruta, direccion: `proyecto:${ruta}`, nombre: ruta, campo: 'producto' });
+const PRODUCTOS = { declaraciones: [], fallas: [], productos: [
+    { ruta: 'servicios/vigia', titulo: 'Vigía', apuntan: { proyecto: [usa('obras/faro'), usa('obras/puerto')] }, ideas: [] },
+    { ruta: 'servicios/tablero', titulo: 'Tablero', apuntan: { proyecto: [usa('obras/puerto')] }, ideas: [] }] };
+globalThis.fetch = async url => {
+    const x = /\/productos(\?|$)/.test(String(url)) ? PRODUCTOS : {};
+    return { ok: true, status: 200, json: async () => x, text: async () => JSON.stringify(x), headers: new Headers() };
+};
 
 await build({
     stdin: { contents: `export { montarDia } from './vistas/dashboard/vista'; export { PantallaListaTareas } from './vistas/dashboard/lista-tareas';
@@ -113,7 +122,7 @@ const secciones = () => { const s = {}; let k = ''; for (const x of q('#tareas-t
 const abrirSec = n => clic([...raiz.querySelectorAll('#tareas-t > .item.cabecera .item-titulo')].find(x => x.textContent === n));
 
 P.recibir(PROYECTOS, {});
-localStorage.setItem('telar.dashboard.estado', JSON.stringify({ ordenC: 'importancia', tdv: 1, tmv: 2, dueno: '' }));
+localStorage.setItem('telar.dashboard.estado', JSON.stringify({ ver: 'todas', tver: 1 }));
 await abrir();
 
 // ── 1. los dos grupos, con los nombres de su página y sus cuentas ──
@@ -158,9 +167,9 @@ await elegir('estado', 'sin proyecto'); await cerrarMenu();
 await elegir('area', 'sin área', 'Norte'); await cerrarMenu();
 
 // ── 6. se cruza con el responsable ──
-await elegir('dueno', 'mías'); await dormir(20);
-assert.deepEqual(visibles(), ['T1']);
-await elegir('dueno', 'mías'); await dormir(20);
+await elegir('resp', 'Leo'); await cerrarMenu();
+assert.deepEqual(visibles(), ['T2', 'T4', 'T7']);
+await elegir('resp', 'Leo'); await cerrarMenu();
 
 // ── 7. en la revisión rigen los dos, en sus secciones y en los huecos, y elegirlos no saca de ella ──
 orden('revision');
@@ -191,5 +200,28 @@ P.recibir(PROYECTOS, {});
 lista.pintar(); await dormir();
 assert.deepEqual([rigen('area'), rigen('estado')], [['Norte', 'Sur y costa'], ['en ejecución']]);
 assert.deepEqual(visibles(), ['T1', 'T2']);
+
+// ── 9. el producto: el que su proyecto es o usa (uno que usa dos, en los dos); se cruza con los demás, y rige en la revisión ──
+await elegir('area', 'Norte', 'Sur y costa'); await cerrarMenu();
+await elegir('estado', 'en ejecución'); await cerrarMenu();
+const hasta = async (f, que) => { for (let i = 0; i < 200 && !f(); i++) await dormir(10); assert.ok(f(), `no llegó: ${que}`); };
+await hasta(() => q('.filtros-grupo[data-grupo="producto"]'), 'el grupo del producto, al leerse los productos');
+assert.deepEqual(cuentas('producto'), { 'Vigía': 3, Tablero: 1, 'sin producto': 5 }, 'en el orden de telar productos; Puerto usa los dos');
+await elegir('producto', 'Tablero'); await cerrarMenu();
+assert.deepEqual(visibles(), ['T3']);
+await elegir('producto', 'Vigía'); await cerrarMenu();
+assert.deepEqual(visibles(), ['T1', 'T2', 'T3'], 'cualquiera de los elegidos');
+await elegir('area', 'Norte'); await cerrarMenu();
+assert.deepEqual(visibles(), ['T1', 'T2'], 'cruzado con el área');
+await elegir('area', 'Norte'); await cerrarMenu();
+await elegir('producto', 'Vigía', 'Tablero', 'sin producto'); await cerrarMenu();
+assert.deepEqual(visibles(), ['T4', 'T5', 'T6', 'T7', 'T8'], '«sin producto»: las demás, también sin proyecto');
+orden('revision');
+assert.equal(q('#revisar').dataset.orden, 'revision');
+assert.deepEqual(rigen('producto'), ['sin producto'], 'en la revisión, sigue puesto');
+await elegir('producto', 'sin producto', 'Tablero'); await cerrarMenu();
+assert.equal(q('#revisar').dataset.orden, 'revision', 'elegirlo no saca de la revisión');
+// Puerto quedó abierta desde el paso 7 (se recuerda)
+assert.deepEqual(secciones(), { 'cierres por confirmar': ['T9'], Puerto: ['T3'] }, 'solo lo de Puerto, que usa el Tablero');
 console.log('filtro-area-estado: ok');
 process.exit(0);

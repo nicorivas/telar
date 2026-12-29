@@ -130,6 +130,8 @@ export function hito(c: JsonCambio, origen = ''): Hito {
             // de una reunión: si lo dice su línea, o si no dice otra fuente y su origen es la minuta de una
             return { ...base, quien: ES_REUNION.test(t) || (!OTRA_FUENTE.test(t) && ES_REUNION.test(origen)) ? 'reunion' : 'creada', que: 'creada', texto: t };
         case 'mover': {
+            // a otro día, o a la carpeta de otra unidad («de proyectos/x (casa) (T84) a …»)
+            if (/^de .+ \([\w-]+\) a /.test(t)) return { ...base, quien: 'cambio', que: 'se mudó', texto: t };
             const m = /^(\d{4}-\d{2}-\d{2})?\s*→\s*(\d{4}-\d{2}-\d{2})?$/.exec(t);
             return { ...base, quien: 'cambio', que: 'fecha', texto: m ? `vence ${m[1] ? diaCorto(m[1]) : 'sin fecha'} → ${m[2] ? diaCorto(m[2]) : 'sin fecha'}` : t };
         }

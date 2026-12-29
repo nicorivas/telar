@@ -7,11 +7,20 @@ archivado: su conversación se retoma desde el archivo, como la de cualquier arc
 
 **Quién es efímero.** El que se declaró así al abrirlo: `efimero = true` en un periódico o un disparador (de reloj o de
 cambio) que abre un hilo, `telar hilo hijo --efimero`, o `telar hilo efimero` sobre uno abierto (`telar hilo efimero
-no` lo deja de ser). Lo anotado vive en `efimeros.json` del estado, por hilo: {desde, por, arranco, cerrado, deja}.
+no` lo deja de ser). Y el hijo de un hilo de proyecto (telar.hilo_unidad.es_de_proyecto), salvo el que trabaja en su
+propia rama o se abrió con `--no-efimero`. Lo anotado vive en `efimeros.json` del estado, por hilo: {desde, por, arranco, cerrado, deja}.
+El hilo de una tarea sin proyecto (telar.hijos), si la lleva un periódico, un disparador u otro agente; el que abre la
+persona con lo que escribe (la barra o la ventana de instrucción, `telar mensaje` desde su terminal) no: espera la respuesta.
 
-**Deja de serlo** cuando la persona le escribe: un prompt que no es el primero (el encargo con que se abrió) ni el
-«↯ mensaje nuevo» de otro hilo (`al_prompt`, desde el gancho de la casilla). Una conversación que la persona siguió ya
-le importa. Mirarlo no: lo protege mientras se lo mira, y nada más.
+**Deja de serlo** cuando la persona le escribe: un prompt que no es el primero (el encargo con que se abrió), ni el
+«↯ mensaje nuevo» de otro hilo, ni uno que Claude Code manda solo (`es_automatico`: el aviso de una tarea de fondo, lo
+de otra sesión, un `/loop` o un cron que suena). Lo mira `al_prompt`, desde el gancho de la casilla. Lo que ella le manda
+desde la página, al retomarlo o desde otra máquina (a su casilla) lo anota quien lo entrega (`le_escribio`), porque ahí el
+prompt no dice que es suyo. Una conversación que la persona siguió ya le importa. Mirarlo no: lo protege mientras se lo
+mira, y nada más. Y el de una tarea (telar.hijos), cuando termina pidiéndole algo a ella en su última respuesta (`le_pide`):
+se cerraba con la pregunta adentro, sin que nadie la viera. Se queda abierto, como cualquier hilo que terminó y ella no ha
+visto. Los demás se cierran igual: el de un periódico o un disparador puede terminar siempre con una pregunta, y abierto
+ocuparía su `max_abiertos` y se saltaría corridas; y la de un hijo la lee su padre.
 
 **Cuándo se cierra** (`por_que_no`, la primera regla que no se cumple lo dice): terminó su turno (`termino`) y lleva
 `TRAS` quieto (su última señal de vida, como al dormir: su atención, su último prompt, su último foco, lo último escrito
@@ -31,6 +40,7 @@ avisos: ni a la persona ni a su padre. Lo hace el nodo, cada 30 s, en el mismo p
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -42,6 +52,24 @@ TRAS = 120
 
 #: el comienzo del prompt con que el nodo avisa que llegó algo a la casilla (telar.casilla.AVISO): no es la persona
 _AVISO = "↯ mensaje nuevo"  # el mismo que telar.casilla.AVISO: una prueba lo cuida
+
+#: el comienzo de los prompts que Claude Code manda solo: terminó una tarea de fondo (un comando, un Monitor, un
+#: subagente), o le escribió otra sesión. El gancho no dice de quién es el prompt (el `origin` queda solo en la
+#: conversación; visto en 2.1.358), así que se mira el texto
+_AUTOMATICOS = ("<task-notification>", "<agent-message", "<cross-session-message", "Another Claude session sent a message")
+
+#: por qué deja de ser efímero el que terminó pidiéndole algo a la persona
+PIDIO = "su última respuesta le pide algo a la persona"
+
+#: cuántos párrafos del final de su última respuesta se miran: lo que se le pide a alguien va al final, a veces con las
+#: opciones o una línea de cierre después
+_PARRAFOS = 3
+#: lo que no es suyo o no es prosa: código, una cita (el borrador de un mensaje para otro), una dirección web
+_NO_ES_PROSA = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`|^[ \t]*>.*$|https?://\S+", re.S | re.M)
+#: pedirle algo a quien lee: una pregunta, o decirlo sin signo («si me dices que sí, la mando»). Ante la duda se queda
+#: abierto: cuesta una fila en la lista, y lo contrario, una pregunta que nadie vio
+_PIDE = re.compile(r"\?|\bsi me (?:dices|confirmas|autorizas|apruebas|das|respondes|contestas)\b|\bdime\b|\bconf[ií]rmame\b"
+                   r"|\bresp[oó]ndeme\b|\bcont[eé]stame\b|\bespero tu\b|\bnecesito (?:que|tu)\b", re.I)
 
 
 # ── lo anotado ───────────────────────────────────────────────────────────────
@@ -91,10 +119,29 @@ def dejar(est, hilo: str, porque: str) -> bool:
     return bool(hecho)
 
 
-def al_prompt(config, hilo: str, prompt: str) -> str:
+def le_escribio(est, hilo: str) -> bool:
+    """La persona le escribió a `hilo` por un camino que `al_prompt` no reconoce: deja de ser efímero, si lo era."""
+    return es(todos(est).get(hilo)) and dejar(est, hilo, "la persona le escribió")
+
+
+def es_automatico(prompt: str, conversacion: str = "") -> bool:
+    """¿El prompt lo mandó Claude Code solo? Por su comienzo o, si suena un `/loop` o un cron de la sesión, porque es
+    el mismo texto que el agente dejó programado en su `conversacion` (la ruta de su archivo): llega sin nada más que
+    lo distinga."""
+    texto = (prompt or "").strip()
+    if texto.startswith(_AUTOMATICOS):
+        return True
+    if not texto or not conversacion:
+        return False
+    from telar import dormir
+
+    return texto in dormir.prompts_programados(Path(conversacion))
+
+
+def al_prompt(config, hilo: str, prompt: str, conversacion: str = "") -> str:
     """Lo que hace el gancho de la casilla con cada prompt (UserPromptSubmit): el primero de un efímero que se abrió con
-    encargo es ese encargo; el «↯» es otro hilo; cualquier otro es la persona, y el hilo deja de ser efímero. Devuelve
-    lo que pasó ("" si nada)."""
+    encargo es ese encargo; el «↯» es otro hilo; uno automático (`es_automatico`, con la `conversacion` del gancho) no es
+    de nadie; cualquier otro es la persona, y el hilo deja de ser efímero. Devuelve lo que pasó ("" si nada)."""
     from telar import estado as mod_estado
 
     texto = (prompt or "").strip()
@@ -107,6 +154,8 @@ def al_prompt(config, hilo: str, prompt: str) -> str:
     if not r.get("arranco"):
         est._actualizar("efimeros", lambda d: isinstance(d.get(hilo), dict) and d[hilo].__setitem__("arranco", True), {})
         return "arrancó"
+    if es_automatico(texto, conversacion):
+        return ""
     dejar(est, hilo, "la persona le escribió")
     return "dejó de ser efímero"
 
@@ -187,6 +236,27 @@ def pendiente(config, est, hilo: str, registro: dict) -> str:
     if sin_ver:
         return f"{len(sin_ver)} nota(s) para la persona sin ver"
     return ""
+
+
+def pide_algo(texto: str) -> bool:
+    """¿El final de una respuesta le pide algo a quien la lee? (`_PIDE`, en sus últimos `_PARRAFOS`)"""
+    parrafos = [p for p in re.split(r"\n\s*\n", _NO_ES_PROSA.sub("", texto or "")) if p.strip()]
+    return bool(_PIDE.search("\n".join(parrafos[-_PARRAFOS:])))
+
+
+def le_pide(config, registro: dict | None, conversacion: str) -> bool:
+    """¿Es el hilo de una tarea (telar.hijos: lo dice `por`) y su última respuesta le pide algo a la persona? Los demás, no
+    (ver arriba). Sin poder leer su conversación, no se sabe: no."""
+    from telar import conversacion as mod_conversacion
+    from telar.estado import POR_TAREA
+
+    if not str((registro or {}).get("por") or "").startswith(POR_TAREA):
+        return False
+    try:
+        mensajes, _ = mod_conversacion.leer(config, conversacion)
+    except mod_conversacion.ErrorDeConversacion:
+        return False
+    return pide_algo(next((m["texto"] for m in reversed(mensajes) if m.get("quien") == "agente" and m.get("texto")), ""))
 
 
 # ── decidir ──────────────────────────────────────────────────────────────────
@@ -275,7 +345,8 @@ def _barato(o, registro: dict | None, ahora: float) -> bool:
 def cerrar_uno(config, tel, hilo: str, *, tabla=None, vistos=None, ahora: float | None = None) -> str:
     """Cierra el efímero `hilo` si las reglas lo dejan: lo mira todo de nuevo bajo el candado de dormir (el nodo que
     duerme y la página que despierta no se cruzan con él), lo archiva, anota cuándo se cerró solo y cierra su ventana.
-    Sin avisos. Devuelve lo que pasó, en una línea; RuntimeError con el motivo si no se cierra."""
+    Sin avisos. El de una tarea que terminó pidiéndole algo a la persona no se cierra: deja de ser efímero, y la lista lo muestra como
+    a cualquiera que terminó. Devuelve lo que pasó, en una línea; RuntimeError con el motivo si no se cierra."""
     from telar import dormir
     from telar import estado as mod_estado
 
@@ -294,6 +365,9 @@ def cerrar_uno(config, tel, hilo: str, *, tabla=None, vistos=None, ahora: float 
         motivo = por_que_no(o, registro, falta, ahora)
         if motivo:
             raise RuntimeError(f"«{hilo}» no se cierra: {motivo}")
+        if le_pide(config, registro, o.conversacion):
+            dejar(est, hilo, PIDIO)
+            return f"«{hilo}» ya no es efímero: {PIDIO}. Se queda abierto"
         cuando = _ahora()
         est.archivar(hilo)
         est._actualizar("efimeros", lambda d: isinstance(d.get(hilo), dict) and d[hilo].__setitem__("cerrado", cuando), {})
@@ -357,6 +431,6 @@ def explicar(config, tel, ahora: float | None = None, *, observaciones=None) -> 
             falta = pendiente(config, est, o.nombre, registro) if es(registro) else ""
         except Exception:  # noqa: BLE001
             falta = None
-        motivo = por_que_no(o, registro, falta, ahora)
+        motivo = por_que_no(o, registro, falta, ahora) or (PIDIO if le_pide(config, registro, o.conversacion) else "")
         salida[o.nombre] = {"cerraria": not motivo, "motivo": motivo}
     return salida

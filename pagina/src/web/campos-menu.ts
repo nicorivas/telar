@@ -1,6 +1,7 @@
 // El editor de un campo que se elige en un menú (una lista, una persona o una fecha; web/campos.ts): el menú de la casa
 // junto al valor, con su filtro y sus teclas, la de ahora con ✓ y el menú abierto en ella; en una persona, lo escrito
-// que no es ninguna se ofrece escrito a mano («otra persona»), y en una lista abierta (el área), como un valor nuevo; en una fecha, lo escrito se lee como fecha. Aparte de
+// que no es ninguna se ofrece escrito a mano («otra persona»), y en una lista abierta (el área), como un valor nuevo; en una fecha, lo escrito se lee como fecha.
+// La prioridad (componentes/prioridad.ts) va sin filtro: son cuatro. Es también el menú de la de un hilo (web/ordenes.ts). Aparte de
 // web/campos.ts para que el lienzo de un módulo no lo cargue: allá se lo pide a la página (`editar`,
 // vistas/dashboard/pedidos-locales.ts), que lo abre con esto.
 
@@ -22,16 +23,18 @@ export async function elegirValor(c: CE.Campo, valor: string, junto: Element | {
         const todas = CE.opcionesEditor(c, valor);
         return { opciones: q ? todas.filter(x => !x.separador && norm(`${x.label} ${x.description ?? ''}`).includes(norm(q))) : todas };
     };
+    const corta = !!c.sinValor || !!c.corta;
     return abrirVentana<string>({ lugar: 'junto', titulo, clase: 'ventana-menu',
-        campo: barraBuscar({ placeholder: fecha ? 'para cuándo' : c.plural ?? c.nombre, ayuda }),
+        // una lista corta (la prioridad) va sin filtro: se ven todas, y en el teléfono no sale el teclado; las teclas, en ella
+        ...(corta ? {} : { campo: barraBuscar({ placeholder: fecha ? 'para cuándo' : c.plural ?? c.nombre, ayuda }) }),
         cuerpo: '<div class="ventana-lista m-lista"></div>' }, {
-        junto, foco: 'input.buscar', clase: 'ventana-menu',
+        junto, foco: corta ? '.m-lista' : 'input.buscar', clase: `ventana-menu${corta ? ' corta' : ''}`,
         montar: (d, responder) => {
-            const filtro = d.querySelector<HTMLInputElement>('input.buscar')!;
+            const filtro = d.querySelector<HTMLInputElement>('input.buscar');
             const lista = d.querySelector<HTMLElement>('.m-lista')!;
             let vis: CE.OpcionEditor[] = [], k = 0;
             const pintar = (inicio = false) => {
-                const o = opciones(filtro.value);
+                const o = opciones(filtro?.value ?? '');
                 vis = o.opciones.filter(x => !x.separador);
                 if (inicio) k = Math.max(0, vis.findIndex(x => x.marcada));
                 k = Math.min(k, Math.max(0, vis.length - 1));
@@ -39,9 +42,9 @@ export async function elegirValor(c: CE.Campo, valor: string, junto: Element | {
                 lista.querySelector('.activa')?.scrollIntoView({ block: 'nearest' });
             };
             const elegir = (i: number) => { const op = vis[i]; if (op && !op.apagada) responder(op.valor); };
-            filtro.addEventListener('input', () => { k = 0; pintar(); });
+            filtro?.addEventListener('input', () => { k = 0; pintar(); });
             // las teclas no siguen a la página (el dashboard tiene atajos de una letra)
-            filtro.addEventListener('keydown', e => {
+            (filtro ?? lista).addEventListener('keydown', e => {
                 if (e.key === 'ArrowDown') { e.preventDefault(); k = Math.min(k + 1, vis.length - 1); pintar(); }
                 if (e.key === 'ArrowUp') { e.preventDefault(); k = Math.max(k - 1, 0); pintar(); }
                 if (e.key === 'Enter') { e.preventDefault(); elegir(k); }

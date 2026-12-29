@@ -15,10 +15,16 @@ con cosas a medio hacer. Lo que aquí se hace parte de eso:
   resultado es un `fallo`, `hook` dice cuál fue y `detalle` trae lo que dijo; y el índice vuelve a como estaba, para
   que lo rechazado no quede puesto en él y frene el commit de otro o se cuele ahí. `sin_hook` es el `--no-verify` de
   git.
-- **Integrar sin pisar lo ajeno.** Si lo que llega del remoto toca un archivo sin commitear de aquí
-  (de otro), no se integra y se dice. Si no lo toca, se rebasa: lo sin commitear se aparta antes a un
-  stash con una marca propia y se devuelve después, y no puede chocar, porque nada de lo apartado
-  cambió allá. Si el rebase choca con lo propio, se aborta y el commit queda local.
+- **Integrar sin pisar lo ajeno.** Si lo que llega del remoto no toca un archivo sin commitear de aquí, se
+  rebasa: lo sin commitear se aparta antes a un stash con una marca propia y se devuelve después, y no
+  puede chocar, porque nada de lo apartado cambió allá. Si el rebase choca con lo propio, se aborta y el
+  commit queda local.
+- **Subir lo propio no depende de lo sucio ajeno.** Si lo que llega toca un archivo sin commitear de aquí (de
+  otro), o no se pudo apartar, no se integra: se sube **aparte** (`_juntar_aparte`). El merge de lo de arriba con
+  la rama de aquí se calcula en la base de objetos (`git merge-tree`), se commitea ahí (`git commit-tree`, con los
+  dos de padres) y se sube ese commit. No toca el árbol, el índice ni la rama de aquí, así que tampoco necesita el
+  `index.lock`. Los hash de aquí siguen valiendo y la copia queda atrás, no divergida: se pone al día por el camino
+  de siempre cuando lo sucio ya no estorbe. Si el merge choca, el commit queda local y se dice en qué archivos.
 - **Lo apartado vuelve, o se dice.** No con `rebase --autostash`: si no puede devolver lo que guardó,
   git lo deja en la lista de stash, lo avisa por stderr y sale con 0, y un `telar commit` lo daba por
   subido con los cambios de otros fuera del árbol. Le basta que otro proceso tenga tomado el
@@ -46,7 +52,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-__all__ = ["Resultado", "commitear", "subir", "al_dia", "repositorio", "anotar", "sin_resolver"]
+__all__ = ["Resultado", "commitear", "subir", "al_dia", "repositorio", "anotar", "automaticos", "sin_resolver", "sin_subir",
+           "motivo_corto", "de_marcas"]
 
 #: lo que dice git cuando el push perdió una carrera (otro subió antes): se reintenta
 CARRERA = ("fetch first", "non-fast-forward", "but expected", "stale info", "cannot lock ref",
@@ -64,6 +71,11 @@ COLA_DE_PUSH = "error: failed to push some refs to"
 TOPE_ARRASTRADOS = 50
 #: cuánto del final de commits.log se mira para saber qué quedó sin resolver
 COLA_DEL_REGISTRO = 1_000_000
+#: por qué no integra `_integrar` cuando lo que estorba es lo sin commitear de otros: ahí se sube aparte
+PISARIA = "lo que llega toca archivos sin commitear de aquí"
+NO_APARTA = "no pude apartar lo sin commitear para integrar"
+CHOCA = "choca con lo de arriba en"
+SIN_ARRIBA = "la rama no tiene una de arriba: queda local"
 
 
 @dataclass(slots=True)
@@ -82,6 +94,8 @@ class Resultado:
     stash: str = ""           # con `apartado`: el stash donde quedó lo sin commitear de otros
     apartados: list[str] = field(default_factory=list)  # y sus archivos
     hook: str = ""            # con `fallo`: el hook del repositorio que lo rechazó (pre-commit, pre-push…)
+    como: str = ""            # con `subido`: `aparte` si subió en un merge hecho sin tocar el árbol (la copia queda atrás)
+    fusion: str = ""          # y ese merge, el que quedó arriba
     #: los commits que subieron y no hizo esta pasada (la rama sube entera): {commit, titulo}, del más viejo al más nuevo
     arrastrados: list[dict] = field(default_factory=list)
 
@@ -352,7 +366,7 @@ def _apartar(repo: Path) -> tuple[Apartado | None, str]:
     antes = _git(repo, "rev-parse", "-q", "--verify", "refs/stash").stdout.strip()
     r = _git(repo, "stash", "push", "-q", "-m", marca)
     if r.returncode != 0:
-        return None, "no pude apartar lo sin commitear para integrar: " + _error(r)
+        return None, f"{NO_APARTA}: {_error(r)}"
     oid = next((h for _, h, asunto in _stashes(repo) if asunto.endswith(marca)), "")
     if not oid:
         if _git(repo, "rev-parse", "-q", "--verify", "refs/stash").stdout.strip() == antes:
@@ -432,13 +446,19 @@ def _como_devolver(repo: Path, ap: Apartado) -> str:
     return texto + "; después, `telar commit --subir`."
 
 
-def _driver_del_indice() -> tuple[str, ...]:
-    """El driver `telar-indice` (`merge=telar-indice` en `.gitattributes`), definido solo para esta orden: no se escribe en la
-    configuración de nadie. Un repositorio que no lo marca no lo usa."""
-    from telar import fusion_indice
+def _drivers() -> tuple[str, ...]:
+    """Los drivers `telar-indice` y `telar-tarea` (`merge=…` en `.gitattributes`), definidos solo para esta orden: no se
+    escribe en la configuración de nadie. Un repositorio que no los marca no los usa."""
+    from telar import fusion_indice, fusion_tarea
 
-    d = fusion_indice.DRIVER
-    return ("-c", f"merge.{d}.name=el índice de tareas de un README (telar)", "-c", f"merge.{d}.driver={fusion_indice.orden()}")
+    salida: list[str] = []
+    for mod, nombre in ((fusion_indice, "el índice de tareas de un README"), (fusion_tarea, "el archivo de una tarea")):
+        salida += ["-c", f"merge.{mod.DRIVER}.name={nombre} (telar)", "-c", f"merge.{mod.DRIVER}.driver={mod.orden()}"]
+    return tuple(salida)
+
+
+def _en_que_choca(archivos: list[str]) -> str:
+    return f"{CHOCA} {', '.join(archivos[:6])}" + (f" y {len(archivos) - 6} más" if len(archivos) > 6 else "")
 
 
 def _integrar(repo: Path, arriba: str) -> tuple[bool, str, Apartado | None]:
@@ -454,14 +474,17 @@ def _integrar(repo: Path, arriba: str) -> tuple[bool, str, Apartado | None]:
     llegan = set(_git(repo, "diff", "--name-only", f"HEAD...{arriba}").stdout.split("\n")) - {""}
     choques = llegan & _sucios(repo)
     if choques:
-        return False, "lo que llega toca archivos sin commitear de aquí: " + ", ".join(sorted(choques))[:300], None
+        return False, f"{PISARIA}: " + ", ".join(sorted(choques))[:300], None
     apartado, motivo = _apartar(repo)
     if motivo:
         return False, motivo, None
-    # el índice de tareas de un README que chocaría se fusiona solo, si el repositorio lo marca (telar.fusion_indice)
-    rb = _git(repo, *_driver_del_indice(), "rebase", "-q", "--no-autostash", arriba, timeout=120)
+    # el índice de tareas de un README y el archivo de una tarea que chocarían se fusionan solos, si el repositorio los marca
+    # (telar.fusion_indice, telar.fusion_tarea)
+    rb = _git(repo, *_drivers(), "rebase", "-q", "--no-autostash", arriba, timeout=120)
     if rb.returncode != 0:
-        motivo = "el rebase no pasó; lo dejé como estaba: " + _error(rb)
+        chocan = [x for x in _git(repo, "diff", "--name-only", "--diff-filter=U", "-z").stdout.split("\0") if x]
+        motivo = f"{_en_que_choca(chocan)}; " if chocan else ""
+        motivo += "el rebase no pasó; lo dejé como estaba: " + _error(rb)
         error = _abortar(repo)
         if error:  # devolver ahora sería perderlo: el `rebase --abort` de después hace un reset --hard
             motivo = f"el rebase quedó a medias y no pude abortarlo ({error}): primero, `git rebase --abort`"
@@ -473,6 +496,25 @@ def _integrar(repo: Path, arriba: str) -> tuple[bool, str, Apartado | None]:
     return not motivo, motivo, None
 
 
+def _juntar_aparte(repo: Path, arriba: str, punta: str, *, tope_s: float = 120) -> tuple[str, str, list[str]]:
+    """El merge de `arriba` con `punta` (un commit de aquí), hecho en la base de objetos: no toca el árbol, el índice ni
+    ninguna rama. (su hash, "", []) o ("", por qué no, los archivos en que choca). El primer padre es lo de arriba, donde va a
+    quedar. Lo usan `subir` y el que junta solo un repositorio que divergió (telar.repos_al_dia)."""
+    # cada uno se resuelve una vez: si alguien commitea entre medio, el merge es del árbol que se juntó
+    base, punta = (_git(repo, "rev-parse", "--verify", "-q", f"{r}^{{commit}}").stdout.strip() for r in (arriba, punta))
+    r = _git(repo, *_drivers(), "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, punta,
+             timeout=tope_s)
+    arbol, *chocan = [x for x in r.stdout.split("\0") if x] or [""]
+    if r.returncode == 1 and arbol:
+        return "", _en_que_choca(chocan), chocan
+    if r.returncode != 0 or not arbol:
+        return "", f"git no pudo calcular el merge con lo de arriba ({_error(r)})", []
+    c = _git(repo, "commit-tree", arbol, "-p", base, "-p", punta, "-m", f"telar: junta {arriba}")
+    if c.returncode != 0 or not c.stdout.strip():
+        return "", f"git no pudo hacer el commit del merge ({_error(c)})", []
+    return c.stdout.strip(), "", []
+
+
 def _arrastrados(repo: Path, arriba: str, mio: str) -> list[dict]:
     """Los commits que esta subida lleva además de `mio` (el de esta pasada, o ""), del más viejo al más nuevo."""
     r = _git(repo, "log", "--reverse", "--format=%H%x09%h%x09%s", f"{arriba}..HEAD")
@@ -482,7 +524,8 @@ def _arrastrados(repo: Path, arriba: str, mio: str) -> list[dict]:
 
 
 def subir(res: Resultado, *, esperas: tuple[float, ...] = ESPERAS, sin_hook: bool = False) -> Resultado:
-    """Sube la rama actual a la suya de arriba, integrando y reintentando las carreras. Corre el `pre-push` del
+    """Sube la rama actual a la suya de arriba, integrando y reintentando las carreras. Si lo sin commitear de otros no
+    deja integrar, la sube aparte (`_juntar_aparte`; `como`, `fusion`) y la copia queda atrás. Corre el `pre-push` del
     repositorio, salvo con `sin_hook`: si rechaza, es un `fallo` y lo commiteado queda local."""
     repo = Path(res.repo)
     arriba = _git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
@@ -491,7 +534,7 @@ def subir(res: Resultado, *, esperas: tuple[float, ...] = ESPERAS, sin_hook: boo
         res.estado, res.detalle = "fallo", "no hay rama (HEAD suelto): no subo"
         return res
     if not arriba:
-        res.estado, res.detalle = res.estado or "commiteado", "la rama no tiene una de arriba: queda local"
+        res.estado, res.detalle = res.estado or "commiteado", SIN_ARRIBA
         return res
     remoto, _, rama_arriba = arriba.partition("/")
     with _de_a_uno(repo):
@@ -506,20 +549,33 @@ def subir(res: Resultado, *, esperas: tuple[float, ...] = ESPERAS, sin_hook: boo
                 res.estado, res.stash, res.apartados = "apartado", apartado.oid, apartado.archivos
                 res.detalle = (motivo + "; " if motivo else "") + _como_devolver(repo, apartado)
                 return res
+            aparte = ""  # el commit que se sube, si no es la rama misma
             if not ok:
-                res.estado, res.detalle = "choque", motivo
-                return res
-            if res.commit:  # el rebase le cambia el hash: el que vale es el de ahora
+                punta = _git(repo, "rev-parse", "HEAD").stdout.strip()
+                if not motivo.startswith((PISARIA, NO_APARTA)):
+                    res.estado, res.detalle = "choque", motivo
+                    return res
+                if _git(repo, "merge-base", "--is-ancestor", punta, arriba).returncode != 0:
+                    aparte, porque, _ = _juntar_aparte(repo, arriba, punta)
+                    if not aparte:
+                        res.estado, res.detalle = "choque", f"{porque}; y no integro aquí: {motivo}"
+                        return res
+            elif res.commit:  # el rebase le cambia el hash: el que vale es el de ahora
                 res.commit = _git(repo, "rev-parse", "--short", f"HEAD~{encima or 0}").stdout.strip()
             pendientes = _git(repo, "rev-list", "--count", f"{arriba}..HEAD").stdout.strip()
             if pendientes in ("", "0"):
                 res.subido, res.estado, res.subidos = True, "subido", 0
+                res.detalle = "" if ok else f"lo de aquí ya está arriba; esta copia queda atrás: {motivo}"
                 return res
             arrastrados = _arrastrados(repo, arriba, res.commit)
-            p = _git_con_hooks(repo, "push", "-q", *(["--no-verify"] if sin_hook else []), remoto, f"HEAD:{rama_arriba}")
+            p = _git_con_hooks(repo, "push", "-q", *(["--no-verify"] if sin_hook else []), remoto,
+                               f"{aparte}:refs/heads/{rama_arriba}" if aparte else f"HEAD:{rama_arriba}")
             if p.returncode == 0:
                 res.subido, res.estado, res.detalle, res.subidos = True, "subido", "", int(pendientes)
                 res.arrastrados = arrastrados
+                if aparte:
+                    res.como, res.fusion = "aparte", aparte[:12]
+                    res.detalle = f"subió aparte, en {aparte[:12]}, sin tocar el árbol; esta copia queda atrás: {motivo}"
                 return res
             error = (p.stderr or p.stdout).strip()
             # si rechazó el de allá, git dice la rama en una línea («! [rejected] …»); si fue el pre-push, no llegó a
@@ -567,17 +623,139 @@ def al_dia(repo: Path) -> Resultado:
     return res
 
 
-def anotar(estado: Path, res: Resultado, mensaje: str, *, automatico: bool = False) -> None:
+def anotar(estado: Path, res: Resultado, mensaje: str, *, automatico: bool = False, marcas: tuple | list = (),
+           hilo: str = "") -> None:
     """Una línea en `<estado>/commits.log`; si no se puede escribir, no es motivo para fallar. `automatico`: lo hizo un
-    programa y nadie vio cómo terminó; si falló, lo dice `telar doctor` (`sin_resolver`)."""
+    programa y nadie vio cómo terminó; si falló, lo dice `telar doctor` (`sin_resolver`, `sin_subir`). `marcas`: las que
+    le dio la página, que pregunta por ellas cómo terminó (`de_marcas`, telar.solo_aqui). `hilo`: el que lo hizo, si fue
+    un hilo (telar.ediciones_visor le avisa si la persona edita ese archivo)."""
     try:
         estado.mkdir(parents=True, exist_ok=True)
         linea = {"fecha": datetime.now().isoformat(timespec="seconds"), "mensaje": mensaje.splitlines()[0][:120],
-                 **res.json(), **({"automatico": True} if automatico else {})}
+                 **res.json(), **({"automatico": True} if automatico else {}), **({"marcas": list(marcas)} if marcas else {}),
+                 **({"hilo": hilo} if hilo else {})}
         with open(estado / "commits.log", "a", encoding="utf-8") as f:
             f.write(json.dumps(linea, ensure_ascii=False) + "\n")
     except OSError:
         pass
+
+
+def _registro(estado: Path, con: str = "") -> list[dict]:
+    """Lo último de `commits.log`, de lo más viejo a lo más nuevo; con `con`, solo las líneas que traen ese texto."""
+    try:
+        with open(Path(estado) / "commits.log", "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - COLA_DEL_REGISTRO))
+            lineas = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    salida = []
+    for linea in lineas:
+        if con and con not in linea:
+            continue
+        try:
+            d = json.loads(linea)
+            if isinstance(d["repo"], str) and isinstance(d["rutas"], list) and isinstance(d["estado"], str):
+                salida.append(d)
+        except (ValueError, KeyError, TypeError):  # la primera puede venir cortada
+            continue
+    return salida
+
+
+def de_marcas(estado: Path, marcas: list[str]) -> dict[str, dict]:
+    """La línea de `commits.log` de cada marca que ya terminó; la que no está, sigue en curso."""
+    pedidas = set(marcas)
+    return {m: d for d in _registro(estado, '"marcas"') for m in d.get("marcas") or () if m in pedidas}
+
+
+def tiene_remoto(repo: Path) -> bool:
+    """Si ese repositorio tiene adónde subir. El de uno sin remoto no está atrasado: es solo de esa máquina."""
+    return bool(_git(repo, "remote").stdout.strip())
+
+
+def motivo_corto(d: dict) -> str:
+    """Por qué un commit quedó solo en esta máquina, en una frase para la persona, desde su línea de `commits.log`."""
+    detalle = str(d.get("detalle") or "")
+    if d.get("hook"):
+        # la primera línea es «el pre-push del repositorio rechazó…»; lo que dijo el hook viene después
+        dicho = next((l.strip() for l in detalle.splitlines()[1:] if l.strip()), "")
+        return f"lo rechazó el {d['hook'].replace(' | ', ' o el ')} del repositorio" + (f": {dicho[:120]}" if dicho else "")
+    if d["estado"] == "apartado":
+        return "lo sin commitear de otros quedó en un stash (telar doctor dice cómo devolverlo)"
+    if detalle.startswith(CHOCA):
+        return detalle.partition(";")[0]
+    if detalle.startswith("fetch: "):
+        return "no pude traer lo de arriba (¿sin red?)"
+    if detalle.startswith("el rebase no pasó"):
+        return "no se pudo juntar con lo de arriba"
+    if detalle.startswith("push: ") or detalle.startswith("no pude subir en"):
+        return "el remoto no aceptó la subida"
+    if detalle.endswith(SIN_ARRIBA):
+        return "su rama no tiene una de arriba"
+    if d["estado"] == "commiteado" and not detalle:
+        return "telar no sube solo en ese repositorio"
+    return (detalle.splitlines() or ["no quedó dicho por qué"])[0][:160]
+
+
+def sin_subir(estado: Path) -> list[dict]:
+    """Los commits automáticos que siguen solo en esta máquina, por repositorio: {repo, rama, arriba, commits: [{commit,
+    titulo, cuando}] del más viejo al más nuevo, motivo, fallo}. Los que hizo telar los dice `commits.log`, por su hash o
+    por su título (un rebase le cambia el hash); si ya subieron, se le pregunta al repositorio (`@{u}..HEAD`; sin rama de
+    arriba, lo que ninguna del remoto tiene). `cuando` (segundos) es la fecha de autor, que un rebase no cambia.
+    `motivo`: el de lo último que se intentó ahí (`motivo_corto`), o "" si no se sabe; `fallo`: si se intentó y no se pudo.
+    Un repositorio sin remoto no sale."""
+    por_repo: dict[Path, list[dict]] = {}
+    carpetas: dict[str, Path | None] = {}
+    for d in _registro(estado):
+        if d["repo"] not in carpetas:
+            carpetas[d["repo"]] = _resuelta(Path(d["repo"])) if d["repo"] and Path(d["repo"]).is_dir() else None
+        if (repo := carpetas[d["repo"]]) is not None:
+            por_repo.setdefault(repo, []).append(d)
+    salida = []
+    for repo, lineas in por_repo.items():
+        suyos = [d for d in lineas if d.get("automatico") and d.get("commit")]
+        if not suyos or not tiene_remoto(repo):
+            continue
+        arriba = _git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
+        r = _git(repo, "log", "--reverse", "--format=%H%x09%h%x09%at%x09%s",
+                 *([f"{arriba}..HEAD"] if arriba else ["HEAD", "--not", "--remotes"]))
+        hashes, titulos = tuple(d["commit"] for d in suyos), {d.get("mensaje") for d in suyos}
+        filas = [l.split("\t", 3) for l in r.stdout.splitlines() if l.count("\t") >= 3]
+        commits = [{"commit": corto, "titulo": titulo[:160], "cuando": int(cuando)} for largo, corto, cuando, titulo in filas
+                   if largo.startswith(hashes) or titulo[:120] in titulos]
+        if not commits:
+            continue
+        # lo último que dijo por qué: con `telar commit --local` después de un choque, el choque sigue siendo la causa
+        ultimo = next((d for d in reversed(lineas) if d["estado"] in ("choque", "fallo", "apartado", "subido")
+                       and (d.get("intentos") or d["estado"] == "subido")), None)
+        fallo = ultimo is not None and ultimo["estado"] != "subido"
+        dice = ultimo if fallo else next((d for d in reversed(lineas) if d["estado"] == "commiteado"), None)
+        salida.append({"repo": str(repo), "rama": _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip(),
+                       "arriba": arriba, "commits": commits, "fallo": fallo,
+                       "motivo": motivo_corto(dice) if dice else ("" if arriba else motivo_corto({"estado": "", "detalle": SIN_ARRIBA}))})
+    return salida
+
+
+def automaticos(estado: Path, repo: Path) -> set[str]:
+    """Los commits de ese repositorio que hizo telar solo (los hash cortos de `commits.log` con `automatico`): los de la página y
+    los de una orden que escribe una tarea, un campo o una decisión. Uno al que un rebase le cambió el hash no está: de ese no se
+    sabe, y quien pregunta lo trata como ajeno."""
+    try:
+        with open(Path(estado) / "commits.log", encoding="utf-8", errors="replace") as f:
+            lineas = [l for l in f if '"automatico": true' in l]
+    except OSError:
+        return set()
+    aqui, iguales, salida = _resuelta(repo), {}, set()
+    for linea in lineas:
+        try:
+            d = json.loads(linea)
+            de, commit = str(d["repo"]), str(d["commit"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if de not in iguales:
+            iguales[de] = bool(de) and _resuelta(Path(de)) == aqui
+        if iguales[de] and len(commit) >= 7 and d.get("automatico") is True:
+            salida.add(commit)
+    return salida
 
 
 def sin_resolver(estado: Path) -> list[dict]:
@@ -585,20 +763,10 @@ def sin_resolver(estado: Path) -> list[dict]:
     `que`: `sin-commit` (lo rechazó un hook, o git: el archivo sigue con cambios), `sin-subir` (el commit sigue local)
     o `apartado` (lo de otros sigue en el stash). Lo que ya se arregló, con telar o a mano, no sale: se le pregunta al
     repositorio. Uno por archivo: el último."""
-    try:
-        with open(Path(estado) / "commits.log", "rb") as f:
-            f.seek(max(0, f.seek(0, os.SEEK_END) - COLA_DEL_REGISTRO))
-            lineas = f.read().decode("utf-8", "replace").splitlines()
-    except OSError:
-        return []
     fallos: dict[tuple, dict] = {}
-    for linea in lineas:
-        try:
-            d = json.loads(linea)
-            clave = (d["repo"], *d["rutas"])
-            bien = d["estado"] not in ("fallo", "choque", "apartado")
-        except (ValueError, KeyError, TypeError):  # la primera puede venir cortada
-            continue
+    for d in _registro(estado):
+        clave = (d["repo"], *d["rutas"])
+        bien = d["estado"] not in ("fallo", "choque", "apartado")
         if bien or d.get("automatico"):
             fallos.pop(clave, None)  # y vuelve al final, si falló otra vez
         if not bien and d.get("automatico"):

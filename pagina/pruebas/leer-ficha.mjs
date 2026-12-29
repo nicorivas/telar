@@ -99,7 +99,7 @@ let n = 0;
 /** La ficha en la página, montada, con lo que se le pidió hacer. */
 function montar(pagina, o = {}) {
     const c = { pagina, fila: FILA, clave: `leer:lecturas:k${n++}`, siguiente: { titulo: 'la que sigue' }, ...o };
-    document.body.innerHTML = `<div id="ficha-tarea">${L.html(c)}${L.pie(c, '<div class="mensaje" data-mensaje="x"></div>')}</div>`;
+    document.body.innerHTML = `<div id="ficha-tarea">${L.html(c)}${L.pie(c)}</div>`;
     const hecho = { actos: [], corridas: [] };
     L.montar(q('#ficha-tarea'), c, {
         correr: (k, texto, conexiones) => hecho.corridas.push({ k, texto, conexiones }),

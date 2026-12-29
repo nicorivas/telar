@@ -36,11 +36,12 @@ globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEv
 globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '{}' });
 
 await build({
-    stdin: { contents: `export { PantallaListaTareas } from './vistas/dashboard/lista-tareas'; export { yo } from './vistas/dashboard/dia';
+    stdin: { contents: `export { PantallaListaTareas } from './vistas/dashboard/lista-tareas'; export { conDueno, deSuUnidad, pendientes, yo } from './vistas/dashboard/dia';
+        export { filaTarea } from './vistas/dashboard/fila-tarea';
         export { montarDia } from './vistas/dashboard/vista';`, resolveDir: src, loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'warning', loader: { '.css': 'text' },
 });
-const { PantallaListaTareas, yo, montarDia } = require(outfile);
+const { PantallaListaTareas, conDueno, deSuUnidad, filaTarea, pendientes, yo, montarDia } = require(outfile);
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 const LLAVE = 'telar.dashboard.estado';
 
@@ -76,8 +77,7 @@ new PantallaListaTareas(tablero).pintar();
 function montar(guardado) {
     document.body.innerHTML = '';
     localStorage.clear();
-    // con el orden por importancia: los filtros son suyos (la revisión, que es como abre, lleva solo los de qué parte del trabajo se mira)
-    localStorage.setItem(LLAVE, JSON.stringify({ ordenC: 'importancia', ...guardado }));
+    if (guardado) localStorage.setItem(LLAVE, JSON.stringify(guardado));
     const raiz = document.createElement('div');
     document.body.appendChild(raiz);
     montarDia(raiz, () => {}).pintar(html);
@@ -89,7 +89,7 @@ const cuenta = id => q(`.filtros-op[data-id="${id}"] .filtros-cuenta`).textConte
 const guardado = () => JSON.parse(localStorage.getItem(LLAVE) ?? '{}');
 const clic = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 }));
 /** Abre el grupo plegado en su menú y elige la opción que dice `nombre`, como la persona. Devuelve lo que ofrecía. */
-async function elegirEnMenu(grupo, nombre) {
+async function elegirEnMenu(grupo, nombre, sigue = false) {
     clic(q(`.filtros-grupo.plegado[data-grupo="${grupo}"]`));
     await dormir(20);
     const items = [...document.querySelectorAll('.ventana-menu .item')];
@@ -99,92 +99,81 @@ async function elegirEnMenu(grupo, nombre) {
     assert.ok(it, `«${nombre}» en el menú de «${grupo}»: ${ofrecia.join(' | ')}`);
     clic(it);
     await dormir(20);
-    assert.ok(!document.querySelector('.ventana-menu'), 'y el menú se cerró');
+    assert.equal(!!document.querySelector('.ventana-menu'), sigue, 'el menú sigue abierto solo si se pueden elegir varios');
     return ofrecia;
 }
 
 const fila = id => [...document.querySelectorAll('#tareas-t .tarea')].find(f => JSON.parse(f.dataset.valor)[1] === id);
 
-// 1. sin nada guardado: abre en «mías»; las demás, a un clic, con su cuenta; lo fuera de formato,
-//    en ninguna de las dos
+// 1. sin nada guardado: abre en «mías»; todas, a un clic, con su cuenta; lo fuera de formato va con todas, y dice por qué
+const TODAS = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'faro:1', 'faro:2', 'faro:3', 'faro:4'];
 {
     montar();
     assert.deepEqual(visibles().sort(), ['T1', 'T2'], 'lo mío; ni lo sin dueño, ni lo que solo lleva mi nombre, ni una casilla, ni lo de Leo');
-    assert.ok(q('.filtros-op[data-id="dueno:mias"]').classList.contains('si'), '«mías», la que rige');
-    assert.deepEqual(['dueno:mias', 'dueno:otros', 'dueno:fuera'].map(cuenta), ['2', '6', '2'], 'cada una con su cuenta');
-    assert.ok(!q('.filtros-op[data-id="dueno:sin"]'), '«sin responsable» ya no está: la reemplazó «fuera de formato»');
-    assert.equal(cuenta('modo:todas'), '2', '«todas» cuenta lo que se ve con el responsable puesto');
-    assert.equal(cuenta('modo:vencidas'), '1', 'y las vencidas, las mías');
-    assert.equal(q('#tareas-t-cuenta').textContent, '', 'con solo el responsable, el buscador no dice «3 de 5»: no falta nada');
-    clic(q('.filtros-op[data-id="modo:vencidas"]'));
-    assert.equal(q('#tareas-t-cuenta').textContent, '1 de 2', 'con otro filtro, de las mías');
-    clic(q('.filtros-op[data-id="modo:vencidas"]'));
-
-    // «las demás», por el menú: lo de Leo y lo que nadie dice, también la casilla que lo hereda de su documento (tenue), y se recuerda
-    const ofrecia = await elegirEnMenu('dueno', 'las demás');
-    assert.ok(ofrecia.some(t => /mías.*2/.test(t)) && ofrecia.some(t => /las demás.*6/.test(t)) && ofrecia.some(t => /fuera de formato.*2/.test(t)),
-        `el menú, con sus cuentas: ${ofrecia.join(' | ')}`);
-    assert.deepEqual(visibles().sort(), ['T3', 'T4', 'T5', 'T6', 'faro:2', 'faro:3'], 'las demás: las delegadas, las sin dueño y las casillas');
-    assert.equal(guardado().dueno, 'otros', 'se recuerda');
-    assert.equal(cuenta('modo:todas'), '6');
-    const heredada = [...fila('faro:3').querySelectorAll('.tono-tenue, [class*="tenue"]')].map(x => x.textContent);
-    assert.ok(heredada.some(t => t.includes('→ Leo Ruiz')), `el responsable heredado, tenue: ${fila('faro:3').innerHTML}`);
-    assert.ok(![...fila('T3').querySelectorAll('[class*="tenue"]')].some(x => x.textContent.includes('→ Leo')), 'el de la línea, no');
-
-    // otra vez «las demás» la suelta: todas, menos lo fuera de formato; y eso también se recuerda
-    await elegirEnMenu('dueno', 'las demás');
-    assert.deepEqual(visibles().sort(), ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'faro:2', 'faro:3'], 'soltado: todas, sin lo fuera de formato');
-    assert.equal(cuenta('modo:todas'), '8', '«todas» no cuenta lo fuera de formato');
-    assert.equal(guardado().dueno, '');
-    assert.equal(guardado().tdv, 1);
-    // el buscador tampoco: «faro» está en las casillas, y cuenta las que no están fuera de formato
-    const buscar = q('#buscar-t');
-    buscar.value = 'faro'; buscar.dispatchEvent(new w.Event('input', { bubbles: true }));
-    await dormir(20);
-    assert.deepEqual(visibles().sort(), ['faro:2', 'faro:3'], 'buscar no trae lo fuera de formato');
-    assert.equal(q('#tareas-t-cuenta').textContent, '2 de 8', 'ni lo cuenta');
-    buscar.value = ''; buscar.dispatchEvent(new w.Event('input', { bubbles: true }));
-    await dormir(20);
-
-    // «fuera de formato», por el menú: solo eso, cada una con su motivo debajo, tenue
-    await elegirEnMenu('dueno', 'fuera de formato');
-    assert.deepEqual(visibles().sort(), ['faro:1', 'faro:4'], 'fuera de formato: solo las que no cumplen el formato');
-    assert.equal(cuenta('modo:todas'), '2');
-    assert.equal(guardado().dueno, 'fuera');
-    const motivo = id => [...fila(id).querySelectorAll('.tarjeta-pie .tarjeta-dato')].map(x => x.textContent.trim());
+    assert.ok(q('.filtros-op[data-id="ver:mias"]').classList.contains('si'), '«mías», la que rige');
+    assert.deepEqual(['ver:mias', 'ver:urgentes', 'ver:vencidas', 'ver:todas'].map(cuenta), ['2', '1', '1', '10'], 'cada una con su cuenta');
+    assert.equal(q('#tareas-t-cuenta').textContent, '', 'sin otro filtro, el buscador no dice «2 de 10»');
+    clic(q('.filtros-op[data-id="ver:todas"]'));
+    assert.deepEqual(visibles().sort(), TODAS, 'todas');
+    assert.equal(guardado().ver, 'todas', 'se recuerda');
+    assert.ok(q('#tareas-puestos').hidden, '«todas» no esconde nada: sin pastilla');
+    const heredada = [...fila('faro:3').querySelectorAll('.de-dueno [class*="tenue"]')].map(x => x.textContent);
+    assert.ok(heredada.some(t => t.includes('Leo Ruiz')), `el responsable heredado, tenue: ${fila('faro:3').innerHTML}`);
+    assert.ok(![...fila('T3').querySelectorAll('[class*="tenue"]')].some(x => x.textContent.includes('Leo')), 'el de la línea, no');
+    const motivo = id => [...fila(id).querySelectorAll('.tarea-notas .tarea-nota')].map(x => x.textContent.trim());
     assert.ok(motivo('faro:1').includes('no dice de quién es'), `su motivo: ${motivo('faro:1')}`);
     assert.ok(motivo('faro:4').includes('copia la tarea T1'), `su motivo: ${motivo('faro:4')}`);
     assert.ok(!motivo('faro:2').some(t => /dice de quién|copia/.test(t)), 'la que cumple el formato no dice nada');
-    await elegirEnMenu('dueno', 'fuera de formato');
+    const buscar = q('#buscar-t');
+    buscar.value = 'faro'; buscar.dispatchEvent(new w.Event('input', { bubbles: true }));
+    await dormir(20);
+    assert.equal(q('#tareas-t-cuenta').textContent, '4 de 10');
+    buscar.value = ''; buscar.dispatchEvent(new w.Event('input', { bubbles: true }));
+    await dormir(20);
+
+    // por responsable: uno o varios, entre todas; «mías» lo suelta
+    montar();
+    const ofrecia = await elegirEnMenu('resp', 'Leo', true);
+    assert.ok([/^yo.*5/, /^Leo.*2/, /^Leo Ruiz.*1/, /^sin responsable.*2/].every(re => ofrecia.some(t => re.test(t))), `el menú, con sus cuentas: ${ofrecia.join(' | ')}`);
+    assert.deepEqual(visibles().sort(), ['T3', 'T4'], 'las de Leo');
+    assert.ok(q('.filtros-op[data-id="ver:todas"]').classList.contains('si'), 'entre todas');
+    clic([...document.querySelectorAll('.ventana-menu .item')].find(i => i.querySelector('.item-titulo').textContent === 'sin responsable'));
+    await dormir(20);
+    assert.deepEqual(visibles().sort(), ['T3', 'T4', 'T6', 'faro:1'], 'y las que no dicen de quién son');
+    w.dispatchEvent(new w.Event('blur')); await dormir(20);
+    clic(q('.filtros-op[data-id="ver:mias"]'));
+    assert.deepEqual(visibles().sort(), ['T1', 'T2'], '«mías» ya es uno: suelta los otros');
+    assert.deepEqual(guardado().trs, []);
 }
 
-// 2. lo guardado: sin responsable y sin la marca de la migración, pasa a «mías» una vez; soltado después, queda soltado; el
-//    «sin responsable» de antes, en «fuera de formato»
+// 2. lo guardado de antes (qué mirar, el responsable, el orden) pasa una vez a lo mío; lo que se elija después, se recuerda
 {
-    montar({ tm: 'todas', tmv: 2, dueno: '', mundo: '' });
-    assert.deepEqual(visibles().sort(), ['T1', 'T2'], 'lo de antes, en «mías»');
-    montar({ tm: 'todas', tmv: 2, tdv: 1, dueno: '', mundo: '' });
-    assert.equal(visibles().length, 8, 'ya migrado y soltado por la persona: todas, sin lo fuera de formato');
-    montar({ tm: 'todas', tmv: 2, dueno: 'otros' });
-    assert.deepEqual(visibles().sort(), ['T3', 'T4', 'T5', 'T6', 'faro:2', 'faro:3'], 'lo que eligió, intacto');
-    montar({ tm: 'todas', tmv: 2, tdv: 1, dueno: 'sin' });
-    assert.deepEqual(visibles().sort(), ['faro:1', 'faro:4'], '«sin responsable» guardado: ahora «fuera de formato»');
+    montar({ tm: 'todas', tmv: 2, tdv: 1, dueno: 'otros', tu: true, ordenC: 'alfa' });
+    assert.deepEqual([visibles().sort(), q('#revisar').dataset.orden], [['T1', 'T2'], 'importancia']);
+    montar({ tver: 1, ver: 'todas' });
+    assert.deepEqual(visibles().sort(), TODAS, 'lo que eligió, intacto');
 }
 
-// 3. el mundo, plegado también, por su menú: con «mías» puesto no queda ninguna, y la lista lo dice en vez de quedar vacía
+// 3. el mundo, en «filtrar»: con «mías» puesto no queda ninguna, y la lista lo dice en vez de quedar vacía
 {
     montar();
     assert.ok(q('#tareas-t-vacio').hidden, 'con alguna mía, nada que decir');
-    await elegirEnMenu('mundo', 'personal');
+    clic(q('.filtros [data-accion="filtro-mas"]'));
+    await dormir(20);
+    const grupos = [...document.querySelectorAll('.ventana-menu .item')];
+    assert.ok(grupos.some(x => x.querySelector('.item-titulo').textContent === 'tamaño'), 'los que se tocan poco');
+    clic(grupos.find(x => x.querySelector('.item-titulo').textContent === 'mundo'));
+    await dormir(20);
+    clic([...document.querySelectorAll('.ventana-menu .item')].find(x => x.querySelector('.item-titulo').textContent === 'personal'));
+    await dormir(20);
     assert.deepEqual(visibles(), [], 'personal y mía: ninguna');
     assert.equal(guardado().mundo, 'personal');
     assert.equal(q('#tareas-t-cuenta').textContent, '0 de 2');
-    assert.ok(!q('#tareas-t-vacio').hidden);
-    assert.match(q('#tareas-t-vacio').textContent, /ninguna de las tuyas calza; de las demás, 2\s+verlas/);
+    assert.match(q('#tareas-puestos').textContent, /mundo: personal/, 'puesto, se ve en su pastilla');
+    assert.match(q('#tareas-t-vacio').textContent, /ninguna de las tuyas calza; de las demás, 3\s+verlas/);
     clic(q('#tareas-t-vacio [data-accion="ver-demas"]'));
-    assert.deepEqual(visibles().sort(), ['T4', 'faro:2'], 'un clic: las demás, con el mismo mundo puesto');
-    assert.ok(q('.filtros-op[data-id="dueno:otros"]').classList.contains('si'), 'y el filtro lo dice');
-    assert.equal(guardado().dueno, 'otros', 'se recuerda, como al elegirlo');
+    assert.deepEqual(visibles().sort(), ['T4', 'faro:1', 'faro:2'], 'un clic: todas, con el mismo mundo puesto');
+    assert.equal(guardado().ver, 'todas', 'se recuerda, como al elegirlo');
     assert.ok(q('#tareas-t-vacio').hidden);
 }
 
@@ -195,11 +184,50 @@ const fila = id => [...document.querySelectorAll('#tareas-t .tarea')].find(f => 
     new PantallaListaTareas(tablero).pintar();
     montar();
     assert.deepEqual(visibles(), []);
-    assert.equal(cuenta('dueno:mias'), '0');
-    assert.match(q('#tareas-t-vacio').textContent, /ninguna te espera a ti: las otras 6 las tienen agentes, terceros o el equipo, o no dicen quién/);
+    assert.equal(cuenta('ver:mias'), '0');
+    assert.match(q('#tareas-t-vacio').textContent, /ninguna te espera a ti: las otras 8 las tienen agentes, terceros o el equipo, o no dicen quién/);
     clic(q('#tareas-t-vacio [data-accion="ver-demas"]'));
-    assert.equal(visibles().length, 6);
+    assert.equal(visibles().length, 8);
     DIA.pendientes = todas;
+}
+
+// 5. las de una unidad con un responsable que heredan (telar.herencia): la que no dice de quién es lo lleva, tenue; la que dice otro lo
+//    avisa en el ícono de asignar, y la de un agente no
+{
+    const unidad = (o = {}) => ({ arquetipo: 'negocio', responsable: 'Ines', difiere: false, conflicto: false, ...o });
+    const todas = DIA.pendientes;
+    const una = f => { DIA.pendientes = [f]; document.body.innerHTML = filaTarea(pendientes(DIA)[0]); return document.body; };
+    const icono = () => document.body.querySelector('[data-accion="asignar-fila"]');
+
+    let fila = una(tarea('N1', { dueno: 'Ines', dueno_de: 'unidad', quien_la_tiene: 'persona', unidad: unidad() }));
+    const de = [...fila.querySelectorAll('[title]')].find(x => x.textContent.trim() === '→ Ines');
+    assert.match(de.title, /responsable: Ines, el de su negocio \(la tarea no lo dice\)/);
+    assert.match(de.className, /tenue/);
+    assert.ok(!icono(), 'de acuerdo: nada que decir');
+    una(tarea('N2', { dueno: 'Leo', quien_la_tiene: 'persona', unidad: unidad({ difiere: true }) }));
+    assert.match(icono().title, /^su negocio: Ines\nclic: cambiar quién la hace/);
+    una(tarea('N3', { dueno: 'Ines', dueno_de: 'unidad', unidad: unidad({ conflicto: true }) }));
+    assert.match(icono().title, /^su negocio: Ines, en conflicto con su otra fuente/);
+    assert.match(icono().className, /atencion/);
+    una(tarea('N4', { dueno: 'oficina', quien_la_tiene: 'agente', unidad: unidad({ difiere: true, conflicto: true }) }));
+    assert.ok(!icono(), 'un agente trabaja por él: no es una diferencia');
+    una(tarea('N5', { dueno: 'Leo' }));
+    assert.ok(!icono(), 'sin unidad que la herede, como siempre');
+    assert.equal(deSuUnidad({}), '');
+
+    // el pie de la elegida lo dice al lado del ícono
+    DIA.pendientes = [tarea('N2', { mia: true, dueno: 'Leo', quien_la_tiene: 'persona', unidad: unidad({ difiere: true }) })];
+    new PantallaListaTareas(tablero).pintar();
+    document.body.innerHTML = html;
+    assert.equal(document.querySelector('[data-valor="asignar"] .casilla-dice')?.textContent, 'su negocio: Ines');
+    DIA.pendientes = todas;
+
+    // al asignarla, mientras telar contesta: sin nadie vuelve al de su unidad; con otro, difiere
+    const f = { quien_la_tiene: 'persona', unidad: unidad({ difiere: true }) };
+    assert.deepEqual(conDueno(f, ''), { dueno: 'Ines', dueno_de: 'unidad', unidad: unidad() });
+    assert.deepEqual(conDueno(f, 'Leo'), { dueno: 'Leo', dueno_de: '', unidad: unidad({ difiere: true }) });
+    assert.deepEqual(conDueno({ ...f, quien_la_tiene: 'agente' }, '').dueno, '', 'la de un agente no lo hereda');
+    assert.deepEqual(conDueno({}, ''), { dueno: '', dueno_de: '' });
 }
 
 console.log('responsable: ok');

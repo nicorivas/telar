@@ -1,7 +1,11 @@
 # Rutinas: lo que se repite, con la prueba de que se hizo
 
-Estado: **prototipo** en el catálogo (`/componentes#rutinas`, 26-nov-2026), con rutinas inventadas. No hay modelo de
-datos todavía. Esto es lo que se propone, para que la persona lo mire antes de construir; nada está decidido.
+Estado: **construida** (29-dic-2026): el tipo, las pruebas que se leen en la máquina, `telar rutinas` y la vista «tareas ›
+rutinas». Cómo es de verdad (los campos, las pruebas, la cuenta y las acciones) está en `docs/contratos.md`, «`telar rutinas
+--json`»; esto queda como el porqué. Faltan `cita`, `minuta` y `comando` (abajo, «Lo que falta»).
+
+**Qué reemplaza.** Nada en telar seguía si lo que se repite se hizo, así que no hay una pieza que quitar. Reemplaza seguirlo a mano
+(«¿se hizo la daily?»), y el catálogo deja de tener la única vista. No suma almacén, motor ni periódico.
 
 ## Por qué
 
@@ -100,17 +104,17 @@ La rutina lo anota en su prosa; la vista no lo oculta.
 
 ## El estado
 
-De la última prueba y la cadencia sale **cuándo vuelve a tocar**: el día hábil siguiente, el próximo día de la semana
-que le toca, N días o meses después; con `calendario`, la próxima reunión de su serie que todavía no tiene su prueba.
-Contra hoy:
+De la cadencia sale qué periodos se piden; de las pruebas y la historia, cuáles se cumplieron. La tabla de estados está en
+`docs/contratos.md`. Lo que esta propuesta no decía, y se decidió el 29-dic:
 
-- **atrasada**: le tocaba antes de hoy;
-- **toca hoy**;
-- **esta semana**: le toca antes del domingo (lo de cada día, hecho hoy, está al día: mañana no es «esta semana»);
-- **al día**: le toca después;
-- **sin prueba definida**: no dice su prueba, y la vista no calcula; es la única que se marca a mano.
-
-Antes de `desde` no se pide nada: una rutina nueva no nace atrasada.
+- **Lo de una ventana** (`semana`, `mes`, `trimestre`) vence cuando termina. Un mes sin prueba está en «este mes» hasta el último día.
+- **Pausar** no esconde lo que ya se debía.
+- **Saltar** un periodo pide una razón, no cuenta como atraso y no se ve como una hecha.
+- **Una cadencia nueva** rige desde que se cambia; lo anterior se cuenta con la vieja.
+- **La hora no cuenta**: toca hoy hasta que termina el día.
+- **Las de otros** se ven, con su filtro, y no son un atraso de la persona.
+- **Si no se puede mirar la prueba**, no se sabe: lo dice, y no la da por atrasada.
+- **Si una edición pide trabajo**, `preparar` crea su tarea (`clase: cadencia`), cuando se le pide.
 
 ## Marcar a mano
 
@@ -120,12 +124,12 @@ marca. Si la prueba elegida no sirve, se cambia la prueba.
 
 ## La vista y la orden
 
-- **`tareas › rutinas`**: una subpestaña de tareas, tras las pendientes y esperando, con la barra, el buscador y los
-  filtros estándar (quién: tuyas, de otros, de agentes). Una sección por estado; al día, plegada. Cada fila: el estado
-  en su círculo, quién la hace, el nombre y cada cuánto, cuándo vuelve a tocar y cuándo se hizo; debajo, tenue, su
-  prueba y qué la prepara. Al pasar el mouse: ver la prueba, correr lo que la prepara y, si no tiene prueba, marcarla.
-  El prototipo, en `/componentes#rutinas` (`pagina/src/componentes/catalogo-rutinas.ts`).
-- **`telar rutinas [--json]`**: las mismas, con su estado; `telar rutina marcar <slug>` y su dirección
+- **`tareas › rutinas`**: una subpestaña de tareas, tras las pendientes y esperando, con la barra, el buscador y el filtro de quién
+  (tuyas, de otros, de agentes). Una sección por estado, solo las que tienen algo; al día, en pausa y las que no empiezan, plegadas.
+  Cada fila: el estado en su círculo, quién la hace, el nombre y cada cuánto, la tarea de su edición, cuándo vuelve a tocar y cuándo se
+  hizo; debajo, qué falta, su prueba y qué la prepara. Al pasar el mouse: ver la prueba, crear la tarea, saltarla y, si no tiene
+  prueba, marcarla. Con rutinas inventadas, en todos sus estados: `/componentes#rutinas`.
+- **`telar rutinas [--json]`**: las mismas, con su estado; `telar rutina marcar|saltar|pausar|reanudar|preparar|editar <slug>` y su dirección
   (`rutina:<repo>/<slug>`), para que un agente las lea y Táctica cuente las atrasadas.
 
 ## Cómo encaja
@@ -135,22 +139,11 @@ promesas de todo formato (leer y escribir sin cambios da los mismos bytes; un ca
 comprobadores, uno por clase, en el núcleo los que leen archivos y en sus proveedores los de afuera. No hace falta una
 base aparte: las pruebas ya existen (las minutas, los planes, las tareas); la rutina solo dice dónde mirarlas.
 
-## Lo que falta decidir
+## Lo que falta
 
-1. **Dónde vive cada rutina de la instancia**: el catálogo inicial mezcla lo del
-   equipo y lo de la persona; hay que repartirlo.
-2. **Las que no tienen prueba todavía** (la retro del día, la revisión semanal, la de decisiones, la trimestral): cuál
-   se define, cuál se marca a mano y cuál se deja.
-3. **La cita como prueba**: si basta con que el evento haya pasado, o hace falta la nota.
-4. **Las de otros**: si las rutinas que hace otra persona (sus 1:1, su revisión) se ven aquí, o solo las que la
-   persona lleva.
-5. **Si «toca hoy» cuenta la hora**: una reunión a las 15:00 toca hoy en la mañana; a las 16:00 sin minuta, ¿ya está
-   atrasada o se espera al día siguiente?
-
-## Pasos
-
-1. El tipo `rutina` y su formato, con las pruebas de bytes.
-2. Los comprobadores locales (`archivo`, `linea`, `resultado`, `tarea`) y la marca a mano.
-3. `telar rutinas` y la vista de verdad (el prototipo, con datos).
-4. Los de afuera: `cita` y `minuta` con el calendario, `comando`.
-5. El catálogo de la instancia, en sus repositorios.
+1. **Las pruebas de afuera**: `cita` y `minuta`, con el calendario (y con él, `cada: calendario "…"`), y `comando`. Hoy se leen, y la
+   vista dice que no se comprueban. Falta decidir si basta con que la cita haya pasado, o hace falta la nota.
+2. **Correr lo que la prepara** desde la fila: hoy la fila dice qué la prepara y no lo corre.
+3. **Crear una** se hace escribiendo su archivo: no hay una acción `crear`.
+4. **El catálogo de cada instancia**: qué rutinas van en cada repositorio, y cuáles de las que no tienen prueba se definen, se marcan a
+   mano o se dejan.

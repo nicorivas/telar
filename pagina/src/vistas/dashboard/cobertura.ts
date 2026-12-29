@@ -11,7 +11,7 @@ import { item, type Pieza } from '../../componentes/item';
 import { esc, normalizar } from '../../estilo';
 import { diaCorto } from '../../web/dias';
 import type { Pendiente } from './dia';
-import { type DeProyecto, SIN_PROYECTO } from './filtros-tarea';
+import { type DeProyecto, SIN_PROYECTO, productosEnFila } from './filtros-tarea';
 import { porQue, seccionDe } from './plazo-proyecto';
 import { sinCasa } from './unidad';
 
@@ -104,6 +104,6 @@ const filaHueco = (c: Cobertura): string => item({ clases: ['hito'], inicio: [nu
 /** Lo de cada proyecto, para que la vista lo ponga en su sección (vista.ts, `ponerTareas`): un `<template>` por proyecto, con lo
  *  de su cabecera (`data-cabecera`, sus piezas) y adentro sus hitos; y el de un hueco, otro con su fila para la lista por clase. Con lo que la vista filtra en una fila (`data-texto`, `data-mundo`; y su área y su
  *  estado, que da `de`: filtros-tarea.ts). */
-export const plantillas = (cs: readonly Cobertura[], de: (ruta: string) => DeProyecto = () => SIN_PROYECTO): string => cs.map(c => ({ c, d: de(c.ruta) })).map(({ c, d }) => `<template class="cobertura" data-clave="${esc(c.ruta)}" data-nombre="${esc(c.nombre)}" data-texto="${esc(normalizar(`${c.nombre} ${c.ruta}`))}" data-mundo="${esc(c.mundo)}" data-area="${esc(d.area)}" data-estadoproy="${esc(d.estado)}"`
+export const plantillas = (cs: readonly Cobertura[], de: (ruta: string) => DeProyecto = () => SIN_PROYECTO): string => cs.map(c => ({ c, d: de(c.ruta) })).map(({ c, d }) => `<template class="cobertura" data-clave="${esc(c.ruta)}" data-nombre="${esc(c.nombre)}" data-texto="${esc(normalizar(`${c.nombre} ${c.ruta}`))}" data-mundo="${esc(c.mundo)}" data-tipo="${esc(d.tipo ?? '')}" data-area="${esc(d.area)}" data-estadoproy="${esc(d.estado)}" data-producto="${esc(productosEnFila(d))}"`
     + `${esHueco(c) ? ' data-hueco="1"' : ''} data-cabecera="${esc(JSON.stringify(enCabecera(c)))}">${filasHitos(c)}</template>`
-    + (esHueco(c) ? `<template class="hueco" data-nombre="${esc(c.nombre)}" data-texto="${esc(normalizar(`${c.nombre} ${c.ruta}`))}" data-mundo="${esc(c.mundo)}" data-area="${esc(d.area)}" data-estadoproy="${esc(d.estado)}">${filaHueco(c)}</template>` : '')).join('');
+    + (esHueco(c) ? `<template class="hueco" data-nombre="${esc(c.nombre)}" data-texto="${esc(normalizar(`${c.nombre} ${c.ruta}`))}" data-mundo="${esc(c.mundo)}" data-tipo="${esc(d.tipo ?? '')}" data-area="${esc(d.area)}" data-estadoproy="${esc(d.estado)}" data-producto="${esc(productosEnFila(d))}">${filaHueco(c)}</template>` : '')).join('');

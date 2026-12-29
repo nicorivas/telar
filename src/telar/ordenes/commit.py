@@ -12,7 +12,9 @@ está, como en git (no a la raíz del repositorio); una que no existe ni está e
 lo dice. Commitea solo esas rutas
 aunque el índice tenga otras cosas; nunca hace `git add -A` sin rutas, ni toca las marcadas
 `skip-worktree`. Para subir, trae lo de arriba y rebasa encima, salvo que lo que llega toque un
-archivo sin commitear de aquí: entonces no integra, lo dice y el commit queda local. Lo sin
+archivo sin commitear de aquí: entonces lo junta y lo sube aparte, sin tocar el árbol ni la rama (en el
+JSON, `como: "aparte"` y `fusion`), y esta copia queda atrás hasta que ese archivo se commitee. Si
+juntarlo choca, lo dice y el commit queda local. Lo sin
 commitear de otros se aparta a un stash mientras se rebasa y se devuelve; si no puede volver, no
 sube y dice qué stash, qué archivos y cómo devolverlos. Un push que pierde la carrera con otro se
 reintenta con espera. Cada intento queda en `<estado>/commits.log`.
@@ -35,6 +37,7 @@ y `subidos`). Con `--subir`, 0 si la rama quedó arriba, con `subidos` diciendo 
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -56,10 +59,13 @@ def main(argv: list[str], ctx) -> int:
                         "con --subir, sin el pre-push")
     p.add_argument("--automatico", action="store_true",
                    help="lo corre un programa y nadie mira cómo termina: si falla, lo dice `telar doctor`")
+    p.add_argument("--marca", action="append", default=[],
+                   help="una marca para preguntar después cómo terminó (la pone la página; queda en commits.log)")
     p.add_argument("--json", action="store_true", help="lo que pasó, como JSON")
     o, codigo = _comun.parsear(p, argv)
     if o is None:
         return codigo
+    hilo = os.environ.get("TELAR_HILO", "").strip()
     if o.subir and o.rutas:
         return _comun.queja("--subir no lleva rutas: sube lo que ya está commiteado")
     if not o.subir:
@@ -69,7 +75,7 @@ def main(argv: list[str], ctx) -> int:
             return _comun.queja("falta el mensaje: -m \"…\"")
         res = git.commitear([Path(r) for r in o.rutas], o.mensaje, sin_hook=o.sin_hook)
         if res.estado == "fallo":
-            git.anotar(Path(ctx.config.estado), res, o.mensaje, automatico=o.automatico)
+            git.anotar(Path(ctx.config.estado), res, o.mensaje, automatico=o.automatico, marcas=o.marca, hilo=hilo)
             return _decir(res, o.json, 2)
         nada = res.estado == "nada"
     else:
@@ -89,7 +95,7 @@ def main(argv: list[str], ctx) -> int:
         elif not o.local and res.detalle:  # no subió: por qué (una rama sin la de arriba, un choque)
             motivo += f"; {'no subí: ' if res.estado == 'nada' else ''}{res.detalle}"
         res.detalle = motivo
-    git.anotar(Path(ctx.config.estado), res, o.mensaje or "(subir)", automatico=o.automatico)
+    git.anotar(Path(ctx.config.estado), res, o.mensaje or "(subir)", automatico=o.automatico, marcas=o.marca, hilo=hilo)
     if res.estado == "apartado":
         return _decir(res, o.json, 3)
     if nada:
@@ -122,7 +128,9 @@ def _subido(res: git.Resultado) -> str:
     elif res.subidos:
         linea = f"subí {_commits(res.subidos)} a {res.rama}"
     else:
-        linea = f"{res.rama} ya estaba al día arriba: nada que subir"
+        linea = f"{res.rama} ya estaba al día arriba: nada que subir" + (f" ({res.detalle})" if res.detalle else "")
+    if res.como == "aparte":
+        linea += f"; {res.detalle}"
     return linea + (f" ({res.intentos} intentos)" if res.intentos > 1 else "")
 
 

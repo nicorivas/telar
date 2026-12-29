@@ -81,13 +81,35 @@ def juntar(ctx, tel: _comun.Telar, *, repo: bool = False, hechos: bool = False) 
         for relativa, (arquetipo, documento) in sorted(tel.unidades.items()):
             if relativa in vistos:
                 continue
-            ficha = _comun.leer_ficha(documento, arquetipo, fuente)
-            for i, pendiente in enumerate(ficha.pendientes, 1):
+            for i, pendiente in enumerate(_pendientes_de(ctx.config, documento, arquetipo, fuente), 1):
                 if pendiente.hecho and not hechos:
                     continue
                 salida.append(_fila(pendiente, ref=f"{relativa}:{i}", hilo="", ruta=relativa))
 
     return salida
+
+
+#: las casillas de cada documento de unidad, como salieron de su ficha: documento → (su fecha y tamaño, la configuración
+#: y el arquetipo con que se leyó, las casillas). `telar hoy` lee las de todo el repositorio (cientos de documentos) en
+#: cada pedido, y casi ninguno cambió desde el anterior. Las casillas solo dependen del texto, del arquetipo y del
+#: proveedor de la ficha (`[ficha]`, de la configuración): con otro de ellos se lee de nuevo
+_PENDIENTES: dict[str, tuple[tuple[int, int], object, object, tuple]] = {}
+
+
+def _pendientes_de(config, documento, arquetipo, fuente) -> tuple:
+    try:
+        st = documento.stat()
+        marca = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        marca = None
+    guardado = _PENDIENTES.get(str(documento))
+    if marca is not None and guardado is not None and guardado[0] == marca and guardado[1] is config \
+            and guardado[2] is arquetipo:
+        return guardado[3]
+    pendientes = tuple(_comun.leer_ficha(documento, arquetipo, fuente).pendientes)
+    if marca is not None:
+        _PENDIENTES[str(documento)] = (marca, config, arquetipo, pendientes)
+    return pendientes
 
 
 def _fila(pendiente, *, ref: str, hilo: str, ruta: str) -> dict:
@@ -230,14 +252,16 @@ def _de_otro(datos: dict) -> dict:
 
 
 def de_proveedores(ctx, tel: _comun.Telar, dia: dt.date, *, solo: tuple[str, ...] | None = None,
-                   cierres: bool = False) -> tuple[list[dict], list[str]]:
-    """Lo que aportan las fuentes declaradas, ya enrutado al hilo que le toca.
+                   aparte: bool = False) -> tuple[list[dict], list[str]]:
+    """Lo que aportan las fuentes declaradas, ya enrutado al hilo que le toca. `aparte`: también las que se cerraron por deducción y
+    nadie ha confirmado (`cierre`) y las de «algún día» (`algun_dia`), que la lista dice por separado.
 
     `solo` limita la consulta a esos proveedores: buscar una tarea no necesita bajar el calendario."""
     _comun.asegurar_proveedores(ctx.config)
     activos = [p for p in ctx.config.proveedores_activos() if solo is None or p.nombre in solo]
     # un proveedor que vive en otra máquina (`en`) se le pide a ella: sus archivos están allá (ver telar.alla)
     from telar import alla
+    from telar.proveedores import Reparo
 
     items, fallas = alla.consultar(ctx.config, activos, dia)
     # las que viven junto a lo suyo no son de un proveedor declarado, sino de lo que declara su repositorio: van bajo el
@@ -251,10 +275,10 @@ def de_proveedores(ctx, tel: _comun.Telar, dia: dt.date, *, solo: tuple[str, ...
         dadas = {i.id for i in items if i.proveedor == mod_tareas.nombre_de(ctx.config)}
         de_repo = {i.id: i.datos["repo"] for i in propias if i.id not in dadas}
         items = [*items, *(i for i in propias if i.id not in dadas)]
-        fallas = [*fallas, *sus_fallas, *(f"hay dos tareas con el id {i.id}: una en la carpeta de las tareas" for i in propias
+        fallas = [*fallas, *sus_fallas, *(Reparo(f"hay dos tareas con el id {i.id}: una en la carpeta de las tareas") for i in propias
                                           if i.id in dadas)]
-    if not cierres:
-        items = [i for i in items if not (i.datos or {}).get("cierre")]
+    if not aparte:
+        items = [i for i in items if not (i.datos or {}).get("cierre") and not (i.datos or {}).get("algun_dia")]
     # los proveedores que dan ficha (`detalle`, o los del tipo `tarea`, que la arman ellos): un clic en su
     # tarea la abre en vez de ir al hilo
     con_ficha = {p.nombre for p in ctx.config.proveedores_activos()
@@ -264,6 +288,8 @@ def de_proveedores(ctx, tel: _comun.Telar, dia: dt.date, *, solo: tuple[str, ...
         mod_tareas.nombre_de(ctx.config)}
     # un proveedor con `pestana` no suma pendientes: sus ítems van a una pestaña propia (un feed)
     pestanas = {p.nombre: str(p.opciones.get("pestana") or "") for p in ctx.config.proveedores_activos()}
+    # y uno de lectura no da tareas: lo que hay por leer no es de nadie
+    de_lectura = {p.nombre for p in ctx.config.proveedores_activos() if p.opciones.get("vista") == "lectura"}
     # el mundo de los ítems que no dicen el suyo (un calendario del trabajo): `mundo`, o el `area` de antes
     mundos_de = {p.nombre: {"mundo": str(p.opciones.get("mundo") or ""), "area": str(p.opciones.get("area") or "")}
                  for p in ctx.config.proveedores_activos()}
@@ -272,12 +298,32 @@ def de_proveedores(ctx, tel: _comun.Telar, dia: dt.date, *, solo: tuple[str, ...
         suyo = {k: str((item.datos or {}).get(k) or "") for k in ("mundo", "area")}
         return suyo if any(suyo.values()) else mundos_de.get(item.proveedor, suyo)
 
+    # la del tipo `tarea` que no dice de quién es toma el responsable de su unidad, si el perfil lo declara
+    from dataclasses import replace
+
+    from telar import herencia
+
+    de_unidad, dichas = herencia.DeSuUnidad(ctx), {}
+    if de_unidad.hay:
+        for n, i in enumerate(items):
+            if i.proveedor not in del_tipo or i.clase == "evento":
+                continue
+            d = {k: str((i.datos or {}).get(k) or "") for k in ("dueno", "quien_la_tiene", "espera", "impedimento", "origen")}
+            if (s := de_unidad.de(_carpeta_de(d["origen"]))) is None:
+                continue
+            dichas[(i.proveedor, i.id)] = {"arquetipo": s.arquetipo, "responsable": s.responsable,
+                                                  "difiere": s.difiere(d["dueno"]), "conflicto": s.conflicto}
+            espera = "" if (i.datos or {}).get("decision") else d["espera"]  # la que espera una decisión no la tiene un tercero
+            if herencia.la_hereda(dueno=d["dueno"], quien=d["quien_la_tiene"], espera=espera, impedimento=d["impedimento"],
+                                  repo=de_repo.get(i.id, "")):
+                items[n] = replace(i, datos={**i.datos, "dueno": s.responsable, "dueno_de": "unidad"})
+
     suyas = mias_de(ctx, dia)  # cuáles son de la persona de aquí
 
     def es_mia(item, datos: dict) -> bool:
         if item.proveedor in del_tipo:
             return suyas.item(datos, repo=de_repo.get(item.id, ""))
-        return suyas.de_otra_fuente(datos)
+        return item.proveedor not in de_lectura and suyas.de_otra_fuente(datos)
 
     de_agente: dict[str, bool] = {}
 
@@ -295,9 +341,12 @@ def de_proveedores(ctx, tel: _comun.Telar, dia: dt.date, *, solo: tuple[str, ...
 
     def cuando_aparezca(item) -> dict:
         datos = item.datos or {}
-        if item.clase == "evento" or not tipo_tarea.es_despues(str(datos.get("aparece") or ""), dia):
+        if item.clase == "evento" or not (datos.get("cierre") or datos.get("algun_dia")
+                                          or tipo_tarea.es_despues(str(datos.get("aparece") or ""), dia)):
             return {}
-        return {"sera_mia": es_mia(item, {**datos, "aparece": ""})}
+        suya = (suyas.sera(datos, repo=de_repo.get(item.id, "")) if item.proveedor in del_tipo
+                else es_mia(item, {**datos, "aparece": ""}))
+        return {"sera_mia": suya, **({"algun_dia": True} if datos.get("algun_dia") else {})}
 
     filas = []
     for item in items:
@@ -315,6 +364,12 @@ def de_proveedores(ctx, tel: _comun.Telar, dia: dt.date, *, solo: tuple[str, ...
                 "ruta": tel.relativa(destino.ruta) if destino else "",
                 # la carpeta que la tarea dice que es su proyecto, haya o no un hilo ahí (la vista de proyectos)
                 "proyecto": _carpeta_de(str((item.datos or {}).get("origen") or "")),
+                # de una que vive en la carpeta de lo suyo: cuál. De ahí salen su unidad y su mundo, y cambiarlos es mudarla
+                **({"carpeta": str(c)} if (c := (item.datos or {}).get("carpeta")) else {}),
+                # los ids que tuvo antes de mudarse: quien la tenía elegida la sigue
+                **({"antes": [str(x) for x in a]} if (a := (item.datos or {}).get("antes")) else {}),
+                # la idea de la que nació, si nació de una: su hilo es donde se trabaja (telar.servicios.actuar)
+                **({"idea": str(i)} if (i := (item.datos or {}).get("idea")) else {}),
                 "proveedor": item.proveedor,
                 "cuando": _local(item.cuando),
                 "clase": item.clase,
@@ -327,13 +382,17 @@ def de_proveedores(ctx, tel: _comun.Telar, dia: dt.date, *, solo: tuple[str, ...
                 # el que dice el ítem o su proveedor; `con_mundo` lo resuelve con los [mundos] de aquí y se lleva el `area`
                 **su_mundo(item),
                 "dueno": str((item.datos or {}).get("dueno") or ""),
+                # si no lo dice ella, es el responsable de su unidad; y quién es ese, esté o no de acuerdo con el suyo
+                **({"dueno_de": "unidad"} if (item.datos or {}).get("dueno_de") == "unidad" else {}),
+                **({"unidad": u} if (u := dichas.get((item.proveedor, item.id))) else {}),
                 # si es de la persona de aquí (telar.mias): el filtro «mías». Una casilla no lo trae: nunca lo es
                 "mia": item.clase != "evento" and es_mia(item, item.datos or {}),
                 # cuánto toma: «rapida» o «larga» («foco» las separa en gestión y concentración); "" sin decir
                 "tamano": str((item.datos or {}).get("tamano") or ""),
                 # el día desde el que pide atención, si lo dice: hasta entonces no va con las demás (`separar`)
                 "aparece": str((item.datos or {}).get("aparece") or ""),
-                # de una próxima, si será de la persona ese día: hoy no lo es (`mia`), y el filtro «mías» las cuenta por esto
+                # de una pospuesta, una de algún día o un cierre por confirmar, si es de la persona: hoy no lo es (`mia`), y la lista
+                # la cuenta por esto (telar.lista_tareas)
                 **cuando_aparezca(item),
                 # quién puede moverla hoy, si se sabe: agente, persona (la de aquí u otra: cuál, `mia` y `dueno`), tercero o nadie
                 **({"quien_la_tiene": q} if (q := la_tiene(item, item.datos or {})) else {}),
@@ -386,8 +445,10 @@ def _las_que_suben(ctx, filas: list[dict], dia: dt.date) -> None:
 
 def separar(filas: list[dict], dia: dt.date) -> tuple[list[dict], list[dict]]:
     """(las que piden atención ese día, las próximas: las que dicen `aparece` y es después)."""
-    proximas = [f for f in filas if tipo_tarea.es_despues(f.get("aparece") or "", dia)]
-    return ([f for f in filas if not tipo_tarea.es_despues(f.get("aparece") or "", dia)], proximas) if proximas else (filas, [])
+    from telar import lista_tareas
+
+    piden, proximas, *_ = lista_tareas.apartar(filas, dia)
+    return piden, proximas
 
 
 def _lo_nuevo(o) -> str:
@@ -421,6 +482,7 @@ def main(argv: list[str], ctx) -> int:
     _comun.alias("telar pendientes", _lo_nuevo(o))
 
     from telar.servicios import ErrorDeServicio
+    from telar import trabajos
     from telar.servicios import pendientes as servicio
 
     try:
@@ -439,16 +501,23 @@ def main(argv: list[str], ctx) -> int:
         return 0
     if not filas:
         print(_comun.tenue("nada pendiente en lo que telar alcanza a ver."))
-        print(_comun.tenue("  `--repo` mira todas las unidades del perfil, no solo los hilos."))
+        print(_comun.tenue("  `--repo` mira todas las unidades del perfil, no solo los hilos"
+                           + ("." if o.proveedores else "; las tareas con su archivo están en telar objeto tarea:")))
+        if r.proximas:
+            print(_comun.tenue(f"  {r.proximas} de otros todavía no {'toca' if r.proximas == 1 else 'tocan'} (telar objeto tarea: --proximas)"))
+        for falla in fallas:
+            print(_comun.tenue(f"  (proveedor caído · {falla})"))
         return 0
 
     ancho = shutil.get_terminal_size((100, 24)).columns
-    en_curso = sum(1 for f in filas if f["en_curso"])
-    print(_comun.fuerte(f"{len(filas)} pendientes") + _comun.tenue(f"  ·  {en_curso} en curso"))
+    en_curso = sum(1 for f in filas if f.get("trabajo"))
+    print(_comun.fuerte(f"{len(filas) + r.cortados} pendientes") + _comun.tenue(f"  ·  {en_curso} en curso"))
     for fila in filas:
-        casilla = "▣" if fila["en_curso"] else ("✓" if fila["hecho"] else "☐")
+        casilla = "▣" if fila.get("trabajo") else ("✓" if fila["hecho"] else "☐")
         ref = fila["ref"][:20]
-        cola = fila["hilo"] or fila["ruta"] or fila["proveedor"]
+        cola = trabajos.texto(fila.get("trabajo")) or fila["hilo"] or fila["ruta"] or fila["proveedor"]
+        if fila.get("sera_mia") and fila.get("aparece"):
+            cola = f"desde el {fila['aparece']} · {cola}"
         resto = max(ancho - 34 - len(cola), 20)
         print(f"  {_comun.tenue(f'{ref:<20}')} {casilla} {fila['texto'][:resto]:<{resto}} {_comun.tenue(cola)}")
         # lo que el proceso que corrige necesita ver: por qué está fuera de formato, o de quién la hereda
@@ -456,8 +525,12 @@ def main(argv: list[str], ctx) -> int:
             print(_comun.tenue(f"  {'':<20}   {fila['fuera_de_formato']}"))
         elif o.sin_marca and fila.get("dueno"):
             print(_comun.tenue(f"  {'':<20}   hereda a {fila['dueno']}, el `responsable:` de su documento"))
+    if r.cortados:
+        print(_comun.tenue(f"  … y {r.cortados} más: {r.cortadas} (sin --limite)"))
+    if not o.proveedores and not (o.fuera_de_formato or o.sin_marca):
+        print(_comun.tenue("  solo las casillas de los documentos: las tareas con su archivo, en telar objeto tarea:"))
     if r.proximas:
-        print(_comun.tenue(f"  {r.proximas} {'próxima' if r.proximas == 1 else 'próximas'}: todavía no toca (telar objeto tarea: --proximas)"))
+        print(_comun.tenue(f"  {r.proximas} {'próxima' if r.proximas == 1 else 'próximas'} de otros: todavía no toca (telar objeto tarea: --proximas)"))
     for falla in fallas:
         print(_comun.tenue(f"  (proveedor caído · {falla})"))
     return 0

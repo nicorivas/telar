@@ -3,8 +3,11 @@
 Estado: **pasos 1 a 3 hechos** (29-oct-2026, sin publicar): `telar productos`, el formato de una idea, `.telar/productos.yaml`
 (docs/perfil.md) y el módulo `telar-productos` (lista, backlog, tablero; crear y mover). Decidido: las ideas viven en la
 carpeta de su producto; los estados de abajo; una pestaña propia; valor y esfuerzo en tres niveles. Paso 4 también (llevar una tarea al backlog, y tareas desde una idea). Decidido el 24-dic-2026 y hecho en telar: los
-productos de software con ficha propia, además de los servicios (abajo, «Productos con ficha propia»). Queda el tipo
-general, más chico.
+productos de software con ficha propia, además de los servicios (abajo, «Productos con ficha propia»). El 25-dic-2026 la
+pestaña del módulo se reemplazó, no se sumó: lo que se vende son pestañas de proyectos (una por tipo, con la lista, la
+tabla, el detalle y las columnas que se editan), las ideas son otra pestaña de proyectos («ideas»: el backlog, el tablero y
+el detalle de una), el tablero es una vista de todas las pestañas, y la lista de tareas se filtra por producto. El módulo
+`telar-productos` se retiró (abajo, «Lo que reemplazó al módulo»). Queda el tipo general, más chico.
 
 ## Por qué
 
@@ -21,8 +24,8 @@ compromete nace el trabajo operativo.
 
 ## Qué es
 
-Un **módulo** (`telar-productos`, repositorio aparte como `telar-gantt`) con una pestaña en el dashboard y tres
-vistas:
+Primero fue un **módulo** (`telar-productos`, repositorio aparte como `telar-gantt`) con una pestaña en el dashboard y
+tres vistas; hoy esas vistas son pestañas de proyectos (abajo, «Lo que reemplazó al módulo»):
 
 1. **Productos**: la lista de lo que se vende (en una consultora, los servicios de su catálogo), con su área, tipo,
    vigencia y cuántas ideas y mejoras tiene cada uno en cada estado.
@@ -79,7 +82,7 @@ ideas:
 
 Otro equipo lo apunta a sus productos de software, a sus cursos o a sus líneas de negocio, con sus estados.
 
-## Cómo se arma, en telar y en el módulo
+## Cómo se armó, en telar y en el módulo (hasta el 25-dic-2026)
 
 - **En telar, un tipo declarable** (lo que `[tipos]` ya hace con `tarea`, pero de cualquier carpeta de markdown
   con frontmatter): `telar tipo idea lista|ver|crear|<acción>`, con dirección (`idea:<producto>/<id>`), versión
@@ -114,14 +117,33 @@ cliente que lo implementan y las iniciativas internas que lo usan. Lo decidido:
    y el `montaje` del perfil dice dónde se monta cada clon). Si está montado se abre en su carpeta; si no, en su sitio remoto.
 
 `.telar/productos.yaml` declara entonces varios tipos (servicios y productos), cada uno con su arquetipo, su nombre y lo
-que muestra; las ideas, el backlog y el tablero valen para todos. Lo que muestra el módulo y el filtro por producto de
-la lista de tareas vienen después, sobre esto.
+que muestra; las ideas, el backlog y el tablero valen para todos. Sobre esto vinieron la lista de productos en
+proyectos y el filtro por producto de la lista de tareas (abajo).
 
 **Qué cierra del tipo general.** Una de sus razones era que los productos fueran algo más que una unidad del perfil vista
 desde un archivo aparte: con varios tipos, la ficha con arquetipo propio y la vista inversa, un producto ya es una unidad
 con dirección (`proyecto:<ruta>`), sus campos, sus ideas, sus repositorios y lo que lo usa, sin un tipo nuevo de objeto.
 Lo que sigue abierto del tipo general es solo la idea como tipo declarable (`[tipos.<nombre>]`, para cualquier otro
 registro con frontmatter), que ya funciona como objeto (`idea:<producto>/<id>`) aunque no se declare así.
+
+## Lo que reemplazó al módulo (25-dic-2026)
+
+La pestaña del módulo era un lugar más donde mirar, con su propia lista, sus propios filtros y su propio tablero, al lado
+de los de proyectos ([principios.md](../principios.md), «La resta»). Se reemplazó, sin sumar pestañas:
+
+- **La lista de productos** de cada tipo es una pestaña de proyectos (`forma: productos`), con su tabla, sus columnas
+  que se editan, sus filtros y el detalle de un producto: su documento o su resumen, sus datos, lo que lo usa y sus
+  repositorios. La orden `ficha` del módulo queda en ese detalle y en `telar productos ver`.
+- **El backlog y el tablero de ideas** son la pestaña «ideas» de proyectos: lista por estado y puntaje, tablero por
+  estado o por otro campo, y el detalle de una idea, con sus campos, su texto, sus tareas y «una tarea desde esta idea».
+  «+ idea» crea una (`telar objeto idea: crear`).
+- **El tablero** no quedó solo para las ideas: es una vista de cada pestaña de proyectos.
+- **El contexto** que el módulo daba a los agentes lo da telar mismo, si se declaran productos.
+- **La lista de tareas** se filtra por producto: el que su proyecto es o usa.
+
+No se migró: «en el grafo» como sección de la ficha (lo usan sale de los campos `referencia`), las filas de las tablas
+índice de los README de arriba como datos propios (se declaran como campos si hacen falta), y el área inicial del módulo
+(la cubre el filtro de mundo y área).
 
 ## Los pasos
 

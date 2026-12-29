@@ -11,14 +11,14 @@ import * as cli from '../../cli';
 import { esc, limpiarMd } from '../../estilo';
 import { DESTRUYE } from '../../componentes/boton';
 import { modelo } from '../../modelo';
-import { barra as barraMensaje, PROPIO } from '../../web/mensaje';
+import { PROPIO } from '../../web/mensaje';
+import type { Abierto } from '../../web/barra-unica';
 import { Dia, olvidarDia, ordenLectura, pendientes, salio, todasDe, yo, type Pendiente } from './dia';
 import { enLaLista } from './optimista';
 import { ICONOS, ROL_ICONO, deBarra, deTitulo, esEscribir, iconoDeTitulo } from './barra-tarea';
-import { fechasDeSiempre, filaTarea, iso } from './fila-tarea';
+import { fechasDeSiempre, filaTarea, iso, valorDe } from './fila-tarea';
 import * as leer from './leer';
 import { diaCorto } from '../../web/dias';
-import { nombreCorto } from './unidad';
 import { type Accion, BARRA_DE, type EnBarra, type Pantalla, type Tablero, abrirEnlace } from './pantalla';
 import type * as CE from '../../componentes/campo-editable';
 import * as campos from '../../web/campos';
@@ -116,13 +116,23 @@ export async function elegirPosponer(titulo: string, vence: string, o: { fecha?:
 /** Posponer una tarea de telar por su dirección, en un viaje (con su plazo nuevo, si se decidió). undefined si se hizo; si no,
  *  por qué. */
 export async function hacerPosponer(direccion: string, x: Pospuesta): Promise<string | undefined> {
-    const r = await cli.accionObjeto(direccion, 'posponer', { fecha: x.fecha, ...(x.vence ? { vence: x.vence } : {}) });
+    const r = await pedirPosponer(direccion, x);
     return r.datos ? undefined : (r.error ?? 'no se pudo');
+}
+/** Lo mismo, con la respuesta entera (las celdas de la tabla miran con qué código dijo que no: celdas-tarea.ts). */
+export const pedirPosponer = (direccion: string, x: Pospuesta): Promise<cli.Respuesta<unknown>> =>
+    cli.accionObjeto(direccion, 'posponer', { fecha: x.fecha, ...(x.vence ? { vence: x.vence } : {}) });
+
+/** Deshacer `x`: la tarea (`fila`, como era antes) vuelve a su día (`aparece`; '' si no esperaba) y a su plazo. El plazo primero, con
+ *  la acción que admite uno ya vencido (posponer no deja mostrarla después de él). undefined si se hizo; si no, por qué. */
+export async function deshacerPosponer(fila: cli.JsonFila, x: Pospuesta, aparece: string): Promise<string | undefined> {
+    const falla = x.vence ? await hacerPorRol(fila.id, fila.proveedor ?? '', 'fecha', (fila.cuando ?? '').slice(0, 10)) : undefined;
+    return falla ?? (x.vence && !aparece ? undefined : hacerPosponer(fila.direccion ?? '', { fecha: aparece || 'none' }));
 }
 
 /** Lo que se dice de una pospuesta. */
-export const dicePospuesta = (x: Pospuesta): string => (x.fecha <= iso(fechasDeSiempre().hoy) ? 'se muestra ya' : `se muestra el ${x.fecha}`)
-    + (x.vence ? `, y vence el ${x.vence}` : '');
+export const dicePospuesta = (x: Pospuesta): string => (x.fecha <= iso(fechasDeSiempre().hoy) ? 'se muestra ya' : `pospuesta hasta el ${diaCorto(x.fecha)}`)
+    + (x.vence ? `, y vence el ${diaCorto(x.vence)}` : '');
 
 /** Lo que dice de `rol` el subtítulo de la ficha de una tarea («activa · P1 · vence … · espera a Ana · la hace
  *  Leo»), sin la palabra de adelante: la prioridad, a quién espera, quién la hace. '' si no lo dice. */
@@ -155,12 +165,12 @@ async function elegirPorRol(a: cli.JsonAccionPagina, titulo: string, subtitulo: 
 
 /** La acción de una tarea por su `rol`, en un viaje. Un telar de antes (el de otra máquina sin actualizar) no conoce
  *  --rol: entonces, como siempre, la ficha primero para saber su número. */
-async function porRol(id: string, proveedor: string, rol: string, texto: string): Promise<cli.Respuesta<unknown>> {
+export async function porRol(id: string, proveedor: string, rol: string, texto: string): Promise<cli.Respuesta<unknown>> {
     const r = await cli.accionPorRol(id, proveedor, rol, texto);
     if (r.datos || !/--rol|unrecognized|argumentos/i.test(r.error ?? '')) return r;
     const ficha = await cli.tarea(id, proveedor);
     const k = ficha.datos?.acciones?.findIndex(a => a.rol === rol) ?? -1;
-    return k < 0 ? { error: ficha.error ?? `${id}: su proveedor no ofrece eso` } : cli.accionTarea(id, proveedor, k, texto);
+    return k < 0 ? ficha.datos ? { error: 'su proveedor no ofrece cambiar eso', estado: 422 } : { error: ficha.error ?? 'su proveedor no contestó' } : cli.accionTarea(id, proveedor, k, texto);
 }
 
 /** Cambiar cuándo vence una tarea: la acción con rol «fecha» de su proveedor, que deja «vence X → Y» en su historia. true si se
@@ -258,15 +268,15 @@ export async function correrAccion(id: string, proveedor: string, p: cli.JsonPag
 }
 
 /** Elegir quién hace una tarea: nadie todavía (sin asignar), la persona, el equipo que ofrece el proveedor, u otro nombre escrito. Devuelve el texto para la
- *  acción («none» para dejarla sin asignar), o undefined si se cancela. */
+ *  acción («none» para dejarla sin asignar), o undefined si se cancela. `unidad`: el responsable que heredaría sin uno. */
 export async function elegirDueno(titulo: string, actual: string, opciones: string[], persona: string,
-    vineta = false): Promise<string | undefined> {
+    vineta = false, unidad?: cli.JsonDeSuUnidad): Promise<string | undefined> {
     type Item = Opcion & { valor?: string };
     const yo = persona ? persona[0].toUpperCase() + persona.slice(1) : 'yo';
     const items: Item[] = [
         // sin responsable no es de nadie: ni una viñeta de un documento ni una tarea (telar.mias)
         vineta ? { label: 'Sin responsable', description: 'la viñeta no dice quién la hace', valor: 'none' }
-            : { label: 'Sin asignar', description: 'no dice quién la hace', valor: 'none' },
+            : { label: 'Sin asignar', description: unidad ? `queda en ${unidad.responsable}, de su ${unidad.arquetipo}` : 'no dice quién la hace', valor: 'none' },
         { label: yo, description: 'la haces tú', valor: yo },
         { label: '', separador: true },
         ...opciones.filter(o => o.toLowerCase() !== yo.toLowerCase()).map(o => ({ label: o, valor: o })),
@@ -394,7 +404,7 @@ export function camposDeFicha(p: cli.JsonPagina, persona = ''): { editables: Rec
 }
 
 /** El responsable de una tarea, desde su fila: la acción del proveedor con `rol: dueno`. */
-export async function asignar(valor: string, actual: string, persona: string): Promise<boolean> {
+export async function asignar(valor: string, actual: string, persona: string, unidad?: cli.JsonDeSuUnidad): Promise<boolean> {
     const [proveedor, id] = JSON.parse(valor) as string[];
     const ficha = await cli.tarea(id, proveedor);
     const acciones = ficha.datos?.acciones ?? [];
@@ -403,7 +413,7 @@ export async function asignar(valor: string, actual: string, persona: string): P
         void ui.aviso(`telar: ${ficha.error ?? `${id}: su proveedor no ofrece cambiar el responsable`}`);
         return false;
     }
-    const quien = await elegirDueno(nombreTarea(id, ficha.datos?.titulo), actual, acciones[k].opciones ?? [], persona);
+    const quien = await elegirDueno(nombreTarea(id, ficha.datos?.titulo), actual, acciones[k].opciones ?? [], persona, false, unidad);
     if (!quien) return false;
     const r = await cli.accionTarea(id, proveedor, k, quien);
     if (!r.datos) { olvidarDia(); void ui.aviso(`telar: ${r.error ?? `no pude asignar ${id}`}`); return false; }
@@ -415,6 +425,10 @@ export async function asignar(valor: string, actual: string, persona: string): P
  *  por proveedor: son las mismas para todas sus tareas (su equipo), y así la lista de responsables de «tareas» abre al
  *  tiro, sin leer la ficha (un viaje por el bus). Se releen por detrás cada cinco minutos. */
 const duenos = new Map<string, { opciones: string[]; hora: number }>();
+/** lo que cada proveedor deja cambiar (los `rol` de las acciones de una de sus fichas) */
+const roles = new Map<string, ReadonlySet<string>>();
+/** Los de un proveedor, si ya se leyó una ficha suya: lo que no está no se ofrece en la tabla (tabla-tareas.ts). */
+export const rolesLeidos = (proveedor: string): ReadonlySet<string> | undefined => roles.get(proveedor);
 const DUENOS_MS = 5 * 60 * 1000;
 
 /** Las opciones de responsable del proveedor de una tarea: las guardadas si las hay (y si son viejas, se releen por
@@ -423,6 +437,7 @@ export async function opcionesDueno(id: string, proveedor: string): Promise<{ op
     const ya = duenos.get(proveedor);
     const leer = async (): Promise<{ opciones?: string[]; error?: string }> => {
         const ficha = await cli.tarea(id, proveedor);
+        if (ficha.datos?.acciones) roles.set(proveedor, new Set(ficha.datos.acciones.map(x => x.rol ?? '')));
         const a = ficha.datos?.acciones?.find(x => x.rol === 'dueno');
         if (!a) return { error: ficha.error ?? `${id}: su proveedor no ofrece cambiar el responsable` };
         duenos.set(proveedor, { opciones: a.opciones ?? [], hora: Date.now() });
@@ -432,6 +447,9 @@ export async function opcionesDueno(id: string, proveedor: string): Promise<{ op
     if (Date.now() - ya.hora > DUENOS_MS) { ya.hora = Date.now(); void leer(); }
     return { opciones: ya.opciones };
 }
+
+/** Las que ya se leyeron de un proveedor, sin esperar (las de una celda: tabla-tareas.ts). */
+export const duenosLeidos = (proveedor: string): string[] => duenos.get(proveedor)?.opciones ?? [];
 
 /** Leer por detrás las opciones de responsable de un proveedor, si no están (una vez): «tareas» lo pide al pintarse,
  *  así la lista abre al tiro también la primera vez. */
@@ -583,6 +601,13 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
             const [proveedor, id, ref] = JSON.parse(v) as string[];
             return this.instruccionFila(proveedor, id, ref);
         },
+        // el hilo que tiene una tarea, desde su fila en cualquier lista (componentes/trabajo.ts): «máquina|hilo»
+        'trabajo-ir': v => {
+            const [maquina, ...resto] = String(v ?? '').split('|'), hilo = resto.join('|');
+            if (!hilo) return;
+            if (maquina) return ui.orden('telar.irRemoto', `${maquina}|${hilo}`);
+            return ui.orden(modelo.porNombre(hilo)?.vivo === false ? 'telar.retomar' : 'telar.ir', { hilo });
+        },
         // las de una fila, sin abrir la ficha
         'pendiente': (v, m) => v && llevarTarea(v, !!m.nuevo),
         // el ✓ de una fila de tarea, en cualquier lista (tareas, Táctica, los bloques, proyectos): la fila ya está tachada (lo
@@ -608,8 +633,18 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
             if (enLista) { await enLista; return; }
             if (v && await posponer(v)) await this.releer();
         },
+        'asignar-fila': async v => {
+            const enLista = v ? enLaLista.hacer?.('asignar', v) : undefined;
+            if (enLista) { await enLista; return; }
+            const d = this.t.dia(), f = d ? todasDe(d).find(p => valorDe(p) === v)?.fila : undefined;
+            if (v && await asignar(v, f?.dueno_de === 'unidad' ? '' : f?.dueno ?? '', yo.persona, f?.unidad)) await this.releer();
+        },
         'equipo-tarea': async v => { if (v && await alternarEquipo(v)) await this.releer(); },
-        'estrella-tarea': async v => { if (v && await alternarEstrella(v)) await this.releer(); },
+        'estrella-tarea': async v => {
+            const enLista = v ? enLaLista.hacer?.('estrella', v) : undefined;
+            if (enLista) { await enLista; return; }
+            if (v && await alternarEstrella(v)) await this.releer();
+        },
     };
 
     constructor(private readonly t: Tablero) {}
@@ -764,16 +799,6 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         await Promise.all([pedir(), pedir(), pedir(), pedir()]);
     }
 
-    /** Una fila de tarea donde se muestren tareas sueltas (un correo y las suyas), con la columna de su proyecto
-     *  (fila-tarea.ts). `rev`: espera una decisión. */
-    filaTarea(p: ReturnType<typeof pendientes>[number], rev: boolean): string {
-        const proy = this.t.proyectos.deFila(p.fila);
-        // el proyecto en pocas letras: su cliente, o su nombre; entero en el globo. Un cliente que es la casa
-        // misma (`internos` del perfil: el servidor lo marca `interno`) no dice nada: ahí va el nombre sin él
-        const corto = proy ? nombreCorto(proy) : '';
-        return filaTarea(p, { proyecto: proy ? { nombre: proy.nombre, corto, ruta: proy.ruta } : null, rev });
-    }
-
     /** La pestaña de un proveedor que la declara (un feed): sus ítems en una lista, con la
      *  misma ficha y las mismas flechas que «revisar». */
     async abrirPestana(nombre: string): Promise<void> {
@@ -810,7 +835,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
     private propuestas(desde = this.fichaDesde.startsWith('pestana:') ? this.fichaDesde.slice(8) : ''): { proveedor: string; id: string; ref: string }[] {
         const d = this.t.dia();
         if (!d) return [];
-        return (desde ? this.dePestana(d, desde) : pendientes(d))
+        return (desde ? this.dePestana(d, desde) : todasDe(d))
             .filter(p => (desde || p.avance) && p.fila.ficha && (!this.decididas.has(p.fila.id || p.ref) || (p.fila.id || p.ref) === this.ficha?.id))
             .map(p => ({ proveedor: p.fila.proveedor, id: p.fila.id || p.ref, ref: p.ref }));
     }
@@ -977,24 +1002,12 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
             ocupado: this.actoEnCurso,
         };
         this.lectura = ctx;
-        // al pie, los actos y la barra de mensaje: de entrada deja un comentario en la ficha (si la ficha sabe comentar), o
-        // sigue la conversación sobre ella si ya tiene una (web/conversar.ts: su panel, sobre la barra); también puede
-        // abrir esa conversación o mandar lo escrito a un hilo nuevo, a otro o a un agente, con la lectura de contexto
-        const pestana = this.t.nombrePestana(this.fichaDesde) || this.pestana;
-        const deHilo = leer.paraUnHilo(ctx, '', pestana);
-        const comenta = leer.indiceRol(p, leer.ROL.comentar) >= 0;
-        const mensaje = barraMensaje({ llave: ctx.clave, contexto: deHilo.contexto, nombre: deHilo.nombre, sobre: 'esta lectura',
-            conversar: { sobre: `la lectura «${deHilo.titulo}»` },
-            ...(comenta ? { a: PROPIO, propio: { nombre: 'comentario', icono: I.escribir, color: C.agente,
-                detalle: 'queda en la ficha, con su fecha',
-                placeholder: leer.placeholderComentario(p), dicho: 'guardado en la ficha, con su fecha',
-                enviar: (texto: string) => this.actoLectura(leer.ROL.comentar, { texto }) } } : {}) });
         this.t.teclas.clear();
         // las acciones de solo ícono (volver a procesar), en la barra, con su ayuda; mientras corre, tenue
         const iconos: AccionDePantalla[] = (p.acciones ?? []).map((a, k) => ({ a, k })).filter(({ a }) => a.solo_icono).map(({ a, k }) => ({
             accion: 'accion-tarea', valor: String(k), icono: (I as Record<string, string>)[a.icono ?? ''] ?? I.accion, tono: 'violeta', si: !!p.procesando,
             ayuda: p.procesando ? `${a.nombre}: ya va, desde las ${p.procesando}` : (a.ayuda || a.nombre) }));
-        const [cuerpo, barra] = this.marcoFicha([leer.html(ctx), leer.pie(ctx, mensaje)], '', i >= 0 && lista.length > 1 ? { i, n: lista.length } : undefined, iconos,
+        const [cuerpo, barra] = this.marcoFicha([leer.html(ctx), leer.pie(ctx)], '', i >= 0 && lista.length > 1 ? { i, n: lista.length } : undefined, iconos,
             leer.actosEnBarra(ctx));
         this.t.pintar(cuerpo, barra);
         const raiz = document.getElementById('ficha-tarea');
@@ -1003,6 +1016,35 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         // volviendo a procesar (un agente rehace la ficha, y tarda minutos): se relee sola hasta que termina
         clearTimeout(this.releerProcesando);
         if (p.procesando) this.releerProcesando = window.setTimeout(() => void this.releerFicha(f.proveedor, f.id), 10000);
+    }
+
+    /** Lo que la barra de mensaje dice de la lectura abierta: de entrada deja un comentario en la ficha (si la ficha sabe
+     *  comentar), o sigue la conversación sobre ella si ya tiene una (web/conversar.ts: su panel, sobre la barra); también
+     *  puede abrir esa conversación o mandar lo escrito a un hilo nuevo, a otro o a un agente, con la lectura de contexto. */
+    private lecturaAbierta(ctx: leer.Contexto): Abierto {
+        const deHilo = leer.paraUnHilo(ctx, '', this.t.nombrePestana(this.fichaDesde) || this.pestana);
+        // su dirección, si la ficha la trae; si no, la de la página (`leer:<proveedor>:<id>`)
+        const direccion = ctx.fila?.direccion || ctx.pagina.direccion || ctx.clave;
+        return { llave: ctx.clave, clase: 'cosa', sobre: direccion, titulo: `la lectura «${deHilo.titulo}»`, contexto: deHilo.contexto, nombre: deHilo.nombre,
+            conversar: { sobre: `la lectura «${deHilo.titulo}»` },
+            ...(leer.indiceRol(ctx.pagina, leer.ROL.comentar) >= 0 ? { a: PROPIO, propio: { nombre: 'comentario', icono: I.escribir, color: C.agente,
+                detalle: 'queda en la ficha, con su fecha',
+                placeholder: leer.placeholderComentario(ctx.pagina), dicho: 'guardado en la ficha, con su fecha',
+                enviar: (texto: string) => this.actoLectura(leer.ROL.comentar, { texto }) } } : {}) };
+    }
+
+    /** La ficha que se ve: la lectura, o la tarea. */
+    abierto(): Abierto | undefined {
+        const f = this.ficha, c = this.lectura;
+        if (this.t.pantalla !== 'tarea' || !f) return undefined;
+        const clave = `leer:${f.proveedor}:${f.id}`;
+        if (this.esLectura() && c?.clave === clave) return this.lecturaAbierta(c);
+        const d = this.t.dia();
+        const fila: cli.FilaConocida = (d ? todasDe(d).find(q => q.ref === f.ref)?.fila : undefined) ?? { ref: f.ref, id: f.id, proveedor: f.proveedor, texto: f.pagina?.titulo ?? f.id };
+        const direccion = f.pagina?.direccion || fila.direccion;
+        return { llave: direccion || f.ref, ...(direccion ? { direccion } : {}), fila, sobre: direccion || f.ref,
+            titulo: ((t: string) => (t.startsWith(f.id) ? t : `${f.id} · ${t}`.replace(/ · $/, '')))(f.pagina?.titulo ?? fila.texto ?? ''), clase: 'cosa',
+            alEnviar: () => this.olvidarFicha(f.proveedor, f.id) };
     }
 
     /** Un acto de la lectura abierta, por su rol (leer.ts: relevante o no, comentar, vincular o quitar, guardar), cada
@@ -1100,7 +1142,8 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
         pinchar('fecha', fecha && `vence ${fecha}`, !fila ? 'cambiar la fecha' : fecha ? `vence ${fecha}` : 'sin fecha', 'cambiar cuándo vence');
         const espera = esc(enSubtitulo(p.subtitulo ?? '', 'espera'));
         pinchar('espera', espera && `espera a ${espera}`, '', 'cambiar a quién espera');
-        const dueno = esc(fila?.fila.dueno ?? '');
+        // el heredado lo dice el subtítulo aparte («de Ana, por su proyecto»): ella sigue sin asignar
+        const dueno = esc(fila?.fila.dueno_de === 'unidad' ? '' : fila?.fila.dueno ?? '');
         pinchar('dueno', dueno && `la hace ${dueno}`, !fila ? 'responsable…' : dueno ? `la hace ${dueno}` : 'sin asignar', 'cambiar quién la hace');
         return texto;
     }
@@ -1194,8 +1237,13 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
                 description: [a.rol === 'fecha' || a.rol === 'desde' ? 'elige la fecha' : a.opciones?.length ? 'elige de una lista' : a.pide ? `pide ${a.pide}` : '', a.confirmar ? 'pide confirmación' : '',
                     a.tipo === 'hilo' ? 'abre su hilo' : a.mensaje ? 'le escribe a Claude' : ''].filter(Boolean).join(' · '),
             });
-        const elegida = await ui.menu(items, donde, nombreTarea(id, pagina?.titulo));
+        // lo que suma la lista de «tareas», antes de lo que la cierra
+        const mas = (enLaLista.mas?.(valor) ?? []).map(x => ({ ...x, k: -1 }));
+        const cierran = items.findIndex(x => CIERRAN.has(acciones[x.k].rol ?? '')), corte = cierran < 0 ? items.length : cierran;
+        const elegida: { k: number; hacer?: () => Promise<unknown> | void } | undefined
+            = await ui.menu([...items.slice(0, corte), ...mas, ...items.slice(corte)], donde, nombreTarea(id, pagina?.titulo));
         if (!elegida) return;
+        if (elegida.hacer) { await elegida.hacer(); return; }
         const a = acciones[elegida.k];
         if (esEscribir(a)) { await this.instruccionFila(proveedor, id, ref); return; }
         const tipo = a.tipo ?? 'comando';

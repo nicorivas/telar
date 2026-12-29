@@ -22,7 +22,7 @@
 //   el pie  las demás pestañas de fuentes (los bloques, los feeds) y cuántas tareas quedan, que llevan a lo suyo
 //
 // Lo que espera se lee también sin que Táctica se vea (`vigilar`, cada minuto y medio): una cadena de mensajes cortada la dice la
-// franja de avisos (web/detenidos.ts), y lo que no se pudo leer, también; Todo cuenta lo que espera en cada mundo.
+// franja de avisos (web/detenidos.ts), y lo que no se pudo leer, también; Todo cuenta lo que espera en el mundo puesto.
 //
 // Arriba de las funciones puras (lo que se prueba en npm run prueba:componentes, «táctica en la página»); abajo,
 // PantallaTactica, el estado y las acciones.
@@ -42,15 +42,17 @@ import { diaCorto, fichaHtml } from '../../componentes/ficha-contestar';
 import type { FilaTarjeta } from '../../componentes/tarjeta';
 import type { DeUnClic, Hacer, Inicial } from '../../web/contestar';
 import * as avisos from '../../web/avisos';
+import { fotos } from '../../web/dormidos';
 import * as proyectosLista from '../../web/proyectos-lista';
 import { seguirEsperas } from '../../web/esperas-cambios';
 import { modelo } from '../../modelo';
 import { avisosCortadas } from '../../web/detenidos';
 import { type Ahora, type Clic, type Contestada, type Decision, type DetalleAhora, type Envio, type ParaDespues, type Pasada, type Quehacer, type Resto, type Tactica, DECIDIR, TOPE_PENDIENTES_AHORA, barraTactica, dicePeso, minutos, porDecidir, queCabe, tactica } from '../../componentes/tactica';
-import { type Dia, type Pendiente, esMia, filasDe as filasDelDia, fueraDe, pendientes, todasDe } from './dia';
+import { URGENTE, type Dia, type Pendiente, deAlgunDia, delOtroMundo, diceResto, esMia, esUrgenteMia, filasDe as filasDelDia, todasDe } from './dia';
 import { PALABRA, corto, cuandoVuelve, diasA, edad, hastaManana } from './espera';
 import { type EventoCal, eventosDelDia } from './eventos';
 import { claseDe, queEs } from './clases';
+import { alCambiarCopia, avisoCopiaVieja } from './copia-vieja';
 import type { ContextoAhora } from './contexto-ahora';
 import { piezasTarea, valorDe } from './fila-tarea';
 import type { Plan } from './plan';
@@ -483,13 +485,13 @@ function queSePrepara(e: EventoCal): string {
 const valorReunion = (e: EventoCal): string => JSON.stringify([e.titulo, hm(e.inicio), e.url, e.id, e.asistentes]);
 
 /** Hacer: la próxima reunión (solo si hay algo que preparar), el próximo bloque estratégico del plan, y las tareas
- *  propias que vencen hoy o que el plan pone hoy, en el orden de la urgencia. Aparte (`pedidas`), las que son suyas por un
- *  impedimento, venzan cuando venzan: alguien no pudo seguir sin ella. Fuera: lo que espera a la persona (`enEsperas`), la
+ *  propias que vencen hoy o que el plan pone hoy, en el orden de la urgencia. Aparte (`pedidas`), las urgentes suyas (dia.ts,
+ *  `esUrgenteMia`) y las que lo son por un impedimento, venzan cuando venzan: alguien no pudo seguir sin ella. Fuera: lo que espera a la persona (`enEsperas`), la
  *  que espera una decisión (la detiene ella, no hay nada que hacer todavía) y lo que no es suyo (dia.ts, `esMia`): lo de un
  *  agente, un tercero o el equipo, y lo que no dice de quién es, aunque el plan lo ponga hoy. Para el pie: `resto`, las suyas
- *  que quedaron fuera; `demas`, las que no son suyas. */
+ *  que no se ven aquí (las pospuestas también, aunque sean urgentes); `demas`, las que no son suyas. */
 export function quehaceres(d: Dia, evs: readonly EventoCal[], plan: Plan | undefined, refs: ReadonlySet<string>, ahora = Date.now(),
-    enEsperas: ReadonlySet<string> = new Set()): { lista: Quehacer[]; pedidas: { q: Quehacer; s: Senales }[]; resto: number; demas: number } {
+    enEsperas: ReadonlySet<string> = new Set()): { lista: Quehacer[]; pedidas: { q: Quehacer; s: Senales }[]; resto: Pendiente[]; demas: number } {
     const vale = evs.filter(e => !queEs(e).rechazada);
     const lista: Quehacer[] = [];
     const reunion = vale.find(e => e.inicio > ahora && queEs(e).tipo === 'cita');
@@ -500,14 +502,16 @@ export function quehaceres(d: Dia, evs: readonly EventoCal[], plan: Plan | undef
     const paso = String((plan?.foco as Plan | undefined)?.paso ?? '');
     if (bloque) lista.push({ tipo: 'bloque', id: bloque.id, titulo: bloque.titulo, hora: hm(bloque.inicio), nota: 'el foco del día',
         ayuda: `${bloque.titulo}${paso ? `\nel paso: ${paso}` : ''}\n\nclic: lo demás del bloque, en Ahora`, clic: { accion: 'tactica-ahora', valor: 'abrir' } });
-    // lo fuera de formato no es de nadie todavía (dia.ts, `fueraDe`): no va entre lo propio ni entre lo demás
-    const todas = pendientes(d).filter(p => !fueraDe(p.fila) && !enEsperas.has(p.fila.direccion ?? `tarea:${p.ref}`));
-    const propias = todas.filter(p => !p.avance && !p.fila.decision && esMia(p.fila));
-    const conImpedimento = propias.filter(p => p.fila.impedimento);
+    const todas = todasDe(d).filter(p => !enEsperas.has(p.fila.direccion ?? `tarea:${p.ref}`));
+    const suyas = todas.filter(p => esMia(p.fila)), propias = suyas.filter(p => !p.avance && !p.fila.decision && !p.aparece);
+    // las urgentes, con impedimento o sin él y venzan cuando venzan: van arriba con lo que la espera, y el tope no las corta
+    const conImpedimento = propias.filter(p => p.fila.impedimento || esUrgenteMia(p.fila));
     const pedidas = conImpedimento.map(p => ({ q: quehacerDe(p, refs, ahora), s: { ...dePendiente(p, refs), estrella: true } }));
-    const deHoy = ordenar(propias.filter(p => !p.fila.impedimento).filter(p => { const n = nivel(dePendiente(p, refs)); return n === 'hoy' || n === 'plan'; }), p => dePendiente(p, refs));
+    const deHoy = ordenar(propias.filter(p => !conImpedimento.includes(p)).filter(p => { const n = nivel(dePendiente(p, refs)); return n === 'hoy' || n === 'plan'; }), p => dePendiente(p, refs));
     for (const p of deHoy) lista.push(quehacerDe(p, refs, ahora));
-    return { lista, pedidas, resto: propias.length - deHoy.length - pedidas.length, demas: todas.filter(p => !esMia(p.fila)).length };
+    // la que espera una decisión que está en Decidir se ve ahí
+    const aqui = new Set([...conImpedimento, ...deHoy]);
+    return { lista, pedidas, resto: suyas.filter(p => !aqui.has(p) && !enEsperas.has(p.fila.decision ?? '')), demas: todas.length - suyas.length };
 }
 
 const tamanoDe = (t: string | undefined): Quehacer['tamano'] => (t === 'rapida' || t === 'larga' ? t : '');
@@ -521,8 +525,8 @@ function quehacerDe(p: Pendiente, refs: ReadonlySet<string>, ahora: number): Que
     return {
         tipo: 'tarea', id: f.direccion ?? `tarea:${p.ref}`, titulo: limpiarMd(p.texto),
         donde: (f.proyecto ?? '').split('/').filter(Boolean).pop() || p.hilo,
-        tamano: tamanoDe(f.tamano),
-        ...f.impedimento ? { impedimento: impedimentoDe(f.impedimento) } : {},
+        tamano: tamanoDe(f.tamano), ...esUrgenteMia(f) ? { urgente: true } : {},
+        ...f.impedimento ? { impedimento: impedimentoDe(f.impedimento) } : {}, ...p.trabajo ? { trabajo: p.trabajo } : {},
         porque: pq ? { texto: pq.texto, tono: pq.tono } : undefined,
         clic: f.ficha ? { accion: 'tarea', valor } : { accion: 'pendiente', valor: p.ref },
         acciones: acciones.filter(a => a.accion === 'posponer' || a.accion === 'instruccion-fila' || a.accion.startsWith('hecha')).map(deTactica), menu,
@@ -596,7 +600,7 @@ export function detalleAhora(e: EventoCal | undefined, o: { plan?: Plan; ctx?: C
     // las tareas que el plan pone en el bloque, como las de Hacer
     const ids = new Set(((p.tareas ?? []) as unknown[]).map(String));
     if (ids.size) {
-        const tareas = pendientes(o.dia).filter(x => ids.has(x.fila.id) || ids.has(x.ref)).map(x => quehacerDe(x, o.refs, o.ahora));
+        const tareas = todasDe(o.dia).filter(x => ids.has(x.fila.id) || ids.has(x.ref)).map(x => quehacerDe(x, o.refs, o.ahora));
         if (tareas.length) d.tareas = tareas;
     }
     if (o.ctx?.preparacion) d.preparacion = { html: o.ctx.preparacion.html, abrir: { accion: 'abrir-ruta', valor: o.ctx.preparacion.ruta } };
@@ -641,13 +645,16 @@ export function detalleAhora(e: EventoCal | undefined, o: { plan?: Plan; ctx?: C
 /** Una pestaña del dashboard, como la da el núcleo (`Dashboard.pestanas`). */
 export interface PestanaDeTactica { clave: string; accion: string; valor: string; nombre: string; aviso: string }
 
-/** El pie: cuántas tareas quedan fuera (llevan a la lista), y cada fuente (un
- *  bloque, un feed) con lo que dice de sí. */
-export function resto(tareas: number, pestanas: readonly PestanaDeTactica[], demas = 0): Resto[] {
+/** El pie: cuántas tareas quedan fuera y de qué son (llevan a la lista), las que van aparte (las suyas de otro mundo, las de «algún
+ *  día») y cada fuente (un bloque, un feed) con lo que dice de sí. */
+export function resto(quedan: readonly Pendiente[], pestanas: readonly PestanaDeTactica[], demas = 0, aparte: { otroMundo?: number; algunDia?: number } = {}): Resto[] {
+    const tareas = quedan.length;
     const fuentes = pestanas.filter(p => /^(bloque|pestana):/.test(p.clave)).map(p => ({
         clave: p.clave, nombre: p.nombre, texto: p.aviso ? `${p.nombre}: ${p.aviso}` : p.nombre, clic: { accion: p.accion, valor: p.valor } }));
     return [
-        { clave: 'tareas', nombre: tareas === 1 ? 'tarea más' : 'tareas más', cuenta: tareas, clic: { accion: 'revisar' } },
+        { clave: 'tareas', nombre: `${tareas === 1 ? 'tarea más' : 'tareas más'} (${diceResto(quedan)})`, cuenta: tareas, clic: { accion: 'revisar', valor: 'mias' } },
+        { clave: 'otro-mundo', nombre: mundo.declarados().length > 2 ? 'tuyas en otros mundos' : 'tuyas en el otro mundo', cuenta: aparte.otroMundo ?? 0, clic: { accion: 'revisar', valor: 'otro-mundo' } },
+        { clave: 'algun-dia', nombre: 'para algún día', cuenta: aparte.algunDia ?? 0, clic: { accion: 'revisar', valor: 'algun-dia' } },
         // las que no son suyas: sin ellas, un Hacer vacío se leería como que no hay nada andando
         ...demas ? [{ clave: 'demas', nombre: `${demas === 1 ? 'tarea' : 'tareas'} de agentes, terceros o el equipo, o sin dueño`, cuenta: demas,
             clic: { accion: 'revisar', valor: 'otros' } }] : [],
@@ -691,7 +698,12 @@ export function repartir(o: Pick<DatosTactica, 'dia' | 'plan' | 'esperas' | 'aho
     const tareas = new Map(filasDelDia(o.dia).filter(f => f.proyecto && f.direccion).map(f => [f.direccion!, f.proyecto!]));
     const tamanos = new Map(filasDelDia(o.dia).filter(f => f.tamano && f.direccion).map(f => [f.direccion!, f.tamano!]));
     const valores = new Map(todasDe(o.dia).filter(p => p.fila.ficha && p.fila.direccion).map(p => [p.fila.direccion!, valorDe(p)]));
-    return decisiones(o.esperas, delPlan(o.plan), o.ahora, o.proyectos, tareas, tamanos, valores, o.tarjetas);
+    const r = decisiones(o.esperas, delPlan(o.plan), o.ahora, o.proyectos, tareas, tamanos, valores, o.tarjetas);
+    // las que detienen una tarea urgente: en su orden de siempre, pero el tope de Decidir no las corta
+    const urgentes = new Set(todasDe(o.dia).filter(p => p.fila.direccion && (p.fila.prioridad ?? URGENTE + 1) <= URGENTE).map(p => p.fila.direccion!));
+    const urge = (dir = '') => urgentes.has(dir.replace(/@[\w-]+$/, ''));
+    return { ...r, decidir: r.decidir.map(x => (urge(x.tarea?.direccion ?? x.id) ? { ...x, urgente: true } : x)),
+        pedidas: r.pedidas.map(x => (urge(x.q.id) ? { ...x, q: { ...x.q, urgente: true } } : x)) };
 }
 
 /** Táctica armada (lo que dibuja componentes/tactica.ts), lo que contesta un clic (cada espera por su dirección, y todas
@@ -702,8 +714,8 @@ export function armar(o: DatosTactica): { tactica: Tactica; grupos: Map<string, 
     const r = repartir(o);
     const evs = eventosDelDia(o.dia, o.plan);
     const { lista: hacer, pedidas, resto: quedan, demas } = quehaceres(o.dia, evs, o.plan, refs, o.ahora, new Set(o.esperas.map(e => e.direccion)));
-    // lo que tiene un impedimento y lo que se le dejó preparado (de antes), en un solo orden
-    const suyas = [...r.pedidas, ...pedidas].sort((a, b) => comparar(a.s, b.s)).map(x => x.q);
+    // las urgentes primero; después, lo que tiene un impedimento y lo que se le dejó preparado (de antes), en un solo orden
+    const suyas = [...r.pedidas, ...pedidas].sort((a, b) => Number(!!b.q.urgente) - Number(!!a.q.urgente) || comparar(a.s, b.s)).map(x => x.q);
     const medianoche = new Date(o.ahora).setHours(0, 0, 0, 0);
     const fin = medianoche + abarca(tramosDe(o.dia, medianoche)).hasta * 60000;
     const ahora = ahoraDe(evs, o.ahora, fin, o.plan, porDecidir(r.decidir, r.vivo), hacer);
@@ -711,7 +723,7 @@ export function armar(o: DatosTactica): { tactica: Tactica; grupos: Map<string, 
     const detalle = detalleAhora(referencia, { plan: o.plan, ctx: referencia && o.contextos?.get(referencia.id), dia: o.dia, refs, ahora: o.ahora });
     return {
         tactica: { ahora: detalle ? { ...ahora, detalle } : ahora, decidir: r.decidir, pedidas: suyas, vivo: r.vivo, hacer,
-            sinPlan: !o.plan, resto: resto(quedan, o.pestanas, demas), disposicion: 'lado', abiertas: o.abiertas, despues: r.despues,
+            sinPlan: !o.plan, resto: resto(quedan, o.pestanas, demas, { otroMundo: delOtroMundo(o.dia).length, algunDia: deAlgunDia(o.dia).filter(p => esMia(p.fila)).length }), disposicion: 'lado', abiertas: o.abiertas, despues: r.despues,
             contestadas: contestadasDe(o.contestadas ?? [], o.ahora, o.encargos), pasada: pasadaDe(o.periodicos, o.ahora), agente: o.agente,
             abierta: !!o.desplegada },
         grupos: r.grupos, referencia,
@@ -743,7 +755,7 @@ export function deEnsayo(t: Tactica): Tactica {
     const accion = accionDeEnsayo, decision = accionesDeEnsayo;
     const clic = (c: Clic | undefined): Clic | undefined => (!c || DE_ENSAYO.has(c.accion) ? c
         : { accion: 'tactica-ensayo', valor: JSON.stringify([c.accion, c.valor ?? '']) });
-    const quehacer = (q: Quehacer): Quehacer => ({ ...q, clic: clic(q.clic), ...q.acciones ? { acciones: q.acciones.map(accion) } : {}, ...q.menu ? { menu: accion(q.menu) } : {} });
+    const quehacer = (q: Quehacer): Quehacer => ({ ...q, trabajo: undefined, clic: clic(q.clic), ...q.acciones ? { acciones: q.acciones.map(accion) } : {}, ...q.menu ? { menu: accion(q.menu) } : {} });
     // Ahora desplegada: abrir la preparación o el proyecto, prepararla, entrar, y lo de sus filas, solo dicen qué harían
     const detalleDeEnsayo = (d: DetalleAhora): DetalleAhora => ({
         ...d,
@@ -817,6 +829,8 @@ export class PantallaTactica implements Pantalla {
     alCambiar?: () => void;
     /** lo contestado que espera al agente, como llegó con lo que espera */
     private contestadas: cli.JsonContestada[] = [];
+    /** los mensajes retenidos de la última lectura (`leerCortadas`) */
+    private retenidos: cli.JsonMensajeBus[] = [];
     /** cada «revisar ya» de aquí, por tarea (en un ensayo, aparte: sus números pueden ser los de tareas de verdad) */
     private encargos = new Map<string, Encargo>();
     private encargosEnsayo = new Map<string, Encargo>();
@@ -894,7 +908,9 @@ export class PantallaTactica implements Pantalla {
     };
 
     constructor(private readonly t: Tablero, private readonly pestanas: () => PestanaDeTactica[]) {
+        alCambiarCopia(() => { if (this.t.pantalla === 'tactica') this.pintar(); });
         proyectosLista.usar({ seVe: () => this.t.pantalla === 'tactica' && !this.muestra && !!this.t.panel?.visible, alCambiar: n => this.cambiaronProyectos(n) });
+        mundo.alCambiar(() => this.avisarCortadas());
     }
 
     /** Cambió la lista común de proyectos: el nombre de las cuentas, el proyecto en lo abierto con «leer más», y lo de Ahora
@@ -960,7 +976,14 @@ export class PantallaTactica implements Pantalla {
     /** Lo de las tarjetas, de cero: al pasar de lo de verdad a un ensayo y de vuelta (las direcciones pueden ser las mismas). */
     private olvidarTarjetas(): void { this.lecturas.clear(); this.completas.clear(); this.envios.clear(); this.despuesEnsayo.clear(); campo.olvidar(); }
 
-    private repintar(): void { if (this.t.pantalla === 'tactica') this.pintar(); else this.alCambiar?.(); }
+    private repintar(): void { if (this.t.pantalla === 'tactica') this.pintar(); else this.alCambiar?.(); for (const f of this.oyentes) f(); }
+    /** quienes más muestran lo que espera fuera de Táctica (la hoja «decisiones» de la barra de la derecha, web/lado.ts) */
+    private readonly oyentes = new Set<() => void>();
+    /** Avisar cada vez que lo que espera cambia (se releyó, se contestó una): con qué dejar de escuchar. */
+    escuchar(f: () => void): () => void { this.oyentes.add(f); return () => { this.oyentes.delete(f); }; }
+    /** Correr una acción de una línea de decisión (`tactica-contestar`, `tactica-no-aplica`, `tactica-ver`…) desde otra parte
+     *  de la página que dibuja las mismas líneas: lo mismo que un clic en ellas aquí. */
+    accionDeLinea(accion: string, valor: string): void { void this.acciones[accion]?.(valor, { tipo: 'accion', accion, valor }); }
 
     /** Lo que espera del mundo puesto (en un ensayo, lo de mentira, con lo que se dejó para después o volvió desde aquí);
      *  nada hasta leerlo. */
@@ -1003,8 +1026,8 @@ export class PantallaTactica implements Pantalla {
         if (this.t.pantalla === 'tactica') this.pintar();
     }
 
-    /** Todo lo que espera, de todos los mundos (lo que cuenta Todo); nada hasta leerlo. */
-    todas(): cli.JsonEspera[] | undefined { return this.lista; }
+    /** Todo lo que espera en el mundo puesto (lo que cuenta Todo); nada hasta leerlo. */
+    todas(): cli.JsonEspera[] | undefined { return this.lista && this.visibles(); }
 
     /** Leer lo que espera ahora y cada minuto y medio mientras la página se vea, se vea o no Táctica: lo que dice la
      *  franja (una cadena cortada, una fuente que no se leyó) no espera a que se abra. */
@@ -1032,13 +1055,20 @@ export class PantallaTactica implements Pantalla {
     }
 
     /** Las cadenas entre hilos que un freno cortó, a la franja (web/detenidos.ts), con «reanudarla». No esperan a la
-     *  persona, así que no vienen con lo que espera. Lo de un agente que pide esconderse fuera de su mundo no se nombra. */
+     *  persona, así que no vienen con lo que espera. Las de un hilo de otro mundo que el puesto no se nombran. */
     private async leerCortadas(): Promise<void> {
         if (!modelo.hayBus) return;
         const r = await cli.mensajesRetenidos();
         if (!r.datos) return;   // no se pudo leer: lo que se sabía sigue
-        const ajeno = (nombre: string) => modelo.hilos.some(h => h.nombre === nombre && mundo.hiloDeAgenteAjeno(h, modelo.hilos));
-        avisos.soloEstos('cadena:', avisosCortadas((r.datos.mensajes ?? []).filter(m => !ajeno(m.de) && !ajeno(m.para)),
+        this.retenidos = r.datos.mensajes ?? [];
+        this.avisarCortadas();
+    }
+
+    /** Lo último leído de ellas, con el mundo puesto (al cambiarlo, sin volver a leer). */
+    private avisarCortadas(): void {
+        const otras = fotos.hilos();
+        const ve = (nombre?: string) => !nombre || mundo.seVeNombre(nombre, otras);
+        avisos.soloEstos('cadena:', avisosCortadas(this.retenidos.filter(m => ve(m.de) && ve(m.para) && ve(m.cadena?.empezo)),
             ids => void this.reanudar(ids)));
     }
 
@@ -1053,9 +1083,8 @@ export class PantallaTactica implements Pantalla {
         await this.leerCortadas();
     }
 
-    /** Lo del mundo puesto (y lo sin clasificar): web/mundo.ts; lo de un agente que pide esconderse fuera de su mundo,
-     *  tampoco en todo. */
-    private visibles(): cli.JsonEspera[] { return (this.lista ?? []).filter(e => mundo.seVe(e.mundo) && !mundo.deAgenteAjeno(e)); }
+    /** Lo del mundo puesto (y lo sin clasificar): web/mundo.ts. */
+    private visibles(): cli.JsonEspera[] { return (this.lista ?? []).filter(e => mundo.seVe(e.mundo)); }
 
     /** Lo que la franja de avisos (web/avisos.ts) dice de lo que espera: lo que no se pudo leer (toda la bandeja, si telar
      *  contestó con un error; sin respuesta, lo dice el aviso de la conexión; o una de sus fuentes). Lo que vuelve a
@@ -1103,6 +1132,9 @@ export class PantallaTactica implements Pantalla {
         // en un ensayo, lo que no atiende Táctica (hecha, la instrucción, el ⋯…) no sale a la API: solo se dice
         // en un ensayo, lo dice la primera línea de la pantalla (y ↻ vuelve a lo de verdad): la barra no lleva estados
         if (m) h.push('<div class="fila atencion tac-ensayo">ensayo: un día de mentira, nada se contesta · ↻ vuelve a lo de verdad</div>');
+        // si las tareas que se ven son de una copia vieja, arriba de todo (copia-vieja.ts); en un ensayo, no
+        const copias = m ? '' : avisoCopiaVieja();
+        if (copias) h.push(`<div class="tac-copias">${copias}</div>`);
         h.push(tactica(m ? deEnsayo(t) : t));
         const b = barraTactica(t);
         this.t.pintar(h, { nombre: b.nombre, color: b.color, ayuda: b.ayuda, acciones: b.acciones, sinReleer: true });

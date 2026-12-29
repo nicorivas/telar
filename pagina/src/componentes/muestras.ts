@@ -99,9 +99,9 @@ export const HISTORIAS: Historia[] = [
 // ── una barra de hilos de mentira, con todo lo que puede tener ──
 
 const AHORA = Date.now();
-const hace = (min: number) => new Date(AHORA - min * 60000).toISOString();
+export const hace = (min: number) => new Date(AHORA - min * 60000).toISOString();
 
-function hiloJson(nombre: string, o: Partial<cli.JsonHilo> = {}): cli.JsonHilo {
+export function hiloJson(nombre: string, o: Partial<cli.JsonHilo> = {}): cli.JsonHilo {
     return {
         id: `@${nombre.length}`, nombre, vivo: true, activo: false, archivado: false, vinculado: true,
         ruta: `/casa/proyectos/${nombre}`, relativa: `proyectos/${nombre.toLowerCase()}`, arquetipo: 'proyecto',
@@ -119,23 +119,23 @@ export const BARRA = {
     hilos: [
         hiloJson('Archivista', { atencion: 'trabajando', agente: 'archivista', actividad: hace(3) }),
         hiloJson('Archivista › T12 ordenar las fotos', { atencion: 'espera', agente: 'archivista', icono: 'A', actividad: hace(40) }),
-        hiloJson('Faro', { prioridad: 1, atencion: 'trabajando', activo: true, actividad: hace(2) }),
-        hiloJson('Bitácora', { atencion: 'termino', sin_ver: true, padre: 'Faro', actividad: hace(25) }),
-        hiloJson('Molino', { prioridad: 2, atencion: 'espera', actividad: hace(70) }),
-        hiloJson('Puente', { prioridad: 3, atencion: 'termino', sin_ver: true, actividad: hace(20) }),
-        hiloJson('Huerto', { atencion: 'termino', actividad: hace(60 * 30) }),
-        hiloJson('Ensayo', { publico: true, actividad: hace(60 * 5) }),
-        hiloJson('Notas del viaje', { atencion: 'espera', padre: 'Archivista', abierto_por: { por: 'Archivista', agente: 'archivista', icono: 'A' }, actividad: hace(9) }),
-        hiloJson('Investigación sobre la memoria de los ríos del sur', { prioridad: 2, actividad: hace(60 * 26) }),
+        hiloJson('Faro', { proyecto: { ruta: 'proyectos/faro', nombre: 'Faro del norte', tipo: 'proyecto', icono: 'tabla' }, prioridad: 1, atencion: 'trabajando', activo: true, actividad: hace(2) }),
+        hiloJson('Bitácora', { proyecto: { ruta: 'proyectos/faro', nombre: 'Faro del norte', tipo: 'proyecto', icono: 'tabla' }, atencion: 'termino', sin_ver: true, padre: 'Faro', actividad: hace(25) }),
+        hiloJson('Molino', { proyecto: { ruta: 'proyectos/molino', nombre: 'Molino de viento', tipo: 'obra', icono: 'chispa' }, prioridad: 2, atencion: 'espera', actividad: hace(70) }),
+        hiloJson('Puente', { proyecto: { ruta: 'proyectos/muelle', nombre: 'Astillero · Muelle nuevo', tipo: 'negocio', icono: 'etiqueta' }, prioridad: 3, atencion: 'termino', sin_ver: true, actividad: hace(20) }),
+        hiloJson('Huerto', { proyecto: { ruta: 'proyectos/huerto', nombre: 'Huerto', tipo: 'iniciativa', icono: 'casa' }, atencion: 'termino', actividad: hace(60 * 30) }),
+        hiloJson('Ensayo', { proyecto: { ruta: 'proyectos/luz', nombre: 'Lámpara nueva', tipo: 'idea', icono: 'razonamiento' }, publico: true, actividad: hace(60 * 5) }),
+        hiloJson('Notas del viaje', { sin_proyecto: true, vinculado: false, relativa: '.', atencion: 'espera', padre: 'Archivista', abierto_por: { por: 'Archivista', agente: 'archivista', icono: 'A' }, actividad: hace(9) }),
+        hiloJson('Investigación sobre la memoria de los ríos del sur', { proyecto: { ruta: 'proyectos/rios', nombre: 'Ríos del sur', tipo: 'experimento', icono: 'chispa' }, prioridad: 2, actividad: hace(60 * 26) }),
         hiloJson('Cosecha', { atencion: 'trabajando', remoto: 'servidor', actividad: hace(1) }),
         hiloJson('Viaje', { atencion: 'trabajando', actividad: hace(4) }),
-        hiloJson('Telar', { atencion: 'espera', actividad: hace(15) }),
-        hiloJson('Borrador', { actividad: hace(60 * 2) }),
+        hiloJson('Telar', { proyecto: { ruta: 'proyectos/telar', nombre: 'Telar', tipo: 'servicio', icono: 'paquete' }, atencion: 'espera', actividad: hace(15) }),
+        hiloJson('Borrador', { sin_proyecto: true, relativa: 'docs', actividad: hace(60 * 2) }),
         hiloJson('Mudanza', { archivado: true, vivo: false, prioridad: 2, actividad: hace(60 * 24 * 5) }),
         hiloJson('Cuaderno', { vivo: false, actividad: hace(60 * 24 * 9) }),
     ],
     otras: [{ nombre: 'servidor', en_linea: true, edad: 20, hilos: [
-        { nombre: 'Telar', vivo: true, atencion: 'trabajando', relativa: 'proyectos/telar' },
+        { nombre: 'Telar', vivo: true, atencion: 'trabajando', relativa: 'proyectos/telar', sin_proyecto: false, proyecto: { ruta: 'proyectos/telar', nombre: 'Telar', tipo: 'servicio', icono: 'paquete' } },
         { nombre: 'Riego', vivo: true, atencion: 'espera', prioridad: 1, relativa: 'proyectos/riego' },
     ] as HiloDeFoto[] }],
     mudando: [['Viaje', 'servidor']] as [string, string][],

@@ -421,7 +421,9 @@ class LoQueVenLosDemas(ConAgentes):
         ctx = SimpleNamespace(config=self.config)
         self.assertEqual(orden._como_agente(ctx, "Un proyecto"), [])
         self.definir("faro", 'para = "La luz."\n')
-        self.assertEqual(orden._como_agente(ctx, "Faro"), ["Eres el agente residente «Faro» (agente:faro): La luz."])
+        quien, subhilos = orden._como_agente(ctx, "Faro")
+        self.assertEqual(quien, "Eres el agente residente «Faro» (agente:faro): La luz.")
+        self.assertIn("No tienes subhilos", subhilos)
         (self.raiz / "agentes" / "faro" / "memoria").mkdir()
         (self.raiz / "agentes" / "faro" / "memoria" / "MEMORY.md").write_text("- [x](x.md)\n")
         relevo = rotacion.ruta_relevo(self.config, "faro")
@@ -454,6 +456,14 @@ class ElDoctor(ConAgentes):
         self.assertEqual([x["estado"] for x in r], ["aviso"])
         self.assertIn("faro/agente.toml: modelo", r[0]["dice"])
         self.assertIn("agente.toml", r[0]["arreglo"])
+
+    def test_el_al_final_de_antes_lo_dice_con_su_arreglo(self):
+        self.definir("faro", 'fuera_de_su_mundo = "al-final"\n')
+        r = self._revisar()
+        self.assertEqual([x["estado"] for x in r], ["aviso"])
+        self.assertIn("ya no existe: se lee como «esconder»", r[0]["dice"])
+        self.definir("faro", 'fuera_de_su_mundo = "ver"\n')
+        self.assertEqual([x["estado"] for x in self._revisar()], ["ok"])
 
     def test_un_nombre_nuevo_que_deja_su_conversacion_con_el_de_antes(self):
         self.definir("faro", 'nombre = "Lámpara"\n')

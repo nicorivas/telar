@@ -131,7 +131,9 @@ export function enTramo(t: TramoHorario, f: Date): boolean {
  *  colores de la página mientras rige: componentes/temas.ts; vacío, los del modo), sus modos (las claves de los que
  *  tiene, en su orden: el primero es al que entra la página; vacío, todos) y su arte (el dibujo animado de su tarjeta en
  *  la ventana de mundos: componentes/arte.ts; vacío, el que le toca). */
-export interface Mundo { clave: string; nombre: string; color: string; horario?: TramoHorario[]; tema?: string; modos?: string[]; arte?: string }
+export interface Mundo { clave: string; nombre: string; color: string; horario?: TramoHorario[]; tema?: string; modos?: string[]; arte?: string;
+    /** la carpeta del agente residente con que se habla en él; "" ninguno */
+    interlocutor?: string }
 
 /** Las tintas de los mundos que no declaran la suya, por orden: no son de ningún estado ni de ninguna acción. */
 export const COLORES_MUNDO = ['cian', 'magenta', 'verde', 'azul'] as const;

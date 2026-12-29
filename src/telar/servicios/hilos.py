@@ -67,6 +67,11 @@ class Hilo(BaseModel):
     #: la parte de la vida a la que pertenece (`[mundos]`, telar.mundos): por sus etiquetas, su carpeta, su agente o el
     #: hilo del que cuelga; "" si no calza en ninguna. Sin `[mundos]` no viene
     mundo: str = ""
+    #: la unidad a la que pertenece (telar.hilo_proyecto), la suya o la del hilo del que cuelga: {ruta, nombre, tipo, icono,
+    #: mundo}; None si de ninguna
+    proyecto: dict | None = None
+    #: si no es de ninguna unidad y debería: no uno de un agente residente, ni efímero mientras corre, ni archivado
+    sin_proyecto: bool = False
     #: si duerme (telar.dormir): {desde, conversacion}; None si no
     dormido: dict | None = None
     #: la ventana de aquí de uno que vive en otra máquina (`remoto`) que está fuera de línea (telar.alcance): `False`, y
@@ -77,6 +82,10 @@ class Hilo(BaseModel):
     #: si telar está operando su terminal por su cuenta (telar.rotacion.operacion): {operacion, origen, paso, espera,
     #: desde, paso_desde}; None si no
     operando: dict | None = None
+    #: dónde va en la bandeja de la barra (telar.bandeja): {estado, por}. `estado`: espera (a la persona), trabaja o
+    #: quieto; `por`, por qué espera: permiso, pregunta, confiar, espera, decision, respuesta, escrito. Si espera por una
+    #: decisión, `decisiones`: [{direccion, titulo, sobre, vence}] (un telar de antes no las manda)
+    bandeja: dict | None = None
     ficha: Ficha | None = None
 
 
@@ -134,6 +143,10 @@ class Hilos(BaseModel):
     otras_maquinas: list[OtroHilo] | None = None
     maquinas: list[Maquina] | None = None
     aviso_red: str | None = None
+    #: tarea → el hilo que la tiene en sus manos (telar.trabajos): {hilo, maquina, direccion, cuando, estado, por, desde,
+    #: agente}, con `estado` mandada, trabaja, espera, termino o fuera. Es lo que dice la fila de esa tarea en cada lista. No viene
+    #: con `vivos` (falta mirar los archivados)
+    trabajos: dict[str, dict] | None = None
 
 
 def _ordenes() -> tuple[str, ...]:
@@ -148,9 +161,9 @@ ORDENES = _ordenes()
 def hilos(ctx, *, vivos: bool = False, red: bool = False, con_ficha: bool = True, orden: str = "") -> Hilos:
     """Los hilos, ordenados como se pida (por defecto, como los da el multiplexor). `vivos`: solo los
     que el multiplexor muestra ahora. `red`: además, los de las otras máquinas, del registro del bus."""
+    from telar import bandeja, perfil
     from telar import bus as mod_bus
     from telar import estado as mod_estado
-    from telar import perfil
     from telar.ordenes import _comun
 
     orden = orden or mod_estado.Orden.MUX.value
@@ -172,11 +185,57 @@ def hilos(ctx, *, vivos: bool = False, red: bool = False, con_ficha: bool = True
                   for h in lista],
     }
     _con_mundo(datos["hilos"], ctx)
+    _con_proyecto(datos["hilos"], ctx, tel)
     _con_alcance(datos["hilos"], ctx)
+    # al final: mira lo que las de arriba dijeron de cada uno
+    bandeja.poner(ctx, datos["hilos"], tel.estado)
+    if not vivos:
+        datos["trabajos"] = _trabajos(ctx, tel.estado, datos["hilos"])
     if red:
         otras, maquinas, aviso_red = _red(ctx)
         datos.update(otras_maquinas=otras, maquinas=maquinas, aviso_red=aviso_red)
     return Hilos(**datos)
+
+
+def _trabajos(ctx, est, filas: list[dict]) -> dict[str, dict]:
+    from telar import trabajos
+
+    try:
+        return trabajos.de_cada(ctx, est, filas)
+    except Exception:  # noqa: BLE001 - sin poder leerlos, la lista de hilos sale igual
+        return {}
+
+
+def con_bandeja(ctx, tel, solo=None) -> list[dict]:
+    """Los hilos de aquí con su máquina y dónde van en la bandeja, sin lo demás de la lista. `solo`: esos nombres."""
+    from telar import bandeja
+    from telar import bus as mod_bus
+    from telar.ordenes import _comun
+
+    aqui = mod_bus.maquina(ctx.config)
+    filas = [_con_maquina(_comun.json_hilo(h, tel, con_ficha=False), aqui) for h in tel.hilos if solo is None or h.nombre in solo]
+    _con_alcance(filas, ctx)
+    bandeja.poner(ctx, filas, tel.estado)
+    return filas
+
+
+def trabajos_de(ctx, tel) -> dict[str, dict]:
+    """tarea → el hilo que la tiene (`Hilos.trabajos`), para una lista de tareas: mira solo los hilos nombrados."""
+    from telar import trabajos
+
+    try:
+        nombrados = {t["hilo"] for t in trabajos.juntos(ctx.config, tel.estado).values() if not t["fin"]}
+        return _trabajos(ctx, tel.estado, con_bandeja(ctx, tel, nombrados)) if nombrados else {}
+    except Exception:  # noqa: BLE001 - la lista de tareas sale igual
+        return {}
+
+
+def con_trabajo(ctx, tel, filas: list[dict]) -> None:
+    """Le suma a cada fila de una lista de tareas el hilo que la tiene (`trabajo`), si alguno: una lectura para todas."""
+    de = trabajos_de(ctx, tel)
+    for f in filas if de else ():
+        if t := de.get(str(f.get("direccion") or "")):
+            f["trabajo"] = t
 
 
 def _con_mundo(hilos: list[dict], ctx) -> None:
@@ -189,6 +248,18 @@ def _con_mundo(hilos: list[dict], ctx) -> None:
     k = mundos.Clasificador(ctx, hilos={(str(h["nombre"]), ""): h for h in hilos})
     for h in hilos:
         h["mundo"] = k.de_hilo(str(h["nombre"]))
+
+
+def _con_proyecto(hilos: list[dict], ctx, tel) -> None:
+    """Le suma a cada hilo su unidad (`proyecto`) y si va sin ninguna (`sin_proyecto`), telar.hilo_proyecto."""
+    from telar import hilo_proyecto
+
+    try:
+        de_cada = hilo_proyecto.de_todos(ctx, tel)
+    except Exception:  # noqa: BLE001 - un perfil o un estado que no se lee no deja sin lista: ninguno lo dice
+        return
+    for h in hilos:
+        h.update(de_cada.get(str(h["nombre"]), {}))
 
 
 def _con_alcance(hilos: list[dict], ctx) -> None:

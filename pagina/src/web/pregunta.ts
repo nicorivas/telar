@@ -1,5 +1,5 @@
 // Lo que el agente le pregunta a la persona con opciones (en Claude Code, la herramienta AskUserQuestion), en la vista
-// conversación (web/conversacion.ts): pendiente, como un formulario en el pie de la vista, en el lugar de la caja; ya
+// conversación (web/conversacion.ts): pendiente, como un formulario en el pie de la vista, en el lugar de las teclas; ya
 // cerrada, como un registro en la conversación de qué se preguntó y qué se respondió.
 //
 // La pregunta llega en la conversación (`/api/hilos/leer`), en el mensaje de la herramienta (`pregunta`): cada una con

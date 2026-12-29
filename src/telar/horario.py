@@ -9,7 +9,8 @@ entero), «lun,mié,vie 8:30-12», «20:00-23:00» (todos los días), «todos».
 más, con o sin tilde. Un tramo cuya hora de fin es menor que la de inicio pasa la medianoche: «vie 22:00-2:00» es la
 noche del viernes y la madrugada del sábado. Lo que no se entiende es un ValueError con lo que se esperaba.
 
-Qué mundo rige a cada hora lo calcula la página, con la hora del navegador (pagina/src/componentes/modos-mundos.ts,
+Qué mundo rige a cada hora lo calcula la página, con la hora del navegador; `rige` es la misma cuenta aquí, para quien
+pregunta sin una página a la vista (telar.mundos.segun_horario). La de la página (pagina/src/componentes/modos-mundos.ts,
 `mundoAhora`, con la misma gramática): aquí se valida y se entrega lo declarado. Si dos horarios se pisan, a esa hora no
 rige ninguno de los dos (rige el de `fuera`): `choques` dice dónde, para no escribirlos (⚙ mundos) y para que doctor lo
 avise en lo que ya está escrito (la misma cuenta que `choques` de pagina/src/componentes/horario-editor.ts).
@@ -25,7 +26,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-__all__ = ["Tramo", "leer_tramo", "leer_horario", "intervalos", "choques", "decir_choque", "hora"]
+__all__ = ["Tramo", "leer_tramo", "leer_horario", "intervalos", "choques", "decir_choque", "hora", "rige"]
 
 #: los días por su nombre entero, desde el domingo (0), como `getDay` de la página
 DIAS = ("domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado")
@@ -136,6 +137,12 @@ def intervalos(t: Tramo) -> list[tuple[int, int]]:
             siguiente = ((d + 1) % 7) * DIA_ENTERO
             salida.append((siguiente, siguiente + t.hasta))
     return salida
+
+
+def rige(tramos, ahora) -> bool:
+    """Si alguno de esos tramos contiene ese momento (un `datetime`, en la hora de esta máquina)."""
+    minuto = (ahora.isoweekday() % 7) * DIA_ENTERO + ahora.hour * 60 + ahora.minute
+    return any(a <= minuto < b for t in tramos or () for a, b in intervalos(t))
 
 
 def choques(por_mundo: dict) -> list[dict]:

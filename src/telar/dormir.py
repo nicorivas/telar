@@ -344,6 +344,13 @@ def _llamadas(archivo: Path) -> list[tuple[float, str, dict]]:
     return salida
 
 
+def prompts_programados(archivo: Path) -> set[str]:
+    """Los prompts que la conversación dejó programados alguna vez (ScheduleWakeup, CronCreate): los que Claude Code le
+    manda solo cuando suenan. También los de un cron ya borrado: pudo sonar antes."""
+    return {p for _, cual, entrada in _llamadas(archivo) if cual != "CronDelete"
+            and (p := str(entrada.get("prompt") or "").strip())}
+
+
 def programado(archivo: Path | None, desde: float, ahora: float) -> str:
     """Lo que la conversación dejó programado para más tarde y sigue pendiente: un ScheduleWakeup (un `/loop` sin
     intervalo) que todavía no suena, o un cron de la sesión (CronCreate, `/loop 5m`) que no se borró. Solo cuenta lo
@@ -849,8 +856,9 @@ def _carpeta_hilo(config, est, hilo: str) -> Path | None:
     relativa = est.vinculos().get(hilo, "")
     if not relativa:
         return None
-    carpeta = Path(config.raiz) / relativa
-    return carpeta if carpeta.is_dir() else None
+    from telar import hilo_unidad
+
+    return hilo_unidad.carpeta(config, Path(config.raiz) / relativa)
 
 
 def _panel_de(mux, hilo: str, preferido: str = ""):
@@ -1081,17 +1089,21 @@ def _capturar(mux, panel: str) -> str | None:
 
 # ── el paso del nodo ──────────────────────────────────────────────────────────
 
-def mirar(config, tel, ahora: float | None = None, *, tabla=None, vistos=None) -> list[str]:
+def mirar(config, tel, ahora: float | None = None, *, tabla=None, vistos=None, unidades=None) -> list[str]:
     """El paso del nodo, cada 30 s: ordena lo anotado de los que duermen (`ordenar`), cierra los efímeros que terminaron
-    (telar.efimeros) y duerme a los hilos de aquí que llevan `dormir_tras` quietos y que ninguna regla protege
-    (`por_que_no`). Devuelve lo que pasó, una línea por hilo, para su registro. Con `dormir_tras` 0, no duerme a
+    (telar.efimeros), archiva al hilo de proyecto que lleva días quieto (telar.archivar; `unidades`, la función que da las
+    del perfil: sin ella, a ninguno), archiva la entrada muerta que quedó en el registro (`archivar.mirar_muertas`) y duerme a
+    los hilos de aquí que llevan `dormir_tras` quietos y que ninguna regla
+    protege (`por_que_no`). Devuelve lo que pasó, una línea por hilo, para su registro. Con `dormir_tras` 0, no duerme a
     nadie."""
-    from telar import efimeros
+    from telar import archivar, efimeros
 
     ahora = ahora if ahora is not None else time.time()
     cambios = ordenar(config, tel, tabla=tabla)
     # antes de dormir: un efímero que terminó no se duerme, se cierra (telar.efimeros), con `dormir_tras` o sin él
     cambios += efimeros.mirar(config, tel, ahora, tabla=tabla, vistos=vistos)
+    cambios += archivar.mirar(config, tel, ahora, unidades=unidades, tabla=tabla, vistos=vistos)
+    cambios += archivar.mirar_muertas(config, tel, ahora)
     tras = config.hilos.dormir_tras
     if tras <= 0 or getattr(tel, "mux", None) is None:
         return cambios

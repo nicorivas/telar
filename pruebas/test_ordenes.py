@@ -17,6 +17,7 @@ import unittest
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from comun import EJEMPLO, Prueba  # noqa: E402  (pone src/ en el camino)
 
@@ -46,6 +47,15 @@ class Orden(Prueba):
         codigo, salida, error = self.correr(*argv)
         self.assertEqual(codigo, 0, f"{argv} falló: {error}")
         return json.loads(salida)
+
+    def con_conversacion(self, hilo: str) -> None:
+        """Una conversación que se puede retomar en ese hilo, como si su agente la hubiera dejado en disco."""
+        from telar import hilo_unidad
+
+        antes = hilo_unidad.se_retoma
+        parche = mock.patch.object(hilo_unidad, "se_retoma", side_effect=lambda ctx, c: c.hilo == hilo or antes(ctx, c))
+        parche.start()
+        self.addCleanup(parche.stop)
 
     def vincular_faro(self) -> None:
         codigo, _, error = self.correr("vincular", "proyectos/faro", "--hilo", "faro")
@@ -83,7 +93,8 @@ class Hilos(Orden):
     def test_el_json_trae_las_claves_del_contrato(self):
         datos = self.json_de("hilos", "--json")
         self.assertEqual(
-            set(datos), {"sesion", "maquina", "viva", "raiz", "multiplexor", "aviso", "ciego", "orden", "clientes", "hilos"}
+            set(datos), {"sesion", "maquina", "viva", "raiz", "multiplexor", "aviso", "ciego", "orden", "clientes", "hilos",
+                         "trabajos"}
         )
 
     def test_sin_ficha_no_lee_documentos(self):
@@ -351,7 +362,6 @@ class Pendientes(Orden):
 
 class Hoy(Orden):
     def test_otro_dia_pide_la_agenda_de_esa_fecha(self):
-        from unittest import mock
 
         from telar import config as mod_config
         from telar.ordenes import pendientes as orden_pendientes
@@ -542,7 +552,6 @@ class HilosRed(unittest.TestCase):
         return N(config=N(bus=N(url=url)))
 
     def test_deja_fuera_los_de_esta_maquina_y_pone_los_de_las_otras(self):
-        from unittest import mock
         from telar import bus as mod_bus
         from telar.ordenes import hilos
         registro = {"Telar": {"nombre": "Telar", "maquina": "laptop", "vivo": True, "atencion": "espera"},
@@ -556,7 +565,6 @@ class HilosRed(unittest.TestCase):
         self.assertEqual(aviso, "")
 
     def test_sin_bus_o_con_el_bus_caido_avisa_y_no_revienta(self):
-        from unittest import mock
         from telar import bus as mod_bus
         from telar.ordenes import hilos
         self.assertIn("no hay bus", hilos._red(self.ctx(url=""))[2])
@@ -584,6 +592,10 @@ class Proyectos(Orden):
 
     def test_dice_que_hilo_tiene_cada_una(self):
         self.vincular_faro()
+        # vinculado y cerrado, sin una conversación que retomar: abrirla le abre uno nuevo, así que no tiene el suyo
+        faro = next(p for p in self.json_de("proyectos", "--json")["proyectos"] if p["ruta"] == "proyectos/faro")
+        self.assertEqual((faro["hilo"], faro["vivo"], faro["hilo_en"]), ("", False, ""))
+        self.con_conversacion("faro")
         datos = self.json_de("proyectos", "--json")
         faro = next(p for p in datos["proyectos"] if p["ruta"] == "proyectos/faro")
         self.assertEqual(faro["hilo"], "faro")
@@ -1389,7 +1401,7 @@ internos: [Taller]
         # ya en la nueva: un programa (el conjunto, sin programa) y dos que dicen ser de él
         unidad("operacion/iniciativas/club-lectura", "Club de lectura", "estado: en curso\npeso: alto\n")
         unidad("operacion/iniciativas/canales", "Canales del club", "programa: club-lectura\ndueno: Ana\npeso: medio\n"
-               'proxima_decision: "¿Abrimos el canal de novedades?"\nestado: piloto\n')
+               'nota: "¿Abrimos el canal de novedades?"\nestado: piloto\n')
         unidad("operacion/iniciativas/boletin", "Boletín", "programa: club-lectura\n")
         # una suelta
         unidad("operacion/iniciativas/inventario", "Inventario anual", "dueno: Bruno\nestado: por partir\n")
@@ -1418,7 +1430,7 @@ internos: [Taller]
         por_ruta = {p["ruta"]: p for p in self.json_de("proyectos", "--json")["proyectos"]}
         canales = por_ruta["operacion/iniciativas/canales"]
         self.assertEqual(canales["frontmatter"], {"programa": "club-lectura", "dueno": "Ana", "peso": "medio",
-                                                  "proxima_decision": "¿Abrimos el canal de novedades?", "estado": "piloto"})
+                                                  "nota": "¿Abrimos el canal de novedades?", "estado": "piloto"})
         self.assertEqual(por_ruta["operacion/iniciativas/club-lectura"]["frontmatter"].get("programa"), None)
         self.assertEqual(por_ruta["operacion/proyectos/muelle"]["area"], "Norte")
 
@@ -1435,6 +1447,8 @@ internos: [Taller]
     def test_un_hilo_vinculado_a_la_carpeta_vieja_sigue_y_la_nueva_se_vincula_aparte(self):
         self.correr("hilo", "vincular", "operacion/proyectos/club-lectura", "--hilo", "club-lectura")
         self.correr("hilo", "vincular", "operacion/iniciativas/club-lectura", "--hilo", "club-lectura-nuevo")
+        self.con_conversacion("club-lectura")
+        self.con_conversacion("club-lectura-nuevo")
         por_ruta = {p["ruta"]: p for p in self.json_de("proyectos", "--json")["proyectos"]}
         self.assertEqual(por_ruta["operacion/proyectos/club-lectura"]["hilo"], "club-lectura")
         self.assertEqual(por_ruta["operacion/iniciativas/club-lectura"]["hilo"], "club-lectura-nuevo")

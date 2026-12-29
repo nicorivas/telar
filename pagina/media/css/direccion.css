@@ -1,0 +1,23 @@
+/* Una dirección (componentes/direccion.ts): el ícono de su clase, el tipo y el id, en una línea, en su suelo (--direccion-fondo):
+   una pieza que se reconoce aparte de lo que la rodea. El ícono y el tipo, tenues; el id, en el texto. Si no cabe, se corta el
+   id con «…» y la dirección entera va en el globo. Sin esquinas redondeadas ni otro tamaño de letra: el suelo la aparta. */
+
+.direccion {
+  display: inline-flex;
+  align-items: center;
+  gap: 0 .5ch;
+  min-width: 0;
+  max-width: 100%;
+  height: 1lh;
+  padding-inline: .5ch .75ch;
+  overflow: hidden;
+  background: var(--direccion-fondo);
+  white-space: nowrap;
+}
+
+.direccion-icono { flex: none; color: var(--direccion-icono); }
+.direccion-tipo { flex: none; color: var(--direccion-tipo); }
+/* el tipo y el id se leen juntos, sin aire entre ellos: `tarea:T18` */
+.direccion-tipo + .direccion-id { margin-inline-start: -.5ch; }
+.direccion-id { min-width: 0; overflow: hidden; color: var(--direccion-id); text-overflow: ellipsis; }
+.direccion-maquina { color: var(--direccion-tipo); }

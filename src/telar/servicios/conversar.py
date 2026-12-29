@@ -1,6 +1,6 @@
 """Conversar sobre lo que se mira en la página: una lectura, una tarea, un proyecto (docs/contratos.md, «POST /conversar»).
 
-La barra de mensaje del pie de lo elegido tiene un destino «conversar»: preguntar, comentar o pensar con un agente sobre lo
+La barra de mensaje de la página tiene un destino «conversar»: preguntar, comentar o pensar con un agente sobre lo
 que se está leyendo, y ver lo que contesta ahí mismo, en un panel sobre la barra (pagina/src/web/conversar.ts).
 
 - **La primera vez** se abre un hilo nuevo, propio de esa conversación, con el agente de siempre (`[agente]`), en la

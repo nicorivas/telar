@@ -748,7 +748,7 @@ class LaConfiguracion(Prueba):
         self.assertEqual(mod_config.desde_dict({"resultados": {"x": {"en": "telar", "pasadas": "libre"}}}).resultados[0].pasadas, "libre")
         # sin `aparece`: pasadas solo puede ser un resultado por día
         self.assertEqual(mod_config.desde_dict({"vistas": {"y": {"en": "telar", "pasadas": "libre"}}}).resultados[0].pasadas, "libre")
-        with self.assertRaisesRegex(mod_config.ErrorDeConfig, r"vistas\.pulso\.pasadas: pulso o libre; llegó 'otro'"):
+        with self.assertRaisesRegex(mod_config.ErrorDeConfig, r"vistas\.pulso\.pasadas: pulso, ciclo o libre; llegó 'otro'"):
             mod_config.desde_dict({"vistas": {"pulso": {"carpeta": "/a", "pasadas": "otro"}}})
         # doctor lo devuelve en la forma nueva, y leída da lo mismo
         from telar.vistas import como_vista

@@ -74,6 +74,11 @@ def obtener(cfg: ConfigProveedor) -> Fuente:
     return fabrica(cfg)  # type: ignore[operator]
 
 
+class Reparo(str):
+    """Una falla que preguntar de nuevo no arregla (un archivo que no se entiende): se dice como las demás, y lo consultado se
+    guarda igual (telar.alla) y sirve para lo que cambió (telar.servicios.hoy.filas_de)."""
+
+
 def consultar(proveedores: list[ConfigProveedor], dia: date) -> tuple[list[Item], list[str]]:
     """Consulta a todos los proveedores encendidos.
 
@@ -91,6 +96,7 @@ def consultar(proveedores: list[ConfigProveedor], dia: date) -> tuple[list[Item]
             # lo que salió pero con reparos (el calendario de una copia vieja, sin red): se dice como falla
             if getattr(fuente, "aviso", ""):
                 fallas.append(f"{cfg.nombre}: {fuente.aviso}")
+            fallas += [Reparo(f"{cfg.nombre}: {r}") for r in getattr(fuente, "reparos", ())]
         except ErrorDeProveedor as e:
             fallas.append(f"{cfg.nombre}: {e}")
         except Exception as e:  # un proveedor ajeno no tiene por qué ser prolijo

@@ -104,7 +104,7 @@ def _de_tareas(ctx, unidades: set[str], fallas: list[str]):
     dadas = {(i.proveedor, i.id) for i in items}
     items = [*items, *(i for i in propias if (i.proveedor, i.id) not in dadas)]
     for item in items:
-        if item.clase != "tarea" or item.cuando is None or (item.datos or {}).get("hecha"):
+        if item.clase != "tarea" or item.cuando is None or (item.datos or {}).get("hecha") or (item.datos or {}).get("algun_dia"):
             continue
         dia = item.cuando.date()
         carpeta = _carpeta_de(str((item.datos or {}).get("origen") or ""))

@@ -194,7 +194,7 @@ def _dia(clave: str, cuerpo: dict, donde: str, falla: Falla, dice) -> Resultado:
         from telar.pasadas import ESQUEMAS
 
         if valores["pasadas"] not in ESQUEMAS:
-            raise falla("pasadas", f"{' o '.join(ESQUEMAS)}; llegó {valores['pasadas']!r}")
+            raise falla("pasadas", f"{', '.join(ESQUEMAS[:-1])} o {ESQUEMAS[-1]}; llegó {valores['pasadas']!r}")
     if valores["prefijo"] and not re.fullmatch(r"[\w.-]+", valores["prefijo"]):
         raise falla("prefijo", f"letras, números, «-», «_» o «.», sin «/»; llegó {valores['prefijo']!r}")
     if not valores["carpeta"] and not valores["en"]:

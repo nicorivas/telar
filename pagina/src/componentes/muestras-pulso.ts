@@ -177,3 +177,52 @@ export function diaDeMuestra(dia = '', ahora = Date.now()): JsonDelDia {
         .map((p, i) => (de === hoy && i === 0 ? p : { ...p, sin_ver_en: [] }));
     return { ok: true, clave: 'pulso', nombre: 'pulso', esquema: 'pulso', dia: de, dias, visto: m.visto, vistos: {}, pasadas };
 }
+
+/** Dos noches de un ciclo sin ver, como las da `GET /resultados/ciclo/visto`: la última es una prueba, con una fuente que falló,
+ *  hallazgos en dos carpetas y casillas en tres (una con muchas: plegada), y algo de cada mundo; la de antes, solo hallazgos. */
+export function cicloDeMuestra(ahora = Date.now()): JsonSinVer & { pasadas: JsonPasada[]; total: number } {
+    const hoy = hoyLocal(ahora);
+    const d = new Date(`${hoy}T12:00:00`);
+    d.setDate(d.getDate() - 1);
+    const ayer = hoyLocal(d.getTime());
+    const hallazgo = (carpeta: string, id: string, motivo: string, mundo = 'trabajo', archivo = `tareas/${id}.md`) =>
+        ({ archivo: `${carpeta}/${archivo}`, id, comprobacion: 1, motivo, mundo });
+    const casilla = (carpeta: string, linea: number, texto: string, mundo = 'trabajo') => ({ carpeta, archivo: `${carpeta}/README.md`, linea, texto, mundo });
+    const comun = { modo: 'noche', esquema: 'ciclo', decisiones: [], hechos: [], tareas: { nuevas: [], avanzadas: [], cerradas: [] }, borradores: [] };
+    const pasadas: JsonPasada[] = [
+        {
+            ...comun, id: `${hoy}T03:10`, termino: `${hoy}T03:40`, seco: true,
+            fuentes: [
+                { fuente: 'tareas', llegaron: 1, archivados: 0, error: '', nota: '18.8s', mundo: 'trabajo' },
+                { fuente: 'respaldo', llegaron: 0, archivados: 0, error: 'el disco del respaldo no estaba montado', mundo: 'trabajo' },
+                { fuente: 'validacion-tareas', llegaron: 16, archivados: 0, error: '', nota: '4 hallazgos, 12 casillas sin tarea, 84 tareas revisadas', mundo: 'trabajo' },
+            ],
+            validacion_tareas: {
+                hallazgos: [
+                    hallazgo('proyectos/faro', 'far-0a35', 'no dice `cierra_cuando`'),
+                    hallazgo('proyectos/faro', 'far-02c1', 'línea 9: el índice nombra far-02c1, que ya está cerrada', 'trabajo', 'README.md'),
+                    hallazgo('proyectos/molino', 'mol-77aa', 'la tiene una persona, y no dice qué le impide a un agente hacerla (impedimento)'),
+                    hallazgo('casa/huerto', 'hue-1b2c', 'no dice `sobre`', 'personal'),
+                ],
+                casillas: [
+                    casilla('casa/vivero', 8, 'Regar los almácigos', 'personal'),
+                    casilla('proyectos/faro', 21, 'Cambiar la lámpara'),
+                    casilla('proyectos/faro', 22, 'Medir la torre'),
+                    ...['Pedir el presupuesto', 'Medir el aspa', 'Engrasar el eje', 'Revisar la tolva', 'Contar los sacos', 'Limpiar el canal',
+                        'Pintar la puerta', 'Cambiar la correa', 'Barrer la entrada'].map((t, i) => casilla('proyectos/molino', 12 + i, t)),
+                ],
+            },
+            mundos: ['trabajo', 'personal'], mundos_cambios: ['trabajo', 'personal'], sin_ver_en: ['trabajo', 'personal'],
+        },
+        {
+            ...comun, id: `${ayer}T03:10`, termino: `${ayer}T03:38`,
+            fuentes: [{ fuente: 'validacion-tareas', llegaron: 1, archivados: 0, error: '', nota: '1 hallazgo, 84 tareas revisadas', mundo: 'trabajo' }],
+            validacion_tareas: { hallazgos: [hallazgo('proyectos/faro', 'far-0a35', 'no dice `cierra_cuando`')], casillas: [] },
+            mundos: ['trabajo'], mundos_cambios: ['trabajo'], sin_ver_en: ['trabajo'],
+        },
+    ];
+    return {
+        ok: true, clave: 'ciclo', nombre: 'ciclo nocturno', esquema: 'ciclo', visto: {}, vistos: {}, total: 2, con_cambios: 2,
+        por_mundo: { trabajo: 2, personal: 1 }, ultimas: { '': `${hoy}T03:10`, trabajo: `${hoy}T03:10`, personal: `${hoy}T03:10` }, pasadas,
+    };
+}

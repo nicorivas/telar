@@ -169,6 +169,21 @@ class Dos(Orden):
 
 
 class Leer(Dos):
+    def test_una_lista_mira_una_vez_por_repositorio_y_por_carpeta(self):
+        """Lo que no cambia de una tarea a otra (quién es cada dueño en su repositorio, las unidades del perfil, el
+        proyecto de una carpeta) se mira una vez por lista, no una vez por tarea."""
+        from telar import lectura
+
+        self.escribir({f"casa/obras/proyectos/faro/tareas/far-{i:04x}.md": UNA for i in range(10, 40)})
+        with mock.patch.object(st, "quien_es", wraps=st.quien_es) as quien, \
+                mock.patch.object(st, "_proyecto_de", wraps=st._proyecto_de) as proyecto, \
+                mock.patch.object(lectura, "indice", wraps=lectura.indice) as resolver:
+            tareas, fallas = st.lista_de_carpetas(self.ctx)
+        self.assertEqual(fallas, {})
+        self.assertEqual(len(tareas), 31)
+        self.assertEqual({t.proyecto for t in tareas}, {"obras/proyectos/faro"})
+        self.assertEqual((quien.call_count, proyecto.call_count, resolver.call_count), (1, 1, 1))
+
     def test_se_suman_a_las_de_la_carpeta_unica(self):
         self.assertEqual(self.ids(), ["T7", "far-3f9a"])
         t = st.obtener(self.ctx, "far-3f9a")
@@ -714,6 +729,113 @@ class Validar(Dos):
         self.assertIn("no respondió", r.sin_comprobar[0])
 
 
+class CasillasSueltas(Dos):
+    """Donde las tareas tienen su archivo, una casilla abierta sin enlace a una no es una tarea: se avisa, y no es una falla."""
+
+    README = """# Molino
+
+- [ ] **Medir** el aspa <!-- id: c-aaaaaa -->
+- [x] comprar la tela
+- [>] coser la tela
+- [ ] [Pintar](../faro/tareas/far-3f9a.md)
+- [ ] [Se perdió](tareas/mol-0000.md)
+
+```
+- [ ] un ejemplo
+```
+
+<!-- no son tareas -->
+
+- [ ] el eje gira
+  - [ ] sin ruido
+
+  sigue la lista
+- [ ] el freno agarra
+
+## Después
+
+- [ ] aceitar
+"""
+
+    def sueltas(self, carpeta=""):
+        return {c.carpeta: [(x.archivo.rpartition("/")[2], x.linea, x.texto) for x in c.lista]
+                for c in validar_tareas.casillas(self.ctx, carpeta)}
+
+    def poner(self, texto: str, ruta="molino/README.md") -> None:
+        self.escribir({f"casa/obras/proyectos/{ruta}": texto})
+
+    def test_cuales_y_donde(self):
+        self.poner(self.README)
+        self.poner("- [ ] revisar el viento\n", "molino/HANDOFF.md")
+        self.poner("- [ ] no es de los que se miran\n", "molino/notas.md")
+        molino = [("HANDOFF.md", 1, "revisar el viento"), ("README.md", 3, "Medir el aspa"), ("README.md", 5, "coser la tela"),
+                  ("README.md", 6, "Pintar"), ("README.md", 7, "Se perdió"), ("README.md", 23, "aceitar")]
+        # el molino no tiene `tareas/` todavía, y se dice igual
+        self.assertEqual(self.sueltas("obras/proyectos/molino"), {"obras/proyectos/molino": molino})
+        self.assertEqual(self.sueltas()["obras/proyectos/molino"], molino)
+        self.assertEqual(set(self.sueltas("obras")), {"obras/proyectos/molino", "obras/proyectos/faro"})
+        self.assertEqual(set(self.sueltas("obras/proyectos/faro/tareas")), {"obras/proyectos/faro"})
+        r = validar_tareas.validar(self.ctx, "obras/proyectos/molino")
+        self.assertEqual((r.carpetas, r.hallazgos, r.casillas[0].cuantas), ([], [], 6))
+
+    def test_la_que_enlaza_a_su_tarea_no(self):
+        self.poner("- [ ] [Pintar la torre](tareas/far-3f9a.md) · Faro\n- [ ] ver [esta](./tareas/far-3f9a.md#historia)\n",
+                   "faro/README.md")
+        self.poner("- [ ] [Pintar la torre](../tareas/far-3f9a.md)\n", "faro/reuniones/README.md")
+        self.assertEqual(self.sueltas("obras/proyectos/faro"), {})
+
+    def test_la_marca_vale_solo_para_la_lista_que_sigue(self):
+        marca = mod.MARCA_NO_TAREAS
+        for texto, quedan in ((f"{marca}\n- [ ] una\n- [ ] dos\n", []), (f"{marca}\n\nAntes de abrir:\n\n- [ ] una\n", ["una"]),
+                              (f"{marca}\n- [ ] una\n\nOtra:\n\n- [ ] dos\n", ["dos"]),
+                              (f"{marca}\n- [ ] una\n  ```\n  algo\n  ```\n- [ ] dos\n", []),
+                              (f"```\n{marca}\n```\n- [ ] una\n", ["una"]), ("<!-- No son tareas -->\r\n- [ ] una\r\n", [])):
+            with self.subTest(texto):
+                self.poner(texto)
+                self.assertEqual([t for *_, t in self.sueltas("obras/proyectos/molino").get("obras/proyectos/molino", [])], quedan)
+
+    def test_sin_tareas_de_carpeta_no_dice_nada(self):
+        self.escribir({"casa/docs/README.md": "- [ ] un pendiente de siempre\n", "casa/README.md": "- [ ] otro\n"})
+        self.assertEqual([c for c in self.sueltas() if not c.startswith("obras")], [])
+        self.assertEqual(self.sueltas("docs"), {})
+        # ni en las carpetas que la declaración no nombra
+        self.poner(self.README)
+        self.escribir({"casa/obras/.telar/tareas.yaml": "version: 1\ncarpetas: [proyectos/faro/tareas]\n"})
+        self.assertEqual(set(self.sueltas()), {"obras/proyectos/faro"})
+        (self.obras / ".telar" / "tareas.yaml").unlink()
+        self.assertEqual(self.sueltas(), {})
+
+    def test_la_orden_avisa_y_sale_con_0(self):
+        import json
+
+        self.poner("- [ ] " + "medir el aspa " * 12 + "\n")
+        self.poner("# Faro\n", "faro/README.md")
+        codigo, salida, _ = self.correr("tareas", "validar", "obras")
+        self.assertEqual(codigo, 0)
+        self.assertIn("1 casilla abierta sin su tarea en 1 carpeta.", salida)
+        self.assertIn("README.md:1  medir el aspa", salida)
+        codigo, salida, _ = self.correr("tareas", "validar", "obras", "--json")
+        (c,) = json.loads(salida)["casillas"]
+        self.assertEqual((codigo, c["carpeta"], c["cuantas"]), (0, "obras/proyectos/molino", 1))
+        self.assertEqual((c["lista"][0]["archivo"], c["lista"][0]["linea"]), ("obras/proyectos/molino/README.md", 1))
+        self.assertLessEqual(len(c["lista"][0]["texto"]), validar_tareas.LARGO)
+        self.assertTrue(c["lista"][0]["texto"].endswith("…"))
+
+    def test_el_doctor_tambien_lo_dice(self):
+        from telar.ordenes import doctor
+
+        def avisos():
+            return [r for r in doctor._tareas_de_carpeta(self.ctx) if "casilla" in r["dice"]]
+
+        self.poner("- [ ] medir el aspa\n")
+        self.poner("# Faro\n", "faro/README.md")
+        (r,) = avisos()
+        self.assertEqual(r["estado"], doctor.AVISO)
+        self.assertIn("1 casilla abierta sin su tarea en 1 carpeta", r["dice"])
+        self.poner("# Molino\n")
+        self.assertEqual(avisos(), [])
+
+
 class DeCasillaAArchivo(Dos):
     def a_archivo(self, direccion: str, **params):
         return objetos.hacer(self.ctx, direccion, "a_archivo", params)
@@ -1032,6 +1154,13 @@ class VuelveSolaPorElBus(Dos):
         self.assertEqual(pedidos.tipo(["tarea", "completar", "T7", "--json"], self.ctx), 0)
         self.assertEqual(st.obtener(self.ctx, "far-2222").estado, "espera")
 
+    def test_si_la_otra_no_contesta_se_dan_las_de_aqui_y_se_dice(self):
+        with mock.patch.object(st, "_alla", side_effect=lambda ctx, t: "servidor" if t is not None else ""), \
+                mock.patch.object(st, "_pedir_alla", side_effect=ErrorDeServicio("viven en servidor y no contestó", 502)):
+            r = st.lista(self.ctx)
+        self.assertIn("far-3f9a", [t.id for t in r.tareas])
+        self.assertEqual(r.fallas, {"[tipos.tarea]": "viven en servidor y no contestó"})
+
 
 class IdsDeAntes(Dos):
     """Una tarea que se mudó guarda el id que tenía (`antes: T672`), y por él se la sigue encontrando."""
@@ -1084,6 +1213,22 @@ class IdsDeAntes(Dos):
         self.assertEqual({x["codigo"]: (x["direccion"], x["titulo"]) for x in r.conversacion},
                          {"far-3f9a": ("tarea:far-3f9a", "Pintar la torre: dos manos"), "T672": ("tarea:far-4444", "Pintar la torre: dos manos")})
         self.assertEqual((d["tipo"], d["direccion"]), ("tarea", "tarea:far-4444"))
+
+    def test_telar_codigos_no_busca_lo_que_no_es_una_tarea(self):
+        """Cada código con forma de tarea se buscaba en todas las carpetas de tareas, uno por uno, y la página de la
+        otra máquina lo pide a cada rato: los que no son de ninguna se descartan con los ids de una sola lectura."""
+        from telar.servicios import codigos
+
+        hilo = SimpleNamespace(nombre="Faro", vinculo=None, sesiones=("s1",))
+        mensajes = [{"quien": "agente", "texto": "far-3f9a, T672, " + ", ".join(f"far-{i:04x}" for i in range(100, 140))}]
+        with mock.patch("telar.ordenes._comun.tejer", return_value=SimpleNamespace(estado=SimpleNamespace(vinculos=dict))), \
+                mock.patch("telar.ordenes._comun.resolver", return_value=(hilo, "")), \
+                mock.patch("telar.conversacion.mensajes_del_hilo", return_value=("s1", mensajes, 0)), \
+                mock.patch.object(mod, "buscar", wraps=mod.buscar) as buscar:
+            r = codigos.de_hilo(self.ctx, "Faro")
+        self.assertEqual({x["codigo"] for x in r.conversacion if x.get("direccion")}, {"far-3f9a", "T672"})
+        self.assertNotIn("far-0064", {c.args[1] for c in buscar.call_args_list})
+        self.assertLessEqual(buscar.call_count, 6)
 
 
 def tarea(titulo: str, *, estado: str = "activa", creada: str = "2026-10-01", dueno: str = "Faro") -> str:
@@ -1140,6 +1285,100 @@ class Mover(Dos):
         self.assertTrue((self.faro / "anexo" / "tareas" / "far-3f9a.md").is_file())
         self.assertFalse((self.faro / "tareas" / "far-3f9a.md").exists())
         self.assertEqual(st.obtener(self.ctx, "far-3f9a").archivo, "obras/proyectos/faro/anexo/tareas/far-3f9a.md")
+
+    def test_la_que_vuelve_recupera_su_id(self):
+        original = (self.faro / "tareas" / "far-3f9a.md").read_text()
+        alla = self.mover("far-3f9a", "obras/proyectos/molino")
+        t = self.mover(alla.id, "obras/proyectos/faro", "se deshizo")
+        self.assertEqual((t.id, t.antes, t.sobre), ("far-3f9a", [alla.id], ["proyectos/faro"]))
+        self.assertEqual((self.faro / "tareas" / "far-3f9a.md").read_text().partition("## Historia")[0].replace(f"antes: {alla.id}\n", ""),
+                         original.partition("## Historia")[0])
+        self.assertFalse((self.molino / "tareas" / f"{alla.id}.md").exists())
+        self.assertEqual(st.obtener(self.ctx, alla.id).id, "far-3f9a")  # la de allá la sigue nombrando
+        # y una acción pedida con ese nombre le llega
+        self.assertEqual(st.aplicar(self.ctx, alla.id, "editar", {"prioridad": "P1"}).id, "far-3f9a")
+
+    #: lo que telar no conoce de un archivo: claves, una de varias líneas, un comentario, y una sección después de la historia
+    RARA = ("---\n# lo de la obra\ntitulo: Pintar el muro\ncolor: blanco\nManos: 2\nestado: activa\n{quien}materiales:\n  - cal\n  - agua\n"
+            "{dueno}: Faro\ncreada: 2026-10-01\n---\n\nVa con cal.\n\n\n<!-- medir antes -->\n\n## Historia\n\n- 2026-10-01 [creada] a mano\n\n## Medidas\n\n| alto | 3 |\n")
+    QUIEN = "quien_la_tiene: agente\ncierra_cuando: está pintado\n"
+
+    def lo_ajeno(self, texto: str) -> list[str]:
+        return [x for x in texto.splitlines() if x.startswith(("# lo", "color", "Manos", "materiales", "  -", "<!--", "## Medidas", "| alto"))]
+
+    def test_lo_que_telar_no_conoce_llega_igual_ida_y_vuelta(self):
+        rara = self.RARA.format(quien=self.QUIEN + "sobre: proyectos/faro\n", dueno="dueno")
+        for final in ("\n", "\r\n"):
+            with self.subTest(final=final):
+                archivo = self.faro / "tareas" / "far-aaaa.md"
+                archivo.write_bytes(rara.replace("\n", final).encode())
+                alla = self.mover("far-aaaa", "obras/proyectos/molino")
+                texto = (self.molino / "tareas" / f"{alla.id}.md").read_bytes().decode()
+                self.assertEqual(texto.count("\n"), texto.count(final))
+                self.assertEqual(self.lo_ajeno(texto), self.lo_ajeno(rara))
+                self.assertEqual(len(self.lo_ajeno(rara)), 9)
+                self.assertEqual(self.mover(alla.id, "obras/proyectos/faro").id, "far-aaaa")
+                vuelta = archivo.read_bytes().decode().replace("\r\n", "\n")
+                # igual que antes, línea por línea, salvo por dónde estuvo y las dos mudanzas en su historia
+                self.assertEqual([x for x in vuelta.splitlines() if not x.startswith("antes:") and "[mover]" not in x], rara.splitlines())
+                self.assertEqual(vuelta.count("[mover]"), 2)
+
+    def test_lo_que_telar_no_conoce_llega_de_la_carpeta_unica(self):
+        rara = self.RARA.format(quien="", dueno="dueño")
+        self.escribir({"casa/tareas/T8.md": rara})
+        t = self.mover("T8", "obras/proyectos/molino")
+        texto = (self.molino / "tareas" / f"{t.id}.md").read_text()
+        self.assertEqual(self.lo_ajeno(texto), self.lo_ajeno(rara))
+        self.assertIn("\ndueno: Faro\n", texto)  # las suyas, con el nombre que tienen en un proyecto
+        # la que vive en otra máquina: el texto llega al borrarla
+        self.escribir({"casa/tareas/T8.md": rara})
+        vista = st.TareaConVersion(**{**st.obtener(self.ctx, "T8").model_dump(), "id": "T9"}).model_dump(mode="json")
+        for borrada, aviso in (({"id": "T9", "contenido": rara}, ""), ({"id": "T9"}, "está en el git de servidor")):
+            with self.subTest(aviso=aviso), \
+                    mock.patch.object(st, "_alla", side_effect=lambda ctx, t: "servidor" if t is not None else ""), \
+                    mock.patch.object(st, "_pedir_alla", side_effect=lambda ctx, en, argv, **k: vista if argv[1] == "ver" else borrada):
+                t = self.mover("T9", "obras/proyectos/molino")
+                texto = (self.molino / "tareas" / f"{t.id}.md").read_text()
+                self.assertEqual(self.lo_ajeno(texto), ["<!-- medir antes -->"] if aviso else self.lo_ajeno(rara))
+                self.assertEqual((bool(t.aviso), t.version), (bool(aviso), st.obtener(self.ctx, t.id).version))
+                self.assertIn(aviso, t.aviso)
+
+    def test_si_otra_tomo_su_id_tiene_uno_nuevo(self):
+        alla = self.mover("far-3f9a", "obras/proyectos/molino")
+        self.escribir({"casa/obras/proyectos/faro/tareas/far-3f9a.md": tarea("Otra")})
+        t = self.mover(alla.id, "obras/proyectos/faro")
+        self.assertRegex(t.id, r"^far-[0-9a-f]{4}$")
+        self.assertNotEqual(t.id, "far-3f9a")
+
+    def test_las_unidades_adonde_no_se_muda_ninguna(self):
+        """`sin_tareas` de cada unidad: lo que la página dice antes de elegirla es lo que `mover` rechazaría."""
+        self.escribir({"casa/obras/proyectos/pozo/README.md": "# Pozo\n", "casa/docs/README.md": "# Docs\n",
+                       "casa/obras/archivo/README.md": "---\nprefijo_tareas: arc\n---\n# Archivo\n"})
+        rutas = ["obras/proyectos/faro", "obras/proyectos/molino", "obras/proyectos/faro/anexo", "obras/proyectos/faro/README.md",
+                 "obras/proyectos/pozo", "obras/archivo", "docs"]
+        no = mod.sin_tareas(self.ctx.config, rutas)
+        self.assertEqual(no, {"obras/proyectos/pozo": "falta el prefijo en su README",
+                              "obras/archivo": "su carpeta no lleva tareas", "docs": "su repositorio no lleva tareas"})
+        for ruta in no:
+            with self.subTest(ruta), self.codigo(422):
+                self.mover("far-3f9a", ruta)
+        from telar.servicios import proyectos
+
+        self.assertEqual({p.ruta: getattr(p, "sin_tareas", "") for p in proyectos.lista(self.ctx).proyectos},
+                         {"obras/proyectos/faro": "", "obras/proyectos/molino": "", "obras/proyectos/pozo": no["obras/proyectos/pozo"]})
+
+    def test_su_fila_dice_donde_vive_y_como_se_llamaba(self):
+        from telar.ordenes import _comun, pendientes
+
+        def filas():
+            return {f["id"]: f for f in pendientes.de_proveedores(self.ctx, _comun.tejer(self.ctx), __import__("datetime").date.today())[0]}
+
+        f = filas()
+        self.assertEqual((f["far-3f9a"]["carpeta"], f["far-3f9a"].get("antes")), ("obras/proyectos/faro", None))
+        self.assertNotIn("carpeta", f["T7"])  # la de la carpeta única dice su proyecto: se escribe
+        t = self.mover("far-3f9a", "obras/proyectos/molino")
+        self.assertEqual({k: filas()[t.id][k] for k in ("carpeta", "antes", "proyecto")},
+                         {"carpeta": "obras/proyectos/molino", "antes": ["far-3f9a"], "proyecto": "obras/proyectos/molino"})
 
     def test_desde_la_carpeta_unica(self):
         t = self.mover("T7", "obras/proyectos/molino", "es del molino")
@@ -1426,6 +1665,18 @@ class IndiceEntero(Dos):
         self.assertEqual(len(avisos), 1)
         self.assertIn("merge=telar-indice", json.dumps(avisos, ensure_ascii=False))
         self.escribir({"casa/obras/.gitattributes": "README.md merge=telar-indice\n"})
+        self.assertEqual(doctor._indice_sin_driver(mod.lugares(self.ctx.config)[0]), [])
+
+    def test_doctor_avisa_si_las_tareas_no_marcan_el_suyo(self):
+        from telar.ordenes import doctor
+
+        self.escribir({"casa/obras/.gitattributes": "README.md merge=telar-indice\n"})
+        avisos = doctor._tareas_sin_driver(mod.lugares(self.ctx.config)[0])
+        self.assertEqual(len(avisos), 1)
+        self.assertIn("agrega `**/tareas/*-????.md merge=telar-tarea` al .gitattributes", avisos[0]["arreglo"])
+        # la línea que propone marca las tareas y no el README, venga antes o después de la suya
+        self.escribir({"casa/obras/.gitattributes": "README.md merge=telar-indice\n**/tareas/*-????.md merge=telar-tarea\n"})
+        self.assertEqual(doctor._tareas_sin_driver(mod.lugares(self.ctx.config)[0]), [])
         self.assertEqual(doctor._indice_sin_driver(mod.lugares(self.ctx.config)[0]), [])
 
 

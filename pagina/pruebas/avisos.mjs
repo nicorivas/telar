@@ -404,7 +404,7 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.equal(divergido.nivel, 'falla');
     assert.deepEqual(divergido.acciones.map(a => [a.id, a.texto]), [['sincronizar', '⟳ sincronizar']], 'divergido no se trae');
     assert.match(divergido.detalle, /Faltan: «a» y «b»\. Sin subir: «mío» y 2 más\./);
-    assert.match(divergido.hacer, /rebasar/);
+    assert.match(divergido.hacer, /juntarlos no se hace desde aquí/);
     divergido.acciones[0].hacer();
     assert.deepEqual(sincronizados, ['n'], 'el mismo atajo de su tecla');
     assert.deepEqual(subir.acciones.map(a => a.id), ['sincronizar']);
@@ -422,14 +422,30 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.deepEqual(m.acciones, []);
     const [otro] = R.avisosDeRepos({ ...malo, repos: [{ ...malo.repos[0], arriba_commit: 'def' }] }, () => {}, () => {}, intentos, new Set(), ahora);
     assert.doesNotMatch(otro.detalle, /Al traer/, 'llegó otra cosa arriba: lo de antes ya no vale');
-    // uno que se trae solo ([al_dia] traer): por qué no pudo y lo último que trajo; divergido, solo lo segundo
+    // uno que se trae solo ([al_dia] traer): por qué no pudo y lo último que trajo
     const solo = { traido_solo: { cuando: '2026-11-27T10:15:00', llegaron: 3, desde: 'a1', hasta: 'b2' },
         intento_solo: { cuando: '2026-11-27T11:45:00', estado: 'pisaria', detalle: 'lo que llega cambia a.md', arriba: 'abc' } };
     const conSolo = { ...datos, repos: [repo('equipo', { estado: 'atras', atras: 1, faltan: [c(1, 'x')], ...solo }), repo('notas', { estado: 'divergido', atras: 1, sin_subir: 1, ...solo })] };
     const [s, sd] = R.avisosDeRepos(conSolo, () => {}, () => {}, new Map(), new Set(), ahora);
     assert.match(s.detalle, /No se trajo solo: lo que llega cambia a\.md\. Se trae solo; lo último, 3 commits, hoy a las 10:15\./);
     assert.deepEqual(s.acciones.map(a => a.id), ['traer'], 'el botón sigue');
-    assert.doesNotMatch(sd.detalle, /No se trajo solo/);
+    assert.match(sd.detalle, /No se juntó solo: lo que llega cambia a\.md\./, 'divergido, también dice por qué no');
+    const junto = R.avisosDeRepos({ ...datos, repos: [repo('equipo', { estado: 'atras', atras: 1, faltan: [c(1, 'x')], traido_solo: { ...solo.traido_solo, subidos: 2 } })] }, () => {}, () => {}, new Map(), new Set(), ahora);
+    assert.match(junto[0].detalle, /3 commits, hoy a las 10:15, y subió 2 de aquí\./);
+    const noSubio = R.avisosDeRepos({ ...datos, repos: [repo('equipo', { estado: 'sin-subir', sin_subir: 2, propios: [c(1, 'x')], intento_solo: { ...solo.intento_solo, estado: 'no-subio', detalle: 'arriba no quiso' } })] },
+        () => {}, () => {}, new Map(), new Set(), ahora);
+    assert.match(noSubio[0].detalle, /No se subió solo: arriba no quiso\./);
+    const soloSubio = R.avisosDeRepos({ ...datos, repos: [repo('equipo', { estado: 'atras', atras: 1, faltan: [c(1, 'x')], traido_solo: { ...solo.traido_solo, llegaron: 0, subidos: 2 } })] }, () => {}, () => {}, new Map(), new Set(), ahora);
+    assert.match(soloSubio[0].detalle, /Se trae solo; lo último, subió 2 de aquí, hoy a las 10:15\./);
+    // donde se miran las tareas: solo uno de esta máquina, con tareas, y muy atrás (más de 20, un día, o telar no pudo solo)
+    const viejas = (...repos) => R.copiasViejas({ ...datos, repos }, new Map(), new Set(), ahora);
+    const hoy = { tareas: true, arriba_cuando: '2026-11-27T11:40:00' };
+    assert.deepEqual(viejas(repo('justo', { ...hoy, atras: 20 }), repo('mas', { ...hoy, atras: 21 }), repo('dia', { ...hoy, atras: 1, arriba_cuando: '2026-11-26T08:00:00' }), repo('horas', { ...hoy, atras: 1, arriba_cuando: '2026-11-26T20:00:00' }),
+        repo('sin-tareas', { ...hoy, tareas: false, atras: 99 }), repo('alla', { ...hoy, atras: 99, maquina: 'servidor' }), repo('al-dia', { ...hoy, arriba_cuando: '2026-11-01T08:00:00' })).map(v => v.texto),
+        ['mas está 21 commits atrás: pueden faltar tareas', 'dia está 1 commit atrás: pueden faltar tareas']);
+    const [va] = viejas(repo('mas', { ...hoy, atras: 504 })), [vd] = viejas(repo('mas', { ...hoy, atras: 2, sin_subir: 1, intento_solo: { ...solo.intento_solo, estado: 'choque', detalle: 'choca con lo de aquí: a.md. No toqué nada; esto lo junta la sincronización' } }));
+    assert.deepEqual([va.accion.id, va.porque, vd.accion.id, vd.accion.texto, vd.porque], ['traer', undefined, 'sincronizar', '⟳ sincronizar', 'no se juntó solo: choca con lo de aquí: a.md']);
+    assert.deepEqual(R.copiasViejas({ ...datos, repos: [repo('mas', { ...hoy, atras: 504 })] }, new Map(), new Set(['repos::mas']), ahora).map(v => [v.accion, v.porque]), [[undefined, 'trayendo…']]);
     // el dashboard se relee cuando telar trajo algo entre dos lecturas, no en la primera ni por uno que recién aparece
     const trajo = cuando => ({ ...datos, repos: [repo('equipo', { traido_solo: { ...solo.traido_solo, cuando } })] });
     assert.equal(R.trajoSolo(undefined, trajo('1')), false);
@@ -437,6 +453,7 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.equal(R.trajoSolo(trajo('1'), trajo('2')), true);
     assert.equal(R.trajoSolo({ ...datos, repos: [repo('equipo')] }, trajo('1')), true, 'la primera vez que trae');
     assert.equal(R.trajoSolo({ ...datos, repos: [] }, trajo('1')), false);
+    assert.equal(R.trajoSolo(trajo('1'), { ...datos, repos: [repo('equipo', { traido_solo: { ...solo.traido_solo, cuando: '2', llegaron: 0, subidos: 1 } })] }), false, 'solo subió: nada que releer');
     assert.equal(R.cuandoFue('2026-11-20T08:00:00', ahora), 'el 20-nov a las 08:00');
     // en la franja: con su botón y su globo
     A.soloEstos('repos:', l);

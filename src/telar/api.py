@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from telar import __version__
-from telar import aparte, cambios, vigilancia
+from telar import aparte, cambios, solo_aqui, vigilancia
 from telar.aparte import ContextoDelServicio
 from telar.cli import Contexto
 from telar.decisiones import entregable as mod_entregable
@@ -129,9 +129,11 @@ async def _olvidar_al_cambiar(request: Request, siguiente):
     alla.olvidar()
     try:
         # lo que pide la página lo hace la persona, aunque el servicio se haya abierto desde la terminal de un hilo
-        with cambios.como("persona"):
+        with cambios.como("persona"), solo_aqui.juntar() as marcas:
             r = await siguiente(request)
         r.headers[CABECERA] = _numeros()
+        if marcas:  # los commits que lanzó, que terminan después: la página pregunta cómo quedaron (GET /commits)
+            r.headers[solo_aqui.CABECERA] = ",".join(marcas)
         return r
     finally:
         alla.olvidar()
@@ -142,7 +144,7 @@ async def _olvidar_al_cambiar(request: Request, siguiente):
 #: que escribe, después: la página ya cuenta con lo que ella misma hizo.
 CABECERA = "X-Telar-Cambios"
 #: las lecturas de las que la página sigue los números
-CON_NUMEROS = re.compile(r"/(hoy|hilos|agentes|proyectos|pendientes|esperas|espejos|ventanas|campos/subidas|repos/al-dia|resultados/[^/]+/visto|objetos/[a-z-]+:)")
+CON_NUMEROS = re.compile(r"/(hoy|rutinas|hilos|agentes|proyectos|pendientes|esperas|espejos|ventanas|campos/subidas|repos/al-dia|resultados/[^/]+/visto|objetos/[a-z-]+:)")
 
 
 def _numeros() -> str:
@@ -546,6 +548,14 @@ def get_productos(ctx: Contexto = Depends(contexto)):
     return productos.listar(ctx)
 
 
+@app.get("/rutinas")
+def get_rutinas(ctx: Contexto = Depends(contexto)):
+    """Lo que se repite, y si se hizo (`telar rutinas --json`)."""
+    from telar import rutinas
+
+    return rutinas.listar(ctx)
+
+
 @app.get("/pendientes", response_model=servicio_pendientes.Pendientes)
 async def get_pendientes(response: Response, repo: bool = False, hechos: bool = False, proveedores: bool = False, hilo: str = "",
                          limite: int = 0, mundo: list[str] | None = Query(None), fuera_de_formato: bool = False,
@@ -874,6 +884,8 @@ VERBOS_HILO = ("ver", "vincular", "desvincular", "renombrar", "adoptar", "priori
 class PedidoHilo(BaseModel):
     hilo: str
     valor: str = ""
+    #: con vincular y sin valor: a la carpeta que telar le propone (`propuesta` de `GET /hilos`; telar.vinculo_solo)
+    propuesto: bool = False
     #: con archivar: además, cerrarlo en el multiplexor
     cerrar: bool = False
     #: con archivar: también sus hilos hijos
@@ -883,8 +895,9 @@ class PedidoHilo(BaseModel):
     texto: str = ""
     #: con hijo: el esfuerzo con que arranca su agente (low, medium, high, xhigh); vacío, el de siempre
     esfuerzo: str = ""
-    #: con hijo: que se cierre solo, archivado, cuando termine su trabajo (telar.efimeros)
-    efimero: bool = False
+    #: con hijo: que se cierre solo, archivado, cuando termine su trabajo (telar.efimeros), o que no; sin decirlo, lo de
+    #: `telar hilo hijo`: sí, si el padre es el hilo de un proyecto
+    efimero: bool | None = None
 
 
 class PedidoLlevarHilo(BaseModel):
@@ -967,9 +980,10 @@ def post_hilo(verbo: str, pedido: PedidoHilo, ctx: Contexto = Depends(contexto))
     if verbo not in VERBOS_HILO:
         raise ErrorDeServicio(f"«{verbo}» no se pide por aquí: uno de {', '.join(VERBOS_HILO)}", 422)
     argv = [verbo, *([pedido.valor] if pedido.valor else []), "--hilo", pedido.hilo, *(["--cerrar"] if pedido.cerrar else []),
+            *(["--propuesto"] if pedido.propuesto else []),
             *(["--con-hijos"] if pedido.con_hijos else []), *(["--carpeta", pedido.carpeta] if pedido.carpeta else []),
             *(["--texto", pedido.texto] if pedido.texto else []), *(["--esfuerzo", pedido.esfuerzo] if pedido.esfuerzo else []),
-            *(["--efimero"] if pedido.efimero else [])]
+            *([] if pedido.efimero is None else ["--efimero" if pedido.efimero else "--no-efimero"])]
     return en_proceso.o_falla(en_proceso.correr(ctx, "hilo", argv), f"telar hilo {verbo}")
 
 
@@ -1303,7 +1317,7 @@ def patch_mundos(pedido: PedidoFuera, ctx: Contexto = Depends(contexto)) -> dict
 
 
 class PedidoFueraDeSuMundo(BaseModel):
-    #: qué pasa con el agente con otro mundo puesto: al-final (el de fábrica), esconder o ver (telar.agentes.FUERAS)
+    #: qué pasa con el agente con otro mundo puesto: esconder (el de fábrica) o ver (telar.agentes.FUERAS)
     fuera_de_su_mundo: str
 
 
@@ -1312,7 +1326,7 @@ def put_agente_fuera(clave: str, pedido: PedidoFueraDeSuMundo, ctx: Contexto = D
     """Qué pasa con un agente residente fuera de su mundo (⚙ mundos, la grilla de los agentes): escribe
     `fuera_de_su_mundo` en su agente.toml (el de fábrica quita la línea; lo demás del archivo queda igual) y lo
     commitea y lo sube al rato, solo ese archivo (telar.temas.subir_luego), para que valga en todas las máquinas. 404 si
-    no hay un agente con esa carpeta aquí; 422 con un valor que no es al-final, esconder ni ver."""
+    no hay un agente con esa carpeta aquí; 422 con un valor que no es esconder ni ver."""
     import socket
 
     from telar import agentes as mod_agentes
@@ -1416,7 +1430,7 @@ def post_mundo_nombre(nombre: str, pedido: PedidoNombre, ctx: Contexto = Depends
 
 @app.patch("/mundos/{nombre}")
 def patch_mundo(nombre: str, pedido: PedidoAjustes, ctx: Contexto = Depends(contexto)) -> dict:
-    """Cambiar algunos campos de un mundo (horario, color, tema, arte, modos, etiquetas, rutas) sin tocar los demás; vacío o
+    """Cambiar algunos campos de un mundo (horario, color, tema, arte, interlocutor, modos, etiquetas, rutas) sin tocar los demás; vacío o
     null quita la línea (sin modos, el mundo los tiene todos). Va a la raíz, para todas las máquinas
     (`<raiz>/.telar/mundos.toml`, telar.mundos_raiz), y sale de la configuración de esta si estaba; una ruta absoluta queda en la
     de esta. Lo que no se leería (una ruta o una etiqueta que ya es de otro, un tema o un modo que no existe, un horario que
@@ -2091,7 +2105,8 @@ def post_agentes_restaurar(pedido: PedidoAgente, ctx: Contexto = Depends(context
 
 @app.get("/agentes/eliminados")
 def get_agentes_eliminados(ctx: Contexto = Depends(contexto)) -> dict:
-    """Los agentes eliminados que se pueden traer de vuelta."""
+    """Los agentes eliminados que se pueden traer de vuelta, cada uno con su `mundo` ("" sin clasificar): la página no
+    nombra a uno de otro mundo que el puesto."""
     from telar import agentes as mod_agentes
 
     return {"eliminados": mod_agentes.eliminados(ctx.config)}
@@ -2560,7 +2575,7 @@ async def get_objeto(direccion: str, response: Response, todas: bool = False, lu
                      mundo: list[str] | None = Query(None), proyecto: str = "", area: str = "", dueno: str | None = None,
                      vence_hasta: str = "", hilo: str = "", fuera_de_formato: bool = False, sin_marca: bool = False,
                      enteras: bool = False, impedimento: str = "", inferidas: bool = False, mias: bool = False,
-                     proximas: bool = False, limite: int = 0,
+                     proximas: bool = False, algun_dia: bool = False, limite: int = 0,
                      ctx: Contexto = Depends(contexto)):
     """Un objeto por su dirección (`tarea:T366`, `hilo:Telar`…): sus campos, enlaces y acciones. Un tipo solo (`tarea:`,
     o `tarea`) es la colección: los suyos, si el tipo sabe listarlos (`telar objeto tarea:`), con los filtros que
@@ -2581,7 +2596,7 @@ async def get_objeto(direccion: str, response: Response, todas: bool = False, lu
     opciones = dict(tipo=direccion, limite=limite, todas=todas, lugar=lugar, mundos=tuple(mundo or ()), proyecto=proyecto,
                     area=area, dueno=dueno, vence_hasta=vence_hasta, hilo=hilo, fuera_de_formato=fuera_de_formato,
                     sin_marca=sin_marca, enteras=enteras, impedimento=impedimento, inferidas=inferidas, mias=mias,
-                    proximas=proximas)
+                    proximas=proximas, algun_dia=algun_dia)
     if lugar == "casilla" or fuera_de_formato or sin_marca:
         return await aparte.correr("objetos", ctx, **opciones)
     return await asyncio.to_thread(objetos.listar, ctx, **opciones)
@@ -2651,6 +2666,31 @@ def post_objeto_campo(direccion: str, campo: str, pedido: PedidoCampo, ctx: Cont
     from telar import objetos
 
     return objetos.cambiar(ctx, direccion, campo, pedido.valor, pedido.version, diferido=True)
+
+
+class PedidoConflicto(BaseModel):
+    #: `actualizar` (llevar lo dicho a mano a la otra fuente), `a_proposito` (no avisar más de este par) o `avisar`
+    hacer: str
+    #: los dos valores que se vieron: lo dicho a mano y lo que dice la otra fuente. Si ya no son esos, 409
+    mano: str = ""
+    capa: str = ""
+    version: str = ""
+
+
+@app.post("/objetos/{direccion:path}/campos/{campo}/conflicto")
+def post_objeto_conflicto(direccion: str, campo: str, pedido: PedidoConflicto, ctx: Contexto = Depends(contexto)):
+    """Resolver el conflicto de un campo en capas (telar.capas): 200 con lo escrito y `capas`, cómo quedó; 409 si alguno de los
+    dos valores cambió (no se hace nada); 422 si no hay una capa que se actualice; 502 o 504 si la otra fuente no lo tomó."""
+    from telar import objetos
+
+    return objetos.resolver_conflicto(ctx, direccion, campo, pedido.hacer, pedido.mano, pedido.capa, pedido.version)
+
+
+@app.get("/commits")
+def get_commits(marcas: str = "", ctx: Contexto = Depends(contexto)) -> dict:
+    """Cómo quedaron los commits que lanzó un pedido de la página, por las marcas de su cabecera `X-Telar-Commits`: {commits:
+    {marca: {estado, subido, solo_aqui, que, motivo}}}. La que no viene, sigue en curso."""
+    return {"commits": solo_aqui.como_quedaron(ctx.config, [m for m in marcas.split(",") if m])}
 
 
 @app.get("/campos/subidas")
@@ -2783,6 +2823,20 @@ def get_bajar(ruta: str, maquina: str = "", ver: bool = False, ctx: Contexto = D
     return StreamingResponse(con_comentar(f, None), media_type=tipo or "application/octet-stream", headers=cabeceras)
 
 
+@app.get("/capturas/{id}/{n}")
+def get_captura(id: str, n: int, ctx: Contexto = Depends(contexto)):
+    """Una imagen (desde 1) de unas capturas de esta máquina (`capturas:<id>`: su título y sus pies, con `GET
+    /objetos/capturas:<id>`, que las trae de otra si aquí no están). No cambian nunca: el navegador la guarda una hora, y nadie
+    más en el camino."""
+    from fastapi.responses import FileResponse
+
+    from telar.servicios import capturas
+
+    p, tipo = capturas.imagen(id, n)
+    return FileResponse(p, media_type=tipo, headers={"Cache-Control": "private, max-age=3600",
+                                                     "X-Content-Type-Options": "nosniff"})
+
+
 @app.put("/archivos", response_model=servicio_archivos.Escrito)
 def put_archivo(pedido: PedidoArchivo, ctx: Contexto = Depends(contexto)):
     """La memoria de un lienzo: un .json de la raíz o declarado por una app."""
@@ -2798,10 +2852,19 @@ class PedidoMd(BaseModel):
 
 @app.put("/archivos/md", response_model=servicio_archivos.EscritoMd)
 def put_archivo_md(pedido: PedidoMd, ctx: Contexto = Depends(contexto)):
-    """Guardar un .md de la raíz desde el visor (el modo editar), en su lugar y sin commitear, si sigue siendo el que se
+    """Guardar un .md de la raíz desde el visor (el modo editar), en su lugar y con su commit, si sigue siendo el que se
     abrió (`version`, la que dio `GET /hilos/documento`): si cambió en el disco, 409 y no se toca. Con «máquina:»
     delante, el de otra máquina, que su nodo guarda por el bus con sus propios límites."""
-    return servicio_archivos.escribir_md_en(ctx, pedido.ruta, pedido.texto, pedido.version)
+    return servicio_archivos.escribir_md_en(ctx, pedido.ruta, pedido.texto, pedido.version, visor=True)
+
+
+@app.put("/archivos/md/fragmento", response_model=servicio_archivos.EscritoMd)
+def put_fragmento_md(pedido: servicio_archivos.Fragmento, ctx: Contexto = Depends(contexto)):
+    """Cambiar un fragmento de un .md desde el visor (un párrafo, un título, un ítem, una celda) y dejar el resto byte a
+    byte, con su commit. Si el archivo cambió desde que se abrió pero ese fragmento no, se pone sobre lo nuevo; si también
+    cambió, 409 con lo que dice ahora (`afuera`, `actual`, `version`, `inicio`, `fin`) y no se toca. Con «máquina:» delante,
+    en otra."""
+    return servicio_archivos.escribir_fragmento_en(ctx, pedido, visor=True)
 
 
 class PedidoEntrada(BaseModel):
@@ -2893,14 +2956,17 @@ def get_salud(request: Request, ctx: Contexto = Depends(contexto)) -> dict:
     este proceso la página (`telar serve --web`), "" si no la sirve en un puerto: así `telar desplegar` la comprueba
     en su puerto de verdad, con la llave de esta máquina. `web_url`: por dónde se entra a ella, si no es por ese puerto
     (`--web-url`: la puerta de un servidor, o un https delante); "" si no se dijo. `web_local`: la entrada de 127.0.0.1
-    que usa ese https en macOS (`instalacion.HTTPS_POR_LOCALHOST`); "" si no la hay."""
+    que usa ese https en macOS (`instalacion.HTTPS_POR_LOCALHOST`); "" si no la hay. `entrada`: por dónde entra la
+    persona, para los enlaces que se le dan: `web_url` o, sin ella, la puerta de este servidor (telar.puerta.entrada);
+    "" si es por `web`."""
     import socket
 
     from telar import bus as mod_bus
 
     return {"ok": True, "version": __version__, "maquina": mod_bus.maquina(ctx.config), "host": socket.gethostname(),
             "web": getattr(request.app.state, "web", ""), "web_url": getattr(request.app.state, "web_url", ""),
-            "web_local": getattr(request.app.state, "web_local", "")}
+            "web_local": getattr(request.app.state, "web_local", ""),
+            "entrada": getattr(request.app.state, "entrada", "")}
 
 
 def socket_por_defecto() -> Path:

@@ -3,6 +3,7 @@
 
 import * as ui from '../../web/ui';
 import * as cli from '../../cli';
+import type { Abierto } from '../../web/barra-unica';
 import { esc } from '../../estilo';
 import { modelo } from '../../modelo';
 import { mdSimple } from './pagina';
@@ -46,6 +47,12 @@ export class PantallaSecciones implements Pantalla {
     /** La app que se ve («app:<clave>»), o "": la barra marca su fila. */
     get app(): string {
         return this.t.pantalla === 'seccion' && this.clave.startsWith('app:') ? this.clave.slice(4) : '';
+    }
+
+    /** La página de un agente: se le escribe a él. */
+    abierto(): Abierto | undefined {
+        const s = modelo.secciones.find(x => x.clave === this.clave);
+        return s?.grupo === 'agentes' ? { llave: `agente:${s.clave}`, direccion: `agente:${s.clave}`, sobre: `agente:${s.clave}`, titulo: s.nombre, clase: 'cosa' } : undefined;
     }
 
     /** Una conversación es de su sección: se marca la de ella. */

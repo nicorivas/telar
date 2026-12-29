@@ -16,10 +16,11 @@ import os
 import shlex
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from telar import estado as mod_estado
-from telar import lectura
+from telar import lectura, productos
 from telar.config import ruta_config
 from telar.mux import ErrorDeMux
 from telar.mux import obtener as obtener_mux
@@ -52,26 +53,33 @@ def main(argv: list[str], ctx) -> int:
     revisiones += _socket_tmux(ctx)
     revisiones += _perfil(ctx)
     revisiones += _vocabularios(ctx)
+    revisiones += _capas(ctx)
     revisiones += _carpeta_telar(ctx)
     revisiones += _repos(ctx)
-    revisiones += _traer_solos(ctx)
+    dichos: set[Path] = set()  # los repositorios de «commits sin subir»: su causa se dice ahí, y una vez
+    sin_subir = _sin_subir(ctx, dichos)
+    revisiones += _traer_solos(ctx, dichos)
     revisiones += _modulos(ctx)
     revisiones += _temas(ctx)
     revisiones += _horarios(ctx)
     revisiones += _columnas(ctx)
     revisiones += _listas(ctx)
     revisiones += _commits(ctx)
+    revisiones += sin_subir
     revisiones += _vistas(ctx)
     revisiones += _retirados(ctx)
     revisiones += _agentes(ctx)
     revisiones += _argumentos_vivos(ctx)
     revisiones += _agentes_de_otras(ctx)
+    revisiones += _interlocutores(ctx)
     revisiones += _periodicos(ctx)
     revisiones += _atajos_de_pestanas(ctx)
     revisiones += _deseado(ctx)
     revisiones += _estado(ctx)
     revisiones += _vinculos(ctx, abiertos)
     revisiones += _gemelos(ctx)
+    revisiones += _hilos_por_unidad(ctx)
+    revisiones += _sin_proyecto(ctx)
     revisiones += _version_mux(ctx)
     revisiones += _disco_frenado()
     revisiones += _https_delante()
@@ -81,6 +89,8 @@ def main(argv: list[str], ctx) -> int:
     revisiones += _tareas_del_tipo(ctx)
     revisiones += _tareas_de_carpeta(ctx)
     revisiones += _mundos_de_las_tareas(ctx)
+    revisiones += _mis_tareas(ctx, dichos)
+    revisiones += _cada_vista(ctx)
     revisiones += _ganchos(ctx, abiertos)
     revisiones += _remotos(ctx)
     revisiones += _servidor(ctx)
@@ -393,7 +403,7 @@ def _columnas(ctx) -> list[dict]:
         if r.stdout.strip():
             salida.append(_r("columnas", AVISO, f"{archivo_raiz} tiene cambios sin commitear: las otras máquinas no los ven",
                              f"telar commit -m 'columnas' -- {archivo_raiz}"))
-    solo_aqui = list(dict.fromkeys(columnas_raiz.NOMBRES.get(k, k) for donde in ("columnas_donde", "agrupar_donde", "filtros_donde")
+    solo_aqui = list(dict.fromkeys(columnas_raiz.nombre_de(k) for donde in ("columnas_donde", "agrupar_donde", "filtros_donde")
                                    for k, d in (getattr(cfg, donde, {}) or {}).items() if d == "maquina"))
     if solo_aqui:
         salida.append(_r("columnas", AVISO, f"solo en esta máquina: {', '.join(solo_aqui)} (las otras muestran, agrupan o filtran otra cosa)",
@@ -427,12 +437,63 @@ def _listas(ctx) -> list[dict]:
     return salida
 
 
+#: cuánto puede llevar un commit automático sin subir antes de ser una falla: lo que tarda en ir solo, con sus reintentos
+SIN_SUBIR_YA = 5 * 60
+
+
+def _hace(segundos: float) -> str:
+    m = max(0, int(segundos // 60))
+    return f"{m} min" if m < 60 else f"{m // 60} h" if m < 48 * 60 else f"{m // 1440} días"
+
+
+def _sin_subir(ctx, dichos: set[Path] | None = None) -> list[dict]:
+    """Lo que la persona hizo en la página (y lo que telar commitea solo) y sigue solo en esta máquina, por repositorio, con
+    la antigüedad del más viejo y por qué (telar.git.sin_subir). Con más de `SIN_SUBIR_YA`, es una falla; en un repositorio
+    con `subir = false` lo pidió la persona, y es un aviso; en uno que telar sube en su vuelta (`[al_dia] traer`), es una
+    falla si la vuelta no pudo o ya debió pasar. Los repositorios que nombra quedan en `dichos`."""
+    from telar import git, repos_al_dia
+
+    no_suben = set()
+    for r in getattr(ctx.config, "repos", ()) or ():
+        if r.subir is False:
+            no_suben.add(carpeta_de_repo(ctx.config, r))
+    salida = []
+    for d in git.sin_subir(Path(ctx.config.estado)):
+        repo, commits = Path(d["repo"]), d["commits"]
+        lleva = time.time() - min(c["cuando"] for c in commits)
+        junta = repos_al_dia.por_juntar(ctx.config, repo)
+        fallo = d["fallo"] or bool(junta and junta[0])
+        # en uno de `traer`, dos vueltas para subirlos; si ni así, la vuelta no está corriendo
+        plazo = SIN_SUBIR_YA + (2 * repos_al_dia.cada(ctx.config) if junta and not fallo else 0)
+        if lleva < plazo and not fallo:
+            continue  # recién hechos: van subiendo
+        if dichos is not None:
+            dichos.add(repo.resolve())
+        pedido, espera = repo.resolve() in no_suben, junta is not None and not fallo  # `espera`: nada falló, y la vuelta no pasó
+        uno = len(commits) == 1
+        titulos = "; ".join(f"«{c['titulo'][:60]}»" for c in commits[:3]) + (f" y {len(commits) - 3} más" if len(commits) > 3 else "")
+        porque = "lo dice su `subir = false`" if pedido else "la vuelta de `[al_dia]` que los sube no ha pasado (¿corre telar serve?)" if espera else junta[1] if junta and junta[0] else d["motivo"] or "no quedó dicho por qué"
+        en = f"cd {shlex.quote(d['repo'])} && "
+        if not d["arriba"]:
+            remoto = (git._git(repo, "remote").stdout.split() or ["origin"])[0]
+            arreglo = f"dale una rama de arriba, que los sube: {en}git push -u {shlex.quote(remoto)} {shlex.quote(d['rama'])}"
+        else:
+            arreglo = f"súbelos: {en}telar commit --subir" + (" (si choca, júntalo a mano o sincroniza)" if fallo else "")
+            if not fallo and not pedido and not espera:
+                arreglo += "; para que suban al tiro, `subir = true` en su `[repos]`"
+        salida.append(_r("commits sin subir", FALLA if lleva >= SIN_SUBIR_YA and not pedido else AVISO,
+                         f"{repo.name}: {_comun.plural(len(commits), 'commit')} de telar solo en esta máquina, "
+                         f"{'de hace' if uno else 'el más viejo de hace'} {_hace(lleva)}: {porque} ({titulos})", arreglo))
+    return salida
+
+
 def _commits(ctx, tope: int = 5) -> list[dict]:
     """Los commits que telar hace solo (tareas, campos, temas, horarios, comentarios) y que fallaron sin que nadie lo
-    viera: los que siguen sin commitear o sin subir (telar.git.sin_resolver), los más nuevos primero."""
+    viera: los que siguen sin commitear o dejaron afuera lo de otros (telar.git.sin_resolver), los más nuevos primero. Los que
+    se commitearon y no subieron, por repositorio, en `_sin_subir`."""
     from telar import git
 
-    fallos = git.sin_resolver(Path(ctx.config.estado))
+    fallos = [d for d in git.sin_resolver(Path(ctx.config.estado)) if d["que"] != "sin-subir"]
     salida = []
     for d in fallos[:tope]:
         repo = Path(d["repo"])
@@ -443,14 +504,11 @@ def _commits(ctx, tope: int = 5) -> list[dict]:
             dice = f"{cuales} no se commiteó ({cuando}): {que}"
             arreglo = ("corrige lo que dice y commitéalo: " + shlex.join(
                 ["telar", "commit", "-m", d["mensaje"], "--", *(str(repo / r) for r in d["rutas"])]))
-        elif d["que"] == "apartado":
-            dice, arreglo = f"al subir {cuales} ({cuando}) quedó afuera lo de otros", que
         else:
-            dice = f"{cuales} se commiteó y no subió ({cuando}): {que}"
-            arreglo = f"corrige lo que dice y súbelo: cd {shlex.quote(str(repo))} && telar commit --subir"
+            dice, arreglo = f"al subir {cuales} ({cuando}) quedó afuera lo de otros", que
         salida.append(_r("commits", AVISO, dice, arreglo + (f"\n{resto}" if resto else "")))
     if len(fallos) > tope:
-        salida.append(_r("commits", AVISO, f"y {len(fallos) - tope} más sin commitear o sin subir",
+        salida.append(_r("commits", AVISO, f"y {len(fallos) - tope} más sin commitear",
                          f"están en {Path(ctx.config.estado) / 'commits.log'}, con \"automatico\": true"))
     return salida
 
@@ -625,6 +683,23 @@ def _vocabularios(ctx) -> list[dict]:
     return salida
 
 
+def _capas(ctx) -> list[dict]:
+    """Los campos en capas (telar.capas): cuántos dicen a mano algo distinto de su otra fuente, sin que nadie lo haya resuelto."""
+    from telar import capas
+
+    salida = []
+    for campo, x in capas.conflictos(ctx).items():
+        abiertos, dejados = x["abiertos"], x["a_proposito"]
+        aparte = f" ({len(dejados)} a propósito)" if dejados else ""
+        if not abiertos:
+            salida.append(_r("capas", OK, f"{campo}: sin conflictos{aparte}"))
+            continue
+        muestra = ", ".join(abiertos[:3]) + (f" y {len(abiertos) - 3} más" if len(abiertos) > 3 else "")
+        salida.append(_r("capas", AVISO, f"{campo}: {len(abiertos)} con un conflicto abierto entre lo dicho a mano y su otra fuente: {muestra}{aparte}",
+                         "en la ficha de cada uno: actualizar la otra fuente, o dejarlo así a propósito"))
+    return salida
+
+
 def _carpeta_telar(ctx) -> list[dict]:
     """La carpeta `.telar/` de la raíz y de cada repo: un `telar-perfil.yaml` suelto ya no se lee (se movió a
     `.telar/perfil.yaml`), y `local.yaml` es de cada persona: no va en git."""
@@ -683,9 +758,9 @@ def _repos(ctx) -> list[dict]:
     return salida
 
 
-def _traer_solos(ctx) -> list[dict]:
+def _traer_solos(ctx, dichos: set[Path] | frozenset = frozenset()) -> list[dict]:
     """Los repositorios que se traen solos (`[al_dia] traer`, telar.repos_al_dia): qué trajo cada uno y cuándo, o por qué
-    no puede. Sin ninguno declarado, nada."""
+    no puede. Sin ninguno declarado, nada. Por qué no sube uno de `dichos` ya está en «commits sin subir»."""
     from telar import repos_al_dia as rad
 
     pedidos = ctx.config.al_dia.traer
@@ -703,20 +778,23 @@ def _traer_solos(ctx) -> list[dict]:
         if Path(d["ruta"]).resolve() not in solos:
             continue
         ultimo = d["traido_solo"]
-        trajo = (f"lo último, {_comun.plural(ultimo['llegaron'], 'commit')} el {ultimo['cuando'][5:16].replace('T', ' ')}"
-                 if ultimo else "todavía no ha traído nada")
+        trajo = (f"lo último, {_comun.plural(ultimo['llegaron'], 'commit')}"
+                 + (f" y {ultimo['subidos']} de aquí que subió" if ultimo.get("subidos") else "")
+                 + f" el {ultimo['cuando'][5:16].replace('T', ' ')}" if ultimo else "todavía no ha traído nada")
         if d["estado"] == "sin-arriba":
             salida.append(_r("traer solo", AVISO, f"{d['nombre']}: su rama no tiene una de arriba, no hay de dónde traer",
                              f"git -C {shlex.quote(d['ruta'])} branch -u origin/{d['rama']}"))
         elif d["falla"]:
             salida.append(_r("traer solo", AVISO, f"{d['nombre']}: no se pudo mirar arriba ({d['falla']}); {trajo}",
                              f"git -C {shlex.quote(d['ruta'])} fetch, para ver qué pasa"))
-        elif d["estado"] == "divergido":
-            salida.append(_r("traer solo", AVISO, f"{d['nombre']}: {d['atras']} atrás y {d['sin_subir']} sin subir, y eso no se "
-                             f"junta solo; {trajo}", "sincronízalo"))
+        elif Path(d["ruta"]).resolve() in dichos and d["sin_subir"] and (d["intento_solo"] or {}).get("estado") != "pisaria":
+            salida.append(_r("traer solo", OK, f"{d['nombre']}: {trajo}"))
+        elif d["estado"] == "divergido" and not d["intento_solo"]:
+            salida.append(_r("traer solo", AVISO, f"{d['nombre']}: {d['atras']} atrás y {d['sin_subir']} sin subir, y todavía no se "
+                             f"intenta juntar; {trajo}", "espera la vuelta siguiente, o sincronízalo"))
         elif d["intento_solo"]:
             salida.append(_r("traer solo", AVISO, f"{d['nombre']}: {d['intento_solo']['detalle']}; {trajo}",
-                             f"lo que pasó, en {Path(ctx.config.estado) / rad.REGISTRO}"))
+                             f"sincronízalo; lo que pasó, en {Path(ctx.config.estado) / rad.REGISTRO}"))
         else:
             salida.append(_r("traer solo", OK, f"{d['nombre']}: {trajo}"))
     return salida
@@ -972,6 +1050,11 @@ def _agentes(ctx) -> list[dict]:
         for problema in a.problemas:
             salida.append(_r("agentes", AVISO, f"{a.clave}/{mod_agentes.DEFINICION}: {problema}",
                              f"arréglalo en {a.definicion or a.carpeta / mod_agentes.DEFINICION}: mientras, vale lo de siempre"))
+        if mod_agentes.dice_fuera_de_antes(a.carpeta):
+            salida.append(_r("agentes", AVISO, f"{a.clave}/{mod_agentes.DEFINICION}: fuera_de_su_mundo = "
+                             f"\"{mod_agentes.FUERA_DE_ANTES}\" ya no existe: se lee como «{mod_agentes.FUERAS[0]}», el de fábrica",
+                             f"saca esa línea de {a.definicion or a.carpeta / mod_agentes.DEFINICION}, o pon \"ver\" si quieres verlo "
+                             "en todos los mundos"))
         # el de otra máquina arranca allá, con los módulos de allá
         vive_en = a.en or ctx.config.agentes_en
         if vive_en in ("", "aqui", mod_bus.maquina(ctx.config)) and (faltan := _sin_modulo(ctx.config, a.contexto)):
@@ -1093,6 +1176,36 @@ def atrasado(carpeta: Path) -> tuple[Path, int] | None:
     return (repo, int(c.stdout.strip())) if c.returncode == 0 and c.stdout.strip().isdigit() else None
 
 
+def _interlocutores(ctx) -> list[dict]:
+    """El agente con que se habla en cada mundo (`[mundos.<n>] interlocutor`, telar.mundos.interlocutores): que exista, y que
+    se vea en ese mundo. Sin ninguno declarado, nada."""
+    from telar import agentes as mod_agentes
+    from telar import mundos
+
+    cfg = ctx.config
+    con = [m for m in getattr(cfg, "mundos", ()) or () if m.interlocutor]
+    if not con:
+        return []
+    try:
+        hay, de_aqui = mundos.interlocutores(cfg), {a.clave: a for a in mod_agentes.descubrir(cfg)}
+    except OSError as e:
+        return [_r("interlocutor", AVISO, f"no pude leer la carpeta de los agentes: {e}")]
+    salida = []
+    for m in con:
+        q = hay.get(m.nombre)
+        if q is None:
+            salida.append(_r("interlocutor", AVISO, f"[mundos.{m.nombre}] interlocutor = \"{m.interlocutor}\": no hay un agente "
+                             f"residente con ese nombre, y «interlocutor:{m.nombre}» no abre nada",
+                             "pon uno de telar agentes, o quita la línea"))
+            continue
+        suyo, a = mundos.declarado_de_agente(cfg, q.clave), de_aqui.get(q.clave)
+        if suyo and suyo != m.nombre and (a is None or a.fuera_de_su_mundo != "ver"):
+            salida.append(_r("interlocutor", AVISO, f"el de «{m.nombre}» es {q.nombre}, que es de «{suyo}» y no se ve fuera de él: "
+                             f"en «{m.nombre}» no sale en la barra",
+                             f"fuera_de_su_mundo = \"ver\" en {q.clave}/{mod_agentes.DEFINICION}, o pon otro"))
+    return salida or [_r("interlocutor", OK, ", ".join(f"{q.nombre} en {n}" for n, q in hay.items()))]
+
+
 def _agentes_de_otras(ctx) -> list[dict]:
     """Los agentes que las fotos de las otras máquinas traen (telar.espejo) y cuya carpeta no está aquí: casi siempre,
     la carpeta de los agentes atrasada (un `git pull` que falta). Salen igual en la página, con su mundo, por la foto
@@ -1140,10 +1253,10 @@ def _periodicos(ctx) -> list[dict]:
         salida.append(_r("disparadores", AVISO, f"[disparadores.{d.nombre}] es de la forma de antes: telar lo sigue leyendo",
                          f"pásalo {donde}:\n{mod_disparadores.de_hoy(d)}"))
     try:
-        al_cambiar = [p.nombre for p in periodicos.con_modulos(periodicos.leer(periodicos.ruta(cfg.origen)), cfg).procesos
-                      if p.al and p.activo]
+        procesos = periodicos.con_modulos(periodicos.leer(periodicos.ruta(cfg.origen)), cfg).procesos
+        al_cambiar = [p.nombre for p in procesos if p.al and p.activo]
     except periodicos.ErrorDePeriodicos as e:
-        al_cambiar = []
+        procesos, al_cambiar = [], []
         salida.append(_r("periódicos", FALLA, str(e), "corrígelo: mientras no se entienda, ninguno corre"))
     solos = [d for d in todos if d.tipo != "tecla" and d.activo]
     if not periodicos.corren_aqui(cfg):
@@ -1151,6 +1264,13 @@ def _periodicos(ctx) -> list[dict]:
             salida.append(_r("periódicos", OK, f"corren en {cfg.periodicos_en} ([periodicos] en), con lo que está declarado"
                              f" allá: los de aquí no corren ({', '.join([*al_cambiar, *(d.nombre for d in solos)])})"))
         return salida
+    # un agente residente no tiene subhilos: los de un periódico con uno de `padre` son suyos sin colgar de él
+    for p in procesos:
+        if p.padre and (suyo := periodicos.agente_de(cfg, p.padre)) is not None:
+            donde = f"el modulo.toml de {p.modulo}" if p.modulo else str(periodicos.ruta(cfg.origen))
+            salida.append(_r("periódicos", AVISO, f"{p.nombre}: padre = \"{p.padre}\" es un agente residente, y sus hilos ya no"
+                             " cuelgan de él: nacen sueltos, con su ícono, su mundo y sus etiquetas",
+                             f"en {donde}, en [{p.nombre}], cambia esa línea por: de = \"{suyo.clave}\""))
     # el que se llama como un periódico no corre (telar.periodicos.choques): es lo declarado que no hace nada
     chocan = periodicos.choques_aqui(cfg)
     for nombre, donde in chocan:
@@ -1279,6 +1399,42 @@ def _gemelos(ctx) -> list[dict]:
                "renombra uno (telar hilo renombrar): el estado se guarda por nombre y se pisan")]
 
 
+def _hilos_por_unidad(ctx) -> list[dict]:
+    """Las unidades con más de un hilo abierto que podría ser el suyo (telar.hilo_unidad): abrirlas lleva a uno solo, el de
+    actividad más reciente, y los otros quedan sin que nadie llegue a ellos. No cierra ninguno: cuál sobra es de la persona."""
+    from telar import hilo_unidad
+
+    try:
+        tel = _comun.tejer(ctx, con_ficha=False)
+        unidades = lectura.indice(ctx.perfil, ctx.config.raiz)
+        de_cada = {r: [c.hilo for c in suyos if c.vivo] for r, suyos in hilo_unidad.candidatos(ctx, tel).items() if r in unidades}
+    except Exception:  # noqa: BLE001 - sin poder leer el estado, ya lo dicen otras revisiones
+        return []
+    varios = {r: hilos for r, hilos in sorted(de_cada.items()) if len(hilos) > 1}
+    if not varios:
+        return [_r("hilos por unidad", OK, "ninguna unidad con más de un hilo abierto")]
+    return [_r("hilos por unidad", AVISO, f"la unidad {r} tiene {len(hilos)} hilos: {', '.join(f'«{h}»' for h in hilos)}",
+               f"abrirla lleva a «{hilos[0]}», el de actividad más reciente; archiva los que sobren (telar hilo archivar "
+               "<hilo> --cerrar) o cuélgalos de él (telar hilo padre)")
+            for r, hilos in varios.items()]
+
+
+def _sin_proyecto(ctx, tope: int = 4) -> list[dict]:
+    """Los hilos que no son de ninguna unidad (telar.hilo_proyecto): cuántos y cuáles."""
+    from telar import hilo_proyecto
+
+    try:
+        sueltos = hilo_proyecto.sueltos(ctx, _comun.tejer(ctx, con_ficha=False))
+    except Exception:  # noqa: BLE001 - sin poder leer el estado, ya lo dicen otras revisiones
+        return []
+    if not sueltos:
+        return [_r("sin proyecto", OK, "ningún hilo suelto: todos son de una unidad, de un agente o efímeros")]
+    mas = f" y {len(sueltos) - tope} más" if len(sueltos) > tope else ""
+    return [_r("sin proyecto", AVISO, f"{_comun.plural(len(sueltos), 'hilo')} sin proyecto: "
+               + ", ".join(f"«{h}»" for h in sueltos[:tope]) + mas,
+               "telar hilo vincular <carpeta> --hilo <hilo>, o archiva los que sobren (telar hilos los lista al final)")]
+
+
 def _vinculos(ctx, abiertos: frozenset[str] | None = None) -> list[dict]:
     est = mod_estado.abrir(ctx.config)
     try:
@@ -1291,7 +1447,8 @@ def _vinculos(ctx, abiertos: frozenset[str] | None = None) -> list[dict]:
         ]
     unidades = lectura.indice(ctx.perfil, ctx.config.raiz)
     rotos = [h for h, r in vinculos.items() if not (Path(ctx.config.raiz) / r).exists()]
-    ajenos = [h for h, r in vinculos.items() if r not in unidades and h not in rotos]
+    ajenos = [h for h, r in vinculos.items() if r not in unidades and h not in rotos
+              and productos.de_archivo(ctx.config, r) is None]
     huerfanos = _sin_ventana(ctx, vinculos, abiertos)
     # el conteo dice cuántos vínculos tienen tab: un vínculo colgado de un nombre que
     # ya no existe no es un hilo vinculado, y contarlo como tal esconde justo la falla
@@ -1536,8 +1693,9 @@ def _tareas_del_tipo(ctx) -> list[dict]:
 
 
 def _tareas_de_carpeta(ctx) -> list[dict]:
-    """Lo que un repositorio declara de sus tareas (`.telar/tareas.yaml`, telar.tareas_de_carpeta) y no se puede usar, y las
-    que no se leyeron. Lo que dice cada tarea lo revisa `telar tareas validar`."""
+    """Lo que un repositorio declara de sus tareas (`.telar/tareas.yaml`, telar.tareas_de_carpeta) y no se puede usar, las
+    que no se leyeron, y cuántas casillas abiertas quedan sin su tarea. Lo que dice cada tarea lo revisa `telar tareas
+    validar`."""
     from telar import tareas_de_carpeta as mod
 
     if not mod.declaraciones(ctx.config)[0] and not mod.declaraciones(ctx.config)[1]:
@@ -1553,6 +1711,13 @@ def _tareas_de_carpeta(ctx) -> list[dict]:
         except mod.ErrorDeDeclaracion as e:
             salida.append(_r("tareas", AVISO, str(e), "de 2 a 5 letras minúsculas"))
     salida += _indice_sin_driver(mod.lugares(ctx.config)[0])
+    salida += _tareas_sin_driver(mod.lugares(ctx.config)[0])
+    from telar.ordenes.tareas import casillas_en_palabras
+    from telar.servicios import validar_tareas
+
+    if (sueltas := validar_tareas.casillas(ctx)):
+        salida.append(_r("tareas", AVISO, f"{casillas_en_palabras(sueltas)}: ahí una casilla no es una tarea",
+                         f"telar tareas validar dice cuáles; una lista que no es de tareas lleva antes {mod.MARCA_NO_TAREAS}"))
     return salida
 
 
@@ -1560,8 +1725,6 @@ def _indice_sin_driver(lugares) -> list[dict]:
     """Los repositorios con tareas cuyos README con índice no marca `merge=telar-indice` en `.gitattributes`: ahí, dos copias
     que agregan una tarea a la vez chocan en git (telar.fusion_indice). Solo se avisa: el `.gitattributes` es del
     repositorio, y lo escribe quien lo cuida."""
-    import subprocess
-
     from telar import fusion_indice
     from telar import tareas_de_carpeta as mod
 
@@ -1574,17 +1737,161 @@ def _indice_sin_driver(lugares) -> list[dict]:
             continue
     salida = []
     for raiz, leemes in por_repo.items():
-        try:
-            r = subprocess.run(["git", "-C", str(raiz), "check-attr", "merge", "--", *leemes], capture_output=True, text=True,
-                               timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        sin = [x.split(": merge: ")[0] for x in r.stdout.splitlines() if not x.endswith(f": merge: {fusion_indice.DRIVER}")]
-        if r.returncode == 0 and sin:
+        if (sin := _sin_marcar(raiz, leemes, fusion_indice.DRIVER)):
             salida.append(_r("tareas", AVISO, f"{raiz.name}: {len(sin)} README con índice de tareas sin `merge={fusion_indice.DRIVER}` "
                              f"({', '.join(sin[:3])}{'…' if len(sin) > 3 else ''}): dos copias que agregan una tarea a la vez chocan",
                              f"agrega `README.md merge={fusion_indice.DRIVER}` al .gitattributes del repositorio"))
     return salida
+
+
+def _tareas_sin_driver(lugares) -> list[dict]:
+    """Lo mismo con los archivos de las tareas y `merge=telar-tarea` (telar.fusion_tarea): sin él, una nota en una copia y el
+    cierre en otra chocan. Se mira una tarea de cada carpeta: el patrón es de la carpeta."""
+    from telar import fusion_tarea
+    from telar.tipos import tarea as tipo
+
+    por_repo: dict = {}
+    for lugar in lugares:
+        try:
+            una = next((p for p in sorted(lugar.ruta.glob("*.md")) if tipo.FORMA_CON_PREFIJO.fullmatch(p.stem)), None)
+            if una is not None:
+                por_repo.setdefault(lugar.raiz, {})[una.relative_to(lugar.raiz).as_posix()] = lugar.ruta
+        except (OSError, ValueError):
+            continue
+    salida = []
+    for raiz, tareas in por_repo.items():
+        if (sin := _sin_marcar(raiz, list(tareas), fusion_tarea.DRIVER)):
+            carpetas = [tareas[x].relative_to(raiz).as_posix() for x in sin]
+            lineas = " y ".join(f"`**/{n}/*-????.md merge={fusion_tarea.DRIVER}`" for n in sorted({tareas[x].name for x in sin}))
+            salida.append(_r("tareas", AVISO, f"{raiz.name}: las tareas de {_comun.plural(len(sin), 'carpeta')} sin `merge={fusion_tarea.DRIVER}` "
+                             f"({', '.join(carpetas[:3])}{'…' if len(sin) > 3 else ''}): dos copias que cambian la misma a la vez chocan",
+                             f"agrega {lineas} al .gitattributes del repositorio"))
+    return salida
+
+
+def _sin_marcar(raiz: Path, archivos: list[str], driver: str) -> list[str]:
+    """Cuáles de esos archivos no tienen ese driver de fusión en el `.gitattributes` del repositorio; [] si git no lo dice."""
+    try:
+        r = subprocess.run(["git", "-C", str(raiz), "check-attr", "-z", "--stdin", "merge"], input="\0".join(archivos) + "\0",
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    campos = r.stdout.split("\0")
+    return [campos[i] for i in range(0, len(campos) - 2, 3) if campos[i + 2] != driver] if r.returncode == 0 else []
+
+
+#: cuántas de las tareas que faltan se nombran; las urgentes van primero, y todas
+FALTAN = 5
+
+
+def _mis_tareas(ctx, dichos: set[Path] | frozenset = frozenset()) -> list[dict]:
+    """Si esta copia muestra todas las tareas de la persona (telar.mias_en_red): cuántas hay aquí y de qué mundos, los
+    repositorios con tareas que van atrás, y las que otra de sus máquinas ve como suyas y aquí no, con su causa. De uno de
+    `dichos`, la causa ya está en «commits sin subir»."""
+    from collections import Counter
+
+    from telar import mias_en_red
+    from telar.servicios import tipos as servicio
+
+    if not servicio.hay(ctx):
+        return []
+    suyas, fallas = mias_en_red.aqui(ctx)
+    atras = mias_en_red.atrasados(ctx.config)
+    dicho = {n for n, d in atras.items() if d["sin_subir"] and Path(d["ruta"]).resolve() in dichos}
+    salida = [_r("mis tareas", AVISO, f"{n} va {_comun.plural(d['atras'], 'commit')} atrás: pueden faltar tareas"
+                 + (f" ({d['intento_solo']['detalle']})" if d["intento_solo"] and n not in dicho else ""),
+                 "lo de «commits sin subir» lo pone al día" if n in dicho else "sincronízalo: también tiene commits sin subir" if d["sin_subir"] else f"git -C {shlex.quote(d['ruta'])} pull --ff-only")
+              for n, d in atras.items()]
+    if fallas:
+        return [*salida, _r("mis tareas", AVISO, f"no se pudieron leer todas ({'; '.join(fallas)[:200]}): no se comparan con las otras máquinas")]
+    # las que están aparte (pospuestas, en «algún día») se cuentan solas: una máquina con un telar de antes no las dice
+    aparte = [t for t in suyas if t.get("aparte")]
+    suyas = [t for t in suyas if not t.get("aparte")]
+    urgentes = sum(t["urgente"] for t in suyas)
+    mundos = Counter(t["mundo"] or "sin clasificar" for t in suyas)
+    cuantas = f"{len(suyas)} tuyas aquí, {urgentes} urgentes" + (f", y {len(aparte)} para después" if aparte else "")
+    if len(mundos) > 1:
+        cuantas += f" ({', '.join(f'{n} {m}' for m, n in mundos.most_common())}): con un mundo puesto, la página cuenta las de otro y las muestra con un clic"
+    salida.append(_r("mis tareas", OK, cuantas))
+    for maquina, r in sorted(mias_en_red.de_otras(ctx).items()):
+        if not r.get("ok") or not isinstance(r.get("mias"), list):
+            salida.append(_r("mis tareas", AVISO, f"{maquina} no dijo cuáles ve ({str(r.get('error') or 'no contestó')[:120]}): no se comparan",
+                             f"si su telar es de antes, actualízalo: telar --version en {maquina}"))
+            continue
+        if (otro := _otro_nombre(ctx, r.get("nombres"))):
+            salida.append(_r("mis tareas", AVISO, f"{maquina} te conoce como {otro}: una tarea a tu nombre puede ser tuya aquí y allá no",
+                             "que digan lo mismo: `[persona] nombre` en la configuración de las dos, o git config user.name"))
+        aqui_no = mias_en_red.faltan(ctx, suyas, r["mias"], atras)
+        aqui = {t["id"] for t in suyas}
+        alla_no = len(aqui - {t.get("id") for t in r["mias"] if isinstance(t, dict)})
+        if not aqui_no and not alla_no:
+            salida.append(_r("mis tareas", OK, f"{maquina} ve las mismas"))
+            continue
+        dichas = max(FALTAN, sum(bool(t.get("urgente")) for t in aqui_no))
+        nombres = "; ".join(f"{t['id']}{' (urgente)' if t.get('urgente') else ''} «{str(t.get('titulo') or '')[:50]}»: {t['por']}"
+                            for t in aqui_no[:dichas])
+        mas = f"; y {len(aqui_no) - dichas} más" if len(aqui_no) > dichas else ""
+        partes = [f"aquí {'falta' if len(aqui_no) == 1 else 'faltan'} {len(aqui_no)}: {nombres}{mas}" if aqui_no else "",
+                  f"allá {'falta' if alla_no == 1 else 'faltan'} {alla_no}" if alla_no else ""]
+        salida.append(_r("mis tareas", AVISO, f"{maquina} ve {len(r['mias'])} tuyas y aquí hay {len(suyas)}; " + "; ".join(p for p in partes if p),
+                         "pon al día las dos copias" + (f"; por qué faltan allá lo dice telar doctor en {maquina}" if alla_no else "")))
+    return salida
+
+
+def _otro_nombre(ctx, nombres) -> str:
+    """Los `nombres` con que otra máquina conoce a la persona, si ninguno es uno de los de aquí; "" si coinciden o no los dijo."""
+    from telar import mias
+
+    dichos = [n for n in nombres if isinstance(n, str)] if isinstance(nombres, list) else []
+    return "" if not dichos or any(mias.su_nombre(ctx.config, n) for n in dichos) else " o ".join(f"«{n}»" for n in dichos)
+
+
+def _cada_vista(ctx) -> list[dict]:
+    """Si cada lista de tareas trae todas las abiertas de la persona (docs/principios.md): lo que lista cada orden, y el día, de donde
+    sale todo lo de la página, contra el total. En orden, una sola línea; si a una le faltan, cuáles."""
+    from telar import alla, objetos
+    from telar.servicios import ErrorDeServicio, hoy, pendientes
+    from telar.servicios import tipos as servicio
+
+    if not servicio.hay(ctx):
+        return []
+    try:
+        suyas = servicio.lista(ctx, "tarea", mias=True).tareas
+    except ErrorDeServicio:
+        return []  # ya lo dijo «mis tareas»
+
+    total = {t.id: t.titulo for t in suyas}
+
+    def del_dia() -> set[str]:
+        d = hoy.hoy(ctx)
+        return {f.id for f in (*d.pendientes, *d.proximas, *d.algun_dia)}
+
+    def de_pendientes() -> set[str]:
+        return {str(f.model_dump().get("id")) for f in pendientes.pendientes(ctx, proveedores=True).pendientes}
+
+    def de_objetos() -> set[str]:
+        return {o.id for o in objetos.listar(ctx, "tarea").objetos}
+
+    # `telar pendientes` no las trae, y lo dice: están en `telar objeto tarea:`
+    en_algun_dia = {t.id for t in suyas if t.estado == "algun-dia"}
+    vistas = {"el día (telar hoy y la página)": del_dia, "telar objeto tarea:": de_objetos,
+              "telar pendientes --proveedores": lambda: de_pendientes() | en_algun_dia}
+    salida, antes = [], alla.MEMORIA
+    for nombre, leer in vistas.items():
+        try:
+            alla.MEMORIA = alla.MEMORIA_SERVE  # el día y los pendientes preguntan lo mismo a la máquina de las tareas: una vez
+            faltan = sorted(set(total) - leer())
+        except ErrorDeServicio as e:
+            salida.append(_r("cada vista", AVISO, f"{nombre}: no se pudo leer ({str(e)[:100]})"))
+            continue
+        finally:
+            alla.MEMORIA = antes
+        if faltan:
+            dichas = "; ".join(f"{i} «{total[i][:50]}»" for i in faltan[:FALTAN]) + (f"; y {len(faltan) - FALTAN} más" if len(faltan) > FALTAN else "")
+            salida.append(_r("cada vista", AVISO, f"{nombre}: {len(total) - len(faltan)} de {len(total)} tuyas; faltan {dichas}",
+                             "si las tareas viven en otra máquina, actualiza su telar; si es el mismo, es una falla: una tarea abierta tuya "
+                             "no sale de una lista sin decirlo"))
+    return salida or [_r("cada vista", OK, f"las {len(total)} tuyas están en las {len(vistas)} listas: {', '.join(vistas)}")]
 
 
 def _mundos_de_las_tareas(ctx) -> list[dict]:

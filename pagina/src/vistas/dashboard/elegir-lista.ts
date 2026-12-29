@@ -1,7 +1,8 @@
 // Lo que se elige de cada lista de la pantalla de proyectos: qué columnas se ven, por qué campo se agrupa y qué filtros tiene
 // su barra. Aquí está qué hay para elegir y qué rige, una vez, para los dos lugares donde se elige: la pantalla (sus íconos
 // «agrupar», «columnas» y «filtros», que abren un menú: proyectos.ts) y ⚙ proyectos (config/proyectos.ts). Lo elegido es de
-// la forma, no del tipo (dos tipos que se muestran igual lo comparten), y va en `<raiz>/.telar/dashboard.toml`.
+// la forma (dos tipos que se muestran igual lo comparten), salvo las columnas de un tipo que tiene las suyas
+// (`tipos.<clave>.lista`): elegirlas en su pestaña se las crea, partiendo de las que se veían. Va en `<raiz>/.telar/dashboard.toml`.
 
 import * as cli from '../../cli';
 import { C, I } from '../../web/iconos';
@@ -10,7 +11,7 @@ import * as modos from '../../web/modos';
 import * as ui from '../../web/ui';
 import type { Opcion } from '../../web/ui';
 import { type FiltroPosible, SIN_AGRUPAR, campoElegido, camposQueFiltran, claveDe, enFrontmatter, filtrosDeCampos, filtrosQueRigen, valorDeCampo } from './campos-grupo';
-import { type Columna, type VistaColumnas, LISTA_DE, NOMBRE, NOMBRE_VISTA, catalogo, deFabrica, ofrecidas, ordenDe } from './columnas-proyecto';
+import { type Columna, type VistaColumnas, LISTA_DE, NOMBRE, NOMBRE_VISTA, catalogo, deFabrica, elegidasDe, listaDeTipo, ofrecidas, ordenDe } from './columnas-proyecto';
 import { esMiNombre } from './dia';
 import { type Proximo, type Vocabulario, catalogoIniciativas, posiblesIniciativas } from './iniciativas';
 import { catalogoNegocios } from './negocios';
@@ -58,7 +59,13 @@ export interface Elegible { clave: string; nombre: string; ayuda: string; fija?:
  *  estas unidades no tienen (un campo de otro tipo con la misma forma): no se ven, y al guardar se quedan. */
 export interface EnOrden {
     que: 'columnas' | 'filtros';
+    /** dónde se guarda: la de la forma (`proyectos`) o la del tipo (`tipos.<clave>.lista`) */
     lista: string;
+    /** lo que se guarda al volver a las de fábrica: null (borrar la línea) o, en un tipo cuya forma tiene las suyas, las de
+     *  fábrica escritas, que si no volvería a las de la forma */
+    aFabrica?: string[] | null;
+    /** en un tipo con las suyas: las de su forma, que vuelve a ver si las deja (borrar las suyas) */
+    compartidas?: string;
     ahora: Elegible[];
     otras: Elegible[];
     fabrica: boolean;
@@ -69,15 +76,24 @@ export interface EnOrden {
 const ajenasDe = (guardadas: readonly string[] | undefined, hay: readonly { clave: string; antesEra?: string }[]): string[] =>
     (guardadas ?? []).filter(k => k !== NOMBRE && !hay.some(c => c.clave === k || c.antesEra === k));
 
-export function ordenColumnas(vista: VistaColumnas, d: DeUnidades, g: Guardado): EnOrden {
-    const lista = LISTA_DE[vista], cat = ofrecidas(catalogoDe(vista, d), vista), guardadas = g.columnas[lista];
+/** Las columnas de una vista, en su orden. Con `tipo` (la pestaña de un tipo, si hay tipos declarados), las suyas: si no las
+ *  tiene, las de su forma, y lo que se elija se guarda como suyo (`tipos.<clave>.lista`); sin `tipo`, las de la forma. */
+export function ordenColumnas(vista: VistaColumnas, d: DeUnidades, g: Guardado, tipo?: string): EnOrden {
+    const cat = ofrecidas(catalogoDe(vista, d), vista), deForma = g.columnas[LISTA_DE[vista]];
+    const { columnas: guardadas, propias } = elegidasDe(g.columnas, vista, tipo);
+    const lista = tipo ? listaDeTipo(tipo, vista) : LISTA_DE[vista];
     const ver = (k: string): Elegible => {
         const c = cat.find(x => x.clave === k);
         return c ? { clave: k, nombre: c.nombre, ayuda: c.ayuda } : { clave: NOMBRE, nombre: 'nombre', ayuda: 'fijo: lo de arriba va antes del nombre', fija: true };
     };
     const ahora = ordenDe(cat, vista, guardadas);
+    const fabrica = deFabrica(cat, vista);
     return { que: 'columnas', lista, ahora: ahora.map(ver), otras: cat.filter(c => !ahora.includes(c.clave)).map(c => ver(c.clave)), fabrica: !guardadas,
-        deFabrica: deFabrica(cat, vista).map(k => ver(k).nombre).join(', '), ajenas: ajenasDe(guardadas, cat) };
+        deFabrica: fabrica.map(k => ver(k).nombre).join(', '),
+        // las guardadas que estas unidades no tienen se quedan, pero no las de la forma: esas son de los otros tipos
+        ajenas: tipo && !propias ? [] : ajenasDe(guardadas, cat),
+        ...tipo && deForma ? { aFabrica: ordenDe(cat, vista) } : {},
+        ...propias && deForma ? { compartidas: ordenDe(cat, vista, deForma).map(k => ver(k).nombre).join(', ') } : {} };
 }
 
 /** La lista de los filtros de una forma: la tabla extendida tiene la barra de su lista. */
@@ -129,7 +145,7 @@ export async function menuDeUna(o: EnOrden, clave: string, donde?: { x: number; 
  *  una que se ve abre lo que se hace con ella (`menuDeUna`); «de fábrica» vuelve a lo de siempre. Cada cambio se guarda al
  *  tiro, `alGuardar` repinta la lista, y el menú vuelve a abrirse donde estaba, hasta ⎋. */
 export async function elegirEnOrden(leer: () => EnOrden, titulo: string, alGuardar: (g: Partial<Guardado>) => void, donde?: { x: number; y: number }): Promise<void> {
-    type Item = Opcion & { hacer?: 'sumar' | 'mover' | 'fabrica'; clave?: string };
+    type Item = Opcion & { hacer?: 'sumar' | 'mover' | 'fabrica' | 'compartidas'; clave?: string };
     for (;;) {
         const o = leer(), deCols = o.que === 'columnas';
         const nombreEn = o.ahora.findIndex(x => x.fija);
@@ -143,10 +159,12 @@ export async function elegirEnOrden(leer: () => EnOrden, titulo: string, alGuard
             { label: '', separador: true },
             { label: deCols ? 'las de fábrica' : 'los de siempre', icono: I.deshacer, color: C.cambiar, hacer: 'fabrica', apagada: o.fabrica,
                 description: o.fabrica ? (deCols ? 'son las que se ven' : 'son los que se ven') : o.deFabrica },
+            ...o.compartidas ? [{ label: 'las de su forma', icono: I.deshacer, color: C.cambiar, hacer: 'compartidas' as const,
+                description: `dejar las suyas y ver las que comparten los tipos que se muestran igual: ${o.compartidas}` }] : [],
         ];
         const e = await ui.menu(items, donde, titulo);
         if (!e?.hacer) return;
-        const nuevas = e.hacer === 'fabrica' ? null : e.hacer === 'sumar' ? conCambio(o, e.clave!, 'poner') : await menuDeUna(o, e.clave!, donde);
+        const nuevas = e.hacer === 'compartidas' ? null : e.hacer === 'fabrica' ? o.aFabrica ?? null : e.hacer === 'sumar' ? conCambio(o, e.clave!, 'poner') : await menuDeUna(o, e.clave!, donde);
         if (nuevas === undefined) continue;
         const g = await guardarOrden(o, nuevas);
         if (!g) return;

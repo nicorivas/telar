@@ -67,7 +67,8 @@ export function valorDeCampo(p: cli.JsonProyecto, [k, e]: CampoDe): string {
     if (!x || e.tipo === 'persona') return x;
     const n = normalizar(x);
     const sin = Object.entries(e.sinonimos ?? {}).find(([de]) => normalizar(de) === n)?.[1];
-    return (e.valores ?? []).find(o => [o.valor, o.nombre ?? '', sin ?? ''].some(v => v && normalizar(v) === n))?.valor ?? x;
+    const dice = [n, ...sin ? [normalizar(sin)] : []];
+    return (e.valores ?? []).find(o => [o.valor, o.nombre ?? ''].some(v => v && dice.includes(normalizar(v))))?.valor ?? x;
 }
 
 /** Las unidades por lo que dicen en un campo: cada valor que se usa (en el orden de su vocabulario; las personas,

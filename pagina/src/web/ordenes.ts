@@ -2,18 +2,24 @@
 // sección…): las piden la barra y el dashboard (`ui.orden`), y las cumple esta página, con su interfaz
 // (web/ui.ts) y lo que muestra a la derecha (src/navegador/app.ts).
 
-import { C, I, PRIO_I } from './iconos';
+import { opcionesEditor } from '../componentes/campo-editable';
+import { PRIORIDAD, nivelDe } from '../componentes/prioridad';
+import { C, I } from './iconos';
 import * as entidades from './entidades';
 import * as ui from './ui';
 import type { Opcion } from './ui';
 import * as cli from '../cli';
 import { modelo } from '../modelo';
+import * as listas from './listas';
 import * as modos from './modos';
+import * as mundo from './mundo';
+import * as proyectosLista from './proyectos-lista';
 import { avisar } from './interfaz';
 import { elegirEntrada } from '../vistas/dashboard/equipo';
 import { fueraDe, fueraDeLinea } from './alcance';
 import { filasLlevar, type FilaLlevar } from './llevar-destinos';
 import { partirVista } from './donde-vive';
+import { delMundoPrimero } from '../vistas/hilos-familia';
 import { trasSacar } from '../vistas/hilos-vecino';
 import type { BarraHilos } from '../vistas/hilos';
 import type { Dashboard } from '../vistas/dashboard/panel';
@@ -122,11 +128,25 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
         if (si === 'Descartar') await sacar(hilo, vivo ? 'cerrar' : 'olvidar', 'descartándolo');
     }
 
+    /** La prioridad de un hilo, como la lee el menú (componentes/prioridad.ts). */
+    const prioridadDe = (hilo: string): string => String(modelo.hilos.find(x => x.nombre === hilo)?.prioridad || '');
+
+    /** Cambiarla: se ve al tiro (modelo: lo local); si la orden falla, vuelve lo que había. `valor`, la palabra de su nivel
+     *  («» la quita). */
+    async function priorizar(hilo: string, valor: string): Promise<void> {
+        const n = nivelDe(valor);
+        modelo.cambiarLocal(hilo, { prioridad: n || null });
+        if (!await sobreHilo(hilo, 'prioridad', [], n ? String(n) : 'ninguna')) modelo.olvidarLocal(hilo);
+    }
+
     /** El menú de un hilo (el ⋯ de su fila): lo que se puede hacer con él, según esté
      *  vivo, archivado o vinculado. Cada acción es una orden `telar hilo …`. */
     async function menuHilo(a: unknown): Promise<void> {
         await entidades.menuDe(`hilo:${hiloDe(a)}`, (a as { donde?: { x: number; y: number } } | undefined)?.donde);
     }
+
+    /** Si es el hilo de siempre de un agente residente. */
+    const esAgente = (nombre: string) => modelo.secciones.some(s => s.grupo === 'agentes' && s.nombre === nombre);
 
     /** En el menú del hilo de un agente, lo del agente, bajo su separador: su casa (en la barra es una acción de su
      *  fila al pasar el mouse), abrirlo si quedó en una shell y eliminarlo. */
@@ -151,14 +171,9 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
         const h = modelo.porNombre(hilo);
         if (!hilo || !h) return undefined;
         type Fila = entidades.AccionEntidad;
-        // la que tiene, con la ✓ de la de ahora (`marcada`), como en todos los menús
-        const prioridad = (n: string, nombre: string): Fila => ({ label: `prioridad ${nombre}`, ...String(h.prioridad ?? '') === n ? { marcada: true } : {},
-            icono: PRIO_I[Number(n) || 0], color: C.cambiar,
-            // se ve al tiro (modelo: lo local); si la orden falla, vuelve lo que había
-            hacer: async () => {
-                modelo.cambiarLocal(hilo, { prioridad: Number(n) || null });
-                if (!await sobreHilo(hilo, 'prioridad', [], n)) modelo.olvidarLocal(hilo);
-            } });
+        // las mismas del menú de su señal (`telar.prioridad`), con la ✓ de la de ahora
+        const prioridades: Fila[] = opcionesEditor(PRIORIDAD, prioridadDe(hilo)).map(({ valor, label, ...o }) => ({ ...o, label: `prioridad ${label}`,
+            hacer: () => priorizar(hilo, valor) }));
         // uno archivado aquí que es de otra máquina (su conversación vive allá): retomarlo va allá; con ella apagada, se
         // pregunta si se puede seguir aquí desde la copia de aquí (telar.seguir), y eso se ofrece en su lugar
         const deOtra = h.dueno || '';
@@ -180,13 +195,14 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
             ...(h.vinculado ? [{ label: 'ver su carpeta y documento', icono: I.carpeta, color: C.ir, description: h.relativa || h.ruta, hacer: async () => c.mostrar(`doc:${hilo}`) }] : []),
             { label: 'vincular a un proyecto', icono: I.vincular, color: C.cambiar, description: h.relativa ? `hoy: ${h.relativa}` : 'sin carpeta', hacer: () => vincularWeb(hilo) },
             ...(h.vinculado ? [{ label: 'desvincular', icono: I.desvincular, color: C.cambiar, description: 'soltar su carpeta', hacer: () => sobreHilo(hilo, 'desvincular') }] : []),
-            { label: 'hilo hijo nuevo…', icono: I.nuevo, color: C.agente, description: 'un frente de trabajo de este: cuelga de él y le avisa al terminar',
-                hacer: () => ui.orden('telar.hijoNuevo', hilo) },
-            ...(h.padre ? [{ label: `soltar de «${h.padre}»`, icono: I.desvincular, color: C.cambiar, description: 'que deje de colgar de él',
+            // (un agente residente no tiene subhilos: telar.jerarquia)
+            ...(esAgente(hilo) ? [] : [{ label: 'hilo hijo nuevo…', icono: I.nuevo, color: C.agente, description: 'un frente de trabajo de este: cuelga de él y le avisa al terminar',
+                hacer: () => ui.orden('telar.hijoNuevo', hilo) }]),
+            ...(h.padre ? [{ label: mundo.seVeNombre(h.padre, c.barra.otras.flatMap(m => m.hilos)) ? `soltar de «${h.padre}»` : 'soltar de su padre', icono: I.desvincular, color: C.cambiar, description: 'que deje de colgar de él',
                 hacer: () => ui.orden('telar.colgar', hilo, '') }] : []),
             { label: 'colgar de…', icono: I.vincular, color: C.cambiar, description: 'el hilo del proyecto, o el que lo encarga (también: arrastrarlo sobre él)',
                 hacer: async () => {
-                    const otros = modelo.hilos.filter(x => x.nombre !== hilo && !x.archivado).map(x => ({ label: cli.nombreVisible(x), description: x.relativa || '', nombre: x.nombre }));
+                    const otros = modelo.hilos.filter(x => x.nombre !== hilo && !esAgente(x.nombre) && !x.archivado && mundo.seVeHilo(x)).map(x => ({ label: cli.nombreVisible(x), description: x.relativa || '', nombre: x.nombre }));
                     const e = await ui.elegir(otros, { titulo: `¿De cuál cuelga «${hilo}»?`, placeholder: 'hilos' });
                     if (e) await ui.orden('telar.colgar', hilo, e.nombre);
                 } },
@@ -198,7 +214,7 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
                 : { label: 'hacer público', icono: I.publico, color: C.cambiar, description: 'que las otras personas del bus lo vean en EQUIPO y le escriban (su nombre y carpeta; nunca la conversación)',
                     hacer: () => sobreHilo(hilo, 'publicar') }] : []),
             { label: 'prioridad', separador: true },
-            prioridad('1', 'alta'), prioridad('2', 'media'), prioridad('3', 'baja'), prioridad('ninguna', 'ninguna'),
+            ...prioridades,
             { label: 'archivar o descartar', separador: true },
             ...(h.archivado ? [{ label: 'desarchivar', icono: I.desarchivar, color: C.ir, description: 'volver a la lista sin abrirlo', hacer: () => sobreHilo(hilo, 'desarchivar') }]
                 : [{ label: 'archivar', icono: I.archivar, color: C.cambiar, description: 'lo guarda en ARCHIVO con su conversación, para retomarlo', hacer: () => sacar(hilo, 'archivar', 'archivándolo') }]),
@@ -246,7 +262,7 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
     /** Las etiquetas de un hilo: se escriben todas (separadas por coma); vacío las quita. Se sugieren las que ya se
      *  usan y las de los modos. */
     async function etiquetarWeb(hilo: string, actuales: string[]): Promise<void> {
-        const usadas = new Set(modelo.hilos.flatMap(x => x.etiquetas ?? []));
+        const usadas = new Set(modelo.hilos.filter(mundo.seVeHilo).flatMap(x => x.etiquetas ?? []));
         for (const m of modos.lista()) for (const e of String(m.valores.etiquetas ?? '').split(',')) if (e) usadas.add(e);
         const texto = await ui.campo({
             titulo: `Etiquetas de «${hilo}»`, valor: actuales.join(', '), placeholder: 'trabajo, personal',
@@ -258,15 +274,32 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
         await sobreHilo(hilo, 'etiquetas', [], texto.trim() || 'ninguna');
     }
 
-    /** Vincular desde la web: se elige entre los proyectos del perfil, o se escribe una ruta. */
-    async function vincularWeb(hilo: string): Promise<void> {
-        const r = await cli.proyectos();
-        const otra = { label: 'otra carpeta…', description: 'escribir su ruta', ruta: '' };
-        const filas = [...(r.datos?.proyectos ?? []).map(p => ({ label: p.nombre, description: p.ruta, ruta: String(p.ruta) })), otra];
-        const elegida = await ui.elegir(filas, { titulo: `Vincular «${hilo}» a…`, placeholder: 'proyectos' });
+    /** Vincular desde la web: un menú con buscador de las unidades del perfil que el mundo puesto deja ver, las del mundo del
+     *  hilo primero, cada una con el ícono de su tipo; o una carpeta escrita. Junto a donde se hizo clic (`donde`) o, sin
+     *  eso, en el centro. Al terminar, el aviso trae cómo deshacerlo: vuelve a la carpeta que tenía, o a ninguna. */
+    async function vincularWeb(hilo: string, donde?: { x: number; y: number }): Promise<void> {
+        const h = modelo.hilos.find(x => x.nombre === hilo);
+        if (!hilo || !h) return;
+        const r = await proyectosLista.asegurar();
+        const unidades = (proyectosLista.lista() ?? []).filter(p => mundo.seVe(p.mundo));
+        if (r?.error && !unidades.length) avisar(`telar: no se leyeron los proyectos: ${r.error}`, 'falla');
+        // la que telar propone, si propone una, antes que todas y con su porqué
+        const propuesta = unidades.find(p => p.ruta === h.propuesta?.unidad);
+        const enOrden = delMundoPrimero(unidades, h.mundo).filter(p => p !== propuesta);
+        const filas = [...(propuesta ? [propuesta, ...enOrden] : enOrden).map(p => {
+            const l = listas.listaDe(p);
+            return { label: p.nombre, description: p === propuesta ? `propuesta: ${h.propuesta!.motivo}` : `${p.arquetipo} · ${p.ruta}`, icono: l ? listas.iconoDeLista(l) : listas.iconoDe(''), ruta: String(p.ruta) };
+        }), { label: 'otra carpeta…', description: 'escribir su ruta', icono: I.carpeta, ruta: '' }];
+        const elegida = await ui.menu(filas, donde, `vincular «${hilo}» a…`, { placeholder: 'proyectos' });
         if (!elegida) return;
         const ruta = elegida.ruta || await ui.campo({ titulo: `La carpeta de «${hilo}»`, ayuda: 'relativa a la raíz del repositorio, o absoluta' });
-        if (ruta) await sobreHilo(hilo, 'vincular', [], ruta);
+        if (!ruta) return;
+        const antes = h.vinculado ? h.relativa || h.ruta : '';
+        // la propuesta se acepta como tal: si la unidad ya tiene su hilo, este queda colgando de él
+        const acepta = !!propuesta && elegida.ruta === String(propuesta.ruta);
+        if (!await (acepta ? sobreHilo(hilo, 'vincular', ['--propuesto']) : sobreHilo(hilo, 'vincular', [], ruta))) return;
+        avisar(`«${hilo}» quedó vinculado a ${elegida.ruta ? elegida.label : ruta}`, 'info', 10000, { texto: 'Deshacer',
+            hacer: () => void (antes ? sobreHilo(hilo, 'vincular', [], antes) : sobreHilo(hilo, 'desvincular')) });
     }
 
     /** Las filas para llevar un hilo a otra máquina (web/llevar-destinos.ts), con lo que hace cada una: una por
@@ -374,6 +407,17 @@ export function crearOrdenes(c: Casa): Record<string, (...args: any[]) => unknow
         'telar.retomar': async a => { if (await sobreHilo(a, 'retomar')) c.mostrar(hiloDe(a)); },
         // mostrarlo sin abrir nada: uno archivado o cerrado se ve en su conversación, con «retomar»
         'telar.ver': a => { const h = hiloDe(a); if (h) c.mostrar(h); },
+        // vincularlo a una unidad: el botón de uno sin proyecto en la barra, con su menú junto a él
+        'telar.vincular': (a: unknown, donde?: { x: number; y: number }) => vincularWeb(hiloDe(a), donde),
+        // un clic en la señal de su prioridad (la barra): el mismo menú que el de una unidad en proyectos, junto a ella
+        'telar.prioridad': async (a: unknown, donde?: { x: number; y: number }) => {
+            const hilo = hiloDe(a);
+            if (!modelo.hilos.some(h => h.nombre === hilo)) return;
+            const { elegirValor } = await import('./campos-menu');
+            const ahora = prioridadDe(hilo);
+            const v = await elegirValor(PRIORIDAD, ahora, donde ?? document.body, `prioridad de ${hilo}`, '');
+            if (v !== undefined && nivelDe(v) !== nivelDe(ahora)) await priorizar(hilo, v);
+        },
         'telar.archivar': a => sacar(a, 'archivar', 'archivándolo'),
         // cerrar es descartar uno vivo: pregunta antes, como descartar
         'telar.cerrar': a => descartar(hiloDe(a)),

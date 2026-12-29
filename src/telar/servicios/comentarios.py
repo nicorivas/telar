@@ -275,8 +275,7 @@ def _que_llegue(ctx, p: Path, subir: str) -> None:
     """Commitear y subir el archivo de al lado de `p`, solo ese (telar.temas.subir y subir_luego)."""
     if subir == "no":
         return
-    from telar import temas
-
+    from telar import solo_aqui, temas
     from telar import bus as mod_bus
 
     lado = mod.lateral(p)
@@ -287,7 +286,8 @@ def _que_llegue(ctx, p: Path, subir: str) -> None:
     mensaje = MENSAJE.format(archivo=p.name, maquina=maquina)
     try:
         if subir == "ya":
-            temas.subir(lado, estado=getattr(ctx.config, "estado", None), mensaje=mensaje)
+            marca = solo_aqui.marca()
+            temas.subir(lado, estado=getattr(ctx.config, "estado", None), mensaje=mensaje, marcas=[marca] if marca else ())
         else:
             temas.subir_luego(ctx.config, espera=ESPERA, archivo=lado, mensaje=mensaje)
     except Exception:  # noqa: BLE001 - el commit es para que llegue: si falla, el comentario igual quedó escrito

@@ -450,6 +450,19 @@ class FormatoArchivo:
             out += ["## Historia", *(self._linea_historia(c) for c in t.historia)]
         return "\n".join(out).rstrip() + "\n"
 
+    def sobre_lo_que_era(self, texto: str, de: "FormatoArchivo", despues: Tarea) -> str:
+        """El archivo de una que se muda, escrito sobre el que tenía (`texto`, en el formato `de`): cambia lo que cambió, y lo que telar no
+        conoce (una clave, un comentario, una sección) queda como estaba. Las claves van con el nombre que tienen en este."""
+        final = "\r\n" if "\r\n" in texto and texto.count("\r\n") == texto.count("\n") else "\n"
+        L = de._lectura(texto.replace(final, "\n"))
+        for campo, clave in de.claves.items() if de is not self else ():
+            for i in L.donde.get(clave, ()):
+                L.lineas[i] = f"{self.claves[campo]}:{L.lineas[i].split(':', 1)[1]}"
+        if L.fm is None:
+            L.lineas = ["---", "---", *L.lineas]
+        era = "\n".join(L.lineas)
+        return self.escribir(era, self.leer(era, despues.id), despues).replace("\n", final)
+
     def _historia(self, lineas: list[str], L: _Lectura, antes: list[Cambio], despues: list[Cambio]) -> list[str]:
         rango = L.seccion("Historia")
         if rango is not None and despues[:len(antes)] == antes:
@@ -461,6 +474,8 @@ class FormatoArchivo:
 
     @staticmethod
     def _linea_historia(c: Cambio) -> str:
+        if not c.fecha:
+            return f"- {_limpio(c.texto)}"  # una línea a mano, sin fecha ni clase: se lee como una nota
         return f"- {c.fecha}{' ' + c.hora if c.hora else ''} [{c.tipo}] {_limpio(c.texto)}".rstrip()
 
     def _seccion(self, lineas: list[str], L: _Lectura, nombre: str, contenido: list[str]) -> list[str]:

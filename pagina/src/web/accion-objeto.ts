@@ -31,6 +31,15 @@ const PIDE: Record<string, string> = {
     'tarea.anotar.texto': 'la nota: queda en su historia',
     'tarea.responder.texto': 'tu respuesta: queda en su historia',
     'tarea.esperar.quien': 'a quién espera (vacío: vuelve a ser tuya)',
+    'rutina.marcar.dia': 'qué día se hizo, AAAA-MM-DD (vacío: hoy)',
+    'rutina.saltar.periodo': 'qué periodo no se hace',
+    'rutina.saltar.razon': 'por qué no se hace: queda en su historia, y no cuenta como atraso',
+    'rutina.pausar.razon': 'por qué se pausa (puede ir vacío)',
+    'rutina.reanudar.nota': 'algo que anotar en su historia (puede ir vacío)',
+    'rutina.preparar.dueno': 'quién hace la tarea (vacío: tú)',
+    'rutina.editar.cada': 'cada cuánto: día hábil, lunes, 14 días, semana, mes, trimestre (rige desde hoy)',
+    'rutina.editar.quien': 'quién la hace: yo, un nombre, agente:<nombre>',
+    'rutina.editar.prueba': 'con qué se sabe que se hizo: archivo planes/{fecha}*.md, linea bitacora.md, resultado <vista>, tarea #etiqueta',
     'tarea.esperar.nota': 'qué se espera (puede ir vacío)',
 };
 

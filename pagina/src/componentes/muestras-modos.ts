@@ -55,14 +55,12 @@ export const mundoDeHilo = (nombre: string): string => MUNDO_HILO[nombre] ?? SIN
 /** Si se ve con ese mundo puesto: lo suyo, y lo sin clasificar (que se ve en todos); con ambos, todo. */
 export const seVe = (mundoDeLaCosa: string, puesto: string): boolean => !puesto || mundoDeLaCosa === puesto || mundoDeLaCosa === SIN_CLASIFICAR;
 
-/** La barra de mentira con un mundo puesto: sus hilos, sus agentes y los de la otra máquina; y cuántos quedan afuera. */
-export function barraEn(puesto: string): { hilos: cli.JsonHilo[]; secciones: cli.JsonSeccion[]; otras: typeof BARRA.otras; fuera: number } {
+/** La barra de mentira con un mundo puesto: sus hilos, sus agentes y los de la otra máquina. */
+export function barraEn(puesto: string): { hilos: cli.JsonHilo[]; secciones: cli.JsonSeccion[]; otras: typeof BARRA.otras } {
     const hilos = BARRA.hilos.filter(h => seVe(mundoDeHilo(h.nombre), puesto));
     const secciones = BARRA.secciones.filter(s => seVe(mundoDeHilo(s.nombre), puesto));
     const otras = BARRA.otras.map(m => ({ ...m, hilos: m.hilos.filter((x: HiloDeFoto) => seVe(mundoDeHilo(x.nombre), puesto)) }));
-    const fuera = BARRA.hilos.filter(h => h.vivo && !h.archivado && !seVe(mundoDeHilo(h.nombre), puesto)).length
-        + BARRA.otras.reduce((n, m) => n + m.hilos.filter(x => x.vivo && !seVe(mundoDeHilo(x.nombre), puesto)).length, 0);
-    return { hilos, secciones, otras, fuera };
+    return { hilos, secciones, otras };
 }
 
 // ── las filas de DASHBOARD de cada modo ──

@@ -1,7 +1,8 @@
 // Las columnas de una fila de proyectos: un catálogo que comparten la lista y la tabla extendida (el ▦), y cuáles se ven
 // y en qué orden, que elige la persona desde la página (el ícono «columnas» de la barra, PantallaProyectos) y se guarda
 // en la configuración (`[dashboard.columnas]`: `proyectos`, la lista; `proyectos_tabla`, la tabla), así que vale en
-// cualquier navegador. Sin elección, las de fábrica: las de siempre. Las otras subvistas, comercial (los negocios) e
+// cualquier navegador. Un tipo puede tener las suyas (`[dashboard.columnas.tipos.<clave>]`: `listaDeTipo`, `elegidasDe`), que
+// en su pestaña pisan las de su forma; sin ellas, las de su forma. Sin elección, las de fábrica: las de siempre. Las otras subvistas, comercial (los negocios) e
 // interno (las iniciativas), tienen su catálogo (negocios.ts, iniciativas.ts: lo común de aquí, `comunes`, y lo suyo) y
 // su clave (`comercial`, `interno`); se ven como la lista, y de fábrica como siempre.
 //
@@ -22,11 +23,13 @@
 
 import * as cli from '../../cli';
 import * as CE from '../../componentes/campo-editable';
+import { CLAVE_PRIORIDAD } from '../../componentes/prioridad';
 import { type ColumnaEncabezado, encabezado } from '../../componentes/encabezado';
 import { tintaMundo } from '../../componentes/modos-mundos';
 import { esc, haceCorto } from '../../estilo';
 import { I } from '../../web/iconos';
 import * as mundo from '../../web/mundo';
+import { diceHilo, estadoDe } from './hilo-unidad';
 import { type Seccion, NOMBRE_SECCION, aManoDesde, cuandoDe, desacuerdo, diaCorto, dicePasadas, hoyIso, porQue, seccionDe } from './plazo-proyecto';
 
 /** Dónde se ve una columna: la lista de proyectos (dos columnas, con el detalle), su tabla extendida (a lo ancho), la
@@ -37,6 +40,19 @@ export type VistaColumnas = 'lista' | 'tabla' | 'comercial' | 'interno' | 'produ
 /** La clave con que se guarda cada vista en `[dashboard.columnas]`. */
 export const LISTA_DE: Record<VistaColumnas, string> = { lista: 'proyectos', tabla: 'proyectos_tabla', comercial: 'comercial', interno: 'interno',
     productos: 'productos', 'productos-tabla': 'productos_tabla' };
+
+/** La clave de las columnas propias de un tipo (`[dashboard.columnas.tipos.<clave>]`, su `lista` o su `tabla`), como la
+ *  dice `GET /config` y la escribe `PUT /config/columnas`: `tipos.<clave>.lista`. La de la tabla es la de las vistas a lo
+ *  ancho; la de la lista, la de todas las demás. */
+export const listaDeTipo = (tipo: string, vista: VistaColumnas): string => `tipos.${tipo}.${aLoAncho(vista) ? 'tabla' : 'lista'}`;
+
+/** Las columnas que rigen en una vista: las del tipo, si tiene las suyas; si no, las de su forma; sin ninguna, undefined
+ *  (las de fábrica). `propias`: si son las del tipo. */
+export function elegidasDe(columnas: Readonly<Record<string, readonly string[]>> | undefined, vista: VistaColumnas, tipo?: string):
+    { columnas?: readonly string[]; propias: boolean } {
+    const suyas = tipo ? columnas?.[listaDeTipo(tipo, vista)] : undefined;
+    return suyas ? { columnas: suyas, propias: true } : { columnas: columnas?.[LISTA_DE[vista]], propias: false };
+}
 
 /** Cómo se nombra cada vista en el menú «columnas» («columnas de la lista»). */
 export const NOMBRE_VISTA: Record<VistaColumnas, string> = { lista: 'de la lista', tabla: 'de la tabla', comercial: 'de los negocios', interno: 'de las iniciativas',
@@ -127,14 +143,15 @@ export const SIN_DECLARAR = 'su perfil no lo declara como campo: se cambia en su
 export const NOMBRE = 'nombre';
 
 /** Las de fábrica, las que se veían antes de poder elegirlas (después del nombre): en comercial, cuándo se tocó su
- *  carpeta y cuántos pendientes; en interno, su plazo (si se cambia), quién la lleva y cuántos pendientes. */
+ *  carpeta y cuántos pendientes; en interno, su plazo (si se cambia), quién la lleva y cuántos pendientes. En las tablas,
+ *  además, la prioridad en palabras: en las listas ya va en la primera ranura (prioridad-unidad.ts). */
 export const DE_FABRICA: Record<VistaColumnas, readonly string[]> = {
     lista: ['plazo', 'pendientes'],
-    tabla: ['estado', 'responsable', 'etapa', 'inicio', 'plazo', 'proximo', 'area', 'aviso', 'pendientes'],
+    tabla: ['campo:prioridad', 'estado', 'responsable', 'etapa', 'inicio', 'plazo', 'proximo', 'area', 'aviso', 'pendientes'],
     comercial: ['tocado', 'pendientes'],
     interno: ['plazo', 'dueno', 'pendientes'],
     productos: ['campo:estado', 'usan', 'ideas', 'pendientes'],
-    'productos-tabla': ['tipo-producto', 'campo:estado', 'campo:responsable', 'usan', 'ideas', 'repositorios', 'pendientes'],
+    'productos-tabla': ['campo:prioridad', 'tipo-producto', 'campo:estado', 'campo:responsable', 'usan', 'ideas', 'repositorios', 'pendientes'],
 };
 
 /** Lo que leen las columnas de un proyecto (o de un negocio, o de una iniciativa), de lo que ya se sabe de él: su
@@ -176,6 +193,10 @@ export const camposSuyos = (p: cli.JsonProyecto, decl: Record<string, Record<str
     return v ? Object.fromEntries(Object.entries(todos).filter(([k]) => k in v)) : todos;
 };
 
+/** El lugar del origen de un campo en capas («· a mano»), después de su valor: 0 si ninguno las tiene. Lo largo se corta. */
+export const anchoOrigen = (lista: readonly cli.JsonProyecto[], k: string): number =>
+    Math.min(Math.max(0, ...lista.map(p => p.capas?.[k]?.origen).map(o => (o ? o.length + 3 : 0))), 12);
+
 /** El catálogo de columnas para unos proyectos (los de la lista: de ellos salen los anchos de lo que no tiene un
  *  vocabulario, y los campos que declaran sus arquetipos), en el orden en que las ofrece el menú. */
 export function catalogo(lista: readonly cli.JsonProyecto[], decl: Record<string, Record<string, cli.JsonEditable>> = {}): Columna[] {
@@ -189,7 +210,7 @@ export function catalogo(lista: readonly cli.JsonProyecto[], decl: Record<string
           celda: (f, c) => ({ html: c.estado?.(f.p, NOMBRE_SECCION[f.sec]) || esc(NOMBRE_SECCION[f.sec]), titulo: f.porQue.ayuda,
               clases: f.porQue.supuesto ? ['tenue'] : [] }), origen: f => (f.p.plazo ? deSuPlazo(f) : SIN_DECLARAR) },
         { clave: 'responsable', nombre: 'responsable', ayuda: 'quién lo lleva, si su perfil lo declara', clase: 'resp-p', icono: I.persona,
-          ancho: Math.min(Math.max(8, ...personas.map(anchoDecl)), 20), marca: personas.length > 0,
+          ancho: Math.min(Math.max(8, ...personas.map(anchoDecl)), 20) + Math.max(0, ...personas.map(k => anchoOrigen(lista, k))), marca: personas.length > 0,
           celda: (f, c) => ({ html: c.responsable?.(f.p) || '' }), origen: () => SIN_DECLARAR },
         columnaEtapa(lista, decl),
         { clave: 'inicio', nombre: 'inicio', ayuda: 'cuándo partió (o parte)', clase: 'inicio-p', ancho: 6, icono: I.fecha,
@@ -299,8 +320,10 @@ function columnaCampo(lista: readonly cli.JsonProyecto[], decl: Record<string, R
         clave: `campo:${k}`, nombre: c.nombre, ayuda: `el campo «${c.nombre}» de su perfil: se cambia aquí`, clase: `campo-p campo-${k.replace(/[^a-z0-9_-]/gi, '')}`,
         // una persona o una fecha tienen su ícono obvio; lo demás, si no cabe, se corta
         ...ICONO_TIPO[c.tipo] ? { icono: ICONO_TIPO[c.tipo] } : {},
+        // la prioridad ordena, por el lugar de cada nivel (prioridad-unidad.ts, `datosPrioridad`)
+        ...k === CLAVE_PRIORIDAD ? { orden: CLAVE_PRIORIDAD } : {},
         ancho: c.tipo === 'texto' ? largo(dicen, 3, 24) : c.abierta ? largo([...dicen, ...suyas.map(x => x.vacio ?? '')], 4, 16)
-            : Math.min(Math.max(0, ...suyas.map(x => CE.anchoColumna(CE.desdeEditable(k, x)))), 24), marca: true,
+            : Math.min(Math.max(0, ...suyas.map(x => CE.anchoColumna(CE.desdeEditable(k, x)))), 24) + anchoOrigen(lista, k), marca: true,
         ...e.columna === 'antes' ? { antes: true } : e.columna === 'despues' ? { despues: true } : {},
         celda: (f, cs, _v, antes) => ({ html: (antes ? cs.campo?.(f.p, k, '') : cs.campo?.(f.p, k)) || '' }),
         origen: f => (f.p.bloqueados?.[k] ?? (camposSuyos(f.p, decl)[k] ? '' : `su perfil no declara «${c.nombre}»`)),
@@ -357,9 +380,9 @@ export function comunes(lista: readonly cli.JsonProyecto[], decl: Record<string,
         { clave: 'tocado', nombre: 'tocado', ayuda: 'cuándo se tocó su carpeta', clase: 'tocado-p', ancho: 4, icono: I.reloj,
           celda: f => ({ html: esc(haceCorto(f.p.modificado)), titulo: f.p.modificado ? `modificado ${f.p.modificado.slice(0, 16).replace('T', ' ')}` : '' }),
           origen: () => 'lo dicen los archivos de su carpeta' },
-        { clave: 'hilo', nombre: 'hilo', ayuda: 'su hilo, tenue si duerme', clase: 'hilo-p', icono: I.terminal, ancho: largo(lista.map(p => p.hilo ?? ''), 4, 24),
-          celda: f => ({ html: esc(f.p.hilo ?? ''), titulo: f.p.hilo ? `hilo: ${f.p.hilo}${f.p.vivo ? '' : ' (dormido)'}` : '', clases: f.p.vivo ? [] : ['tenue'] }),
-          origen: f => (f.p.hilo ? 'el hilo vinculado a su carpeta' : 'sin un hilo vinculado a su carpeta') },
+        { clave: 'hilo', nombre: 'hilo', ayuda: 'su hilo, tenue si no está abierto: el ícono junto al nombre va a él o lo retoma', clase: 'hilo-p', icono: I.terminal, ancho: largo(lista.map(p => p.hilo ?? ''), 4, 24),
+          celda: f => ({ html: esc(f.p.hilo ?? ''), titulo: f.p.hilo ? `hilo: ${diceHilo(f.p)}` : '', clases: ['abierto', 'remoto'].includes(estadoDe(f.p)) && f.p.vivo ? [] : ['tenue'] }),
+          origen: f => (f.p.hilo ? 'el hilo vinculado a su carpeta' : 'sin un hilo suyo vinculado a su carpeta') },
         { clave: 'tipo', nombre: 'arquetipo', ayuda: 'qué es, según el perfil', clase: 'tipo-p', ancho: largo(lista.map(p => p.arquetipo), 9, 16),
           celda: f => ({ html: esc(f.p.arquetipo) }), origen: () => 'lo dice el perfil, por dónde está su carpeta' },
         // de qué mundo es, en su color: solo si alguna es de uno. Sale de su carpeta, así que no se cambia aquí
@@ -447,7 +470,7 @@ export function celda<F extends FilaColumnas>(c: Columna<F>, f: F, cs: CeldasFil
  *  columnas no cabía en un laptop y el nombre quedaba en tres líneas. Lo que pasa del tope se corta con «…». Las de antes
  *  del nombre, de su ancho justo: quedan fijas con él al correr, y hay que saber cuánto miden. */
 export const grillaTabla = (cols: readonly Columna[], antes: readonly Columna[] = []): string =>
-    ['calc(var(--item-pad-x) + var(--item-ranura))', ...antes.map(anchoCss), 'minmax(var(--tabla-nombre), 1fr)',
+    ['calc(var(--item-pad-x) + var(--tabla-marcas, 1) * var(--item-ranura) + var(--tabla-ranura-de-mas, 0ch))', ...antes.map(anchoCss), 'minmax(var(--tabla-nombre), 1fr)',
         ...cols.map(c => `fit-content(${anchoCss(c)})`), 'calc(var(--item-ranura) + var(--item-pad-x))'].join(' ');
 
 /** Lo que miden juntas las columnas de antes del nombre, para el marco de la lista (`--tabla-antes`, componentes/tabla.ts):

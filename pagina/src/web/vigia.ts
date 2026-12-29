@@ -18,7 +18,7 @@ import * as ui from './ui';
 
 /** Una máquina de las otras, como la trae su foto (`GET /espejos`): si está al día, si se sabe que está fuera de línea
  *  (`fuera`, telar.alcance), lo que le espera en cola y sus hilos. */
-export interface Maquina extends MaquinaAlcance { hilos: { nombre: string; vivo?: boolean }[] }
+export interface Maquina extends MaquinaAlcance { hilos: { nombre: string; vivo?: boolean; mundo?: string; agente?: string }[]; archivados?: { nombre: string; mundo?: string }[] }
 
 let maquinas: Maquina[] = [];
 
@@ -51,8 +51,8 @@ function revisarModelo(): void {
             acciones: [{ id: 'tejer', texto: 'tejerla en un terminal', hacer: () => void ui.orden('telar.tejer') }] });
     } else avisos.quitar('sesion');
     // un hilo detenido en la pregunta de confiar en una carpeta: no avisa solo (web/detenidos.ts). La franja está siempre a
-    // la vista: uno de un agente que pide esconderse fuera de su mundo no se nombra con otro puesto (web/mundo.ts, `hiloDeAgenteAjeno`)
-    avisos.soloEstos('confiar:', avisosConfiar(modelo.hilos.filter(h => !mundo.hiloDeAgenteAjeno(h, modelo.hilos)),
+    // la vista: uno de otro mundo que el puesto no se nombra (web/mundo.ts, `seVeHilo`)
+    avisos.soloEstos('confiar:', avisosConfiar(modelo.hilos.filter(mundo.seVeHilo),
         hilo => void ui.orden('telar.ir', { hilo })));
     revisarDobles();
 }
@@ -63,7 +63,7 @@ function revisarDobles(): void {
         ...maquinas.flatMap(m => m.hilos.filter(x => x.vivo).map(x => [x.nombre, m.nombre] as [string, string])),
         ...modelo.hilos.filter(x => x.remoto && x.remoto !== '?' && x.vivo).map(x => [x.nombre, x.remoto!] as [string, string]),
     ]);
-    avisos.soloEstos('dos:', modelo.hilos.filter(h => !h.remoto && h.vivo && alla.has(h.nombre)).map(h => ({
+    avisos.soloEstos('dos:', modelo.hilos.filter(h => !h.remoto && h.vivo && alla.has(h.nombre) && mundo.seVeHilo(h)).map(h => ({
         clave: `dos:${h.nombre}`, nivel: 'falla' as const, icono: I.alerta, conConexion: true, cuando: 'nada' as const,
         texto: `«${h.nombre}» abierto aquí y en ${alla.get(h.nombre)}`,
         detalle: 'Son dos conversaciones del mismo hilo, que se separan.',
@@ -72,12 +72,22 @@ function revisarDobles(): void {
     })));
 }
 
+/** Una máquina con solo lo del mundo puesto: sus hilos, y lo que espera en su cola o se hizo de ella. */
+function delMundo(m: Maquina): Maquina {
+    const suyos = [...m.hilos, ...m.archivados ?? []];
+    const ve = (x: { hilo: string }) => { const h = suyos.find(y => y.nombre === x.hilo); return h ? mundo.seVeHilo(h) : mundo.seVeNombre(x.hilo); };
+    return { nombre: m.nombre, en_linea: m.en_linea, get edad() { return m.edad; }, fuera: m.fuera,
+        hilos: m.hilos.filter(mundo.seVeHilo), cola: m.cola?.filter(ve), hechos: m.hechos?.filter(ve) };
+}
+
 /** Las otras máquinas (lo que publica cada una): una que se quedó sin noticias, con hilos vivos en su última foto, se
  *  dice como nota (lo normal si está apagada; sus hilos se ven apagados en la barra). Si se sabe que está fuera de línea
  *  (telar.alcance), «laptop fuera de línea desde 14:02», con lo que le espera en cola; y lo que se hizo de esa cola al
- *  volver, en la última media hora. Lo llama la página al leerlas. */
-export function espejos(l: Maquina[]): void {
-    maquinas = l;
+ *  volver, en la última media hora. Solo con lo del mundo puesto: ni sus hilos de otro se cuentan, ni lo que les espera se
+ *  nombra. Lo llama la página al leerlas y al cambiar de mundo. */
+export function espejos(todas: Maquina[]): void {
+    maquinas = todas;
+    const l = todas.map(delMundo);
     const ir = { texto: 'máquinas', hacer: () => { location.href = '/maquinas'; } };
     avisos.soloEstos('cola:', l.flatMap(m => avisosHechos(m).map(a => ({ ...a, conConexion: true, cuando: 'hace' as const }))));
     avisos.soloEstos('maquina:', l.filter(m => m.fuera || (!m.en_linea && m.hilos.some(x => x.vivo))).map(m => {
@@ -109,6 +119,7 @@ function revisarTarda(): void {
  *  pasado un rato). */
 export function vigilar(): void {
     modelo.cambio.event(revisarModelo);
+    mundo.alCambiar(() => { revisarModelo(); espejos(maquinas); });
     cli.alLeerse((ruta, sinRespuesta) => { if (tarda.leida(ruta, sinRespuesta)) revisarTarda(); });
     setInterval(() => { revisarModelo(); revisarTarda(); }, 5000);
     revisarModelo();

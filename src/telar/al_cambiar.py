@@ -87,14 +87,17 @@ class Suyo:
         return False
 
     def _padre(self, hilo: str) -> str:
-        """El que abrió `hilo` (un hilo, o «periódico <nombre>») o, si no se sabe, del que cuelga."""
+        """El que abrió `hilo` (un hilo, «periódico <nombre>», o el agente de la tarea que lo abrió) o, si no se sabe, del
+        que cuelga."""
         if not getattr(self.config, "estado", None):
             return ""
         from telar import estado as mod_estado
 
         try:
             est = mod_estado.abrir(self.config)
-            return str((est.abiertos_por().get(hilo) or {}).get("por") or "") or est.padre(hilo)
+            r = est.abiertos_por().get(hilo) or {}
+            por = str(r.get("por") or "")
+            return str(r.get("agente") or "") if por.startswith(mod_estado.POR_TAREA) else por or est.padre(hilo)
         except (OSError, ValueError):
             return ""
 

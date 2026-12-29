@@ -24,10 +24,10 @@ export const LAMINA: Lamina = {
         },
         {
             clave: 'abajo', selector: `${enPlano('acciones')}, ${enPlano('mensaje')}`, todas: true, nombre: 'abajo', pregunta: '¿qué hago con la elegida?',
-            intencion: 'El pie de lo elegido. Sin nada elegido, no está.',
+            intencion: 'El pie de lo elegido, y la barra de mensaje de la página. Sin nada elegido, queda la barra.',
             partes: [
                 { selector: enPlano('acciones'), en: .4, nombre: 'las casillas', prop: 'casillas', intencion: 'lo que se le hace; también reciben la tarjeta que se arrastra' },
-                { selector: enPlano('mensaje'), en: .2, nombre: 'el mensaje', prop: 'mensaje', intencion: 'a quién escribirle sobre ella' },
+                { selector: enPlano('mensaje'), en: .2, nombre: 'el mensaje', prop: 'barra-unica.ts', intencion: 'a quién escribirle, con la elegida de contexto' },
             ],
         },
     ],

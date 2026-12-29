@@ -86,6 +86,8 @@ export interface PropsSubmenu extends Omit<PropsCabecera, 'acciones' | 'nuevo'> 
     /** cuántas ranuras tienen las filas de la lista: la flecha va en la última, justo antes de los nombres (de fábrica,
      *  3: las de HILOS) */
     ranuras?: number;
+    /** cómo está lo que tiene plegado (senales.ts), en la ranura del estado: la de antes de la flecha */
+    senal?: Pieza | null;
     filas: () => string;
 }
 
@@ -112,7 +114,8 @@ export function seccion(p: PropsSeccion): string {
 /** Una sección dentro de otra (ARCHIVO dentro de HILOS), va entre sus filas. Su cabecera es una fila más de la lista: la
  *  flecha en la tercera ranura, justo antes de los nombres. Sin herramientas propias, y no lleva otra adentro. */
 export function submenu(p: PropsSubmenu): string {
-    const vacias: null[] = Array.from({ length: Math.max(0, (p.ranuras ?? 3) - 1) }, () => null);
+    const vacias: (Pieza | null)[] = Array.from({ length: Math.max(0, (p.ranuras ?? 3) - 1) }, () => null);
+    if (p.senal && vacias.length) vacias[vacias.length - 1] = p.senal;
     const cab = item({ ...deCabecera(p), variante: 'submenu', inicio: [...vacias, { ...flecha(p.abierta), ancho: p.ancho }] });
     return p.abierta ? cab + p.filas() : cab;
 }

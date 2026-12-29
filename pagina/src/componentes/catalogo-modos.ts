@@ -123,16 +123,6 @@ function arribaDeLaBarra(v: Vista): string {
     return `<div class="modos-arriba">${filaMundo}${modosEnFila(MODOS, v.r.modo, { clase: 'barra-modos' })}</div>`;
 }
 
-/** Lo que el mundo deja afuera de la barra: una fila al final de HILOS, plegada, que lo cuenta (y lo abre). */
-function loDeOtros(v: Vista): string {
-    const { fuera } = barraEn(v.puesto.mundo);
-    const otros = MUNDOS.filter(m => m.clave !== v.puesto.mundo);
-    if (!fuera || !v.puesto.mundo) return '';
-    return `<div class="modos-otros">${item({ variante: 'submenu', accion: 'modos-otros', ayuda: 'los hilos de los otros mundos: abrirlos aquí, sin cambiar el mundo',
-        inicio: [null, null, { icono: I.plegado }], tituloHtml: `de <span class="mundo-nombre"${tintaMundo(otros[0])}>${esc(otros.length === 1 ? otros[0].nombre : 'otros mundos')}</span>`,
-        sufijo: [{ texto: String(fuera), tono: 'tenue' }] })}</div>`;
-}
-
 /** Estrategia: abre en proyectos, la primera de sus filas (la pantalla «estrategia» se sacó el 19-nov-2026); aquí, su
  *  marco: la barra de proyectos y, apagado, lo que lleva cada una de sus pestañas. */
 function cuerpoEstrategia(v: Vista): string {
@@ -197,7 +187,7 @@ export function pagina(r: Ruta): string {
     const v = vistaDe(r, tel);
     if (r.modo === 'foco') return paginaFoco(v);
     const lista = tel && r.mas === 'lista';
-    const barra = `<div class="muestra barra-de-muestra modos-barra" data-modos="${r.modo}"><div class="lista-de-muestra"></div>${loDeOtros(v)}</div>`;
+    const barra = `<div class="muestra barra-de-muestra modos-barra" data-modos="${r.modo}"><div class="lista-de-muestra"></div></div>`;
     const conBarra = r.variante === 'c' ? `<div class="modos-con-barra">${arribaDeLaBarra(v)}${barra}</div>` : barra;
     const columna = `<div class="modos-columna">${cuerpo(v)}</div>`;
     const mitad = tel ? (lista ? conBarra : columna) : `${conBarra}${columna}`;
@@ -292,7 +282,7 @@ export function seccionCambia(): string {
         + parrafo('Cada modo dice lo que se ve a la derecha, qué filas tiene DASHBOARD, cómo va la barra de hilos, la terminal y los avisos: lo mismo que '
             + 'decía un modo de hoy (<code>telar.modos</code>, sus ajustes), más su contenido. Los ajustes siguen siendo de la configuración '
             + '(<code>[modos.tactica]</code>, <code>[modos.estrategia]</code>…): cambiar la barra o la terminal de un modo es lo de siempre. El mundo es aparte '
-            + 'y vale en todos: filtra la barra (los hilos y los agentes de los otros mundos se cuentan en una fila plegada al final de HILOS), el número, '
+            + 'y vale en todos: filtra la barra, el número, '
             + 'las listas y el día.')
         + `<div class="modos-tabla cinco"><b></b>${MODOS.map(m => `<b><span class="i">${m.icono}</span> ${esc(m.nombre)}</b>`).join('')}`
         + CAMBIA.map(([que, por]) => `<div class="dim">${esc(que)}</div>${MODOS.map(m => `<div>${esc(por[m.clave])}</div>`).join('')}`).join('')
@@ -313,12 +303,12 @@ function marcoTodo(mas: string, px: number, e = 'trabajo'): string {
 
 export function seccionTodo(): string {
     const estados: [string, string, string][] = [
-        ['', 'sin buscar', 'las fuentes, cada una con lo que tiene en el mundo puesto y, a la derecha, lo que queda en el otro (en su color). Un clic la abre entera'],
-        ['buscar', 'buscando «vitrina»', 'lo hallado del mundo puesto, por fuente (hasta 4 de cada una; «+N más» abre la fuente con lo buscado); arriba, cuántas de cada fuente, para quedarse con una; y al final, lo de los otros mundos: el mundo ordena, no esconde. Lo sin clasificar va con su marca'],
+        ['', 'sin buscar', 'las fuentes, cada una con lo que tiene en el mundo puesto. Un clic la abre entera'],
+        ['buscar', 'buscando «vitrina»', 'lo hallado del mundo puesto, por fuente (hasta 4 de cada una; «+N más» abre la fuente con lo buscado); arriba, cuántas de cada fuente, para quedarse con una. Lo sin clasificar va con su marca'],
         ['tareas', 'una fuente entera', 'las tareas, todas: sin filtros ni topes, con la deuda y lo que no tiene fecha; lo hecho, al final y tenue. «‹» vuelve a Todo'],
     ];
     const h = ['<section class="cat-modos">',
-        parrafo('Con el día inventado y el mundo del trabajo puesto: lo de los otros mundos se cuenta, no se esconde.')];
+        parrafo('Con el día inventado y el mundo del trabajo puesto: lo de los otros mundos no se ve ni se cuenta; con ambos, todo.')];
     for (const [mas, nombre, nota] of estados) {
         const r: Ruta = { variante: ELEGIDA, modo: 'todo', escena: 'trabajo', mas };
         h.push(`<h3 class="cat-tac-h">${esc(nombre)}</h3>`, parrafo(esc(nota)),
@@ -434,7 +424,6 @@ const DICE: Record<string, (id: string) => string> = {
     'todo-abrir': id => `abriría ${id} donde vive`,
     'todo-filtro': id => `dejaría solo ${id.split(':')[1]}`,
     'todo-releer': () => 'volvería a leer',
-    'modos-otros': () => 'abriría aquí los hilos de los otros mundos, sin cambiar el mundo',
     'modos-nada': () => 'es el marco: el contenido es el de cada pestaña',
 };
 

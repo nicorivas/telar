@@ -7,8 +7,8 @@
   /* ── los comentarios, en el texto ── */
 
   /* lo comentado: un fondo apenas, en la tinta de los comentarios (más, y una cita tenue se leería peor; un subrayado
-     raya cada línea de un párrafo entero); el texto no cambia de color ni de peso. Lo resuelto,
-     sin fondo (solo su número); el que está bajo el mouse o abierto en la barra, más fuerte; lo que se está por comentar,
+     raya cada línea de un párrafo entero); el texto no cambia de color ni de peso. Uno
+     resuelto se marca solo mientras está abierto en la barra (sobre una respuesta, lo entregado: solo su número); el que está bajo el mouse o abierto en la barra, más fuerte; lo que se está por comentar,
      en el acento; sin ancho («era por aquí»), una raya */
   mark.coment {
     background: none;
@@ -113,6 +113,21 @@
     color: var(--texto-tenue);
 
     & .n { color: var(--peligro); }
+  }
+
+  /* los resueltos, plegados al final: el historial */
+  .coment-resueltos {
+    & > summary {
+      list-style: none;
+      cursor: pointer;
+
+      &::-webkit-details-marker { display: none; }
+      &:hover { color: var(--texto); }
+    }
+
+    & > summary > .abierto,
+    &[open] > summary > .plegado { display: none; }
+    &[open] > summary > .abierto { display: inline; }
   }
 
   /* lo de un hilo abierto (o la caja de uno nuevo, arriba de la lista): lo respondido, el campo y los botones del pie, de

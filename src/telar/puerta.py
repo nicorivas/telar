@@ -175,6 +175,23 @@ def estado(usuario: str, *, config: Path = CONFIG, base: Path = INSTALADA) -> di
     return salida
 
 
+def entrada(web_socket: str | Path, usuario: str = "", *, sockets: Path | None = None) -> str:
+    """La dirección por la que `usuario` (quien corre esto, si no se dice) entra a su telar por la puerta de esta máquina,
+    si el telar se sirve en `web_socket`. "" si no hay puerta, si la puerta no busca ahí al telar de esa persona, o si no
+    la conoce: por ahí no entraría."""
+    import getpass
+
+    from telar.espejo import WEB
+
+    if not web_socket or not CONFIG.exists():
+        return ""
+    usuario = usuario or getpass.getuser()
+    if Path(web_socket) != socket_de(usuario, sockets or SOCKETS):
+        return ""
+    t = leer_tabla(CONFIG, ALOJADOS)
+    return t.url if usuario in t.personas.values() and WEB.match(t.url) else ""
+
+
 def cliente(cabeceras: dict[str, str]) -> str:
     """La dirección de la máquina que pide: la última de `X-Forwarded-For`, la que agregó `tailscale serve` (las de
     antes las pudo poner quien pide). '' si no hay."""

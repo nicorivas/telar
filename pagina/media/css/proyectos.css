@@ -109,6 +109,12 @@
     align-items: start; padding: 0; }
   .proy-dos.extendida :is(.proy, .proy-cols) .at { padding-left: var(--item-pad-x); text-align: center; }
   .proy-dos.extendida :is(.proy, .proy-cols) .menu-col { padding-right: var(--item-pad-x); text-align: center; }
+  /* la primera celda de la tabla: dos ranuras, la fase (o su marca) y el hilo (hilo-unidad.ts) */
+  .proy-dos.extendida .proy-lista { --tabla-marcas: 2; }
+  .proy-dos.extendida .tabla-marca { display: flex; }
+  /* en el teléfono, la ranura del hilo (la última) mide para el dedo: errarle elegiría la fila */
+  .proy-lista:is(.angosto *) { --tabla-ranura-de-mas: 3ch;
+    & :is(.item:not(.cabecera) > .item-inicio, .tabla-marca) > .item-ranura:last-child { width: calc(var(--item-ranura) + var(--tabla-ranura-de-mas)); } }
   .proy-dos.extendida .proy.activa { background: var(--item-fondo-activa); }
   /* su ⋯, como en la lista: al pasar el mouse o en la elegida */
   .proy-dos.extendida .proy .menu-fila { visibility: hidden; }
@@ -142,14 +148,14 @@
      pendientes o el documento */
   #proy-det { position: sticky; top: var(--cabecera-alto); max-height: calc(100cqh - var(--cabecera-alto));
     overflow-y: auto; min-width: 0; white-space: normal; }
-  /* al pie de la pantalla, con uno elegido, el pie de lo elegido (pie-elegido.ts: el de «tareas»): sus acciones y la
-     barra de mensaje, de borde a borde, debajo de la lista y del detalle, pegado abajo mientras la lista corre (ocupa su
-     lugar: lo último de la lista no queda tapado). Con él, la grilla y el detalle se acortan lo que mide (dos filas del
-     alto de las barras y el hueco de abajo, --pie-hueco), para que el detalle termine encima de él */
+  /* al pie de la pantalla, con uno elegido, el pie de lo elegido (pie-elegido.ts: el de «tareas»): sus acciones,
+     de borde a borde, debajo de la lista y del detalle, pegado abajo mientras la lista corre (ocupa su
+     lugar: lo último de la lista no queda tapado). Con él, la grilla y el detalle se acortan lo que mide (una fila del
+     alto de las barras), para que el detalle termine encima de él */
   #proy-pie:has(.pie-elegido) { position: sticky; bottom: 0; z-index: 2; }
-  #dia:has(#proy-pie .pie-elegido) .proy-dos { min-height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco) - var(--e-1)); }
-  #dia:has(#proy-pie .pie-elegido) .proy-lista:not(.angosto *) { height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
-  #dia:has(#proy-pie .pie-elegido) #proy-det { max-height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+  #dia:has(#proy-pie .pie-elegido) .proy-dos { min-height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto) - var(--e-1)); }
+  #dia:has(#proy-pie .pie-elegido) .proy-lista:not(.angosto *) { height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto)); }
+  #dia:has(#proy-pie .pie-elegido) #proy-det { max-height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto)); }
   /* sin elegido (o cerrado con su ✕), sin detalle: la lista a todo el ancho, sin divisor, como en productos. Gana a la
      de «interno» (más específica) */
   .proy-dos:not(:has(#proy-det .det-cab)) { grid-template-columns: minmax(0, 1fr); }
@@ -167,12 +173,14 @@
     color: var(--texto-tenue); }
   .det-va-marca { flex: none; width: var(--item-ranura); text-align: center; }
   .det-va-marca .i { line-height: 1; }
+  .det-va-marca.cambia { cursor: pointer; }
   .det-va-texto { min-width: 0; padding-left: var(--item-texto-sangria); overflow: hidden; text-overflow: ellipsis; }
   .det-va b { color: var(--texto); font-weight: normal; }
   .det-va .tono-atencion { color: var(--atencion); }
   /* lo cambiado desde «cómo va» (el estado de una iniciativa) y su deshacer: debajo, donde empieza su texto */
   .det-cab > .campo-linea.en-cab { padding: 0 var(--item-pad-x) var(--e-1) calc(var(--item-pad-x) + var(--item-ranura) + var(--item-texto-sangria));
     line-height: var(--item-alto); }
+  .det-cab > .det-va.de-dos + .campo-linea.en-cab { padding-left: calc(var(--item-pad-x) + 2 * var(--item-ranura) + var(--item-texto-sangria)); }
   /* al pie de la lista, lo último que se cambió en ella (el estado de una iniciativa) y su deshacer: queda a la vista al
      bajar */
   #campos-pie:not(:empty) { position: sticky; bottom: 0; z-index: 1; background: var(--superficie); }
@@ -183,6 +191,8 @@
   .det-pane { display: none; padding: 0 var(--pantalla-margen) var(--e-3); }
   #proy-det:not([data-ver]) [data-pane="resumen"], #proy-det[data-ver="resumen"] [data-pane="resumen"],
   #proy-det[data-ver="pendientes"] [data-pane="pendientes"], #proy-det[data-ver="documento"] [data-pane="documento"] { display: block; }
+  /* el detalle de una idea (ideas.ts): sin pestañas, todo en uno */
+  #proy-det .idea-det { display: block; }
   :is(.det-pane, .det-r, .det-r > .det-mas) > .item { margin-inline: calc(-1 * var(--pantalla-margen)); }
   :is(.det-pane, .det-r) > .vacio { padding: var(--e-1) 0; box-shadow: none; }
   /* las secciones del resumen (proyectos.ts, `seccionResumen`): las de una pantalla (dia.css, `h2.sec`, como las de la
@@ -235,6 +245,36 @@
   :is(.proy-readme, .det-md) img { max-width: 100%; }
   :is(.proy-readme, .det-md) blockquote { padding-left: var(--h-1); border-left: var(--borde); color: var(--texto-tenue); }
   :is(.proy-readme, .det-md) :is(ul, ol) { padding-left: var(--h-2); }
+  /* el tablero (proyectos.ts, tablero-campo.ts): en lugar de las filas, bajo la misma barra, una columna por cada valor
+     de un campo, lado a lado, del alto de la pantalla y corriendo de lado si no caben; cada una con su nombre y cuántas
+     lleva arriba (queda al bajar) y sus tarjetas, que son ítems de la lista (item.css). Sin esquinas: la columna es una
+     línea a cada lado. Donde caería lo que se arrastra, en el fondo de lo elegido */
+  .proy-lista:not(.angosto *) > .tablero-marco { flex: 1; min-height: 0; overflow: auto; }
+  .tablero { display: flex; align-items: stretch; gap: var(--h-1); box-sizing: border-box; min-width: min-content; min-height: 100%;
+    padding: var(--e-1) var(--item-pad-x) 0; }
+  .tablero-col { display: flex; flex-direction: column; flex: 0 0 32ch; min-width: 0; border-inline: var(--borde); }
+  .tablero-cab { position: sticky; top: 0; z-index: 1; display: flex; gap: var(--h-1); justify-content: space-between; padding: var(--barra-pad-y) var(--item-pad-x);
+    line-height: var(--item-alto); color: var(--item-cabecera); font-weight: var(--item-cabecera-peso); background: var(--superficie);
+    border-bottom: var(--borde); white-space: nowrap; }
+  .tablero-nombre { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tablero-cuenta { flex: none; color: var(--texto-tenue); font-weight: normal; }
+  .tablero-col.sin-valor .tablero-nombre { color: var(--texto-tenue); }
+  .tablero-cuerpo { flex: 1; padding-block: var(--e-1); }
+  .tablero-col.encima { background: var(--item-fondo-activa); }
+  .tablero-col.encima > .tablero-cab { background: var(--item-fondo-activa); }
+  /* una tarjeta: el nombre entero (en dos líneas si no cabe), y una línea que la aparta de la de abajo */
+  .tablero .tarjeta-t { border-bottom: var(--borde); }
+  .tablero .tarjeta-t[draggable="true"] { cursor: grab; }
+  .tablero .tarjeta-t .item-texto { flex: 1; white-space: normal; }
+  /* la celda del campo (su menú) es del teléfono (abajo): en el escritorio se arrastra, y el detalle lo cambia */
+  .tablero .tarjeta-t .item-meta:has(.tarjeta-campo) { display: none; }
+  /* en una lista angosta (el teléfono, o junto al detalle en media pantalla): las columnas una debajo de otra, cada una del
+     ancho de la lista, y en cada tarjeta la celda del campo, que abre su menú (arrastrar con el dedo no sirve) */
+  @container proy-lista (max-width: 560px) {
+    .tablero { flex-direction: column; min-width: 0; padding-inline: 0; }
+    .tablero-col { flex: none; border-inline: 0; }
+    .tablero .tarjeta-t .item-meta:has(.tarjeta-campo) { display: revert; }
+  }
   /* en una pantalla angosta (media pantalla, el teléfono), una columna, y el detalle es una pantalla propia: elegir uno
      muestra solo su detalle, con «‹» en su barra para volver a la lista (vista.ts, `viendo-detalle`); sin elegido, solo la
      lista. Va antes que en el teléfono: a 1024 la lista quedaba en unas letras por nombre. Va al final: con la misma
@@ -248,12 +288,12 @@
     #proy-det { position: static; max-height: none; overflow: visible; }
     /* la pantalla propia del detalle: de su alto entero bajo la barra, y el pie de lo elegido al pie de la pantalla; en
        la lista, sin pie (como «tareas», el pie es del que se ve) */
-    #dia:has(#proy-pie .pie-elegido) #proy-det:has(> .det-cab) { max-height: none; min-height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+    #dia:has(#proy-pie .pie-elegido) #proy-det:has(> .det-cab) { max-height: none; min-height: calc(100cqh - var(--cabecera-alto) - var(--pantalla-barra-alto)); }
     .proy-dos:not(.viendo-detalle) ~ #proy-pie { display: none; }
     .det-cab { top: var(--cabecera-alto); }
     /* en el enfoque del teléfono (web/juntar.ts, `enfoque-detalle`): la barra de la pantalla se va con la cabecera, y la
        del detalle, con su «‹», es la de arriba */
-    #dia:has(#proy-pie .pie-elegido) #proy-det:has(> .det-cab):is(.enfoque-detalle *) { min-height: calc(100cqh - var(--pantalla-barra-alto) - var(--mensaje-alto) - var(--pie-hueco)); }
+    #dia:has(#proy-pie .pie-elegido) #proy-det:has(> .det-cab):is(.enfoque-detalle *) { min-height: calc(100cqh - var(--pantalla-barra-alto)); }
     .det-cab:is(.enfoque-detalle *) { top: 0; }
     #proy-det .pantalla-barra > [data-accion="proy-volver"] { display: inline-block; }
     /* en el teléfono, un blanco táctil con su ícono al medio, como los demás botones (pantalla.css) */

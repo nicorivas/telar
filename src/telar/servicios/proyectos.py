@@ -36,7 +36,8 @@ class Proyectos(BaseModel):
     iniciativas: dict = Field(default_factory=dict)
     #: los campos que se cambian en las unidades de cada arquetipo que los tiene (telar.campos.por_tipo): arquetipo →
     #: {campo: su declaración, con las personas ya resueltas}; cada una de esas unidades lleva `version`, `valores` (lo
-    #: que dice cada campo) y `bloqueados` (el porqué de los que no se cambian en ella)
+    #: que dice cada campo), `capas` (de dónde sale lo de uno en capas: telar.capas) y `bloqueados` (el porqué de los que no se
+    #: cambian en ella)
     campos: dict = Field(default_factory=dict)
     #: los programas (telar.programas): unidades que juntan proyectos y no son uno, aparte de `proyectos` (no van en la
     #: lista, ni en la tabla, ni en sus cuentas): {ruta, direccion, clave (lo que escribe un proyecto que es suyo), nombre,
@@ -160,7 +161,13 @@ def lista(ctx, *, con_campos: bool = True, con_programas: bool = False, solo: tu
                     continue
                 if u is not None:
                     u["producto"] = de_producto[a.ruta]
+    from telar import tareas_de_carpeta
+
+    # las que no pueden tener tareas en su carpeta, con el porqué: a ellas no se muda ninguna, y la página lo dice antes
+    sin_tareas = tareas_de_carpeta.sin_tareas(ctx.config, [u["ruta"] for u in unidades])
     for u in unidades:
+        if u["ruta"] in sin_tareas:
+            u["sin_tareas"] = sin_tareas[u["ruta"]]
         # su mundo, por su carpeta (con `[mundos]`): la página muestra los del mundo puesto
         if hay_mundos:
             u["mundo"] = mundos.de_ruta(ctx.config, u["ruta"])

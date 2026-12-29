@@ -112,16 +112,24 @@ function cerradas(v: VistaDecisiones): string {
     return `<section class="tac-bloque">${linea}${abierta ? v.cerradas.map(filaCerrada).join('') : ''}</section>`;
 }
 
+/** Las abiertas: su cabecera y una línea cada una (`filaDecision`, con quién la plantea). La de la pestaña recorre todas en
+ *  «Contestar» desde su cabecera, con su tecla (`recorrer`); la de otra vista que muestra solo algunas (la hoja «decisiones»
+ *  de la barra de la derecha, web/decisiones-hilo.ts: las de un hilo), no. */
+export function abiertas(lista: readonly Decision[], o: { recorrer?: boolean; vacia?: string } = {}): string {
+    const n = lista.length;
+    const cab = n && o.recorrer ? `<div class="tac-cab tac-via-cab" data-accion="tactica-via" data-valor="${DECIDIR.clave}" title="clic: recorrerlas en «Contestar», una tras otra">`
+        + `<span class="tac-nombre">abiertas</span><span class="tac-cuantas">· ${n}</span><span class="tac-tope tac-tecla">${DECIDIR.tecla}</span></div>`
+        : n ? `<div class="tac-cab"><span class="tac-nombre">abiertas</span><span class="tac-cuantas">· ${n}</span></div>`
+        : '<div class="tac-cab"><span class="tac-nombre">abiertas</span></div>';
+    return `<section class="tac-bloque${n ? '' : ' tac-via vacia'}">${cab}${n ? lista.map(d => filaDecision(d, true)).join('') : nada(o.vacia ?? 'nada por decidir')}</section>`;
+}
+
 /** La pestaña, en HTML: el cuerpo de su pantalla (la barra, `barraDecisiones`). */
 export function decisiones(v: VistaDecisiones): string {
-    const n = v.abiertas.length;
     const franjas = [...(v.franjas ?? []).map(franja),
         ...(v.franjasFallas ?? []).map(f => item({ clases: ['tac-nada'], inicio: [null], titulo: `no pude leer lo de ${f.nombre}`, apagada: true, ayuda: f.motivo }))].join('');
-    const cab = n ? `<div class="tac-cab tac-via-cab" data-accion="tactica-via" data-valor="${DECIDIR.clave}" title="clic: recorrerlas en «Contestar», una tras otra">`
-        + `<span class="tac-nombre">abiertas</span><span class="tac-cuantas">· ${n}</span><span class="tac-tope tac-tecla">${DECIDIR.tecla}</span></div>`
-        : '<div class="tac-cab"><span class="tac-nombre">abiertas</span></div>';
     return `<div class="tactica dec">${franjas ? `<section class="tac-bloque">${franjas}</section>` : ''}`
-        + `<section class="tac-bloque${n ? '' : ' tac-via vacia'}">${cab}${n ? v.abiertas.map(d => filaDecision(d, true)).join('') : nada('nada por decidir')}</section>`
+        + abiertas(v.abiertas, { recorrer: true })
         + `${paraDespues(v.despues ?? [], new Set(v.desplegadas ?? []))}${cerradas(v)}</div>`;
 }
 

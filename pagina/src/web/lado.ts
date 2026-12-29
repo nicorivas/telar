@@ -1,6 +1,8 @@
 // La barra de la derecha (#lado), al ver un hilo. Sus hojas, cada una en su pestaña (componentes/pestanas.ts): la
 // **ficha** del hilo de un agente residente (quién es: para, modelo, si es residente, dónde vive; cuánto pesa su
-// conversación contra el tope de rotación, su último relevo y su CLAUDE.md, para leer), sus **notas** (web/notas-hilo.ts:
+// conversación contra el tope de rotación, su último relevo y su CLAUDE.md, para leer), las **decisiones** abiertas que
+// planteó (web/decisiones-hilo.ts: la lista de la pestaña «decisiones» del dashboard, filtrada a las suyas; solo si tiene
+// alguna, y al abrir un hilo que tiene, la barra parte en ellas), sus **notas** (web/notas-hilo.ts:
 // lo que conviene recordar de su conversación, de la persona o de un hilo o un agente; cualquiera se manda como prompt), los
 // **códigos** que nombra el hilo (web/codigos.ts: `H3`, `PEN-07`, `T84`, con lo que es cada uno) y lo que carga su
 // **contexto** (web/carga.ts: los archivos generales, lo que leyó, lo que se repite, con lo que pesa cada cosa), y los
@@ -9,7 +11,7 @@
 // hilo: las notas, los comentarios y el contexto valen para cualquiera.
 //
 //   ┌ #lado ─────────────────────────────────────────┐
-//   │ [◎ ficha] [✎ notas 2•] [⌗ códigos 12] [⋯]  [›] │  las pestañas, del alto de la barra de al lado; las que no caben,
+//   │ [◎ ficha] [⚖ decisiones 2] [✎ notas 2•] [⋯] [›] │  las pestañas, del alto de la barra de al lado; las que no caben,
 //   ├────────────────────────────────────────────────┤  al «⋯» (web/pestanas.ts). El punto en «notas», violeta: un hilo
 //   │ la hoja abierta (se desplaza)                  │  o un agente dejó una que la persona no ha visto
 //   └────────────────────────────────────────────────┘
@@ -24,6 +26,8 @@ import * as notasHilo from './notas-hilo';
 import * as respuestas from './respuestas';
 import * as carga from './carga';
 import * as codigos from './codigos';
+import * as decisionesHilo from './decisiones-hilo';
+import type { DeBandeja } from '../vistas/hilos-bandeja';
 import { esc, fechaCorta } from '../estilo';
 import { ayudaOperando, operandoDeFicha, textoOperando } from '../componentes/operando';
 import * as glifos from './glifos';
@@ -43,10 +47,28 @@ let actual = '';
 let maquinaActual = '';
 let ficha: cli.JsonFichaAgente | undefined;
 let leida = 0;
-type Hoja = 'ficha' | 'notas' | 'comentarios' | 'codigos' | 'contexto';
+type Hoja = 'ficha' | 'decisiones' | 'notas' | 'comentarios' | 'codigos' | 'contexto';
 /** la hoja elegida (si la elegida no está en el hilo que se ve, la primera que haya) */
 let hoja: Hoja = 'ficha';
-const HOJAS: Hoja[] = ['ficha', 'notas', 'comentarios', 'codigos', 'contexto'];
+/** la hoja en que partió el hilo que se ve, si no es la elegida: «decisiones», si al abrirlo tenía alguna. La olvida
+ *  elegir otra a mano (`elegir`) o abrir otro hilo; mientras tanto la elegida sigue siendo la de antes */
+let partida: Hoja | undefined;
+/** si ya se decidió en qué hoja parte el hilo que se ve (se decide cuando se sabe su bandeja: al cargar la página, después) */
+let partidaDe = '';
+const HOJAS: Hoja[] = ['ficha', 'decisiones', 'notas', 'comentarios', 'codigos', 'contexto'];
+
+/** Elegir una hoja (a mano, o porque se pidió algo de ella: un código, una nota): queda para los hilos que siguen. */
+function elegir(h: Hoja): void { hoja = h; partida = undefined; }
+/** La que se quiere ver: la de partida del hilo, o la elegida. */
+const querida = (): Hoja => partida ?? hoja;
+
+/** Lo de la bandeja de un hilo por su clave de la página (vistas/hilos.ts, `bandejaDeClave`): de ahí, sus decisiones. Lo
+ *  pone quien arma la página. */
+let bandejaDe: (que: string) => DeBandeja | undefined = () => undefined;
+export function usarBandeja(f: (que: string) => DeBandeja | undefined): void { bandejaDe = f; }
+/** Las líneas de la pestaña «decisiones» del dashboard, para la hoja de las del hilo (web/decisiones-hilo.ts): las pone quien
+ *  arma la página. Al cambiar lo que espera, la hoja (y su cuenta) se redibujan. */
+export function usarDecisiones(f: decisionesHilo.Fuente): void { decisionesHilo.usar(f, () => { if (actual) pintar(); }); }
 
 const lado = () => document.getElementById('lado') as HTMLElement | null;
 /** arriba, las pestañas (o, plegada, nada) */
@@ -73,8 +95,8 @@ const PLEGAR = `<a class="lado-pliegue i" data-lado="plegar" title="plegar la ba
 
 /** Las hojas que tiene el hilo que se ve, en orden. */
 function hojasDelHilo(): Hoja[] {
-    return HOJAS.filter(h => h === 'ficha' ? !!ficha : h === 'notas' ? true : h === 'comentarios' ? respuestas.hay()
-        : h === 'codigos' ? codigos.hay() : carga.hay());
+    return HOJAS.filter(h => h === 'ficha' ? !!ficha : h === 'decisiones' ? decisionesHilo.hay() : h === 'notas' ? true
+        : h === 'comentarios' ? respuestas.hay() : h === 'codigos' ? codigos.hay() : carga.hay());
 }
 
 /** Cada hoja en su pestaña (componentes/pestanas.ts): su ícono, su nombre y, tenue, lo que cuenta (cuántos códigos,
@@ -82,6 +104,12 @@ function hojasDelHilo(): Hoja[] {
  *  hilo o un agente dejó una que la persona no ha visto, el punto de algo nuevo en el violeta de los agentes. */
 const PESTANA: Record<Hoja, () => Pestana> = {
     ficha: () => ({ valor: 'ficha', nombre: 'ficha', icono: I.ficha, ayuda: 'el agente del hilo: qué es, sus datos, encargarle' }),
+    // con el ícono con que la pantalla de mundos dice las decisiones; la cuenta, en el de lo que te espera
+    decisiones: () => {
+        const n = decisionesHilo.cuantas();
+        return { valor: 'decisiones', nombre: 'decisiones', icono: I.criterio, ...n ? { cuenta: n, cuentaAtencion: true } : {},
+            ayuda: `${n ? `${n} ${n === 1 ? 'decisión abierta' : 'decisiones abiertas'}` : 'las decisiones abiertas'} que planteó este hilo: contéstalas aquí` };
+    },
     notas: () => {
         const n = notasHilo.cuantos(), nuevas = notasHilo.nuevas();
         return { valor: 'notas', nombre: 'notas', icono: I.borrador, cuenta: n || undefined, nuevo: nuevas ? 'agente' : undefined,
@@ -132,12 +160,13 @@ function pintar(): void {
     el.hidden = false;
     const p = plegado();
     el.classList.toggle('plegado', p);
-    const cual = hay.includes(hoja) ? hoja : hay[0];
+    const cual = hay.includes(querida()) ? querida() : hay[0];
     if (p) {
         const rotulo = cual === 'ficha' && ficha ? ficha.agente.nombre : cual === 'codigos' ? 'códigos' : cual ?? 'notas';
         cabeza.hidden = true; notas.hidden = true; arriba.hidden = false;
         const com = comentariosEl();
         if (com) com.hidden = true;
+        delete arriba.dataset.html;
         arriba.innerHTML = `<div class="lado-barra"><a class="lado-pliegue i" data-lado="abrir" title="mostrar la barra">${I.atras}</a></div>`
             + htmlNotasPlegado() + `<div class="lado-vertical" data-lado="abrir">${esc(rotulo)}</div>`;
         return;
@@ -151,6 +180,13 @@ function pintar(): void {
     // la caja de buscar de los códigos no pierde el foco ni lo escrito cuando la hoja se redibuja (se relee sola)
     const caja = document.activeElement instanceof HTMLInputElement && arriba.contains(document.activeElement)
         ? { desde: document.activeElement.selectionStart, hasta: document.activeElement.selectionEnd } : undefined;
+    if (cual === 'decisiones') {
+        decisionesHilo.alMostrar();
+        const h = decisionesHilo.html();
+        if (arriba.dataset.html !== h) { arriba.innerHTML = h; arriba.dataset.html = h; }
+        return;
+    }
+    delete arriba.dataset.html;
     if (cual === 'codigos') arriba.innerHTML = codigos.html();
     else if (cual === 'contexto') { arriba.innerHTML = `<div class="carga">${carga.html()}</div>`; carga.alPintar(arriba); }
     else { arriba.innerHTML = htmlFicha(); glifos.pintarEn(arriba); }
@@ -237,7 +273,7 @@ export async function mostrar(que: string, esHilo: boolean, deFondo = false): Pr
     // el que se deja y el que se abre ya se vieron: la barra lo dice al tiro, sin esperar a que el servidor lo cuente
     if (actual && que !== actual) modelo.ver(nombreDe(actual));
     if (!esHilo) {
-        actual = ''; ficha = undefined; void codigos.cargar('', '', ''); void carga.cargar('', '', ''); void notasHilo.cargar('', '', '');
+        actual = ''; ficha = undefined; partida = undefined; partidaDe = ''; decisionesHilo.poner('', '', '', undefined); void codigos.cargar('', '', ''); void carga.cargar('', '', ''); void notasHilo.cargar('', '', '');
         void respuestas.cargar('', '', '');
         pintar(); return;
     }
@@ -246,15 +282,16 @@ export async function mostrar(que: string, esHilo: boolean, deFondo = false): Pr
     const hilo = remoto ? remoto.slice(i + 1) : que, maquina = remoto ? remoto.slice(0, i) : '';
     maquinaActual = maquina;
     const nuevo = que !== actual;
-    if (nuevo) { ficha = undefined; modelo.ver(hilo); }
+    if (nuevo) { ficha = undefined; modelo.ver(hilo); partida = undefined; partidaDe = ''; }
     actual = que;
+    const deDecisiones = alDiaDecisiones();
     // los códigos y el contexto, a la par de la ficha: cada uno redibuja al llegar (y cargar olvida al instante los del
     // hilo de antes)
     const deCodigos = codigos.cargar(que, hilo, maquina).then(cambio => { if (actual === que && cambio) pintar(); });
     const deCarga = carga.cargar(que, hilo, maquina).then(cambio => { if (actual === que && cambio) pintar(); });
     void notasHilo.cargar(que, hilo, maquina);
     void respuestas.cargar(que, hilo, maquina);
-    if (!deFondo) pintar();
+    if (!deFondo || deDecisiones) pintar();
     if (!nuevo && Date.now() - leida < CADA) { await Promise.all([deCodigos, deCarga]); return; }
     const r = await cli.fichaAgente(hilo, maquina);
     if (actual !== que) return;  // ya se fue a otro
@@ -265,10 +302,24 @@ export async function mostrar(que: string, esHilo: boolean, deFondo = false): Pr
     await Promise.all([deCodigos, deCarga]);
 }
 
+/** Las decisiones del hilo que se ve, de su bandeja (la lista de hilos, o la foto de su máquina). La primera vez que se sabe
+ *  su bandeja, si tiene alguna, la barra parte en ellas; después no se mueve sola (lo elegido a mano mientras se mira el
+ *  mismo hilo queda). Devuelve si cambió lo que la hoja muestra. */
+function alDiaDecisiones(): boolean {
+    const nombre = nombreDe(actual);
+    const b = actual ? bandejaDe(actual) : undefined;
+    const cambio = decisionesHilo.poner(actual, nombre, modelo.porNombre(nombre)?.agente ?? '', b);
+    if (actual && b && partidaDe !== actual) {
+        partidaDe = actual;
+        if (decisionesHilo.hay()) partida = 'decisiones';
+    }
+    return cambio;
+}
+
 /** Un código del hilo que se ve, desde su enlace en la terminal o la conversación (web/rutas-agente.ts): la barra se
  *  abre en la hoja de códigos (si estaba plegada, se despliega), con ese código abierto y a la vista. */
 export function abrirCodigo(codigo: string): void {
-    hoja = 'codigos';
+    elegir('codigos');
     codigos.enfocar(codigo);
     if (plegado()) plegar(false);   // alCambiar la redibuja
     else pintar();
@@ -324,7 +375,7 @@ export function montar(): void {
     respuestas.montarEn(comentarios);
     // al comentar (o un clic en un tramo de la lectura): la barra abierta, en los comentarios, con la caja arriba
     respuestas.alPedir(() => {
-        hoja = 'comentarios';
+        elegir('comentarios');
         if (plegado()) plegar(false);
         else pintar();
     });
@@ -332,7 +383,7 @@ export function montar(): void {
         if (!actual || el?.hidden) return;
         if (plegado()) { pintar(); return; }
         const hay = hojasDelHilo();
-        const cual = hay.includes(hoja) ? hoja : hay[0];
+        const cual = hay.includes(querida()) ? querida() : hay[0];
         pintarCabeza(cual, hay);
         // la hoja que se veía se fue (se borró el último): la que quede
         if (comentarios.hidden !== (cual !== 'comentarios')) pintar();
@@ -341,7 +392,7 @@ export function montar(): void {
     notasHilo.montar();
     // ⌥B, ⌘K y el botón de la barra del hilo: la barra abierta, en las notas
     notasHilo.alPedir(() => {
-        hoja = 'notas';
+        elegir('notas');
         if (plegado()) plegar(false);   // alCambiar la redibuja
         else pintar();
     });
@@ -350,14 +401,14 @@ export function montar(): void {
         if (!actual || el?.hidden) return;
         if (plegado()) { pintar(); return; }
         const hay = hojasDelHilo();
-        pintarCabeza(hay.includes(hoja) ? hoja : hay[0], hay);
+        pintarCabeza(hay.includes(querida()) ? querida() : hay[0], hay);
     });
     cabeza.addEventListener('click', e => {
         const a = (e.target as HTMLElement).closest<HTMLElement>('[data-lado]');
         if (!a) return;
         if (a.dataset.lado === 'plegar') plegar(true);
         else if (a.dataset.lado === 'hoja' && HOJAS.includes(a.dataset.hoja as Hoja)) {
-            hoja = a.dataset.hoja as Hoja;
+            elegir(a.dataset.hoja as Hoja);
             if (hoja === 'notas') notasHilo.visto();
             pintar();
         }
@@ -367,7 +418,7 @@ export function montar(): void {
     arriba.addEventListener('keydown', e => { codigos.atender(e); });
     arriba.addEventListener('toggle', e => { codigos.atender(e); }, true);
     arriba.addEventListener('click', e => {
-        if (codigos.atender(e) || carga.atender(e)) return;
+        if (decisionesHilo.atender(e) || codigos.atender(e) || carga.atender(e)) return;
         const a = (e.target as HTMLElement).closest<HTMLElement>('[data-lado]');
         if (!a) return;
         const que = a.dataset.lado;
@@ -377,6 +428,8 @@ export function montar(): void {
         else if (que === 'cancelar' && a.dataset.dir) void cancelar(a.dataset.dir);
         else if (que === 'notas') notasHilo.enfocar();
     });
+    // las decisiones del hilo que se ve: al cambiar la lista de hilos (una contestada, una nueva), y al llegar las enteras
+    modelo.cambio.event(() => { if (actual && alDiaDecisiones()) pintar(); });
     // mientras se ve el mismo hilo, la ficha se mantiene al día (el peso de la conversación, la rotación), y su contexto
     setInterval(() => { if (actual && !document.hidden) void mostrar(actual, true, true); }, CADA);
 }

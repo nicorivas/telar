@@ -161,6 +161,9 @@ class Lector:
         import yaml
 
         if archivo not in self._leidos:
+            from telar.perfil import anotar
+
+            anotar(archivo)
             try:
                 self._leidos[archivo] = yaml.safe_load(archivo.read_text(encoding="utf-8"))
             except FileNotFoundError:

@@ -30,12 +30,19 @@ export function recibir(ls: readonly Lista[] | undefined, unidades?: readonly De
     if (unidades) conProductos = unidades.some(esProducto);
 }
 
+/** Si la persona declaró sus tipos: solo entonces un tipo puede tener lo suyo (sus columnas), porque sin declarar cada uno es
+ *  su forma. */
+export const hayDeclaradas = (): boolean => declaradas.length > 0;
+
 /** Los que hay, en el orden de sus pestañas: los declarados o, si no, los que dice el modo puesto, y los productos al final. */
 export function todas(): readonly Lista[] {
     if (declaradas.length) return declaradas;
     return (['proyectos', 'negocios', 'iniciativas', 'productos'] as const)
         .filter(f => f === 'proyectos' || (f === 'productos' ? conProductos : modos.tipos(f).length)).map(deFabrica);
 }
+
+/** El ícono con ese nombre, como lo dice telar; la tabla de los proyectos si esta página no lo tiene. */
+export const iconoDe = (nombre: string): string => iconoDeLista({ icono: nombre, forma: 'proyectos' });
 
 export const iconoDeLista = (l: Pick<Lista, 'icono' | 'forma'>): string =>
     (Object.prototype.hasOwnProperty.call(I, l.icono) ? (I as Record<string, string>)[l.icono] : '') || DE_FORMA[l.forma] || I.tabla;

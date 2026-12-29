@@ -56,6 +56,55 @@ class LosTiposDeFabrica(Prueba):
             objetos.ver(self.ctx, "archivo:.env")
         self.assertEqual(e.exception.codigo, 403)
 
+    def test_unas_lineas_de_un_archivo(self):
+        # lo marcado en el visor: `#L12-L18`, desde 1, las líneas enteras
+        o = objetos.ver(self.ctx, "archivo:nota.md#L3-L5")
+        self.assertEqual((o.titulo, o.campos["lineas"], o.campos["texto"]), ("Una nota, líneas 3-5", "3-5",
+                                                                           "> Lo que dice, en una línea.\n\nEl cuerpo."))
+        self.assertEqual((o.direccion, o.enlaces), ("archivo:nota.md#L3-L5", ["archivo:nota.md"]))
+        self.assertEqual(objetos.ver(self.ctx, "archivo:nota.md#L1").campos["texto"], "# Una nota")
+        self.assertEqual(objetos.ver(self.ctx, "archivo:nota.md#L4-L99").campos["lineas"], "4-5", "hasta donde llega")
+        with self.assertRaises(ErrorDeServicio) as e:
+            objetos.ver(self.ctx, "archivo:nota.md#L40")
+        self.assertEqual(e.exception.codigo, 404)
+        self.assertIn("telar objeto archivo:nota.md", str(e.exception))
+        # en un texto, la dirección se encuentra entera
+        self.assertEqual([str(d) for d in objetos.buscar(self.ctx, "mira archivo:nota.md#L3-L5, por favor")], ["archivo:nota.md#L3-L5"])
+
+    def test_una_pestana_con_sus_filtros(self):
+        o = objetos.ver(self.ctx, "pestana:tareas?área=Norte&estado=activa&estado=esperando&buscar=libros%20viejos")
+        self.assertEqual(o.titulo, "tareas · área Norte · estado activa, esperando · «libros viejos»")
+        self.assertEqual(o.campos["filtros"], {"área": ["Norte"], "estado": ["activa", "esperando"]})
+        self.assertEqual((o.campos["pestana"], o.campos["buscar"]), ("tareas", "libros viejos"))
+        self.assertIn("llegó con el mensaje", o.resumen)
+        sola = objetos.ver(self.ctx, "pestana:calendario")
+        self.assertEqual((sola.titulo, sola.campos.get("filtros")), ("calendario", None))
+        self.assertIn("sin filtros", sola.resumen)
+        self.assertEqual([str(d) for d in objetos.buscar(self.ctx, "sobre pestana:tareas?área=Norte. Gracias")],
+                         ["pestana:tareas?área=Norte"])
+
+    def test_una_reunion_por_su_titulo(self):
+        from unittest import mock
+
+        from telar.servicios import reuniones
+
+        visto = []
+
+        def resolver(ctx, cual, eleccion=""):
+            visto.append(cual)
+            return reuniones.Resuelta(cual._replace(hora="15:30", asistentes=("ana@x.cl",)),
+                                      reuniones.AdondeReunion(titulo=cual.titulo, proyecto="proyectos/faro", destino="Faro",
+                                                              como="hilo", evento="ev1"), enlace="https://meet.x/abc")
+
+        with mock.patch.object(reuniones, "resolver", resolver):
+            o = objetos.ver(self.ctx, "reunion:Comit%C3%A9%20semanal#2026-12-26")
+        self.assertEqual(visto[0].titulo, "Comité semanal")
+        self.assertEqual(visto[0].fecha, "2026-12-26", "la de otro día, por el día al final")
+        self.assertEqual((o.titulo, o.campos["hora"], o.campos["proyecto"], o.enlaces),
+                         ("Comité semanal", "15:30", "proyectos/faro", ["proyecto:proyectos/faro"]))
+        self.assertEqual(o.campos["mandar"], 'telar mensaje reunion:Comité%20semanal --fecha 2026-12-26 "…" --modo pedido')
+        self.assertEqual(objetos.reunion_de("Comité"), ("Comité", ""), "sin día, la de hoy")
+
     def test_una_tarea_y_su_accion(self):
         from telar.servicios import tipos as servicio
 

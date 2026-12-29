@@ -40,6 +40,9 @@ export interface Pieza {
     ayuda?: string;
     /** en una ranura: su ancho en letras, para un texto (el nombre de una máquina) en vez de un ícono */
     ancho?: number;
+    /** lo que hace un clic en ella, en vez del de la fila (la prioridad de un hilo se cambia en su señal): su acción y lo
+     *  que lleva. En su ranura, el clic toma todo el alto de la fila (item.css) */
+    hace?: { accion: string; id?: string; datos?: Record<string, string> };
 }
 
 /** Algo que se hace desde el ítem: su ícono o su palabra, y lo que corre (`data-accion`, `data-id`). */
@@ -69,9 +72,13 @@ export interface Item {
     tituloHtml?: string;
     prefijo?: Pieza[];
     sufijo?: Pieza[];
+    /** una segunda línea, tenue si no dice su tono, bajo el título y en su columna (lo que espera un hilo, en la bandeja; qué hilo
+     *  tiene una tarea): la fila crece */
+    debajo?: Pieza;
     /** las ranuras del inicio, en orden; `null` es una vacía (ocupa su lugar) */
     inicio?: (Pieza | null)[];
-    aviso?: Pieza;
+    /** algo que avisar, o varias cosas */
+    aviso?: Pieza | Pieza[];
     meta?: Pieza;
     /** las acciones que se ven siempre, al final */
     fijas?: Accion[];
@@ -117,8 +124,10 @@ function contenido(p: Pieza): string {
 
 /** Una pieza en su span, con la clase de su lugar (`item-ranura`, `item-aviso`…). */
 export function pieza(p: Pieza, clase: string): string {
-    const clases = [clase, p.tono ? `tono-${p.tono}` : '', p.ancho ? 'ancha' : ''].filter(Boolean).join(' ');
-    return `<span class="${clases}"${atributo('title', p.ayuda)}${p.ancho ? ` style="width: ${p.ancho}ch"` : ''}>${contenido(p)}</span>`;
+    const clases = [clase, p.tono ? `tono-${p.tono}` : '', p.ancho ? 'ancha' : '', p.hace ? 'cambia' : ''].filter(Boolean).join(' ');
+    const hace = p.hace ? ` data-accion="${esc(p.hace.accion)}"${atributo('data-id', p.hace.id)}`
+        + Object.entries(p.hace.datos ?? {}).map(([k, v]) => atributo(`data-${k}`, v)).join('') : '';
+    return `<span class="${clases}"${hace}${atributo('title', p.ayuda)}${p.ancho ? ` style="width: ${p.ancho}ch"` : ''}>${contenido(p)}</span>`;
 }
 
 export function accion(a: Accion, clase = ''): string {
@@ -132,7 +141,7 @@ export function accion(a: Accion, clase = ''): string {
 
 /** El ítem, en HTML. */
 export function item(p: Item): string {
-    const clases = ['item', p.variante && p.variante !== 'normal' ? p.variante : '', p.activa ? 'activa' : '',
+    const clases = ['item', p.variante && p.variante !== 'normal' ? p.variante : '', p.activa ? 'activa' : '', p.debajo ? 'con-debajo' : '',
         p.enlace ? 'con-enlace' : '', p.apagada ? 'apagada' : '', p.saliendo ? 'saliendo' : '', p.hondo ? `hondo${Math.min(3, p.hondo)}` : '',
         ...(p.clases ?? [])].filter(Boolean).join(' ');
     const datos = Object.entries(p.datos ?? {}).map(([k, v]) => atributo(`data-${k}`, v)).join('');
@@ -155,11 +164,16 @@ export function item(p: Item): string {
 
     const flotan = [...(p.acciones ?? []).map(a => accion(a)), ...(p.menu ? [accion(p.menu, 'item-menu')] : [])];
     const fin = [
-        p.aviso ? pieza(p.aviso, 'item-aviso') : '',
+        ...(p.aviso ? [p.aviso].flat() : []).map(x => pieza(x, 'item-aviso')),
         p.meta ? pieza(p.meta, 'item-meta') : '',
         ...(p.fijas ?? []).map(a => accion(a)),
         flotan.length ? `<span class="item-acciones">${flotan.join('')}</span>` : '',
     ].join('');
 
-    return `${abre}${inicio}${texto}${fin ? `<span class="item-fin">${fin}</span>` : ''}</div>`;
+    // la línea de abajo, a todo el ancho y en la columna del título: corrida lo que ocupan las ranuras (las anchas, su texto
+    // y su aire) y lo que se corre la fila (item.css, `.item-debajo`)
+    const anchas = (p.inicio ?? []).filter(r => r?.ancho);
+    const debajo = p.debajo ? pieza({ tono: 'tenue', ...p.debajo }, 'item-debajo').replace('<span ', `<span style="--ranuras: ${(p.inicio ?? []).length - anchas.length}; `
+        + `--anchas: ${anchas.reduce((n, r) => n + (r?.ancho ?? 0) + 1, 0)}; --hondo: ${Math.min(3, p.hondo ?? 0)}" `) : '';
+    return `${abre}${inicio}${texto}${fin ? `<span class="item-fin">${fin}</span>` : ''}${debajo}</div>`;
 }

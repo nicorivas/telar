@@ -2,6 +2,7 @@
 // sabe de qué proyecto es, se pregunta, y la elección se recuerda para la serie (`POST /reunion`).
 
 import * as ui from '../../web/ui';
+import * as mundo from '../../web/mundo';
 import type { Opcion } from '../../web/ui';
 import * as cli from '../../cli';
 import { modelo } from '../../modelo';
@@ -28,7 +29,7 @@ export async function prepararReunion(titulo: string, hora: string, enlace: stri
 }
 
 /** De qué proyecto es una reunión que no se pudo deducir: los sugeridos con su porqué, Gestión
- *  siempre, un proyecto nuevo con su nombre, y todos los proyectos para buscar. La elección se
+ *  siempre, un proyecto nuevo con su nombre, y todos los proyectos (del mundo puesto) para buscar. La elección se
  *  recuerda para la serie (`proyecto`). */
 async function elegirProyecto(titulo: string, hora: string, r: cli.JsonReunion): Promise<string | undefined> {
     type Item = Opcion & { valor?: string };
@@ -46,7 +47,7 @@ async function elegirProyecto(titulo: string, hora: string, r: cli.JsonReunion):
     if (todos.datos) {
         items.push(sep('todos los proyectos'));
         const vistos = new Set(sugeridos.map(c => c.ruta));
-        const lista = [...todos.datos.proyectos].filter(x => !vistos.has(x.ruta) && !esProducto(x))
+        const lista = [...todos.datos.proyectos].filter(x => !vistos.has(x.ruta) && !esProducto(x) && mundo.seVe(x.mundo))
             .sort((a, b) => (b.modificado ?? '').localeCompare(a.modificado ?? ''));
         for (const x of lista) items.push({ label: x.nombre, description: `${x.ruta} · ${x.arquetipo}`, valor: x.ruta });
     }

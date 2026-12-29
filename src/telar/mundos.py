@@ -35,7 +35,8 @@ Sin `[mundos]` nada dice mundo: todo da "".
 
 Cada mundo tiene además su color (`colores`: el que declara, o el que le toca por orden), su horario (telar.horario),
 que la página usa para ponerse sola en el mundo que rige, su tema (los colores de la página mientras rige; vacío, los
-del modo) y sus modos (los de la banda de modos que tiene; vacío, todos); `[mundos] fuera` es el de fuera de todo horario. `para_la_pagina` los entrega como los dice `telar config
+del modo), sus modos (los de la banda de modos que tiene; vacío, todos) y su interlocutor (`interlocutor`: el agente
+residente con que la persona habla en él, y a quien lleva la dirección `interlocutor:`); `[mundos] fuera` es el de fuera de todo horario. `para_la_pagina` los entrega como los dice `telar config
 --json`.
 """
 
@@ -44,6 +45,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 from telar.config import SIN_CLASIFICAR
 from telar.servicios import ErrorDeServicio
@@ -54,7 +56,7 @@ __all__ = ["SIN_CLASIFICAR", "declarados", "de_area", "de_antes", "filtro_de_ant
            "declarado_de_agente",
            "pedidos", "calza", "colores", "para_la_pagina", "Clasificador", "ruta_que_calza", "por_que_agente",
            "para_la_configuracion", "ajustar", "crear", "borrar", "poner_fuera", "CAMPOS", "vigente",
-           "pasar_al_nombre_de_hoy"]
+           "pasar_al_nombre_de_hoy", "Interlocutor", "interlocutor", "interlocutores", "segun_horario"]
 
 #: las tintas que toman, por orden, los mundos que no declaran la suya: no son las de un estado ni las de una acción
 COLORES = ("cian", "magenta", "verde", "azul", "violeta", "amarillo", "rojo")
@@ -298,8 +300,7 @@ def ruta_que_calza(config, ruta: str) -> tuple[str, str]:
 
 def agente_de_ruta(config, ruta: str) -> str:
     """La clave del agente residente en cuya carpeta vive una carpeta o un documento, si su agente.toml declara su
-    mundo (`_carpetas_de_agentes`); "" si no. Lo de un agente así es suyo, no solo de su mundo: la página no lo nombra
-    fuera de ese mundo ni en el modo todo, donde lo demás de otro mundo va al final (docs/configuracion.md)."""
+    mundo (`_carpetas_de_agentes`); "" si no."""
     ruta = str(ruta or "").strip()
     if not ruta or not getattr(config, "mundos", ()):
         return ""
@@ -406,6 +407,66 @@ def de_agente(config, clave: str) -> str:
     return declarado_de_agente(config, clave) or de_ruta(config, str(base / clave))
 
 
+class Interlocutor(NamedTuple):
+    """El agente con que la persona habla en un mundo: el mundo, su carpeta y su nombre, que es el de su hilo."""
+
+    mundo: str
+    clave: str
+    nombre: str
+
+
+def interlocutores(config) -> dict[str, Interlocutor]:
+    """El de cada mundo que declara uno (`[mundos.<n>] interlocutor`, su carpeta o su nombre) y existe: aquí o, si su
+    carpeta todavía no llega, en otra máquina, por su foto. El que nombra a uno que no hay lo dice `telar doctor`."""
+    from telar import agentes
+
+    con = [m for m in getattr(config, "mundos", ()) or () if m.interlocutor]
+    if not con:
+        return {}
+    hay = [(a.clave, a.nombre) for a in agentes.descubrir(config)]
+    hay += [(str(a["clave"]), str(a.get("nombre") or a["clave"])) for _, a in agentes_de_otras(config)]
+    salida = {}
+    for m in con:
+        busca = agentes.ficha(m.interlocutor)
+        par = next((p for p in hay if busca in (agentes.ficha(p[0]), agentes.ficha(p[1]))), None)
+        if par:
+            salida[m.nombre] = Interlocutor(m.nombre, *par)
+    return salida
+
+
+def segun_horario(config, ahora=None) -> str:
+    """El mundo que rige a esa hora: el único cuyo horario la contiene; si ninguno, o más de uno, el de `[mundos] fuera`
+    ("" ambos). Lo que la persona eligió a mano es de su navegador, y aquí no se sabe."""
+    from datetime import datetime
+
+    from telar import horario
+
+    en = [m.nombre for m in getattr(config, "mundos", ()) or () if horario.rige(m.horario, ahora or datetime.now())]
+    return en[0] if len(en) == 1 else getattr(config, "mundos_fuera", "") or ""
+
+
+def interlocutor(config, mundo: str = "", ahora=None) -> Interlocutor:
+    """Con quién se habla: el de ese mundo o, sin decir cuál, el del que rige por horario y, si ese no tiene (o rigen
+    todos), el del primero que tenga uno. LookupError, con una frase que dice qué falta, si no hay."""
+    hay, nombres = interlocutores(config), declarados(config)
+    if not nombres:
+        raise LookupError("no hay mundos declarados, así que ninguno tiene interlocutor (docs/configuracion.md, «[mundos]»)")
+    if mundo:
+        pedido = vigente(config, mundo)
+        if not pedido:
+            raise LookupError(f"no hay un mundo «{mundo}» (hay: {', '.join(nombres)})")
+    else:
+        rige = segun_horario(config, ahora)
+        pedido = rige if rige in hay else next((n for n in nombres if n in hay), "")
+    if pedido in hay:
+        return hay[pedido]
+    if not pedido:
+        raise LookupError("ningún mundo tiene interlocutor: se declara con `interlocutor = \"<agente>\"` en su [mundos.<nombre>]")
+    dicho = next(m.interlocutor for m in config.mundos if m.nombre == pedido)
+    raise LookupError(f"el interlocutor de «{pedido}» es «{dicho}», y no hay un agente residente con ese nombre (telar agentes)"
+                      if dicho else f"el mundo «{pedido}» no tiene interlocutor: se declara con `interlocutor = \"<agente>\"` en [mundos.{pedido}]")
+
+
 def colores(config) -> dict[str, str]:
     """El color de cada mundo: el que declara, o el primero de COLORES que no haya tomado otro (en su orden)."""
     mundos = getattr(config, "mundos", ()) or ()
@@ -421,18 +482,21 @@ def para_la_pagina(config) -> list[dict]:
     """Los mundos como los dice `telar config --json`: nombre, áreas, rutas, etiquetas, su color ya resuelto, su
     horario (cada tramo con su texto y lo que quiere decir: los días, de 0 domingo a 6 sábado, y los minutos), su tema
     ("" si no declara uno: el del modo), sus modos (las claves, en su orden: el primero es al que entra la página; [] si
-    no los declara: todos) y su arte (la clave del dibujo de su tarjeta en la ventana de mundos; "" el que le toca)."""
+    no los declara: todos), su arte (la clave del dibujo de su tarjeta en la ventana de mundos; "" el que le toca) y su
+    interlocutor (la carpeta del agente; "" ninguno, y lo que se declaró, si no hay un agente así)."""
     color = colores(config)
+    quien = interlocutores(config)
     return [{"nombre": m.nombre, "areas": list(m.areas), "rutas": list(m.rutas), "etiquetas": list(m.etiquetas),
              "color": color[m.nombre], "horario": [t.json() for t in m.horario], "tema": m.tema,
-             "modos": list(m.modos), "arte": m.arte}
+             "modos": list(m.modos), "arte": m.arte,
+             "interlocutor": quien[m.nombre].clave if m.nombre in quien else m.interlocutor}
             for m in getattr(config, "mundos", ()) or ()]
 
 
 # ── ⚙ mundos: verlos y cambiarlos desde la página (`GET`, `PUT`, `PATCH` y `DELETE /mundos`) ──
 
 #: lo que dice un mundo, en el orden en que lo muestra ⚙ mundos
-CAMPOS = ("horario", "color", "tema", "arte", "modos", "etiquetas", "areas", "rutas")
+CAMPOS = ("horario", "color", "tema", "arte", "interlocutor", "modos", "etiquetas", "areas", "rutas")
 
 
 def por_que_agente(config, clave: str, etiquetas=()) -> dict:
@@ -472,7 +536,7 @@ def para_la_configuracion(config, etiquetas: dict | None = None) -> dict:
     horarios (`choques`, telar.horario.choques); las tintas que puede llevar uno (`tintas`) y los temas
     (`temas`); los modos que puede tener uno (`modos`: los de fábrica y los de `[modos]`, cada uno con su clave y su
     nombre); y cada agente residente con su carpeta, su mundo y por qué (`por_que_agente`), y qué pasa con él con otro
-    mundo puesto (`fuera_de_su_mundo`, de su agente.toml: al-final, esconder o ver). `etiquetas` (hilo → las
+    mundo puesto (`fuera_de_su_mundo`, de su agente.toml: esconder o ver). `etiquetas` (hilo → las
     suyas), las de los hilos de los agentes; sin ellas, las del estado de esta máquina."""
     from telar import agentes as mod_agentes
     from telar import temas as mod_temas
@@ -565,13 +629,13 @@ def _escribir(destino: Path, texto: str) -> None:
 def _valor(nombre: str, campo: str, v):
     """Un campo de `[mundos.<nombre>]` como se escribe: las listas, sus textos sin espacios a los lados ni repetidos
     (en un texto, separados por coma); el horario, un texto si es un tramo y una lista si son varios (en un texto,
-    separados por «;», porque un tramo lleva comas: «lun,mié 9-13»); el color, el tema y el arte, un texto; los modos, una
+    separados por «;», porque un tramo lleva comas: «lun,mié 9-13»); el color, el tema, el arte y el interlocutor, un texto; los modos, una
     lista. Vacío: None, que quita la línea (sin modos, el mundo los tiene todos)."""
     from telar.config import ErrorDeConfig
 
     if v is None:
         return None
-    if campo in ("color", "tema", "arte"):
+    if campo in ("color", "tema", "arte", "interlocutor"):
         if not isinstance(v, str):
             raise ErrorDeConfig(f"mundos.{nombre}.{campo}: se esperaba un texto, llegó {v!r}")
         return v.strip() or None

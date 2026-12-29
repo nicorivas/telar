@@ -1,7 +1,12 @@
-/* La barra de mensaje (componentes/mensaje.ts): una fila al pie de una pantalla, con su línea arriba de borde a borde y el
+/* La barra de mensaje (componentes/mensaje.ts): una fila, la de la página al pie de todo (web/barra-unica.ts, #pie), con su línea arriba de borde a borde y el
    fondo de las barras. Con una línea escrita mide lo que una barra (--mensaje-alto); el campo crece hasta ocho líneas
    (--mensaje-lineas) y el destino y enviar se quedan abajo, en la última. Lo último que se mandó va en una línea arriba
-   del campo, tenue, con el círculo de su estado. */
+   del campo, tenue, con el círculo de su estado.
+
+   Tres partes que se reconocen sin leer, cada una por su color y su suelo, nunca por su tamaño: a quién (el destino, en la
+   tinta de lo que es, sobre la barra), sobre qué (una dirección en su suelo, con su ✕) y dónde se escribe (el lugar, en el
+   suelo de la página, de alto a alto de la fila, con el lápiz y su línea abajo; con el foco, la línea y el lápiz en el
+   acento y el suelo con su matiz). */
 
 .mensaje {
   box-sizing: border-box;
@@ -48,7 +53,28 @@
 .mensaje-destino-nombre { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mensaje-destino-mas { color: var(--mensaje-boton); }
 
-/* el campo: sin caja, con la línea de abajo (una sombra: no suma alto) que toma el acento mientras se escribe */
+/* el lugar donde se escribe: el lápiz y el campo, en el suelo de la página, de alto a alto de la fila (sale del aire de la
+   fila: no la agranda), con la línea de abajo (una sombra: no suma alto). Con el foco, la línea y el lápiz en el acento, y
+   el suelo con su matiz. Un clic en cualquier parte de él va al campo (web/mensaje.ts) */
+.mensaje-lugar {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  align-self: stretch;
+  gap: 0 1ch;
+  min-width: 0;
+  margin-block: calc(-1 * var(--barra-pad-y));
+  padding: var(--barra-pad-y) 1ch;
+  background: var(--mensaje-campo-fondo);
+  box-shadow: inset 0 -1px 0 var(--mensaje-campo-linea);
+  cursor: text;
+
+  &:focus-within { background: var(--mensaje-campo-fondo-foco); box-shadow: inset 0 -1px 0 var(--mensaje-campo-foco); }
+}
+.mensaje-lugar-icono { flex: none; height: 1lh; color: var(--mensaje-campo-icono); }
+.mensaje-lugar:focus-within .mensaje-lugar-icono { color: var(--mensaje-campo-foco); }
+
+/* el campo: sin caja ni línea propia (las pone su lugar) */
 .mensaje-campo {
   flex: 1;
   min-width: 0;
@@ -59,7 +85,6 @@
   border: 0;
   outline: none;
   background: transparent;
-  box-shadow: 0 1px 0 var(--mensaje-campo-linea);
   color: var(--mensaje-campo);
   font: inherit;
   line-height: inherit;
@@ -68,8 +93,8 @@
   scrollbar-width: none;
 
   &::-webkit-scrollbar { display: none; }
-  &::placeholder { color: var(--texto-tenue); }
-  &:focus { box-shadow: 0 1px 0 var(--mensaje-campo-foco); }
+  /* en una línea, aunque no quepa entero */
+  &::placeholder { overflow: hidden; color: var(--texto-tenue); text-overflow: ellipsis; white-space: nowrap; }
 }
 
 /* enviar: un ícono en su celda cuadrada, tenue; con algo escrito, en el acento */
@@ -115,7 +140,14 @@
 .mensaje-dijo-como { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mensaje-dijo.estado-enviando .mensaje-dijo-circulo { color: var(--acento); }
 .mensaje-dijo.estado-llego .mensaje-dijo-circulo { color: var(--exito); }
-.mensaje-dijo.estado-error { color: var(--peligro); }
+/* por qué no salió se lee entero, aunque ocupe otra línea */
+.mensaje-dijo.estado-error {
+  display: block;
+  color: var(--peligro);
+  white-space: normal;
+
+  & > * + * { margin-inline-start: 1ch; }
+}
 
 /* la conversación de la cosa (componentes/mensaje.ts, `convMensaje`): su ícono y cuántos mensajes, que la muestra u
    oculta; encendido, en el acento, mientras se ve. Solo en el teléfono: en el escritorio la abre la fila de su panel */
@@ -160,5 +192,51 @@
   padding-inline-end: var(--celda-borde);
 }
 .angosto :is(.mensaje-destino-nombre, .mensaje-destino-mas) { display: none; }
-/* sin destino (la de un lienzo: lienzo/mensaje.ts), el campo empieza en el margen de la pantalla */
-.angosto .mensaje-fila > .mensaje-campo:first-child { margin-inline-start: var(--pantalla-margen); }
+/* el lugar, sin el lápiz: el suelo basta, y el ancho es de lo escrito */
+.angosto .mensaje-lugar-icono { display: none; }
+/* sin destino (la de un lienzo: lienzo/mensaje.ts), el lugar empieza en el borde y lo escrito en el margen de la pantalla */
+.angosto .mensaje-fila > .mensaje-lugar:first-child { padding-inline-start: var(--pantalla-margen); }
+
+/* de qué se habla, a la vista (componentes/mensaje-sobre.ts): la dirección de lo abierto (componentes/direccion.ts) y su ✕,
+   juntas en el suelo de la dirección, entre el destino y el lugar; quitado con la ✕, «+ tarea:T84», tenue y sin suelo, que
+   lo vuelve a poner */
+.mensaje-sobre {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  height: 1lh;
+  min-width: 0;
+  max-width: 48ch;
+  overflow: hidden;
+  background: var(--direccion-fondo);
+  white-space: nowrap;
+
+  & > .direccion { padding-inline-end: 0; background: transparent; }
+  &.quitado { padding-inline: .5ch; background: transparent; cursor: pointer; }
+  &.quitado > .direccion { padding-inline-start: .5ch; }
+  &.quitado :is(.direccion-icono, .direccion-id) { color: var(--texto-tenue); }
+  &.quitado:hover :is(.direccion-id, .mensaje-sobre-mas) { color: var(--texto); }
+}
+.mensaje-sobre-mas { flex: none; color: var(--texto-tenue); }
+.mensaje-sobre-x { display: flex; flex: none; align-items: center; justify-content: center; height: 1lh; min-inline-size: 2.5ch; color: var(--mensaje-boton); cursor: pointer; }
+.mensaje-sobre-x:hover { color: var(--texto); }
+.angosto .mensaje-sobre { max-width: 24ch; }
+/* en el teléfono, mientras se escribe, la dirección queda en su ícono: el lugar se lleva el ancho (la ✕ sigue) */
+.angosto .mensaje-fila:has(.mensaje-campo:focus) .mensaje-sobre :is(.direccion-tipo, .direccion-id) { display: none; }
+.angosto .mensaje-sobre-x { min-inline-size: 4ch; }
+
+/* el panel de la conversación (web/conversar.ts), sobre la barra de la página, en el hueco que ella deja: su fila, una
+   cabecera de la casa del alto de las barras, y, abierto, la conversación (conversacion.css) de su alto, chico o grande. En el
+   escritorio empuja hacia arriba lo que se lee. En el teléfono es una hoja encima, y cerrada no se ve: la abre y la cierra su
+   ícono en la barra; su fila dice cuántos mensajes, y hace cuánto el último va en su globo */
+#pie > .conv:empty { display: none; }
+#pie .conv-panel { --conv-panel-alto: min(40dvh, 24lh); display: flex; flex-direction: column; border-top: var(--borde); background: var(--superficie); }
+#pie .conv-panel.grande { --conv-panel-alto: 65dvh; }
+#pie .conv-panel .conv-fila { box-sizing: border-box; height: var(--pantalla-barra-alto); padding: var(--barra-pad-y) var(--mensaje-margen); cursor: pointer; }
+#pie .conv-cuerpo { box-sizing: border-box; height: var(--conv-panel-alto); min-height: 0; border-top: var(--borde); }
+#pie .conv-cuerpo[hidden] { display: none; }
+.angosto #pie > .conv { position: absolute; inset-inline: 0; bottom: 100%; z-index: 4; }
+.angosto #pie .conv-panel.cerrado { display: none; }
+.angosto #pie .conv-panel { --conv-panel-alto: 45dvh; }
+.angosto #pie .conv-panel.grande { --conv-panel-alto: 70dvh; }
+.angosto #pie .conv-cuando { display: none; }

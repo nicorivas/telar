@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -215,6 +216,19 @@ class ContraUnServidorDeMentira(comun.Prueba):
         r = self.correr("--solo-python")
         self.assertEqual(r.returncode, 3)
         self.assertIn("rsync", r.stdout)
+
+
+class ElCI(comun.Prueba):
+    #: las que el CI no corre: usan un navegador de verdad (sin él se saltan, enteras o en lo que importa)
+    CON_NAVEGADOR = {"prueba:eventos", "prueba:editar", "prueba:fragmento", "prueba:html-comentarios",
+                     "prueba:copiar-webkit", "prueba:abrir-webkit", "prueba:abrir-safari"}
+
+    def test_corre_todas_las_de_la_pagina(self):
+        """La suite del servidor saca su lista de ci.yml: una prueba:* que no está ahí no la corre nadie."""
+        ci = (RAIZ / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        hay = {x for x in json.loads((RAIZ / "pagina" / "package.json").read_text(encoding="utf-8"))["scripts"]
+               if x.startswith("prueba:")}
+        self.assertEqual(hay - set(re.findall(r"npm run (prueba:[\w-]+)", ci)), self.CON_NAVEGADOR)
 
 
 if __name__ == "__main__":

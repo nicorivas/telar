@@ -100,7 +100,7 @@ export async function cargarContexto(e: EventoCal, t: Tablero): Promise<Contexto
         const proyecto = lista?.find(x => x.ruta === ruta);
         if (!proyecto) return ctx;
         ctx.proyecto = { nombre: proyecto.nombre, ruta: proyecto.ruta };
-        ctx.pendientes = t.proyectos.pendientesDe(proyecto.ruta) ?? [];
+        ctx.pendientes = [...t.proyectos.pendientesDe(proyecto.ruta) ?? [], ...t.proyectos.proximasDe(proyecto.ruta)];
         if (!modelo.raiz) return ctx;
         const carpeta = rutas.unir(modelo.raiz, proyecto.ruta);
         const readme = await disco().leer(rutas.unir(carpeta, 'README.md'));

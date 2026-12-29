@@ -330,6 +330,32 @@ class LasContestadas(Prueba):
             r = servicio.esperas(ctx)
         self.assertEqual((r.contestadas, r.fallas), ([], {"tarea": "viven en servidor y no respondió"}))
 
+    def test_las_tareas_se_leen_una_vez_por_pedido(self):
+        # sirven a las propuestas, a las decisiones que cuelgan de ellas y a las contestadas; el pedido siguiente lee de nuevo
+        from telar.servicios import tipos as st
+
+        tareas = st.Tareas(tareas=[self.tarea("T1", [self.PROPUSO, self.CONTESTO]),
+                                   self.tarea("T2", [self.PROPUSO], avance="pregunta 2026-11-17")])
+        decision = objetos.Espera(direccion="pregunta:casa/x", tipo="pregunta", clase="decision", titulo="¿cuál?", sobre="tarea:T2")
+        ctx = SimpleNamespace(config=SimpleNamespace(tipos=self.ctx.config.tipos, modulos=()))
+        with mock.patch.object(st, "lista", return_value=tareas) as leer, mock.patch.object(st, "hay", return_value=True), \
+                mock.patch.object(objetos.Pregunta, "esperando", return_value=[decision]), \
+                mock.patch.object(objetos.Permiso, "esperando", return_value=[]), mock.patch.object(objetos.Mensaje, "esperando", return_value=[]):
+            r = servicio.esperas(ctx)
+            self.assertEqual(leer.call_count, 1)
+            self.assertEqual({e.direccion for e in r.esperas}, {"tarea:T2", "pregunta:casa/x"})
+            self.assertEqual(next(e for e in r.esperas if e.tipo == "pregunta").campos["tarea"]["titulo"], "la T2")
+            self.assertEqual([c.direccion for c in r.contestadas], ["tarea:T1"])
+            servicio.esperas(ctx)
+            self.assertEqual(leer.call_count, 2)
+
+    def test_una_lectura_que_falla_no_se_guarda(self):
+        with objetos.UnaLectura() as lectura:
+            with self.assertRaises(OSError):
+                lectura.dar(mock.Mock(side_effect=OSError("sin disco")))
+            self.assertEqual(lectura.dar(lambda: "leídas"), "leídas")
+        self.assertIsNone(objetos._LECTURA.get(), "afuera del pedido no queda nada")
+
     def test_contestar_desde_aqui_hace_releer_las_de_otra_maquina(self):
         # la bandeja reusa lo leído hace poco de otra máquina; quien contesta relee al tiro, y tiene que verse
         from telar.servicios import tipos as st

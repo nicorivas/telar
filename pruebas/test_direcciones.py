@@ -227,8 +227,9 @@ class LasTareasDelTipo(_ConTareas):
         self.assertEqual(nueva["direccion"], f"tarea:{nueva['id']}")
         self.assertEqual(self.correr_tipo("tarea", "anotar", "T84", "--params", '{"texto": "le escribí"}')["direccion"],
                          "tarea:T84")
-        self.assertEqual(self.correr_tipo("tarea", "borrar", nueva["id"]),
-                         {"id": nueva["id"], "direccion": f"tarea:{nueva['id']}", "borrada": True})
+        borrada = self.correr_tipo("tarea", "borrar", nueva["id"])
+        self.assertTrue(borrada.pop("contenido").startswith("---\ntitulo: "))
+        self.assertEqual(borrada, {"id": nueva["id"], "direccion": f"tarea:{nueva['id']}", "borrada": True})
         # el archivo no la guarda: es de la salida, no de la tarea
         self.assertNotIn("direccion", (self.dir / "T84.md").read_text())
 

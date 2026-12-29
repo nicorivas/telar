@@ -32,6 +32,10 @@ export interface OpcionesDibujo {
     saltos?: boolean;
     /** sin `data-src` en los bloques: para lo que no se comenta */
     sinLineas?: boolean;
+    /** con `data-frag="desde-hasta"` en lo que se edita en su lugar (web/fragmento.ts): un título, un párrafo, el texto de
+     *  un ítem (sin su lista de adentro) y un bloque de código. Son sus líneas enteras en la fuente, con su marca. Una celda
+     *  no lo lleva: sale de su fila (`celdas`) */
+    fragmentos?: boolean;
 }
 
 type Token = ReturnType<typeof md.parse>[number];
@@ -71,8 +75,18 @@ export function dibujar(texto: string, o: OpcionesDibujo = {}): string {
     const corre = fm?.lineas ?? 0;
     const renglones = o.saltos ? cuerpo.split('\n') : [];
     let hubo = false;
+    /** los ítems abiertos: el texto de uno de una lista apretada va en un párrafo que no se dibuja, y sus líneas son del ítem */
+    const items: Token[] = [];
     tokens.forEach((t, i) => {
         if (!o.sinLineas && CON_MAPA(t)) t.attrSet('data-src', `${t.map![0] + corre}-${t.map![1] + corre}`);
+        if (o.fragmentos) {
+            if (t.type === 'list_item_open') items.push(t);
+            else if (t.type === 'list_item_close') items.pop();
+            else if (t.map && ['heading_open', 'paragraph_open', 'fence', 'code_block'].includes(t.type)) {
+                const de = t.hidden ? items.at(-1) : t;
+                if (de && !de.attrGet('data-frag')) de.attrSet('data-frag', `${t.map[0] + corre}-${t.map[1] + corre}`);
+            }
+        }
         if (!o.saltos) return;
         if (t.type === 'paragraph_open') { const c = titulo(tokens, i); if (c) t.attrJoin('class', c); }
         // un bloque escrito en la línea siguiente del anterior, sin una en blanco entre ellos («Para mañana:» y su lista)
@@ -103,6 +117,34 @@ export function tramoDeLineas(texto: string, desde: number, hasta: number, ini =
     const a = ini[Math.max(0, Math.min(desde, ini.length - 1))];
     const b = ini[Math.max(0, Math.min(hasta, ini.length - 1))];
     return [a, Math.max(a, b)];
+}
+
+/** El tramo de las líneas [desde, hasta) sin el salto de la última: el de un bloque que se edita en su lugar. */
+export function tramoDeBloque(texto: string, desde: number, hasta: number): [number, number] {
+    const ini = inicios(texto);
+    const [a, b] = tramoDeLineas(texto, desde, hasta, ini);
+    let f = b;
+    if (f > a && texto[f - 1] === '\n') f--;
+    if (f > a && texto[f - 1] === '\r') f--;
+    return [a, f];
+}
+
+/** Los tramos de las celdas de una fila de una tabla, sin los espacios de los lados (una vacía, sin ancho, después de su
+ *  primer espacio). Como las parte markdown-it: un `\|` no separa. Lo mismo que telar.fragmento, `celdas`, que rechaza un
+ *  tramo que no sea una. */
+export function celdas(linea: string): [number, number][] {
+    const largo = linea.replace(/[\r\n]+$/, '').length;
+    const i = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?=\|))?/.exec(linea.slice(0, largo))![0].length;
+    const cortes: number[] = [];
+    for (let k = i; k < largo; k++) if (linea[k] === '|' && linea[k - 1] !== '\\') cortes.push(k);
+    let bordes = [i - 1, ...cortes, largo];
+    if (cortes[0] === i) bordes = bordes.slice(1);
+    if (cortes.length && !linea.slice(cortes.at(-1)! + 1, largo).trim()) bordes = bordes.slice(0, -1);
+    return bordes.slice(1).map((b, n): [number, number] => {
+        const a = bordes[n] + 1, dentro = linea.slice(a, b);
+        if (!dentro.trim()) { const p = a + (dentro ? 1 : 0); return [p, p]; }
+        return [a + dentro.length - dentro.trimStart().length, b - (dentro.length - dentro.trimEnd().length)];
+    });
 }
 
 const LETRA = /[\p{L}\p{N}]/u;

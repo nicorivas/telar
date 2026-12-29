@@ -70,7 +70,8 @@
 /* lo que acompaña al valor: su señal (el círculo de un estado, el ícono de un área), lo vacío y lo relativo */
 .campo-senal { margin-inline-end: 1ch; }
 .campo-vacio,
-.campo-tenue { color: var(--texto-tenue); }
+.campo-tenue,
+.campo-origen { color: var(--texto-tenue); }
 
 /* un texto o un número, aquí mismo: sin borde, con la línea de abajo en el acento (la del buscador con el foco), dibujada
    adentro para que la fila no crezca */

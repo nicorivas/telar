@@ -63,7 +63,7 @@ lista.pintar();
 await dormir();
 const xs = [...raiz.querySelectorAll('#tareas-t .tarea')], idDe = f => JSON.parse(f.dataset.valor)[1];
 assert.deepEqual(xs.map(idDe), ['T2', 'T3', 'T1'], 'va con las de su prioridad de hoy');
-const dato = f => [...f.querySelectorAll('.tarjeta-dato')].find(x => x.textContent.includes('sesión en 3 días'));
+const dato = f => [...f.querySelectorAll('.tarea-nota')].find(x => x.textContent.includes('sesión en 3 días'));
 assert.ok(dato(xs[0]).classList.contains('tono-tenue'), 'la fila dice por qué, sin tono de urgencia');
 assert.equal(dato(xs[1]), undefined);
 

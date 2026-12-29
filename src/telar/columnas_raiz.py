@@ -5,6 +5,8 @@ van los tipos de esa pantalla (`[dashboard.listas]`, telar.listas), que se commi
     # <raiz>/.telar/dashboard.toml
     [dashboard.columnas]
     proyectos = ["campo:codigo", "nombre", "plazo"]
+    [dashboard.columnas.tipos.experimentos]         # un tipo con las suyas: no usa las de su forma
+    lista = ["campo:estado", "campo:repositorio"]
     [dashboard.agrupar]
     proyectos = "campo:area"
     [dashboard.filtros]
@@ -12,6 +14,7 @@ van los tipos de esa pantalla (`[dashboard.listas]`, telar.listas), que se commi
 
     from telar import columnas_raiz
     columnas_raiz.cambiar(config, "proyectos", ["plazo", "area"])   # a la raíz; None, las de fábrica
+    columnas_raiz.cambiar(config, "tipos.experimentos.lista", ["campo:estado"])   # las de un tipo; None, las de su forma
     columnas_raiz.cambiar(config, "proyectos", "campo:area", "agrupar")
     columnas_raiz.cambiar(config, "proyectos", ["mundo"], "filtros")
     columnas_raiz.subir_luego(config)                               # su commit, y que suba
@@ -29,7 +32,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-__all__ = ["ARCHIVO", "NOMBRES", "archivo_de", "leer_raiz", "juntar", "cambiar", "mensaje_de", "subir", "subir_luego"]
+__all__ = ["ARCHIVO", "NOMBRES", "nombre_de", "archivo_de", "leer_raiz", "juntar", "cambiar", "mensaje_de", "subir", "subir_luego"]
 
 #: las columnas en la raíz, relativo a ella: vale en todas las máquinas que comparten esa raíz por git
 ARCHIVO = Path(".telar") / "dashboard.toml"
@@ -50,6 +53,43 @@ def archivo_de(datos: dict, origen=None) -> Path | None:
     from telar import temas
 
     return temas.archivo_de(datos, origen, nombre=ARCHIVO)
+
+
+def nombre_de(lista: str) -> str:
+    """Cómo se nombra una lista en el commit y en doctor: «la tabla de proyectos», «la lista de experimentos»."""
+    from telar.config import lista_de_tipo
+
+    t = lista_de_tipo(lista)
+    return NOMBRES.get(lista, lista) if t is None else f"la {t[1]} de {t[0]}"
+
+
+def _seccion_y_clave(tabla: str, lista: str) -> tuple[str, str]:
+    """Dónde va lo elegido de una lista en el TOML: (la tabla, la clave). Las de un tipo, en su subtabla
+    (`[dashboard.columnas.tipos.<clave>]`, `lista` o `tabla`)."""
+    from telar.config import TIPOS_COLUMNAS, lista_de_tipo
+
+    t = lista_de_tipo(lista) if tabla == "columnas" else None
+    return (f"dashboard.{tabla}", lista) if t is None else (f"dashboard.{tabla}.{TIPOS_COLUMNAS}.{t[0]}", t[1])
+
+
+def _sin_tabla_vacia(archivo: Path, seccion: str) -> None:
+    """Saca la cabecera de una subtabla que quedó sin nada (la de un tipo que volvió a las de su forma): que no queden
+    `[dashboard.columnas.tipos.x]` vacías."""
+    if not archivo.exists():
+        return
+    renglones = archivo.read_text(encoding="utf-8").splitlines()
+    try:
+        i = next(n for n, r in enumerate(renglones) if r.strip() == f"[{seccion}]")
+    except StopIteration:
+        return
+    fin = next((n for n in range(i + 1, len(renglones)) if renglones[n].strip().startswith("[")), len(renglones))
+    if any(r.strip() and not r.lstrip().startswith("#") for r in renglones[i + 1:fin]):
+        return
+    del renglones[i:fin]
+    while i > 0 and i <= len(renglones) and not renglones[i - 1].strip() and (i == len(renglones) or not renglones[i].strip()):
+        del renglones[i - 1]
+        i -= 1
+    archivo.write_text("\n".join(renglones).rstrip("\n") + "\n", encoding="utf-8")
 
 
 def _tabla_de(tabla: str, cuerpo) -> dict:
@@ -140,11 +180,13 @@ def cambiar(config, lista: str, valor, tabla: str = "columnas") -> tuple[dict, P
     (no se escribe encima)."""
     from telar import config as mod_config
 
-    seccion = f"dashboard.{tabla}"
+    seccion, clave = _seccion_y_clave(tabla, lista)
     origen = getattr(config, "origen", None)
     archivo_raiz = getattr(config, "columnas_archivo", None)
     if archivo_raiz is None:
-        destino = mod_config.escribir_clave(seccion, lista, valor, origen)
+        destino = mod_config.escribir_clave(seccion, clave, valor, origen)
+        if valor is None and clave != lista:
+            _sin_tabla_vacia(destino, seccion)
         return _de_la_maquina(destino, tabla), destino
     de_raiz, error = leer_raiz(archivo_raiz, tabla)
     if error:
@@ -152,12 +194,16 @@ def cambiar(config, lista: str, valor, tabla: str = "columnas") -> tuple[dict, P
     if valor is not None or lista in de_raiz:
         if not archivo_raiz.exists():
             # lo que no sirve se niega antes de crear el archivo
-            _tabla_de(tabla, {lista: valor})
+            _tabla_de(tabla, mod_config.anidar_columnas({lista: valor}) if tabla == "columnas" else {lista: valor})
             archivo_raiz.parent.mkdir(parents=True, exist_ok=True)
             archivo_raiz.write_text(CABEZA, encoding="utf-8")
-        mod_config.escribir_clave(seccion, lista, valor, archivo_raiz, revisar=_revisar)
+        mod_config.escribir_clave(seccion, clave, valor, archivo_raiz, revisar=_revisar)
+        if valor is None and clave != lista:
+            _sin_tabla_vacia(archivo_raiz, seccion)
     if lista in _de_la_maquina(origen, tabla):
-        mod_config.escribir_clave(seccion, lista, None, origen)
+        mod_config.escribir_clave(seccion, clave, None, origen)
+        if clave != lista:
+            _sin_tabla_vacia(Path(origen).expanduser() if origen is not None else mod_config.ruta_config(), seccion)
     return juntar(leer_raiz(archivo_raiz, tabla)[0], _de_la_maquina(origen, tabla))[0], archivo_raiz
 
 
@@ -186,7 +232,7 @@ def mensaje_de(archivo_raiz: Path) -> str:
     partes = ["proyectos: los tipos"] if listas_de_la_raiz(archivo_raiz) != tipos_antes else []
     for tabla in TABLAS:
         ahora, de_antes = leer_raiz(archivo_raiz, tabla)[0], antes.get(tabla, {})
-        cambiaron = [n for k, n in NOMBRES.items() if de_antes.get(k) != ahora.get(k)]
+        cambiaron = [nombre_de(k) for k in dict.fromkeys([*NOMBRES, *de_antes, *ahora]) if de_antes.get(k) != ahora.get(k)]
         if cambiaron:
             partes.append(f"{tabla}: {', '.join(cambiaron)}")
     return f"{'; '.join(partes) or 'columnas: las elegidas'} ({socket.gethostname().split('.')[0]})"

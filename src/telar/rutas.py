@@ -46,6 +46,12 @@ def proyecto(inicio: str | Path) -> Path:
     return proyectos() / aplanar(Path(inicio).expanduser().resolve())
 
 
+#: dónde se encontró cada conversación buscándola en todas las carpetas de proyecto: (la carpeta de proyectos, sid) → su
+#: `.jsonl`. Buscarla mira cada carpeta (en una máquina con años de uso, más de mil), y la foto de cada hilo vivo lo
+#: pide a cada rato; una conversación no se cambia de carpeta, y si ya no está ahí se busca de nuevo
+_HALLADAS: dict[tuple[str, str], Path] = {}
+
+
 def conversacion(sid: str, preferida: Path | None = None) -> Path | None:
     """El `.jsonl` de la conversación `sid` en esta máquina: en `preferida` (una carpeta de proyecto) si está ahí, y si
     no, en la primera carpeta de proyecto que la tenga. None si no está."""
@@ -53,10 +59,19 @@ def conversacion(sid: str, preferida: Path | None = None) -> Path | None:
         return None
     if preferida is not None and (preferida / f"{sid}.jsonl").is_file():
         return preferida / f"{sid}.jsonl"
+    base = proyectos()
+    clave = (str(base), sid)
+    if (hallada := _HALLADAS.get(clave)) is not None:
+        if hallada.is_file():
+            return hallada
+        _HALLADAS.pop(clave, None)
     try:
-        return next((p for p in proyectos().glob(f"*/{sid}.jsonl") if p.is_file()), None)
+        hallada = next((p for p in base.glob(f"*/{sid}.jsonl") if p.is_file()), None)
     except OSError:
         return None
+    if hallada is not None:
+        _HALLADAS[clave] = hallada
+    return hallada
 
 
 #: el comienzo del hogar de una persona, en Linux o en macOS

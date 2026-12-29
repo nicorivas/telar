@@ -61,7 +61,7 @@ const EN_BODY = ['barra', 'lado', 'cabecera', 'acciones', 'escribir', 'avisos', 
 /** Lo que un modo no dice, ni él ni su base (telar.modos.BASE, sin la terminal): no es un modo. */
 export const BASE: Readonly<Record<string, Valor>> = {
     barra: 'abierta', lado: 'abierto', cabecera: 'visible', acciones: 'visible', escribir: 'oculta', pantalla_completa: 'no',
-    etiquetas: '', sin_etiqueta: 'se-ven', agentes: '', proyectos: '', negocios: '', iniciativas: '', agrupar_iniciativas: '',
+    hilos: 'bandeja', etiquetas: '', sin_etiqueta: 'se-ven', agentes: '', proyectos: '', negocios: '', iniciativas: '', agrupar_iniciativas: '',
     area: '', glifos: 'no', estilo: 'base', iconos: 'simbolos', campo: '', filas: 'tactica, decisiones, calendario', mundo: '',
     avisos: 'todos', aviso_version: 'visible', tema: 'telar', densidad: 'auto', icono: '',
 };
@@ -412,8 +412,6 @@ function aplicarYa(gesto: boolean): void {
     const a = actitud();
     if (a) document.body.dataset.modo = a;
     else delete document.body.dataset.modo;
-    // en todo, el mundo ordena y no esconde
-    mundo.ordenarSolo(a === 'todo');
     // los colores y las medidas: en <html>, donde están los tokens (componentes/temas.ts, densidades.ts)
     ponerTema();
     densidades.poner(String(valor('densidad') ?? densidades.AUTO));

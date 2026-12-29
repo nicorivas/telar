@@ -648,11 +648,11 @@ _candado = threading.Lock()
 _al_salir = False
 
 
-def subir(archivo_raiz: Path, *, estado: Path | None = None, empujar: bool = True, mensaje=""):
+def subir(archivo_raiz: Path, *, estado: Path | None = None, empujar: bool = True, mensaje="", marcas=()):
     """Commitea `archivo_raiz` (solo ese archivo: nunca otro, aunque el árbol tenga cambios ajenos) y, con `empujar`, lo sube como
     `telar commit` (trae lo de arriba y rebasa encima; si choca, el commit queda local y lo dice). Devuelve el
     telar.git.Resultado, o None si el archivo no está en un repositorio git. Con `estado`, queda en su commits.log.
-    `mensaje`, el del commit: un texto, o una función que lo arma en ese momento (telar.columnas_raiz)."""
+    `marcas`, las de la página (telar.solo_aqui). `mensaje`, el del commit: un texto, o una función que lo arma en ese momento (telar.columnas_raiz)."""
     import socket
 
     from telar import git
@@ -665,7 +665,7 @@ def subir(archivo_raiz: Path, *, estado: Path | None = None, empujar: bool = Tru
     if empujar and res.estado in ("commiteado", "nada"):
         res = git.subir(res)
     if estado is not None:
-        git.anotar(Path(estado), res, mensaje, automatico=True)
+        git.anotar(Path(estado), res, mensaje, automatico=True, marcas=marcas)
     return res
 
 
@@ -676,14 +676,18 @@ def subir_luego(config, *, espera: float = ESPERA, archivo: Path | None = None, 
     telar.mundos_raiz); sin ellos, el de los temas."""
     import atexit
 
+    from telar import solo_aqui
+
     archivo_raiz = archivo if archivo is not None else getattr(config, "temas_archivo", None)
     if archivo_raiz is None:
         return
     estado = getattr(config, "estado", None)
+    marcas = [m] if (m := solo_aqui.marca()) else []
     with _candado:
         viejo = _pendientes.pop(archivo_raiz, None)
         if viejo is not None:
             viejo.cancel()
+            marcas = [*getattr(viejo, "marcas", ()), *marcas]
 
         def correr():
             with _candado:
@@ -691,13 +695,13 @@ def subir_luego(config, *, espera: float = ESPERA, archivo: Path | None = None, 
                     return
                 _pendientes.pop(archivo_raiz, None)
             try:
-                subir(archivo_raiz, estado=estado, mensaje=mensaje)
+                subir(archivo_raiz, estado=estado, mensaje=mensaje, marcas=marcas)
             except Exception:  # noqa: BLE001 - un commit que falla no tumba la API: queda en commits.log o sin commitear
                 pass
 
         reloj = threading.Timer(espera, correr)
         reloj.daemon = True
-        reloj.mensaje, reloj.estado = mensaje, estado
+        reloj.mensaje, reloj.estado, reloj.marcas = mensaje, estado, marcas
         _pendientes[archivo_raiz] = reloj
         reloj.start()
     global _al_salir
@@ -713,7 +717,8 @@ def _commitear_lo_pendiente() -> None:
     for archivo_raiz, reloj in pendientes:
         reloj.cancel()
         try:
-            subir(archivo_raiz, estado=getattr(reloj, "estado", None), empujar=False, mensaje=getattr(reloj, "mensaje", ""))
+            subir(archivo_raiz, estado=getattr(reloj, "estado", None), empujar=False, mensaje=getattr(reloj, "mensaje", ""),
+                  marcas=getattr(reloj, "marcas", ()))
         except Exception:  # noqa: BLE001
             pass
 

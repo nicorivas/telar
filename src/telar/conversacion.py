@@ -64,11 +64,16 @@ def _agente(config):
 
 
 def leer(config, sid: str) -> tuple[list[dict], int]:
-    """Los mensajes de esa conversación y la fecha de su archivo (ns). Levanta `ErrorDeConversacion`."""
+    """Los mensajes de esa conversación y la fecha de su archivo (ns). Si su agente ya la borró, los de la copia que telar
+    guardó al archivar su hilo (telar.copias), sin devolverla a su lugar. Levanta `ErrorDeConversacion`."""
+    from telar import copias
+
     if not ID.match(sid or ""):
         raise ErrorDeConversacion("ese no es un id de conversación")
     agente = _agente(config)
     archivo: Path | None = agente.archivo_de(sid)
+    if archivo is None and copias.hay(config, sid):
+        return _de_la_copia(config, agente, sid)
     if archivo is None:
         raise ErrorDeConversacion("esa conversación no está en disco en esta máquina")
     try:
@@ -90,11 +95,35 @@ def leer(config, sid: str) -> tuple[list[dict], int]:
     return mensajes, st.st_mtime_ns
 
 
+def _de_la_copia(config, agente, sid: str) -> tuple[list[dict], int]:
+    from telar import copias
+
+    copia = copias.ruta(config, sid)
+    try:
+        st = copia.stat()
+        with _candado:
+            previo = _cache.get(str(copia))
+            if previo and previo[0] == st.st_mtime_ns and previo[1] == st.st_size:
+                return previo[2], st.st_mtime_ns
+        with copias.abierta(config, sid) as archivo:
+            mensajes = agente.mensajes_de(archivo)
+    except copias.DANADA as e:
+        raise ErrorDeConversacion(f"no se pudo leer la copia de esa conversación: {e}") from e
+    if mensajes is None:
+        raise ErrorDeConversacion("no se pudo leer la copia de esa conversación")
+    with _candado:
+        _cache[str(copia)] = (st.st_mtime_ns, st.st_size, mensajes)
+        if len(_cache) > 8:
+            _cache.pop(next(iter(_cache)))
+    return mensajes, st.st_mtime_ns
+
+
 def mensajes_del_hilo(config, sesiones: list[str], sesion: str = "") -> tuple[str, list[dict], int]:
     """La conversación de un hilo: `(id, mensajes, fecha del archivo)`.
 
     Con `sesion`, esa (tiene que ser del hilo). Sin ella, la primera de las `sesiones` del hilo que tenga
-    archivo en esta máquina: las anteriores pueden haber vivido en otra. Levanta `ErrorDeConversacion`."""
+    archivo en esta máquina, o copia (telar.copias): las anteriores pueden haber vivido en otra. Levanta
+    `ErrorDeConversacion`."""
     if not sesiones:
         raise ErrorDeConversacion("este hilo no tiene conversaciones anotadas")
     if sesion:

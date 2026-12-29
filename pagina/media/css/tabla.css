@@ -54,7 +54,7 @@
   &.activa > .item-inicio { box-shadow: var(--item-marca-activa); }
 
   & > .item-texto {
-    left: calc(var(--item-pad-x) + var(--tabla-ranuras, 0) * var(--item-ranura));
+    left: calc(var(--item-pad-x) + var(--tabla-ranuras, 0) * var(--item-ranura) + var(--tabla-ranura-de-mas, 0ch));
     flex: 1 0 auto;
     /* lo de antes del nombre (un código) se suma, hasta un tope: siempre queda dónde correr */
     width: min(var(--tabla-nombre) + var(--tabla-antes, 0ch), 60cqi);
@@ -72,16 +72,17 @@
   padding-inline-end: var(--item-pad-x);
 }
 
-/* la forma grilla: entre lo fijo no hay hueco por donde se vea lo que corre (cada celda cubre el que tiene antes) */
+/* la forma grilla: su primera celda lleva una ranura, o las que diga --tabla-marcas (y lo que mida de más la última,
+   --tabla-ranura-de-mas, también en la forma ítem). Entre lo fijo no hay hueco por donde se vea lo que corre (cada celda cubre el que tiene antes) */
 .tabla-marca { left: 0; align-self: stretch; }
 .tabla :is(.tabla-antes, .tabla-nombre) {
-  left: calc(var(--item-pad-x) + var(--item-ranura) + var(--tabla-previas, 0ch));
+  left: calc(var(--item-pad-x) + var(--tabla-marcas, 1) * var(--item-ranura) + var(--tabla-ranura-de-mas, 0ch) + var(--tabla-previas, 0ch));
   align-self: stretch;
   margin-inline-start: calc(-1 * var(--entre-celdas));
   padding-inline-start: var(--entre-celdas);
 }
 .tabla .tabla-nombre {
-  left: calc(var(--item-pad-x) + var(--item-ranura) + var(--tabla-antes, 0ch));
+  left: calc(var(--item-pad-x) + var(--tabla-marcas, 1) * var(--item-ranura) + var(--tabla-ranura-de-mas, 0ch) + var(--tabla-antes, 0ch));
   /* un nombre largo no ensancha la columna: mide --tabla-nombre, o lo que sobre */
   contain: inline-size;
 }

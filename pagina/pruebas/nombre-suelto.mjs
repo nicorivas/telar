@@ -29,6 +29,7 @@ const MENTIRAS = {
         export async function abrirArchivo(r) { abiertos.push(r); }
         export async function abrirExterno() {} export async function abrirDireccion() {}
         export async function aviso() {} export function estado() {}`,
+    [path.join(src, 'web', 'barra-unica.ts')]: 'export const encima = () => () => {}; export const alDia = () => {};',
     [path.join(src, 'web', 'lado.ts')]: 'export function abrirCodigo() {}',
     [path.join(src, 'web', 'codigos.ts')]: 'export const conocidos = () => new Set(); export const queEs = () => "";',
     [path.join(src, 'web', 'vistas-hilo.ts')]: 'export const teclaParaLaVista = () => true;',

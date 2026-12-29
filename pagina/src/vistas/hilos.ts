@@ -4,13 +4,29 @@
 // unidad de trabajo viva, y qué cuenta como proyecto lo declara el perfil del repositorio,
 // no esta página.
 //
-//   ● ●   faro                 49m   ← inicio: prioridad · atención · dónde vive; el nombre; fin: hace cuánto
-//   ◐     molino                7m
-//       ▸ archivo 6                  ← un submenú de HILOS, plegado: los archivados también son hilos
+// HILOS es una bandeja, no un directorio: deja a la vista lo que espera a la persona, y lo demás queda plegado detrás de
+// contadores. Con nada pendiente, solo se ven los contadores.
+//
+//   ● ◉   faro             3 ●  49m   ← espera: inicio, prioridad · atención · dónde vive; el nombre; fin: los suyos plegados, hace cuánto
+//     ◉   ↳ techo                7m   ← un subhilo que espera sale bajo la fila de su proyecto; los demás siguen plegados
+//     ● ▸ trabajando 2                ← corre algo y no espera nada
+//       ▸ quietos 9                   ← ni espera ni trabaja: terminó y ya se vio, o duerme sin nada pendiente
+//       ▸ sin proyecto 2 ⚠            ← los que no son de ninguna unidad y no esperan, para vincularlos
+//       ▸ archivo 6                   ← los archivados también son hilos
+//
+// Qué espera, qué trabaja y qué está quieto lo dice telar en cada hilo (`bandeja`, telar.bandeja); cómo se agrupa,
+// hilos-bandeja.ts. Un proyecto es una fila, con el número de los suyos; un clic en él los despliega. El hilo que la persona
+// tiene abierto (el de la vista, o el de la conversación de un panel) no se pliega mientras lo usa. En AGENTES queda a la vista
+// el interlocutor del mundo puesto (`[mundos.<n>] interlocutor`; con ambos, el de cada uno), que es con quien habla la persona,
+// y los que la esperan o se miran; los demás, trabajen o no, tras «los demás». El botón de la bandeja, junto a buscar, muestra
+// todos, sin plegar (el ajuste `hilos` del modo puesto, web/modos.ts: `bandeja` o `todos`).
 //
 // Un solo buscador y una sola fila de herramientas, los de HILOS: lo escrito filtra los vivos y también los archivados. Si
 // algún archivado calza, ARCHIVO se muestra abierto con solo esos (y su número); al borrarlo, vuelve a como lo dejó la
-// persona.
+// persona. En la bandeja, además, los contadores se abren con lo que calza de cada uno.
+//
+// Cada hilo dice de qué unidad es (telar.hilo_proyecto, que lo decide): el ícono del tipo de la unidad delante del nombre y,
+// si el nombre no la nombra ya, el de ella detrás, tenue.
 //
 // Cada fila es un ítem (componentes/item.ts): las ranuras de íconos al inicio, el texto y, al final, la meta, los
 // avisos y las acciones. Los botones de la fila (⋯, archivar, descartar) flotan sobre el borde derecho al pasar el
@@ -23,6 +39,7 @@
 // muestra con hilos de mentira, en cada tema.
 
 import { I } from '../web/iconos';
+import { nivelDe, senal as senalPrioridad } from '../componentes/prioridad';
 import * as S from '../componentes/senales';
 import * as A from '../componentes/acciones';
 import { item, type Accion, type Item, type Pieza, type Tono } from '../componentes/item';
@@ -37,9 +54,11 @@ import * as modos from '../web/modos';
 import * as mundo from '../web/mundo';
 import * as glifos from '../web/glifos';
 import { modelo } from '../modelo';
-import { HIJO, anidar, colgadosDe, repartir, repetidos } from './hilos-familia';
+import { DE_TAREA, anidar, apartar, nombraUnidad, repartir, repetidos } from './hilos-familia';
+import { iconoDe } from '../web/listas';
 import { ayudaInalcanzable, fueraDe, type MaquinaAlcance } from '../web/alcance';
 import { partirVista } from '../web/donde-vive';
+import { agrupar, alDia, queEsperaPartes, separar, type DeBandeja, type EstadoBandeja, type Grupo, type PorQue } from './hilos-bandeja';
 import { filasDe, vecinoDe, type FilaVecina } from './hilos-vecino';
 import { LINEA, unaLinea } from '../web/globo';
 
@@ -64,10 +83,17 @@ export interface HiloDeFoto {
     sueno?: { desde: string; porque?: string; cede?: string };
     /** si terminó y la persona no lo ha visto, y desde cuándo está así: lo dice su máquina (un telar viejo no lo manda) */
     sin_ver?: boolean; atencion_desde?: string | null;
+    /** dónde va en la bandeja y por qué (telar.bandeja) */
+    bandeja?: DeBandeja | null;
+    /** si puede ser el hilo de la unidad de su carpeta: en la bandeja, la fila del proyecto es la suya */
+    de_unidad?: boolean;
     /** su mundo, derivado aquí con los `[mundos]` de esta máquina (`GET /espejos`); sin `[mundos]`, no viene */
     mundo?: string;
     /** el agente residente del que es, si lo dice su foto (un telar de antes no lo manda) */
     agente?: string;
+    /** de qué unidad es y si va sin ninguna, como lo dice su máquina (telar.hilo_proyecto); un telar de antes no lo manda, y
+     *  entonces no se sabe: ni se nombra una ni va entre los sin proyecto */
+    proyecto?: cli.JsonProyectoDeHilo | null; sin_proyecto?: boolean;
     /** cuántas notas tiene y cuántas de un hilo o un agente no vio la persona (web/notas-hilo.ts), si lo dice su foto (un
      *  telar de antes dice solo `borradores`) */
     notas?: number; notas_nuevas?: number; borradores?: number;
@@ -91,6 +117,23 @@ const avisoNotas = (h: { notas?: number; notas_nuevas?: number; borradores?: num
     return { icono: I.borrador, texto: String(n), tono: nuevas ? 'agente' : 'tenue',
         ayuda: `${n} ${n === 1 ? 'nota' : 'notas'}${nuevas ? `, ${nuevas} ${nuevas === 1 ? 'nueva' : 'nuevas'} de un hilo o un agente` : ''} (⌥B, con el hilo abierto)` };
 };
+
+/** Por qué espera un hilo, cuando su círculo no lo dice (la atención es de su agente, y esto no): una pieza al final de su fila. */
+const DICE: Partial<Record<PorQue, Pieza>> = {
+    decision: { icono: I.criterio, tono: 'espera', ayuda: 'planteó una decisión que te espera (táctica)' },
+    escrito: { icono: I.escribir, tono: 'espera', ayuda: 'hay algo escrito sin mandar en su ventana' },
+};
+
+/** Lo de la bandeja en la fila de un hilo. Sin esto (la lista entera), la fila de siempre. */
+interface EnBandeja {
+    por: PorQue[];
+    /** lo que espera, en palabras cortas (hilos-bandeja.ts, `queEsperaPartes`): la línea tenue bajo su nombre; sin texto, nada */
+    queEspera?: { texto: string; mas: string };
+    /** los suyos plegados en esta fila: cuántos, el estado más urgente, si están desplegados y con qué se recuerda */
+    suyos?: { cuantos: number; estado: EstadoBandeja; abiertos: boolean; clave: string };
+    /** es otro hilo de la misma unidad, no un hijo de la fila de arriba: corrido, sin «↳» */
+    suelto?: boolean;
+}
 
 type Seccion = 'hilo' | 'archivado';
 /** Cómo se ordena un grupo: "" como lo da telar (el orden de ⌘⇧P «ordenar»), o uno de estos. */
@@ -183,6 +226,15 @@ export class BarraHilos {
     /** los hilos de otras máquinas que esta no ve en su multiplexor, de la foto que publica cada una
      *  (`telar espejo ver`): van en HILOS, con su máquina en la columna de dónde vive. Lo pone la página web */
     otras: (MaquinaAlcance & { hilos: HiloDeFoto[]; archivados?: ArchivadoDeFoto[] })[] = [];
+
+    /** el hilo cuya conversación se ve en un panel de la página (web/conversar.ts): tampoco se pliega. Lo pone la página web */
+    conversando: () => string = () => '';
+    /** cómo se ven HILOS y AGENTES, `bandeja` o `todos`: lo dice el modo puesto, y el botón es un cambio en él (/componentes
+     *  pone aquí lo suyo: el de la página de verdad no cambia desde el catálogo) */
+    comoSeVe = { es: (): string => String(modos.valor('hilos')), poner: (v: 'bandeja' | 'todos'): void => modos.poner('hilos', v) };
+    private get enBandeja(): boolean { return this.comoSeVe.es() !== 'todos'; }
+    /** las carpetas de los agentes con que se habla en el mundo puesto (web/mundo.ts, `interlocutores`): a la vista siempre */
+    interlocutores: () => readonly string[] = mundo.interlocutores;
 
     /** Si `id` («máquina:hilo») es un archivado de esa otra máquina, según su foto: se mira en su conversación. */
     archivadoAlla(id: string): boolean {
@@ -374,6 +426,8 @@ export class BarraHilos {
             case 'cerrar': if (m.id) void ui.orden('telar.cerrar', { hilo: m.id }); break;
             case 'descartar': if (m.id) void ui.orden('telar.descartar', { hilo: m.id }); break;
             case 'archivo': void ui.orden('telar.archivo'); break;
+            case 'vincular': if (m.id) void ui.orden('telar.vincular', { hilo: m.id }, m.donde); break;
+            case 'prioridad': if (m.id) void ui.orden('telar.prioridad', { hilo: m.id }, m.donde); break;
             case 'menu': if (m.id) void entidades.menuDe(`hilo:${m.id}`, m.donde); break;
             // la clave de la sección de un agente ya es su dirección (`agente:secretaria`)
             case 'menu-agente': if (m.id) void entidades.menuDe(m.id.startsWith('agente:') ? m.id : `agente:${m.id}`, m.donde); break;
@@ -397,6 +451,7 @@ export class BarraHilos {
             case 'ver-maquina':
                 void this.estado?.update('telar.hilos.maquina', !this.conMaquina()).then(() => this.refrescar(true));
                 break;
+            case 'ver-bandeja': this.comoSeVe.poner(this.enBandeja ? 'todos' : 'bandeja'); this.refrescar(true); break;
             case 'orden-grupo': if (m.id) {
                 const [grupo, orden] = m.id.split(':');
                 void this.estado?.update(`telar.orden.${grupo}`, orden === this.ordenDe(grupo) ? '' : orden).then(() => this.refrescar(true));
@@ -442,9 +497,10 @@ export class BarraHilos {
         this.pintarLista(html, mostrar);
     }
 
-    /** La ranura de la prioridad (componentes/senales.ts): chica, alta llena, media a medias, baja un aro; sin ella, un punto. */
-    private ranuraPrioridad(p: number | null | undefined, archivado = false): Pieza {
-        return S.prioridad(p, archivado);
+    /** La ranura de la prioridad (componentes/prioridad.ts): chica, alta llena, media a medias, baja un aro; sin ella, un
+     *  punto. En un hilo de esta máquina (`hilo`), un clic en ella abre su menú; en uno de otra solo se ve: allá se cambia. */
+    private ranuraPrioridad(p: number | null | undefined, archivado = false, hilo = ''): Pieza {
+        return senalPrioridad(nivelDe(String(p ?? '')), { tenue: archivado, ...hilo ? { hace: { accion: 'prioridad', id: hilo } } : {} });
     }
 
     /** La ranura de la atención de uno dormido (telar.dormir): un aro tenue, o su diana tenue si terminó y no lo has
@@ -479,9 +535,47 @@ export class BarraHilos {
         return maquinas.some(x => x !== undefined && x !== '?' && x === de);
     }
 
+    /** Si la persona tiene abierto ese hilo: es el que la página muestra (o, sin una, el del foco) o el de la conversación de un panel. */
+    private enUso(nombre: string, maquinas: readonly (string | undefined)[], activo = false): boolean {
+        return (this.mostrado === undefined ? activo : this.esMostrado(nombre, maquinas)) || this.conversando() === nombre;
+    }
+
+    /** Dónde va un hilo de esta máquina en la bandeja, con lo que se acaba de ver aquí. */
+    private bandejaDe(h: cli.JsonHilo): DeBandeja {
+        return alDia(h, h.atencion === 'termino' && (h.sin_ver === false || this.esMostrado(h.nombre, ['', h.remoto, h.dueno])));
+    }
+    /** Lo mismo, de uno de la foto de otra. */
+    private bandejaRemota(m: (typeof this.otras)[number], x: HiloDeFoto): DeBandeja {
+        return alDia(x, x.atencion === 'termino' && (x.sin_ver === false || this.esMostrado(x.nombre, [m.nombre]) || modelo.vistoAqui(x.nombre, x.atencion_desde)));
+    }
+
+    /** Lo de la bandeja del hilo que la página llama `que` («Faro», o «rem:servidor:Riego» para uno de otra máquina): de él,
+     *  la barra de la derecha saca sus decisiones (web/lado.ts). undefined, si no se sabe de él. */
+    bandejaDeClave(que: string): DeBandeja | undefined {
+        if (!que.startsWith('rem:')) {
+            const h = modelo.porNombre(que);
+            return h ? this.bandejaDe(h) : undefined;
+        }
+        const resto = que.slice(4), i = resto.indexOf(':');
+        const m = this.otras.find(x => x.nombre === resto.slice(0, i));
+        const x = m?.hilos.find(y => y.nombre === resto.slice(i + 1));
+        // una ventana de aquí que mira allá también está en la lista de aquí, con lo de las dos (telar.bandeja.poner)
+        if (m && x) return this.bandejaRemota(m, x);
+        const aqui = modelo.porNombre(resto.slice(i + 1));
+        return aqui ? this.bandejaDe(aqui) : undefined;
+    }
+
+    /** Dónde va cada hilo de la bandeja, de aquí y de las otras máquinas, sin mirar el mundo ni el modo puestos: lo que espera en
+     *  cada mundo, donde se elige uno (web/partida.ts). */
+    bandejas(): { mundo?: string; bandeja: DeBandeja }[] {
+        const ya = new Set(modelo.hilos.filter(h => h.remoto).map(h => `${h.remoto}|${h.nombre}`));
+        return [...modelo.hilos.filter(h => !h.archivado).map(h => ({ mundo: h.mundo, bandeja: this.bandejaDe(h) })),
+            ...this.otras.flatMap(m => m.hilos.filter(x => x.vivo && !ya.has(`${m.nombre}|${x.nombre}`)).map(x => ({ mundo: x.mundo, bandeja: this.bandejaRemota(m, x) })))];
+    }
+
     /** La fila de un hilo de otra máquina, de su foto: un clic va a su terminal allá. `hondo`: cuántos niveles cuelga
      *  (bajo su agente o su padre), con «↳»; `visible`, el nombre que se muestra si no es el suyo. */
-    private filaRemota(m: (typeof this.otras)[number], x: HiloDeFoto, hondo = 0, visible = ''): string {
+    private filaRemota(m: (typeof this.otras)[number], x: HiloDeFoto, hondo = 0, visible = '', bajo = '', b?: EnBandeja): string {
         const at = x.atencion ?? 'ninguna';
         // terminó y ya se vio: lo dice su máquina; o se vio aquí recién (lo local), o es el que la página muestra
         const mirado = this.esMostrado(x.nombre, [m.nombre]);
@@ -491,25 +585,95 @@ export class BarraHilos {
         const estadoM = m.fuera ? `\n${ayudaInalcanzable(m, x)}`
             : m.en_linea ? '' : `\n${m.nombre} está apagado${m.edad !== null ? ` hace ${haceCorto(new Date(Date.now() - m.edad * 1000).toISOString())}` : ''}`;
         const id = `${m.nombre}|${x.nombre}`;
+        const unidad = this.unidadDe(x, visible || x.nombre, bajo);
         return item({
             clases: ['remota'], activa: mirado && !this.dashboardActivo, apagada: !m.en_linea, saliendo: !!saliendo, hondo,
             accion: 'ir-remoto', id,
-            datos: { grupo: 'hilos', busca: `${x.nombre} ${x.relativa ?? ''} ${m.nombre}` },
-            ayuda: `${m.nombre}:${x.nombre}${x.relativa ? `\n${x.relativa}` : ''}${x.padre ? `\ncuelga de «${x.padre}»` : ''}${x.resumen ? `\n${unaLinea(x.resumen)}` : ''}${estadoM}`,
+            datos: { grupo: 'hilos', busca: this.buscaRemota(m.nombre, x) },
+            ayuda: `${m.nombre}:${x.nombre}${x.relativa ? `\n${x.relativa}` : ''}${unidad.ayuda ? `\n${unidad.ayuda}` : ''}${this.seNombra(x.padre) ? `\ncuelga de «${x.padre}»` : ''}${x.resumen ? `\n${unaLinea(x.resumen)}` : ''}${estadoM}`,
             // un hijo no dice su prioridad: hereda la de su padre (la ranura queda, vacía)
-            inicio: [hondo ? null : this.ranuraPrioridad(x.prioridad),
+            inicio: [hondo && !b?.suelto ? null : this.ranuraPrioridad(x.prioridad),
                 saliendo ? this.ranuraSale(saliendo.texto)
                     : m.fuera ? S.inalcanzable(ayudaInalcanzable(m, x))
                     : x.dormido && x.vivo ? this.ranuraDormido(x.nombre, at, at === 'termino' && !visto, ayudaDormido(at === 'termino' && !visto, '', m.nombre))
-                    : this.ranuraAtencion(x.nombre, at, visto, NOMBRE_ATENCION[at] ?? ''),
+                    : this.ranuraAtencion(x.nombre, at, visto, NOMBRE_ATENCION[at] ?? '') ?? this.ranuraEspera(b),
                 this.columnaMaquina(m.nombre, `vive en ${m.nombre}`)],
-            prefijo: hondo ? [{ icono: I.hijo }] : [],
+            prefijo: [...hondo && !b?.suelto ? [{ icono: I.hijo }] : [], ...unidad.prefijo],
             titulo: visible || x.nombre,
-            aviso: avisoNotas(x),
+            sufijo: unidad.sufijo,
+            debajo: this.debajo(b),
+            aviso: this.avisos(x, b),
             meta: saliendo ? { texto: saliendo.texto } : undefined,
+            acciones: this.desplegar(b),
             // ⋯: lo que se hace con un hilo de otra máquina desde aquí (traerlo a esta)
             menu: { accion: 'menu-remoto', id, icono: I.menu, ayuda: 'más: verlo, despertarlo, traerlo aquí o llevarlo a otra máquina' },
         });
+    }
+
+    /** El círculo de uno que espera a la persona por algo que su atención no dice (una decisión, algo sin mandar). */
+    private ranuraEspera(b: EnBandeja | undefined): Pieza | null {
+        return b?.por.length ? S.atencion('espera', false, 'te espera') : null;
+    }
+
+    /** En la bandeja, bajo el nombre de uno que espera, qué espera: una línea tenue (la vista de todos no la lleva). */
+    private debajo(b: EnBandeja | undefined): Pieza | undefined {
+        const q = b?.queEspera;
+        if (!q?.texto) return undefined;
+        // el «+N» de más decisiones no se corta con un título largo: va aparte, al final
+        return { html: `<span class="item-debajo-texto">${esc(q.texto)}</span>${q.mas ? `<span class="item-debajo-mas">${esc(q.mas)}</span>` : ''}`,
+            ayuda: `te espera: ${q.texto}${q.mas ? ` (y ${q.mas.slice(1)} más)` : ''}` };
+    }
+
+    /** Lo que avisa el final de una fila: por qué espera, sus notas y, en la bandeja, los suyos plegados en ella. */
+    private avisos(h: Parameters<typeof avisoNotas>[0], b: EnBandeja | undefined): Pieza[] {
+        const notas = avisoNotas(h), s = b?.suyos;
+        const abrir = s && { ayuda: `${this.diceSuyos(s)}: ${s.abiertos ? 'plegarlos' : 'desplegarlos'}`, hace: { accion: 'seccion', id: s.clave } };
+        return [...(b?.por ?? []).flatMap(x => DICE[x] ?? []), ...notas ? [notas] : [],
+            ...abrir && s.estado === 'trabaja' ? [{ ...S.atencion('trabajando')!, ...abrir }] : [],
+            ...abrir ? [{ icono: I.hijo, texto: String(s.cuantos), tono: 'tenue' as Tono, ...abrir }] : []];
+    }
+    private diceSuyos(s: NonNullable<EnBandeja['suyos']>): string {
+        return `${s.cuantos} ${s.cuantos === 1 ? 'hilo más' : 'hilos más'} de este proyecto${s.estado === 'trabaja' ? ', alguno trabajando' : ''}`;
+    }
+    /** Lo mismo entre las acciones que aparecen al pasar el mouse, que tapan el final de la fila. */
+    private desplegar(b: EnBandeja | undefined): Accion[] {
+        const s = b?.suyos;
+        return s ? [{ accion: 'seccion', id: s.clave, icono: s.abiertos ? I.abierto : I.plegado, texto: String(s.cuantos),
+            ayuda: `${this.diceSuyos(s)}: ${s.abiertos ? 'plegarlos' : 'desplegarlos'}` }] : [];
+    }
+
+    /** De qué unidad es un hilo, en su fila: `prefijo`, el ícono de su tipo; `sufijo`, su nombre, si el del hilo (`visible`)
+     *  no la nombra ya ni cuelga de uno de la misma (`bajo`, la ruta de la de su padre); `ayuda`, las dos cosas para el globo.
+     *  De uno sin proyecto, en qué carpeta está, si alguna. Una unidad de otro mundo no se nombra. */
+    private unidadDe(h: { nombre: string; proyecto?: cli.JsonProyectoDeHilo | null; sin_proyecto?: boolean; relativa?: string; vinculado?: boolean },
+        visible: string, bajo = ''): { prefijo: Pieza[]; sufijo: Pieza[]; ayuda: string } {
+        const p = h.proyecto;
+        if (p) {
+            if (!mundo.seVe(p.mundo) && !this.familia.has(h.nombre)) return { prefijo: [], sufijo: [], ayuda: '' };
+            const ayuda = `${p.tipo}: ${p.nombre}`;
+            return { prefijo: [{ icono: iconoDe(p.icono), tono: 'tenue', ayuda }], ayuda,
+                sufijo: p.ruta === bajo || nombraUnidad(visible, p) ? [] : [{ texto: p.nombre, tono: 'tenue', ayuda }] };
+        }
+        if (!h.sin_proyecto) return { prefijo: [], sufijo: [], ayuda: '' };
+        // su carpeta, si se lo vinculó a una (de uno de otra máquina, si no es la raíz, donde arranca el que no tiene)
+        const en = h.vinculado === false || !h.relativa || h.relativa === '.' ? '' : `en ${h.relativa}`;
+        return { prefijo: [], sufijo: en ? [{ texto: en, tono: 'tenue', ayuda: `${en}, que no es una unidad` }] : [],
+            ayuda: en ? `${en}, sin proyecto` : 'sin proyecto' };
+    }
+
+    /** el hilo que se mira y los suyos (`repartir`): se nombran aunque sean de otro mundo, porque se ven */
+    private familia: ReadonlySet<string> = new Set();
+
+    /** Si una ayuda puede nombrar a ese hilo (el padre de otro, quien lo abrió): uno de otro mundo no se nombra. */
+    private seNombra(nombre: string | undefined): boolean {
+        return !!nombre && (this.familia.has(nombre)
+            || mundo.seVeNombre(nombre, this.otras.flatMap(m => [...m.hilos, ...(m.archivados ?? [])])));
+    }
+
+    /** Lo mismo con quien abrió un hilo: el hilo y, si es de un agente, el agente. */
+    private abridorSeNombra(a: { por: string; agente?: string }): boolean {
+        const s = a.agente ? modelo.secciones.find(x => x.clave === `agente:${a.agente}`) : undefined;
+        return this.seNombra(a.por) && (!s || this.familia.has(s.nombre) || mundo.seVeAgente(s));
     }
 
     /** La fila de un archivado de otra máquina, de su foto, en ARCHIVO: tenue como los de aquí, con su máquina en la
@@ -523,7 +687,7 @@ export class BarraHilos {
             clases: ['remota'], activa: this.esMostrado(x.nombre, [m.nombre]) && !this.dashboardActivo, apagada: true, accion: 'ir-remoto', id,
             datos: { grupo: 'hilos', busca: `${x.nombre} ${x.relativa ?? ''} ${m.nombre}` },
             ayuda: [`${m.nombre}:${x.nombre}`, x.relativa, `archivado en ${m.nombre}: retomarlo lo abre allá`,
-                x.padre ? `cuelga de «${x.padre}»` : ''].filter(Boolean).join('\n'),
+                this.seNombra(x.padre) ? `cuelga de «${x.padre}»` : ''].filter(Boolean).join('\n'),
             inicio: [this.ranuraPrioridad(x.prioridad, true), null, this.columnaMaquina(m.nombre, `archivado en ${m.nombre}`)],
             titulo: x.nombre,
             meta: { texto: haceCorto(x.actividad || x.visto || '') },
@@ -535,9 +699,9 @@ export class BarraHilos {
     /** La fila de un hilo de esta máquina (o de un [remotos] que la lista ya trae). `grupo`: el buscador que la filtra
      *  («hilos», «archivo»), si alguno; `hondo` y `visible`, como en filaRemota; `acciones`, las suyas al pasar el mouse,
      *  antes de las de todo hilo (la casa de un agente); `agente`: es el hilo de siempre de un agente residente (su
-     *  nombre en otro color). */
-    private fila(h: cli.JsonHilo, o: { seccion?: Seccion; grupo?: string; hondo?: number; visible?: string; acciones?: Accion[]; agente?: boolean } = {}): string {
-        const seccion = o.seccion ?? 'hilo', hondo = o.hondo ?? 0;
+     *  nombre en otro color); `bajo`, la unidad del hilo del que cuelga su fila; `bandeja`, lo de la bandeja, si va en ella. */
+    private fila(h: cli.JsonHilo, o: { seccion?: Seccion; grupo?: string; hondo?: number; visible?: string; acciones?: Accion[]; agente?: boolean; bajo?: string; bandeja?: EnBandeja } = {}): string {
+        const seccion = o.seccion ?? 'hilo', hondo = o.hondo ?? 0, b = o.bandeja;
         // el que la página muestra ahora está a la vista: lo que terminó ahí ya se ve
         // la que se mira: por su nombre, o por la clave de otra máquina si esta fila la representa aquí (una ventana que
         // mira allá, `remoto`, o uno archivado aquí que es de allá, `dueno`)
@@ -562,17 +726,25 @@ export class BarraHilos {
         // (parecía colgar del de arriba, que no era su padre); quién lo abrió y de quién cuelga, en la ayuda. El de un
         // agente lleva su letra: dice de quién es sin dibujarlo como hijo
         if (h.icono) prefijo.push({ texto: h.icono, tono: 'agente', ayuda: `de agente:${h.agente}` });
-        else if (h.abierto_por?.icono && !hondo) {
+        else if (h.abierto_por?.icono && !hondo && this.abridorSeNombra(h.abierto_por)) {
             prefijo.push({ texto: h.abierto_por.icono, tono: 'tenue', ayuda: `lo abrió agente:${h.abierto_por.agente} (desde «${h.abierto_por.por}»)` });
         }
         // un hijo en su propia rama: la rama en vez del «↳» (también dice que cuelga), y aunque su padre no esté a la vista
         if (h.rama) prefijo.push({ icono: I.rama, tono: 'tenue', ayuda: `en su rama ${h.rama.rama}, que sale de ${h.rama.base}: la fusiona su padre` });
-        else if (hondo) prefijo.push({ icono: I.hijo });
+        else if (hondo && !b?.suelto) prefijo.push({ icono: I.hijo });
+        // y justo antes del nombre, el tipo de la unidad de la que es
+        const visible = o.visible || cli.nombreVisible(h);
+        const unidad = this.unidadDe(h, visible, o.bajo);
+        prefijo.push(...unidad.prefijo);
+        // uno sin proyecto: vincularlo, siempre a la vista (también en el teléfono) y otra vez entre las que flotan, que tapan
+        // el final de la fila
+        const vincular: Accion[] = h.sin_proyecto && !archivado && !saliendo ? [{ accion: 'vincular', id: h.nombre, icono: I.vincular,
+            ayuda: 'vincular a un proyecto…' }] : [];
         // al pasar el mouse, dos maneras de sacarlo de la lista: archivar lo guarda (en ARCHIVO, con su conversación, para
         // retomarlo después); descartar lo termina y lo saca (la conversación queda en disco, sin botón para volver). Sin
         // tab que cerrar, lo único que cabe es volver a abrirlo. Antes, las de quien la pone (la casa de un agente), que no
         // dependen de cómo está el hilo
-        const acciones: Accion[] = [...o.acciones ?? [], ...modelo.ocupados.has(h.nombre) || saliendo ? [] : archivado
+        const acciones: Accion[] = [...this.desplegar(b), ...o.acciones ?? [], ...vincular, ...modelo.ocupados.has(h.nombre) || saliendo ? [] : archivado
             ? [{ accion: 'retomar', id: h.nombre, icono: I.retomar, ayuda: 'retomar: abre el agente con su conversación' },
                 { accion: 'descartar', id: h.nombre, icono: I.descartar, peligro: true, ayuda: 'descartar: sale del archivo (pregunta antes; su conversación queda en disco)' }]
             : [{ accion: 'archivar', id: h.nombre, icono: I.archivar, ayuda: 'archivar: lo cierra y lo guarda en ARCHIVO, con su conversación, para retomarlo después' },
@@ -582,33 +754,39 @@ export class BarraHilos {
             activa: marcada && !this.dashboardActivo, apagada: archivado, saliendo: !!saliendo, hondo,
             datos: { hilo: h.nombre, ...(o.grupo ? { grupo: o.grupo, busca: this.buscaDe(h) } : {}) },
             arrastrable: true,
-            ayuda: this.tooltip(h),
+            ayuda: this.tooltip(h, unidad.ayuda),
             // al principio, todos los íconos, cada uno en su ranura aunque esté vacía: así los nombres empiezan siempre
             // en el mismo lugar. Prioridad · semáforo · dónde vive. Un hijo no dice su prioridad: hereda la de su padre
-            inicio: [hondo ? null : this.ranuraPrioridad(h.prioridad, seccion === 'archivado'),
+            inicio: [hondo && !b?.suelto ? null : this.ranuraPrioridad(h.prioridad, seccion === 'archivado', saliendo ? '' : h.nombre),
                 sale !== undefined ? this.ranuraSale(sale)
                     : h.alcanzable === false && h.vivo ? S.inalcanzable(this.ayudaFuera(h))
                     : h.dormido && h.vivo ? this.ranuraDormido(h.nombre, h.atencion, !!h.sin_ver && !visto,
                         ayudaDormido(!!h.sin_ver && !visto, h.dormido.desde, h.remoto && h.remoto !== '?' ? h.remoto : ''))
-                    : this.ranuraAtencion(h.nombre, h.atencion, visto, visto ? 'terminó (ya lo viste)' : h.sin_ver ? 'terminó y no lo has visto: ⌥S' : NOMBRE_ATENCION[h.atencion] ?? ''),
+                    : this.ranuraAtencion(h.nombre, h.atencion, visto, visto ? 'terminó (ya lo viste)' : h.sin_ver ? 'terminó y no lo has visto: ⌥S' : NOMBRE_ATENCION[h.atencion] ?? '') ?? this.ranuraEspera(b),
                 lugar],
             prefijo,
-            titulo: o.visible || cli.nombreVisible(h),
-            sufijo: h.publico ? [S.publico('público: lo ven las otras personas del bus (EQUIPO); ⋯ para hacerlo privado')] : [],
+            titulo: visible,
+            debajo: this.debajo(b),
+            sufijo: [...unidad.sufijo, ...h.publico ? [S.publico('público: lo ven las otras personas del bus (EQUIPO); ⋯ para hacerlo privado')] : []],
             // lo que tiene: sus notas (web/notas-hilo.ts), el ícono y cuántas (en violeta si hay nuevas de un hilo o un
             // agente); al final, donde un nombre largo no lo corta
-            aviso: avisoNotas(h),
+            aviso: this.avisos(h, b),
             // al final, solo su última modificación: el último prompt a su agente (un clic no cuenta)
             meta: sale !== undefined ? { texto: sale } : viaja !== undefined ? { texto: `→ ${viaja}`, ayuda: `viajando a ${viaja}…` } : { texto: haceCorto(ultimaDe(h)) },
             // ⋯ el menú del hilo (ordenes.ts): renombrar, vincular, prioridad, llevar…
             menu: { accion: 'menu', id: h.nombre, icono: I.menu, ayuda: 'más: llevar a otra máquina, renombrar, vincular, prioridad…' },
+            fijas: vincular,
             acciones,
         });
     }
 
-    /** En qué busca el buscador de un hilo de esta máquina: su nombre, su carpeta y dónde vive. */
+    /** En qué busca el buscador de un hilo de esta máquina: su nombre, su carpeta, su unidad (la que su fila nombra) y dónde vive. */
     private buscaDe(h: cli.JsonHilo): string {
-        return `${cli.nombreVisible(h)} ${h.nombre} ${h.relativa ?? ''} ${h.remoto || this.aqui}`;
+        return `${cli.nombreVisible(h)} ${h.nombre} ${h.relativa ?? ''} ${this.unidadDe(h, '').ayuda} ${h.remoto || this.aqui}`;
+    }
+    /** Lo mismo, de uno de otra máquina. */
+    private buscaRemota(maquina: string, x: HiloDeFoto): string {
+        return `${x.nombre} ${x.relativa ?? ''} ${this.unidadDe(x, '').ayuda} ${maquina}`;
     }
 
     /** La ranura de dónde vive un hilo: `maquina` vacía es esta. Angosta, el punto tenue para los de otra máquina (vacía si
@@ -621,15 +799,16 @@ export class BarraHilos {
     }
 
     /** Bajo la cabecera de HILOS: el buscador (filtra los vivos y los archivados) y los órdenes (valen para los dos).
-     *  Un clic en el orden que ya rige vuelve al de telar. Además, ⇄: ver la máquina de cada uno. ARCHIVO no tiene los
+     *  Un clic en el orden que ya rige vuelve al de telar. Además, la bandeja o todos, y ⇄: ver la máquina de cada uno. ARCHIVO no tiene los
      *  suyos: dos buscadores en la misma sección confundían. */
     private herramientas(orden_: Orden): PropsHerramientas {
         const maquina = `<span class="ord i${this.conMaquina() ? ' si' : ''}" data-accion="ver-maquina" title="${this.conMaquina() ? 'ver solo una marca en los hilos de otra máquina' : 'ver en qué máquina vive cada hilo'}">${I.maquinas}</span>`;
+        const bandeja = `<span class="ord i${this.enBandeja ? ' si' : ''}" data-accion="ver-bandeja" title="${this.enBandeja ? 'la bandeja: solo lo que te espera, sin el archivo; un clic muestra todos los hilos, sin plegar' : 'se ven todos; un clic deja solo lo que te espera, y lo demás plegado (la bandeja)'}">${I.bandeja}</span>`;
         // la banda de herramientas: la barra del buscador (con su línea abajo, de borde a borde) y a su derecha el grupo de
-        // ordenar (su ícono padre y las opciones, entre dos cortes en su púrpura: orden.ts) y las máquinas
+        // ordenar (su ícono padre y las opciones, entre dos cortes en su púrpura: orden.ts), la bandeja y las máquinas
         return { grupo: 'hilos', placeholder: 'hilos',
             ayuda: 'buscar por nombre, carpeta o máquina, también en el archivo · ⏎ abre el primero · ⎋ borra',
-            orden: { opciones: ORDENES, activa: orden_ }, extra: maquina };
+            orden: { opciones: ORDENES, activa: orden_ }, extra: bandeja + maquina };
     }
 
     /** La ayuda de la ventana de aquí de un hilo cuya máquina está fuera de línea (telar.alcance): con su foto si la
@@ -641,20 +820,22 @@ export class BarraHilos {
         return ayudaInalcanzable(m, { vivo: h.vivo, dormido: h.dormido, atencion: h.atencion });
     }
 
-    private tooltip(h: cli.JsonHilo): string {
+    /** `unidad`: de qué unidad es, o que no es de ninguna (`unidadDe`). */
+    private tooltip(h: cli.JsonHilo, unidad = ''): string {
         const visible = cli.nombreVisible(h);
         const l: string[] = [...(visible !== h.nombre ? [visible] : []),
             `${h.nombre}${h.id !== h.nombre ? ` · ${h.id}` : ''} · ${h.relativa || 'sin carpeta'}`];
         const datos: string[] = [];
-        if (h.arquetipo) datos.push(h.arquetipo);
+        if (unidad) datos.push(unidad);
+        else if (h.arquetipo) datos.push(h.arquetipo);
         if (h.remoto) datos.push(h.remoto === '?' ? 'en otra máquina' : `vive en ${h.remoto}`);
         if (h.dueno) datos.push(`es de ${h.dueno}: retomarlo lo abre allá`);
         if (!h.vivo) datos.push('no vivo');
         else if (h.alcanzable === false) datos.push(this.ayudaFuera(h).replace(/\n/g, ' '));
         else if (h.dormido) datos.push(ayudaDormido(false, h.dormido.desde, h.remoto && h.remoto !== '?' ? h.remoto : ''));
         if (h.publico) datos.push('público');
-        if (h.abierto_por) datos.push(`lo abrió ${h.abierto_por.agente ? `agente:${h.abierto_por.agente}` : `«${h.abierto_por.por}»`}`);
-        if (h.padre && h.padre !== h.abierto_por?.por) datos.push(`cuelga de «${h.padre}»`);
+        if (h.abierto_por && this.abridorSeNombra(h.abierto_por)) datos.push(`lo abrió ${h.abierto_por.agente ? `agente:${h.abierto_por.agente}` : `«${h.abierto_por.por}»`}`);
+        if (h.padre && h.padre !== h.abierto_por?.por && this.seNombra(h.padre)) datos.push(`cuelga de «${h.padre}»`);
         if (h.rama) datos.push(`rama ${h.rama.rama} (desde ${h.rama.base})`);
         if (GLIFO[h.atencion] && h.alcanzable !== false) datos.push(`${GLIFO[h.atencion]} ${NOMBRE_ATENCION[h.atencion] ?? h.atencion}`);
         if (h.prioridad) datos.push(`prioridad ${PRIORIDAD[h.prioridad]} ${['', 'alta', 'media', 'baja'][h.prioridad]}`);
@@ -723,13 +904,15 @@ export class BarraHilos {
         const crear = A.nuevo({ accion: 'cmd', id: 'telar.agenteNuevo' }, 'agente nuevo: un agente residente, su carpeta con CLAUDE.md y agente.toml');
         // los que el modo puesto no muestra (`agentes`, ⚙ modos) no se esconden sin decirlo: la cabecera dice cuántos se
         // ven, y si no se ve ninguno, una fila lo dice y lleva a elegirlos
-        const delModo = agentes.filter(a => modos.seVeAgente(a.clave)).length;
+        // (de los del mundo puesto: los de otro no se cuentan ni en «muestra 2 de 5»)
+        const delMundo = mundo.agentesQueSeVen(agentes, modelo.hilos);
+        const delModo = delMundo.filter(a => modos.seVeAgente(a.clave)).length;
         // quién se ve y dónde (vistas/hilos-familia.ts): el modo puesto puede filtrar por etiquetas (web/modos.ts; un hijo
         // sin etiquetas propias lleva las de su padre, y así hacia arriba) y el mundo puesto (web/mundo.ts) deja ver lo
         // suyo y lo sin clasificar. El hilo que se está mirando no se esconde, ni su familia: sus padres, para que quede
-        // anidado, y sus descendientes, que suben con él (y salen de «de personal»). En todos los modos, también en todo
+        // anidado, y sus descendientes, que se ven con él. En todos los modos
         // (`mundo.enElPuesto`): la barra está siempre a la vista, y una pantalla compartida en el trabajo no muestra
-        // lo personal; en todo, lo de otro mundo va al final, plegado (ahí el mundo ordena)
+        // lo personal, ni cuántos son
         const padreDeNombre = new Map<string, string>([
             ...modelo.hilos.map(y => [y.nombre, y.padre || ''] as [string, string]),
             ...this.otras.flatMap(m => m.hilos.map(y => [y.nombre, y.padre || ''] as [string, string]))]);
@@ -737,23 +920,19 @@ export class BarraHilos {
             ...this.otras.flatMap(m => m.hilos.map(y => [y.nombre, y.etiquetas ?? []] as [string, string[]]))]);
         const reparto = repartir({ mostrado: this.mostrado ? partirVista(this.mostrado).hilo : this.mostrado, padres: padreDeNombre, etiquetas: etiquetasDe,
             agentes: agentes.map(a => a.nombre), modo: modos.seVe, mundo: mundo.enElPuesto });
-        const familia = reparto.familia;
+        const familia = this.familia = reparto.familia;
         // los hilos abiertos que no reclama nadie: los de esta máquina y, después, los de las otras (de su foto,
         // solo los vivos; un hilo que la lista ya trae, uno de [remotos], no se repite). Cada uno dice dónde vive
         const ordenH = this.ordenDe('hilos');
         // (los de un agente que no son su hilo de siempre también van aquí, con su ícono: son trabajo como cualquiera)
         const deAgente = (y: cli.JsonHilo) => { const s = modelo.seccionDe(y.nombre); return !s || (s.grupo === 'agentes' && s.nombre !== y.nombre); };
-        // los hijos de un agente van colgados de él, arriba: aquí no se repiten
-        // (y el hilo de un agente que vive en otra máquina, que va en AGENTES desde la foto de allá: tenga o no su carpeta
-        // aquí)
-        const esHijo = (n: string) => agentes.some(a => n.startsWith(`${a.nombre}${HIJO}`) || n === a.nombre);
-        // lo que el modo y el mundo puestos dejan ver (`reparto`, arriba). Lo que el mundo deja afuera no se esconde sin
-        // decirlo: va contado en una fila plegada al final de HILOS («de personal 7»), que lo abre ahí mismo
-        const seVe = (n: string, et?: string[], mu?: string) => reparto.donde(n, et, mu) === 'lista';
-        const fuera = (n: string, et?: string[], mu?: string) => reparto.donde(n, et, mu) === 'fuera';
-        const sueltos = vivosPrimero(modelo.enLista.filter(deAgente).filter(y => !esHijo(y.nombre) && seVe(y.nombre, y.etiquetas, y.mundo)));
+        // el hilo de un agente que vive en otra máquina va en AGENTES desde la foto de allá, tenga o no su carpeta aquí
+        const esAgente = (n: string) => agentes.some(a => n === a.nombre);
+        // lo que el modo y el mundo puestos dejan ver (`reparto`, arriba)
+        const { seVe } = reparto;
+        const sueltos = vivosPrimero(modelo.enLista.filter(deAgente).filter(y => !esAgente(y.nombre) && seVe(y.nombre, y.etiquetas, y.mundo)));
         const yaEstan = new Set(modelo.hilos.filter(x => x.remoto).map(x => `${x.remoto}|${x.nombre}`));
-        const deOtras = this.otras.flatMap(m => m.hilos.filter(x => x.vivo && !esHijo(x.nombre) && !yaEstan.has(`${m.nombre}|${x.nombre}`)
+        const deOtras = this.otras.flatMap(m => m.hilos.filter(x => x.vivo && !esAgente(x.nombre) && !yaEstan.has(`${m.nombre}|${x.nombre}`)
             && seVe(x.nombre, x.etiquetas, x.mundo)).map(x => ({ m, x })));
         // los de esta máquina y los de las otras, en una sola lista: el orden elegido vale para todos (en la página
         // del servidor, los del laptop vienen de su foto, y antes quedaban al final sin ordenar)
@@ -761,52 +940,79 @@ export class BarraHilos {
         const ordenarH = (l: FilaH[]) => ordenarPor<FilaH>(l, ordenH, f => 'aqui' in f ? deLista(f.aqui)
             : { prioridad: f.x.prioridad, atencion: f.x.atencion, nombre: f.x.nombre, ultima: '' });
         const todos = ordenarH([...sueltos.map(aqui => ({ aqui })), ...deOtras]);
-        const fueraDelMundo = ordenarH([
-            ...vivosPrimero(modelo.enLista.filter(deAgente).filter(y => !esHijo(y.nombre) && fuera(y.nombre, y.etiquetas, y.mundo)))
-                .map(aqui => ({ aqui })),
-            ...this.otras.flatMap(m => m.hilos.filter(x => x.vivo && !esHijo(x.nombre) && !yaEstan.has(`${m.nombre}|${x.nombre}`)
-                && fuera(x.nombre, x.etiquetas, x.mundo)).map(x => ({ m, x }))),
-        ]);
         // los hijos (los que abrió otro hilo de la lista: `abierto_por`) van justo bajo su padre, sangrados, en el
         // orden elegido entre ellos; el orden manda solo entre los de arriba (vistas/hilos-familia.ts, `anidar`). Del
         // que cuelga: el que se le puso (`telar hilo padre`, o arrastrándolo) o el que lo abrió; de aquí o de otra
         // máquina. Solo si su padre se ve en la misma lista: si no (archivado, de otro mundo, en otra máquina sin
-        // ventana aquí), va suelto, sin «↳» ni sangría, y su padre lo dice la ayuda. Uno cuyo padre es un agente va
-        // bajo el agente, en AGENTES (`colgadosDe`), con los suyos debajo. Igual en HILOS que en «de personal», abajo
+        // ventana aquí), va suelto, sin «↳» ni sangría, y su padre lo dice la ayuda. También uno cuyo padre es un agente:
+        // un agente no tiene subhilos, y AGENTES es plano.
         const nombreDe = (f: FilaH) => 'aqui' in f ? f.aqui.nombre : f.x.nombre;
-        const visibleDe = (f: FilaH) => 'aqui' in f ? cli.nombreVisible(f.aqui) : f.x.nombre;
+        // el de una tarea de un agente («Secretaría › T454 …») lleva la letra del agente delante: su nombre, sin repetirlo
+        const deTarea = (y: cli.JsonHilo) => { const a = y.icono ? agentes.find(x => y.nombre.startsWith(`${x.nombre}${DE_TAREA}`)) : undefined;
+            return a ? y.nombre.slice(a.nombre.length + DE_TAREA.length) : ''; };
+        const visibleDe = (f: FilaH) => 'aqui' in f ? deTarea(f.aqui) || cli.nombreVisible(f.aqui) : f.x.nombre;
         const padreDe = (f: FilaH) => 'aqui' in f ? f.aqui.padre : f.x.padre;
+        const proyectoDe = (f: FilaH) => 'aqui' in f ? f.aqui.proyecto : f.x.proyecto;
         // dos con el mismo título (el de la ficha de su carpeta: dos hilos del mismo proyecto) se confunden: cada uno va
         // con su nombre
-        const dobles = repetidos([...todos, ...fueraDelMundo].map(visibleDe));
-        const poner = (h: string[], filas: FilaH[], base = 0) => {
-            for (const { fila: f, hondo: hondo_, padre } of anidar(filas, nombreDe, padreDe)) {
-                const hondo = hondo_ + base;
-                // un hijo lleva «↳» delante, como los hijos de un agente. Uno que trabaja en la carpeta de su padre se
+        const dobles = repetidos(todos.map(visibleDe));
+        const poner = (h: string[], filas: FilaH[]) => {
+            for (const { fila: f, hondo, padre } of anidar(filas, nombreDe, padreDe)) {
+                // un hijo lleva «↳» delante. Uno que trabaja en la carpeta de su padre se
                 // llamaría igual que él (el título de esa carpeta: «telar» bajo «telar»): va con su propio nombre
                 const propio = dobles.has(visibleDe(f)) || (padre && visibleDe(f) === visibleDe(padre)) ? nombreDe(f) : '';
-                h.push('aqui' in f ? this.fila(f.aqui, { grupo: 'hilos', hondo, visible: propio || undefined })
-                    : this.filaRemota(f.m, f.x, hondo, propio));
+                const bajo = padre ? proyectoDe(padre)?.ruta : undefined;
+                h.push('aqui' in f ? this.fila(f.aqui, { grupo: 'hilos', hondo, bajo, visible: propio || deTarea(f.aqui) || undefined })
+                    : this.filaRemota(f.m, f.x, hondo, propio, bajo));
             }
         };
-        // (antes de AGENTES, que también dibuja hilos de otra máquina: los que cuelgan de un agente)
+        // los que no son de ninguna unidad, en su grupo, al final de los de proyecto (vistas/hilos-familia.ts, `apartar`)
+        const sinProyecto = (f: FilaH) => !!('aqui' in f ? f.aqui : f.x).sin_proyecto;
+        const { de: deProyecto, sin: aparte } = apartar(todos, nombreDe, padreDe, sinProyecto, f => !!proyectoDe(f));
+        // (antes de AGENTES, que también dibuja hilos de otra máquina: los de los agentes de allá)
         const nombres = [this.aqui, ...this.otras.map(m => m.nombre), ...sueltos.map(x => x.remoto ?? '')];
         this.anchoMaquina = Math.min(12, Math.max(1, ...nombres.map(n => n.length)));
-        // los que ya se dibujaron bajo su agente: no se repiten en HILOS
-        const bajoAgente = new Set<FilaH>();
-        const elModo = delModo < agentes.length ? ` · «${modos.puesto().nombre}» muestra ${delModo} de ${agentes.length} (⚙ modos)` : '';
+        // la bandeja (hilos-bandeja.ts): de cada uno, dónde va, descontando lo que se acaba de ver aquí
+        const enBandeja = this.enBandeja;
+        const deLaBandeja = (f: FilaH): DeBandeja => 'aqui' in f ? this.bandejaDe(f.aqui) : this.bandejaRemota(f.m, f.x);
+        const seUsa = (f: FilaH) => this.enUso(nombreDe(f), 'aqui' in f ? ['', f.aqui.remoto, f.aqui.dueno] : [f.m.nombre], 'aqui' in f && f.aqui.activo);
+        const ponerGrupos = (h: string[], grupos_: readonly Grupo<FilaH>[], todosSuyos = false) => {
+            const una = (f: FilaH, hondo: number, padre: FilaH | undefined, cabeza: FilaH | undefined, suyos?: EnBandeja['suyos']) => {
+                const de = padre ?? cabeza;
+                const propio = dobles.has(visibleDe(f)) || (de && visibleDe(f) === visibleDe(de)) ? nombreDe(f) : '';
+                const bajo = de ? proyectoDe(de)?.ruta : undefined;
+                const de_ = deLaBandeja(f);
+                const b: EnBandeja = { por: de_.por, queEspera: queEsperaPartes(de_, 'aqui' in f ? f.aqui.espera : undefined), suyos, suelto: !!hondo && !padre };
+                h.push('aqui' in f ? this.fila(f.aqui, { grupo: 'hilos', hondo, bajo, visible: propio || deTarea(f.aqui) || undefined, bandeja: b })
+                    : this.filaRemota(f.m, f.x, hondo, propio, bajo, b));
+            };
+            for (const g of grupos_) {
+                const abiertos = todosSuyos || abierta(g.clave, false);
+                una(g.cabeza, 0, undefined, undefined, g.plegadas ? { cuantos: g.plegadas, estado: g.dePlegadas, abiertos, clave: g.clave } : undefined);
+                for (const x of g.suyas) if (abiertos || x.aLaVista) una(x.fila, x.hondo, x.padre, g.cabeza);
+            }
+        };
+        const agrupados = (l: readonly FilaH[]) => separar(agrupar(l, { nombre: nombreDe, padre: padreDe, unidad: f => proyectoDe(f)?.ruta ?? '',
+            deUnidad: f => !!('aqui' in f ? f.aqui : f.x).de_unidad, estado: f => deLaBandeja(f).estado, abierto: seUsa }), f => aparte.includes(f));
+        const esperan = todos.filter(f => deLaBandeja(f).estado === 'espera').length;
+        const elModo = delModo < delMundo.length ? ` · «${modos.puesto().nombre}» muestra ${delModo} de ${delMundo.length} (⚙ modos)` : '';
         // la fila que se ve cuando la sección no tiene ninguna: porque no hay, o porque el modo no muestra ninguno
         const sinAgentes: Item | undefined = !agentes.length
             ? { variante: 'agente', apagada: true, accion: 'cmd', id: 'telar.agenteNuevo', inicio: [null],
                 ayuda: 'un agente vive en su carpeta, con su memoria y su bitácora, y le encargas cosas',
                 tituloHtml: 'no tienes agentes residentes · <a>crear uno</a>' }
+            : !delMundo.length ? { variante: 'agente', apagada: true, inicio: [null], titulo: 'ningún agente en este mundo' }
             : !delModo ? { variante: 'agente', apagada: true, accion: 'dash', id: JSON.stringify(['config', 'modos']), inicio: [null],
                 ayuda: 'qué agentes se ven en cada modo: ⚙ modos',
                 tituloHtml: `ninguno en «${esc(modos.puesto().nombre)}» · <a>elegir</a>` }
             : undefined;
-        const filasDeAgentes = (): string => {
-            const h: string[] = [];
-            for (const a of agentes) {
+        const filasDeAgentes = (): { fila: string; estado: EstadoBandeja; aLaVista: boolean }[] => {
+            const r: { fila: string; estado: EstadoBandeja; aLaVista: boolean }[] = [];
+            const interlocutores = this.interlocutores();
+            // primero con quien se habla; los demás, en su orden
+            const esInterlocutor = (a: { clave: string }) => interlocutores.includes(a.clave.replace(/^agente:/, ''));
+            for (const a of enBandeja ? [...agentes].sort((x, y) => Number(esInterlocutor(y)) - Number(esInterlocutor(x))) : agentes) {
+                const h: string[] = [];
                 // uno de otra máquina cuya carpeta todavía no llega a esta (`maquina`, por la foto de allá): sin casa aquí
                 const casas: Accion[] = a.maquina ? [] : [{ accion: 'home', id: a.clave, icono: I.casa, ayuda: `la casa de ${a.nombre}: bitácora, memoria, archivos` }];
                 const suyos = vivosPrimero(modelo.enLista.filter(x => x.nombre === a.nombre));
@@ -818,15 +1024,21 @@ export class BarraHilos {
                 const suyoAlla = alla?.h;
                 // un agente cuyo hilo es de otro mundo no se ve; uno sin hilo, tampoco si es de otro mundo por su
                 // agente.toml, su carpeta o la etiqueta de su hilo (`mundo.seVeAgente`, lo que dicen las grillas de
-                // ⚙ modos y ⚙ mundos; sin saberlo, se ve). Salvo que se esté mirando su hilo o el de un hijo suyo: el mostrado no se esconde, y sus
-                // hijos se dibujan colgados de él
-                const deOtroMundo = !mundo.seVeAgente(a, suyoAlla ? [suyoAlla.mundo ?? a.mundo] : suyos.map(x => x.mundo), mundo.enElPuesto);
+                // ⚙ modos y ⚙ mundos; sin saberlo, se ve). Salvo que se esté mirando su hilo: el mostrado no se esconde
+                const deOtroMundo = !mundo.seVeAgente(a, suyoAlla ? [suyoAlla.mundo ?? a.mundo] : suyos.map(x => x.mundo));
                 if (deOtroMundo && !familia.has(a.nombre)) continue;
                 // ni uno que el modo puesto no muestra (`agentes`, la grilla de ⚙ modos), salvo lo mismo (en el dashboard,
                 // donde está la grilla, no: lo que se marca se ve al tiro)
                 const mirado = !this.dashboardActivo && familia.has(a.nombre);
                 if (!mirado && !modos.seVeAgente(a.clave)) continue;
-                if (alla?.h) h.push(this.filaRemota(alla.m, alla.h, 0));
+                // en la bandeja: lo que espera o en qué anda su hilo (sin uno vivo, solo una decisión que dejó planteada)
+                const recordado = suyos.length || suyoAlla ? undefined : modelo.hilos.find(x => x.nombre === a.nombre);
+                const suBandeja: DeBandeja = alla?.h ? this.bandejaRemota(alla.m, alla.h)
+                    : suyos.length ? this.bandejaDe(suyos[0])
+                    : { estado: recordado?.bandeja?.por.includes('decision') ? 'espera' : 'quieto', por: [] };
+                const enUso = suyos.some(x => this.enUso(x.nombre, ['', x.remoto, x.dueno], x.activo)) || !!alla?.h && this.enUso(a.nombre, [alla.m.nombre]);
+                const b: EnBandeja | undefined = enBandeja ? { por: suBandeja.por, queEspera: queEsperaPartes(suBandeja, suyos[0]?.espera) } : undefined;
+                if (alla?.h) h.push(this.filaRemota(alla.m, alla.h, 0, '', '', b));
                 else if (!suyos.length && a.solo_aqui) {
                     // su carpeta está solo aquí y vive en otra máquina, donde no está: abrirlo no puede funcionar, así que
                     // no se ofrece. La línea lleva a su casa (que sí está aquí); el globo dice qué pasa y qué hacer, y el
@@ -852,34 +1064,33 @@ export class BarraHilos {
                         ayuda: `${a.nombre}: sin hilo abierto; pincha para ${previo ? 'retomarlo' : 'abrirlo'}${alla}`,
                         inicio: [null, null, null], titulo: a.nombre, fijas: [abrir], acciones: [...casas, abrir],
                         menu: { accion: 'menu-agente', id: a.clave, icono: I.menu, ayuda: 'más: su casa, abrir su hilo, encargarle, eliminarlo' } }));
-                } else suyos.forEach((x, i) => h.push(this.fila(x, { agente: true, acciones: i === 0 ? casas : [] })));
-                // sus hijos: un hilo por tarea que se le llevó («Secretaría › T454 …», telar.hijos), de esta máquina o de
-                // la suya, colgados de él y con el nombre sin el suyo adelante
-                // (lo que cuelga de uno de ellos, justo debajo, un nivel más)
-                const prefijo = `${a.nombre}${HIJO}`;
-                const debajo = (n: string) => { const l = colgadosDe(todos.filter(f => !bajoAgente.has(f)), nombreDe, padreDe, n); for (const f of l) bajoAgente.add(f); poner(h, l, 2); };
-                for (const x of vivosPrimero(modelo.enLista.filter(y => y.nombre.startsWith(prefijo)))) {
-                    h.push(this.fila(x, { grupo: 'hilos', hondo: 1, visible: x.nombre.slice(prefijo.length) }));
-                    debajo(x.nombre);
-                }
-                const vistos = new Set(modelo.enLista.map(y => y.nombre));
-                for (const m of this.otras) {
-                    for (const x of m.hilos.filter(y => y.vivo && y.nombre.startsWith(prefijo) && !vistos.has(y.nombre))) {
-                        h.push(this.filaRemota(m, x, 1, x.nombre.slice(prefijo.length)));
-                        debajo(x.nombre);
-                    }
-                }
-                // y los que lo tienen de padre (el agente los abrió, o se le colgaron), con los suyos debajo: de HILOS,
-                // de aquí o de otra máquina; lo que el mundo deja afuera se queda en «de personal», suelto
-                const colgados = colgadosDe(todos.filter(f => !bajoAgente.has(f)), nombreDe, padreDe, a.nombre);
-                for (const f of colgados) bajoAgente.add(f);
-                poner(h, colgados, 1);
+                } else suyos.forEach((x, i) => h.push(this.fila(x, { agente: true, acciones: i === 0 ? casas : [], bandeja: b })));
+                r.push({ fila: h.join(''), estado: suBandeja.estado,
+                    aLaVista: suBandeja.estado === 'espera' || enUso || esInterlocutor(a) });
             }
-            return h.join('');
+            return r;
         };
+        // la flecha de un submenú, tan ancha como la columna de las máquinas si está a la vista
+        const ancho = this.conMaquina() ? this.anchoMaquina : undefined;
         // la sección sale aunque no haya ninguno: es donde se aprende que existen y se arma el primero
-        grupos.push(seccion({ clave: '__agentes', titulo: 'agentes', abierta: abierta('__agentes', true),
-            ayuda: `los agentes residentes${elModo}`, acciones: [verTodos], nuevo: crear, filas: filasDeAgentes, vacia: sinAgentes }));
+        // en la bandeja, a la vista el interlocutor y los que esperan; los demás, tras su contador
+        const deAgentes = filasDeAgentes(), demas = enBandeja ? deAgentes.filter(x => !x.aLaVista) : [];
+        const juntar = (l: typeof deAgentes) => l.map(x => x.fila).join('');
+        const comun = { titulo: 'agentes', ayuda: `los agentes residentes${elModo}`, acciones: [verTodos], nuevo: crear, vacia: sinAgentes };
+        const trabajando = demas.some(x => x.estado === 'trabaja') ? S.atencion('trabajando', false, 'alguno trabaja') : null;
+        const abiertaA = abierta('__agentes', true), abiertos = abierta('__agentes_demas', false);
+        if (abiertaA && demas.length && demas.length === deAgentes.length) {
+            // ninguno a la vista: una línea sola, que se abre y se cierra como su contador
+            grupos.push(seccion({ ...comun, clave: '__agentes_demas', abierta: abiertos,
+                sufijo: [{ texto: `${demas.length} ${demas.length === 1 ? 'plegado' : 'plegados'}`, tono: 'tenue' }, ...trabajando ? [trabajando] : []],
+                filas: () => juntar(demas) }));
+        } else {
+            grupos.push(seccion({ ...comun, clave: '__agentes', abierta: abiertaA,
+                cuenta: enBandeja ? deAgentes.filter(x => x.estado === 'espera').length : undefined,
+                filas: () => juntar(deAgentes.filter(x => !demas.includes(x))) + (demas.length ? submenu({ clave: '__agentes_demas', titulo: 'los demás',
+                    cuenta: demas.length, senal: trabajando, ayuda: 'los agentes que no te esperan', abierta: abiertos, ancho,
+                    filas: () => juntar(demas) }) : '') }));
+        }
 
         // + abre un hilo nuevo (ordenes.ts: pide el nombre y la máquina)
         const nuevo = A.nuevo({ accion: 'cmd', id: 'telar.nuevo' }, 'hilo nuevo: un tab con su agente');
@@ -887,7 +1098,43 @@ export class BarraHilos {
         this.archivoCalza = -1;
         const filasDeHilos = (): string => {
             const h: string[] = [];
-            poner(h, todos.filter(f => !bajoAgente.has(f)));
+            const buscado = this.buscando();
+            const calzaF = (f: FilaH) => calza(buscado, 'aqui' in f ? this.buscaDe(f.aqui) : this.buscaRemota(f.m.nombre, f.x));
+            const partes = enBandeja ? agrupados(buscado ? todos.filter(calzaF) : todos) : undefined;
+            if (partes) {
+                // lo que espera y, plegados, los que trabajan y los quietos. Buscando, cada uno abierto con lo que calza
+                ponerGrupos(h, partes.vista, !!buscado);
+                for (const [clave, titulo, suyos, ayuda] of [
+                    ['__trabajando', 'trabajando', partes.trabajando, 'los que corren algo y no te esperan'],
+                    ['__quietos', 'quietos', partes.quietos, 'los que ni te esperan ni trabajan: terminaron y ya lo viste, o duermen'],
+                ] as const) {
+                    if (!suyos.length) continue;
+                    h.push(submenu({ clave, titulo, cuenta: suyos.length, ancho, ayuda: `${ayuda} (un proyecto cuenta uno)`,
+                        senal: clave === '__trabajando' ? S.atencion('trabajando') : null, abierta: !!buscado || abierta(clave, false),
+                        filas: () => { const l: string[] = []; ponerGrupos(l, suyos, !!buscado); return l.join(''); } }));
+                }
+                const n = partes.sueltos.length;
+                if (n) {
+                    h.push(submenu({ clave: '__sueltos', titulo: 'sin proyecto', ancho,
+                        cuenta: partes.sueltos.flatMap(g => [g.cabeza, ...g.suyas.map(x => x.fila)]).filter(sinProyecto).length,
+                        senal: partes.sueltos.some(g => g.estado === 'trabaja') ? S.atencion('trabajando', false, 'alguno trabaja') : null,
+                        sufijo: [{ icono: I.alerta, tono: 'atencion' }],
+                        ayuda: 'los hilos que no son de ninguna unidad y no te esperan: vincúlalos a la suya, o archívalos',
+                        abierta: !!buscado || abierta('__sueltos', false),
+                        filas: () => { const l: string[] = []; ponerGrupos(l, partes.sueltos, !!buscado); return l.join(''); } }));
+                }
+            } else poner(h, deProyecto);
+
+            // SIN PROYECTO: los que no son de ninguna unidad, con su aviso, abierto hasta que se pliegue. Buscando se ve si
+            // alguno calza, abierto y con cuántos son
+            const calzan = !buscado ? aparte : aparte.filter(calzaF);
+            if (!enBandeja && calzan.length) {
+                h.push(submenu({ clave: '__sin_proyecto', titulo: 'sin proyecto', cuenta: calzan.filter(sinProyecto).length, ancho,
+                    sufijo: [{ icono: I.alerta, tono: 'atencion' }],
+                    ayuda: 'los hilos que no son de ninguna unidad: vincúlalos a la suya, o archívalos',
+                    abierta: !!buscado || abierta('__sin_proyecto', true),
+                    filas: () => { const l: string[] = []; poner(l, aparte); return l.join(''); } }));
+            }
 
             // ARCHIVO, al final de HILOS: un submenú, porque los archivados también son hilos. Empieza plegado; sus filas
             // van en la grilla de las de arriba, con el orden de HILOS. No tiene buscador propio: lo escrito arriba lo
@@ -910,9 +1157,8 @@ export class BarraHilos {
                 : { prioridad: f.x.prioridad, atencion: 'ninguna', nombre: f.x.nombre, ultima: f.x.actividad || f.x.visto || '' });
             this.archivoCalza = q ? archivados.length : -1;
             const ayudaA = q ? 'los hilos archivados que calzan con lo buscado' : 'los hilos archivados, de esta máquina y de las otras';
-            // la flecha de un submenú, tan ancha como la columna de las máquinas si está a la vista
-            const ancho = this.conMaquina() ? this.anchoMaquina : undefined;
-            if (archivados.length) {
+            // en la bandeja no va: lo que se archivó no espera a nadie. Buscando sí, porque el buscador busca en todos
+            if (archivados.length && (!enBandeja || q)) {
                 h.push(submenu({ clave: '__archivo', ancla: 'archivo', titulo: 'archivo', cuenta: archivados.length, ayuda: ayudaA, ancho,
                     // buscando, abierto o plegado por lo escrito y no por lo que se recuerda
                     abierta: q ? this.archivoBuscando ?? true : abierta('__archivo', false),
@@ -920,25 +1166,15 @@ export class BarraHilos {
                         : this.filaArchivadaAlla(f.m, f.x)).join('') }));
             }
 
-            // lo que el mundo puesto deja afuera, al final: «de personal 7» (con un solo mundo más, su nombre en su color),
-            // plegado; abierto, sus hilos aquí mismo, sin cambiar el mundo, y cada hijo bajo su padre, como arriba
-            if (fueraDelMundo.length) {
-                const otros = mundo.declarados().filter(m => m.clave !== mundo.puesto().mundo);
-                const nombre = otros.length === 1 ? `de ${otros[0].nombre}` : 'de otros mundos';
-                h.push(submenu({ clave: '__otros_mundos', titulo: nombre, cuenta: fueraDelMundo.length, ancho,
-                    ayuda: 'los hilos que el mundo puesto deja afuera', abierta: abierta('__otros_mundos', false),
-                    filas: () => { const suyas: string[] = []; poner(suyas, fueraDelMundo); return suyas.join(''); } }));
-            }
             return h.join('');
         };
-        // la cuenta es la de los abiertos que van en HILOS: sin los que ya se dibujaron bajo su agente (por eso va después)
-        grupos.push(seccion({ clave: '__hilos', titulo: 'hilos', cuenta: todos.length - bajoAgente.size, abierta: abierta('__hilos', true),
-            ayuda: `los hilos abiertos, de esta máquina y de las otras${filtrando}`, nuevo,
+        grupos.push(seccion({ clave: '__hilos', titulo: 'hilos', cuenta: enBandeja ? esperan : todos.length, abierta: abierta('__hilos', true),
+            ayuda: `${enBandeja ? `los que te esperan: ${esperan} de ${todos.length} hilos abiertos` : 'los hilos abiertos'}, de esta máquina y de las otras${filtrando}`, nuevo,
             herramientas: this.herramientas(ordenH), filas: filasDeHilos }));
 
         // las secciones propias (las vistas con `aparece = "hilos"`): un grupo de hilos cada una, como HILOS
         for (const s of modelo.secciones.filter(x => x.grupo !== 'agentes')) {
-            const suyos = vivosPrimero(modelo.enLista.filter(x => cli.enSeccion(s, x.nombre) && seVe(x.nombre, x.etiquetas)));
+            const suyos = vivosPrimero(modelo.enLista.filter(x => cli.enSeccion(s, x.nombre) && seVe(x.nombre, x.etiquetas, x.mundo)));
             grupos.push(seccion({ clave: s.clave, titulo: s.nombre, cuenta: suyos.length, abierta: abierta(s.clave, true),
                 ayuda: `la sección ${s.nombre}`,
                 filas: () => (s.home ? item({ variante: 'enlace', accion: 'home', id: s.clave, ayuda: `la página de ${s.nombre}`, inicio: [null], titulo: 'home' }) : '')

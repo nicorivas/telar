@@ -102,23 +102,34 @@ const seVe = () => {
 const elegida = () => { const f = q('#tareas-t .tarea.activa:not([hidden])'); return f ? idDe(f) : ''; };
 const enElLado = () => q('#tarea-lado .pantalla-nombre')?.textContent ?? '';
 const orden = k => clic(q(`.orden [data-id="tareas:${k}"]`));
+const columna = k => clic(q(`.encabezado [data-orden-tareas="${k}"]`));
 const buscar = t => { const i = q('#buscar-t'); i.value = t; i.dispatchEvent(new w.Event('input', { bubbles: true })); };
 const TODO = { 'Acme · App': ['T4'], 'Acme · Web': ['T3'], caleta: ['T7'], Faro: ['T8', 'T2', 'T1'], 'sin proyecto': ['T5', 'T6'] };
 
 // ── 1. las secciones, solo con el orden por proyecto ──
 await abrir();
-orden('importancia');
 assert.deepEqual(nombres(), [], 'por importancia, sin secciones');
 assert.deepEqual(seVe(), { '': ['T8', 'T2', 'T4', 'T5', 'T3', 'T7', 'T1', 'T6'] }, 'como siempre');
 orden('proy');
 assert.deepEqual(seVe(), TODO, 'una por proyecto, por nombre; las sin proyecto al final; adentro, lo vencido arriba');
 assert.deepEqual(Object.keys(seVe()), Object.keys(TODO));
 assert.deepEqual([numeros('Faro'), numeros('caleta'), numeros('sin proyecto')], [['3', '2 vencidas'], ['1'], ['2', '1 vencida']], 'cuántas, y cuántas vencidas si hay');
-for (const k of ['dias', 'pri', 'est', 'resp', 'ref', 'alfa']) { orden(k); assert.deepEqual(nombres(), [], `«${k}» sigue sin secciones`); assert.equal(seVe()[''].length, 8); }
+// el nombre de una columna ordena adentro de cada sección, y otro clic vuelve a la importancia; el agrupamiento, igual
+columna('alfa');
+assert.deepEqual(seVe().Faro, ['T1', 'T2', 'T8'], 'por nombre, dentro de su sección');
+assert.ok(q('.encabezado [data-orden-tareas="alfa"]').classList.contains('si'), 'marcada');
+columna('alfa');
+assert.deepEqual(seVe(), TODO);
+orden('proy');
+assert.deepEqual(nombres(), [], 'otro clic en el agrupamiento lo suelta');
+for (const k of ['dias', 'pri', 'est', 'resp', 'ref', 'alfa', 'tipo', 'proy', 'ordtam', 'desde']) { columna(k); assert.deepEqual(nombres(), [], `«${k}» ordena sin secciones`); assert.equal(seVe()[''].length, 8); }
+columna('dias');
+assert.deepEqual(seVe()[''], ['T8', 'T2', 'T4', 'T5', 'T3', 'T7', 'T1', 'T6'], 'por fecha, lo sin fecha al final');
+columna('dias');
 orden('proy');
 
 // ── 2. plegar y desplegar; la elegida no queda escondida ──
-clic(q('#tareas-t .tarea[data-valor*="T2"]'));
+clic(q('#tareas-t .tarea[data-valor*="T2"] .item-enlace'));
 assert.equal(elegida(), 'T2');
 clic(cab('Faro'));
 assert.deepEqual(seVe(), { ...TODO, Faro: [] }, 'plegada: sus tareas no se ven, su cabecera sí');
@@ -212,10 +223,10 @@ buscar('nada de esto');
 assert.deepEqual(nombres(), []);
 assert.equal(q('#tareas-t-vacio').textContent, 'sin resultados');
 buscar('');
-clic(q('.filtros-op[data-id="modo:sinfecha"]'));
-assert.deepEqual(seVe(), { 'sin proyecto': [] }, 'un filtro esconde las vacías y no abre las plegadas');
-assert.deepEqual(numeros('sin proyecto'), ['1']);
-clic(q('.filtros-op[data-id="modo:sinfecha"]'));
+clic(q('.filtros-op[data-id="ver:vencidas"]'));
+assert.deepEqual(seVe(), { 'Acme · App': [], Faro: [], 'sin proyecto': [] }, 'un filtro esconde las vacías y no abre las plegadas');
+assert.deepEqual(numeros('sin proyecto'), ['1', '1 vencida']);
+clic(q('.filtros-op[data-id="ver:mias"]'));
 clic(solo('caleta')); // la única abierta: todas
 
 // ── 8. la fiesta de una hecha queda en su sección ──

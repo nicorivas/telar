@@ -26,7 +26,7 @@ NUMERAN = {
     "tareas_de_carpeta.py": "tareas", "casilla_a_archivo.py": "tareas",
     "servicios/proyectos.py": "proyectos", "servicios/tareas.py": "tareas", "servicios/tipos.py": "tareas",
     "mundos.py": "tareas (migrar_tareas, una vez por todas; lo demás que escribe es la configuración)",
-    "decisiones/acciones.py": "preguntas", "productos.py": "ideas", "ordenes/cambio.py": "la que se le diga", "ordenes/pendiente.py": "tareas",
+    "decisiones/acciones.py": "preguntas", "productos.py": "ideas", "rutinas.py": "rutinas", "ordenes/cambio.py": "la que se le diga", "ordenes/pendiente.py": "tareas",
 }
 
 _CONFIG = "la configuración de la persona: la página la relee al cambiarla, y otra pestaña al recargar"
@@ -48,6 +48,7 @@ NO_NUMERAN = {
     "comentarios.py": _LLAMA + " (servicios/comentarios.py)", "fechas.py": _LLAMA + " (servicios/fechas.py)",
     "vinetas.py": _LLAMA + " (`anota`)", "tipos/carpeta.py": _LLAMA + " (`anota`)",
     "iniciativas.py": _LLAMA + " (servicios/proyectos.py)",
+    "copias.py": _PROPIO + " (la copia de la conversación de un hilo archivado)",
     "cadenas.py": _PROPIO, "cambios.py": "es el registro", "ceguera.py": _PROPIO, "deseado.py": _PROPIO, "despliegue.py": _PROPIO,
     "encargos.py": _PROPIO, "entrega.py": "pedazos de un archivo que llega; al terminar lo abre la persona",
     "entre_personas.py": "el directorio de otras personas, que se lee al pedirlo", "equipo.py": "la página del equipo, aparte",
@@ -57,9 +58,11 @@ NO_NUMERAN = {
     "proveedores/calendario.py": "la copia de un calendario de afuera", "ramas.py": "git, de otro repositorio",
     "replica.py": "la conversación de un hilo, que la escribe su agente",
     "respuestas.py": "los comentarios a una respuesta: los ve la pestaña donde se escriben",
+    "servicios/capturas.py": "unas capturas no cambian después de hechas, y se abren por su dirección: ninguna vista abierta las lista",
     "seguir.py": "el informe de lo cedido, que sale por los avisos de archivo",
     "ordenes/agente.py": _PROPIO,
     "fusion_indice.py": "el driver de git: escribe el archivo de trabajo que git le da al fusionar, y lo que queda lo dice el commit",
+    "fusion_tarea.py": "el otro driver de git: lo mismo, en tres archivos temporales y por telar.fusion_indice",
 }
 
 #: donde un índice o una carpeta se abre solo para leer

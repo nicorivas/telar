@@ -75,6 +75,14 @@ class Falla(BaseModel):
     carpeta: str = ""
 
 
+class Generado(BaseModel):
+    """Las líneas [desde, hasta) de un .md, desde 0, que escribe un programa, y por qué no se editan."""
+
+    desde: int
+    hasta: int
+    porque: str
+
+
 class Documento(BaseModel):
     hilo: str
     titulo: str
@@ -89,6 +97,9 @@ class Documento(BaseModel):
     #: la ruta del archivo elegido cuando no se muestra entero (un binario, el resto de uno muy grande): para bajarlo
     #: (`GET /archivos/bajar`; con «máquina:» delante si es de otra)
     descarga: str = ""
+    #: si es una imagen que la página muestra (.png, .jpg, .gif, .webp): su ruta, para pedirla a `GET /archivos/bajar` con
+    #: `ver`
+    imagen: str = ""
     #: lo que pesa el archivo elegido, en bytes (0 si es una carpeta o no se pudo leer)
     bytes: int = 0
     #: entre nodos: el contenido no vino en la respuesta (no cabe en el bus), y quien lo pidió lo trae por trozos
@@ -101,6 +112,9 @@ class Documento(BaseModel):
     #: un cambio de afuera; y por qué no se guarda desde la página ("" si se puede)
     version: str = ""
     solo_lectura: str = ""
+    #: con `version`: los tramos que escribe un programa (telar.generados), que no se ofrecen para editar en el lugar. None
+    #: si no se sabe: un nodo de antes, que tampoco sabe guardar un fragmento
+    generados: list[Generado] | None = None
     #: si no estaba donde se pidió y se halló en otra máquina: cuál (también si es esta)
     hallado_en: str = ""
     #: lo que no se pudo, con qué hacer (`error` es la frase)
@@ -275,7 +289,7 @@ def _en_otra(ctx, maquina: str, ruta: str, espera: float = ESPERA) -> Documento:
             "archivo": con(d.archivo), "subir": con(d.subir) if d.subir is not None else None,
             "archivos": [Entrada(nombre=a.nombre, ruta=con(a.ruta)) for a in d.archivos],
             # se baja desde aquí (`GET /archivos/bajar`), que lo trae de allá por trozos
-            "descarga": con(d.descarga)})
+            "descarga": con(d.descarga), "imagen": con(d.imagen)})
     # un nodo de antes: solo el archivo
     a = r.get("archivo") or {}
     ruta_alla = str(a.get("ruta") or ruta)
@@ -304,9 +318,11 @@ def _traer_contenido(ctx, maquina: str, ruta: str, d: Documento) -> Documento:
     except ErrorDeServicio as e:
         return d.model_copy(update={"error": str(e), "por_trozos": False, "falla": Falla(
             caso=archivos.caso_de(e.codigo), ruta=d.archivo or ruta, carpeta=d.carpeta)})
-    solo_lectura = d.solo_lectura
+    solo_lectura, sabe = d.solo_lectura, d.generados is not None
     d = d.model_copy(update={"por_trozos": False, "bytes": total, "solo_lectura": ""})
     poner_contenido(d, d.archivo or ruta, crudo, total)
+    if not sabe:  # lo que dice si allá se guarda un fragmento es su nodo, no lo que se calculó aquí
+        d.generados = None
     if d.markdown and not d.solo_lectura:
         # guardar va al nodo de allá en un solo pedido (`archivo-escribir`), y un pedido del bus lleva hasta 1 MB
         d.solo_lectura = solo_lectura or (f"pesa {archivos.mb(total)}: por el bus se guarda hasta "
@@ -384,12 +400,14 @@ def _contenido(doc: Documento, elegido: Path, como: str, en_linea: int | None = 
     """Pone en `doc` el archivo elegido (`como`: su ruta, como se dice): su texto o su markdown, o, si no se
     muestra, por qué y `descarga`. Si no se pudo leer, `error` y `falla`.
 
-    Un .html no se lee: el visor lo dibuja en un iframe que lo pide entero a `GET /archivos/ver`. Un binario (un 0 en
+    Un .html no se lee: el visor lo dibuja en un iframe que lo pide entero a `GET /archivos/ver`. Una imagen (por su
+    contenido, no por su nombre) tampoco: `imagen` dice cuál pedir. Un binario (un 0 en
     sus primeros bytes) no se muestra: `falla` con el caso `binario`, y `descarga`. Un .md o un texto, entero hasta
     TOPE_MOSTRAR; más grande, su comienzo (COMIENZO), sin guardarse, y `aviso` dice cuánto se ve. Con `en_linea` (lo que pide otra
     máquina: lo que cabe en una respuesta del bus), uno más grande va sin su contenido (`por_trozos`): quien lo pidió
     lo trae por trozos (`_en_otra`)."""
     from telar.dibujado import es_html
+    from telar.servicios import capturas
 
     doc.archivo = como
     try:
@@ -406,6 +424,9 @@ def _contenido(doc: Documento, elegido: Path, como: str, en_linea: int | None = 
     doc.bytes = tamano
     if es_html(elegido.name):
         return
+    if capturas.tipo_de(cabeza):
+        doc.imagen = str(elegido)
+        return
     if b"\0" in cabeza:
         doc.error = "es un archivo binario: no se muestra aquí"
         doc.falla = Falla(caso="binario", ruta=como, carpeta=doc.carpeta)
@@ -413,6 +434,8 @@ def _contenido(doc: Documento, elegido: Path, como: str, en_linea: int | None = 
         return
     if en_linea is not None and tamano > en_linea:
         doc.por_trozos = True
+        if elegido.suffix.lower() == ".md":
+            doc.generados = []  # este nodo sabe: cuáles son lo dice quien lo trae, con el texto entero
         return
     try:
         with open(elegido, "rb") as f:
@@ -434,6 +457,7 @@ def a_leer(tamano: int) -> int:
 def poner_contenido(doc: Documento, nombre: str, crudo: bytes, tamano: int) -> None:
     """El .md o el texto `crudo` (de `tamano` bytes en su archivo), en `doc`: entero hasta TOPE_MOSTRAR, y si no, su
     comienzo hasta la última línea entera, sin guardarse, con un `aviso` que dice cuánto se ve."""
+    from telar import generados
     from telar.servicios import archivos
 
     entero = tamano <= TOPE_MOSTRAR
@@ -448,6 +472,7 @@ def poner_contenido(doc: Documento, nombre: str, crudo: bytes, tamano: int) -> N
             doc.solo_lectura = f"pesa {archivos.mb(tamano)}: aquí se ve solo su comienzo, y guardarlo lo cortaría"
             return
         doc.version = archivos.version_de(crudo)
+        doc.generados = [Generado(desde=r.desde, hasta=r.hasta, porque=r.porque) for r in generados.regiones(doc.markdown)]
         try:
             crudo.decode("utf-8")
         except UnicodeDecodeError:
