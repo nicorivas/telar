@@ -329,7 +329,8 @@ barra.montar(document.getElementById('barra')!);
 // arriba de la barra, la franja de avisos: el estado del sistema y de los hilos (web/franja.ts; lo que mira, web/vigia.ts)
 franja.montar(document.getElementById('barra')!);
 // debajo, la última pasada de pulso que no has visto, si hay un pulso declarado (web/pulso.ts)
-void pulso.montar(document.getElementById('barra')!, (direccion, salir) => hoy.contestar(direccion, salir));
+void pulso.montar(document.getElementById('barra')!, (direccion, salir) => hoy.contestar(direccion, salir),
+    () => { mostrar('dashboard'); void hoy.irAPestana('barrido'); });
 vigia.vigilar();
 // y lo que dicen los archivos de aviso declarados (`[avisos]`), en la misma franja (web/avisos-archivos.ts)
 avisosArchivos.vigilar();

@@ -60,7 +60,7 @@ export const FICHAS: Ficha[] = [
         pregunta: '¿De qué se trata esta tarea y cómo llegó hasta aquí?',
         abre: 'La ficha es la tarea entera. Su título, sus datos, que se cambian donde se ven, lo que se sabe de ella y lo que le ha pasado. Se llega desde '
             + 'cualquier lista y se vuelve a esa misma lista.',
-        hecho: ['pantalla', 'campo-editable', 'fila-tarea', 'botones', 'fuente'],
+        hecho: ['tecla', 'pantalla', 'campo-editable', 'fila-tarea', 'botones', 'fuente'],
         archivos: ['src/vistas/dashboard/tareas.ts', 'src/vistas/dashboard/barra-tarea.ts'],
     },
     {
@@ -81,6 +81,14 @@ export const FICHAS: Ficha[] = [
         hecho: ['pantalla', 'seccion', 'buscador', 'filtros', 'item', 'senal', 'circulo'], archivos: ['src/vistas/dashboard/rutinas.ts', 'src/componentes/rutinas.ts'],
     },
     {
+        clave: 'barrido', nombre: 'barrido', nivel: 'vistas', padre: 'tareas', que: 'si los agentes revisaron hoy todas sus tareas',
+        pregunta: '¿Hay algo que ningún agente está mirando?',
+        abre: 'Cada agente revisa todas sus tareas al menos una vez al día, y cada revisión termina en algo: avanzó, hoy no hay nada que hacer, o le planteó una '
+            + 'decisión a la persona. La vista cuenta cuántas lleva cada uno y muestra primero la que hace más que nadie revisa.',
+        reglas: ['Una revisión sin desenlace no cuenta.', 'Lo que falta se lee junto a los turnos que quedan hoy.', 'Aquí no se revisa nada. Se mira, y un clic abre la ficha.'],
+        hecho: ['pantalla', 'seccion', 'buscador', 'item', 'senal', 'circulo'], archivos: ['src/vistas/dashboard/barrido.ts', 'src/componentes/barrido.ts'],
+    },
+    {
         clave: 'proyectos', nombre: 'proyectos', nivel: 'vistas', que: 'los proyectos por cómo van, y el elegido al lado',
         pregunta: '¿En qué estamos?',
         abre: 'A la izquierda, los proyectos, en secciones según cómo van. A la derecha, el elegido: primero cómo va y después lo demás. Un círculo en cada '
@@ -99,7 +107,7 @@ export const FICHAS: Ficha[] = [
         abre: 'El calendario separa lo que no se mueve de lo que uno se reservó. Una cita con otros va llena; un bloque propio, rayado; la rutina, apenas una '
             + 'línea. La semana suma arriba cuánto se va en cada cosa y cuánto queda libre.',
         reglas: ['El día y la semana son dos vistas de lo mismo, en la barra.', 'Una cita sin aceptar va solo con su borde.'],
-        hecho: ['pantalla', 'color', 'recto', 'direccion'],
+        hecho: ['tecla', 'pantalla', 'color', 'recto', 'direccion'],
         archivos: ['src/vistas/dashboard/plan.ts', 'src/vistas/dashboard/semana.ts', 'src/vistas/dashboard/clases.ts', 'media/css/plan.css'],
     },
     {

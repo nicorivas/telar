@@ -2,6 +2,7 @@
 
     python -m telar.pedidos tipo tarea lista --todas --json        los objetos de un tipo (telar.servicios.tipos)
     python -m telar.pedidos tipo rutina lista --json               las rutinas de los repositorios de aquí (telar.rutinas)
+    python -m telar.pedidos tipo barrido lista --json              las revisiones del día de las tareas de aquí (telar.barrido)
     python -m telar.pedidos tarea T84 --proveedor tareas --json    la ficha de una tarea, o una de sus acciones
 
 `tipo` y `tarea` son nombres de pedidos, no de órdenes: los entienden las máquinas con otra versión de telar, y por eso no
@@ -37,6 +38,17 @@ def _rutina(ctx, verbo: str, id: str, params: dict, version: str | None) -> dict
     return rutinas.ver_aqui(ctx, id) if verbo == "ver" else rutinas.aplicar_aqui(ctx, id, verbo, params, version=version or "")
 
 
+def _barrido(ctx, verbo: str, id: str) -> dict:
+    """Las revisiones del día, donde viven las tareas: el tablero, la tanda de un dueño o cerrar una."""
+    from telar import barrido
+
+    if verbo == "lista":
+        return barrido.panel_aqui(ctx)
+    if verbo not in ("tanda", "cerrar"):
+        raise ErrorDeServicio(f"barrido: «{verbo}» no es lista, tanda ni cerrar", 422)
+    return barrido.tanda_aqui(ctx, id) if verbo == "tanda" else barrido.cerrar_aqui(ctx, id)
+
+
 def tipo(argv: list[str], ctx, *, ayuda: str = "", epilogo: str | None = None, avisar=_nada) -> int:
     """Los objetos de un tipo: lista, ver, crear, borrar o una acción. `avisar` recibe lo pedido, ya leído."""
     from telar.servicios import tipos as servicio
@@ -65,6 +77,8 @@ def tipo(argv: list[str], ctx, *, ayuda: str = "", epilogo: str | None = None, a
             raise ErrorDeServicio("--params: se esperaba un objeto JSON", 422)
         if o.tipo == "rutina":
             return _comun.escribir_json(_rutina(ctx, o.verbo, o.id, params, o.version))
+        if o.tipo == "barrido":
+            return _comun.escribir_json(_barrido(ctx, o.verbo, o.id))
         if o.verbo == "lista":
             # las que viven junto a lo suyo no: quien pregunta las lee en su propia copia (telar.tareas_de_carpeta)
             r = servicio.lista(ctx, o.tipo, todas=o.todas, mundos=tuple(o.mundo), de_carpeta=False)

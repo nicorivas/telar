@@ -15,7 +15,7 @@ import * as cli from '../../cli';
 import type { Abierto } from '../../web/barra-unica';
 import { esc } from '../../estilo';
 import { cuerpo, todasDe } from './dia';
-import { mdSimple } from './pagina';
+import { caja } from '../../web/markdown';
 import { type Accion, type EnBarra, type Pantalla, type Tablero, abrirEnlace, pestanaDeSeccion } from './pantalla';
 import type { AccionDePantalla } from '../../componentes/pantalla';
 import { I } from '../../web/iconos';
@@ -204,9 +204,9 @@ export class PantallaBloques implements Pantalla {
             // un bloque puede traer, además de filas, un lienzo (un gráfico) y texto, como una página
             for (const x of leido.pagina?.bloques ?? []) {
                 if (x.lienzo) h.push(this.t.paginas.lienzo(x.lienzo, `bloque:${b.clave}`));
-                if (x.texto) h.push(`<div class="md-pag">${mdSimple(x.texto)}</div>`);
+                if (x.texto) h.push(caja(x.texto, { ajeno: true }));
             }
-            const items = (leido.pagina?.bloques ?? []).flatMap(x => x.items ?? []);
+            const items = (leido.pagina?.bloques ?? []).flatMap(x => x.items ?? []).map(x => (x.tareas ? { ...x, tareas: this.tareasDe(x) } : x));
             const otros = (leido.pagina?.bloques ?? []).some(x => x.lienzo || x.texto);
             if (!items.length && !otros) h.push('<div class="vacio">nada</div>');
             // si el bloque dice las tareas de sus ítems (un correo), van en una columna propia, a la derecha
@@ -297,9 +297,9 @@ export class PantallaBloques implements Pantalla {
         if (r.datos) { avisos.quitar(clave); return; }
         if (!r.estado) return;
         avisos.poner({ clave, nivel: 'falla', icono: I.alerta, conConexion: true, texto: `no se pudo leer ${b.nombre}`,
-            detalle: `${b.nombre}: ${(r.error ?? 'no contestó').replace(/[.]?$/, '.')}`, hacer: 'Se vuelve a pedir solo cada cinco minutos; si sigue, revisa su módulo en ⚙ módulos.',
+            datos: avisos.datoError(r.error ?? 'no contestó'),
             ir: { texto: `la pestaña ${b.nombre}`, hacer: () => void ui.orden('telar.pestana', 'bloque', b.clave) },
-            acciones: [{ id: 'releer', texto: 'leerlo de nuevo', hacer: () => void this.leer(true) }] });
+            acciones: [{ id: 'releer', texto: 'leerlo de nuevo', icono: I.releer, ayuda: 'ahora (solo, cada cinco minutos); su módulo se revisa en ⚙ módulos', hacer: () => void this.leer(true) }] });
     }
 
     /** Un ítem de un bloque, solo: lo que dice, las tareas que nacieron de él (cada una abre su
@@ -326,7 +326,7 @@ export class PantallaBloques implements Pantalla {
             }
         }
         h.push('<h2>Tareas<small>las que nacieron de este correo o de otro mensaje de su conversación</small></h2>');
-        h.push(this.t.sueltas.html(x.tareas ?? []));
+        h.push(this.t.sueltas.html(this.tareasDe(x)));
         if (x.mensaje) {
             // por la instrucción: su mensaje ya escrito y «un hilo nuevo» elegido, y se puede cambiar antes de mandarlo
             h.push('<h2>Procesar</h2>');
@@ -339,6 +339,9 @@ export class PantallaBloques implements Pantalla {
 
     /** Un clic en «procesarlo en un hilo» de un ítem que trae `mensaje`: la ventana de la instrucción (web/instruccion.ts)
      *  con su mensaje escrito y «un hilo nuevo» elegido, que se llama como el ítem. Si se abrió un hilo, se va a él. */
+    /** Las tareas de un ítem que se pueden nombrar: sin las de otro mundo que el puesto (docs/principios.md). */
+    private tareasDe(x: cli.JsonPaginaItem): NonNullable<cli.JsonPaginaItem['tareas']> { return (x.tareas ?? []).filter(t => !this.t.esDeOtroMundo(t)); }
+
     private async abrirItem(valor: string): Promise<void> {
         const corte = valor.lastIndexOf(':');
         const clave = valor.slice(0, corte);

@@ -4,12 +4,13 @@ Inventario y propuesta, 27 de diciembre de 2026. La persona decidió lo suyo el 
 «lo mío» y lo que cada vista escondía. Falta la fila: pasa a ser una tabla con columnas.
 
 La regla con que se mide todo ([../principios.md](../principios.md)): **una tarea abierta de la persona no desaparece de una lista por
-ninguna razón que ella no pueda ver en su fila**. Lo que una vista deja fuera lo dice ahí mismo, con cuántas son y un clic para verlas.
+ninguna razón que ella no pueda ver en su fila**. Lo que una vista deja fuera lo dice ahí mismo, con cuántas son y un clic para verlas. La excepción es el mundo puesto (abajo).
 
 ## Lo que decidió la persona
 
-1. **El mundo** sigue filtrando y lo dice: «mundo: trabajo · 6 tuyas en el otro», con un clic para verlas. Vale solo para sus tareas; lo
-   demás del otro mundo sigue sin verse ni contarse.
+1. **El mundo** filtra y no lo dice: con uno puesto, las tareas de otro no se ven, no se cuentan y no se nombran, tampoco las suyas. El 27
+   de diciembre había decidido contarlas («mundo: trabajo · 6 tuyas en el otro»); el 29 lo deshizo: «los otros mundos no se mencionan en
+   un mundo». Para verlas se cambia de mundo, o se pone ambos.
 2. **«Lo mío»** es lo primero que se ve, en vez de la revisión.
 3. **«Algún día»** se cuenta al pie, «4 para algún día», con un clic.
 
@@ -34,7 +35,7 @@ dice). La revisión sigue como un orden, para quien ordena la casa: cierres por 
 | Interruptor «próximas» | lo mismo | `dia.ts` | **Hecho**: eliminado |
 | Filtros guardados | lo que no calza con lo elegido otro día | `vista.ts:aplicarTareas` | **Hecho**: pastillas, «esconden N tuyas» y «quedaron puestos de antes» |
 | Copia atrasada | lo que no ha llegado a esta máquina | `git`, `repos_al_dia.py` | **Hecho**: aviso sobre la lista, juntar solo y `telar doctor` |
-| Mundo | lo del otro mundo | `panel.ts:delMundo`, `web/mundo.ts:seVe` | **Hecho**: las suyas se cuentan sobre la lista, con un clic (`dia.ts:soloDelMundo`) |
+| Mundo | lo del otro mundo | `panel.ts:delMundo`, `web/mundo.ts:seVe` | Queda, y no se dice: es la excepción a la regla (`dia.ts:soloDelMundo`), desde el 29 de diciembre |
 | «Mías» | lo que no es de la persona | `dia.ts:esMia`, `telar.mias` | Queda. «Todas» está a un clic, con su cuenta |
 | Fuera de formato | una casilla mal escrita, también si es suya | `dia.ts:fueraDe` | **Hecho**: en «todas», con su motivo en la fila. Una casilla nunca es «mía» |
 | La revisión | lo de otros que está en orden | `vista.ts:seccionRevision` | **Hecho**: ya no es la vista por defecto |

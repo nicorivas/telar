@@ -11,7 +11,7 @@
 // · **Cambiar**: un clic en la celda abre su editor; lo que no se cambia aquí dice por qué. La prioridad, en su círculo, como la de
 //   un hilo. El nombre abre el detalle, y se cambia con su lápiz.
 // · **Los íconos de una fila** se ven siempre y en el mismo lugar: la estrella, posponer, hecha y el ⋯ con lo demás.
-// · Lo que explica por qué una tarea está donde está (algún día, de otro mundo, ¿se cerró?, fuera de formato, por qué subió) va
+// · Lo que explica por qué una tarea está donde está (algún día, ¿se cerró?, fuera de formato, por qué subió) va
 //   bajo su nombre: solo en la que lo tiene.
 //
 // En el teléfono no hay columnas: la misma fila en dos renglones, el nombre y debajo lo demás (tabla-tareas.css), y el encabezado
@@ -42,8 +42,6 @@ export interface FilaTabla {
     /** con qué se nombra en los campos (web/campos.ts): su dirección, o la de su proveedor */
     dir: string;
     proy?: cli.JsonProyecto;
-    /** es de otro mundo que el puesto */
-    deOtroMundo?: boolean;
     /** lo que su proveedor deja cambiar, si ya se sabe (tareas.ts, `rolesLeidos`): solo de una que no es un objeto de telar */
     roles?: ReadonlySet<string>;
     /** se le corrió el plazo en esta visita: sigue donde estaba, y lo dice (lista-tareas.ts, `movidas`) */
@@ -188,9 +186,8 @@ function lugares(acciones: readonly Accion[]): (Accion | undefined)[] {
 }
 
 /** Lo que va bajo el nombre: por qué la fila está donde está. */
-function notas({ p, x, deOtroMundo, movida, deOtro }: FilaTabla): Pieza[] {
+function notas({ x, movida, deOtro }: FilaTabla): Pieza[] {
     return [...deOtro?.nota ? [deOtro.nota] : [], ...x.prefijo.filter(y => !y.texto?.startsWith('→')), x.clase(true), x.sube, x.secerro, x.algunDia,
-        ...deOtroMundo ? [{ texto: `mundo: ${p.fila.mundo}`, tono: 'tenue' as const }] : [],
         ...movida ? [{ texto: 'le corriste el plazo', tono: 'acento' as const, ayuda: 'sigue aquí mientras esta página esté abierta' }] : [],
         x.fuera].filter((y): y is Pieza => !!y);
 }

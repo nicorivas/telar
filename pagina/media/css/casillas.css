@@ -42,21 +42,31 @@
   &:hover { background: none; }
 }
 
-/* el ícono, en su celda cuadrada del alto de la fila (la grilla: todos iguales) */
+/* el ícono, en su celda del alto de la fila (la grilla: todos iguales); en el escritorio, el ancho del ícono (abajo) */
 .casilla > .i {
   flex: none;
   inline-size: calc(var(--item-alto) * 1em);
   text-align: center;
 }
 
-/* su tecla (en «tareas»: ⏎ h p a), a la derecha del ícono, tenue: se aprende mirando; con el mouse encima, en su color.
-   En el teléfono no hay teclado: no va */
-.casilla > .casilla-tecla {
-  margin-right: .5ch;
-  color: var(--texto-tenue);
-}
-.casilla:hover > .casilla-tecla { color: var(--casilla-c); }
+/* su tecla (en «tareas»: ⏎ h p a; componentes/tecla.ts), a la derecha del ícono: se aprende mirando; con el mouse
+   encima, en el color de la casilla. En el teléfono no hay teclado: no va */
+.casilla:is(:hover, .hover) { --tecla-tinta: var(--casilla-c); --tecla-linea: var(--casilla-c); }
 .angosto .casilla > .casilla-tecla { display: none; }
+
+/* los huecos, en la escala de tokens.css: el ícono y lo suyo (su tecla, su nombre), a un cuarto; entre una casilla, o una
+   rápida, y la siguiente, la mitad, tenga tecla o no. La mitad se reparte, un cuarto a cada lado, dentro de donde se
+   aprieta: no quedan huecos muertos. El corte va al medio de ese hueco, sin sumar. El primer ícono sigue en el margen de
+   la banda. En el teléfono, las medidas de más abajo */
+.casillas:not(.angosto *) {
+  margin-inline: calc(-1 * var(--hueco-cuarto));
+
+  & :is(.casilla, .casilla-rapida) { padding-inline: var(--hueco-cuarto); }
+  & .casilla { align-items: center; gap: var(--hueco-cuarto); }
+  & .casilla > .i { inline-size: auto; }
+  & .casilla > :is(.casilla-nombre, .casilla-dice) { padding-right: 0; }
+  & > .corte { inline-size: 0; }
+}
 
 /* el nombre: escondido (va en el globo), salvo mientras se arrastra */
 .casilla-nombre {

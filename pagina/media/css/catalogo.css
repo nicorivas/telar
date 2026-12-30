@@ -522,8 +522,9 @@ body.catalogo {
      plegadas, cada una del ancho de una barra plegada; el «‹ hilos» del teléfono, a la vista. A pantalla completa, la barra
      plegada mide lo suyo */
   .muestra.cat-franja { align-self: start; margin-bottom: var(--e-3); border: var(--borde); }
-  .muestra.cat-franja-alta { align-self: start; min-height: 52lh; margin-bottom: var(--e-3); border: var(--borde); }
+  .muestra.cat-franja-alta { align-self: start; min-height: 64lh; margin-bottom: var(--e-3); border: var(--borde); }
   .muestra.cat-franja-alta .franja-lista { width: 100%; max-height: none; }
+  .cat-franja-sola .franja-lista { position: static; width: 100%; max-width: none; max-height: none; border: 0; }
   .cat-franja-filas { padding-top: .5em; }
   .cat-franja-plegadas { display: flex; gap: var(--h-2); padding: var(--e-1) var(--h-1); }
   .cat-franja-plegadas > div { width: 5ch; border: var(--borde); }
@@ -549,7 +550,6 @@ body.catalogo {
   .modos-tabla.dos { grid-template-columns: minmax(18ch, max-content) minmax(0, 1fr); }
   .modos-tabla.cinco { grid-template-columns: minmax(14ch, max-content) repeat(4, minmax(0, 1fr)); }
   .modos-tabla > b { color: var(--titulo); font-weight: normal; }
-  .modos-tabla kbd { font: inherit; color: var(--texto); }
   .modos-config { margin: var(--e-1) 0; padding: var(--e-1) var(--h-2); color: var(--texto-tenue); background: var(--bg-barra); border-left: 2px solid var(--linea); white-space: pre; }
   .modos-pagina { display: flex; flex-direction: column; min-height: 100vh; }
   .modos-cuerpo { display: grid; flex: 1; grid-template-columns: minmax(240px, 22vw) minmax(0, 1fr); }

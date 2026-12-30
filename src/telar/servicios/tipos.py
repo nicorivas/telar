@@ -96,6 +96,18 @@ class TareaConVersion(tipo_tarea.Tarea):
         mira aquí en la historia, así que vale también para la de una máquina con un telar de antes."""
         return self.cierre_inferido
 
+    @computed_field
+    @property
+    def revision(self) -> tipo_tarea.Revision | None:
+        """Su última revisión: cuándo, en qué terminó y, si no había nada que hacer, cuándo vuelve a haberlo (telar.barrido)."""
+        return self.ultima_revision
+
+    @computed_field
+    @property
+    def pregunta(self) -> str:
+        """Lo que pregunta su última nota, si nada lo contestó después: si es para la persona, tiene que ser una decisión."""
+        return self.pregunta_en_nota
+
 
 class Tareas(BaseModel):
     tareas: list[TareaConVersion]
@@ -339,14 +351,20 @@ def _errores(fn, accion: str = ""):
 
 def lista(ctx, clave: str = "tarea", *, todas: bool = False, area: str = "", proyecto: str = "",
           dueno: str | None = None, vence_hasta: str = "", mundos: tuple[str, ...] = (), impedimento: str = "",
-          inferidas: bool = False, mias: bool = False, de_carpeta: bool = True) -> Tareas:
+          inferidas: bool = False, mias: bool = False, quien: str = "", sin_revisar: str = "", de_carpeta: bool = True) -> Tareas:
     """Los objetos, desde el índice. Por defecto las abiertas; `todas`, también las cerradas; `inferidas`, solo las que se
     cerraron sin una fuente directa (`TareaConVersion.inferida`); `mias`, solo las de la persona (telar.mias), también las pospuestas y
     las de «algún día» (`sera_mia`). `mundos`: solo las de
     esos mundos de `[mundos]` (`sin-clasificar`, las que no calzan en ninguno). `area`: el filtro de antes, que se traduce
     a su mundo (telar.mundos.filtro_de_antes). `impedimento`: solo las de la persona con uno de esa categoría (`*`, con
-    cualquiera). `de_carpeta`: también las que viven junto a lo suyo, de la copia de aquí."""
+    cualquiera). `quien`: solo las abiertas que puede mover ese de QUIENES (`quien_la_tiene`). `sin_revisar`: solo las abiertas sin
+    una revisión en esa ventana, `hoy` o `<N>h` (`revisada_desde`). `de_carpeta`: también las que viven junto a lo suyo, de la
+    copia de aquí."""
     from telar import mundos as mod_mundos
+
+    if quien not in ("", *tipo_tarea.QUIENES):
+        raise ErrorDeServicio(f"«{quien}» no dice quién la tiene: {', '.join(tipo_tarea.QUIENES)}", 422)
+    corte = revisada_desde(sin_revisar) if sin_revisar else ""
 
     if impedimento not in ("", "*") and impedimento not in tipo_tarea.IMPEDIMENTOS:
         raise ErrorDeServicio(f"«{impedimento}» no es un impedimento: {', '.join(tipo_tarea.IMPEDIMENTOS)}", 422)
@@ -378,8 +396,40 @@ def lista(ctx, clave: str = "tarea", *, todas: bool = False, area: str = "", pro
     filtro = mod_mundos.pedidos(ctx.config, mod_mundos.filtro_de_antes(ctx.config, area, mundos))
     salida = con_mia(ctx, *(x for x in [*tareas, *(x for x in propias if x.id not in repetidas)]
                              if (x.inferida or not inferidas) and _pasa(x, proyecto, dueno, vence_hasta, impedimento)
+                             and (not corte or not x.cerrada_ya and not revisada(x, corte))
                              and mod_mundos.calza(x.mundo, filtro)))
+    if quien:
+        tiene = quien_la_tiene(ctx)
+        salida = [x for x in salida if tiene(x) == quien]
     return Tareas(tareas=[x for x in salida if x.mia or x.sera_mia or not mias], fallas=fallas)
+
+
+def revisada_desde(ventana: str, ahora: _dt.datetime | None = None) -> str:
+    """Desde cuándo vale una revisión, como la dice `Revision.cuando`: `hoy`, el día de la zona de esta máquina; `24h` (o las horas
+    que sean), hacia atrás desde ahora."""
+    ahora = ahora or _dt.datetime.now()
+    if ventana == "hoy":
+        return ahora.date().isoformat()
+    if (m := re.fullmatch(r"([1-9]\d{0,3})h", ventana)):
+        return (ahora - _dt.timedelta(hours=int(m.group(1)))).strftime("%Y-%m-%dT%H:%M")
+    raise ErrorDeServicio(f"sin revisar «{ventana}»: es hoy, 24h o las horas que sean (48h)", 422)
+
+
+def revisada(t, desde: str) -> bool:
+    """Si su última revisión es de `desde` (`revisada_desde`) o de después."""
+    r = t.ultima_revision
+    return r is not None and r.cuando >= desde
+
+
+def quien_la_tiene(ctx):
+    """La función que dice de una tarea quién puede moverla hoy (QUIENES): lo que dice ella o, si no lo dice (la carpeta única no
+    lo exige), lo que no deja duda (`_quien_si_se_sabe`). "" si está cerrada o no se sabe. Lo de un dueño se mira una vez."""
+    es = functools.lru_cache(maxsize=None)(lambda nombre: es_agente(ctx, nombre))
+
+    def de(t) -> str:
+        return "" if t.cerrada_ya else t.quien_la_tiene or _quien_si_se_sabe(ctx, t, es)
+
+    return de
 
 
 def mias_de(ctx, dia: _dt.date | None = None):
@@ -732,6 +782,8 @@ def _aplicar(ctx, id: str, accion: str, params: dict | None = None, *, version: 
             exigir_razon(id, str(params.get("como") or "hecha") if accion == "cerrar" else "hecha", str(params.get("nota") or ""))
         if accion == "confirmar":
             _exigir_fuente(id, str(params.get("nota") or ""))
+        if accion == "revisar" and de_carpeta and str(params.get("desenlace") or "").strip().lower() == "decision":
+            params["decision"] = _su_decision(ctx, id, str(params.get("decision") or ""))
     if lugar is None and (en := _alla(ctx, t)):
         hecho = TareaConVersion(**_pedir_alla(
             ctx, en, [clave, accion, id, "--params", json.dumps(params, ensure_ascii=False),
@@ -753,12 +805,41 @@ def _aplicar(ctx, id: str, accion: str, params: dict | None = None, *, version: 
     antes = _errores(lambda: ind.obtener(id), accion)[1]
     hecho = _errores(lambda: _con_version(ind.aplicar(id, fn, version=version, **params)), accion)
     if hecho.version != antes:
-        subir(ind.carpeta.ruta / f"{id}.md", f"tareas: {id} {accion}")
+        archivo = ind.carpeta.ruta / f"{id}.md"
+        if accion != "revisar" or not _con_su_tanda(ctx, id, archivo):
+            subir(archivo, f"tareas: {id} {accion}")
         if accion in ("cerrar", "completar") and clave == "tarea":
             _retirar_decisiones(ctx, hecho)
             _despertar(ctx, hecho, de_carpeta=de_carpeta)
         _las_fechas_que_nombra(ctx, hecho, accion)
     return _con_mundo(ctx, hecho)
+
+
+def _con_su_tanda(ctx, id: str, *archivos: Path) -> bool:
+    """Si la revisión es de una tarea que tomó una tanda: su archivo se commitea al cerrar la tanda, con los demás
+    (telar.barrido), y no ahora."""
+    from telar import barrido
+
+    return barrido.apartar(ctx.config, id, archivos)
+
+
+def _su_decision(ctx, id: str, decision: str) -> str:
+    """La dirección de esa decisión, si cuelga de la tarea y todavía espera a la persona; 422 si no: una revisión no termina en una
+    decisión que no está. Se mira en el proceso de quien lo pide, que es donde se planteó: la copia de la máquina que escribe la
+    tarea puede no tenerla todavía."""
+    from telar.decisiones import vista
+
+    t = obtener(ctx, id)
+    suyas = [x for x in vista.todas(ctx.config) if vista.tarea(x) in {f"tarea:{y}" for y in (t.id, *t.antes)}
+             and vista.se_contesta(x, _dt.date.today())]
+    hay = f"Las que esperan: {', '.join(x.direccion for x in suyas)}" if suyas else \
+        f"No hay ninguna: plantéala con telar decisiones nueva … --sobre {t.direccion}, y ya cuenta como revisada"
+    if not decision.strip():
+        raise ErrorDeServicio(f"falta la decisión que se planteó sobre {t.direccion}. {hay}", 422, {"falta": ["decision"]})
+    try:
+        return vista.buscar(suyas, decision).direccion
+    except ErrorDeServicio as e:
+        raise ErrorDeServicio(f"«{decision}» no es una decisión pendiente sobre {t.direccion}. {hay}", 422) from e
 
 
 def _las_fechas_que_nombra(ctx, t, accion: str) -> None:
@@ -834,7 +915,9 @@ def _aplicar_en_carpeta(ctx, lugar, id: str, accion: str, fn, params: dict, vers
     aviso = ""
     if version_nueva != version_antes:
         escrito, aviso = tareas_de_carpeta.al_indice(lugar, id, antes, ahora)
-        _subir_de_carpeta(ctx, lugar, ind.carpeta.archivo(id), f"tareas: {id} {accion}", escrito)
+        archivo = ind.carpeta.archivo(id)
+        if accion != "revisar" or not _con_su_tanda(ctx, id, archivo, *([lugar.leeme] if escrito else [])):
+            _subir_de_carpeta(ctx, lugar, archivo, f"tareas: {id} {accion}", escrito)
     hecho = _de_carpeta(ctx, lugar, ahora, version_nueva, aviso)
     if version_nueva != version_antes and accion in ("cerrar", "completar"):
         _retirar_decisiones(ctx, hecho)
@@ -991,15 +1074,15 @@ def _sitio(ctx, params: dict):
     return lugar, prefijo, sobre
 
 
-def _quien_si_se_sabe(ctx, t: tipo_tarea.Tarea) -> str:
-    """Quién tiene una tarea nueva que no lo dice, si lo demás que dice no deja duda; "" si la deja."""
+def _quien_si_se_sabe(ctx, t: tipo_tarea.Tarea, es=None) -> str:
+    """Quién tiene una tarea que no lo dice, si lo demás que dice no deja duda; "" si la deja. `es`: `es_agente`, ya con su ctx."""
     if t.impedimento:
         return "persona"
     if t.estado == "algun-dia":
         return "nadie"
     if t.estado == "espera":
-        return "nadie" if t.espera.startswith("tarea:") else "tercero"
-    return "agente" if es_agente(ctx, t.dueno) else ""
+        return "persona" if t.decision_que_espera else "nadie" if t.espera.startswith("tarea:") else "tercero"
+    return "agente" if (es(t.dueno) if es else es_agente(ctx, t.dueno)) else ""
 
 
 def crear_en_carpeta(ctx, lugar, prefijo: str, t: tipo_tarea.Tarea, *, mensaje: str = "", con_indice: bool = True,

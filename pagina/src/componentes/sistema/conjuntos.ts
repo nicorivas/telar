@@ -44,10 +44,10 @@ export const FICHAS: Ficha[] = [
         abre: 'La franja dice cómo está el sistema, no el trabajo. Es una fila arriba de los hilos. Cuando todo anda bien dice a qué hora se miró, y nada más. '
             + 'Cuando algo falla dice lo más grave, en su color, y cuántos avisos más hay.',
         reglas: ['Lo que espera a la persona no va aquí: tiene su lugar en táctica.',
-            'Un clic abre la lista, con qué pasó y qué hacer.',
+            'Un clic abre la lista: cada aviso con sus datos en filas y sus botones al pie. Sin prosa: lo que se explica va en el globo.',
             'Sin conexión, calla todo lo que necesita conexión.',
             'Donde no hay barra a la vista, queda un punto en el botón que la abre.'],
-        hecho: ['circulo', 'senal', 'accion', 'icono'],
+        hecho: ['circulo', 'senal', 'accion', 'icono', 'item', 'botones'],
         archivos: ['src/componentes/franja.ts', 'src/web/franja.ts', 'src/web/avisos.ts', 'media/css/franja.css'],
     },
     {

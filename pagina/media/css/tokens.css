@@ -268,6 +268,14 @@
   --pestana-color-apagada: var(--texto-apagado);
   --pestana-cuenta: var(--texto-tenue);
 
+  /* una tecla dibujada (componentes/tecla.ts, tecla.css): su símbolo, su suelo apenas distinto, y su marco, que abajo es más
+     grueso. El lado cabe en una línea y va en píxeles enteros: el cuadrado se ve cuadrado en cualquier lugar de la fila */
+  --tecla-tinta: var(--texto);
+  --tecla-fondo: color-mix(in srgb, var(--fg) 8%, transparent);
+  --tecla-linea: color-mix(in srgb, var(--fg) 26%, transparent);
+  --tecla-lado: round(1.15em, 1px);
+  --tecla-hueco: round(.15em, 1px);
+
   /* una dirección (componentes/direccion.ts, direccion.css): una pieza en su suelo, que se reconoce aparte de lo que la
      rodea; el ícono de su clase y el tipo, tenues; el id, en el texto */
   --direccion-fondo: color-mix(in srgb, var(--fg) 13%, transparent);
@@ -348,7 +356,8 @@
      la mitad o el entero entre familias, con su corte si la barra lo tiene. --celda-junta es el ancho de un botón de
      ícono junto a los de su familia: su ranura y un octavo a cada lado, así que entre dos íconos queda el cuarto y el
      blanco se reparte al medio; --celda-borde, el aire de una barra antes de la primera, para que su ícono caiga en el
-     margen de la pantalla (--pantalla-margen). Hoy solo los usa el teléfono: el escritorio sigue con el cuadrado */
+     margen de la pantalla (--pantalla-margen). En el escritorio los usan las casillas (casillas.css);
+     lo demás sigue con el cuadrado */
   --hueco-entero: var(--entre-iconos);
   --hueco-medio: calc(var(--hueco-entero) / 2);
   --hueco-cuarto: calc(var(--hueco-entero) / 4);

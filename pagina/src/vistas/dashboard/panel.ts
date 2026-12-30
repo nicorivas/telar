@@ -15,7 +15,7 @@ import * as cli from '../../cli';
 import { hace } from '../../estilo';
 import { modelo } from '../../modelo';
 import * as rutas from '../../rutas';
-import { Dia, conLoSalido, dia, diaGuardado, olvidarDia, seccion, soloDelMundo, yo } from './dia';
+import { Dia, conLoSalido, dia, diaGuardado, filasDe, olvidarDia, seccion, soloDelMundo, yo } from './dia';
 import { conLoPendiente, olvidarConfirmado } from './optimista';
 import type { Numeros } from '../../web/cambios';
 import { PantallaCalendario } from './plan';
@@ -37,6 +37,7 @@ import { dePestana } from '../../componentes/direccion';
 import { PantallaSecciones } from './secciones';
 import { PantallaEsperando } from './esperando';
 import { PantallaRutinas } from './rutinas';
+import { PantallaBarrido } from './barrido';
 import { TareasSueltas } from './tareas-sueltas';
 import { PantallaDecisiones } from './decisiones';
 import { PantallaTactica } from './tactica';
@@ -110,6 +111,8 @@ export class Dashboard implements Tablero {
     private readonly esperando = new PantallaEsperando(this);
     /** «tareas › rutinas»: lo que se repite, y si se hizo (rutinas.ts) */
     private readonly rutinas = new PantallaRutinas(this);
+    /** «tareas › barrido»: si cada agente revisó hoy todas las suyas (barrido.ts) */
+    private readonly barrido = new PantallaBarrido(this);
     /** «táctica»: la vista de partida del orden por modos (tactica.ts), con lo que espera a la persona y lo del bloque en
      *  curso (Ahora, que se despliega); el pie nombra las pestañas de las fuentes */
     private readonly tactica = new PantallaTactica(this, () => this.pestanas());
@@ -117,7 +120,7 @@ export class Dashboard implements Tablero {
     private readonly decisiones = new PantallaDecisiones(this, this.tactica);
     /** «todo»: ver y buscar todo, la vista del modo todo (todo.ts): cada pestaña entera, y el buscador sobre todo junto */
     private readonly todoVista = new PantallaTodo(this, () => this.pestanas(), () => this.tactica.todas());
-    private get modulos(): Pantalla[] { return [this.lista, this.tareas, this.bloques, this.proyectos, this.planes, this.secciones, this.equipo, this.agentesVista, this.esperando, this.rutinas, this.tactica, this.decisiones, this.todoVista]; }
+    private get modulos(): Pantalla[] { return [this.lista, this.tareas, this.bloques, this.proyectos, this.planes, this.secciones, this.equipo, this.agentesVista, this.esperando, this.rutinas, this.barrido, this.tactica, this.decisiones, this.todoVista]; }
     private tablaAcciones?: Record<string, Accion>;
     /** las acciones de todas, por nombre: cada nombre es de una sola (si dos lo reclaman, falla al tiro) */
     private acciones(): Record<string, Accion> {
@@ -475,12 +478,14 @@ export class Dashboard implements Tablero {
     abrirTarea(valor: string, desde?: { nombre: string; ir: () => void }): Promise<void> { return this.tareas.abrirTarea(valor, desde); }
 
     /** El día, con lo del mundo puesto (web/mundo.ts): sus pendientes y sus eventos, y lo sin clasificar; con ambos o en
-     *  todo, entero. Así lo filtran todas las pantallas que lo leen (tareas, táctica, el calendario). Las tareas de la persona que son de otro
-     *  mundo quedan aparte (`Dia.otroMundo`): se cuentan. Y con
+     *  todo, entero. Así lo filtran todas las pantallas que lo leen (tareas, táctica, el calendario). Y con
      *  lo que salió de lo pendiente después de leerlo (dia.ts, `salio`): una tarea marcada hecha no vuelve mientras se relee.
      *  Encima, lo que se le hizo a una tarea y telar todavía no confirma (optimista.ts): la fila cambia al tiro. */
     dia(): Dia | undefined { return this.delMundo(this.datos && conLoPendiente(conLoSalido(this.datos))); }
     async diaLeido(): Promise<Dia> { return this.delMundo(conLoPendiente(conLoSalido(this.datos ??= diaGuardado() ?? await dia())))!; }
+    esDeOtroMundo(t: { proveedor: string; id: string }): boolean {
+        return !!this.datos && !!mundo.filtrando() && filasDe(this.datos).some(f => !mundo.seVe(f.mundo) && (f.proveedor ?? '') === t.proveedor && (f.id === t.id || f.ref === t.id));
+    }
     private filtrado?: { de: Dia; mundo: string; dia: Dia };
     private delMundo(d: Dia | undefined): Dia | undefined {
         if (!d) return d;
@@ -546,7 +551,7 @@ export class Dashboard implements Tablero {
         });
     }
 
-    /** Las vistas de la pestaña fija que se ve, en su barra: las de fábrica (tareas: pendientes, esperando y rutinas) o la fija misma, y
+    /** Las vistas de la pestaña fija que se ve, en su barra: las de fábrica (tareas: pendientes, esperando, rutinas y barrido) o la fija misma, y
      *  cada bloque que dice `dentro` de ella («proyectos · gantt»), marcada la que se ve. Solo en la pantalla de la
      *  pestaña o de uno de sus bloques: la ficha de una tarea abierta desde ahí no las lleva. */
     private vistasDeBarra(): VistaDePantalla[] {
@@ -558,7 +563,7 @@ export class Dashboard implements Tablero {
         const abierto = this.actual === 'bloque' ? this.bloques.itemAbierto().split(':')[0] : '';
         const vista = (accion: string, valor: string, nombre: string, si: boolean): VistaDePantalla =>
             ({ accion, valor, nombre, si, icono: ICONO_VISTA[nombre]?.[0], ayuda: ICONO_VISTA[nombre]?.[1] });
-        // las de fábrica de la sección (tareas: pendientes, esperando y rutinas), o la fija con el nombre de la sección. Las de proyectos
+        // las de fábrica de la sección (tareas: pendientes, esperando, rutinas y barrido), o la fija con el nombre de la sección. Las de proyectos
         // van en su fila, debajo de sus pestañas (`pintar`, proyectos.ts: `cabecera`)
         const primeras = propias.length ? propias.map(([accion, nombre, p]) => vista(accion, '', nombre, !abierto && this.actual === p))
             : [vista(fija, '', seccion, !abierto)];

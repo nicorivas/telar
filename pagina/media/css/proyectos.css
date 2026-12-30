@@ -222,29 +222,13 @@
     padding-inline-start: calc(var(--item-ranura) + var(--item-texto-sangria) + var(--item-pad-x) - var(--pantalla-margen)); }
   .det-r .det-mas.queda[open] > summary { display: block; }
   .det-pie { margin-top: var(--e-3); color: var(--texto-tenue); }
-  /* el documento, con la prosa compartida (prosa.css: la del visor y la lectura de un hilo), entero y de corrido: otro
-     registro, con su letra y su tamaño, como la ficha de una lectura (leer.css). El dashboard le pone un solo tamaño a todo
-     lo suyo (dia.css); aquí se le devuelve el de la prosa, y su código va en el de telar */
-  #proy-det .det-doc { padding-block: var(--e-3); font-size: var(--prosa-tam) !important; }
-  #proy-det .det-doc code { font-family: var(--letra), iconos, monospace; font-size: var(--tam) !important; }
-  /* sus títulos, los de la prosa: el dashboard pone a los suyos en mayúsculas, con su margen (dia.css, `h2`), y esta capa
-     le gana a la de prosa.css */
-  #proy-det .det-doc :is(h1, h2, h3, h4) { margin: 1.8em 0 .6em; font-weight: 600; text-transform: none; }
-  #proy-det .det-doc > :first-child { margin-top: 0; }
-  /* lo que el resumen trae del README (sus textos) y la ficha de «ahora»: el markdown en la grilla del dashboard, con su
-     interlineado, líneas de un píxel y lo que importa por color, no por peso ni tamaño */
-  .proy-readme { white-space: normal; padding-top: var(--e-1); border-top: var(--borde); }
-  .det-md table { display: block; overflow-x: auto; }
-  .det-md h5 { margin: var(--e-2) 0 0; color: var(--texto-tenue); font-weight: normal; }
-  :is(.proy-readme, .det-md) :is(h1, h2, h3, h4) { margin: var(--e-2) 0 0; color: var(--texto); font-weight: normal; text-transform: none; }
-  :is(.proy-readme, .det-md) :is(p, ul, ol, table, pre, blockquote) { margin: 0 0 var(--e-1); }
-  :is(.proy-readme, .det-md) :is(b, strong) { color: var(--texto); font-weight: normal; }
-  :is(.proy-readme, .det-md) table { border-collapse: collapse; }
-  :is(.proy-readme, .det-md) :is(td, th) { padding: 0 var(--h-1); border: var(--borde); vertical-align: top; }
-  :is(.proy-readme, .det-md) pre { white-space: pre-wrap; }
-  :is(.proy-readme, .det-md) img { max-width: 100%; }
-  :is(.proy-readme, .det-md) blockquote { padding-left: var(--h-1); border-left: var(--borde); color: var(--texto-tenue); }
-  :is(.proy-readme, .det-md) :is(ul, ol) { padding-left: var(--h-2); }
+  /* el documento, entero y de corrido, como en el visor (md.css). En su modo lectura, con la letra y el tamaño de la prosa
+     (prosa.css): el dashboard le pone un solo tamaño a todo lo suyo (dia.css); aquí se le devuelve, y su código va en el de
+     telar */
+  #proy-det .det-doc { padding-block: var(--e-1); }
+  #proy-det .det-doc.prosa { padding-block: var(--e-3); font-size: var(--prosa-tam) !important; }
+  #proy-det .det-doc.prosa code { font-size: var(--tam) !important; }
+  .recorte h5 { margin: var(--e-2) 0 0; color: var(--texto-tenue); font-weight: normal; }
   /* el tablero (proyectos.ts, tablero-campo.ts): en lugar de las filas, bajo la misma barra, una columna por cada valor
      de un campo, lado a lado, del alto de la pantalla y corriendo de lado si no caben; cada una con su nombre y cuántas
      lleva arriba (queda al bajar) y sus tarjetas, que son ítems de la lista (item.css). Sin esquinas: la columna es una

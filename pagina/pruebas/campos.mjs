@@ -577,8 +577,15 @@ const tecla = (k) => document.querySelector('input.buscar').dispatchEvent(new w.
     assert.equal(xs[0].texto, 'no subió: iniciativas/faro/README.md choca con lo de arriba');
     assert.equal(xs[0].nivel, 'falla');
     xs[0].ir.hacer();
+    assert.deepEqual(xs[0].datos.map(d => d.texto), ['el rebase chocó en iniciativas/faro/README.md', 'commiteado en esta máquina']);
+    assert.deepEqual(xs[0].acciones.map(x => x.id), ['visto'], 'sin un atajo que sincronice, no se ofrece');
     xs[0].acciones[0].hacer();
     assert.deepEqual([abiertos, vistos], [['/casa/iniciativas/faro/README.md'], ['/casa/iniciativas/faro/README.md']]);
+    let sincronizo = 0;
+    const [con] = CS.avisosDeSubidas([{ archivo: '/a', relativa: 'a', estado: 'choque', detalle: '', cuando: '' }], () => {}, () => {}, { nombre: '⟳ sincronizar', hacer: () => { sincronizo++; } });
+    assert.deepEqual(con.acciones.map(x => [x.id, x.texto]), [['sincronizar', 'sincronizar'], ['visto', 'visto']]);
+    con.acciones[0].hacer();
+    assert.equal(sincronizo, 1);
     assert.deepEqual(CS.avisosDeSubidas([], () => {}), []);
 }
 

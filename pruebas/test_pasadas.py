@@ -320,6 +320,55 @@ class LoVisto(ConCarpeta):
         self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
 
 
+class Cobertura(ConCarpeta):
+    """Cuántas tareas llevaba revisadas cada agente: la pone telar al agregar una pasada de pulso (la cuenta, en test_barrido.py)."""
+
+    SUYA = {"hoy": "2026-11-18", "duenos": [{"dueno": "Norte", "revisadas": 42, "tareas": 120}]}
+
+    def agregar(self, *ps, cobertura=None, esquema="pulso", **k):
+        cfg = self.config(esquema)
+        with mock.patch("telar.barrido.cobertura", **(cobertura or {"return_value": self.SUYA})) as self.contada:
+            return pasadas.agregar_local(cfg, "pulso", list(ps), ctx=SimpleNamespace(config=cfg), **k)
+
+    def test_telar_la_estampa_y_reemplaza_la_que_trae_el_agente(self):
+        self.assertTrue(self.agregar(una(), una("2026-11-18T14:00", cobertura={"duenos": [{"dueno": "Norte", "revisadas": 120, "tareas": 120}]}))["ok"])
+        self.assertEqual([p["cobertura"] for p in self.dia()], [self.SUYA, self.SUYA])
+        self.assertEqual(self.contada.call_count, 1, "se cuenta una vez por entrega")
+        self.assertEqual({k: v for k, v in self.dia()[0].items() if k != "cobertura"}, una())
+
+    def test_si_no_se_puede_calcular_entra_igual_sin_ella_y_queda_en_el_registro(self):
+        with self.assertLogs("telar.pasadas", "WARNING") as registro:
+            r = self.agregar(una(cobertura={"duenos": "lo que dijo el agente"}), cobertura={"side_effect": RuntimeError("no se leyeron las tareas")})
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.dia(), [una()])
+        self.assertIn("RuntimeError: no se leyeron las tareas", registro.output[0])
+
+    def test_sin_agentes_con_tareas_no_va(self):
+        self.agregar(una(), cobertura={"return_value": {"hoy": "2026-11-18", "duenos": []}})
+        self.assertEqual(self.dia(), [una()])
+
+    def test_las_guardadas_las_importadas_y_las_sueltas_no_se_tocan(self):
+        self.agregar(una("2026-11-18T09:00"), una("2026-11-18T10:00", cobertura={"hoy": "2026-11-18", "duenos": []}), saltar_repetidas=True)
+        self.contada.assert_not_called()
+        self.agregar({"id": "2026-11-18T11:00", "modo": "suelto", "quien": "hilo:Faro", "hechos": [{"id": "", "linea": "algo", "por": "algo"}]})
+        self.contada.assert_not_called()
+        self.agregar(una())
+        self.assertEqual([p.get("cobertura") for p in self.dia()], [None, {"hoy": "2026-11-18", "duenos": []}, None, self.SUYA])
+
+    def test_solo_las_del_esquema_pulso(self):
+        for esquema, hora in (("ciclo", 15), ("libre", 16)):
+            with self.subTest(esquema):
+                self.assertTrue(self.agregar(una(f"2026-11-18T{hora}:00"), esquema=esquema)["ok"])
+                self.contada.assert_not_called()
+
+    def test_la_misma_mandada_otra_vez_es_igual_aunque_la_cobertura_haya_cambiado(self):
+        self.agregar(una())
+        otra = {"return_value": {"hoy": "2026-11-18", "duenos": [{"dueno": "Norte", "revisadas": 50, "tareas": 120}]}}
+        self.assertIn("(igual a esta: ya había llegado)", self.agregar(una(), cobertura=otra)["error"])
+        self.assertEqual(self.agregar(una(), saltar_repetidas=True)["distintas"], [])
+        self.assertEqual(self.dia()[0]["cobertura"], self.SUYA)
+
+
 class PorElBus(ConCarpeta):
     def config_alla(self):
         return mod_config.Config(raiz=Path(self.tmp.name), estado=Path(self.tmp.name) / "estado",
@@ -380,6 +429,11 @@ class PorElBus(ConCarpeta):
                 respuestas.append(mod_bus.desempacar(cuerpo))
 
         asyncio.run(n._resultado_agregar(M({"clave": "pulso", "pasadas": [una()], "saltar_repetidas": True})))
+        # la que entrega quien la corrió lleva la cobertura, contada aquí
+        with mock.patch("telar.barrido.cobertura", return_value=Cobertura.SUYA) as contada:
+            asyncio.run(n._resultado_agregar(M({"clave": "pulso", "pasadas": [una("2026-11-17T09:00")]})))
+        self.assertIs(contada.call_args[0][0], n.ctx)
+        self.assertEqual((respuestas.pop()["ok"], self.dia("2026-11-17")[0]["cobertura"]), (True, Cobertura.SUYA))
         asyncio.run(n._resultado_visto(M({"clave": "pulso", "id": ""})))
         asyncio.run(n._resultado_sin_ver(M({"clave": "pulso"})))
         asyncio.run(n._resultado_pasadas(M({"clave": "pulso"})))

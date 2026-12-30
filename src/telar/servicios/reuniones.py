@@ -429,6 +429,7 @@ def preparar(ctx, titulo: str, hora: str, *, fecha: str = "", enlace: str = "", 
 def _al_proyecto(ctx, tel, destino, fila: dict, texto: str, r: dict) -> dict:
     """La reunión al hilo del proyecto: el que está vivo, el dormido que se retoma, el de otra máquina
     (por el bus) o uno nuevo vinculado a la carpeta."""
+    from telar import encargos
     from telar.mux import ErrorDeMux
     from telar.ordenes import pendiente
 
@@ -448,10 +449,8 @@ def _al_proyecto(ctx, tel, destino, fila: dict, texto: str, r: dict) -> dict:
         raise ErrorDeServicio(problema, 502)
     try:
         tel.mux.ir(hilo.id)
-        if not creado:
-            from telar import dormir
-
-            dormir.escribir(ctx.config, tel, hilo, texto, enviar=True)  # dormido, se despierta con esto
+        if not creado and not encargos.escribir_o_dejar(ctx, tel, hilo, texto):
+            return {**r, "hilo": hilo.nombre, "hecho": encargos.EN_SU_CASILLA}
     except ErrorDeMux as e:
         raise ErrorDeServicio(f"llegué al hilo pero no pude escribirle: {e}", 502) from e
     return {**r, "hilo": hilo.nombre, "hecho": "abierto en su proyecto" if creado else "escrito en su proyecto"}

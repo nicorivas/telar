@@ -6,6 +6,7 @@
 import * as cli from '../../cli';
 import type { Abierto } from '../../web/barra-unica';
 import { escribir } from '../../componentes/direccion';
+import { tecla } from '../../componentes/tecla';
 import { esc } from '../../estilo';
 import * as ui from '../../web/ui';
 import { NOMBRE, cruces, queEs, vistos } from './clases';
@@ -15,6 +16,7 @@ import type { Accion, EnBarra, Pantalla, Tablero } from './pantalla';
 import type { AccionDePantalla, VistaDePantalla } from '../../componentes/pantalla';
 import { type DiaSemana, corto, diasDe, htmlSemana, isoDe, lunesDe } from './semana';
 import { I } from '../../web/iconos';
+import { linea } from '../../web/markdown';
 
 /** El plan, tal como lo escribe la skill: telar no fija su forma, se dibuja lo que trae. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,7 +27,7 @@ const ALTO_HORA = 56;
 
 
 function t(s: unknown): string {
-    return esc(String(s ?? '')).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    return linea(String(s ?? ''), { ajeno: true });
 }
 
 /** El calendario en dos columnas: a la izquierda el día con todos sus eventos, a la derecha el
@@ -84,7 +86,7 @@ export function htmlCalendario(d: Dia, evs: EventoCal[], notas: cli.JsonNotas | 
     for (const e of completos) h.push(`<div class="cal-dia-completo">todo el día: ${esc(e.texto)}</div>`);
     if (!evs.length) {
         const nada = d.fecha === hoyIso ? 'nada con hora hoy' : 'nada con hora ese día';
-        h.push(`<div class="vacio">${cargando || d.sinRespuesta && d.agenda === null ? 'cargando…' : d.agenda === null ? 'sin calendario consultado · <kbd>r</kbd>' : nada}</div></section>`);
+        h.push(`<div class="vacio">${cargando || d.sinRespuesta && d.agenda === null ? 'cargando…' : d.agenda === null ? `sin calendario consultado · ${tecla('r')}` : nada}</div></section>`);
         return h;
     }
     const elegido = evs.find(e => e.id === sel) ?? evs.find(e => e.fin > ahora.getTime()) ?? evs[0];

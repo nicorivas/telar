@@ -21,9 +21,11 @@ const mirar = process.argv.includes('--watch');
 const hora = () => new Date().toTimeString().slice(0, 8);
 
 // los estilos de la página (indice.html), en un archivo que carga antes que app.js: en la capa «base», los tokens (y
-// los temas y las densidades, después: lo suyo gana) y los componentes; en «vistas», el marco y cada pantalla (cada una con su @scope)
-const BASE = ['tokens', 'temas', 'densidades', 'iconos', 'base', 'componentes', 'prosa', 'circulo', 'item', 'campo', 'tarjeta', 'casillas', 'orden', 'encabezado', 'tabla', 'globo', 'buscador', 'seccion', 'filtros', 'ventana', 'si-no', 'direccion', 'elegir-una', 'iconos-grilla', 'boton', 'mundos', 'animaciones', 'fiesta', 'estado-terminal', 'dormido', 'contestar', 'vincular', 'ventanas', 'pantalla', 'pestanas', 'mensaje', 'franja', 'pulso', 'partes', 'jornada', 'rutinas', 'tactica', 'equipo'];
-const VISTAS = ['marco', 'web', 'hilos', 'dia', 'plan', 'proyectos', 'lado-tarea', 'tabla-tareas', 'configuracion', 'periodicos', 'documento', 'comentarios', 'objeto', 'capturas', 'compartir', 'lectura', 'leer', 'conversacion', 'terminal', 'catalogo', 'modos'];
+// los temas y las densidades, después: lo suyo gana) y los componentes; en «vistas», el
+// documento (la prosa y el formato del visor, que le ganan a los `h2` y `code` de una pantalla y ceden a lo que ajusta su
+// contenedor), el marco y cada pantalla (cada una con su @scope)
+const BASE = ['tokens', 'temas', 'densidades', 'iconos', 'base', 'componentes', 'circulo', 'tecla', 'item', 'campo', 'tarjeta', 'casillas', 'orden', 'encabezado', 'tabla', 'globo', 'buscador', 'seccion', 'filtros', 'ventana', 'si-no', 'direccion', 'elegir-una', 'iconos-grilla', 'boton', 'mundos', 'animaciones', 'fiesta', 'estado-terminal', 'dormido', 'contestar', 'vincular', 'ventanas', 'pantalla', 'pestanas', 'mensaje', 'franja', 'pulso', 'partes', 'jornada', 'rutinas', 'tactica', 'equipo'];
+const VISTAS = ['prosa', 'md', 'marco', 'web', 'hilos', 'dia', 'plan', 'proyectos', 'lado-tarea', 'tabla-tareas', 'configuracion', 'periodicos', 'documento', 'comentarios', 'objeto', 'capturas', 'compartir', 'lectura', 'leer', 'conversacion', 'terminal', 'catalogo', 'modos'];
 // los del lienzo de un módulo (src/lienzo/componentes.ts): sus hojas, sin capa (entran antes que el estilo del lienzo), y
 // la letra de íconos de la página con otro nombre, `telar-iconos`, para no tapar la del lienzo (lienzo.css); y la prosa
 // (`C.prosa`: el markdown lo dibuja la página, aquí solo va su hoja) y la barra de mensaje (`C.mensaje`)

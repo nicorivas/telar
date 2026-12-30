@@ -22,8 +22,9 @@ export interface Maquina extends MaquinaAlcance { hilos: { nombre: string; vivo?
 
 let maquinas: Maquina[] = [];
 
-/** Un error como frase: con su punto. */
-const frase = (t: string) => (/[.!?…]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
+/** De cuándo es lo que se ve, cuando telar no contesta: una fila (nada si no alcanzó a leerse). */
+const ultimaLectura = (): avisos.DatoAviso[] => (modelo.leidoA
+    ? [{ icono: I.reloj, texto: `última lectura a las ${avisos.hora(modelo.leidoA)}`, ayuda: 'lo que se ve es lo último que se supo' }] : []);
 
 /** La conexión con telar y la sesión, de la última lectura de los hilos. */
 function revisarModelo(): void {
@@ -31,24 +32,23 @@ function revisarModelo(): void {
     // conexión: es que no pudo leer los hilos
     if (modelo.caido() && !modelo.errorEstado) {
         avisos.poner({ clave: 'conexion', nivel: 'conexion', icono: I.desconectado, texto: 'sin conexión con telar', desde: modelo.fallaDesde,
-            detalle: `La página no recibe respuesta de telar${modelo.leido ? ': lo que se ve es lo último que se supo' : ''} (${modelo.error}).`,
-            hacer: `Si se estaba reiniciando (un despliegue, una versión nueva), vuelve sola. Si no, revisa que telar serve corra${modelo.aqui ? ` en ${modelo.aqui}` : ''} y que haya red.`,
-            acciones: [{ id: 'reintentar', texto: 'reintentar', hacer: () => void ui.orden('telar.actualizar') }] });
+            datos: [...avisos.datoError(modelo.error), ...ultimaLectura(),
+                ...(modelo.aqui ? [{ icono: I.remoto, texto: modelo.aqui, tono: 'remoto' as const, ayuda: `donde corre telar serve: si no vuelve sola, revisa que siga corriendo en ${modelo.aqui} y que haya red` }] : [])],
+            acciones: [{ id: 'reintentar', texto: 'reintentar', icono: I.releer, ayuda: 'ahora: sola lo intenta cada pocos segundos, y vuelve si telar se estaba reiniciando', hacer: () => void ui.orden('telar.actualizar') }] });
     } else avisos.quitar('conexion');
     if (modelo.caido() && modelo.errorEstado) {
         avisos.poner({ clave: 'hilos', nivel: 'falla', icono: I.alerta, texto: 'telar no pudo leer los hilos', desde: modelo.fallaDesde,
-            detalle: `${frase(modelo.error)}${modelo.leido ? ' La lista es la de la última lectura buena.' : ''}`,
-            hacer: 'Se vuelve a pedir sola cada pocos segundos. Si sigue, `telar hilos` en un terminal dice lo mismo con más detalle.',
-            acciones: [{ id: 'reintentar', texto: 'reintentar', hacer: () => void ui.orden('telar.actualizar') }] });
+            datos: [...avisos.datoError(modelo.error), ...ultimaLectura()],
+            acciones: [{ id: 'reintentar', texto: 'reintentar', icono: I.releer, ayuda: 'ahora (sola, cada pocos segundos); en un terminal, telar hilos dice lo mismo con más detalle', hacer: () => void ui.orden('telar.actualizar') }] });
     } else avisos.quitar('hilos');
     // la sesión del multiplexor: sin ella, la lista es lo que telar recuerda (y nada se abre hasta tejerla). Si tmux está y
     // telar no lo ve (`ciego`), no es esto: tejerla sería un segundo tmux. Eso lo dice su aviso de archivo (`tmux`)
     if (modelo.leido && !modelo.viva && !modelo.ciego) {
         avisos.poner({ clave: 'sesion', nivel: 'falla', icono: I.alerta, conConexion: true,
             texto: modelo.aviso || `la sesión «${modelo.sesion}» no está ${modelo.hilos.length ? 'viva' : 'tejida'}`,
-            detalle: modelo.hilos.length ? 'La lista de hilos es lo que telar recuerda: sus ventanas no están abiertas.' : 'Sin la sesión no hay hilos que mostrar.',
-            hacer: 'Tejerla: abre la sesión en un terminal con sus hilos (`telar tejer`).',
-            acciones: [{ id: 'tejer', texto: 'tejerla en un terminal', hacer: () => void ui.orden('telar.tejer') }] });
+            datos: modelo.hilos.length ? [{ icono: I.terminal, texto: modelo.hilos.length === 1 ? '1 hilo sin abrir' : `${modelo.hilos.length} hilos sin abrir`,
+                ayuda: 'la lista es lo que telar recuerda: sus ventanas no están abiertas' }] : [],
+            acciones: [{ id: 'tejer', texto: 'tejerla en un terminal', icono: I.terminal, ayuda: 'abre la sesión en un terminal con sus hilos (telar tejer)', hacer: () => void ui.orden('telar.tejer') }] });
     } else avisos.quitar('sesion');
     // un hilo detenido en la pregunta de confiar en una carpeta: no avisa solo (web/detenidos.ts). La franja está siempre a
     // la vista: uno de otro mundo que el puesto no se nombra (web/mundo.ts, `seVeHilo`)
@@ -66,9 +66,8 @@ function revisarDobles(): void {
     avisos.soloEstos('dos:', modelo.hilos.filter(h => !h.remoto && h.vivo && alla.has(h.nombre) && mundo.seVeHilo(h)).map(h => ({
         clave: `dos:${h.nombre}`, nivel: 'falla' as const, icono: I.alerta, conConexion: true, cuando: 'nada' as const,
         texto: `«${h.nombre}» abierto aquí y en ${alla.get(h.nombre)}`,
-        detalle: 'Son dos conversaciones del mismo hilo, que se separan.',
-        hacer: `Cierra una: la de aquí (archivar o descartar, en su ⋯) o la de ${alla.get(h.nombre)}.`,
-        ir: { texto: `el hilo ${h.nombre}`, hacer: () => void ui.orden('telar.ir', { hilo: h.nombre }) },
+        ir: { texto: `el hilo ${h.nombre}`, icono: I.terminal,
+            ayuda: `son dos conversaciones que se separan: cierra una, la de aquí (archivar o descartar, en su ⋯) o la de ${alla.get(h.nombre)}`, hacer: () => void ui.orden('telar.ir', { hilo: h.nombre }) },
     })));
 }
 
@@ -88,7 +87,7 @@ function delMundo(m: Maquina): Maquina {
 export function espejos(todas: Maquina[]): void {
     maquinas = todas;
     const l = todas.map(delMundo);
-    const ir = { texto: 'máquinas', hacer: () => { location.href = '/maquinas'; } };
+    const ir = { texto: 'máquinas', icono: I.maquinas, ayuda: 'apagada o durmiendo es lo normal; si debería estar encendida, revisa su red, su telar serve y el bus', hacer: () => { location.href = '/maquinas'; } };
     avisos.soloEstos('cola:', l.flatMap(m => avisosHechos(m).map(a => ({ ...a, conConexion: true, cuando: 'hace' as const }))));
     avisos.soloEstos('maquina:', l.filter(m => m.fuera || (!m.en_linea && m.hilos.some(x => x.vivo))).map(m => {
         const fuera = m.fuera ? avisoFuera(m) : null;
@@ -99,8 +98,7 @@ export function espejos(todas: Maquina[]): void {
             clave: `maquina:${m.nombre}`, nivel: 'nota' as const, icono: I.remoto, conConexion: true, cuando: 'hace' as const,
             desde: m.edad === null ? undefined : Date.now() - m.edad * 1000,
             texto: `${m.nombre} sin noticias`,
-            detalle: `Su última foto trae ${vivos} ${vivos === 1 ? 'hilo vivo' : 'hilos vivos'}: se ven como estaban.`,
-            hacer: 'Si está apagada o durmiendo, es lo normal; si no, revisa su telar serve y el bus.',
+            datos: [{ icono: I.terminal, texto: vivos === 1 ? '1 hilo vivo' : `${vivos} hilos vivos`, ayuda: 'en su última foto: se ven como estaban' }],
             ir,
         };
     }).filter(a => a !== null));

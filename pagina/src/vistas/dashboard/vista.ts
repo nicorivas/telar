@@ -159,8 +159,8 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void, ca
     }
     // el orden pasó a los nombres de las columnas (27-dic-2026), y su menú quedó para agrupar: lo que ordenaba se trae una vez
     if ((estado.tver ?? 0) < 2) { if (estado.ordenC && !SECCIONES[estado.ordenC] || estado.ordenC === 'resp') { estado.ordenT = estado.ordenC; estado.ordenC = ''; } estado.tver = 2; }
-    // las del otro mundo y las de «algún día», a la vista: dura lo que esta página, y siempre se dice cuántas son
-    let verOtro = false, verAlgunDia = false;
+    // las de «algún día», a la vista: dura lo que esta página, y siempre se dice cuántas son
+    let verAlgunDia = false;
     if (!estado.pfv) { estado.pf = { ...(estado.pf || {}) }; if (estado.pf.area) { estado.pf.raiz = estado.pf.area; estado.pf.area = ''; } estado.pfv = 2; }
     // el área ya es un campo más de los que filtran (campos-grupo.ts): lo elegido sigue valiendo
     if (estado.pfv < 3) { const { area, ...pf } = estado.pf ?? {}; estado.pf = area ? { ...pf, 'campo.area': area === 'sin área' ? '-' : area } : pf; estado.pfv = 3; }
@@ -316,8 +316,8 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void, ca
         // la pospuesta cuenta como las demás: una tarea abierta no sale de la lista por una razón que no se vea en su fila. Un cierre por
         // confirmar, si es de la persona: puede seguir abierta
         const abierta = (f: HTMLElement) => !f.dataset.cierre || f.dataset.mia === '1';
-        // las de otro mundo y las de «algún día» están aparte: se cuentan en su línea, y un clic las trae
-        const aparte = (f: HTMLElement) => !!f.dataset.otromundo && !verOtro || !!f.dataset.algundia && !verAlgunDia;
+        // las de «algún día» están aparte: se cuentan en su línea, y un clic las trae
+        const aparte = (f: HTMLElement) => !!f.dataset.algundia && !verAlgunDia;
         const seCuenta = (f: HTMLElement) => abierta(f) && !aparte(f);
         // en la revisión rigen el mundo, el área, el estado del proyecto y la búsqueda, y nada más (los otros filtros no se ven:
         // dia.css): arriba es lo de la persona y abajo lo de todos. Buscando sale también lo que no hay que revisar: se busca en todas
@@ -382,17 +382,13 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void, ca
         const cuenta = $('tareas-t-cuenta'), deVer = lasDeTodas.filter(f => seCuenta(f) && (revisando || seVeEn(f.dataset, ver))).length;
         if (cuenta) cuenta.textContent = partes.length || !revisando && !tu && filtrada ? `${n} de ${deVer}` : '';
         // lo que está aparte, con su cuenta: las que saldrían aquí con un clic (docs/principios.md)
-        const saldrian = (campo: 'otromundo' | 'algundia') => lasDeTodas.filter(f => f.dataset[campo] && (revisando ? enRevision(f) : abierta(f) && pasa(f))).length;
-        const linea = (id: string, campo: 'otromundo' | 'algundia', si: boolean) => {
-            const el = $(id), k = saldrian(campo);
-            if (!el) return;
-            el.hidden = !k;
-            el.setAttribute('aria-pressed', String(si));
-            const c = el.querySelector('.tareas-aparte-n'); if (c) c.textContent = String(k);
-            const h = el.querySelector('.tareas-aparte-hacer'); if (h) h.textContent = si ? 'esconderlas' : 'verlas';
-        };
-        linea('tareas-otro-mundo', 'otromundo', verOtro);
-        linea('tareas-algun-dia', 'algundia', verAlgunDia);
+        const saldrian = lasDeTodas.filter(f => f.dataset.algundia && (revisando ? enRevision(f) : abierta(f) && pasa(f))).length, linea = $('tareas-algun-dia');
+        if (linea) {
+            linea.hidden = !saldrian;
+            linea.setAttribute('aria-pressed', String(verAlgunDia));
+            const c = linea.querySelector('.tareas-aparte-n'); if (c) c.textContent = String(saldrian);
+            const h = linea.querySelector('.tareas-aparte-hacer'); if (h) h.textContent = verAlgunDia ? 'esconderlas' : 'verlas';
+        }
     }
     /** Las filas en su lugar (`lasDeTodas`, ya ordenadas; `pasan`, las que dejan los filtros y la búsqueda): seguidas o, si el
      *  orden que rige va en secciones, cada una bajo la suya, con lo que su proyecto dice además (cobertura.ts) y, con `hueco`,
@@ -1079,8 +1075,7 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void, ca
         if (fa) { void abrirFiltro(fa, entidades.dondeDe(e, fa)); return; }
         const fm = t.closest<HTMLElement>('.filtros [data-accion="filtro-mas"]');
         if (fm) { void abrirGuardados(fm.parentElement!, entidades.dondeDe(e, fm)); return; }
-        // las que están aparte: las del otro mundo y las de «algún día»
-        if (t.closest('#tareas-otro-mundo')) { verOtro = !verOtro; aplicarTareas(); return; }
+        // las que están aparte: las de «algún día»
         if (t.closest('#tareas-algun-dia')) { verAlgunDia = !verAlgunDia; aplicarTareas(); return; }
         const fq = t.closest<HTMLElement>('#tareas-puestos [data-accion="filtro-quitar"]')?.dataset.id;
         if (fq === 'buscar:') { deAntes = false; olvidarBuscado(); guardar(); aplicarTareas(); return; }
@@ -1091,9 +1086,8 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void, ca
         // «verlas», en la lista vacía de «mías» (dia.ts, `vaciaDeMias`); y desde Táctica, la lista se abre con ellas
         if (t.closest('[data-accion="ver-demas"]')) { estado.ver = 'todas'; guardar(); aplicar(); return; }
         const rv = t.closest<HTMLElement>('[data-accion="revisar"][data-valor]')?.dataset.valor;
-        if (rv === 'otro-mundo') verOtro = true;
         if (rv === 'algun-dia') verAlgunDia = true;
-        if (rv === 'otros' || rv === 'todas' || rv === 'mias' || rv === 'otro-mundo' || rv === 'algun-dia') { estado.ver = rv === 'otros' || rv === 'todas' ? 'todas' : 'mias'; estado.ordenC = ''; guardar(); }
+        if (rv === 'otros' || rv === 'todas' || rv === 'mias' || rv === 'algun-dia') { estado.ver = rv === 'otros' || rv === 'todas' ? 'todas' : 'mias'; estado.ordenC = ''; guardar(); }
         const pfo = t.closest<HTMLElement>('.filtros [data-accion="proy-filtro"]');
         if (pfo) { elegirFiltroProy(pfo.dataset.id ?? ''); return; }
         // el orden de proyectos (componentes/orden.ts): la opción que rige, otra vez, vuelve al orden de siempre
@@ -1135,8 +1129,8 @@ export function montarDia(raiz: HTMLElement, enviar: (m: MensajeDia) => void, ca
         // una columna que solo se lee dice lo de su globo (el clic lo esconde, y con el dedo no hay); una celda, web/campos.ts
         const solo = fp && !t.closest('.celda, .enc-celda, [data-accion]') ? t.closest<HTMLElement>('.col-p, .item-meta > *') : null;
         if (solo?.title) { ui.estado(solo.title.replace(/\s*\n\s*/g, ' · '), 6000); return; }
-        // un enlace del README: lo abre el Dashboard (un archivo del repositorio o una pestaña)
-        const ln = t.closest<HTMLAnchorElement>(':is(.proy-readme, .det-md, .det-campos, .det-doc) a[href]');
+        // un enlace de un texto (un README, el contexto de una tarea, lo de un módulo): lo abre el Dashboard (un archivo del repositorio o una pestaña)
+        const ln = t.closest<HTMLAnchorElement>(':is(.md, .det-campos, .cal-nota) a[href]');
         if (ln) {
             e.preventDefault();
             const base = ln.closest<HTMLElement>('[data-base]')?.dataset.base || '';

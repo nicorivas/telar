@@ -173,8 +173,6 @@
     overflow-wrap: anywhere;
 
     & p { margin: 0 0 var(--e-1); }
-    & p:last-child { margin-bottom: 0; }
-    & code { color: var(--cian); font: inherit; }
   }
 
   .coment-campo {

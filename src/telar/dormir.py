@@ -1043,11 +1043,60 @@ def despertar_aqui(config, hilo: str, texto: str = "") -> int:
     return 0
 
 
+class EnUnDialogo(RuntimeError):
+    """No se tecleó en la ventana de un hilo: tiene un diálogo (un permiso, una pregunta), y lo escrito se lo contestaría a
+    la persona. El mensaje dice por qué."""
+
+
+def dice_espera(espera: dict) -> str:
+    """La espera de un hilo (`Estado.espera`), en una frase para el registro."""
+    desde = f" desde las {espera['desde']:%H:%M}" if espera.get("desde") else ""
+    pide = f" («{espera['pide']}»)" if espera.get("pide") else ""
+    return f"espera a su persona{desde}{pide}"
+
+
+def impide_teclear(mux, hilo: str, espera: dict | None = None) -> str:
+    """Por qué no se le puede teclear a ese hilo sin que la persona lo pida ahí mismo; "" si se puede. Lo dice su pantalla, no
+    su atención, que puede haber quedado pegada: solo con la caja de escribir a la vista y vacía."""
+    p = pantalla_de(mux, hilo) if mux is not None else None
+    if p is None:
+        return "su pantalla no se pudo leer"
+    if p["pregunta"] or not p["caja"]:
+        return dice_espera(espera) if espera else "su pantalla no muestra la caja de escribir (¿un diálogo?)"
+    if p["trabajando"]:
+        return "trabajando (lo dice su pantalla)"
+    if p["escrito"]:
+        return "tiene texto escrito sin enviar"
+    return ""
+
+
+def en_un_dialogo(config, mux, hilo: str) -> str:
+    """Si lo que se teclee en ese hilo podría contestarle un diálogo a la persona: por qué, o "". En uno de permiso el ⏎ elige
+    la opción marcada (la de decir que sí). Si el hilo dice que espera, solo se teclea con la caja a la vista y vacía
+    (`impide_teclear`). Si no lo dice, basta con que su pantalla no muestre un diálogo: uno que ningún gancho anotó también
+    cuenta, y a un agente cuya pantalla telar no entiende se le escribe como siempre."""
+    from telar import estado as mod_estado
+
+    espera = None
+    if config is not None:
+        try:
+            espera = mod_estado.abrir(config).espera(hilo)
+        except Exception:  # noqa: BLE001 - sin poder leerlo, lo que diga la pantalla
+            pass
+    if espera:
+        return impide_teclear(mux, hilo, espera)
+    p = pantalla_de(mux, hilo) if mux is not None else None
+    return "su pantalla muestra un diálogo" if p is not None and p["pregunta"] else ""
+
+
 def escribir(config, tel, hilo, texto: str, *, enviar: bool = False, espera: float = 45.0, pegar: bool = False) -> None:
     """Teclearle a la ventana de un hilo, que puede estar dormido. Dormido y con `enviar`, se le despierta con lo
     escrito de primer mensaje; sin `enviar` (dejarlo escrito para que la persona lo mande), se le despierta y se espera
     a que su caja de escribir aparezca (hasta `espera` segundos). Despierto, como siempre (`mux.escribir`). `pegar`: el
-    texto tiene varias líneas y va sin ⏎, pegado entre corchetes (lo de allá es Claude Code, que lo entiende)."""
+    texto tiene varias líneas y va sin ⏎, pegado entre corchetes (lo de allá es Claude Code, que lo entiende).
+
+    Es la única puerta por la que telar teclea en la ventana de un hilo (lo cuida pruebas/test_quien_teclea.py): sobre un
+    diálogo no escribe nada, con ⏎ o sin él, y levanta `EnUnDialogo`; quien llama dice qué hace con el texto."""
     if dormido(config, hilo.nombre):
         if enviar:
             if despertar(config, hilo.nombre, mensaje=texto, mux=tel.mux):
@@ -1064,6 +1113,8 @@ def escribir(config, tel, hilo, texto: str, *, enviar: bool = False, espera: flo
                             break
                     except Exception:  # noqa: BLE001 - se sigue esperando
                         continue
+    if impide := en_un_dialogo(config, tel.mux, hilo.nombre):
+        raise EnUnDialogo(impide)
     if pegar:
         tel.mux.escribir(hilo.id, texto, enviar=enviar, pegar=True)
     else:

@@ -19,6 +19,7 @@
 //               ✉ correo de Ana                                                          ← nuevas, avanzadas y cerradas,
 //             ✓ tarea:T61 La entrega ya salió                                              cada una con su ícono y su causa
 //             ↺ 12 vencidas · 3 cerradas · 9 vivas                                       ← el barrido, en números
+//             ≡ revisadas hoy: Norte 42 de 120 · Sur 41 de 41                            ← la cobertura al llegar la pasada
 //   hecho     ⚡ Pasé el comité al viernes · deshazlo                                     ← lo demás hecho, y los borradores
 //   fuentes   ✉ correo 12 · 7 archivados   ✉ whatsapp 3                                  ← la que falló, en su color
 //
@@ -510,6 +511,7 @@ const AVANZADA: Clase = { icono: I.adelante, tono: 'acento', nombre: 'tarea avan
 const HECHO: Clase = { icono: I.accion, tono: 'agente', nombre: 'hecho' };
 const BORRADOR: Clase = { icono: I.borrador, tono: 'agente', nombre: 'borrador: falta que lo mandes' };
 const BARRIDO: Clase = { icono: I.reloj, tono: 'tenue', nombre: 'barrido de las tareas vencidas' };
+const COBERTURA: Clase = { icono: I.consolidar, tono: 'tenue', nombre: 'cuántas de sus tareas llevaba revisadas cada agente' };
 /** Una cerrada: con su visto si se hizo; caduca o descartada, no se hizo. */
 const cerrada = (como?: string): Clase => (!como || como === 'hecha' ? { icono: I.hecha, tono: 'exito', nombre: 'tarea cerrada: hecha' }
     : { icono: I.descartar, tono: 'tenue', nombre: `tarea cerrada: ${como}` });
@@ -538,6 +540,19 @@ function numerosDelBarrido(p: JsonPasada): string {
     return [plural(b.revisadas, 'vencida', 'vencidas'), b.cerradas ? plural(b.cerradas, 'cerrada', 'cerradas') : '', b.vivas ? plural(b.vivas, 'viva', 'vivas') : ''].filter(Boolean).join(' · ');
 }
 const barrido = (p: JsonPasada): string => { const t = numerosDelBarrido(p); return t ? cambio(fila([tenue(t)]), '', '', BARRIDO) : ''; };
+
+/** Cuántas de sus tareas llevaba revisadas cada agente al llegar la pasada, en una línea tenue: «revisadas hoy: Norte 42 de 120 · Sur 41
+ *  de 41», el que las revisó todas en el tono de lo cumplido. «Hoy» es el día en que se contó (la de anoche, vista hoy, dice «ayer»).
+ *  Un clic abre «tareas › barrido» (web/pulso.ts). Sin `cobertura` (las de antes), nada. */
+function cobertura(p: JsonPasada, hoy: string, o: Opciones): string {
+    const c = p.cobertura;
+    if (!c || !Array.isArray(c.duenos) || !c.duenos.length) return '';
+    const dia = diaCorto(c.hoy, hoy);
+    const duenos = c.duenos.map(d => `<span${d.revisadas >= d.tareas ? ' class="tono-exito"' : ''}>${esc(`${d.dueno || 'sin decir cuál agente'} ${d.revisadas} de ${d.tareas}`)}</span>`).join(' · ');
+    const ayuda = ['cuántas de sus tareas llevaba revisadas cada agente cuando llegó esta pasada', o.mundo ? 'cuenta las de todos los mundos' : '',
+        c.fallas?.length ? `no se pudo leer todo: ${c.fallas.join(' · ')}` : '', 'clic: tareas › barrido, como va ahora'].filter(Boolean).join('\n');
+    return cambio(fila([`<a class="pulso-cobertura" data-pulso-barrido="" title="${esc(ayuda)}">revisadas ${/^\d/.test(dia) ? 'el ' : ''}${esc(dia)}: ${duenos}</a>`]), '', '', COBERTURA);
+}
 
 /** Hasta cuándo se contesta, dicho desde hoy: «vence hoy 18:00», «vence el 24-nov». */
 function plazo(vence: string | undefined, hoy: string): string {
@@ -650,7 +665,7 @@ const cabecera = (p: JsonPasada, hoy: string, nombre?: string, mas = '') =>
 
 /** Una pasada (lo que se ve: `paraMundo`). La suelta: quién y cuándo, y lo que hizo. Con cambios: cuándo y sus marcas, y lo que hay que
  *  decidir, las tareas, lo hecho y las fuentes (de una de antes, su prosa arriba). Sin cambios, una línea: cuándo, «sin
- *  cambios», el barrido y lo que llegó de cada fuente (y lo que falló). */
+ *  cambios», el barrido y lo que llegó de cada fuente (y lo que falló); y debajo, la cobertura. */
 export function pasada(p: JsonPasada, hoy: string, o: Opciones & { vista?: boolean } = {}): string {
     const vista = `${p.esquema === 'ciclo' ? ' ciclo' : ''}${o.vista ? ' vista' : ''}`;
     if (p.modo === 'suelto') {
@@ -662,7 +677,7 @@ export function pasada(p: JsonPasada, hoy: string, o: Opciones & { vista?: boole
         return `<section class="pulso-pasada sin-cambios${p.seco ? ' seco' : ''}${vista}">`
             + cabecera(p, hoy, o.nombre, `<span class="pulso-sin">${p.esquema === 'ciclo' ? 'nada que corregir' : 'sin cambios'}</span>${llegaron ? tenue(llegaron) : ''}`
                 + (f.length ? `<span class="pulso-falla">falló ${esc(f.join(', '))}</span>` : ''))
-            + '</section>';
+            + cobertura(p, hoy, o) + '</section>';
     }
     const t = p.tareas ?? {};
     return `<section class="pulso-pasada${p.seco ? ' seco' : ''}${vista}">`
@@ -670,7 +685,7 @@ export function pasada(p: JsonPasada, hoy: string, o: Opciones & { vista?: boole
         + resumenes(p).map(r => resumen(r, o)).join('')
         // `tactica`: las líneas de una decisión se acomodan al ancho como en su pestaña (media/css/tactica.css)
         + grupo('decidir', decisiones(p, hoy), ' tactica')
-        + grupo('tareas', tareas(p, t.nuevas, o, () => NUEVA) + tareas(p, t.avanzadas, o, () => AVANZADA) + tareas(p, t.cerradas, o, x => cerrada(x.como)) + barrido(p))
+        + grupo('tareas', tareas(p, t.nuevas, o, () => NUEVA) + tareas(p, t.avanzadas, o, () => AVANZADA) + tareas(p, t.cerradas, o, x => cerrada(x.como)) + barrido(p) + cobertura(p, hoy, o))
         + grupo('hecho', hechos(p, o, HECHO) + borradores(p, o))
         + grupo('fuentes', fuentes(p) + motivos(p))
         + grupo('hallazgos', hallazgos(p.validacion_tareas?.hallazgos))

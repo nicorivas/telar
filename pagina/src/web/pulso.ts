@@ -56,6 +56,8 @@ export interface Hacer {
     /** abrir una decisión en «Contestar», con la cola de las que esperan, y esperar a que se cierre (lo pone `montar`): false si
      *  ya no espera. `salir` cierra primero la ventana de lo hecho y hace lo suyo después (ir a su tarea, conversarla) */
     contestar?(direccion: string, salir: (despues: () => void) => void): Promise<boolean>;
+    /** abrir «tareas › barrido», de la cobertura de una pasada (lo pone `montar`) */
+    barrido?(): void;
     /** abrir una dirección (`tarea:T580`) o una web */
     ir(direccion: string): void;
     web(url: string): void;
@@ -324,8 +326,9 @@ function avisar(p: Pulso): void {
     if (!p.error) { avisos.quitar(clave); return; }
     if (p.sinRespuesta) return;
     avisos.poner({ clave, nivel: 'falla', icono: I.alerta, conConexion: true, texto: `no se pudo leer ${p.titulo ? `«${p.titulo}»` : 'lo hecho'}`,
-        detalle: `${p.error.replace(/[.]?$/, '.')} La línea es la de la última vez.`,
-        hacer: `Se vuelve a leer sola cada dos minutos; si sigue, \`telar vista ${p.clave} --sin-ver\` en un terminal dice lo mismo.` });
+        datos: avisos.datoError(p.error, 'la línea es la de la última vez'),
+        acciones: [{ id: 'releer', texto: 'leerlo de nuevo', icono: I.releer, hacer: () => void releer(p),
+            ayuda: `ahora (sola, cada dos minutos); en un terminal: telar vista ${p.clave} --sin-ver` }] });
 }
 
 async function releer(p: Pulso): Promise<void> {
@@ -414,10 +417,10 @@ async function ventanaDePasadas(h: Hacer, props: import('../componentes/ventana'
             d.addEventListener('click', e => {
                 const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-pulso-cosa]');
                 if (b && d.contains(b)) { e.preventDefault(); void atender(h, botones, d, b); return; }
-                const a = (e.target as HTMLElement).closest<HTMLElement>('[data-direccion], [data-web]');
+                const a = (e.target as HTMLElement).closest<HTMLElement>('[data-direccion], [data-web], [data-pulso-barrido]');
                 if (!a || !d.contains(a)) return;
                 e.preventDefault();
-                ir = a.dataset.direccion ? { direccion: a.dataset.direccion } : { web: a.dataset.web };
+                ir = a.dataset.pulsoBarrido !== undefined ? { despues: () => h.barrido?.() } : a.dataset.direccion ? { direccion: a.dataset.direccion } : { web: a.dataset.web };
                 cerrar('ir');
             });
             mas?.(d, cerrar, enlazarCuerpo);
@@ -501,8 +504,9 @@ export async function anteriores(dia = '', p: Pulso | undefined = pulsos[0]): Pr
 }
 
 /** Ponerlas debajo de la franja (`barra`: #barra, con la franja ya montada) y empezar a leer, si hay vistas con pasadas. */
-export async function montar(barra: HTMLElement, contestar?: Hacer['contestar']): Promise<void> {
+export async function montar(barra: HTMLElement, contestar?: Hacer['contestar'], barrido?: Hacer['barrido']): Promise<void> {
     HACER.contestar = contestar;
+    HACER.barrido = barrido;
     lugar = document.createElement('div');
     lugar.id = 'pulso';
     lugar.className = 'pulso-lugar';
@@ -581,6 +585,8 @@ export async function ensayo(abrirla: boolean | 'visto' | 'anteriores' | 'aviso'
         },
         feedback: async () => ({ datos: { criterios: 'archivo:criterios.md' } }),
         escribir: HACER.escribir,
+        // abrirla no toca nada: la de verdad
+        barrido: HACER.barrido,
         ir: d => falso.decir(`(ensayo) abriría ${d}`),
         web: u => falso.decir(`(ensayo) abriría ${u}`),
         decir: t => { void import('./ui').then(ui => ui.estado(t)); },

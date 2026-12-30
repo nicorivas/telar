@@ -65,6 +65,14 @@ class Fusionar(Prueba):
                            capture_output=True)
         return r.stdout.decode(), r.returncode == 0
 
+    def test_revisada_en_los_dos_lados_queda_la_mas_nueva(self):
+        con = lambda dia: ABIERTA.replace("vence: 2026-12-30\n", f"vence: 2026-12-30\nrevisada: {dia}\n")  # noqa: E731
+        hecho, limpio = self.fusionar(con("2026-12-26"), con("2026-12-28"), con("2026-12-27"))
+        self.assertTrue(limpio)
+        self.assertEqual(hecho, con("2026-12-28"))
+        # solo entre fechas: otra cosa escrita ahí choca, como cualquier campo
+        self.assertFalse(self.fusionar(con("2026-12-26"), con("2026-12-28"), con("ayer"))[1])
+
     # ── el caso de siempre ──
     def test_la_nota_de_un_lado_y_el_cierre_del_otro(self):
         self.assertFalse(self.de_git(ABIERTA, CON_NOTA, CERRADA)[1])  # sin el driver, choca

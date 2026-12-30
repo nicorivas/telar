@@ -81,11 +81,13 @@ jobs:
       - run: npm run prueba:arrastre
       - run: npm run prueba:sistema
       - run: npm run prueba:componentes
+      - run: npm run prueba:markdown
       - run: npm run prueba:readme
       - run: npm run prueba:proyectos
       - run: npm run prueba:nota
       - run: npm run prueba:esperando
       - run: npm run prueba:rutinas
+      - run: npm run prueba:barrido
       - run: npm run prueba:campos
       - run: npm run prueba:tamano
       - run: npm run prueba:contestar

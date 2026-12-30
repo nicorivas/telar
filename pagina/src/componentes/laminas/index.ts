@@ -60,6 +60,7 @@ import { LAMINA as pulso } from './pulso';
 import { LAMINA as recto } from './recto';
 import { LAMINA as redondo } from './redondo';
 import { LAMINA as rutinas } from './rutinas';
+import { LAMINA as barrido } from './barrido';
 import { LAMINA as seccion } from './seccion';
 import { LAMINA as senal } from './senal';
 import { LAMINA as siNo } from './si-no';
@@ -70,6 +71,7 @@ import { LAMINA as tactica } from './tactica';
 import { LAMINA as tarea } from './tarea';
 import { LAMINA as tareas } from './tareas';
 import { LAMINA as tarjeta } from './tarjeta';
+import { LAMINA as tecla } from './tecla';
 import { LAMINA as todo } from './todo';
 import { LAMINA as ventana } from './ventana';
 import { LAMINA as ventanaModulo } from './ventana-modulo';
@@ -133,6 +135,7 @@ export const LAMINAS: Record<string, Lamina | PorHacer> = {
     recto,
     redondo,
     rutinas,
+    barrido,
     seccion,
     senal,
     'si-no': siNo,
@@ -144,6 +147,7 @@ export const LAMINAS: Record<string, Lamina | PorHacer> = {
     tarea,
     tareas,
     tarjeta,
+    tecla,
     todo,
     ventana,
     'ventana-modulo': ventanaModulo,

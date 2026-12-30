@@ -531,6 +531,12 @@ hilo de siempre), `[{ "direccion", "titulo", "sobre", "vence" }]`, de la que ven
 espera cada fila y sabe si el hilo tiene la hoja «decisiones» en la barra de la derecha, y cuántas, sin pedir nada más. Un
 telar de antes no las manda.
 
+`bandeja` trae `hasta` mientras el hilo tuvo actividad hace menos de `[hilos] quieto_tras` (30 min de fábrica): la hora, ISO con
+su zona, en que se cumplen, contados desde su `actividad` o su `atencion_desde`, la última. Hasta esa hora la barra deja a la
+vista a uno `quieto`; después lo pliega. El `estado` no cambia: sigue siendo `quieto`. Viene también en uno que espera, porque
+rige si deja de esperar, y no en uno que trabaja. Con `quieto_tras = 0`, o ya cumplida, no viene. La calcula la máquina del
+hilo, y viaja en su foto; un telar de antes no la manda.
+
 La lista trae además `trabajos` (telar.trabajos): de cada tarea que se le mandó a un hilo y sigue en sus manos, cuál es y en
 qué anda. Es lo que dice la fila de esa tarea en todas las listas, y viene por la dirección de la tarea:
 
@@ -939,6 +945,37 @@ desde la idea, si el módulo declara `idea` en sus `[permisos] ordenes`. Cada id
 de ella (`[{id, titulo, estado, direccion}]`). Una acción de `telar objeto` puede traer `opciones` (`{"producto": [{"valor",
 "nombre"}]}`): los valores de un parámetro para elegir en vez de escribir.
 
+### `telar barrido --json`
+
+Si cada agente revisó hoy todas las tareas que tiene (`telar.barrido`). Es también `GET /barrido`. Cuentan las abiertas que hoy puede
+mover un agente (`--quien agente`), por su dueño, y las que hoy terminaron en una decisión, que ya las tiene la persona. Se lee en la
+máquina donde viven las tareas (`[tipos.tarea] en`); desde otra, por el bus. Cuántas lleva cada agente va también en cada pasada de
+`pulso`, como estaba cuando llegó (`cobertura`, en «El esquema `pulso`»).
+
+```json
+{"hoy": "2026-12-29", "ahora": "2026-12-29T15:04", "fallas": [],
+ "duenos": [{"dueno": "Norte", "tareas": 117, "revisadas": 88, "faltan": 29, "avanzaron": 40, "nada": 41, "decisiones": 7,
+             "preguntan": 1, "en_curso": 0,
+             "turnos": {"periodico": "barrido-norte", "quedan": 2, "proximo": "2026-12-29T18:10", "falla": ""}}],
+ "tareas": [{"direccion": "tarea:T84", "id": "T84", "titulo": "…", "dueno": "Norte", "estado": "activa", "prioridad": 1,
+             "vence": "2027-01-05", "desde": "", "sobre": "…", "creada": "2026-12-01", "mundo": "trabajo", "revisada_hoy": false,
+             "revision": {"cuando": "2026-12-28T10:12", "desenlace": "nada", "texto": "…", "vuelve": "2027-01-04", "decision": ""},
+             "pregunta": "", "por": "urgente", "en_curso": false}]}
+```
+
+- `tareas` va desde la que hace más que no se revisa (nunca, antes que todas). `por` dice por qué iría antes en una tanda: `pregunta`,
+  `urgente`, `vencida` o nada.
+- `en_curso`, las que tomó una tanda que sigue abierta. `turnos.periodico` vacío: ningún periódico manda `/barrido` con ese nombre.
+
+`telar barrido tanda --dueno Norte --json` toma la próxima tanda y la reserva: `{"tanda": "b-3f9a1c", "dueno", "vence", "tareas": […],
+"faltan": 29, "quedan": 19, "turnos": {…}, "avisos": ["…"]}`. `quedan`, las que siguen faltando después de esta. Sin nada que revisar,
+`tanda` es vacía. El cupo es lo que falta entre los turnos que quedan hoy, contando este, de 5 a 40. Primero las que preguntan algo en una
+nota, después las urgentes y las vencidas, después las demás; en cada grupo, la que hace más que no se revisa. La que nadie cierra vence a
+los 90 minutos: la tanda siguiente commitea lo que alcanzó a revisar.
+
+`telar barrido cerrar b-3f9a1c --json` commitea sus revisiones, un commit por repositorio: `{"tanda", "dueno", "tareas": 10,
+"revisadas": 9, "sin_desenlace": [{"direccion", "titulo"}], "commits": 2}`. Una que ya no está abierta es un 404.
+
 ### `telar rutinas --json`
 
 Lo que se repite, y si se hizo (`telar.rutinas`). Es también `GET /rutinas`; una sola, con su `historia`, es `telar rutina ver
@@ -1177,7 +1214,9 @@ en otra máquina se le pide por el bus (`hilo-hijo`, con `persona: true`); un te
 efímero.
 
 `como` es `encargado` (a un agente, o a un hilo suyo para esa tarea), `enviado` o `escrito` (a un hilo de aquí), `abierto` (un
-hilo nuevo que arrancó con el prompt), `retomado` o `por el bus` (un hilo de otra máquina, a su casilla). A un hilo
+hilo nuevo que arrancó con el prompt), `retomado`, `por el bus` (un hilo de otra máquina, a su casilla) o `en su casilla` (uno
+de aquí con un diálogo sin contestar en su pantalla: no se le teclea encima, le entra al terminar ese turno, y `aviso` lo
+dice; con `--escribir`, 409). A un hilo
 cerrado o archivado (`--a`, él mismo como entidad, o el de su proyecto) no hay dónde escribirle: sale del archivo y se **retoma** con su
 conversación y el prompt como su primer mensaje (`retomado`; sin su conversación en disco, su agente arranca de nuevo
 en su carpeta: `abierto`), sin quitarle el foco a nadie; con `--escribir`, 409. Si su conversación no está aquí y el
@@ -1802,6 +1841,8 @@ donde viven no contestó), va en `fallas` y el otro sale igual. Sus filtros, en 
 | `--mundo M` (se repite) | `mundo=` | las de ese mundo, o `sin-clasificar` |
 | `--proyecto RUTA` | `proyecto=` | las de esa carpeta |
 | `--dueno NOMBRE` | `dueno=` | las que hace esa persona; vacío, las que no dicen |
+| `--quien agente\|persona\|tercero\|nadie` | `quien=` | las que hoy puede mover ese: lo que dice `quien_la_tiene` o, si no lo dice, lo que se deduce (algún día, nadie; una espera, un tercero; un impedimento o una decisión pendiente, la persona; un dueño que es un agente, el agente). Solo de archivo |
+| `--sin-revisar [hoy\|24h\|<N>h]` | `sin_revisar=` | las que no se han [revisado](#revisar-una-tarea) hoy (el día de la máquina; sin valor, eso) o en las últimas horas. Trae también las que esperan su día (`desde`). Solo de archivo |
 | `--vence-hasta AAAA-MM-DD` | `vence_hasta=` | las que vencen hasta ese día |
 | `--hilo H` | `hilo=` | las de la carpeta de ese hilo |
 | `--impedimento [CATEGORÍA]` | `impedimento=` (`*`, cualquiera) | las que solo la persona puede hacer, por lo que se lo impide a un agente; con `--todas`, también las cerradas: de ahí sale qué automatizar |
@@ -1926,6 +1967,26 @@ Quién es la persona (`telar.cambios.es_persona`), en este orden; lo que no se p
 | nada de eso, y sin terminal (un script, un cron, un programa que llama a telar) | un agente |
 
 Un programa que corre a nombre de la persona lo dice con `TELAR_CAMBIO_QUIEN=persona`.
+
+##### Revisar una tarea
+
+`revisar` dice en qué terminó mirarla hoy. Lleva uno de tres desenlaces; sin uno válido es un 422, y no cuenta como revisada:
+
+| `desenlace` | lleva | queda en la historia |
+| --- | --- | --- |
+| `avanzo` | `texto`: qué avanzó | `- 2026-12-29 10:12 [revision] avanzó · <texto>` |
+| `nada` | `texto`: por qué no hay nada que hacer hoy; `vuelve`: AAAA-MM-DD, cuándo vuelve a haberlo | `… [revision] nada hoy · <texto> · vuelve 2027-01-04` |
+| `decision` | `decision`: la dirección de una decisión pendiente **sobre esa tarea**; si no hay tal, se rechaza | `… [revision] decisión · pregunta:<repo>/<id>` |
+
+- La marca es `[revision]`. `[revisada]` es otra cosa: la de un cierre deducido que se confirmó ([quién cierra](#quién-cierra)). El campo
+  `revisada` lo ponen las dos, con la fecha de hoy; no toca los cierres por confirmar, porque `revisar` pide una tarea abierta.
+- **Plantear una decisión ya es revisarla**: si un agente crea una (`telar decisiones nueva --sobre tarea:X`) sobre una tarea que tiene un
+  agente, su línea se escribe sola. La de la persona no: ella no revisa.
+- `vuelve` no saca la tarea de la revisión de mañana. Es información para quien la revise.
+- Commitea y sube como cualquier acción, salvo que la tarea esté en una tanda abierta ([`telar barrido`](#telar-barrido---json)): entonces
+  queda escrita, y el commit es uno por repositorio, al cerrarla.
+- Cada tarea trae `campos.revision` (`{cuando, desenlace, texto, vuelve, decision}`, la última; no viene si nunca) y `campos.pregunta`, la
+  pregunta de su última nota («¿…?»), si después nadie la contestó. Una casilla no se revisa: no tiene historia.
 
 ##### Las que viven junto a lo suyo
 
@@ -2079,7 +2140,7 @@ cabecera `X-Telar-Alias`.
 | antes | ahora | su JSON |
 | --- | --- | --- |
 | `telar pendientes` · `GET /pendientes` | `telar objeto tarea:` | `{"dia", "raiz", "pendientes": [fila…], "proximas": 12, "cortados": 0, "cortadas": "", "fallas"}`: sin `--repo`, las de los hilos; con `--proveedores`, también lo que traen |
-| `telar pendiente <ref>` · `POST /pendiente/llevar` | `telar mensaje tarea:X --escribir` | `{"ref", "texto", "destino", "creado", "enviado"}`, con `retomado` si el hilo de su proyecto estaba cerrado; con `--donde`, `{…, "vivo", "ruta", "nuevo"}` |
+| `telar pendiente <ref>` · `POST /pendiente/llevar` | `telar mensaje tarea:X --escribir` | `{"ref", "texto", "destino", "creado", "enviado"}`, con `retomado` si el hilo de su proyecto estaba cerrado; con `en_casilla` y `aviso` si quedó en su casilla porque el hilo tiene un diálogo sin contestar (sin `enviar`, 409); con `--donde`, `{…, "vivo", "ruta", "nuevo"}` |
 | `telar pendiente <ref> --hecho`, `--responsable N`, `--linea` · `POST /pendiente/casilla` | `telar objeto tarea:X completar`, `asignar`, o la casilla misma | el de `resultado`, arriba |
 | `telar tarea <id>` · `GET /tareas/<id>` | `telar objeto tarea:<id> ficha` | la página |
 | `telar tarea <id> --accion N` · `POST /tareas/<id>/accion` | `… ficha --params '{"accion": N}'` | `{"tipo", "hecho", …}` |
@@ -4232,6 +4293,13 @@ ya no está abierta es un 409; una respuesta a la que le falta una pregunta, o q
 hilo de otra máquina, el pedido `responder` por el bus a su nodo, con lo que no se puede leer desde otra
 (`[bus] no_leer`) tampoco contestable; un nodo con un telar anterior no lo atiende y se dice.
 
+**Escribirle a un hilo de esta máquina, tal cual** (la barra de mensaje de la página, mirando ese hilo): `POST /hilos/escribir
+{"hilo": "Faro", "texto": "…"}`. telar lo teclea en su ventana con ⏎, sin agregarle contexto, y contesta `{"hilo", "como",
+"aviso"}`: `como` es `"enviado"`, o `"en su casilla"` si su pantalla muestra un permiso o una pregunta (ahí el ⏎ lo
+contestaría), con el motivo en `aviso`; le llega al terminar ese turno. Con `{"hilo", "repuesto": true}` y sin texto aprieta
+solo otro ⏎, por si el primero no se tomó; con un diálogo, o dormido, no lo aprieta (`"nada"`). Un hilo que no existe es un
+404, y uno sin ventana, un 409.
+
 ## `telar hilo contexto --json` y `/contexto` — lo que carga el contexto de un hilo
 
 `telar hilo contexto [hilo] [--maquina servidor] --json`, o `GET /contexto?hilo=Faro[&maquina=servidor]`:
@@ -4355,7 +4423,7 @@ agente está en un turno), `espera` (le pregunta algo a la persona) o `""`.
 - `POST /hilos/notas/mandar {hilo, id, enviar?, esperar?, no_esperar?, maquina?}` (`telar mensaje <hilo> --nota N`, y su alias `--mandar N|ID [--enviar]
   [--esperar]`): la escribe en la entrada del agente de su hilo, por tmux (pegada entre corchetes si tiene varias
   líneas), sin ⏎ o, con `enviar`, enviada: `{"hilo", "id", "como": "escrito"|"enviado"}`, y queda con su `mandada` (se
-  guardan las 30 mandadas más nuevas de cada hilo). Si su agente está ocupado, 409 con `"ocupado"`; con `esperar`, queda
+  guardan las 30 mandadas más nuevas de cada hilo). Si su agente está ocupado, o hay un diálogo en su pantalla, 409 con `"ocupado"`; con `esperar`, queda
   en espera (`"como": "en espera"`, `"al_terminar"`) y sale sola cuando termine el turno: la suelta el evento de fin de
   turno (`telar agente evento`, aparte: `telar nota --soltar`) y, de respaldo, el nodo cada 30 s. Sale una por turno, la
   primera en espera. Dos que la mandan a la vez no la escriben dos veces (el segundo, 409). `no_esperar` le quita la
@@ -4485,6 +4553,7 @@ está (`tareas.cerradas[0].como: …`); lo que no nombra se guarda tal cual. Una
  "quien": "agente:secretaria",
  "decisiones": ["pregunta:trabajo/2026-11-18-sale-la-carta"],
  "barrido": {"revisadas": 12, "cerradas": 3, "vivas": 9},
+ "cobertura": {"hoy": "2026-11-18", "duenos": [{"dueno": "Norte", "revisadas": 42, "tareas": 120}, {"dueno": "Sur", "revisadas": 41, "tareas": 41}]},
  "hechos": [{"id": "proyecto:trabajo/faro", "linea": "…", "por": "correo de Ana", "deshacer": "…"}],
  "fuentes": [{"fuente": "correo-trabajo", "llegaron": 12, "archivados": 7, "error": "", "nota": "ventana desde 12:41"}],
  "tareas": {"nuevas": [{"id": "tarea:T580", "linea": "…", "por": "correo de Carla Rojas", "fuente": "correo-trabajo",
@@ -4506,6 +4575,12 @@ Opcionales también: `quien`, quién la corrió (`agente:<clave>`, `hilo:<nombre
 se cuenta en `fuentes`, no se lista); `barrido`, el de las tareas vencidas en tres enteros desde 0 (`revisadas`, `cerradas`,
 que van además en `tareas.cerradas`, y `vivas`); `decisiones`, abajo; y en cualquier cambio, `deshacer`, cómo se deshace.
 Con `quien` y `deshacer`, ese cambio lleva «deshazlo» en la página.
+
+**La cobertura de una pasada.** `cobertura` la pone telar al agregarla, no quien la corre: cuántas de sus tareas llevaba revisadas ese
+día (`hoy`) cada agente que tiene alguna, con la cuenta de [`telar barrido`](#telar-barrido---json) en ese momento; `fallas`, solo si
+algo no se pudo leer. Si la pasada ya trae una, se reemplaza. Si no se pudo calcular (las tareas viven en otra máquina y no contestó en
+20 s), la pasada entra igual, sin `cobertura`, y el registro de la máquina donde vive lo dice; sin ningún agente con tareas, tampoco va.
+No la llevan las cosas sueltas ni un `ciclo`; una importada (`--desde`) queda como viene, y las ya guardadas no se tocan.
 
 **Las decisiones de una pasada** (telar.pasadas_decisiones). `decisiones` guarda direcciones (`pregunta:<repo>/<id>`), nunca una
 copia. Al agregar una pasada entera, telar suma las que `quien` planteó o volvió a plantear entre `id` y `termino`, que lee de
@@ -4566,12 +4641,13 @@ todas las sin ver, la más nueva arriba. Una pasada se lee por su forma, en este
 - **decidir**: sus decisiones, primero las que esperan, con la línea de la pestaña «decisiones». Un clic abre «Contestar» encima,
   con la cola de Decidir (resuelta una, se abre la siguiente); al cerrarla, cada línea dice cómo quedó. Una ya cerrada dice cómo se cerró, y un clic la abre donde vive.
 - **tareas**: nuevas, avanzadas y cerradas, cada una con el ícono de su clase, su dirección enlazada y, debajo, su causa con el
-  ícono de su fuente y su enlace; y el barrido, en números («12 vencidas · 3 cerradas · 9 vivas»).
+  ícono de su fuente y su enlace; y el barrido, en números («12 vencidas · 3 cerradas · 9 vivas»). Debajo, la cobertura («revisadas hoy: Norte 42 de 120 · Sur 41 de
+  41»), con el que las revisó todas en el tono de lo cumplido; cuenta las de todos los mundos, y un clic abre «tareas › barrido».
 - **hecho**: los `hechos` y los borradores, con «deshazlo» donde dicen cómo.
 - **fuentes**: lo que llegó y se archivó de cada una; la que falló, en su color, con el motivo al pasar encima.
 
 Una de antes, sin esas partes, muestra además su resumen arriba. Una pasada que no cambió nada es una sola línea («sin
-cambios», su barrido y lo que llegó de cada fuente, tenue) y no cuenta en la línea. Al cerrar, quedan vistas hasta la más nueva que
+cambios», su barrido y lo que llegó de cada fuente, tenue), con su cobertura debajo, y no cuenta en la línea. Al cerrar, quedan vistas hasta la más nueva que
 mostró. Con un mundo puesto, la línea y la ventana muestran solo lo de ese mundo y lo sin clasificar: una pasada sin
 nada de eso sin ver no aparece ni cuenta, y las cuentas de la línea son las de lo que se ve. De una pasada ya mirada con
 otro mundo vuelve solo lo que falta ver: lo de ese mundo ya visto, y lo sin clasificar, que se vio con el primero, no

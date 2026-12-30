@@ -459,7 +459,7 @@ export class Capa {
                 + '</span>')
             + '</div>'
             + (this.editando === c.id ? `<textarea class="coment-campo" rows="3">${esc(c.cuerpo)}</textarea>`
-                : `<div class="coment-cuerpo">${this.p.markdown(c.cuerpo)}</div>`)
+                : `<div class="coment-cuerpo md">${this.p.markdown(c.cuerpo)}</div>`)
             + '</div>').join('');
         const resuelto = h.estado === 'resuelto';
         const deRespuesta = this.origen.acciones === 'respuesta';

@@ -12,7 +12,8 @@ Para git, dos cambios en líneas vecinas chocan. En una tarea casi siempre lo so
 toca varias líneas del encabezado. Este la fusiona por partes, cada una contra la base:
 
 - **el encabezado, clave por clave**: si un solo lado la cambió, la agregó o la quitó, gana ese lado. `dueño` y `dueno` son
-  la misma. Lo que no es `clave: valor` (un comentario) cuenta entero, como si fuera su propia clave;
+  la misma. Lo que no es `clave: valor` (un comentario) cuenta entero, como si fuera su propia clave. De `revisada`,
+  cambiada en los dos, queda la fecha más nueva: es la última revisión, y las dos líneas están en la historia;
 - **la historia** (la última sección «Historia», hasta el título siguiente): la unión de las líneas de los dos lados, sin
   repetir, por fecha y hora; si empatan, primero las de `%A` (en un rebase, lo que ya está arriba). Una línea de la base que
   un lado quitó o corrigió no vuelve. Ningún lado se reordena: una línea sin fecha, sin hora o fuera de orden va después de
@@ -45,6 +46,7 @@ DRIVER = "telar-tarea"
 _CLAVE = re.compile(r"([^\W\d][\w-]*)[ \t]*:(.*)", re.S)
 _HISTORIA = re.compile(r"## Historia\s*")
 _TITULO = re.compile(r"#{1,6}\s")
+_DIA = re.compile(r"\d{4}-\d{2}-\d{2}")
 _FECHA = re.compile(r"- (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?(?!\S)")
 
 
@@ -161,7 +163,16 @@ def _unir_claves(base: dict, nuestro: dict, suyo: dict) -> dict[tuple[str, int],
     def dice(lado: dict, clave) -> str | None:
         return lado[clave].dice if clave in lado else None
 
-    queda = {c: _tres(dice(base, c), dice(nuestro, c), dice(suyo, c)) for c in {**nuestro, **suyo}}
+    def tres(clave) -> str | None:
+        lados = [dice(lado, clave) for lado in (base, nuestro, suyo)]
+        try:
+            return _tres(*lados)
+        except _Choque:
+            if clave[0] != "revisada" or not all(_DIA.fullmatch(x or "") for x in lados[1:]):
+                raise
+            return max(lados[1:])
+
+    queda = {c: tres(c) for c in {**nuestro, **suyo}}
     salida = [c for c in nuestro if queda[c] is not None]
     las_suyas = list(suyo)
     for i, clave in enumerate(las_suyas):

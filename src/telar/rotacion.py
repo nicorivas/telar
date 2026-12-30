@@ -203,6 +203,8 @@ def avanzar(config, hilo: str, *, quieto: bool, sesion_actual: str, escribir, pa
     después decirle a la conversación nueva que lo lea. `escribir(texto)` teclea en su ventana; `pantalla()` la lee
     (telar.dormir.leer_pantalla, o None si no se puede): con algo escrito por la persona en la caja no se teclea, se
     espera. Devuelve lo que hizo, en una línea para el registro, o ""."""
+    from telar import dormir
+
     r = leer(config).get(hilo)
     if r is None:
         return ""
@@ -230,11 +232,18 @@ def avanzar(config, hilo: str, *, quieto: bool, sesion_actual: str, escribir, pa
             _marcar(config, hilo, espera="caja")
             return f"«{hilo}»: hay algo escrito en su caja; espero a que quede vacía"
         return ""
-    if r["fase"] == "limpiar":
-        escribir("/clear")
-        _poner(config, hilo, fase="retomar")
-        return f"«{hilo}»: escribió su relevo; /clear para empezar otra conversación"
-    escribir(aviso_de_handoff(r["ruta"], r.get("tema", "")) if r.get("ruta") else aviso_de_relevo(config, r.get("agente") or hilo))
+    try:
+        if r["fase"] == "limpiar":
+            escribir("/clear")
+            _poner(config, hilo, fase="retomar")
+            return f"«{hilo}»: escribió su relevo; /clear para empezar otra conversación"
+        escribir(aviso_de_handoff(r["ruta"], r.get("tema", "")) if r.get("ruta") else aviso_de_relevo(config, r.get("agente") or hilo))
+    except dormir.EnUnDialogo as e:
+        # no se teclea sobre un diálogo: en la próxima vuelta, si ya no está
+        if r.get("espera") != "dialogo":
+            _marcar(config, hilo, espera="dialogo")
+            return f"«{hilo}»: no le puedo teclear ({e}); espero"
+        return ""
     _quitar(config, hilo)
     return f"«{hilo}»: conversación nueva ({sesion_actual[:8]}), con su relevo"
 

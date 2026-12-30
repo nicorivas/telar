@@ -195,12 +195,15 @@ def llevar(ctx, ref: str, *, nuevo: bool = False, donde: bool = False, texto: st
         # sin proyecto, al agente de los pendientes: un hilo suyo para esta tarea (telar.hijos), que no cuelga de él, y no
         # la cola de su hilo de siempre, donde se mezclaban todas
         from telar import hijos
+        from telar.encargos import EN_SU_CASILLA
 
         r = hijos.abrir(ctx, general, fila["ref"], fila.get("texto", ""), primero)
         donde = f" en {r['maquina']}" if r["maquina"] else ""
         return ({"ref": fila["ref"], "texto": primero, "destino": r["hilo"], "maquina": r["maquina"], "creado": r["nuevo"],
-                 "enviado": True, "hilo_de": general.nombre},
-                f"{fila['ref']} → «{r['hilo']}»{donde}: {'hilo nuevo, de ' + general.nombre if r['nuevo'] else 'su hilo, ya abierto'}")
+                 "enviado": True, "hilo_de": general.nombre, **({"aviso": f"quedó {EN_SU_CASILLA}"} if r.get("en_casilla") else {})},
+                f"{fila['ref']} → «{r['hilo']}»{donde}: "
+                + (f"hilo nuevo, de {general.nombre}" if r["nuevo"] else EN_SU_CASILLA if r.get("en_casilla")
+                   else "su hilo, ya abierto"))
 
     hilo, creado, problema = _llevar(ctx, tel, destino, fila, nuevo=nuevo, primero=primero)
     if hilo is None:
@@ -210,18 +213,27 @@ def llevar(ctx, ref: str, *, nuevo: bool = False, donde: bool = False, texto: st
     con_agente = creado and bool(agente.nombre)
     if con_agente:
         texto = primero
+    from telar import dormir, encargos
+
+    en_casilla = False
     try:
         tel.mux.ir(hilo.id)
-        if not con_agente:
-            from telar import dormir
-
-            dormir.escribir(getattr(ctx, "config", None), tel, hilo, texto, enviar=enviar)  # dormido, se despierta
+        # dormido, se despierta con esto. Con un diálogo en la pantalla, lo que se manda queda en su casilla
+        if not con_agente and enviar:
+            en_casilla = not encargos.escribir_o_dejar(ctx, tel, hilo, texto)
+        elif not con_agente:
+            dormir.escribir(getattr(ctx, "config", None), tel, hilo, texto)
+    except dormir.EnUnDialogo as e:
+        raise ErrorDeServicio(f"llegué a «{hilo.nombre}», pero tiene un diálogo sin contestar ({e}): no hay entrada donde "
+                              "dejarlo escrito (mandarlo lo deja en su casilla)", 409) from e
     except ErrorDeMux as e:
         raise ErrorDeServicio(f"llegué al hilo pero no pude escribirle: {e}", 502) from e
     tel.estado.marcar(hilo.nombre)
-    modo = "abierto con el agente trabajándolo" if con_agente else "enviado" if enviar else "escrito, sin enviar"
+    modo = ("abierto con el agente trabajándolo" if con_agente else encargos.EN_SU_CASILLA if en_casilla
+            else "enviado" if enviar else "escrito, sin enviar")
     return ({"ref": fila["ref"], "texto": texto, "destino": hilo.nombre, "creado": creado,
-             "enviado": enviar or con_agente}, f"{fila['ref']} → «{hilo.nombre}»{' (nuevo)' if creado else ''}: {modo}")
+             "enviado": enviar or con_agente,
+             **({"en_casilla": True, "aviso": encargos.HAY_UN_DIALOGO} if en_casilla else {})}, f"{fila['ref']} → «{hilo.nombre}»{' (nuevo)' if creado else ''}: {modo}")
 
 
 def _a_la_unidad(ctx, tel: _comun.Telar, unidad: str, suyo, fila: dict, *, texto: str, primero: str, donde: bool,

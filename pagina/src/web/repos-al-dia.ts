@@ -3,7 +3,7 @@
 // parece que los cambios no se hicieron. La franja de avisos (web/avisos.ts) lo dice, uno por repositorio: «equipo: 24
 // atrás · 3 sin subir» (y «equipo en servidor: …» si es de otra máquina). Al día, nada.
 //
-// En la lista, de cuándo es lo último de arriba, los títulos de lo que falta y de lo que no subió, y una acción:
+// En la lista, una fila por cada título de lo que falta (↓) y de lo que no subió (↑), lo que no se pudo, y un botón:
 //   - solo atrás: «traer» (POST /repos/traer: `git merge --ff-only`, que no toca lo sin commitear; si se pisaría algo,
 //     no trae nada y lo dice). Después, el dashboard se relee (`Ganchos.traido`).
 //   - divergió (atrás y con commits sin subir), o solo sin subir: el atajo que sincroniza, el mismo que se
@@ -22,7 +22,7 @@
 
 import * as cli from '../cli';
 import * as avisos from './avisos';
-import { I } from './iconos';
+import { C, I } from './iconos';
 import * as cambios from './cambios';
 import * as ui from './ui';
 
@@ -50,12 +50,16 @@ export function cuandoFue(iso: string, ahora = Date.now()): string {
     return `el ${d.getDate()}-${mes} a las ${hora}`;
 }
 
-/** «“uno”, “dos” y 22 más» */
-function titulos(lista: readonly cli.JsonCommitRepo[], total: number): string {
-    const l = lista.slice(0, TITULOS).map(c => `«${c.titulo}»`);
+/** Los commits de una lista, una fila cada uno, y cuántos más hay. */
+function titulos(lista: readonly cli.JsonCommitRepo[], total: number, icono: string, ayuda: string): avisos.DatoAviso[] {
+    const l = lista.slice(0, TITULOS).map(c => ({ icono, texto: c.titulo, ayuda: `${c.titulo}\n${ayuda}` }));
     const mas = total - l.length;
-    return mas > 0 ? `${l.join(', ')} y ${mas} más` : l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}` : l.join('');
+    return mas > 0 ? [...l, { icono, texto: l.length ? `${mas} más` : `${mas} ${mas === 1 ? 'commit' : 'commits'}`, ayuda }] : l;
 }
+
+/** El botón del atajo que sincroniza, sin lo que hace: su nombre sin el símbolo que traiga (aquí va su ícono). */
+export const botonSincronizar = (nombre: string) => ({ id: 'sincronizar', texto: nombre.replace(/^[^\p{L}\p{N}]+/u, '') || nombre, icono: I.releer,
+    ayuda: `junta lo de aquí con lo de arriba y lo sube: encarga «${nombre}», como en ⌘K` });
 
 /** Si entre dos lecturas telar trajo algo solo (si solo subió, lo que se ve no cambió). Uno que antes no estaba (una máquina que volvió) no cuenta. */
 export function trajoSolo(antes: cli.JsonReposAlDia | undefined, ahora: cli.JsonReposAlDia): boolean {
@@ -116,41 +120,37 @@ export function avisosDeRepos(datos: cli.JsonReposAlDia, traer: (r: cli.JsonRepo
         const nombre = r.maquina ? `${r.nombre} en ${r.maquina}` : r.nombre;
         const partes = [r.atras ? `${r.atras} atrás` : '', r.sin_subir ? `${r.sin_subir} sin subir` : ''].filter(Boolean);
         const divergido = r.atras > 0 && r.sin_subir > 0;
-        const detalle: string[] = [];
+        const datos: avisos.DatoAviso[] = [];
         if (r.atras) {
             const cuando = cuandoFue(r.arriba_cuando, ahora);
-            if (cuando) detalle.push(`Lo último de arriba (${r.arriba}) es de ${cuando}.`);
-            detalle.push(`${r.atras === 1 ? 'Falta' : 'Faltan'}: ${titulos(r.faltan, r.atras)}.`);
+            datos.push(...titulos(r.faltan, r.atras, I.traer, `falta traerlo de ${r.arriba}${cuando ? `; lo último de arriba es de ${cuando}` : ''}`));
         }
-        if (r.sin_subir) detalle.push(`Sin subir: ${titulos(r.propios, r.sin_subir)}.`);
+        if (r.sin_subir) datos.push(...titulos(r.propios, r.sin_subir, I.llevar, 'sin subir: las otras máquinas no lo ven'));
         if (r.falla) {
             const antes = cuandoFue(r.revisado, ahora);
-            detalle.push(`No se pudo revisar arriba (${r.falla})${antes ? `: lo de arriba es lo que se sabía ${antes}` : ''}.`);
+            datos.push(...avisos.datoError(`no se pudo revisar arriba: ${r.falla}`, antes && `lo de arriba es lo que se sabía ${antes}`));
         }
         const intento = intentos.get(clave);
-        if (intento && intento.arriba === r.arriba_commit) detalle.push(`Al traer: ${intento.detalle}.`);
-        else if (r.intento_solo) detalle.push(`${porQueNo(r)}.`);
-        if (r.traido_solo) detalle.push(!r.traido_solo.llegaron ? `Se trae solo; lo último, subió ${r.traido_solo.subidos ?? 0} de aquí, ${cuandoFue(r.traido_solo.cuando, ahora)}.` : `Se trae solo; lo último, ${r.traido_solo.llegaron === 1 ? '1 commit' : `${r.traido_solo.llegaron} commits`}, ${cuandoFue(r.traido_solo.cuando, ahora)}`
-            + `${r.traido_solo.subidos ? `, y ${r.traido_solo.subidos === 1 ? 'subió 1 de aquí' : `subió ${r.traido_solo.subidos} de aquí`}` : ''}.`);
-        const lugar = r.maquina ? ` en ${r.maquina}` : '';
-        const hacer = divergido
-            ? `Tiene commits de aquí y de arriba: juntarlos no se hace desde aquí. ${atajo ? `«${atajo.nombre}» lo junta y lo sube` : 'Júntalo y súbelo con la sincronización'}.`
-            : r.atras
-                ? `Traer avanza la rama${lugar} con lo de arriba (git merge --ff-only): lo sin commitear no se toca y, si algo se pisaría, no trae nada y lo dice.`
-                : `Lo commiteado${lugar} no está arriba: las otras máquinas no lo ven. ${atajo ? `«${atajo.nombre}» lo sube` : 'La sincronización lo sube'}.`;
+        if (intento && intento.arriba === r.arriba_commit) datos.push(...avisos.datoError(`al traer: ${intento.detalle}`));
+        else if (r.intento_solo) datos.push(...avisos.datoError(porQueNo(r).replace(/^./, x => x.toLowerCase())));
+        if (r.traido_solo) {
+            const { llegaron, subidos } = r.traido_solo;
+            const hizo = [llegaron ? `trajo ${llegaron}` : '', subidos ? `subió ${subidos}` : ''].filter(Boolean).join(' y ') || 'nada que traer';
+            datos.push({ icono: I.releer, texto: `solo: ${hizo}`, meta: cuandoFue(r.traido_solo.cuando, ahora), ayuda: 'lo último que telar trajo o subió solo, en commits' });
+        }
         const acciones: NonNullable<avisos.Aviso['acciones']> = [];
         if (r.atras && !divergido && !trayendo.has(clave)) {
-            acciones.push({ id: 'traer', texto: 'traer', ayuda: `trae ${r.atras === 1 ? 'el commit' : `los ${r.atras} commits`} de arriba (git merge --ff-only)`, hacer: () => traer(r) });
+            acciones.push({ id: 'traer', texto: 'traer', icono: I.traer, color: C.hecho, ayuda: `trae ${r.atras === 1 ? 'el commit' : `los ${r.atras} commits`} de arriba (git merge --ff-only): lo sin commitear no se toca y, si algo se pisaría, no trae nada y lo dice`, hacer: () => traer(r) });
         }
         if ((divergido || !r.atras) && atajo) {
-            acciones.push({ id: 'sincronizar', texto: atajo.nombre, ayuda: `encarga «${atajo.nombre}», como en ⌘K`, hacer: () => sincronizar(atajo.tecla) });
+            acciones.push({ ...botonSincronizar(atajo.nombre), hacer: () => sincronizar(atajo.tecla) });
         }
         const desde = Date.parse(r.atras ? r.arriba_cuando : r.propios[0]?.cuando ?? '');
         return {
             clave, nivel: divergido ? 'falla' as const : 'aviso' as const, icono: I.git, conConexion: true,
             cuando: 'hace' as const, desde: Number.isNaN(desde) ? undefined : desde,
             texto: `${nombre}: ${partes.join(' · ')}`,
-            detalle: detalle.join(' '), hacer, acciones,
+            datos, acciones,
             ...(trayendo.has(clave) ? { curso: 'gira' as const } : {}),
         };
     });
@@ -176,6 +176,8 @@ export async function traerClave(clave: string): Promise<void> {
     const r = ultimo?.repos.find(x => claveDe(x) === clave);
     if (r && !trayendo.has(clave)) await traer(r);
 }
+/** El atajo que sincroniza, si la configuración tiene uno y ya se leyó. */
+export const atajo = (): cli.JsonReposAlDia['sincronizar'] | undefined => ultimo?.sincronizar;
 export function sincronizar(): void { if (ultimo?.sincronizar) void ganchos.sincronizar(ultimo.sincronizar.tecla); }
 
 function pintar(): void {

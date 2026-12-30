@@ -299,6 +299,22 @@ class UnTipoDeModulo(Prueba):
         with self.assertRaises(ErrorDeServicio):
             objetos.hacer(ctx, "correo:1a2b", "borrar", {})
 
+    def test_se_ve_el_que_vuelve_entero_por_el_bus(self):
+        # de otra máquina, la consulta da el objeto ya armado, con los campos que pone telar: valen los de la dirección
+        from telar.servicios import modulos as servicio
+
+        m = modulos.leer("correo", self.carpeta)
+        ctx = SimpleNamespace(config=SimpleNamespace(raiz=Path(self.tmp.name), modulos=(m,), repos=(), bus=None, origen=None))
+        entero = objetos.Objeto(direccion="otra:x", tipo="otra", id="x", titulo="el correo 1a2b", maquina="tercera",
+                                acciones=[{"nombre": "archivar"}], editables={"de": {}}).model_dump()
+        for maquina in ("", "servidor"):
+            d = objetos.direccion_de("correo", "1a2b", maquina)
+            with mock.patch.object(servicio, "consultar", return_value=entero) as consultar:
+                o = objetos.DeModulo("correo", "correo", "ver", ("archivar",), "un correo").ver(ctx, objetos.leer(d))
+            self.assertEqual(consultar.call_args.args[4], maquina)
+            self.assertEqual((o.direccion, o.tipo, o.id, o.maquina), (d, "correo", "1a2b", maquina))
+            self.assertEqual((o.titulo, [a.nombre for a in o.acciones], o.editables), ("el correo 1a2b", ["archivar"], {}))
+
     def test_lista_los_suyos_con_su_consulta(self):
         m = modulos.leer("correo", self.carpeta)
         self.assertEqual(m.objetos["correo"]["listar"], "lista")

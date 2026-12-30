@@ -56,7 +56,7 @@ function ayuda(t: Trabajo): string {
 /** El círculo de su estado, para la ranura de la fila: el mismo de la fila de ese hilo en la barra. */
 export function senalTrabajo(t: Trabajo): Pieza {
     const a = ayuda(t);
-    return t.estado === 'trabaja' ? S.atencion('trabajando', false, a)! : t.estado === 'espera' ? S.atencion('espera', false, a)!
+    return t.estado === 'trabaja' ? S.atencion('trabajando', false, a)! : t.estado === 'espera' ? S.espera(S.claseDeEspera(t.por ?? []), false, a)
         : t.estado === 'termino' ? S.atencion('termino', false, a)! : t.estado === 'fuera' ? S.inalcanzable(a) : S.viaja(a);
 }
 

@@ -1,4 +1,4 @@
-/* Generado por pagina/scripts/navegador.mjs desde pagina/media/css (tokens, temas, densidades, iconos, base, componentes, prosa, circulo, item, campo, tarjeta, casillas, orden, encabezado, tabla, globo, buscador, seccion, filtros, ventana, si-no, direccion, elegir-una, iconos-grilla, boton, mundos, animaciones, fiesta, estado-terminal, dormido, contestar, vincular, ventanas, pantalla, pestanas, mensaje, franja, pulso, partes, jornada, rutinas, tactica, equipo, marco, web, hilos, dia, plan, proyectos, lado-tarea, tabla-tareas, configuracion, periodicos, documento, comentarios, objeto, capturas, compartir, lectura, leer, conversacion, terminal, catalogo, modos): no editar aquí. */
+/* Generado por pagina/scripts/navegador.mjs desde pagina/media/css (tokens, temas, densidades, iconos, base, componentes, circulo, tecla, item, campo, tarjeta, casillas, orden, encabezado, tabla, globo, buscador, seccion, filtros, ventana, si-no, direccion, elegir-una, iconos-grilla, boton, mundos, animaciones, fiesta, estado-terminal, dormido, contestar, vincular, ventanas, pantalla, pestanas, mensaje, franja, pulso, partes, jornada, rutinas, tactica, equipo, prosa, md, marco, web, hilos, dia, plan, proyectos, lado-tarea, tabla-tareas, configuracion, periodicos, documento, comentarios, objeto, capturas, compartir, lectura, leer, conversacion, terminal, catalogo, modos): no editar aquí. */
 @layer base, vistas;
 @layer base {
 /* Los tokens: todo lo que decide cómo se ve la página, en tres capas.
@@ -271,6 +271,14 @@
   --pestana-color-apagada: var(--texto-apagado);
   --pestana-cuenta: var(--texto-tenue);
 
+  /* una tecla dibujada (componentes/tecla.ts, tecla.css): su símbolo, su suelo apenas distinto, y su marco, que abajo es más
+     grueso. El lado cabe en una línea y va en píxeles enteros: el cuadrado se ve cuadrado en cualquier lugar de la fila */
+  --tecla-tinta: var(--texto);
+  --tecla-fondo: color-mix(in srgb, var(--fg) 8%, transparent);
+  --tecla-linea: color-mix(in srgb, var(--fg) 26%, transparent);
+  --tecla-lado: round(1.15em, 1px);
+  --tecla-hueco: round(.15em, 1px);
+
   /* una dirección (componentes/direccion.ts, direccion.css): una pieza en su suelo, que se reconoce aparte de lo que la
      rodea; el ícono de su clase y el tipo, tenues; el id, en el texto */
   --direccion-fondo: color-mix(in srgb, var(--fg) 13%, transparent);
@@ -351,7 +359,8 @@
      la mitad o el entero entre familias, con su corte si la barra lo tiene. --celda-junta es el ancho de un botón de
      ícono junto a los de su familia: su ranura y un octavo a cada lado, así que entre dos íconos queda el cuarto y el
      blanco se reparte al medio; --celda-borde, el aire de una barra antes de la primera, para que su ícono caiga en el
-     margen de la pantalla (--pantalla-margen). Hoy solo los usa el teléfono: el escritorio sigue con el cuadrado */
+     margen de la pantalla (--pantalla-margen). En el escritorio los usan las casillas (casillas.css);
+     lo demás sigue con el cuadrado */
   --hueco-entero: var(--entre-iconos);
   --hueco-medio: calc(var(--hueco-entero) / 2);
   --hueco-cuarto: calc(var(--hueco-entero) / 4);
@@ -723,81 +732,6 @@ a.codigo { text-decoration: underline dotted; text-underline-offset: 3px; }
   & .der { margin-left: auto; }
 }
 
-/* La prosa: un texto para leer con calma. Letra con serifa y más grande, renglones holgados, un ancho de lectura y
-   centrada; el markdown bien dibujado, con los colores de los tokens. La comparten la lectura de un hilo (web/lectura.ts,
-   lectura.css: la respuesta del agente) y el visor de documentos en modo lectura (web/carpeta.ts: el documento, con sus
-   comentarios; en el modo foco, de entrada): un cambio aquí cambia los dos. `.prosa` es el bloque (la letra, el ancho);
-   `.prosa-md`, lo que hay adentro cuando es markdown. Medidas en tokens.css (--prosa-…). scripts/navegador.mjs la junta en
-   src/telar/web/marco.css. */
-
-.prosa {
-  max-width: var(--prosa-ancho);
-  margin-inline: auto;
-  color: var(--fg);
-  font-family: var(--serifa);
-  font-size: var(--prosa-tam);
-  line-height: var(--prosa-alto);
-}
-
-.prosa-md {
-  & p { margin: 0 0 1.1em; }
-  & h1,
-  & h2,
-  & h3,
-  & h4 { margin: 1.8em 0 .6em; color: var(--violeta); font-weight: 600; line-height: 1.3; }
-  & > h1:first-child,
-  & > h2:first-child,
-  & > h3:first-child { margin-top: 0; }
-  & h1 { font-size: 1.5em; }
-  & h2 { font-size: 1.3em; }
-  & h3 { font-size: 1.1em; }
-  & strong { color: var(--fg); font-weight: 700; }
-  & em { font-style: italic; }
-  /* una dirección larga se parte donde sea: entera no cabe en un teléfono, y lo que queda fuera no se puede tocar */
-  & a { color: var(--azul); overflow-wrap: anywhere; }
-  & ul,
-  & ol { margin: 0 0 1.1em; padding-left: 1.4em; }
-  & li { margin: .3em 0; }
-  & blockquote { margin: 1em 0; padding-left: 1em; border-left: 2px solid var(--violeta); color: var(--dim); }
-  /* en una cita, la negrita pesa pero no se enciende: en el tenue de la cita, no en el del texto */
-  & blockquote strong { color: inherit; }
-  & hr { margin: 2em 0; border: 0; border-top: var(--borde); }
-
-  & code {
-    padding: 0 .25em;
-    background: var(--bg-barra);
-    color: var(--cian);
-    font-family: var(--letra), iconos, monospace;
-    font-size: .82em;
-  }
-
-  & pre {
-    overflow-x: auto;
-    margin: 0 0 1.1em;
-    padding: .8em 1em;
-    background: var(--bg-barra);
-    line-height: 1.5;
-
-    & code { padding: 0; background: none; }
-  }
-
-  & table {
-    margin: 0 0 1.1em;
-    border-collapse: collapse;
-    font-size: .9em;
-  }
-
-  & th,
-  & td {
-    padding: .3em .7em;
-    border: var(--borde);
-    text-align: left;
-  }
-
-  & th { color: var(--violeta); font-weight: 600; }
-  & img { max-width: 100%; }
-}
-
 /* El círculo (src/componentes/circulo.ts): la firma de telar para decir cómo está algo, por su tamaño y cuánto está
    lleno; en curso, se mueve en su lugar (se vacía, se llena o gira) de a cuartos, sin correr nada. Un aro del color de
    su pieza, y dentro un relleno en abanico desde abajo (conic-gradient: a medias, la mitad izquierda, como ◐) hasta
@@ -902,6 +836,29 @@ a.codigo { text-decoration: underline dotted; text-underline-offset: 3px; }
     animation: none;
   }
 }
+
+/* Una tecla (componentes/tecla.ts): un cuadrado (--tecla-lado) con su símbolo al medio, sea cual sea. El marco fino y el
+   borde de abajo más grueso le dan volumen; son sombras hacia adentro, que no ocupan lugar, y el lado cabe en una línea:
+   la fila no se corre ni crece. Quien la pone cambia su color con --tecla-tinta y --tecla-linea (el hover, la principal). */
+
+.tecla {
+  display: inline-block;
+  box-sizing: border-box;
+  flex: none;
+  inline-size: var(--tecla-lado);
+  block-size: var(--tecla-lado);
+  padding: 0;
+  color: var(--tecla-tinta);
+  background: var(--tecla-fondo);
+  box-shadow: inset 0 0 0 1px var(--tecla-linea), inset 0 -2px 0 var(--tecla-linea);
+  font: inherit;
+  line-height: var(--tecla-lado);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* una combinación: varias teclas seguidas, con un hueco chico entre una y otra */
+.tecla-varias { display: inline-flex; flex: none; gap: var(--tecla-hueco); font: inherit; }
 
 /* El ítem de una lista (src/componentes/item.ts): una fila en tres secciones, inicio · texto · fin. Sin @scope y en la
    capa base: lo usa la barra de hilos y lo puede usar cualquier vista. Todo sale de los tokens --item-… (tokens.css),
@@ -1128,7 +1085,7 @@ a.codigo { text-decoration: underline dotted; text-underline-offset: 3px; }
 /* variantes: qué es la fila */
 .item.enlace .item-texto { color: var(--item-enlace); }
 .item.agente .item-texto { color: var(--item-agente); }
-.item.apagada .item-texto { color: var(--texto-tenue); }
+.item:is(.apagada, .tenue) .item-texto { color: var(--texto-tenue); }
 .item.agente.apagada .item-texto { color: color-mix(in srgb, var(--item-agente) 55%, var(--item-fondo)); }
 .item.saliendo .item-texto { color: var(--texto-apagado); }
 
@@ -1196,8 +1153,7 @@ a.codigo { text-decoration: underline dotted; text-underline-offset: 3px; }
    en un carácter (una celda cuadrada de tres líneas apartaba dos grupos un tercio de la pantalla) */
 .angosto .corte { inline-size: 1ch; }
 
-/* una segunda línea, tenue si no dice su tono, bajo el título y en su columna (`debajo`: lo que espera un hilo, en la bandeja; qué hilo
-   tiene una tarea), a todo el ancho
+/* una segunda línea, tenue si no dice su tono, bajo el título y en su columna (`debajo`: qué hilo tiene una tarea), a todo el ancho
    de la fila: corrida lo que ocupan las ranuras del inicio (--ranuras, y las anchas, su texto y su aire: --anchas, en
    letras) y lo que se corre la fila (--hondo). La fila crece una línea; lo demás queda en la primera (el texto toma el
    espacio que queda, sin saltar a la de abajo), y las acciones que flotan, del alto de una línea */
@@ -1219,11 +1175,6 @@ a.codigo { text-decoration: underline dotted; text-underline-offset: 3px; }
   padding-left: calc(var(--ranuras) * var(--item-ranura) + var(--anchas) * 1ch + var(--item-texto-sangria) + var(--hondo) * var(--item-hondo));
   overflow: hidden;
   text-overflow: ellipsis;
-
-  /* con partes (un texto que se corta y una cola que no: el «+N» de más decisiones) */
-  &:has(> .item-debajo-texto) { display: flex; }
-  & > .item-debajo-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  & > .item-debajo-mas { flex: none; padding-left: 1ch; }
 }
 
 /* en el teléfono la fila es alta (el blanco táctil): qué hilo tiene una tarea, o qué falta de una rutina, va pegado a su título, no a una fila de distancia */
@@ -1822,21 +1773,31 @@ a.codigo { text-decoration: underline dotted; text-underline-offset: 3px; }
   &:hover { background: none; }
 }
 
-/* el ícono, en su celda cuadrada del alto de la fila (la grilla: todos iguales) */
+/* el ícono, en su celda del alto de la fila (la grilla: todos iguales); en el escritorio, el ancho del ícono (abajo) */
 .casilla > .i {
   flex: none;
   inline-size: calc(var(--item-alto) * 1em);
   text-align: center;
 }
 
-/* su tecla (en «tareas»: ⏎ h p a), a la derecha del ícono, tenue: se aprende mirando; con el mouse encima, en su color.
-   En el teléfono no hay teclado: no va */
-.casilla > .casilla-tecla {
-  margin-right: .5ch;
-  color: var(--texto-tenue);
-}
-.casilla:hover > .casilla-tecla { color: var(--casilla-c); }
+/* su tecla (en «tareas»: ⏎ h p a; componentes/tecla.ts), a la derecha del ícono: se aprende mirando; con el mouse
+   encima, en el color de la casilla. En el teléfono no hay teclado: no va */
+.casilla:is(:hover, .hover) { --tecla-tinta: var(--casilla-c); --tecla-linea: var(--casilla-c); }
 .angosto .casilla > .casilla-tecla { display: none; }
+
+/* los huecos, en la escala de tokens.css: el ícono y lo suyo (su tecla, su nombre), a un cuarto; entre una casilla, o una
+   rápida, y la siguiente, la mitad, tenga tecla o no. La mitad se reparte, un cuarto a cada lado, dentro de donde se
+   aprieta: no quedan huecos muertos. El corte va al medio de ese hueco, sin sumar. El primer ícono sigue en el margen de
+   la banda. En el teléfono, las medidas de más abajo */
+.casillas:not(.angosto *) {
+  margin-inline: calc(-1 * var(--hueco-cuarto));
+
+  & :is(.casilla, .casilla-rapida) { padding-inline: var(--hueco-cuarto); }
+  & .casilla { align-items: center; gap: var(--hueco-cuarto); }
+  & .casilla > .i { inline-size: auto; }
+  & .casilla > :is(.casilla-nombre, .casilla-dice) { padding-right: 0; }
+  & > .corte { inline-size: 0; }
+}
 
 /* el nombre: escondido (va en el globo), salvo mientras se arrastra */
 .casilla-nombre {
@@ -4140,7 +4101,6 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
   /* uno de palabra (la carpeta de un hilo, una ruta, una vista sin ícono) es un enlace: tenue como los demás, y al
      pasar encima en su tono (el hover de arriba; sin color propio aquí, que lo taparía), y se corta con «…» */
   &.palabra { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-inline: var(--h-1); }
-  & kbd { font: inherit; }
 }
 
 /* la vista que se ve, y una acción encendida (un filtro puesto) */
@@ -4604,8 +4564,8 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
 /* La franja de avisos (componentes/franja.ts): arriba de la barra de hilos, del alto de la barra de una pantalla
    (--pantalla-barra-alto, con su fondo y su línea abajo), así que su línea calza con la de la pantalla de al lado. Lo más
    grave en su color (--franja-c, por su nivel) y con su ícono; «+N», tenue. Tranquila, solo un texto tenue. A la
-   derecha, el ‹ que pliega la barra. Un clic en lo demás despliega la lista debajo, encima de lo demás: cada aviso con su ícono y lo que pasa en su color, y lo demás en el del
-   texto. La pone en la página web/franja.ts (en #barra, marco.css); el catálogo, en sus muestras. */
+   derecha, el ‹ que pliega la barra. Un clic en lo demás despliega la lista debajo, encima de lo demás: cada aviso con su ícono y lo que pasa en su color, sus datos en
+   filas (item.css) y su pie, el de una ventana (boton.css). La pone en la página web/franja.ts (en #barra, marco.css); el catálogo, en sus muestras. */
 
 /* los niveles: sin conexión rojo (y solo ella), una falla el de cuidado, un aviso el acento, una nota tenue */
 .nivel-conexion { --franja-c: var(--peligro); }
@@ -4680,7 +4640,8 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
   max-width: calc(100vw - 2ch);
   max-height: calc(100vh - 8lh);
   overflow: auto;
-  padding: var(--e-1) 0;
+  /* abajo, el aire es de cada aviso: con pie no lleva, y las líneas de sus celdas llegan al borde */
+  padding: var(--e-1) 0 0;
   border: var(--borde);
   border-top: 0;
   color: var(--texto);
@@ -4689,9 +4650,11 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
 }
 
 .franja-aviso {
-  padding: var(--e-1) var(--pantalla-margen);
+  padding: var(--e-1) 0;
 
   & + & { border-top: var(--borde); }
+  /* con pie, sin aire debajo: las líneas entre sus celdas llegan hasta la del aviso que sigue (boton.css) */
+  &:has(> .botonera) { padding-bottom: 0; }
 }
 
 /* su título: el ícono y lo que pasa, en su color; desde cuándo, tenue a la derecha. Si lleva a un lugar, se aprieta */
@@ -4699,6 +4662,7 @@ dialog.ventana-dialogo.ventana-modulo-dialogo.quieta {
   display: flex;
   gap: var(--item-texto-sangria);
   align-items: baseline;
+  padding-inline: var(--pantalla-margen);
   color: var(--franja-c);
   text-decoration: none;
 }
@@ -4707,28 +4671,29 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
 .franja-aviso-texto { flex: 1; min-width: 0; }
 .franja-cuando { flex: none; color: var(--texto-tenue); }
 
-/* lo de abajo, en la columna del texto (después de la ranura del ícono y su hueco) */
-.franja-aviso-det,
-.franja-aviso-hacer,
-.franja-aviso-acc { margin-left: calc(var(--item-ranura) + var(--item-texto-sangria)); }
-.franja-aviso-hacer { color: var(--texto-tenue); }
-.franja-que { color: var(--texto); }
-.franja-aviso-acc { display: flex; flex-wrap: wrap; gap: 0 var(--h-2); margin-top: var(--e-1); }
-.franja-boton { color: var(--acento); cursor: pointer; text-decoration: none; }
-.franja-boton:hover { text-decoration: underline; }
-.franja-boton.ir { color: var(--texto-tenue); }
+/* sus datos, filas de lista (item.css): el ícono en la columna del de la cabecera y el texto en la del suyo. Un dato largo
+   (el error de una fuente) baja a otra línea en vez de cortarse. La que no lleva a ninguna parte no se aprieta */
+.franja-dato {
+  padding-inline: var(--pantalla-margen);
+  white-space: normal;
+
+  &:not([data-accion]) { cursor: default; }
+  &:not([data-accion]):hover { background: none; }
+  & .item-texto { overflow-wrap: anywhere; }
+  & .item-fin { white-space: nowrap; }
+}
 .franja-vacia { padding: 0 var(--pantalla-margen); color: var(--texto-tenue); }
 
 /* en el teléfono, la lista de borde a borde y sin aire propio; en cada aviso, lo que se aprieta en el alto táctil (--tactil):
-   el título, de una línea, con su texto al medio (si se parte, crece), y la fila de las acciones, cada una un blanco de
-   ese alto. Lo de en medio (qué pasa, qué hacer) se lee: va como está. Sin acciones, abajo el mismo aire que arriba */
+   el título, de una línea, con su texto al medio (si se parte, crece), la fila que lleva a su lugar y las celdas del pie.
+   Los demás datos se leen: en el alto de la letra. Sin pie, abajo el mismo aire que arriba */
 .angosto {
   .franja-lista { width: 100%; max-width: none; padding: 0; border-inline: 0; }
-  .franja-aviso { padding: 0 var(--pantalla-margen); }
-  .franja-aviso:not(:has(.franja-aviso-acc)) { padding-bottom: var(--barra-pad-y); }
+  .franja-aviso { padding-top: 0; }
+  .franja-aviso:not(:has(> .botonera)) { padding-bottom: var(--barra-pad-y); }
   .franja-aviso-tit { box-sizing: border-box; min-height: var(--tactil); padding-block: var(--barra-pad-y); }
-  .franja-aviso-acc { margin-top: 0; }
-  .franja-boton { display: inline-flex; align-items: center; min-height: var(--tactil); }
+  .franja-dato:not([data-accion]) { padding-block: var(--e-1); line-height: inherit; }
+  .franja-aviso > .botonera > .boton { min-height: var(--tactil); }
 }
 
 /* el punto, donde la franja no se ve: dentro del botón que la muestra, después de lo suyo */
@@ -4817,6 +4782,15 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
 .pulso-clase { text-align: center; }
 .pulso-clase .i { line-height: 1; }
 
+/* cuántas de sus tareas llevaba revisadas cada agente: tenue; el que las revisó todas, en su tono. Un clic abre «tareas › barrido» */
+.pulso-cobertura {
+  color: var(--texto-tenue);
+  text-decoration: none;
+  cursor: pointer;
+
+  &:hover { text-decoration: underline; }
+}
+
 /* entre un grupo (decidir, tareas, hecho, fuentes) y el siguiente, aire: se separan por su forma, sin líneas */
 .pulso-grupo + .pulso-grupo { margin-top: var(--e-2); }
 
@@ -4881,6 +4855,7 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
 .pulso-pasada.sin-cambios .pulso-quien { color: var(--texto-tenue); }
 .pulso-pasada.sin-cambios .pulso-cab > * { flex: none; }
 .pulso-pasada.sin-cambios .pulso-cab > .pulso-tenue { flex: 0 1 auto; min-width: 0; }
+.pulso-pasada.sin-cambios > .pulso-cambio { margin-left: calc(var(--item-ranura) + var(--item-texto-sangria)); }
 .pulso-sin { color: var(--texto-tenue); }
 .pulso-cab .pulso-sin::before,
 .pulso-cab .pulso-sin + .pulso-tenue::before,
@@ -5038,13 +5013,14 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
   .jornada-fila { visibility: hidden; }
 }
 
-/* «tareas › rutinas» (componentes/rutinas.ts), en la página y en el catálogo: una sección por estado, con las cabeceras de la barra
-   de hilos: del alto de las filas con línea, de borde a borde; tras una plegada, sin aire ni línea arriba */
-.lista-rutinas {
+/* «tareas › rutinas» (componentes/rutinas.ts), en la página y en el catálogo, y «tareas › barrido» (componentes/barrido.ts): una
+   sección por estado, con las cabeceras de la barra de hilos: del alto de las filas con línea, de borde a borde; tras una plegada,
+   sin aire ni línea arriba */
+:is(.lista-rutinas, .lista-barrido) {
   & > .filtros { margin: .5lh var(--pantalla-margen); }
   & .vacio { padding-inline: var(--pantalla-margen); }
 }
-.grupo-rutinas {
+:is(.grupo-rutinas, .grupo-barrido) {
   & > .item.cabecera { box-sizing: border-box; height: calc(var(--pantalla-barra-alto) + 1px); padding-block: var(--barra-pad-y); border-block: var(--borde); }
   & + & { margin-top: .4em; }
   &:has(> .item.cabecera:last-child) + & { margin-top: 0; }
@@ -5241,19 +5217,6 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
 .tac-doc {
   max-height: 22lh;
   overflow: auto;
-  white-space: normal;
-
-  & :is(h1, h2, h3, h4, h5) { margin: var(--e-1) 0 0; color: var(--texto); font-size: inherit; font-weight: normal; text-transform: none; }
-  & :is(h1, h2, h3, h4, h5):first-child { margin-top: 0; }
-  & :is(p, ul, ol, table, pre, blockquote) { margin: 0 0 var(--e-1); }
-  & > :last-child { margin-bottom: 0; }
-  & :is(b, strong) { color: var(--texto); font-weight: normal; }
-  & :is(ul, ol) { padding-left: var(--h-2); }
-  & pre { white-space: pre-wrap; }
-  & img { max-width: 100%; }
-  & table { display: block; overflow-x: auto; border-collapse: collapse; }
-  & :is(td, th) { padding: 0 var(--h-1); border: var(--borde); vertical-align: top; }
-  & blockquote { padding-left: var(--h-1); border-left: var(--borde); color: var(--texto-tenue); }
 }
 /* las filas de una parte, de borde a borde como en Hacer: salen del sangrado de lo desplegado */
 .tac-filas > .item {
@@ -5383,6 +5346,158 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
 
 }
 @layer vistas {
+/* La prosa: un texto para leer con calma. Letra con serifa y más grande, renglones holgados, un ancho de lectura y
+   centrada; el markdown bien dibujado, con los colores de los tokens. La comparten la lectura de un hilo (web/lectura.ts,
+   lectura.css: la respuesta del agente) y el visor de documentos en modo lectura (web/carpeta.ts: el documento, con sus
+   comentarios; en el modo foco, de entrada): un cambio aquí cambia los dos. Fuera del modo
+   lectura, un documento se ve con md.css. `.prosa` es el bloque (la letra, el ancho);
+   `.prosa-md`, lo que hay adentro cuando es markdown. Medidas en tokens.css (--prosa-…). scripts/navegador.mjs la junta en
+   src/telar/web/marco.css. */
+
+.prosa {
+  max-width: var(--prosa-ancho);
+  margin-inline: auto;
+  color: var(--fg);
+  font-family: var(--serifa);
+  font-size: var(--prosa-tam);
+  line-height: var(--prosa-alto);
+}
+
+.prosa-md {
+  & p { margin: 0 0 1.1em; }
+  & h1,
+  & h2,
+  & h3,
+  & h4 { margin: 1.8em 0 .6em; color: var(--violeta); font-weight: 600; line-height: 1.3; text-transform: none; }
+  & > h1:first-child,
+  & > h2:first-child,
+  & > h3:first-child { margin-top: 0; }
+  & h1 { font-size: 1.5em; }
+  & h2 { font-size: 1.3em; }
+  & h3 { font-size: 1.1em; }
+  & strong { color: var(--fg); font-weight: 700; }
+  & em { font-style: italic; }
+  /* una dirección larga se parte donde sea: entera no cabe en un teléfono, y lo que queda fuera no se puede tocar */
+  & a { color: var(--azul); overflow-wrap: anywhere; }
+  & ul,
+  & ol { margin: 0 0 1.1em; padding-left: 1.4em; }
+  & li { margin: .3em 0; }
+  & blockquote { margin: 1em 0; padding-left: 1em; border-left: 2px solid var(--violeta); color: var(--dim); }
+  /* en una cita, la negrita pesa pero no se enciende: en el tenue de la cita, no en el del texto */
+  & blockquote strong { color: inherit; }
+  & hr { margin: 2em 0; border: 0; border-top: var(--borde); }
+
+  & code {
+    padding: 0 .25em;
+    background: var(--bg-barra);
+    color: var(--cian);
+    font-family: var(--letra), iconos, monospace;
+    font-size: .82em;
+  }
+
+  & pre {
+    overflow-x: auto;
+    margin: 0 0 1.1em;
+    padding: .8em 1em;
+    background: var(--bg-barra);
+    line-height: 1.5;
+
+    & code { padding: 0; background: none; }
+  }
+
+  & table {
+    margin: 0 0 1.1em;
+    border-collapse: collapse;
+    font-size: .9em;
+  }
+
+  & th,
+  & td {
+    padding: .3em .7em;
+    border: var(--borde);
+    text-align: left;
+  }
+
+  & th { color: var(--violeta); font-weight: 600; }
+  & img { max-width: 100%; }
+}
+
+/* un documento (web/markdown.ts): sus bloques de código, pegados a lo que sigue, como en su otro modo (md.css) */
+.md.prosa-md pre { margin: 0; line-height: inherit; }
+
+/* Un documento (web/markdown.ts, `caja`): el markdown de un archivo o de un texto largo, con el formato del visor, en todos
+   los lugares que muestran uno: el visor (documento.css), la barra de la derecha de un hilo (marco.css, #lado), los detalles
+   del dashboard y los comentarios. La letra es la de la página; los títulos, por color y no por tamaño. En modo lectura el
+   mismo documento lo dibuja la prosa (prosa.css, `.md.prosa.prosa-md`). El de la conversación (conversacion.css,
+   `.cuerpo.md`) tiene sus reglas, las de la terminal.
+
+   Va sin @scope y con poco peso (el `:where`), después de la prosa y antes de las pantallas: lo que un lugar ajusta (menos aire
+   donde es angosto, un alto tope) lo dice su hoja, en su contenedor, sin repetir nada de esto. scripts/navegador.mjs la junta
+   en src/telar/web/marco.css. */
+
+.md:where(:not(.cuerpo)) { white-space: normal; overflow-wrap: anywhere; }
+
+/* en una tabla angosta no se parte una palabra a la mitad («Estad-o»): si no cabe, la tabla se corre de lado */
+.md:where(:not(.cuerpo)) :is(td, th) { overflow-wrap: break-word; }
+.md:where(.prosa-md) table { display: block; overflow-x: auto; }
+
+/* dentro de otra cosa (una sección, un comentario), sin el aire de abajo de su último bloque: ese es de quien lo contiene */
+.md:where(:not(.cuerpo, .doc-contenido)) > :last-child { margin-bottom: 0; }
+
+.md:where(:not(.prosa-md, .cuerpo)) {
+  max-width: 90ch;
+
+  & > :first-child { margin-top: 0; }
+
+  & p,
+  & ul,
+  & ol { margin: 1em 0; }
+  & ul,
+  & ol { padding-left: 40px; }
+  & :is(ul, ol) :is(ul, ol) { margin-block: 0; }
+  & blockquote { margin: 1em 40px; }
+
+  & h1,
+  & h2,
+  & h3 {
+    margin: var(--e-3) 0 var(--e-1);
+    color: var(--amarillo);
+    font-size: var(--t-normal);
+    font-weight: bold;
+    text-transform: none;
+  }
+  & h4,
+  & h5,
+  & h6 { font-weight: bold; text-transform: none; }
+
+  & code { color: var(--cian); font: inherit; }
+
+  /* un bloque de código (un diagrama, una tabla de texto) no se parte: se corre de lado */
+  & pre {
+    margin: 0;
+    overflow-x: auto;
+    padding: var(--e-1) var(--h-1);
+    border: var(--borde);
+    font: inherit;
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+
+  & table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+
+  & td,
+  & th {
+    padding: 0 var(--h-1);
+    border: var(--borde);
+  }
+
+  & img { max-width: 100%; }
+}
+
 /* El marco de la página de telar en el navegador (src/telar/web/indice.html): arriba la cabecera, de lado a
    lado; abajo la barra de hilos a la izquierda y los marcos (el dashboard, un hilo) a la derecha. Los colores, del
    tema puesto (tokens.css, temas.css).
@@ -5675,7 +5790,7 @@ body.angosto #barra { grid-row: 2; }
   & .lado-acciones a, & .lado-sec a { cursor: pointer; }
   & .lado-sec { margin: var(--e-1) 0; border-top: var(--borde); padding-top: var(--e-1); }
   & .lado-sec > summary { cursor: pointer; color: var(--violeta); }
-  & pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  & pre:not(.md *) { white-space: pre-wrap; overflow-wrap: anywhere; }
 
   /* las hojas (la ficha de un agente, las notas, los códigos, el contexto): sus pestañas (componentes/pestanas.ts),
      arriba y de borde a borde como la barra de al lado, con menos aire por pestaña (la barra es angosta: las que no
@@ -6204,7 +6319,6 @@ dialog.web-instruccion {
   /* una fila tenue que solo trae texto (con su code, b, a o em) es un párrafo: se lee de corrido y se parte en
      líneas; como flex, cada pedazo de texto era una columna aparte («Lee tu ⎵ gws») y lo largo se salía */
   .fila.dim:not(:has(> :not(code, b, a, em, i, strong))) { display: block; white-space: normal; }
-  .tecla { flex: none; width: 3ch; color: var(--dim); }
   .hora { flex: none; color: var(--dim); }
   .pasada, .pasada .que { color: var(--dim); }
   .proxima .que, .proxima .hora { color: var(--fg); font-weight: bold; }
@@ -6230,8 +6344,6 @@ dialog.web-instruccion {
   .destino { color: var(--magenta); }
   .at { flex: none; width: 1ch; } .at.trabajando { color: var(--azul); } .at.espera { color: var(--amarillo); } .at.termino { color: var(--verde); }
   .nombre { min-width: 20ch; }
-  .md-pag p { margin: 0; white-space: normal; } .md-pag ul { margin: 0; padding-left: 2ch; }
-  .md-pag code, .texto-pag code { color: var(--verde); }
   /* el esquema de colores de su página (que no declara uno): si no coincide con el de la página de telar (oscuro),
      el navegador le pone un fondo opaco, blanco, y el lienzo deja de ser transparente */
   .lienzo { display: block; width: 100%; border: 0; margin: 0 0 1lh; background: transparent; color-scheme: normal; }
@@ -6254,11 +6366,6 @@ dialog.web-instruccion {
      que decore ocupa lugar (bordes → outline o sombra; teclas en video inverso). */
   #dia, #dia * { font-size: inherit !important; letter-spacing: 0 !important; }
   small, code, kbd, button, input, b, i { font: inherit; }
-  /* una tecla: marco fino y borde de abajo más grueso, como una tecla de verdad. El marco
-     es outline y sombra (no ocupa lugar) y el relleno es medio carácter por lado: la tecla
-     ocupa exactamente dos celdas y la grilla no se corre. */
-  kbd { padding: 0 .5ch; color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent);
-        outline: 1px solid var(--linea); outline-offset: -1px; box-shadow: inset 0 -2px 0 var(--linea); }
 
 
   .bloque { margin: 1lh 0 0; }
@@ -6332,19 +6439,19 @@ dialog.web-instruccion {
   .acciones-t .atajo { gap: 1ch; }
   .pasar { display: inline-flex; gap: 1ch; } .pasar a { color: var(--c); cursor: pointer; } .pasar a:hover { text-decoration: none; color: var(--fg); }
   .acciones-t .atajo.principal span { color: var(--c); font-weight: bold; }
-  .acciones-t .atajo.principal kbd { outline-color: var(--c); box-shadow: inset 0 -2px 0 var(--c); color: var(--c); }
+  .acciones-t .atajo.principal { --tecla-tinta: var(--c); --tecla-linea: var(--c); }
   #tareas-mas { color: var(--c); padding: 0 1ch; }
 
   .subcab { display: flex; gap: 0 2ch; align-items: baseline; flex-wrap: wrap; margin: 0 0 1lh; --c: var(--violeta); }
   .subcab b { color: var(--fg); } .subcab .der { display: flex; gap: 0 3ch; margin-left: auto; }
 
-  /* el atajo: uno solo en todo el dashboard. Tecla y nombre; al pasar el mouse, los dos
+  /* el atajo: uno solo en todo el dashboard. Tecla (componentes/tecla.ts) y nombre; al pasar el mouse, los dos
      toman el color de su sección (--c) */
   .atajo { display: inline-flex; gap: 1ch; align-items: baseline; color: var(--fg); white-space: nowrap; cursor: pointer; }
   .atajo:hover { color: var(--c, var(--azul)); text-decoration: none; }
-  .atajo:hover kbd { color: var(--c, var(--azul)); outline-color: var(--c, var(--azul)); box-shadow: inset 0 -2px 0 var(--c, var(--azul)); }
+  .atajo:not(.pista):hover { --tecla-tinta: var(--c, var(--azul)); --tecla-linea: var(--c, var(--azul)); }
   .atajo.pista { color: var(--dim); cursor: default; }
-  .atajo.pista:hover, .atajo.pista:hover kbd { color: var(--dim); outline-color: var(--linea); box-shadow: inset 0 -2px 0 var(--linea); }
+  .atajo.pista:hover { --tecla-tinta: var(--dim); color: var(--dim); }
   .sec .acciones { margin-left: auto; display: flex; flex-wrap: wrap; gap: 0 3ch; text-transform: none; font-weight: normal; }
   .sec .leyenda { color: var(--dim); }
 
@@ -6411,7 +6518,7 @@ dialog.web-instruccion {
   #tareas-t-cuenta { color: var(--dim); }
   /* por proyecto, en secciones (vista.ts, `ponerTareas`): las cabeceras y sus separadores son los de seccion.css. En sus
      filas, el proyecto no se repite: lo dice la cabecera */
-  :is(#tareas-t, .grupo-rutinas) > .item.cabecera, .rutina > .item-debajo { box-sizing: border-box; }
+  :is(#tareas-t, .grupo-rutinas, .grupo-barrido) > .item.cabecera, :is(.rutina, .barrido-tarea) > .item-debajo { box-sizing: border-box; }
   /* los hitos de cada proyecto (cobertura.ts), bajo su cabecera, en las columnas de las filas, con aire arriba y abajo */
   #tareas-t > :not(.hito) + .item.hito { margin-top: .5lh; }
   #tareas-t > .item.hito:not(:has(+ .hito)) { margin-bottom: .5lh; }
@@ -6869,29 +6976,13 @@ dialog.web-instruccion {
     padding-inline-start: calc(var(--item-ranura) + var(--item-texto-sangria) + var(--item-pad-x) - var(--pantalla-margen)); }
   .det-r .det-mas.queda[open] > summary { display: block; }
   .det-pie { margin-top: var(--e-3); color: var(--texto-tenue); }
-  /* el documento, con la prosa compartida (prosa.css: la del visor y la lectura de un hilo), entero y de corrido: otro
-     registro, con su letra y su tamaño, como la ficha de una lectura (leer.css). El dashboard le pone un solo tamaño a todo
-     lo suyo (dia.css); aquí se le devuelve el de la prosa, y su código va en el de telar */
-  #proy-det .det-doc { padding-block: var(--e-3); font-size: var(--prosa-tam) !important; }
-  #proy-det .det-doc code { font-family: var(--letra), iconos, monospace; font-size: var(--tam) !important; }
-  /* sus títulos, los de la prosa: el dashboard pone a los suyos en mayúsculas, con su margen (dia.css, `h2`), y esta capa
-     le gana a la de prosa.css */
-  #proy-det .det-doc :is(h1, h2, h3, h4) { margin: 1.8em 0 .6em; font-weight: 600; text-transform: none; }
-  #proy-det .det-doc > :first-child { margin-top: 0; }
-  /* lo que el resumen trae del README (sus textos) y la ficha de «ahora»: el markdown en la grilla del dashboard, con su
-     interlineado, líneas de un píxel y lo que importa por color, no por peso ni tamaño */
-  .proy-readme { white-space: normal; padding-top: var(--e-1); border-top: var(--borde); }
-  .det-md table { display: block; overflow-x: auto; }
-  .det-md h5 { margin: var(--e-2) 0 0; color: var(--texto-tenue); font-weight: normal; }
-  :is(.proy-readme, .det-md) :is(h1, h2, h3, h4) { margin: var(--e-2) 0 0; color: var(--texto); font-weight: normal; text-transform: none; }
-  :is(.proy-readme, .det-md) :is(p, ul, ol, table, pre, blockquote) { margin: 0 0 var(--e-1); }
-  :is(.proy-readme, .det-md) :is(b, strong) { color: var(--texto); font-weight: normal; }
-  :is(.proy-readme, .det-md) table { border-collapse: collapse; }
-  :is(.proy-readme, .det-md) :is(td, th) { padding: 0 var(--h-1); border: var(--borde); vertical-align: top; }
-  :is(.proy-readme, .det-md) pre { white-space: pre-wrap; }
-  :is(.proy-readme, .det-md) img { max-width: 100%; }
-  :is(.proy-readme, .det-md) blockquote { padding-left: var(--h-1); border-left: var(--borde); color: var(--texto-tenue); }
-  :is(.proy-readme, .det-md) :is(ul, ol) { padding-left: var(--h-2); }
+  /* el documento, entero y de corrido, como en el visor (md.css). En su modo lectura, con la letra y el tamaño de la prosa
+     (prosa.css): el dashboard le pone un solo tamaño a todo lo suyo (dia.css); aquí se le devuelve, y su código va en el de
+     telar */
+  #proy-det .det-doc { padding-block: var(--e-1); }
+  #proy-det .det-doc.prosa { padding-block: var(--e-3); font-size: var(--prosa-tam) !important; }
+  #proy-det .det-doc.prosa code { font-size: var(--tam) !important; }
+  .recorte h5 { margin: var(--e-2) 0 0; color: var(--texto-tenue); font-weight: normal; }
   /* el tablero (proyectos.ts, tablero-campo.ts): en lugar de las filas, bajo la misma barra, una columna por cada valor
      de un campo, lado a lado, del alto de la pantalla y corriendo de lado si no caben; cada una con su nombre y cuántas
      lleva arriba (queda al bajar) y sus tarjetas, que son ítems de la lista (item.css). Sin esquinas: la columna es una
@@ -6951,7 +7042,7 @@ dialog.web-instruccion {
 }
 
 /* El detalle de la tarea elegida, a la derecha de la lista de «tareas» (vistas/dashboard/lado-tarea.ts). Dos columnas como
-   las de proyectos (proyectos.css: su cabecera, `.det-cab`; su markdown, `.det-md`; sus secciones, `.det-r`), con la lista
+   las de proyectos (proyectos.css: su cabecera, `.det-cab`; su markdown, el del visor, md.css; sus secciones, `.det-r`), con la lista
    corriendo con la pantalla y el pie de la elegida abajo de las dos (dia.css, `#tareas-pie`). */
 
 @scope (.v-dia) {
@@ -6981,7 +7072,6 @@ dialog.web-instruccion {
   .lado-cuerpo { padding: 0 var(--pantalla-margen) var(--e-3); }
   .lado-cuerpo > .det-r:first-child { margin-top: var(--e-1); }
   .lado-cuerpo :is(.vacio) { padding: 0; box-shadow: none; }
-  .lado-cuerpo .det-md > :last-child { margin-bottom: 0; }
   .lado-sub, .lado-item .dim { color: var(--texto-tenue); }
   /* los campos: cada uno entero, en las líneas que ocupe (el hecho que la cierra es una frase), con el interlineado del texto
      y sin su candado: aquí ninguno se cambia */
@@ -8037,8 +8127,7 @@ body.solo-archivo .v-documento .doc-barra [data-accion="doc-cerrar"] { display: 
   .doc-cuerpo:has(> article.con-iframe) { display: flex; flex-direction: column; }
   article.con-iframe { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 
-  /* el markdown de siempre, en la letra de la página; en modo lectura lo dibuja la prosa (prosa.css, `.prosa-md`) */
-  .md { overflow-wrap: anywhere; }
+  /* el documento, con el formato de todos (md.css); en modo lectura lo dibuja la prosa (prosa.css, `.prosa-md`) */
   .md.prosa { padding-block: var(--e-3) var(--e-3); }
 
   /* en modo lectura, la columna centrada en la ventana entera, como si la barra no estuviera; si no cabe sin taparse con
@@ -8047,45 +8136,6 @@ body.solo-archivo .v-documento .doc-barra [data-accion="doc-cerrar"] { display: 
     margin-left: max(0px, min((100cqw - var(--prosa-ancho)) / 2 - var(--pantalla-margen),
       100cqw - var(--doc-lado-ocupa) - 2 * var(--pantalla-margen) - var(--prosa-ancho)));
     margin-right: auto;
-  }
-
-  .md:not(.prosa-md) {
-    max-width: 90ch;
-
-    & > :first-child { margin-top: 0; }
-
-    & h1,
-    & h2,
-    & h3 {
-      margin: var(--e-3) 0 var(--e-1);
-      color: var(--amarillo);
-      font-size: var(--t-normal);
-    }
-
-    & code { color: var(--cian); font: inherit; }
-
-    /* un bloque de código (un diagrama, una tabla de texto) no se parte: se corre de lado */
-    & pre {
-      overflow-x: auto;
-      padding: var(--e-1) var(--h-1);
-      border: var(--borde);
-      white-space: pre;
-      overflow-wrap: normal;
-    }
-
-    & table {
-      display: block;
-      overflow-x: auto;
-      border-collapse: collapse;
-    }
-
-    & td,
-    & th {
-      padding: 0 var(--h-1);
-      border: var(--borde);
-    }
-
-    & img { max-width: 100%; }
   }
 
   /* los comentarios, en el texto: comentarios.css (los mismos en la lectura de un hilo) */
@@ -8559,8 +8609,6 @@ body.solo-archivo .v-documento .doc-barra [data-accion="doc-cerrar"] { display: 
     overflow-wrap: anywhere;
 
     & p { margin: 0 0 var(--e-1); }
-    & p:last-child { margin-bottom: 0; }
-    & code { color: var(--cian); font: inherit; }
   }
 
   .coment-campo {
@@ -8613,9 +8661,7 @@ body.solo-archivo .v-documento .doc-barra [data-accion="doc-cerrar"] { display: 
   code { color: var(--cian); font: inherit; }
 
   .resumen {
-    max-width: 90ch;
     margin-top: var(--e-2);
-    overflow-wrap: anywhere;
   }
 
   .campos {
@@ -9050,15 +9096,8 @@ dialog.ventana-dialogo.ventana-imagen {
   .prosa,
   .texto-com { line-height: 1.65; }
 
-  .prosa {
-    & p { margin: 0 0 1.05em; }
-    & p:last-child, & ul:last-child { margin-bottom: 0; }
-    & ul { margin: 0 0 1.05em; padding-left: 1.3em; }
-    & li { margin: .25em 0; }
-    & b { font-weight: 700; }
-    & i { font-style: italic; }
-    & code { color: var(--cian); font-family: var(--letra), monospace; }
-  }
+  /* el documento es el de la prosa (prosa.css), del ancho y del tamaño de esta columna */
+  .prosa { max-width: none; font-size: inherit; }
 
   /* lo que el curador anota para ti: su cabecera en el color de su carril, y la raya en el aire de al lado del texto */
   .anotacion {
@@ -9102,7 +9141,6 @@ dialog.ventana-dialogo.ventana-imagen {
   .cuando-com { color: var(--dim); }
   .texto-com { overflow-wrap: anywhere; }
   .texto-com p { margin: 0 0 .6em; }
-  .texto-com p:last-child { margin: 0; }
 
   /* lo que ya se respondió, en una ficha de antes */
   .anotado { color: var(--verde); overflow-wrap: anywhere; }
@@ -9167,13 +9205,6 @@ dialog.ventana-dialogo.ventana-imagen {
     font-family: var(--serifa);
     line-height: 1.6;
     overflow-wrap: break-word;
-
-    & p { margin: 0 0 .7em; }
-    & ul { margin: 0 0 .7em; padding-left: 1.2em; }
-    & li { margin: .2em 0; }
-    & b { font-weight: 700; }
-    & i { font-style: italic; }
-    & code { color: var(--cian); font-family: var(--letra), monospace; }
   }
 
   .seguir-leyendo { display: inline-block; margin-bottom: .2lh; }
@@ -10413,8 +10444,9 @@ body.catalogo {
      plegadas, cada una del ancho de una barra plegada; el «‹ hilos» del teléfono, a la vista. A pantalla completa, la barra
      plegada mide lo suyo */
   .muestra.cat-franja { align-self: start; margin-bottom: var(--e-3); border: var(--borde); }
-  .muestra.cat-franja-alta { align-self: start; min-height: 52lh; margin-bottom: var(--e-3); border: var(--borde); }
+  .muestra.cat-franja-alta { align-self: start; min-height: 64lh; margin-bottom: var(--e-3); border: var(--borde); }
   .muestra.cat-franja-alta .franja-lista { width: 100%; max-height: none; }
+  .cat-franja-sola .franja-lista { position: static; width: 100%; max-width: none; max-height: none; border: 0; }
   .cat-franja-filas { padding-top: .5em; }
   .cat-franja-plegadas { display: flex; gap: var(--h-2); padding: var(--e-1) var(--h-1); }
   .cat-franja-plegadas > div { width: 5ch; border: var(--borde); }
@@ -10440,7 +10472,6 @@ body.catalogo {
   .modos-tabla.dos { grid-template-columns: minmax(18ch, max-content) minmax(0, 1fr); }
   .modos-tabla.cinco { grid-template-columns: minmax(14ch, max-content) repeat(4, minmax(0, 1fr)); }
   .modos-tabla > b { color: var(--titulo); font-weight: normal; }
-  .modos-tabla kbd { font: inherit; color: var(--texto); }
   .modos-config { margin: var(--e-1) 0; padding: var(--e-1) var(--h-2); color: var(--texto-tenue); background: var(--bg-barra); border-left: 2px solid var(--linea); white-space: pre; }
   .modos-pagina { display: flex; flex-direction: column; min-height: 100vh; }
   .modos-cuerpo { display: grid; flex: 1; grid-template-columns: minmax(240px, 22vw) minmax(0, 1fr); }

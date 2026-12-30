@@ -21,9 +21,7 @@
   code { color: var(--cian); font: inherit; }
 
   .resumen {
-    max-width: 90ch;
     margin-top: var(--e-2);
-    overflow-wrap: anywhere;
   }
 
   .campos {

@@ -122,7 +122,7 @@ const LISTA = [
 
 // 6. es una subpestaña de tareas: tras la lista de las pendientes, con su ícono y su globo, y la barra de tareas
 {
-    assert.deepEqual(E.SUBPESTANAS.tareas.map(x => x[1]), ['pendientes', 'esperando', 'rutinas']);
+    assert.deepEqual(E.SUBPESTANAS.tareas.map(x => x[1]), ['pendientes', 'esperando', 'rutinas', 'barrido']);
     assert.equal(E.SECCION_DE_PANTALLA.esperando, 'tareas');
     assert.ok(E.ICONO_VISTA.esperando[0]);
     assert.deepEqual(E.BARRA_DE.esperando, ['tareas', 'cian']);

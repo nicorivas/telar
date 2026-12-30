@@ -6,7 +6,7 @@ import * as cli from '../../cli';
 import type { Abierto } from '../../web/barra-unica';
 import { esc } from '../../estilo';
 import { modelo } from '../../modelo';
-import { mdSimple } from './pagina';
+import { caja } from '../../web/markdown';
 import type { Accion, EnBarra, Pantalla, Tablero } from './pantalla';
 import type { AccionDePantalla } from '../../componentes/pantalla';
 import { I } from '../../web/iconos';
@@ -136,7 +136,7 @@ export class PantallaSecciones implements Pantalla {
                 h.push(`<div class="herr dim">› ${esc(m.texto)}</div>`);
             } else {
                 h.push(`<div class="msg ${m.quien}"><div class="quien">${m.quien === 'usuario' ? 'tú' : 'agente'}`
-                    + `<span class="dim"> ${esc(hora)}</span></div><div class="md-pag">${mdSimple(m.texto)}</div></div>`);
+                    + `<span class="dim"> ${esc(hora)}</span></div>${caja(m.texto, { ajeno: true, saltos: true })}</div>`);
             }
         }
         this.t.pintar(h, barra);

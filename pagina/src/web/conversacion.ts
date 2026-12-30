@@ -292,7 +292,8 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
             const buscado = comparable(pendiente.texto);
             const llego = (d.turnos ?? []).some(t => t.some(m => m.quien === 'usuario' && comparable(m.texto ?? '').includes(buscado)));
             if (llego) pendiente = null;
-            else if (Date.now() - pendiente.desde > ESPERA_CASILLA) decir('cola', 'en su casilla; todavía no aparece (si el agente está trabajando, lo lee al terminar)');
+            // (si ya se sabe que quedó en su casilla, y por qué, eso se queda)
+            else if (pendiente.estado === 'enviando' && Date.now() - pendiente.desde > ESPERA_CASILLA) decir('cola', 'en su casilla; todavía no aparece (si el agente está trabajando, lo lee al terminar)');
         }
         const firma = JSON.stringify(d);
         if (firma === ultimo) return;
@@ -438,7 +439,7 @@ export function montar(raiz: HTMLElement, { hilo, maquina }: RutasVista, o: Opci
         const x = await canal.enviar(t);
         if (pendiente === mio) {
             if ('error' in x) { pendiente = null; ponerPendiente(); return x; }
-            if (x.porBus) decir('cola', x.dicho);
+            if (x.enCasilla) decir('cola', x.dicho);
         }
         // ya se está abriendo: el aviso de cerrado sobra
         if (loAbre && !('error' in x)) raiz.querySelector('.dormido')?.remove();

@@ -2,12 +2,12 @@
 // un enlace, copiar, convertir markdown, y mostrar algo a la derecha (un hilo, una carpeta, una orden `telar.*`).
 // Lo de mostrar lo sabe src/navegador/app.ts, que lo pone al arrancar (`usarNavegacion`).
 
-import MarkdownIt from 'markdown-it';
 
 import * as cli from '../cli';
 import { modelo } from '../modelo';
 import { abrir as abrirPestana } from './abrir';
 import * as interfaz from './interfaz';
+import { destinoDe, dibujar } from './markdown';
 import * as portapapeles from './portapapeles';
 
 /** Un ítem de un menú para elegir. `separador`: un título de grupo, no se elige. */
@@ -134,11 +134,17 @@ export async function pedirCopiar(texto: string, pide: string, listo: () => bool
     return false;
 }
 
-const md = new MarkdownIt({ html: false, linkify: true });
-/** Markdown a HTML (sin el HTML que traiga: se escapa). */
-export const markdown = (texto: string): string => md.render(texto);
-/** Markdown de una línea (el valor de un dato), sin párrafo alrededor. */
-export const markdownLinea = (texto: string): string => md.renderInline(texto);
+/** Un markdown que no se comenta (el cuerpo de un comentario, el porqué de una conexión), dibujado como todos
+ *  (web/markdown.ts). */
+export const markdown = (texto: string): string => dibujar(texto, { sinLineas: true });
+
+/** Abre un enlace escrito en un documento cuya carpeta es `base` (web/markdown.ts, `destinoDe`): una dirección, en otra
+ *  pestaña; un archivo, en el visor. */
+export async function abrirDeDocumento(href: string, base = ''): Promise<void> {
+    const d = destinoDe(href, base);
+    if (d && 'afuera' in d) await abrirExterno(d.afuera);
+    else if (d) await abrirArchivo(d.archivo);
+}
 
 // ── mostrar algo a la derecha: lo sabe la página (src/navegador/app.ts) ──
 

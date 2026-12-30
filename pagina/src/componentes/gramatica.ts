@@ -52,7 +52,7 @@ export const REDONDO: Variable[] = [
         que: 'Lo que hay de algo, de nada a todo, de a cuartos. Es la única variable de cantidad.',
         valores: [
             { clave: 'aro', nombre: 'aro', dice: 'falta', sirve: ['te toca: falta lo tuyo (te espera)', 'por hacer', 'detenido, pausado, sin conexión'], dibujo: [{ lleno: 0 }] },
-            { clave: 'parte', nombre: 'en parte', dice: 'cuánto', sirve: ['cuánto importa (la prioridad)', 'cuánto avanzó, cuánto queda'], dibujo: [{ lleno: .25 }, { lleno: .5 }, { lleno: .75 }] },
+            { clave: 'parte', nombre: 'en parte', dice: 'cuánto', sirve: ['cuánto importa (la prioridad)', 'cuánto avanzó, cuánto queda', 'quedó a medias: escrito y sin mandar'], dibujo: [{ lleno: .25 }, { lleno: .5 }, { lleno: .75 }] },
             { clave: 'lleno', nombre: 'lleno', dice: 'hay', sirve: ['algo pasa ahora (trabajando)', 'hecho, completo', 'encendido, conectado'], dibujo: [{}] },
         ],
     },
@@ -70,8 +70,8 @@ export const REDONDO: Variable[] = [
         que: 'Cómo se junta con otros círculos: de a dos en una figura, o varios en fila. Lo que dice una figura sale de su relación y de lo que dice cada parte: dentro de un aro, un punto lo señala, algo lleno es su contenido, otro aro lo hace contenedor.',
         valores: [
             { clave: 'sola', nombre: 'sola', dice: 'en sí', sirve: ['lo que la cosa es, sin otra'], dibujo: [{}] },
-            { clave: 'centro', nombre: 'dentro: un punto', dice: 'señalado', sirve: ['el elegido entre varios (una opción marcada)', 'el que está puesto: el modo, el tema'], dibujo: [{ figura: 'centro' }] },
-            { clave: 'diana', nombre: 'dentro: algo lleno', dice: 'con contenido', sirve: ['terminó y dejó algo que ver', 'tiene algo adentro: un borrador, un adjunto'], dibujo: [{ figura: 'diana' }] },
+            { clave: 'centro', nombre: 'dentro: un punto', dice: 'señalado', sirve: ['el elegido entre varios (una opción marcada)', 'elegir: una decisión que te espera', 'el que está puesto: el modo, el tema'], dibujo: [{ figura: 'centro' }] },
+            { clave: 'diana', nombre: 'dentro: algo lleno', dice: 'con contenido', sirve: ['terminó y dejó algo que ver', 'tiene algo adentro: un adjunto'], dibujo: [{ figura: 'diana' }] },
             { clave: 'doble', nombre: 'dentro: otro aro', dice: 'contenedor', sirve: ['un lugar que contiene: una máquina, un grupo, un espacio'], dibujo: [{ figura: 'doble' }] },
             { clave: 'enlace', nombre: 'cruce', dice: 'comparte', sirve: ['lo ven otros (público)', 'lo mismo en dos lugares (abierto en dos, sincronizado)'], dibujo: [{ figura: 'enlace' }] },
             { clave: 'serie', nombre: 'serie', dice: 'varios', sirve: ['cuántos de cuántos, cada uno con su llenado', 'varias cosas juntas, cada una con su estado'], dibujo: [{ tam: 'chico' }, { tam: 'chico' }, { tam: 'chico', lleno: 0 }, { tam: 'chico', lleno: 0 }] },
@@ -91,7 +91,7 @@ export const REDONDO: Variable[] = [
         clave: 'color', nombre: 'color', pregunta: '¿de qué tipo es?',
         que: 'El matiz dice la clase. Acompaña a la forma: en blanco y negro, cada forma sigue diciendo lo suyo.',
         valores: [
-            { clave: 'de-estado', nombre: 'de estado', dice: 'qué le pasa', sirve: ['trabajando, te espera, terminó'], dibujo: [{ tono: 'trabajando' }, { lleno: 0, tono: 'espera' }, { figura: 'diana', tono: 'termino' }] },
+            { clave: 'de-estado', nombre: 'de estado', dice: 'qué le pasa', sirve: ['trabajando, te espera, terminó'], dibujo: [{ tono: 'trabajando' }, ...S.CLASES_ESPERA.map(c => de(S.espera(c)))] },
             { clave: 'de-prioridad', nombre: 'de prioridad', dice: 'su prioridad', sirve: ['alta, media, baja'], dibujo: [{ tam: 'chico', tono: 'p1' }, { tam: 'chico', lleno: .5, tono: 'p2' }, { tam: 'chico', lleno: 0, tono: 'p3' }] },
             { clave: 'de-lugar', nombre: 'de lugar o de dueño', dice: 'de dónde o de quién', sirve: ['lo remoto: una máquina, o lo que llegó de otra parte (que un hilo viva en otra va tenue)', 'lo de un agente'], dibujo: [{ figura: 'doble', tono: 'remoto' }, { tono: 'agente' }] },
             { clave: 'de-alerta', nombre: 'de alerta', dice: 'bien, cuidado o mal', sirve: ['algo nuevo, bueno', 'un cuidado', 'falló'], dibujo: [{ tam: 'punto', tono: 'exito' }, { lleno: 0, tono: 'atencion' }, { lleno: 0, tono: 'peligro' }] },
@@ -162,8 +162,10 @@ export interface Derivada { uso: string; conceptos: string[]; dibujo: Trazo[]; p
 
 export const DERIVADAS: Derivada[] = [
     { uso: 'trabajando', conceptos: ['lleno', 'grande', 'de-estado'], dibujo: [de(S.atencion('trabajando'))], por: 'hay: algo pasa ahora', antes: 'un círculo de la letra' },
-    { uso: 'te espera', conceptos: ['aro', 'grande', 'de-estado'], dibujo: [de(S.atencion('espera'))], por: 'falta: lo tuyo', antes: 'una campana' },
-    { uso: 'terminó, sin ver', conceptos: ['diana', 'de-estado', 'pleno'], dibujo: [de(S.atencion('termino'))], por: 'con contenido: dejó algo que ver', antes: 'un visto bueno verde' },
+    { uso: 'te espera: su agente te pregunta algo o te pide permiso', conceptos: ['aro', 'grande', 'de-estado'], dibujo: [de(S.espera('pide'))], por: 'falta: lo tuyo, y su agente está detenido hasta entonces. Una pregunta, un permiso y confiar en una carpeta son una sola: se contestan igual, en su ventana; cuál es lo dice el globo', antes: 'una campana' },
+    { uso: 'te espera: planteó una decisión', conceptos: ['centro', 'de-estado'], dibujo: [de(S.espera('decision'))], por: 'señalado: hay que elegir una de varias; el título va en el globo', antes: 'el aro, un ícono al final de la fila y el título debajo' },
+    { uso: 'te espera: algo escrito sin mandar', conceptos: ['parte', 'grande', 'de-estado'], dibujo: [de(S.espera('escrito'))], por: 'en parte: está escrito y falta mandarlo', antes: 'el aro (o el de trabajando), un ícono al final de la fila y una línea debajo' },
+    { uso: 'te espera: terminó y no has visto su respuesta', conceptos: ['diana', 'de-estado', 'pleno'], dibujo: [de(S.espera('respuesta'))], por: 'con contenido: dejó algo que ver. En el color de lo que terminó', antes: 'un visto bueno verde' },
     { uso: 'terminó, ya visto', conceptos: [], dibujo: [], por: 'nada que decir: la ranura queda vacía (las reglas)', antes: 'el visto bueno, tenue, a la vista siempre' },
     { uso: 'la prioridad', conceptos: ['parte', 'chico', 'de-prioridad'], dibujo: [1, 2, 3].map(p => de(S.prioridad(p))), por: 'cuánto importa; chica, porque acompaña al estado', antes: 'círculos de la letra, del tamaño del estado' },
     { uso: 'crear uno nuevo en una sección', conceptos: [], dibujo: [], por: 'una acción: el + de la letra, sin la palabra; la última de la cabecera de su sección, en el borde derecho (componentes/acciones.ts)', antes: '«+ nuevo» en palabras, en distinto lugar según la cabecera' },
@@ -179,8 +181,8 @@ export const DERIVADAS: Derivada[] = [
     { uso: 'la etapa de un proyecto (su columna)', conceptos: [], dibujo: [], por: 'qué clase de trabajo hay en ella, un ícono de la letra: preparar (la lista), partir (el cohete), desarrollar (las herramientas), cerrar (el paquete: se entrega), cerrado (el doble visto). Cuánto avanzó lo dice el círculo de su fase; la palabra, al pasar y en la tabla extendida', antes: 'la etapa en palabras, en una columna de 11 letras' },
     { uso: 'sin prioridad', conceptos: ['punto'], dibujo: [de(S.prioridad(0))], por: 'está, sin cuánto', antes: 'un punto de la letra' },
     { uso: 'un hilo dormido (su agente se cerró por estar quieto; el ⏎ de su modal o escribirle lo despierta)', conceptos: ['aro', 'grande', 'tenue', 'diana'],
-        dibujo: [de(S.dormido()), de(S.dormido(true))],
-        por: 'falta: detenido, como un proyecto pausado; tenue, porque su agente no corre. Si terminó y no lo has visto, su diana, tenue: lo que dejó se sigue diciendo',
+        dibujo: [de(S.dormido()), de(S.dormido(true)), de(S.espera('decision', true)), de(S.espera('escrito', true))],
+        por: 'falta: detenido, como un proyecto pausado; tenue, porque su agente no corre. Si algo suyo te espera (una respuesta, una decisión, algo escrito), la figura de eso, tenue: lo que dejó se sigue diciendo',
         antes: 'nada: el agente quedaba abierto' },
     { uso: 'en otra máquina', conceptos: ['punto', 'tenue', 'en-ranura'], dibujo: [de(S.remoto())], por: 'solo está, allá; tenue y sin color, porque no es crucial: en la lista destaca solo lo que requiere atención. La ranura dice de qué habla: la primera es la prioridad; la última, dónde vive. Uno archivado, sin prioridad y de otra máquina lleva el mismo punto tenue en las dos', antes: 'un círculo chico y lleno, en el color de lo remoto: destacaba más que lo que te espera (antes, un satélite; antes, dos flechas)' },
     { uso: 'viajando a otra máquina', conceptos: ['gira', 'chico', 'tenue'], dibujo: [de(S.viaja())], por: 'en camino: gira donde va el punto del lugar, tenue como él, porque la mudanza no te pide nada; chico, porque un punto no lleva llenado', antes: 'el círculo remoto, girando en su color (antes, el satélite, con el punto dando la vuelta; antes, medio círculo que gira)' },

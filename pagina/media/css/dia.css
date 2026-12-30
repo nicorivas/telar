@@ -52,7 +52,6 @@
   /* una fila tenue que solo trae texto (con su code, b, a o em) es un párrafo: se lee de corrido y se parte en
      líneas; como flex, cada pedazo de texto era una columna aparte («Lee tu ⎵ gws») y lo largo se salía */
   .fila.dim:not(:has(> :not(code, b, a, em, i, strong))) { display: block; white-space: normal; }
-  .tecla { flex: none; width: 3ch; color: var(--dim); }
   .hora { flex: none; color: var(--dim); }
   .pasada, .pasada .que { color: var(--dim); }
   .proxima .que, .proxima .hora { color: var(--fg); font-weight: bold; }
@@ -78,8 +77,6 @@
   .destino { color: var(--magenta); }
   .at { flex: none; width: 1ch; } .at.trabajando { color: var(--azul); } .at.espera { color: var(--amarillo); } .at.termino { color: var(--verde); }
   .nombre { min-width: 20ch; }
-  .md-pag p { margin: 0; white-space: normal; } .md-pag ul { margin: 0; padding-left: 2ch; }
-  .md-pag code, .texto-pag code { color: var(--verde); }
   /* el esquema de colores de su página (que no declara uno): si no coincide con el de la página de telar (oscuro),
      el navegador le pone un fondo opaco, blanco, y el lienzo deja de ser transparente */
   .lienzo { display: block; width: 100%; border: 0; margin: 0 0 1lh; background: transparent; color-scheme: normal; }
@@ -102,11 +99,6 @@
      que decore ocupa lugar (bordes → outline o sombra; teclas en video inverso). */
   #dia, #dia * { font-size: inherit !important; letter-spacing: 0 !important; }
   small, code, kbd, button, input, b, i { font: inherit; }
-  /* una tecla: marco fino y borde de abajo más grueso, como una tecla de verdad. El marco
-     es outline y sombra (no ocupa lugar) y el relleno es medio carácter por lado: la tecla
-     ocupa exactamente dos celdas y la grilla no se corre. */
-  kbd { padding: 0 .5ch; color: var(--fg); background: color-mix(in srgb, var(--fg) 6%, transparent);
-        outline: 1px solid var(--linea); outline-offset: -1px; box-shadow: inset 0 -2px 0 var(--linea); }
 
 
   .bloque { margin: 1lh 0 0; }
@@ -180,19 +172,19 @@
   .acciones-t .atajo { gap: 1ch; }
   .pasar { display: inline-flex; gap: 1ch; } .pasar a { color: var(--c); cursor: pointer; } .pasar a:hover { text-decoration: none; color: var(--fg); }
   .acciones-t .atajo.principal span { color: var(--c); font-weight: bold; }
-  .acciones-t .atajo.principal kbd { outline-color: var(--c); box-shadow: inset 0 -2px 0 var(--c); color: var(--c); }
+  .acciones-t .atajo.principal { --tecla-tinta: var(--c); --tecla-linea: var(--c); }
   #tareas-mas { color: var(--c); padding: 0 1ch; }
 
   .subcab { display: flex; gap: 0 2ch; align-items: baseline; flex-wrap: wrap; margin: 0 0 1lh; --c: var(--violeta); }
   .subcab b { color: var(--fg); } .subcab .der { display: flex; gap: 0 3ch; margin-left: auto; }
 
-  /* el atajo: uno solo en todo el dashboard. Tecla y nombre; al pasar el mouse, los dos
+  /* el atajo: uno solo en todo el dashboard. Tecla (componentes/tecla.ts) y nombre; al pasar el mouse, los dos
      toman el color de su sección (--c) */
   .atajo { display: inline-flex; gap: 1ch; align-items: baseline; color: var(--fg); white-space: nowrap; cursor: pointer; }
   .atajo:hover { color: var(--c, var(--azul)); text-decoration: none; }
-  .atajo:hover kbd { color: var(--c, var(--azul)); outline-color: var(--c, var(--azul)); box-shadow: inset 0 -2px 0 var(--c, var(--azul)); }
+  .atajo:not(.pista):hover { --tecla-tinta: var(--c, var(--azul)); --tecla-linea: var(--c, var(--azul)); }
   .atajo.pista { color: var(--dim); cursor: default; }
-  .atajo.pista:hover, .atajo.pista:hover kbd { color: var(--dim); outline-color: var(--linea); box-shadow: inset 0 -2px 0 var(--linea); }
+  .atajo.pista:hover { --tecla-tinta: var(--dim); color: var(--dim); }
   .sec .acciones { margin-left: auto; display: flex; flex-wrap: wrap; gap: 0 3ch; text-transform: none; font-weight: normal; }
   .sec .leyenda { color: var(--dim); }
 
@@ -259,7 +251,7 @@
   #tareas-t-cuenta { color: var(--dim); }
   /* por proyecto, en secciones (vista.ts, `ponerTareas`): las cabeceras y sus separadores son los de seccion.css. En sus
      filas, el proyecto no se repite: lo dice la cabecera */
-  :is(#tareas-t, .grupo-rutinas) > .item.cabecera, .rutina > .item-debajo { box-sizing: border-box; }
+  :is(#tareas-t, .grupo-rutinas, .grupo-barrido) > .item.cabecera, :is(.rutina, .barrido-tarea) > .item-debajo { box-sizing: border-box; }
   /* los hitos de cada proyecto (cobertura.ts), bajo su cabecera, en las columnas de las filas, con aire arriba y abajo */
   #tareas-t > :not(.hito) + .item.hito { margin-top: .5lh; }
   #tareas-t > .item.hito:not(:has(+ .hito)) { margin-bottom: .5lh; }

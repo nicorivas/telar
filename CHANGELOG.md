@@ -8,6 +8,128 @@ disagree. Up to 0.1.13 the VS Code extension shared the version number.
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-12-30
+
+**Every task an agent holds is reviewed by its agent once a day.** `telar barrido` hands out batches across each
+agent's periodic turns, `revisar` records how each look ended (moved, nothing today and when it comes back, or a
+decision), and `tareas › barrido` and every `pulso` pass show how far each agent got. **telar never types over a
+dialog**: a message to a thread stopped at a permission waits in its inbox instead of answering it, from any path,
+the page's message bar included. **The thread list is calmer**: what waits, works or had activity in the last 30
+minutes stays in view in an order that does not change with its state, what only works is dim, and why a thread waits
+is said by the figure of its circle. **Notices and keys look like the rest of the interface**: data in rows with an
+icon, buttons in a window footer, and every key a square.
+
+### Added
+
+- **Each `pulso` pass now says how many of its tasks every agent had reviewed that day.** When a pass is added
+  (`telar vista pulso --agregar`), telar stamps it with `cobertura`, counted from the tasks exactly as `telar barrido`
+  does; whatever the agent sent in that field is replaced. If the count fails, the pass is still added, without it, and
+  the node's log says so. The page shows it as a dim line in each pass ("revisadas hoy: Norte 42 de 120 · Sur 41 de
+  41"), with the agents that are done in the success tone; a click opens tareas › barrido. Earlier passes are untouched.
+- **`POST /hilos/escribir` types a message into a thread on this machine, as is.** It answers whether it was typed or
+  left in the thread's inbox because its screen shows a permission or a question. The contract is in docs/contratos.md.
+- **A message left undelivered in an idle thread's inbox is announced again, by keyboard.** Every 30 seconds the node
+  looks for messages that should wake a thread and have waited 5 minutes while it was not working, and types the notice
+  into its window even if its mod looks alive. It reads the screen first and only types into a visible, empty prompt;
+  otherwise the node's log says how many messages wait, for how long, and why. At most once every half hour per thread.
+- **Every task an agent holds is reviewed by its agent at least once a day.** `telar barrido` counts, for each agent,
+  how many of its tasks were reviewed today and how many are left. `telar barrido tanda --dueno <agent>` hands out the
+  next batch: what is left today divided by the turns left today, which come from that agent's periodic job, between 5
+  and 40. Tasks with an unanswered question in their last note come first, then urgent and overdue ones, then the one
+  reviewed longest ago. A batch reserves its tasks for 90 minutes, and `telar barrido cerrar <batch>` commits all its
+  reviews together, one commit per repository. The job to install for each agent is in docs/configuracion.md.
+- **`revisar`, an action of a task with a required outcome.** It says how looking at the task ended: `avanzo` (what
+  moved), `nada` (why there is nothing to do today, and when there will be) or `decision` (the pending decision about
+  that task). Without a valid outcome it is rejected. Each review is a `[revision]` line in the history, and an agent
+  that asks for a decision on a task held by an agent leaves that line by itself.
+- **Two filters for the list of tasks: `--quien` and `--sin-revisar`.** `telar objeto tarea: --quien agente
+  --sin-revisar 24h` lists the tasks an agent can move that nobody reviewed in the last day. Each task now says its last
+  review and whether its last note asks something.
+- **The `/barrido` skill.** `telar agente instalar` leaves it next to `/hilos` and `/ramas`: how an agent takes a
+  batch, reviews each task with subagents and closes it, and that a question for the person is a decision, not a note.
+- **A «barrido» view in tasks.** Each agent with what it reviewed today, how it ended and the turns it has left; below,
+  the tasks not reviewed today, starting with the one reviewed longest ago. A click opens the task.
+
+### Changed
+
+- **A thread you are working with is no longer folded into "quietos".** In the sidebar inbox, a thread that neither
+  waits for you nor works stays in its place, dimmed, until 30 minutes have passed since the last thing that happened
+  in it (the last prompt, or its agent starting, stopping or finishing; looking at it does not count). Then it folds
+  by itself. Set the time with `[hilos] quieto_tras` in `config.toml`; `0` folds it at once, as before. In `telar
+  hilos --json` and in each machine's snapshot, `bandeja` carries `hasta`, the time until which the thread stays in
+  view.
+- **Notices no longer explain themselves in prose.** In the list that opens from the notices strip, the grey "what to
+  do" line is gone and the description is now a list of short rows, each with its icon: the suggestions in a report
+  (a click opens it, and marks it as seen), the machine when it is another one, the error a source gave, the commits a
+  repository is missing or has not pushed. What the header already says is not repeated. The buttons sit in a footer
+  like the one of a dialog, with an icon in place of the key, since the list takes no keys; anything worth explaining
+  is in their tooltips. Some notices gained a button for what they used to ask in words: reading again what awaits you
+  and the "done" line, and syncing after a changed field did not push.
+- **Working threads stay in view in the thread list, and a row no longer moves when its state changes.** In the inbox
+  view, the «trabajando N» counter is gone: every thread that waits, works or is open is listed, and only the idle
+  ones are folded behind «quietos N», as before. A working thread is dimmed and keeps its dot; one that waits for you
+  keeps the full color. The order is the one you chose: with «urgencia», a waiting thread no longer jumps ahead of
+  others of the same priority. A project without its own thread is always headed by its first thread, not by the one
+  that waits. The full list («todos») is unchanged.
+- **What a thread waits for is now said by its circle, not by a line of text.** The grey line under a waiting row and
+  the yellow icons at its end are gone. The big circle has one figure for each thing you have to do: a ring when its
+  agent asks something or needs a permission, a ring with a dot for a decision, half full for text typed but not sent,
+  and a ring with a disc for a reply you have not seen. The detail (the title of the decision, what the permission is
+  for) is in the tooltip of the circle and of the row. A sleeping thread shows the same figures, dimmed, and the
+  optional thread glyphs have their own marks. A thread that works and also waits shows what it waits for.
+- **Two machines that reviewed the same task no longer conflict on the date.** When both sides changed `revisada`, the
+  merge driver for tasks keeps the later one.
+- **Every drawn key is now a square.** The page draws a key in one way (`componentes/tecla.ts`, `tecla.css`): the same
+  square for ⏎, h, p, ⎋ or 1, with the symbol centered, a thin frame and a thicker bottom edge that take no room in the
+  row. A combination (⌥⇧F, ⌘K) is several keys in a row, not one wide box. It has its own page in `/componentes`,
+  «tecla». The key in the footer of a window is still plain text.
+- **The actions of the selected task sit closer together.** On a computer, an icon and its key are a quarter of the
+  standard gap apart, and there is half a gap between one action and the next, whether or not it has a key; the line
+  between two groups falls in the middle of that gap. On a phone nothing changes.
+- **A markdown text looks the same wherever the page shows it: as it does when you open the file.** The CLAUDE.md and
+  the handoff of an agent, a code's definition, the context of a task, the README and the ideas of a project, the
+  preparation of a meeting, the texts of a module and the comments now take the format of the file viewer (titles,
+  lists, tables, code, quotes, links). Each had its own renderer or its own styles. There is now a single module that
+  sets up markdown-it and draws (`web/markdown.ts`) and a single sheet for its format (`media/css/md.css`); what a
+  narrow place needs is set on its container. The document of a project and of an idea, which was always in the serif
+  reading style, takes it only when the reading mode is on in the viewer (in focus mode, by default).
+- **HTML comments are no longer shown as text.** A `<!-- … -->`, alone or inside a line or a table cell, is left out
+  everywhere the page draws markdown, the conversation included; inside code it is still shown. It stays in the file:
+  editing a fragment shows it and keeps it.
+- **The text of a command or a module does not load remote images.** It names them instead, so opening it does not
+  tell their server that it was read. Its links open in telar or in another tab.
+
+### Removed
+
+- **Your tasks in another world are no longer counted.** The line above the task list («mundo: trabajo · 6 tuyas en el
+  otro») and the row at the foot of Táctica («tuyas en el otro mundo») are gone. With a world set, tasks from another
+  one are not shown, not counted and not named, even when they are yours. To see them, change the world or set «ambos».
+- **The other markdown renderers of the page and their styles.** Two more markdown-it instances, a hand-written one
+  for the dashboard's pages, and the `md-pag`, `det-md` and `proy-readme` styles.
+
+### Fixed
+
+- **An object from a module that lives on another machine opens again instead of failing with a 500.** Its `ver` query
+  comes back over the bus as the whole object, `maquina` included, and that clashed with the one telar sets. The
+  machine is now always the one in the address.
+- **A message written in the page's message bar no longer answers a permission.** The bar pasted the text through the
+  page's terminal without looking at the screen and, if the text did not show up in the conversation, pressed ⏎ again
+  6 seconds later; with a permission open, that second ⏎ approved it. Now telar types it, as it does everything else:
+  with a dialog on the screen the message stays in the thread's inbox, the bar says so, and there is no second ⏎.
+- **The node no longer says "its mod will announce it" for a thread stopped at a permission or a question.** Its turn is
+  still open, so nothing wakes it and the messages only arrive when the person answers; the log now says that, and since
+  when.
+- **telar never types over a dialog, where Enter would answer it for the person.** The inbox notice, an instruction, a
+  task, a meeting, a note or a rotation was typed into the thread's window without looking, so Enter could pick "Yes" on
+  a permission. Everything telar types now goes through one door that checks the screen first, also for a dialog no hook
+  reported. What was being sent goes to the thread's inbox and the answer says so (`como: "en su casilla"`); a text only
+  to be left written, or a note, is refused with 409; a note on hold and a rotation wait. A test fails if new code types
+  around that door.
+- **A task from another world is no longer named by an email.** With a world set, the list of emails and an open email
+  showed its code and said it was closed or no longer pending. Now they leave it out.
+- **The frontmatter of an agent's CLAUDE.md no longer shows as a title in the right sidebar.** Also, its relative
+  links open the file in the viewer, from the agent's folder, instead of leaving the page.
+
 ## [0.20.0] — 2026-12-29
 
 **Routines: what repeats, and whether it got done.** A new type, `rutina`, says how often something repeats and with

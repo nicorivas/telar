@@ -9,7 +9,7 @@ import { tabla as marcoTabla } from '../../componentes/tabla';
 import { esc } from '../../estilo';
 import * as campos from '../../web/campos';
 import { CamposDeTareas, usarCampos } from './campos-tareas';
-import { cierres, deAlgunDia, delOtroMundo, todasDe } from './dia';
+import { cierres, deAlgunDia, todasDe } from './dia';
 import { datosFila, piezasTarea } from './fila-tarea';
 import { alCambiar as alCambiarPendiente } from './optimista';
 import type { Tablero } from './pantalla';
@@ -39,10 +39,10 @@ export class TareasSueltas implements campos.Superficie {
 
     private filas(): string {
         if (!this.suyas.length) return '<div class="fila dim">ninguna</div>';
-        // también las que otras listas dejan aparte: siguen abiertas, y su fila dice por qué (algún día, su mundo, ¿se cerró?)
-        const d = this.t.dia(), vivas = d ? [...todasDe(d), ...delOtroMundo(d), ...deAlgunDia(d), ...cierres(d)] : [], otras = new Set(d?.otroMundo);
+        // también las que otras listas dejan aparte: siguen abiertas, y su fila dice por qué (algún día, ¿se cerró?)
+        const d = this.t.dia(), vivas = d ? [...todasDe(d), ...deAlgunDia(d), ...cierres(d)] : [];
         const de = this.suyas.map(t => ({ t, p: vivas.find(q => q.fila.proveedor === t.proveedor && (q.fila.id === t.id || q.ref === t.id)) }));
-        const filas = de.flatMap(({ p }): tabla.FilaTabla[] => (p ? [{ p, x: piezasTarea(p), dir: tabla.dirDe(p), deOtroMundo: otras.has(p.fila), proy: this.t.proyectos.deFila(p.fila), roles: rolesLeidos(p.fila.proveedor ?? '') }] : []));
+        const filas = de.flatMap(({ p }): tabla.FilaTabla[] => (p ? [{ p, x: piezasTarea(p), dir: tabla.dirDe(p), proy: this.t.proyectos.deFila(p.fila), roles: rolesLeidos(p.fila.proveedor ?? '') }] : []));
         const cerradas = de.filter(({ p }) => !p).map(({ t }) => `<div class="fila clic" data-accion="tarea" data-valor="${esc(JSON.stringify([t.proveedor, t.id, t.id]))}" title="clic: su ficha">`
             + `<span class="dim">${esc(t.id)}</span>&nbsp; <span class="dim">ya no está pendiente</span></div>`).join('');
         if (!filas.length) return cerradas;

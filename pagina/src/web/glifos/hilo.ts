@@ -1,6 +1,7 @@
 // El glifo de un hilo: calculado de su nombre (el mismo nombre, siempre el mismo glifo), y su estado encima. La forma
 // dice qué hilo es; el movimiento y el brillo, cómo está: trabajando gira de a 45° con rebote, te espera es un anillo de
-// puntos amarillos que se llena en cadena, terminó es un punto verde en la esquina, lo ya visto va tenue, y sin
+// puntos amarillos que se llena en cadena (una decisión, el anillo quieto con un punto en la esquina; algo escrito sin mandar, medio
+// anillo: las mismas figuras del círculo, componentes/senales.ts), terminó es un punto verde en la esquina, lo ya visto va tenue, y sin
 // atención queda solo su contorno.
 
 import { TAU, backOut, hashTexto, rng } from './azar';
@@ -15,8 +16,9 @@ export const HILO: ParamHilo = { paleta: 'mocha', capas: 3, variedad: 1, mezcla:
 export interface ParamEstados { trabajando: 'giro' | 'armado'; espera: 'cadena' | 'parpadeo'; tenue: number; ritmo: number }
 export const ESTADOS: ParamEstados = { trabajando: 'giro', espera: 'cadena', tenue: .3, ritmo: 1.5 };
 
-/** Los estados que se dibujan: los de la atención de telar, con «terminó» partido en sin ver y ya visto. */
-export type Estado = 'trabajando' | 'espera' | 'termino' | 'visto' | 'ninguna';
+/** Los estados que se dibujan: los de la atención de telar, con «terminó» partido en sin ver y ya visto, y «te espera» en lo que
+ *  pide su agente, una decisión y algo escrito sin mandar. */
+export type Estado = 'trabajando' | 'espera' | 'decision' | 'escrito' | 'termino' | 'visto' | 'ninguna';
 /** Los que se mueven: los demás se pintan una vez. */
 export const ANIMADOS = new Set<Estado>(['trabajando', 'espera']);
 
@@ -53,6 +55,10 @@ export function conEstado(piezas: Pieza[], estado: Estado, tau: number, q: Param
     } else if (estado === 'espera') {
         if (q.espera === 'cadena') out.push({ k: 'puntos12', t: AM, s: 1.22, u: Math.min(1, fase % 1.4) });
         else if (fase % 1 < .5) out.push({ k: 'puntos12', t: AM, s: 1.22 });
+    } else if (estado === 'decision') {
+        out.push({ k: 'puntos12', t: AM, s: 1.22 }, { k: 'punto', t: AM, dx: .95, dy: -.95, s: 1.2 });
+    } else if (estado === 'escrito') {
+        out.push({ k: 'puntos12', t: AM, s: 1.22, u: .45, rot: TAU / 4 });
     } else if (estado === 'termino') {
         out.push({ k: 'punto', t: VE, dx: .95, dy: -.95, s: 1.2 });
     } else if (estado === 'visto') {

@@ -9,18 +9,23 @@
 // Una cosa, un lugar: lo que está aquí no se dice además en otra parte de la página. Los toasts (web/interfaz.ts) siguen
 // siendo para responder a lo que se aprieta; aquí va lo que pasa aunque nadie apriete nada.
 //
+// Sin prosa: lo que se sabe de un aviso va en `datos`, una fila corta por dato, con su ícono, y sin repetir lo que ya dicen
+// su texto o su «desde cuándo». Lo que la persona puede hacer es un botón (`acciones`, `ir`), y lo que haya que explicar
+// de él, su globo (`ayuda`). Que algo se reintenta o se va solo no se dice: se ve.
+//
 // No toca la página: solo guarda y avisa (`alCambiar`). Así lo usan el catálogo y las pruebas.
 
-import type { AvisoFranja, Nivel } from '../componentes/franja';
+import type { AccionAviso, AvisoFranja, DatoAviso, Nivel } from '../componentes/franja';
+import { I } from './iconos';
 
 /** Un aviso con lo que hacen sus botones. `desde` lo pone el almacén la primera vez (o quien sabe desde cuándo pasa). */
-export interface Aviso extends Omit<AvisoFranja, 'cuando' | 'acciones' | 'ir'> {
+export interface Aviso extends Omit<AvisoFranja, 'cuando' | 'acciones' | 'ir' | 'irIcono' | 'irAyuda'> {
     desde?: number;
     /** cómo decir desde cuándo: «desde las 18:42» (lo que dura: una caída) o «hace 3 min» (lo que pasó); de fábrica, desde */
     cuando?: 'desde' | 'hace' | 'nada';
-    /** adónde lleva, dicho, y cómo ir */
-    ir?: { texto: string; hacer: () => void };
-    acciones?: { id: string; texto: string; ayuda?: string; hacer: () => void }[];
+    /** adónde lleva, dicho, y cómo ir (su ícono y su globo, si los trae) */
+    ir?: { texto: string; icono?: string; ayuda?: string; hacer: () => void };
+    acciones?: (AccionAviso & { hacer: () => void })[];
     /** solo vale con conexión: mientras no la hay, no se dice (lo dice el de la conexión: la falla es la misma) */
     conConexion?: boolean;
 }
@@ -30,7 +35,7 @@ const oyentes = new Set<() => void>();
 let firma = '';
 
 /** Lo que se dibuja de un aviso: si cambia, se avisa (un sondeo que pone lo mismo no redibuja). */
-const firmaDe = (a: Aviso) => JSON.stringify([a.clave, a.nivel, a.icono, a.texto, a.detalle, a.hacer, a.desde, a.cuando, a.ir?.texto,
+const firmaDe = (a: Aviso) => JSON.stringify([a.clave, a.nivel, a.icono, a.texto, a.datos, a.ayuda, a.desde, a.cuando, a.ir?.texto, a.ir?.ayuda,
     a.acciones?.map(x => [x.id, x.texto, x.ayuda]), a.curso, a.conConexion]);
 
 function avisar(): void {
@@ -99,8 +104,8 @@ export function paraDibujar(a: Aviso, ahora = Date.now()): AvisoFranja {
     const hoy = new Date(desde).toDateString() === new Date(ahora).toDateString();
     const cuando = a.cuando === 'nada' ? undefined
         : a.cuando === 'hace' || !hoy ? haceCuanto(desde, ahora) : `desde las ${hora(desde)}`;
-    return { clave: a.clave, nivel: a.nivel, icono: a.icono, texto: a.texto, detalle: a.detalle, hacer: a.hacer, curso: a.curso,
-        cuando, ir: a.ir?.texto, acciones: a.acciones?.map(x => ({ id: x.id, texto: x.texto, ...(x.ayuda ? { ayuda: x.ayuda } : {}) })) };
+    return { clave: a.clave, nivel: a.nivel, icono: a.icono, texto: a.texto, datos: a.datos, ayuda: a.ayuda, curso: a.curso,
+        cuando, ir: a.ir?.texto, irIcono: a.ir?.icono, irAyuda: a.ir?.ayuda, acciones: a.acciones?.map(({ hacer: _, ...x }) => x) };
 }
 
 /** Hacer lo de un botón de la lista: una acción (`id`) o ir a su lugar (sin `id`). Devuelve si había qué hacer. */
@@ -112,4 +117,10 @@ export function hacer(clave: string, id?: string): boolean {
     return true;
 }
 
-export type { Nivel };
+/** Lo que contestó una fuente que falló, como fila: su error, sin punto final. Nada si no dijo nada. */
+export const datoError = (error: string | undefined, ayuda?: string): DatoAviso[] => {
+    const texto = (error ?? '').trim().replace(/[.]$/, '');
+    return texto ? [{ icono: I.alerta, texto, ...(ayuda ? { ayuda: `${texto}\n${ayuda}` } : {}) }] : [];
+};
+
+export type { DatoAviso, Nivel };

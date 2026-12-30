@@ -290,7 +290,7 @@ body.angosto #barra { grid-row: 2; }
   & .lado-acciones a, & .lado-sec a { cursor: pointer; }
   & .lado-sec { margin: var(--e-1) 0; border-top: var(--borde); padding-top: var(--e-1); }
   & .lado-sec > summary { cursor: pointer; color: var(--violeta); }
-  & pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  & pre:not(.md *) { white-space: pre-wrap; overflow-wrap: anywhere; }
 
   /* las hojas (la ficha de un agente, las notas, los códigos, el contexto): sus pestañas (componentes/pestanas.ts),
      arriba y de borde a borde como la barra de al lado, con menos aire por pestaña (la barra es angosta: las que no

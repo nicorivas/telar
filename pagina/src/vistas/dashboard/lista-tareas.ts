@@ -119,7 +119,7 @@ import { crearTarea } from '../../web/tarea-nueva';
 import * as mundo from '../../web/mundo';
 import * as reposAlDia from '../../web/repos-al-dia';
 import * as proyectosLista from '../../web/proyectos-lista';
-import { type Dia, cierres, conDueno, deAlgunDia, deSuUnidad, delOtroMundo, esMia, esMiNombre, grupoClases, grupoMundos, grupoResponsables, grupoVer, leidoProveedores, ordenDeFabrica, salio, todasDe, yo, type Pendiente } from './dia';
+import { type Dia, cierres, conDueno, deAlgunDia, deSuUnidad, esMia, esMiNombre, grupoClases, grupoMundos, grupoResponsables, grupoVer, leidoProveedores, ordenDeFabrica, salio, todasDe, yo, type Pendiente } from './dia';
 import { datosFila, fechasDeSiempre, iso, piezasTarea, valorDe } from './fila-tarea';
 import { type DeProyecto, SIN_PROYECTO, campoArea, deProyecto, gruposDeProyecto } from './filtros-tarea';
 import * as productosDatos from '../../web/productos-datos';
@@ -293,10 +293,10 @@ export class PantallaListaTareas implements Pantalla, campos.Superficie {
     private tamanoDe(p: Pendiente): string { return p.fila.tamano ?? ''; }
 
     /** Todas las que la lista tiene, en el orden de fábrica: las abiertas (dia.ts, `todasDe`); los cierres por confirmar (los de la persona se
-     *  ven en lo mío; los demás, en la revisión); y las que van aparte, contadas, hasta que se pidan: las suyas de otro mundo y las de
-     *  «algún día». Una sale solo cuando se cierra, en telar o al instante (optimista.ts). */
+     *  ven en lo mío; los demás, en la revisión); y las que van aparte, contadas, hasta que se pidan: las de «algún día».
+     *  Una sale solo cuando se cierra, en telar o al instante (optimista.ts). */
     private todas(d: Dia): Pendiente[] {
-        return [...ordenDeFabrica([...todasDe(d), ...delOtroMundo(d)]), ...cierres(d), ...ordenDeFabrica(deAlgunDia(d))];
+        return [...ordenDeFabrica(todasDe(d)), ...cierres(d), ...ordenDeFabrica(deAlgunDia(d))];
     }
 
     pintar(): void {
@@ -311,7 +311,7 @@ export class PantallaListaTareas implements Pantalla, campos.Superficie {
         this.seguir(lista);
         if (!lista.some(p => valorDe(p) === this.elegida)) { this.elegida = lista[0] ? valorDe(lista[0]) : ''; this.supuesta = true; this.aMano = false; }
         this.usarCampos();
-        this.t.pintar(this.html(lista, new Set(d.otroMundo)), this.barra);
+        this.t.pintar(this.html(lista), this.barra);
         this.celdas.precargar();
         // las que hacen su fiesta, en su lugar (la lista se repintó entera)
         if (this.fantasmas.length) this.fantasmas = reponer(typeof document === 'undefined' ? null : document.getElementById('tareas-t'), this.fantasmas);
@@ -338,10 +338,10 @@ export class PantallaListaTareas implements Pantalla, campos.Superficie {
         return this.decidir(casilla, this.elegida);
     }
 
-    /** La lista entera: arriba el buscador (con el orden) y los filtros, con las de otro mundo contadas; las filas; las de «algún día»,
-     *  contadas; y abajo, en filas propias, el pie de la elegida. `otras`: las filas de otro mundo. */
-    private html(filas: Pendiente[], otras: ReadonlySet<cli.JsonFila> = new Set()): string[] {
-        const lista = filas.filter(p => !p.fila.cierre && !p.fila.algun_dia && !otras.has(p.fila));
+    /** La lista entera: arriba el buscador (con el orden) y los filtros; las filas; las de «algún día»,
+     *  contadas; y abajo, en filas propias, el pie de la elegida. */
+    private html(filas: Pendiente[]): string[] {
+        const lista = filas.filter(p => !p.fila.cierre && !p.fila.algun_dia);
         const cuenta = (f: (p: Pendiente) => boolean) => lista.filter(f).length;
         // el proyecto de cada una, y lo que se filtra de él: su área y su estado (filtros-tarea.ts), una vez por proyecto
         const proys = new Map(filas.map(p => [p, this.t.proyectos.deFila(p.fila)]));
@@ -384,9 +384,8 @@ export class PantallaListaTareas implements Pantalla, campos.Superficie {
                 ayuda: 'buscar en el código, el texto, el proyecto y el responsable · ↑ ↓ eligen · ⏎ abre la elegida · '
                     + 'h hecha · p posponer · a asignar · d responder (sin escribir en un campo) · ⎋ borra; en la lista, cierra el detalle',
                 herramientas: orden({ grupo: 'tareas', opciones: agrupar, activa: '', agrupa: true }) }),
-            filtros({ grupos, guardados }), '<div id="tareas-puestos" class="filtros-puestos" hidden></div>',
-            aparte('tareas-otro-mundo', `mundo: ${mundo.mundo()?.nombre ?? ''}`, mundo.declarados().length > 2 ? 'tuyas en otros' : 'tuyas en el otro', 'las tuyas de otro mundo'), avisoCopiaVieja()];
-        const tabuladas = filas.map(p => ({ p, x: piezasTarea(p), dir: tabla.dirDe(p), proy: proys.get(p), deOtroMundo: otras.has(p.fila), roles: rolesLeidos(p.fila.proveedor ?? ''),
+            filtros({ grupos, guardados }), '<div id="tareas-puestos" class="filtros-puestos" hidden></div>', avisoCopiaVieja()];
+        const tabuladas = filas.map(p => ({ p, x: piezasTarea(p), dir: tabla.dirDe(p), proy: proys.get(p), roles: rolesLeidos(p.fila.proveedor ?? ''),
             movida: this.movidas.has(valorDe(p)) && !(p.dias !== null && p.dias < 0) }));
         this.celdas.poner(tabuladas);
         const conHilo = filas.some(p => p.trabajo);
@@ -442,7 +441,7 @@ export class PantallaListaTareas implements Pantalla, campos.Superficie {
         const carpeta = p.fila.proyecto?.replace(/\/+$/, '') ?? '';
         const seccion = proy ? { secproy: proy.ruta, secproynombre: sinCasa(proy) } : { secproy: carpeta, secproynombre: carpeta.split('/').pop() ?? '' };
         const datos = { ...datosFila(p, { proyecto: proy ? { nombre: proy.nombre, corto: nombreCorto(proy), ruta: proy.ruta } : null, rev: f.x.rev, orden, tamano: this.tamanoDe(p), de }),
-            ...seccion, ...f.deOtroMundo ? { otromundo: '1' } : {}, ...f.movida ? { movida: '1' } : {}, arrastra: valor, ...this.supuesta && this.elegida === valor ? { supuesta: '1' } : {} };
+            ...seccion, ...f.movida ? { movida: '1' } : {}, arrastra: valor, ...this.supuesta && this.elegida === valor ? { supuesta: '1' } : {} };
         return tabla.filaTabla(f, { activa: this.elegida === valor, datos, arrastra: true });
     }
 

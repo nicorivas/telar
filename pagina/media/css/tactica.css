@@ -186,19 +186,6 @@
 .tac-doc {
   max-height: 22lh;
   overflow: auto;
-  white-space: normal;
-
-  & :is(h1, h2, h3, h4, h5) { margin: var(--e-1) 0 0; color: var(--texto); font-size: inherit; font-weight: normal; text-transform: none; }
-  & :is(h1, h2, h3, h4, h5):first-child { margin-top: 0; }
-  & :is(p, ul, ol, table, pre, blockquote) { margin: 0 0 var(--e-1); }
-  & > :last-child { margin-bottom: 0; }
-  & :is(b, strong) { color: var(--texto); font-weight: normal; }
-  & :is(ul, ol) { padding-left: var(--h-2); }
-  & pre { white-space: pre-wrap; }
-  & img { max-width: 100%; }
-  & table { display: block; overflow-x: auto; border-collapse: collapse; }
-  & :is(td, th) { padding: 0 var(--h-1); border: var(--borde); vertical-align: top; }
-  & blockquote { padding-left: var(--h-1); border-left: var(--borde); color: var(--texto-tenue); }
 }
 /* las filas de una parte, de borde a borde como en Hacer: salen del sangrado de lo desplegado */
 .tac-filas > .item {

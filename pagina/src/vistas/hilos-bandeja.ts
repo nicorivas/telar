@@ -6,8 +6,12 @@
 //
 // Un proyecto es una sola fila (`agrupar`): su hilo de proyecto, con los demás de la misma unidad plegados en ella. Los que
 // esperan, y el que se mira, salen debajo aunque la fila esté plegada. El grupo entero va donde va el más urgente de los
-// suyos (`separar`): a la vista, en «trabajando» o en «quietos». Los que no son de ninguna unidad van a la vista si esperan
-// y, si no, en «sin proyecto».
+// suyos (`separar`): a la vista si espera, trabaja, se mira o tuvo actividad hace poco; si no, en «quietos» o, los que no son
+// de ninguna unidad, en «sin proyecto». Hace poco: hasta la hora que dice telar (`hasta`, `[hilos] quieto_tras`: 30 minutos
+// desde lo último que pasó en él), que la página compara con su reloj (`sigueALaVista`).
+//
+// Una fila no cambia de lugar porque cambia su estado: entre esperar y trabajar queda donde está, en el orden que se le da a
+// `agrupar`, y solo se mueve al entrar o salir de los quietos. Que su agente termine no la mueve: sigue ahí, tenue. Lo que dice el estado es el color (`esTenue`).
 
 import { anidar } from './hilos-familia';
 
@@ -17,8 +21,18 @@ export type PorQue = 'permiso' | 'pregunta' | 'confiar' | 'espera' | 'decision' 
 /** Una decisión que planteó un hilo y sigue esperando, lo poco que viaja con su bandeja (telar.bandeja.resumen): su dirección,
  *  su título, de qué trata (`sobre`, una dirección que se abre) y cuándo vence (ISO), los dos "" si no dicen. */
 export interface DecisionDeHilo { direccion: string; titulo: string; sobre: string; vence: string }
-/** `decisiones`, si espera por una; un telar de antes no las manda (se sabe solo que hay alguna). */
-export interface DeBandeja { estado: EstadoBandeja; por: PorQue[]; decisiones?: DecisionDeHilo[] }
+/** `decisiones`, si espera por una; un telar de antes no las manda (se sabe solo que hay alguna). `hasta`: hasta cuándo sigue a
+ *  la vista aunque ni espere ni trabaje (ISO con zona); sin él, ya no. */
+export interface DeBandeja { estado: EstadoBandeja; por: PorQue[]; decisiones?: DecisionDeHilo[]; hasta?: string }
+
+/** Si uno quieto sigue a la vista: tuvo actividad hace poco. */
+export const sigueALaVista = (b: DeBandeja, ahora = Date.now()): boolean => b.estado === 'quieto' && !!b.hasta && Date.parse(b.hasta) > ahora;
+
+/** En cuántos ms se pliega el próximo de estos, para volver a dibujar a esa hora; undefined si ninguno. */
+export function proximoQuieto(l: readonly (DeBandeja | null | undefined)[], ahora = Date.now()): number | undefined {
+    const faltan = l.map(b => (b?.hasta ? Date.parse(b.hasta) - ahora : NaN)).filter(x => x > 0);
+    return faltan.length ? Math.min(...faltan) : undefined;
+}
 
 const URGENCIA: Record<EstadoBandeja, number> = { espera: 0, trabaja: 1, quieto: 2 };
 /** El más urgente de varios; sin ninguno, quieto. */
@@ -33,35 +47,31 @@ export function alDia(h: { bandeja?: DeBandeja | null; atencion?: string }, vist
         : { estado: h.atencion === 'trabajando' ? 'trabaja' : 'quieto', por: [] });
     if (!visto || !b.por.includes('respuesta')) return b;
     const por = b.por.filter(x => x !== 'respuesta');
-    return { estado: por.length ? 'espera' : 'quieto', por, ...b.decisiones ? { decisiones: b.decisiones } : {} };
+    return { estado: por.length ? 'espera' : 'quieto', por, ...b.decisiones ? { decisiones: b.decisiones } : {},
+        ...b.hasta ? { hasta: b.hasta } : {} };
 }
 
-/** Lo que espera un hilo, en palabras cortas, para la línea tenue bajo su fila en la bandeja: por lo primero de su `por`
- *  (el orden de telar.bandeja.POR). De una decisión, su título y, en `mas`, «+N» si son más (sin títulos, un telar de
- *  antes, «una decisión»); de lo que pide su agente, lo que pide, si se sabe. `texto` "" si no espera. */
-export function queEsperaPartes(b: Pick<DeBandeja, 'por' | 'decisiones'>, espera?: { clase?: string; pide?: string } | null): { texto: string; mas: string } {
-    const [por] = b.por;
+/** Lo que espera un hilo, en palabras cortas, para su globo (a la vista, la clase la dice su círculo: componentes/senales.ts,
+ *  `claseDeEspera`): una por cada cosa de su `por`, en su orden (el de telar.bandeja.POR). De una decisión, su título y, si son
+ *  más, «(y N más)» (sin títulos, un telar de antes, «una decisión»); de lo que pide su agente, lo que pide, si se sabe. */
+export function queEspera(b: Pick<DeBandeja, 'por' | 'decisiones'>, espera?: { clase?: string; pide?: string } | null): string[] {
     const pide = (espera?.pide ?? '').replace(/\s+/g, ' ').trim();
-    const solo = (texto: string) => ({ texto, mas: '' });
-    switch (por) {
-        case 'permiso': return solo(pide ? `pide permiso: ${pide}` : 'pide permiso');
-        case 'pregunta': return solo(pide ? `pregunta: ${pide}` : 'te pregunta algo');
-        case 'confiar': return solo('espera que confíes en una carpeta');
-        case 'espera': return solo(pide || 'te espera');
-        case 'decision': {
-            const d = b.decisiones ?? [];
-            return d.length ? { texto: d[0].titulo, mas: d.length > 1 ? `+${d.length - 1}` : '' } : solo('una decisión');
+    const dice = (por: PorQue): string => {
+        switch (por) {
+            case 'permiso': return pide ? `pide permiso: ${pide}` : 'pide permiso';
+            case 'pregunta': return pide ? `pregunta: ${pide}` : 'te pregunta algo';
+            case 'confiar': return 'espera que confíes en una carpeta';
+            case 'espera': return pide || 'algo que no dijo';
+            case 'decision': {
+                const d = b.decisiones ?? [];
+                return d.length ? `${d[0].titulo}${d.length > 1 ? ` (y ${d.length - 1} más)` : ''}` : 'una decisión';
+            }
+            case 'respuesta': return 'respuesta sin ver';
+            case 'escrito': return 'algo escrito sin mandar';
+            default: return '';
         }
-        case 'respuesta': return solo('respuesta sin ver');
-        case 'escrito': return solo('algo escrito sin mandar');
-        default: return solo('');
-    }
-}
-
-/** Lo mismo, en una sola frase («¿De qué color va la puerta? +1»). */
-export function queEspera(b: Pick<DeBandeja, 'por' | 'decisiones'>, espera?: { clase?: string; pide?: string } | null): string {
-    const { texto, mas } = queEsperaPartes(b, espera);
-    return mas ? `${texto} ${mas}` : texto;
+    };
+    return b.por.map(dice).filter(Boolean);
 }
 
 /** Lo que se le pregunta a cada fila. */
@@ -75,6 +85,8 @@ export interface Preguntas<T> {
     estado: (f: T) => EstadoBandeja;
     /** el que la persona tiene abierto: no se pliega */
     abierto: (f: T) => boolean;
+    /** uno quieto con actividad hace poco (`sigueALaVista`): su grupo no se pliega */
+    reciente: (f: T) => boolean;
 }
 
 /** Una fila de un grupo, bajo su cabeza. `hondo`: cuánto se corre; `padre`: la fila de la que cuelga de verdad (sin ella, es otro
@@ -93,10 +105,13 @@ export interface Grupo<T> {
     estado: EstadoBandeja;
     /** si alguno es el que se mira */
     abierto: boolean;
+    /** si alguno tuvo actividad hace poco */
+    reciente: boolean;
 }
 
 /** Los hilos, un grupo por proyecto, en el orden de su primera fila: cada árbol (un hilo y los que cuelgan de él) y, juntos, los
- *  árboles de la misma unidad. La cabeza es su hilo de proyecto; sin él, el primero que espera o, si ninguno, el primero. */
+ *  árboles de la misma unidad. La cabeza es su hilo de proyecto; sin él, el primero, espere o no: si fuera el que espera, la fila
+ *  cambiaría de hilo con cada estado. */
 export function agrupar<T>(filas: readonly T[], p: Preguntas<T>): Grupo<T>[] {
     type Arbol = { raiz: T; todas: { fila: T; hondo: number; padre?: T }[] };
     const arboles: Arbol[] = [];
@@ -110,7 +125,7 @@ export function agrupar<T>(filas: readonly T[], p: Preguntas<T>): Grupo<T>[] {
         porClave.set(clave, [...porClave.get(clave) ?? [], a]);
     }
     return [...porClave].map(([clave, suyos]) => {
-        const primero = suyos.find(a => p.deUnidad(a.raiz)) ?? suyos.find(a => p.estado(a.raiz) === 'espera') ?? suyos[0];
+        const primero = suyos.find(a => p.deUnidad(a.raiz)) ?? suyos[0];
         const cabeza = primero.raiz;
         const lista = [...primero.todas.slice(1), ...suyos.filter(a => a !== primero).flatMap(a => a.todas.map(x => ({ ...x, hondo: x.hondo + 1 })))];
         // a la vista, los que esperan y el que se mira; y sus padres, para que el «↳» siga diciendo de quién cuelgan
@@ -123,16 +138,19 @@ export function agrupar<T>(filas: readonly T[], p: Preguntas<T>): Grupo<T>[] {
         const dentro = suyas.filter(x => !x.aLaVista).map(x => p.estado(x.fila));
         const todas = [cabeza, ...lista.map(x => x.fila)];
         return { clave, cabeza, suyas, plegadas: dentro.length, dePlegadas: masUrgente(dentro), estado: masUrgente(todas.map(p.estado)),
-            abierto: todas.some(p.abierto) };
+            abierto: todas.some(p.abierto), reciente: todas.some(p.reciente) };
     });
 }
 
-/** Los grupos, en su lugar de la bandeja. */
+/** Si una fila de la vista va tenue: ni espera ni se mira. Cada una por lo suyo, no por lo de su grupo. */
+export const esTenue = (estado: EstadoBandeja, abierto: boolean): boolean => estado !== 'espera' && !abierto;
+
+/** Los grupos, en su lugar de la bandeja, sin cambiar su orden. */
 export function separar<T>(grupos: readonly Grupo<T>[], sinProyecto: (cabeza: T) => boolean):
-    { vista: Grupo<T>[]; trabajando: Grupo<T>[]; quietos: Grupo<T>[]; sueltos: Grupo<T>[] } {
-    const r = { vista: [] as Grupo<T>[], trabajando: [] as Grupo<T>[], quietos: [] as Grupo<T>[], sueltos: [] as Grupo<T>[] };
+    { vista: Grupo<T>[]; quietos: Grupo<T>[]; sueltos: Grupo<T>[] } {
+    const r = { vista: [] as Grupo<T>[], quietos: [] as Grupo<T>[], sueltos: [] as Grupo<T>[] };
     for (const g of grupos) {
-        (g.estado === 'espera' || g.abierto ? r.vista : sinProyecto(g.cabeza) ? r.sueltos : g.estado === 'trabaja' ? r.trabajando : r.quietos).push(g);
+        (g.estado !== 'quieto' || g.abierto || g.reciente ? r.vista : sinProyecto(g.cabeza) ? r.sueltos : r.quietos).push(g);
     }
     return r;
 }

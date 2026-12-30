@@ -60,6 +60,7 @@ def juguete() -> Path:
                                     encoding="utf-8")
     tareas = sesion / "tareas"
     sembrar_tareas(tareas)
+    sembrar_barrido(tareas)
     sembrar_proyectos(raiz)
     sembrar_en_carpeta(raiz)
     sembrar_agentes(raiz)
@@ -72,6 +73,10 @@ def juguete() -> Path:
                       '[iniciativas]\nestados = ["idea", "preparación", "en curso", "en pausa", "terminada"]\n\n[repos.huerta]\nruta = "huerta"\n\n'
                       f'[vistas.gantt]\naparece = "pestana"\nnombre = "gantt"\ndentro = "proyectos"\ncomando = {json.dumps(GANTT_DE_JUGUETE)}\n',
                       encoding="utf-8")
+    # el barrido de cada agente (sembrar_barrido): de aquí salen los turnos que le quedan hoy
+    (sesion / "periodicos.toml").write_text("".join(
+        f'[barrido-{clave}]\ncuando = "{minuto} 8-22/2 * * *"\nmensaje = "/barrido {nombre}"\nde = "{clave}"\nmax_abiertos = 1\n\n'
+        for minuto, (clave, nombre, *_) in zip((10, 40), AGENTES_DE_JUGUETE)), encoding="utf-8")
     os.environ["TELAR_CONFIG"] = str(config)
     llave = Path(os.environ["XDG_CONFIG_HOME"]) / "telar" / "panel.llave"
     llave.parent.mkdir(parents=True, exist_ok=True)
@@ -584,6 +589,44 @@ def sembrar_tareas(carpeta: Path) -> None:
         cuerpo = "\n".join(f"{k}: {v}" for k, v in campos if v)
         (carpeta / f"T{i}.md").write_text(f"---\n{cuerpo}\n---\n\nUna tarea de juguete.\n\n## Historia\n\n"
                                           f"- {en(-30)} [creada] a mano\n", encoding="utf-8")
+
+
+#: las de los agentes, para «tareas › barrido»: [título, dueño, prioridad, días a que venza (None: sin fecha), mundo, las horas que
+#: hace de su última revisión (None: nunca; 0: hoy), su desenlace y su texto, su última nota ("": ninguna)]
+BARRIDO_DE_JUGUETE = [
+    ("Juntar los precios de tres viveros", "oficina", 1, 3, "trabajo", 0, "avanzo", "están los tres, en la planilla del huerto", ""),
+    ("Armar la lista de los que faltan por contestar la encuesta", "oficina", 2, None, "trabajo", 0, "avanzo", "van 14 de 20", ""),
+    ("Seguir la respuesta de la cooperativa", "oficina", 2, 6, "trabajo", 0, "nada", "la contestan después de su reunión", ""),
+    ("Elegir la imprenta del manual", "oficina", 1, 2, "trabajo", 0, "decision", "", ""),
+    ("Pasar a la planilla las medidas del invernadero", "oficina", 0, 5, "trabajo", None, "", "", ""),
+    ("Comparar los seguros del galpón", "oficina", 2, None, "trabajo", None, "", "", "¿Prefieres el que cubre granizo, aunque cueste más?"),
+    ("Actualizar las fichas de las especies", "oficina", 3, None, "trabajo", 75, "nada", "falta la lista del segundo semestre", ""),
+    ("Ordenar los correos del taller en una sola carpeta", "oficina", 2, -4, "trabajo", 50, "avanzo", "la mitad está movida", ""),
+    ("Medir cuánta agua gasta el riego nuevo", "oficina", 2, 9, "trabajo", 27, "nada", "el medidor se instala esta semana", ""),
+    ("Revisar las cuentas de la casa del mes", "hogar", 2, None, "personal", 0, "avanzo", "calzan todas menos la del agua", ""),
+    ("Buscar un curso de natación para el verano", "hogar", 3, None, "personal", None, "", "", ""),
+    ("Seguir el pedido de los libros", "hogar", 2, 1, "personal", 30, "nada", "llega el fin de semana", ""),
+]
+
+
+def sembrar_barrido(carpeta: Path) -> None:
+    """Las tareas de los dos agentes de juguete (BARRIDO_DE_JUGUETE): revisadas hoy con cada desenlace, hace días y nunca."""
+    import datetime as dt
+
+    ahora = dt.datetime.now()
+    for i, (titulo, dueno, pri, dias, mundo, horas, desenlace, texto, nota) in enumerate(BARRIDO_DE_JUGUETE, 110):
+        vence = "" if dias is None else (ahora.date() + dt.timedelta(days=dias)).isoformat()
+        # las de hoy, de este día aunque sea de madrugada
+        cuando = ahora - dt.timedelta(hours=horas or 0)
+        vuelve = f" · vuelve {(ahora.date() + dt.timedelta(days=4)).isoformat()}" if desenlace == "nada" else ""
+        dice = {"avanzo": f"avanzó · {texto}", "nada": f"nada hoy · {texto}{vuelve}", "decision": "decisión · pregunta:raiz/imprenta"}
+        historia = [f"- {(ahora - dt.timedelta(days=20 + i % 7)).date().isoformat()} [creada] a mano",
+                    *([f"- {cuando:%Y-%m-%d %H:%M} [revision] {dice[desenlace]}"] if desenlace else []),
+                    *([f"- {ahora - dt.timedelta(days=2):%Y-%m-%d %H:%M} [nota] {nota}"] if nota else [])]
+        campos = (("titulo", titulo), ("estado", "activa"), ("prioridad", str(pri)), ("vence", vence), ("dueño", dueno), ("mundo", mundo),
+                  ("quien_la_tiene", "agente"), ("creada", historia[0][2:12]))
+        (carpeta / f"T{i}.md").write_text("---\n" + "".join(f"{k}: {v}\n" for k, v in campos if v) + "---\n\nUna tarea de juguete.\n\n## Historia\n\n"
+                                          + "\n".join(historia) + "\n", encoding="utf-8")
 
 
 def firma() -> dict[Path, int]:

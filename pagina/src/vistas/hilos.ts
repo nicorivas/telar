@@ -4,15 +4,22 @@
 // unidad de trabajo viva, y qué cuenta como proyecto lo declara el perfil del repositorio,
 // no esta página.
 //
-// HILOS es una bandeja, no un directorio: deja a la vista lo que espera a la persona, y lo demás queda plegado detrás de
-// contadores. Con nada pendiente, solo se ven los contadores.
+// HILOS es una bandeja, no un directorio: deja a la vista lo que espera a la persona, lo que trabaja, lo que tuvo actividad
+// hace poco y lo que ella mira, y los quietos quedan plegados detrás de un contador.
 //
-//   ● ◉   faro             3 ●  49m   ← espera: inicio, prioridad · atención · dónde vive; el nombre; fin: los suyos plegados, hace cuánto
-//     ◉   ↳ techo                7m   ← un subhilo que espera sale bajo la fila de su proyecto; los demás siguen plegados
-//     ● ▸ trabajando 2                ← corre algo y no espera nada
-//       ▸ quietos 9                   ← ni espera ni trabaja: terminó y ya se vio, o duerme sin nada pendiente
-//       ▸ sin proyecto 2 ⚠            ← los que no son de ninguna unidad y no esperan, para vincularlos
+//   ● ●   faro             3 ●  49m   ← trabaja: tenue. Inicio, prioridad · atención · dónde vive; el nombre; fin: los suyos plegados, hace cuánto
+//     ◉   ↳ techo                7m   ← un subhilo que espera sale bajo la fila de su proyecto, en el tono pleno; los demás siguen plegados
+//     ●   molino                 4m   ← trabaja: tenue, con su punto
+//     ○   muelle                20m   ← espera: en el tono pleno. Qué te toca lo dice su círculo (componentes/senales.ts, `espera`):
+//     ◐   huerto                 1d     contestarle, decidir, leer su respuesta o mandar lo escrito; el detalle, su globo
+//         puente                12m   ← terminó hace poco y ya se vio: tenue, sin nada en la ranura de la atención
+//       ▸ quietos 9                   ← ni espera ni trabaja, y lleva 30 minutos sin actividad (`[hilos] quieto_tras`)
+//       ▸ sin proyecto 2 ⚠            ← los quietos que no son de ninguna unidad, para vincularlos
 //       ▸ archivo 6                   ← los archivados también son hilos
+//
+// Una fila no cambia de lugar porque cambia su estado: el orden es el que eligió la persona, y entre esperar, trabajar y «terminó
+// sin ver» solo cambia su color. El único salto es entrar o salir de los quietos, y uno con el que se está trabajando no entra:
+// se pliega a los 30 minutos de lo último que pasó en él, a su hora y sin recargar (`alPlegarse`).
 //
 // Qué espera, qué trabaja y qué está quieto lo dice telar en cada hilo (`bandeja`, telar.bandeja); cómo se agrupa,
 // hilos-bandeja.ts. Un proyecto es una fila, con el número de los suyos; un clic en él los despliega. El hilo que la persona
@@ -58,7 +65,7 @@ import { DE_TAREA, anidar, apartar, nombraUnidad, repartir, repetidos } from './
 import { iconoDe } from '../web/listas';
 import { ayudaInalcanzable, fueraDe, type MaquinaAlcance } from '../web/alcance';
 import { partirVista } from '../web/donde-vive';
-import { agrupar, alDia, queEsperaPartes, separar, type DeBandeja, type EstadoBandeja, type Grupo, type PorQue } from './hilos-bandeja';
+import { agrupar, alDia, esTenue, proximoQuieto, queEspera, separar, sigueALaVista, type DeBandeja, type EstadoBandeja, type Grupo, type PorQue } from './hilos-bandeja';
 import { filasDe, vecinoDe, type FilaVecina } from './hilos-vecino';
 import { LINEA, unaLinea } from '../web/globo';
 
@@ -118,30 +125,33 @@ const avisoNotas = (h: { notas?: number; notas_nuevas?: number; borradores?: num
         ayuda: `${n} ${n === 1 ? 'nota' : 'notas'}${nuevas ? `, ${nuevas} ${nuevas === 1 ? 'nueva' : 'nuevas'} de un hilo o un agente` : ''} (⌥B, con el hilo abierto)` };
 };
 
-/** Por qué espera un hilo, cuando su círculo no lo dice (la atención es de su agente, y esto no): una pieza al final de su fila. */
-const DICE: Partial<Record<PorQue, Pieza>> = {
-    decision: { icono: I.criterio, tono: 'espera', ayuda: 'planteó una decisión que te espera (táctica)' },
-    escrito: { icono: I.escribir, tono: 'espera', ayuda: 'hay algo escrito sin mandar en su ventana' },
-};
-
 /** Lo de la bandeja en la fila de un hilo. Sin esto (la lista entera), la fila de siempre. */
 interface EnBandeja {
     por: PorQue[];
-    /** lo que espera, en palabras cortas (hilos-bandeja.ts, `queEsperaPartes`): la línea tenue bajo su nombre; sin texto, nada */
-    queEspera?: { texto: string; mas: string };
+    /** lo que espera, en palabras cortas (hilos-bandeja.ts, `queEspera`): va en el globo de su círculo y en el de la fila */
+    queEspera: string[];
     /** los suyos plegados en esta fila: cuántos, el estado más urgente, si están desplegados y con qué se recuerda */
     suyos?: { cuantos: number; estado: EstadoBandeja; abiertos: boolean; clave: string };
     /** es otro hilo de la misma unidad, no un hijo de la fila de arriba: corrido, sin «↳» */
     suelto?: boolean;
+    /** ni espera ni se mira, entre las que están a la vista: en el tono tenue (hilos-bandeja.ts, `esTenue`) */
+    tenue?: boolean;
 }
+
+/** Lo que espera uno de la bandeja, para un globo: «te espera: ¿De qué color va la puerta? (y 1 más) · algo escrito sin mandar». */
+const diceEspera = (b: EnBandeja | undefined): string => (b?.queEspera.length ? `te espera: ${b.queEspera.map(x => unaLinea(x)).join(' · ')}` : '');
+const SIGUE = 'su agente sigue trabajando';
+/** Cada clase de espera, en el glifo de un hilo (web/glifos/hilo.ts). */
+const GLIFO_ESPERA: Record<S.ClaseEspera, glifos.Estado> = { pide: 'espera', decision: 'decision', escrito: 'escrito', respuesta: 'termino' };
 
 type Seccion = 'hilo' | 'archivado';
 /** Cómo se ordena un grupo: "" como lo da telar (el orden de ⌘⇧P «ordenar»), o uno de estos. */
 type Orden = '' | 'urgencia' | 'nombre' | 'reciente';
 // en el grupo de ordenar (la gramática visual: un grupo dentro de la banda de herramientas), tras su ícono padre: cada
 // una un ícono en su celda cuadrada (ninguna palabra, que ocuparía otro ancho; ningún círculo, que dice un estado)
-const ORDENES: (OpcionOrden & { clave: Orden })[] = [
-    { clave: 'urgencia', icono: I.urgencia, ayuda: 'urgencia: prioridad alta primero; a igual prioridad, el que te espera y después el más reciente' },
+const ORDENES = (bandeja: boolean): (OpcionOrden & { clave: Orden })[] => [
+    { clave: 'urgencia', icono: I.urgencia,
+        ayuda: `urgencia: prioridad alta primero; a igual prioridad, ${bandeja ? '' : 'el que te espera y después '}el más reciente` },
     { clave: 'nombre', icono: I.alfabetico, ayuda: 'nombre, alfabético' },
     { clave: 'reciente', icono: I.reloj, ayuda: 'última modificación: el último prompt a su agente, lo más reciente arriba' },
 ];
@@ -178,13 +188,14 @@ const ultimaDe = (h: cli.JsonHilo): string => h.actividad || h.atencion_desde ||
 interface Ordenable { prioridad?: number | null; atencion?: string; nombre: string; ultima: string }
 
 /** Ordenar `l` según `orden`, mirando cada uno por `ver`. Con «urgencia», la prioridad manda sobre todo lo demás
- *  (esté vivo o no, sea de esta máquina o de otra); a igual prioridad, el que te espera y después el más reciente. */
-function ordenarPor<T>(l: T[], orden: Orden, ver: (x: T) => Ordenable): T[] {
+ *  (esté vivo o no, sea de esta máquina o de otra); a igual prioridad, el que te espera y después el más reciente. Con
+ *  `sinEstado` (la bandeja), que uno espere no lo adelanta: una fila no cambia de lugar porque cambia su estado. */
+function ordenarPor<T>(l: T[], orden: Orden, ver: (x: T) => Ordenable, sinEstado = false): T[] {
     if (!orden) return l;
     const reciente = (a: Ordenable, b: Ordenable) => b.ultima.localeCompare(a.ultima);
     const cmp: Record<Exclude<Orden, ''>, (a: Ordenable, b: Ordenable) => number> = {
         urgencia: (a, b) => ((a.prioridad || 9) - (b.prioridad || 9))
-            || (Number(b.atencion === 'espera') - Number(a.atencion === 'espera')) || reciente(a, b),
+            || (sinEstado ? 0 : Number(b.atencion === 'espera') - Number(a.atencion === 'espera')) || reciente(a, b),
         nombre: (a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }),
         reciente,
     };
@@ -482,8 +493,19 @@ export class BarraHilos {
         modos.poner('barra', si ? 'plegada' : 'abierta');   // avisa, y alCambiar la redibuja
     }
 
+    private porPlegarse?: ReturnType<typeof setTimeout>;
+    /** Redibujar cuando el próximo hilo cumple su rato sin actividad y pasa a los quietos: la lista se vuelve a dibujar solo si
+     *  algo cambió, y que pase la hora no cambia nada de lo que se lee. */
+    private alPlegarse(): void {
+        clearTimeout(this.porPlegarse);
+        const en = this.enBandeja && !this.plegada ? proximoQuieto([...modelo.hilos, ...this.otras.flatMap(m => m.hilos)].map(h => h.bandeja)) : undefined;
+        // (a lo más un día: un setTimeout más largo que 2^31 ms corre al tiro)
+        this.porPlegarse = en === undefined ? undefined : setTimeout(() => this.refrescar(), Math.min(en + 50, 864e5));
+    }
+
     refrescar(forzar = false): void {
         if (!this.lista) return;
+        this.alPlegarse();
         const html = this.plegada
             ? '<div class="plegada" data-accion="abrir-barra" title="mostrar la barra de hilos">'
                 + '<span class="pliegue-barra">›</span><span class="vertical">hilos</span></div>'
@@ -587,21 +609,21 @@ export class BarraHilos {
         const id = `${m.nombre}|${x.nombre}`;
         const unidad = this.unidadDe(x, visible || x.nombre, bajo);
         return item({
-            clases: ['remota'], activa: mirado && !this.dashboardActivo, apagada: !m.en_linea, saliendo: !!saliendo, hondo,
+            clases: ['remota'], activa: mirado && !this.dashboardActivo, apagada: !m.en_linea, tenue: b?.tenue, saliendo: !!saliendo, hondo,
             accion: 'ir-remoto', id,
             datos: { grupo: 'hilos', busca: this.buscaRemota(m.nombre, x) },
-            ayuda: `${m.nombre}:${x.nombre}${x.relativa ? `\n${x.relativa}` : ''}${unidad.ayuda ? `\n${unidad.ayuda}` : ''}${this.seNombra(x.padre) ? `\ncuelga de «${x.padre}»` : ''}${x.resumen ? `\n${unaLinea(x.resumen)}` : ''}${estadoM}`,
+            ayuda: `${m.nombre}:${x.nombre}${x.relativa ? `\n${x.relativa}` : ''}${unidad.ayuda ? `\n${unidad.ayuda}` : ''}${this.seNombra(x.padre) ? `\ncuelga de «${x.padre}»` : ''}${x.resumen ? `\n${unaLinea(x.resumen)}` : ''}${estadoM}${b?.queEspera.length ? `\n${diceEspera(b)}` : ''}`,
             // un hijo no dice su prioridad: hereda la de su padre (la ranura queda, vacía)
             inicio: [hondo && !b?.suelto ? null : this.ranuraPrioridad(x.prioridad),
                 saliendo ? this.ranuraSale(saliendo.texto)
-                    : m.fuera ? S.inalcanzable(ayudaInalcanzable(m, x))
-                    : x.dormido && x.vivo ? this.ranuraDormido(x.nombre, at, at === 'termino' && !visto, ayudaDormido(at === 'termino' && !visto, '', m.nombre))
-                    : this.ranuraAtencion(x.nombre, at, visto, NOMBRE_ATENCION[at] ?? '') ?? this.ranuraEspera(b),
+                    : m.fuera ? this.ranuraEspera(x.nombre, b, true, ayudaInalcanzable(m, x)) ?? S.inalcanzable(ayudaInalcanzable(m, x))
+                    : x.dormido && x.vivo ? this.ranuraEspera(x.nombre, b, true, ayudaDormido(false, '', m.nombre))
+                        ?? this.ranuraDormido(x.nombre, at, at === 'termino' && !visto, ayudaDormido(at === 'termino' && !visto, '', m.nombre))
+                    : this.ranuraEspera(x.nombre, b, false, at === 'trabajando' ? SIGUE : '') ?? this.ranuraAtencion(x.nombre, at, visto, NOMBRE_ATENCION[at] ?? ''),
                 this.columnaMaquina(m.nombre, `vive en ${m.nombre}`)],
             prefijo: [...hondo && !b?.suelto ? [{ icono: I.hijo }] : [], ...unidad.prefijo],
             titulo: visible || x.nombre,
             sufijo: unidad.sufijo,
-            debajo: this.debajo(b),
             aviso: this.avisos(x, b),
             meta: saliendo ? { texto: saliendo.texto } : undefined,
             acciones: this.desplegar(b),
@@ -610,25 +632,21 @@ export class BarraHilos {
         });
     }
 
-    /** El círculo de uno que espera a la persona por algo que su atención no dice (una decisión, algo sin mandar). */
-    private ranuraEspera(b: EnBandeja | undefined): Pieza | null {
-        return b?.por.length ? S.atencion('espera', false, 'te espera') : null;
+    /** En la bandeja, la ranura de uno que espera: el círculo de su clase de espera (componentes/senales.ts), o su glifo con la
+     *  misma marca; `null` si no espera (o en la vista de todos). Manda sobre su atención: uno que trabaja y además espera dice lo
+     *  que espera, y su globo que sigue trabajando. `sinAgente`: duerme o está fuera de línea; `ayuda`, lo demás que dice el globo. */
+    private ranuraEspera(nombre: string, b: EnBandeja | undefined, sinAgente = false, ayuda = ''): Pieza | null {
+        if (!b?.por.length) return null;
+        const clase = S.claseDeEspera(b.por);
+        const p = S.espera(clase, sinAgente, [diceEspera(b), ayuda].filter(Boolean).join('\n'));
+        return glifos.enLaBarra() ? { html: glifos.htmlHilo(nombre, GLIFO_ESPERA[clase]), tono: p.tono, ayuda: p.ayuda } : p;
     }
 
-    /** En la bandeja, bajo el nombre de uno que espera, qué espera: una línea tenue (la vista de todos no la lleva). */
-    private debajo(b: EnBandeja | undefined): Pieza | undefined {
-        const q = b?.queEspera;
-        if (!q?.texto) return undefined;
-        // el «+N» de más decisiones no se corta con un título largo: va aparte, al final
-        return { html: `<span class="item-debajo-texto">${esc(q.texto)}</span>${q.mas ? `<span class="item-debajo-mas">${esc(q.mas)}</span>` : ''}`,
-            ayuda: `te espera: ${q.texto}${q.mas ? ` (y ${q.mas.slice(1)} más)` : ''}` };
-    }
-
-    /** Lo que avisa el final de una fila: por qué espera, sus notas y, en la bandeja, los suyos plegados en ella. */
+    /** Lo que avisa el final de una fila: sus notas y, en la bandeja, los suyos plegados en ella. */
     private avisos(h: Parameters<typeof avisoNotas>[0], b: EnBandeja | undefined): Pieza[] {
         const notas = avisoNotas(h), s = b?.suyos;
         const abrir = s && { ayuda: `${this.diceSuyos(s)}: ${s.abiertos ? 'plegarlos' : 'desplegarlos'}`, hace: { accion: 'seccion', id: s.clave } };
-        return [...(b?.por ?? []).flatMap(x => DICE[x] ?? []), ...notas ? [notas] : [],
+        return [...notas ? [notas] : [],
             ...abrir && s.estado === 'trabaja' ? [{ ...S.atencion('trabajando')!, ...abrir }] : [],
             ...abrir ? [{ icono: I.hijo, texto: String(s.cuantos), tono: 'tenue' as Tono, ...abrir }] : []];
     }
@@ -751,22 +769,23 @@ export class BarraHilos {
                 { accion: 'cerrar', id: h.nombre, icono: I.descartar, peligro: true, ayuda: 'descartar: lo termina y lo saca de la lista, sin guardarlo en ARCHIVO (pregunta antes; para guardarlo, archivar)' }]];
         return item({
             variante: o.agente ? 'agente' : 'normal',
-            activa: marcada && !this.dashboardActivo, apagada: archivado, saliendo: !!saliendo, hondo,
+            activa: marcada && !this.dashboardActivo, apagada: archivado, tenue: b?.tenue, saliendo: !!saliendo, hondo,
             datos: { hilo: h.nombre, ...(o.grupo ? { grupo: o.grupo, busca: this.buscaDe(h) } : {}) },
             arrastrable: true,
-            ayuda: this.tooltip(h, unidad.ayuda),
+            ayuda: [this.tooltip(h, unidad.ayuda), diceEspera(b)].filter(Boolean).join('\n'),
             // al principio, todos los íconos, cada uno en su ranura aunque esté vacía: así los nombres empiezan siempre
             // en el mismo lugar. Prioridad · semáforo · dónde vive. Un hijo no dice su prioridad: hereda la de su padre
             inicio: [hondo && !b?.suelto ? null : this.ranuraPrioridad(h.prioridad, seccion === 'archivado', saliendo ? '' : h.nombre),
                 sale !== undefined ? this.ranuraSale(sale)
-                    : h.alcanzable === false && h.vivo ? S.inalcanzable(this.ayudaFuera(h))
-                    : h.dormido && h.vivo ? this.ranuraDormido(h.nombre, h.atencion, !!h.sin_ver && !visto,
+                    : h.alcanzable === false && h.vivo ? this.ranuraEspera(h.nombre, b, true, this.ayudaFuera(h)) ?? S.inalcanzable(this.ayudaFuera(h))
+                    : h.dormido && h.vivo ? this.ranuraEspera(h.nombre, b, true, ayudaDormido(false, h.dormido.desde, h.remoto && h.remoto !== '?' ? h.remoto : ''))
+                        ?? this.ranuraDormido(h.nombre, h.atencion, !!h.sin_ver && !visto,
                         ayudaDormido(!!h.sin_ver && !visto, h.dormido.desde, h.remoto && h.remoto !== '?' ? h.remoto : ''))
-                    : this.ranuraAtencion(h.nombre, h.atencion, visto, visto ? 'terminó (ya lo viste)' : h.sin_ver ? 'terminó y no lo has visto: ⌥S' : NOMBRE_ATENCION[h.atencion] ?? '') ?? this.ranuraEspera(b),
+                    : this.ranuraEspera(h.nombre, b, false, h.atencion === 'trabajando' ? SIGUE : b?.por.includes('respuesta') ? 'terminó y no lo has visto: ⌥S' : '')
+                        ?? this.ranuraAtencion(h.nombre, h.atencion, visto, visto ? 'terminó (ya lo viste)' : h.sin_ver ? 'terminó y no lo has visto: ⌥S' : NOMBRE_ATENCION[h.atencion] ?? ''),
                 lugar],
             prefijo,
             titulo: visible,
-            debajo: this.debajo(b),
             sufijo: [...unidad.sufijo, ...h.publico ? [S.publico('público: lo ven las otras personas del bus (EQUIPO); ⋯ para hacerlo privado')] : []],
             // lo que tiene: sus notas (web/notas-hilo.ts), el ícono y cuántas (en violeta si hay nuevas de un hilo o un
             // agente); al final, donde un nombre largo no lo corta
@@ -803,12 +822,12 @@ export class BarraHilos {
      *  suyos: dos buscadores en la misma sección confundían. */
     private herramientas(orden_: Orden): PropsHerramientas {
         const maquina = `<span class="ord i${this.conMaquina() ? ' si' : ''}" data-accion="ver-maquina" title="${this.conMaquina() ? 'ver solo una marca en los hilos de otra máquina' : 'ver en qué máquina vive cada hilo'}">${I.maquinas}</span>`;
-        const bandeja = `<span class="ord i${this.enBandeja ? ' si' : ''}" data-accion="ver-bandeja" title="${this.enBandeja ? 'la bandeja: solo lo que te espera, sin el archivo; un clic muestra todos los hilos, sin plegar' : 'se ven todos; un clic deja solo lo que te espera, y lo demás plegado (la bandeja)'}">${I.bandeja}</span>`;
+        const bandeja = `<span class="ord i${this.enBandeja ? ' si' : ''}" data-accion="ver-bandeja" title="${this.enBandeja ? 'la bandeja: los que te esperan, los que trabajan y los de hace poco, con los quietos plegados y sin el archivo; un clic muestra todos los hilos, sin plegar' : 'se ven todos; un clic deja los que te esperan, los que trabajan y los de hace poco, y pliega los quietos (la bandeja)'}">${I.bandeja}</span>`;
         // la banda de herramientas: la barra del buscador (con su línea abajo, de borde a borde) y a su derecha el grupo de
         // ordenar (su ícono padre y las opciones, entre dos cortes en su púrpura: orden.ts), la bandeja y las máquinas
         return { grupo: 'hilos', placeholder: 'hilos',
             ayuda: 'buscar por nombre, carpeta o máquina, también en el archivo · ⏎ abre el primero · ⎋ borra',
-            orden: { opciones: ORDENES, activa: orden_ }, extra: bandeja + maquina };
+            orden: { opciones: ORDENES(this.enBandeja), activa: orden_ }, extra: bandeja + maquina };
     }
 
     /** La ayuda de la ventana de aquí de un hilo cuya máquina está fuera de línea (telar.alcance): con su foto si la
@@ -937,8 +956,11 @@ export class BarraHilos {
         // los de esta máquina y los de las otras, en una sola lista: el orden elegido vale para todos (en la página
         // del servidor, los del laptop vienen de su foto, y antes quedaban al final sin ordenar)
         type FilaH = { aqui: cli.JsonHilo } | { m: (typeof deOtras)[number]['m']; x: HiloDeFoto };
-        const ordenarH = (l: FilaH[]) => ordenarPor<FilaH>(l, ordenH, f => 'aqui' in f ? deLista(f.aqui)
-            : { prioridad: f.x.prioridad, atencion: f.x.atencion, nombre: f.x.nombre, ultima: '' });
+        // en la bandeja, sin mirar su estado: ni que espere, ni desde cuándo está así (lo que `ultimaDe` usa de uno sin prompt anotado)
+        const enBandeja = this.enBandeja;
+        const ordenarH = (l: FilaH[]) => ordenarPor<FilaH>(l, ordenH, f => 'aqui' in f
+            ? { ...deLista(f.aqui), ...enBandeja ? { ultima: f.aqui.actividad || '' } : {} }
+            : { prioridad: f.x.prioridad, atencion: f.x.atencion, nombre: f.x.nombre, ultima: '' }, enBandeja);
         const todos = ordenarH([...sueltos.map(aqui => ({ aqui })), ...deOtras]);
         // los hijos (los que abrió otro hilo de la lista: `abierto_por`) van justo bajo su padre, sangrados, en el
         // orden elegido entre ellos; el orden manda solo entre los de arriba (vistas/hilos-familia.ts, `anidar`). Del
@@ -973,16 +995,17 @@ export class BarraHilos {
         const nombres = [this.aqui, ...this.otras.map(m => m.nombre), ...sueltos.map(x => x.remoto ?? '')];
         this.anchoMaquina = Math.min(12, Math.max(1, ...nombres.map(n => n.length)));
         // la bandeja (hilos-bandeja.ts): de cada uno, dónde va, descontando lo que se acaba de ver aquí
-        const enBandeja = this.enBandeja;
         const deLaBandeja = (f: FilaH): DeBandeja => 'aqui' in f ? this.bandejaDe(f.aqui) : this.bandejaRemota(f.m, f.x);
         const seUsa = (f: FilaH) => this.enUso(nombreDe(f), 'aqui' in f ? ['', f.aqui.remoto, f.aqui.dueno] : [f.m.nombre], 'aqui' in f && f.aqui.activo);
-        const ponerGrupos = (h: string[], grupos_: readonly Grupo<FilaH>[], todosSuyos = false) => {
+        // `enVista`: las filas de la vista, donde el color aparta la que espera de la que solo trabaja
+        const ponerGrupos = (h: string[], grupos_: readonly Grupo<FilaH>[], todosSuyos = false, enVista = false) => {
             const una = (f: FilaH, hondo: number, padre: FilaH | undefined, cabeza: FilaH | undefined, suyos?: EnBandeja['suyos']) => {
                 const de = padre ?? cabeza;
                 const propio = dobles.has(visibleDe(f)) || (de && visibleDe(f) === visibleDe(de)) ? nombreDe(f) : '';
                 const bajo = de ? proyectoDe(de)?.ruta : undefined;
                 const de_ = deLaBandeja(f);
-                const b: EnBandeja = { por: de_.por, queEspera: queEsperaPartes(de_, 'aqui' in f ? f.aqui.espera : undefined), suyos, suelto: !!hondo && !padre };
+                const b: EnBandeja = { por: de_.por, queEspera: queEspera(de_, 'aqui' in f ? f.aqui.espera : undefined), suyos, suelto: !!hondo && !padre,
+                    tenue: enVista && esTenue(de_.estado, seUsa(f)) };
                 h.push('aqui' in f ? this.fila(f.aqui, { grupo: 'hilos', hondo, bajo, visible: propio || deTarea(f.aqui) || undefined, bandeja: b })
                     : this.filaRemota(f.m, f.x, hondo, propio, bajo, b));
             };
@@ -993,7 +1016,8 @@ export class BarraHilos {
             }
         };
         const agrupados = (l: readonly FilaH[]) => separar(agrupar(l, { nombre: nombreDe, padre: padreDe, unidad: f => proyectoDe(f)?.ruta ?? '',
-            deUnidad: f => !!('aqui' in f ? f.aqui : f.x).de_unidad, estado: f => deLaBandeja(f).estado, abierto: seUsa }), f => aparte.includes(f));
+            deUnidad: f => !!('aqui' in f ? f.aqui : f.x).de_unidad, estado: f => deLaBandeja(f).estado, abierto: seUsa,
+            reciente: f => sigueALaVista(deLaBandeja(f)) }), f => aparte.includes(f));
         const esperan = todos.filter(f => deLaBandeja(f).estado === 'espera').length;
         const elModo = delModo < delMundo.length ? ` · «${modos.puesto().nombre}» muestra ${delModo} de ${delMundo.length} (⚙ modos)` : '';
         // la fila que se ve cuando la sección no tiene ninguna: porque no hay, o porque el modo no muestra ninguno
@@ -1037,7 +1061,7 @@ export class BarraHilos {
                     : suyos.length ? this.bandejaDe(suyos[0])
                     : { estado: recordado?.bandeja?.por.includes('decision') ? 'espera' : 'quieto', por: [] };
                 const enUso = suyos.some(x => this.enUso(x.nombre, ['', x.remoto, x.dueno], x.activo)) || !!alla?.h && this.enUso(a.nombre, [alla.m.nombre]);
-                const b: EnBandeja | undefined = enBandeja ? { por: suBandeja.por, queEspera: queEsperaPartes(suBandeja, suyos[0]?.espera) } : undefined;
+                const b: EnBandeja | undefined = enBandeja ? { por: suBandeja.por, queEspera: queEspera(suBandeja, suyos[0]?.espera) } : undefined;
                 if (alla?.h) h.push(this.filaRemota(alla.m, alla.h, 0, '', '', b));
                 else if (!suyos.length && a.solo_aqui) {
                     // su carpeta está solo aquí y vive en otra máquina, donde no está: abrirlo no puede funcionar, así que
@@ -1102,24 +1126,21 @@ export class BarraHilos {
             const calzaF = (f: FilaH) => calza(buscado, 'aqui' in f ? this.buscaDe(f.aqui) : this.buscaRemota(f.m.nombre, f.x));
             const partes = enBandeja ? agrupados(buscado ? todos.filter(calzaF) : todos) : undefined;
             if (partes) {
-                // lo que espera y, plegados, los que trabajan y los quietos. Buscando, cada uno abierto con lo que calza
-                ponerGrupos(h, partes.vista, !!buscado);
-                for (const [clave, titulo, suyos, ayuda] of [
-                    ['__trabajando', 'trabajando', partes.trabajando, 'los que corren algo y no te esperan'],
-                    ['__quietos', 'quietos', partes.quietos, 'los que ni te esperan ni trabajan: terminaron y ya lo viste, o duermen'],
-                ] as const) {
-                    if (!suyos.length) continue;
-                    h.push(submenu({ clave, titulo, cuenta: suyos.length, ancho, ayuda: `${ayuda} (un proyecto cuenta uno)`,
-                        senal: clave === '__trabajando' ? S.atencion('trabajando') : null, abierta: !!buscado || abierta(clave, false),
-                        filas: () => { const l: string[] = []; ponerGrupos(l, suyos, !!buscado); return l.join(''); } }));
+                // los que esperan, los que trabajan, los de hace poco y el que se mira, en su orden; y, plegados, los quietos. Buscando, cada
+                // contador abierto con lo que calza
+                ponerGrupos(h, partes.vista, !!buscado, true);
+                if (partes.quietos.length) {
+                    h.push(submenu({ clave: '__quietos', titulo: 'quietos', cuenta: partes.quietos.length, ancho,
+                        ayuda: 'los que ni te esperan ni trabajan, y llevan un rato sin actividad (un proyecto cuenta uno)',
+                        abierta: !!buscado || abierta('__quietos', false),
+                        filas: () => { const l: string[] = []; ponerGrupos(l, partes.quietos, !!buscado); return l.join(''); } }));
                 }
                 const n = partes.sueltos.length;
                 if (n) {
                     h.push(submenu({ clave: '__sueltos', titulo: 'sin proyecto', ancho,
                         cuenta: partes.sueltos.flatMap(g => [g.cabeza, ...g.suyas.map(x => x.fila)]).filter(sinProyecto).length,
-                        senal: partes.sueltos.some(g => g.estado === 'trabaja') ? S.atencion('trabajando', false, 'alguno trabaja') : null,
                         sufijo: [{ icono: I.alerta, tono: 'atencion' }],
-                        ayuda: 'los hilos que no son de ninguna unidad y no te esperan: vincúlalos a la suya, o archívalos',
+                        ayuda: 'los hilos quietos que no son de ninguna unidad: vincúlalos a la suya, o archívalos',
                         abierta: !!buscado || abierta('__sueltos', false),
                         filas: () => { const l: string[] = []; ponerGrupos(l, partes.sueltos, !!buscado); return l.join(''); } }));
                 }

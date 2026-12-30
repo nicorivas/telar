@@ -31,6 +31,7 @@ import type { DeBandeja } from '../vistas/hilos-bandeja';
 import { esc, fechaCorta } from '../estilo';
 import { ayudaOperando, operandoDeFicha, textoOperando } from '../componentes/operando';
 import * as glifos from './glifos';
+import { caja } from './markdown';
 import * as modos from './modos';
 import { modelo } from '../modelo';
 import * as ui from './ui';
@@ -250,9 +251,9 @@ function htmlFicha(): string {
     for (const x of a.problemas) h.push(`<div class="falla">${esc(x)}</div>`);
     if (ficha.relevo) {
         h.push(`<details class="lado-sec" open><summary>último relevo <span class="dim">${esc(fechaCorta(ficha.relevo.cuando))}</span></summary>`
-            + `<div class="md-pag">${ui.markdown(ficha.relevo.texto)}</div></details>`);
+            + `${caja(ficha.relevo.texto, { base: a.carpeta })}</details>`);
     }
-    h.push(`<details class="lado-sec" open><summary>CLAUDE.md</summary><div class="md-pag">${ficha.claude_md ? ui.markdown(ficha.claude_md) : '<p class="dim">vacío</p>'}</div></details>`);
+    h.push(`<details class="lado-sec" open><summary>CLAUDE.md</summary>${ficha.claude_md ? caja(ficha.claude_md, { base: a.carpeta }) : '<p class="dim">vacío</p>'}</details>`);
     if (ficha.definicion_texto) {
         h.push(`<details class="lado-sec"><summary>agente.toml</summary><pre>${esc(ficha.definicion_texto)}</pre></details>`);
     }
@@ -418,6 +419,13 @@ export function montar(): void {
     arriba.addEventListener('keydown', e => { codigos.atender(e); });
     arriba.addEventListener('toggle', e => { codigos.atender(e); }, true);
     arriba.addEventListener('click', e => {
+        // un enlace de un texto (el CLAUDE.md, el relevo, la definición de un código): en telar, desde su carpeta
+        const deTexto = (e.target as HTMLElement).closest<HTMLAnchorElement>('.md a[href]');
+        if (deTexto) {
+            e.preventDefault();
+            void ui.abrirDeDocumento(deTexto.getAttribute('href') ?? '', deTexto.closest<HTMLElement>('[data-base]')?.dataset.base);
+            return;
+        }
         if (decisionesHilo.atender(e) || codigos.atender(e) || carga.atender(e)) return;
         const a = (e.target as HTMLElement).closest<HTMLElement>('[data-lado]');
         if (!a) return;

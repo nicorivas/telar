@@ -1,5 +1,5 @@
 /* El detalle de la tarea elegida, a la derecha de la lista de «tareas» (vistas/dashboard/lado-tarea.ts). Dos columnas como
-   las de proyectos (proyectos.css: su cabecera, `.det-cab`; su markdown, `.det-md`; sus secciones, `.det-r`), con la lista
+   las de proyectos (proyectos.css: su cabecera, `.det-cab`; su markdown, el del visor, md.css; sus secciones, `.det-r`), con la lista
    corriendo con la pantalla y el pie de la elegida abajo de las dos (dia.css, `#tareas-pie`). */
 
 @scope (.v-dia) {
@@ -29,7 +29,6 @@
   .lado-cuerpo { padding: 0 var(--pantalla-margen) var(--e-3); }
   .lado-cuerpo > .det-r:first-child { margin-top: var(--e-1); }
   .lado-cuerpo :is(.vacio) { padding: 0; box-shadow: none; }
-  .lado-cuerpo .det-md > :last-child { margin-bottom: 0; }
   .lado-sub, .lado-item .dim { color: var(--texto-tenue); }
   /* los campos: cada uno entero, en las líneas que ocupe (el hecho que la cierra es una frase), con el interlineado del texto
      y sin su candado: aquí ninguno se cambia */

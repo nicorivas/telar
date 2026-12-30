@@ -13,6 +13,7 @@
 import { elegirUna, marcaUna } from './elegir-una';
 import { siNo } from './si-no';
 import { direccion as dirPieza } from './direccion';
+import { tecla } from './tecla';
 import * as IH from './ir-hilo';
 import * as PR from './prioridad';
 import { filasMenu, opcionesEditor } from './campo-editable';
@@ -606,6 +607,21 @@ function seccionDireccion(): string {
     const h = ['<section>',
         '<p class="dim">La usa la barra de mensaje para decir de qué se habla (de qué tarea, qué pestaña con qué filtros, qué líneas). Se ve la dirección; cómo se llama, en el globo.</p>',
         `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
+    for (const [nombre, nota, html] of filas) {
+        h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
+        for (const c of columnasElegidas()) h.push(celda(c, html));
+    }
+    h.push('</div></section>');
+    return h.join('');
+}
+
+/** La tecla: una de cada símbolo, del mismo lado, y las combinaciones. */
+function seccionTecla(): string {
+    const filas: [string, string, string][] = [
+        ['una', 'el mismo cuadrado con cualquier símbolo', `<span class="lm-grupo">${['h', 'p', '⏎', '⎋', '1'].map(t => tecla(t)).join('')}</span>`],
+        ['una combinación', 'una tecla por cada una que se aprieta', `<span class="lm-grupo">${['⌘K', '⌘⌫', '⌥⇧F'].map(t => tecla(t)).join('')}</span>`],
+    ];
+    const h = ['<section>', `<div class="cat-grilla" style="${columnas()}">${titulos()}`];
     for (const [nombre, nota, html] of filas) {
         h.push(`<div class="cat-nombre" title="${esc(nota)}">${esc(nombre)}<span class="dim"> · ${esc(nota)}</span></div>`);
         for (const c of columnasElegidas()) h.push(celda(c, html));
@@ -1340,7 +1356,7 @@ function seccionBarra(): string {
     const grilla = (datos = '') => `<div class="cat-grilla" style="${columnas(false)}"${datos}>${titulos(false)}`
         + `${columnasElegidas().map(c => celda(c, '<div class="lista-de-muestra"></div>', 'barra-completa')).join('')}</div>`;
     return '<section>'
-        + '<p class="dim">La de verdad, con hilos de mentira. De fábrica es una bandeja: a la vista, lo que te espera; lo demás, tras sus contadores. '
+        + '<p class="dim">La de verdad, con hilos de mentira. De fábrica es una bandeja: a la vista, los que te esperan y, tenues, los que trabajan; los quietos, tras su contador. '
         + `El botón junto a buscar muestra todos. En la página entera: ${enlacesBandeja()}.</p>`
         + grilla()
         + '<h3>todos, sin plegar</h3><p class="dim">Agentes con y sin hilo, hijos, de otra máquina, viajando, cerrándose, archivados. Las cabeceras se pliegan; lo demás dice qué haría.</p>'
@@ -1731,7 +1747,7 @@ function barraDeMuestra(todos = false, e?: EscenaBandeja): BarraHilos {
     b.estado = memoria();
     if (e?.abiertas) void b.estado.update('telar.cabeceras', Object.fromEntries(e.abiertas.map(k => [k, true])));
     b.aqui = BARRA.aqui;
-    b.mostrado = e ? '' : BARRA.mostrado;
+    b.mostrado = e ? e.mostrado ?? '' : BARRA.mostrado;
     b.otras = e?.otras ?? BARRA.otras;
     return b;
 }
@@ -1901,6 +1917,7 @@ const DIBUJOS: Record<string, Pestana[]> = {
     botones: [pes('forma', 'en su pie', seccionBotones), estados(seccionBotonesEstados), pes('foco', 'el foco y ⏎', seccionBotonesFoco), pes('hoy', 'las que destruyen', seccionBotonesHoy)],
     campo: [pes('formas', 'las formas de hoy', seccionCampo), pes('donde', 'dónde está', CF.seccionDonde)],
     'si-no': [estados(seccionSiNo)],
+    tecla: [estados(seccionTecla)],
     direccion: [estados(seccionDireccion)],
     'elegir-una': [estados(seccionElegirUna)],
     item: [estados(seccionItem)],
@@ -2093,7 +2110,7 @@ function pintar(): void {
         b.pestanasDashboard = () => BARRA.pestanas;
         if (entera && el.closest('[data-modo-entero]')) {
             b.pestanasDashboard = () => entera.pestanas;
-            b.dashboardActivo = true;
+            b.dashboardActivo = !entera.bandeja?.mostrado;
             b.pestanaActiva = entera.activa;
         }
         b.montar(el);

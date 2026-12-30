@@ -6,34 +6,7 @@ import * as cli from '../../cli';
 import * as ui from '../../web/ui';
 import { disco } from '../../disco';
 import { esc, llaveAlAzar } from '../../estilo';
-
-/** El markdown que cabe en una página de sección: párrafos, **negrita**, `código` y listas
- *  con «- ». Nada más: la página la escribe un comando ajeno, y lo que no se entiende se
- *  muestra como texto, nunca como HTML. */
-export function mdSimple(texto: string): string {
-    const linea = (t: string) => esc(t)
-        .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-        .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s.,;:)!?]|$)/g, '$1<i>$2</i>')
-        .replace(/`([^`]+)`/g, '<code>$1</code>');
-    const esItem = (l: string) => /^\s*[-*] /.test(l);
-    return texto.trim().split(/\n\s*\n/).map(parrafo => {
-        // un párrafo puede abrir con una frase y seguir con una lista: cada tramo es lo suyo
-        const salida: string[] = [];
-        let texto: string[] = [], items: string[] = [];
-        const cerrar = () => {
-            if (texto.length) salida.push(`<p>${texto.map(linea).join(' ')}</p>`);
-            if (items.length) salida.push('<ul>' + items.map(l => `<li>${linea(l.replace(/^\s*[-*] /, ''))}</li>`).join('') + '</ul>');
-            texto = []; items = [];
-        };
-        for (const l of parrafo.split('\n')) {
-            if (esItem(l)) { if (texto.length) cerrar(); items.push(l); }
-            else if (items.length && /^\s+\S/.test(l)) items[items.length - 1] += ' ' + l.trim();
-            else { if (items.length) cerrar(); texto.push(l); }
-        }
-        cerrar();
-        return salida.join('');
-    }).join('');
-}
+import { caja } from '../../web/markdown';
 
 /** Lo que puede un lienzo: sus scripts y estilos en línea, imágenes y letras en línea (`data:`, una letra de íconos);
  *  ni red, ni `<script src>`, ni `eval`. */
@@ -153,7 +126,7 @@ export class Paginas {
             if (b.destacado) h.push(`<div class="prop" style="--c: var(--${esc(b.color ?? 'azul')})">`);
             if (b.titulo) h.push(`<h2>${esc(b.titulo)}</h2>`);
             else if (i > 0 && !b.destacado) h.push('<div class="sep-pag"></div>');
-            if (b.texto) h.push(`<div class="md-pag">${mdSimple(b.texto)}</div>`);
+            if (b.texto) h.push(caja(b.texto, { ajeno: true }));
             for (const x of b.items ?? []) {
                 const clic = x.conversacion ? ` data-accion="conversacion" data-valor="${esc(x.conversacion)}"`
                     : x.hilo ? ` data-accion="ir" data-valor="${esc(x.hilo)}"`
@@ -162,7 +135,7 @@ export class Paginas {
                 h.push(`<div class="item-pag${clic ? ' clic' : ''}"${clic}`
                     + ` title="${esc(x.conversacion ? 'clic: leer la conversación entera' : x.hilo ? `clic: ir a «${x.hilo}»` : x.enlace ? `clic: abrir ${x.enlace}` : '')}">`
                     + `<div class="fila"><b>${esc(x.titulo)}</b><span class="der dim">${esc(fecha)}</span></div>`
-                    + (x.texto ? `<div class="texto-pag">${mdSimple(x.texto)}</div>` : '') + '</div>');
+                    + (x.texto ? caja(x.texto, { ajeno: true, clase: 'texto-pag' }) : '') + '</div>');
             }
             if (b.destacado) h.push('</div>');
         });

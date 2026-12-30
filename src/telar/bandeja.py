@@ -6,9 +6,9 @@
     mirar(config, tel)           el paso del nodo: quién tiene algo escrito sin mandar en su ventana
 
 La lista de hilos de la barra es una bandeja y no un directorio (docs/principios.md, «Lo que se ve»): deja a la vista lo
-que espera a la persona y pliega lo demás detrás de contadores. Qué es cada cosa se decide aquí, una vez, para que la
-página, `telar hilos --json` y la foto de cada máquina digan lo mismo. No hay otra fuente ni otro reloj: se junta lo que
-telar ya sabe de cada hilo, y un hilo pasa a quieto en cuanto deja de esperar y de trabajar.
+que espera a la persona, lo que trabaja y lo que tuvo actividad hace poco, y pliega los quietos detrás de un contador. Qué
+es cada cosa se decide aquí, una vez, para que la página, `telar hilos --json` y la foto de cada máquina digan lo mismo. No
+hay otra fuente: se junta lo que telar ya sabe de cada hilo.
 
 **Espera** (`espera`), y por qué (`por`, uno o varios):
 
@@ -23,15 +23,22 @@ telar ya sabe de cada hilo, y un hilo pasa a quieto en cuanto deja de esperar y 
 **Trabaja** (`trabaja`): corre algo y no espera nada. **Quieto** (`quieto`): lo demás, también el que duerme sin nada
 pendiente.
 
+**Hasta cuándo sigue a la vista** (`hasta`, una hora con su zona): un hilo con el que se está trabajando no está quieto
+porque su agente haya terminado. Se pliega cuando pasan `[hilos] quieto_tras` (30 min de fábrica; 0 es plegarlo al tiro)
+desde lo último que pasó en él: el último prompt que se le mandó (`actividad`) o el último cambio de la atención de su
+agente (`atencion_desde`). Mirarlo no cuenta. Va mientras no haya pasado, en uno `quieto` y en uno que espera (la página
+sabe antes que telar que una respuesta se vio, y entonces es lo que rige); el `estado` no cambia. Es una hora y no un sí o
+un no para que quien la lee lo pliegue a su hora sin volver a preguntar. La pone la máquina del hilo, con su ajuste.
+
 El de una máquina fuera de línea no espera ni trabaja: su atención es la de antes de irse. Una decisión suya sí vale: se
-contesta igual, y le llega cuando vuelva.
+contesta igual, y le llega cuando vuelva. Su `hasta` también: es una hora, y se cumple igual.
 """
 
 from __future__ import annotations
 
 import re
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 ESPERA, TRABAJA, QUIETO = "espera", "trabaja", "quieto"
 ESTADOS = (ESPERA, TRABAJA, QUIETO)
@@ -53,9 +60,10 @@ _LEIDAS: dict[str, tuple[float, object, list]] = {}
 
 # ── decidir ──────────────────────────────────────────────────────────────────
 
-def de_uno(h: dict, ademas=(), decisiones=()) -> dict:
+def de_uno(h: dict, ademas=(), decisiones=(), *, tras: float = 0.0, ahora: datetime | None = None) -> dict:
     """Dónde va un hilo y por qué. `h`: como lo dan `telar hilos --json` o la foto de su máquina; `ademas`: lo que no
-    está en él (`decision`, `escrito`); `decisiones`: las que planteó (`resumen`), que van si espera por eso."""
+    está en él (`decision`, `escrito`); `decisiones`: las que planteó (`resumen`), que van si espera por eso; `tras`: los
+    segundos sin actividad tras los que se pliega (`[hilos] quieto_tras`)."""
     por = {x for x in ademas if x in POR}
     fuera = h.get("alcanzable") is False
     atencion, vivo = h.get("atencion"), bool(h.get("vivo"))
@@ -75,7 +83,35 @@ def de_uno(h: dict, ademas=(), decisiones=()) -> dict:
         estado = TRABAJA
     else:
         estado = QUIETO
-    return _con_decisiones({"estado": estado, "por": [x for x in POR if x in por]}, decisiones)
+    b = _con_decisiones({"estado": estado, "por": [x for x in POR if x in por]}, decisiones)
+    return b if h.get("archivado") else _con_hasta(b, _hasta(h, tras, ahora), ahora=ahora)
+
+
+def _hora(x) -> datetime | None:
+    """Una hora ISO, con su zona (sin decirla, la de esta máquina); None si no se entiende."""
+    try:
+        return datetime.fromisoformat(x).astimezone() if isinstance(x, str) and x else None
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _hasta(h: dict, tras: float, ahora: datetime | None = None) -> str:
+    """Hasta cuándo sigue a la vista por lo último que pasó en él; "" si no se sabe o `tras` es 0. Una hora que todavía no
+    llega no cuenta: la anotó otra máquina, sin su zona, y la suya la dice su foto."""
+    if tras <= 0:
+        return ""
+    tope = (ahora or datetime.now()).astimezone() + timedelta(minutes=1)
+    cuando = [t for t in (_hora(h.get("actividad")), _hora(h.get("atencion_desde"))) if t and t <= tope]
+    return (max(cuando) + timedelta(seconds=tras)).isoformat(timespec="seconds") if cuando else ""
+
+
+def _con_hasta(b: dict, *hastas, ahora: datetime | None = None) -> dict:
+    """La bandeja con el `hasta` más tardío de esos, si no ha pasado; uno que trabaja no lo lleva: está a la vista por eso."""
+    horas = [t for t in map(_hora, hastas) if t and t > (ahora or datetime.now()).astimezone()]
+    b.pop("hasta", None)
+    if horas and b["estado"] != TRABAJA:
+        b["hasta"] = max(horas).isoformat(timespec="seconds")
+    return b
 
 
 def _con_decisiones(b: dict, decisiones) -> dict:
@@ -98,7 +134,7 @@ def limpia(d) -> dict | None:
     por = [x for x in POR if x in d["por"]]
     if bool(por) != (d["estado"] == ESPERA):
         return None
-    return _con_decisiones({"estado": d["estado"], "por": por}, limpias(d.get("decisiones")))
+    return _con_hasta(_con_decisiones({"estado": d["estado"], "por": por}, limpias(d.get("decisiones"))), d.get("hasta"))
 
 
 def limpias(lista) -> list[dict]:
@@ -185,9 +221,11 @@ def con_escrito(est) -> set[str]:
 
 
 class Ademas(dict):
-    """hilo → lo que espera de la persona y no está en su fila (`de_mas`), y en `decisiones` las que planteó cada uno."""
+    """hilo → lo que espera de la persona y no está en su fila (`de_mas`), y en `decisiones` las que planteó cada uno.
+    `tras`: el `[hilos] quieto_tras` de esta máquina."""
 
     decisiones: dict[str, list[dict]]
+    tras: float = 0.0
 
 
 def de_mas(ctx, est=None) -> Ademas:
@@ -201,6 +239,7 @@ def de_mas(ctx, est=None) -> Ademas:
     salida = Ademas({h: {*(("decision",) if h in decision else ()), *(("escrito",) if h in escrito else ())}
                      for h in {*decision} | escrito})
     salida.decisiones = decision
+    salida.tras = ctx.config.hilos.quieto_tras
     return salida
 
 
@@ -213,31 +252,34 @@ def suyas(ademas, hilo: str) -> list[dict]:
 
 def poner(ctx, hilos: list[dict], est) -> None:
     """`bandeja` en cada hilo de la lista de esta máquina. De la ventana de aquí de uno que vive en otra, lo escrito y
-    lo que planteó los dice también la foto de allá."""
+    lo que planteó los dice también la foto de allá, y hasta cuándo sigue a la vista."""
     aqui, alla = de_mas(ctx, est), _de_las_fotos(ctx, hilos)
     for h in hilos:
         n = str(h.get("nombre"))
         de_alla = alla.get(n) or {}
-        h["bandeja"] = de_uno(h, {*aqui.get(n, ()), *de_alla.get("por", ())},
-                              [*suyas(aqui, n), *limpias(de_alla.get("decisiones"))])
+        b = de_uno(h, {*aqui.get(n, ()), *de_alla.get("por", ())},
+                   [*suyas(aqui, n), *limpias(de_alla.get("decisiones"))], tras=aqui.tras)
+        h["bandeja"] = _con_hasta(b, b.get("hasta"), de_alla.get("hasta")) if de_alla else b
 
 
 def _de_las_fotos(ctx, hilos: list[dict]) -> dict[str, dict]:
-    """hilo → lo que su foto dice de él y solo se sabe allá: `por` (lo de `DE_ALLA`) y sus `decisiones`."""
+    """hilo → lo que su foto dice de él y solo se sabe allá: `por` (lo de `DE_ALLA`), sus `decisiones` y su `hasta`."""
     de_otra = {str(h["nombre"]): h["remoto"] for h in hilos if h.get("remoto") and h["remoto"] != "?"}
     if not de_otra:
         return {}
     from telar import espejo
 
     return {h["nombre"]: {"por": [x for x in (h.get("bandeja") or {}).get("por", ()) if x in DE_ALLA],
-                          "decisiones": (h.get("bandeja") or {}).get("decisiones") or []}
+                          "decisiones": (h.get("bandeja") or {}).get("decisiones") or [],
+                          "hasta": (h.get("bandeja") or {}).get("hasta")}
             for f in espejo.leer_todos(ctx.config) for h in f.get("hilos") or ()
             if isinstance(h, dict) and de_otra.get(h.get("nombre")) == f.get("nombre")}
 
 
 def poner_en_fotos(ctx, fotos: list[dict], fuera: set[str]) -> None:
     """`bandeja` en cada hilo de las fotos de las otras máquinas: la que mandó la suya, más las decisiones que se saben
-    aquí. Se calcula con lo demás de su fila si no la mandó (un telar de antes) o si está fuera de línea (`fuera`)."""
+    aquí. Se calcula con lo demás de su fila si no la mandó (un telar de antes) o si está fuera de línea (`fuera`).
+    Hasta cuándo sigue a la vista lo dice solo la suya: sus horas van sin zona, y el ajuste es el de allá."""
     aqui = de_mas(ctx)
     for f in fotos:
         ida = f.get("nombre") in fuera
@@ -248,9 +290,12 @@ def poner_en_fotos(ctx, fotos: list[dict], fuera: set[str]) -> None:
             por = {*suya["por"], *aqui.get(nombre, ())}
             dec = [*limpias(suya.get("decisiones")), *suyas(aqui, nombre)]
             if ida or not suya["estado"]:
-                h["bandeja"] = de_uno({**h, **({"alcanzable": False} if ida else {})}, por & set(DE_ALLA), dec)
+                b = de_uno({**h, **({"alcanzable": False} if ida else {})}, por & set(DE_ALLA), dec)
             elif por:
-                h["bandeja"] = _con_decisiones({"estado": ESPERA, "por": [x for x in POR if x in por]}, dec)
+                b = _con_decisiones({"estado": ESPERA, "por": [x for x in POR if x in por]}, dec)
+            else:
+                b = dict(suya)
+            h["bandeja"] = _con_hasta(b, suya.get("hasta"))
 
 
 # ── lo escrito sin mandar: el paso del nodo ──────────────────────────────────

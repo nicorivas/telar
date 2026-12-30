@@ -9,7 +9,10 @@
 //   │ ⌄ DASHBOARD                     │
 //
 // Tranquila, sin avisos, dice en tenue cuándo se leyó la lista por última vez («al día · 18:42»). Un clic abre la lista
-// entera: cada aviso con qué pasó, qué hacer cuando se sabe, sus acciones y adónde lleva. A la derecha, en su celda
+// entera, sin prosa: cada aviso con su cabecera (lo que pasa y desde cuándo), sus datos en filas cortas (componentes/item.ts:
+// un ícono y un dato: «2 sugerencias», la máquina, lo que falta; la que lleva a su lugar se aprieta) y, al pie, sus
+// botones como los de una ventana (componentes/boton.ts, «la tecla en el pie»: la lista no atiende teclas, así que en su
+// lugar va el ícono). Lo que se explica de una fila o de un botón va en su globo. A la derecha, en su celda
 // cuadrada, el ‹ que pliega la barra entera (es de la barra, no de una sección: por eso va en su primera fila; en el
 // teléfono la barra no se pliega y no está). Con la barra plegada queda solo el ícono del aviso; donde no hay barra a la
 // vista (el teléfono viendo un hilo, foco), un punto en el color del aviso junto al botón que la abre (`punto`).
@@ -24,8 +27,10 @@
 // qué haría). Lo que se avisa y cuándo se va lo lleva web/avisos.ts. Cómo se ve: media/css/franja.css.
 
 import { esc } from '../estilo';
-import { I } from '../web/iconos';
+import { C, I } from '../web/iconos';
+import { pieBotones, type Boton } from './boton';
 import { circulo, type Movimiento } from './circulo';
+import { item, type Tono } from './item';
 import * as S from './senales';
 
 export type Nivel = 'conexion' | 'problema' | 'falla' | 'aviso' | 'nota';
@@ -39,9 +44,23 @@ export const NIVELES: readonly { nivel: Nivel; nombre: string }[] = [
     { nivel: 'nota', nombre: 'nota' },
 ];
 
-/** Una acción de un aviso (reintentar, recargar, instalar, dar por visto): su botón en la lista, con su globo si lo
- *  trae (`ayuda`). */
-export interface AccionAviso { id: string; texto: string; ayuda?: string }
+/** Una acción de un aviso (reintentar, recargar, instalar, dar por visto): su botón en el pie, con el ícono de lo que
+ *  hace, su color (una tinta de `C`, web/iconos.ts; si no, el acento) y su globo (`ayuda`: lo que se explica de él).
+ *  `cierra`: la que saca el aviso de la lista (visto): va al último, como cancelar en una ventana. */
+export interface AccionAviso { id: string; texto: string; ayuda?: string; icono?: string; color?: string; cierra?: boolean }
+
+/** Un dato de un aviso: una fila corta de la lista, con su ícono. */
+export interface DatoAviso {
+    icono: string;
+    texto: string;
+    /** a la derecha, tenue (desde cuándo espera) */
+    meta?: string;
+    tono?: Tono;
+    /** su globo (si no, el dato entero) */
+    ayuda?: string;
+    /** un clic en la fila va adonde lleva el aviso: entonces el pie no lo repite */
+    ir?: boolean;
+}
 
 /** Un aviso, como se dibuja. */
 export interface AvisoFranja {
@@ -52,14 +71,17 @@ export interface AvisoFranja {
     icono: string;
     /** lo que pasa, corto: va en la franja */
     texto: string;
-    /** qué pasó, en una o dos frases (en la lista) */
-    detalle?: string;
-    /** qué hacer, si se sabe (en la lista) */
-    hacer?: string;
+    /** lo que se sabe de él que su cabecera no dice, un dato por fila (en la lista) */
+    datos?: DatoAviso[];
+    /** de dónde sale, en el globo de su cabecera */
+    ayuda?: string;
     /** desde cuándo, ya dicho («desde las 18:42», «hace 3 min») */
     cuando?: string;
     /** adónde lleva (el hilo, la pestaña, ⚙ versión), dicho: un clic en el aviso va ahí */
     ir?: string;
+    /** el ícono de ese lugar, y lo que se explica de ir ahí (el globo de su botón) */
+    irIcono?: string;
+    irAyuda?: string;
     acciones?: AccionAviso[];
     /** algo en curso (instalando): en vez del ícono, el círculo de su movimiento */
     curso?: Movimiento;
@@ -115,26 +137,41 @@ export function franja(f: Franja): string {
         + (f.abierta ? lista(f.avisos) : '');
 }
 
-/** La lista entera, de lo más grave a lo menos: cada aviso con su ícono y lo que pasa (un clic va a su lugar, si tiene
- *  uno), desde cuándo, qué pasó, qué hacer y sus acciones. */
+/** Los datos de un aviso, una fila cada uno: el ícono en la columna del de la cabecera y el texto en la del suyo. */
+const filas = (a: AvisoFranja): string => (a.datos ?? []).map(d => item({
+    clases: ['franja-dato'], inicio: [{ icono: d.icono, tono: d.tono ?? 'tenue' }], titulo: d.texto,
+    meta: d.meta ? { texto: d.meta } : d.ir ? { icono: I.siguiente } : undefined, ayuda: d.ayuda ?? d.texto,
+    ...(d.ir ? { accion: 'franja-ir', datos: { clave: a.clave } } : {}),
+})).join('');
+
+/** El pie de un aviso, como el de una ventana: lo que hace, adónde lleva (si ninguna fila lo hace) y lo que lo saca. */
+function pie(a: AvisoFranja): string {
+    const de = (x: AccionAviso): Boton => ({ texto: x.texto, accion: 'franja-accion', valor: x.id, datos: { clave: a.clave },
+        icono: x.icono, color: x.color, ayuda: x.ayuda });
+    const acciones = a.acciones ?? [];
+    const botones: Boton[] = [
+        ...acciones.filter(x => !x.cierra).map(de),
+        ...(a.ir && !a.datos?.some(d => d.ir) ? [{ texto: a.ir, accion: 'franja-ir', datos: { clave: a.clave }, icono: a.irIcono ?? I.adelante,
+            color: C.ir, ayuda: a.irAyuda ?? `ir: ${a.ir}` }] : []),
+        ...acciones.filter(x => x.cierra).map(de),
+    ];
+    return botones.length ? pieBotones(botones) : '';
+}
+
+/** La lista entera, de lo más grave a lo menos: cada aviso con su cabecera (su ícono, lo que pasa y desde cuándo; un clic
+ *  va a su lugar, si tiene uno), sus datos en filas y su pie. */
 export function lista(avisos: readonly AvisoFranja[]): string {
-    const filas = ordenar(avisos).map(a => {
+    const cada = ordenar(avisos).map(a => {
         const clave = ` data-clave="${esc(a.clave)}"`;
         const titulo = `${icono(a)}<span class="franja-aviso-texto">${esc(a.texto)}</span>`
             + (a.cuando ? `<span class="franja-cuando">${esc(a.cuando)}</span>` : '');
-        const acciones = [
-            ...(a.acciones ?? []).map(x => `<a class="franja-boton" data-accion="franja-accion"${clave} data-valor="${esc(x.id)}"${x.ayuda ? ` title="${esc(x.ayuda)}"` : ''}>${esc(x.texto)}</a>`),
-            ...(a.ir ? [`<a class="franja-boton ir" data-accion="franja-ir"${clave} title="ir: ${esc(a.ir)}">${esc(a.ir)} ›</a>`] : []),
-        ];
+        const globo = [nombreNivel(a.nivel), a.ayuda, a.ir ? `clic: ${a.ir}` : ''].filter(Boolean).join(' · ');
         return `<div class="franja-aviso nivel-${a.nivel}"${clave}>`
-            + (a.ir ? `<a class="franja-aviso-tit" data-accion="franja-ir"${clave} title="${esc(nombreNivel(a.nivel))} · clic: ${esc(a.ir)}">${titulo}</a>`
-                : `<div class="franja-aviso-tit" title="${esc(nombreNivel(a.nivel))}">${titulo}</div>`)
-            + (a.detalle ? `<div class="franja-aviso-det">${esc(a.detalle)}</div>` : '')
-            + (a.hacer ? `<div class="franja-aviso-hacer"><span class="franja-que">qué hacer</span> ${esc(a.hacer)}</div>` : '')
-            + (acciones.length ? `<div class="franja-aviso-acc">${acciones.join('')}</div>` : '')
-            + '</div>';
+            + (a.ir ? `<a class="franja-aviso-tit" data-accion="franja-ir"${clave} title="${esc(globo)}">${titulo}</a>`
+                : `<div class="franja-aviso-tit" title="${esc(globo)}">${titulo}</div>`)
+            + filas(a) + pie(a) + '</div>';
     });
-    return `<div class="franja-lista" role="dialog" aria-label="avisos">${filas.join('') || '<div class="franja-vacia">sin avisos</div>'}</div>`;
+    return `<div class="franja-lista" role="dialog" aria-label="avisos">${cada.join('') || '<div class="franja-vacia">sin avisos</div>'}</div>`;
 }
 
 /** Donde la franja no se ve (el teléfono viendo un hilo, foco): un punto en el color del aviso más grave (componentes/

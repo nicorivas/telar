@@ -135,6 +135,16 @@ const S = await armar('senales');
 assert.deepEqual(S.atencion('termino'), { circulo: { figura: 'diana' }, tono: 'termino' }, 'terminó: con algo adentro');
 assert.equal(S.atencion('termino', true), null, 'terminó y ya lo viste: nada que decir');
 assert.equal(S.atencion('ninguna'), null, 'sin atención, la ranura vacía');
+// las clases de espera: cada una con su figura (en blanco y negro se distinguen), ninguna la de trabajando; dormido, tenue
+{
+    const forma = c => JSON.stringify(c), clases = S.CLASES_ESPERA.map(c => S.espera(c));
+    assert.equal(new Set([S.atencion('trabajando'), ...clases].map(p => forma(p.circulo))).size, 5, 'cinco figuras distintas');
+    assert.ok(clases.every(p => !p.circulo.tam), 'todas grandes: el mismo lugar');
+    assert.deepEqual([S.espera('pide'), S.espera('respuesta')], [S.atencion('espera'), S.atencion('termino')], 'las de siempre siguen');
+    assert.deepEqual([['permiso'], ['pregunta'], ['confiar'], ['espera'], [], ['decision', 'escrito'], ['respuesta', 'escrito'], ['escrito']].map(S.claseDeEspera),
+        ['pide', 'pide', 'pide', 'pide', 'pide', 'decision', 'respuesta', 'escrito'], 'lo primero manda');
+    assert.deepEqual(S.CLASES_ESPERA.map(c => S.espera(c, true).tono), ['espera', 'tenue', 'tenue', 'tenue'], 'un dormido que pide no se confunde con uno sin nada');
+}
 // dónde vive no pide nada: ni quieto ni viajando lleva color (destaca solo lo que requiere atención)
 assert.deepEqual(S.remoto('vive en servidor'), { circulo: { tam: 'punto' }, tono: 'tenue', ayuda: 'vive en servidor' }, 'en otra máquina: un punto tenue');
 assert.deepEqual(S.viaja(), { circulo: { tam: 'chico', mov: 'gira' }, tono: 'tenue' }, 'viajando: gira, tenue');
@@ -1158,7 +1168,7 @@ assert.ok(esIcono('\u{eb73}') && !esIcono('a') && !esIcono('ab'), 'un ícono es 
     assert.deepEqual(resto(quedan, [{ clave: 'tactica', accion: 'pantalla', valor: 'tactica', nombre: 'táctica', aviso: '' },
         { clave: 'bloque:mensajes', accion: 'bloque', valor: 'mensajes', nombre: 'mensajes', aviso: '3 sin leer' },
         { clave: 'pestana:leer', accion: 'pestana', valor: 'leer', nombre: 'leer', aviso: '' }]).map(r => [r.texto ?? `${r.cuenta} ${r.nombre}`, r.clic.accion, r.clic.valor ?? '']),
-        [['2 tareas más (1 vencida, 1 sin fecha)', 'revisar', 'mias'], ['0 tuyas en el otro mundo', 'revisar', 'otro-mundo'], ['0 para algún día', 'revisar', 'algun-dia'], ['mensajes: 3 sin leer', 'bloque', 'mensajes'], ['leer', 'pestana', 'leer']]);
+        [['2 tareas más (1 vencida, 1 sin fecha)', 'revisar', 'mias'], ['0 para algún día', 'revisar', 'algun-dia'], ['mensajes: 3 sin leer', 'bloque', 'mensajes'], ['leer', 'pestana', 'leer']]);
 
     // todo junto, con el día de mentira del catálogo (componentes/muestras-tactica.ts)
     const { ESTADOS } = await armar('muestras-tactica');

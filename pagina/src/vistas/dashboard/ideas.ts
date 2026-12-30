@@ -20,6 +20,7 @@ import * as campos from '../../web/campos';
 import * as CE from '../../componentes/campo-editable';
 import type { Casilla } from '../../componentes/casillas';
 import { C, ETAPA_I, I } from '../../web/iconos';
+import { cajaDe, lecturaPuesta } from '../../web/markdown';
 import { type CampoDe, type FiltroPosible, barraFiltros, camposQueFiltran, datosCampos, filtrosDeCampos } from './campos-grupo';
 import { type CeldasFila, type Columna, celda as celdaCol, columnaDeCampo, encabezadoColumnas, filaColumnas } from './columnas-proyecto';
 import { diceAbrir, ranuraHilo } from './hilo-unidad';
@@ -231,7 +232,7 @@ export function htmlDetalleIdea(d: DetalleIdea | undefined, sec: SeccionResumen)
         campo: { clave: `archivo-${k}`, nombre: k, tipo: 'texto', soloLectura: 'lo escribe telar en su archivo' },
         ...k === 'origen' && v.startsWith('tarea:') ? { html: `<a data-accion="idea-abrir" data-valor="${esc(v)}" title="clic: abrirla">${esc(v)}</a>` } : {} }));
     if (claves.length || soloVer.length) h.push(sec('datos', `<div class="det-campos" data-base="">${campos.detalle(dir, claves, soloVer)}</div>`));
-    h.push(sec('texto', d.cuerpo ? `<div class="prosa prosa-md det-doc">${d.cuerpo}</div>` : '<div class="vacio">sin texto: se escribe en su archivo (abajo, «abrir su archivo»)</div>'));
+    h.push(sec('texto', d.cuerpo ? cajaDe(d.cuerpo, { clase: 'det-doc', lectura: lecturaPuesta() }) : '<div class="vacio">sin texto: se escribe en su archivo (abajo, «abrir su archivo»)</div>'));
     const tareas = x?.i.tareas ?? [];
     const filas = tareas.map(t => item({ clases: ['tarea-idea'], inicio: [{ icono: I.lista, tono: 'tenue' }], titulo: t.titulo,
         sufijo: [{ texto: t.id, tono: 'tenue' }], enlace: { accion: 'idea-abrir', datos: { valor: t.direccion || `tarea:${t.id}` } },

@@ -263,7 +263,8 @@ def foto(tel, *, maquina: str, version_telar: str = "", web: str = "", entrada: 
         if suyo := (proyectos or {}).get(h.nombre):
             hilo["proyecto"], hilo["sin_proyecto"] = hilo_proyecto.limpio(suyo["proyecto"]), suyo["sin_proyecto"]
         if esperan is not None:
-            hilo["bandeja"] = bandeja.de_uno(crudo, esperan.get(h.nombre, ()), bandeja.suyas(esperan, h.nombre))
+            hilo["bandeja"] = bandeja.de_uno(crudo, esperan.get(h.nombre, ()), bandeja.suyas(esperan, h.nombre),
+                                             tras=getattr(esperan, "tras", 0.0))
         hilos.append(hilo)
     salida = {
         "version": VERSION, "maquina": maquina, "telar": version_telar,

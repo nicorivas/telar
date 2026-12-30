@@ -16,9 +16,10 @@
 // · avisar varias veces la pone al día una;
 // · encima (el visor): la barra se muda, habla de lo de arriba y vuelve; en desorden, también;
 // · ⌥H: el foco va y ⎋ lo devuelve; sin barra, no;
-// · escribirle a un hilo (web/escribirle.ts): a uno de aquí, un pegado en su terminal y después ⏎, y otro ⏎ solo si lo
-//   escrito no aparece en su conversación; si la terminal no abre, lo dice; a uno de otra máquina, un mensaje;
-// · en el código: ninguna pantalla pone una barra propia.
+// · escribirle a un hilo (web/escribirle.ts): a uno de aquí, por telar (`/hilos/escribir`, que mira si hay un diálogo) y nunca
+//   por su terminal, y otro ⏎ solo si lo escrito no aparece en su conversación; con un diálogo, dice que quedó en su casilla y
+//   no hay otro ⏎; si no sale, lo dice; a uno de otra máquina, un mensaje;
+// · en el código: ninguna pantalla pone una barra propia, y solo la terminal pega y manda por `/pty`.
 //
 // Corre en Node: npm run prueba:barra-unica
 import { build } from 'esbuild';
@@ -43,6 +44,7 @@ globalThis.matchMedia = w.matchMedia = () => ({ matches: false, addEventListener
 
 const pedidos = [];
 let conversado = [];
+let escribe = p => json({ hilo: p.hilo, como: 'enviado', aviso: '' });
 const json = d => ({ ok: true, status: 200, json: async () => d, text: async () => JSON.stringify(d) });
 globalThis.fetch = w.fetch = async (url, init = {}) => {
     const u = new URL(String(url), 'http://localhost'), cuerpo = init.body ? JSON.parse(init.body) : undefined;
@@ -50,6 +52,7 @@ globalThis.fetch = w.fetch = async (url, init = {}) => {
     if (u.pathname === '/api/actuar/adonde') return json({ destino: 'Faro', como: 'hilo', maquina: '', carpeta: 'casa/faro', nuevo: true, contexto: '', falta: '', titulo: '', propio: false });
     if (u.pathname === '/api/actuar') return json({ destino: cuerpo.a ?? 'Faro', como: 'enviado', prompt: cuerpo.nota });
     if (u.pathname === '/api/hilos/leer') return json({ turnos: conversado });
+    if (u.pathname === '/api/hilos/escribir') return escribe(cuerpo);
     if (u.pathname === '/api/mensajes') return json({ despertado: '' });
     if (u.pathname === '/api/conversar') return json({ conversaciones: {} });
     return json({});
@@ -273,7 +276,7 @@ await dormir();
 
 // ── 8. escribirle a un hilo ──
 {
-    // los relojes, veinte veces más rápido (400 ms al ⏎, 6 s al de repuesto)
+    // los relojes, veinte veces más rápido (6 s al ⏎ de repuesto)
     const reloj = globalThis.setTimeout;
     globalThis.setTimeout = (f, ms, ...a) => reloj(f, (ms ?? 0) / 20, ...a);
     w.setTimeout = globalThis.setTimeout;
@@ -285,30 +288,46 @@ await dormir();
         send(x) { this.dicho.push(JSON.parse(x).d); }
         close() { this.readyState = 3; this.onclose?.(); }
     };
+    const escritos = () => pedidos.filter(p => p.ruta === '/api/hilos/escribir').map(p => p.cuerpo);
+    pedidos.length = 0;
     const c = canal({ hilo: 'Huerto', maquina: '' });
-    assert.deepEqual(await c.enviar('dos\nlíneas'), { porBus: false, dicho: '' });
-    assert.match(enchufes[0].url, /^ws:.*\/pty\?hilo=Huerto/, 'por el canal de su terminal');
-    assert.deepEqual(enchufes[0].dicho, ['\u001b[200~dos\nlíneas\u001b[201~'], 'como un pegado: el salto de línea no envía');
-    assert.ok(c.ocupado(), 'recargar ahora lo perdería');
-    await espera(60);
-    assert.deepEqual(enchufes[0].dicho.slice(1), ['\r'], 'y después ⏎');
-    await espera(360);
-    assert.deepEqual(enchufes[0].dicho.slice(1), ['\r', '\r'], 'no aparece en su conversación: ⏎ otra vez');
+    assert.deepEqual(await c.enviar('dos\nlíneas'), { enCasilla: false, dicho: '' });
+    assert.deepEqual(escritos(), [{ hilo: 'Huerto', texto: 'dos\nlíneas' }], 'lo teclea telar, que mira si hay un diálogo');
+    assert.ok(c.ocupado(), 'falta saber si se tomó');
+    await espera(420);
+    assert.deepEqual(escritos().slice(1), [{ hilo: 'Huerto', repuesto: true }], 'no aparece en su conversación: ⏎ otra vez, también por telar');
     assert.ok(!c.ocupado());
     conversado = [[{ quien: 'usuario', texto: 'ya  está' }]];
-    enchufes[0].dicho.length = 0;
+    pedidos.length = 0;
     await c.enviar('ya está'); await espera(420);
-    assert.equal(enchufes[0].dicho.filter(x => x === '\r').length, 1, 'ya está en la conversación: uno solo');
+    assert.equal(escritos().length, 1, 'ya está en la conversación: sin repuesto');
+    // con un permiso en su pantalla: queda en la casilla, se dice, y nada más se aprieta
+    conversado = [];
+    pedidos.length = 0;
+    escribe = p => json({ hilo: p.hilo, como: 'en su casilla', aviso: 'tiene un diálogo sin contestar' });
+    const espero = await c.enviar('no lo borres');
+    assert.ok(espero.enCasilla && /^en su casilla: .*permiso/.test(espero.dicho));
+    await espera(420);
+    assert.equal(escritos().length, 1, 'sin otro ⏎, que contestaría el permiso');
+    escribe = () => ({ ok: false, status: 409, json: async () => ({ detail: '«Huerto» no está abierto: retómalo' }) });
+    assert.deepEqual(await c.enviar('hola'), { error: '«Huerto» no está abierto: retómalo' });
+    assert.equal(enchufes.length, 0, 'lo escrito nunca abrió su terminal');
+    // las teclas que la persona aprieta para contestar un diálogo, sí
+    c.teclear('1'); await espera(20);
+    assert.match(enchufes[0].url, /^ws:.*\/pty\?hilo=Huerto/);
+    assert.deepEqual(enchufes[0].dicho, ['1']);
     c.cerrar();
     abre = false;
-    const roto = canal({ hilo: 'Huerto', maquina: '' });
-    assert.deepEqual(await roto.enviar('hola'), { error: 'no se pudo abrir su terminal' });
+    const fallas = [];
+    const roto = canal({ hilo: 'Huerto', maquina: '' }, { fallo: q => fallas.push(q) });
+    roto.teclear('1'); await espera(20);
+    assert.deepEqual(fallas, ['no se pudo abrir su terminal']);
     roto.cerrar();
     pedidos.length = 0;
     const lejos = canal({ hilo: 'Vivero', maquina: 'servidor' });
     assert.ok(lejos.porMensaje);
     const x = await lejos.enviar('riega');
-    assert.ok(x.porBus && /en su casilla/.test(x.dicho));
+    assert.ok(x.enCasilla && /en su casilla/.test(x.dicho));
     assert.deepEqual(pedidos.find(p => p.ruta === '/api/mensajes').cuerpo, { para: 'Vivero', texto: 'riega', tipo: 'persona', de: 'el panel' }, 'a uno de otra máquina, un mensaje de la persona');
     lejos.cerrar();
     globalThis.setTimeout = w.setTimeout = reloj;
@@ -322,6 +341,14 @@ await dormir();
         assert.doesNotMatch(t, /\bmensajes?\.barra\(|\bbarraMensaje\(/, `${f} no pone una barra propia: dice qué tiene abierto (abierto())`);
     }
     assert.doesNotMatch(readFileSync(path.join(src, 'web', 'conversacion.ts'), 'utf8'), /<textarea/, 'la conversación de un hilo, tampoco');
+    // lo que pega y manda por la terminal de la página no pasa por telar, que mira si hay un diálogo (pruebas/test_quien_teclea.py):
+    // solo la terminal, donde la persona ve la pantalla. `/pty` lo abre además el canal de las teclas, que no pega ni manda ⏎
+    const fuentes = readdirSync(src, { recursive: true }).filter(x => x.endsWith('.ts'));
+    const con = re => fuentes.filter(f => re.test(readFileSync(path.join(src, f), 'utf8'))).map(f => f.split(path.sep).join('/')).sort();
+    assert.deepEqual(con(/200~/), ['web/terminal.ts'], 'quién pega en una terminal');
+    assert.deepEqual(con(/[`'"]\/pty\?/), ['web/escribirle.ts', 'web/terminal.ts'], 'quién abre una terminal');
+    assert.doesNotMatch(readFileSync(path.join(src, 'web', 'escribirle.ts'), 'utf8'), /\\r|\\u000d|\\x0d/i, 'la barra no manda ⏎ por su cuenta: lo hace telar');
+    assert.deepEqual(con(/\bteclear\(/), ['web/conversacion.ts', 'web/escribirle.ts', 'web/terminal.ts'], 'quién teclea');
     const indice = readFileSync(path.join(aqui, '..', '..', 'src', 'telar', 'web', 'indice.html'), 'utf8');
     assert.equal(indice.match(/id="pie"/g)?.length, 1, 'su lugar, en la página');
 }

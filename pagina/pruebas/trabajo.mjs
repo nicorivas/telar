@@ -32,6 +32,7 @@ for (const [estado, at] of [['trabaja', 'trabajando'], ['espera', 'espera'], ['t
     assert.deepEqual(senalTrabajo(t(estado)).circulo, S.atencion(at).circulo, `${estado}: el círculo de ese hilo en la barra`);
     assert.equal(piezaTrabajo(t(estado)).tono, S.atencion(at).tono);
 }
+assert.deepEqual(senalTrabajo(t('espera', { por: ['decision'] })).circulo, S.espera('decision').circulo, 'y con su clase de espera');
 assert.deepEqual(piezaTrabajo(t('trabaja')).hace, { accion: 'trabajo-ir', datos: { valor: '|Faro' } });
 assert.deepEqual(piezaTrabajo(t('trabaja', { maquina: 'servidor' })).hace.datos, { valor: 'servidor|Faro' });
 assert.match(piezaTrabajo(t('espera', { por: ['permiso', 'decision'] })).ayuda, /el hilo «Faro» espera un permiso y una decisión\n/);

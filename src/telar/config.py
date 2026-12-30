@@ -114,6 +114,9 @@ class Hilos:
     #: segundos sin actividad tras los que el nodo duerme a un hilo: cierra su agente y deja su ventana, que lo retoma
     #: al abrirla o al llegarle algo (telar.dormir). 0 es nunca. Se escribe «30m», «1h», «90s» o minutos sueltos
     dormir_tras: float = 30 * 60.0
+    #: segundos sin actividad (el último prompt, el último cambio de su agente) tras los que un hilo que ni espera ni
+    #: trabaja se pliega en «quietos», en la barra (telar.bandeja). 0 es en cuanto deja de esperar y de trabajar
+    quieto_tras: float = 30 * 60.0
     #: segundos sin actividad tras los que el nodo archiva y cierra el hilo de un proyecto, con la copia de su
     #: conversación guardada (telar.archivar). 0 es nunca
     archivar_tras: float = 7 * 86400.0
@@ -128,7 +131,7 @@ class Hilos:
 
 
 #: las duraciones de `[hilos]`
-TIEMPOS_DE_HILOS = ("dormir_tras", "archivar_tras", "novedades_tras")
+TIEMPOS_DE_HILOS = ("dormir_tras", "quieto_tras", "archivar_tras", "novedades_tras")
 
 #: lo que flow le decía a Claude al pinchar una reunión, y el punto de partida de telar.
 REUNION_POR_DEFECTO = "/preparar-reunion {titulo} (hoy {hora}) · proyecto: {proyecto}"

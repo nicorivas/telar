@@ -8,6 +8,7 @@ resultado y ese resultado le llega a quien lo pidió. Con bus, el mensaje va por
 
     vivo y libre        se le teclea el aviso de su casilla («↯ mensaje nuevo»), salvo que su mod lo avise
     vivo y trabajando   espera en su casilla: el gancho `Stop` se lo entrega al terminar el turno
+    en un diálogo       lo mismo (un permiso, una pregunta): ahí no se teclea nada, que el ⏎ lo contestaría
     sin sesión          se abre retomando su última conversación, con el aviso como primer mensaje; si esa
                         conversación pesa más de `[agentes] rotar_mb`, otra, que empieza leyendo su relevo
 
@@ -115,13 +116,39 @@ def _donde(ctx, hilo: str):
     return None
 
 
+#: lo que se dice de un texto que no se tecleó porque el ⏎ le habría contestado un diálogo a la persona
+HAY_UN_DIALOGO = "tiene un diálogo sin contestar, y le entra al terminar ese turno"
+EN_SU_CASILLA = f"en su casilla: {HAY_UN_DIALOGO}"
+
+
+def escribir_o_dejar(ctx, tel, hilo, texto: str, *, persona: bool | None = None) -> bool:
+    """Mandarle `texto` a un hilo vivo de aquí (`hilo`, el de `tel`): tecleado con ⏎ o, con un diálogo en su pantalla
+    (`dormir.EnUnDialogo`), en su casilla, de donde se lo entrega Stop. True si se tecleó. `persona`: lo manda ella, y
+    en la casilla queda como suyo; sin decirlo, lo que diga este proceso (`cambios.es_persona`)."""
+    from telar import bus as mod_bus
+    from telar import cambios, casilla, dormir
+
+    try:
+        dormir.escribir(getattr(ctx, "config", None), tel, hilo, texto, enviar=True)  # dormido, se despierta con esto
+        return True
+    except dormir.EnUnDialogo as e:
+        impide = str(e)
+    if cambios.es_persona() if persona is None else persona:
+        de, tipo = "el dashboard", "persona"
+    else:
+        de, tipo = os.environ.get("TELAR_HILO", "").strip() or "telar", "mensaje"
+    casilla.dejar(ctx.config, hilo.nombre, mod_bus.mensaje(texto, de=de, para=hilo.nombre, tipo=tipo))
+    _anotar(ctx.config, f"«{hilo.nombre}» {impide}: en su casilla · {texto[:80]}")
+    return False
+
+
 # ── encargar y repartir ───────────────────────────────────────────────────────
 
 def encargar(ctx, agente, texto: str, *, de: str = "") -> dict:
     """Le encarga `texto` al hilo de `agente` (un `telar.agentes.Agente`) en esta máquina, sin bus: el Encargo en
     su casilla, y que se entere (o abrir su sesión). Devuelve {hilo, estado, encargo, direccion}."""
     from telar import bus as mod_bus
-    from telar import casilla
+    from telar import casilla, dormir
     from telar import encargo as mod_encargo
     from telar import estado as mod_estado
 
@@ -142,10 +169,22 @@ def encargar(ctx, agente, texto: str, *, de: str = "") -> dict:
         if est.atencion(hilo) == Atencion.TRABAJANDO:
             _anotar(ctx.config, f"«{hilo}» trabajando: en su casilla (encargo:{eid}) · {texto[:80]}")
             return {**salida, "estado": "en su casilla"}
-        if casilla.mod_vivo(ctx.config, hilo):
+        # con un permiso o una pregunta a la vista, ni el mod ni el teclado: se lo entrega Stop al terminar ese turno
+        con_mod, impide = casilla.mod_vivo(ctx.config, hilo), ""
+        if con_mod:
+            espera = est.espera(hilo)
+            impide = dormir.dice_espera(espera) if espera else ""
+        else:
+            try:
+                escribir(casilla.aviso(ctx.config, hilo))
+            except dormir.EnUnDialogo as e:
+                impide = str(e)
+        if impide:
+            _anotar(ctx.config, f"«{hilo}» {impide}: en su casilla (encargo:{eid}) · {texto[:80]}")
+            return {**salida, "estado": "en su casilla"}
+        if con_mod:
             _anotar(ctx.config, f"«{hilo}» libre: lo avisa su mod (encargo:{eid}) · {texto[:80]}")
             return {**salida, "estado": "avisado"}
-        escribir(casilla.aviso(ctx.config, hilo))
         est.anotar_atencion(hilo, Atencion.TRABAJANDO)
         _anotar(ctx.config, f"«{hilo}» libre: avisado (encargo:{eid}) · {texto[:80]}")
         return {**salida, "estado": "avisado"}

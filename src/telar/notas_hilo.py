@@ -163,7 +163,9 @@ def mandar(config, tel, hilo: str, id: str, *, enviar: bool = False, esperar: bo
     cuando el agente termine su turno (`esperar`; «en espera», o la escribe al tiro si ya terminó). Mandada, queda con
     `mandada`.
 
-    Ocupado y sin `esperar`: 409 con `ocupado`. Cerrado: 409 con `cerrado`. Si escribirla falla, queda como estaba."""
+    Ocupado (o con un diálogo en la pantalla) y sin `esperar`: 409 con `ocupado`. Cerrado: 409 con `cerrado`. Si
+    escribirla falla, queda como estaba."""
+    from telar import dormir
     from telar.mux import ErrorDeMux
 
     est = tel.estado if tel is not None and tel.estado is not None else mod_estado.abrir(config)
@@ -190,6 +192,11 @@ def mandar(config, tel, hilo: str, id: str, *, enviar: bool = False, esperar: bo
         raise ErrorDeNota(f"la nota {id} de «{hilo}» ya no está, o se acaba de mandar", 409)
     try:
         escribir(config, tel, h, b["texto"], enviar=enviar)
+    except dormir.EnUnDialogo as e:
+        # su atención no lo decía (`ocupado`), su pantalla sí
+        est.desmarcar_mandada(hilo, id, b)
+        raise ErrorDeNota(f"«{hilo}» te está preguntando algo: escribirle ahora se mezcla con su turno", 409,
+                          ocupado="espera") from e
     except (ErrorDeMux, RuntimeError, OSError) as e:
         est.desmarcar_mandada(hilo, id, b)
         raise ErrorDeNota(f"no pude escribirle a «{hilo}»: {e}", 502) from e
@@ -204,10 +211,14 @@ def soltar(config, tel, hilo: str, *, pausa: float = PAUSA_SOLTAR) -> str:
 
     if pausa:
         time.sleep(pausa)
+    from telar import dormir
+
     est = tel.estado if tel is not None and tel.estado is not None else mod_estado.abrir(config)
     b = est.primera_en_espera(hilo)
     if ocupado(est, hilo) or b is None:
         return ""
+    if dormir.en_un_dialogo(config, getattr(tel, "mux", None), hilo):
+        return ""  # uno que ningún gancho anotó: sigue en espera, y el nodo la intenta de nuevo
     try:
         h = _hilo_de_aqui(tel, hilo)
     except ErrorDeNota:

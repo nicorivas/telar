@@ -1,0 +1,22 @@
+/* Una tecla (componentes/tecla.ts): un cuadrado (--tecla-lado) con su símbolo al medio, sea cual sea. El marco fino y el
+   borde de abajo más grueso le dan volumen; son sombras hacia adentro, que no ocupan lugar, y el lado cabe en una línea:
+   la fila no se corre ni crece. Quien la pone cambia su color con --tecla-tinta y --tecla-linea (el hover, la principal). */
+
+.tecla {
+  display: inline-block;
+  box-sizing: border-box;
+  flex: none;
+  inline-size: var(--tecla-lado);
+  block-size: var(--tecla-lado);
+  padding: 0;
+  color: var(--tecla-tinta);
+  background: var(--tecla-fondo);
+  box-shadow: inset 0 0 0 1px var(--tecla-linea), inset 0 -2px 0 var(--tecla-linea);
+  font: inherit;
+  line-height: var(--tecla-lado);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* una combinación: varias teclas seguidas, con un hueco chico entre una y otra */
+.tecla-varias { display: inline-flex; flex: none; gap: var(--tecla-hueco); font: inherit; }

@@ -62,9 +62,9 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
 }
 
 // 3. la lista: abierta, debajo; cada aviso con su nivel, lo que pasa (un clic va a su lugar si tiene uno), desde cuándo,
-//    qué pasó, qué hacer, sus acciones y adónde lleva
+//    sus datos en filas (sin prosa) y su pie, el de una ventana: lo que hace, adónde lleva y al último lo que lo saca
 {
-    const l = [aviso('pagina-nueva', 'aviso', { texto: 'página nueva', detalle: 'Se desplegó otra.', hacer: 'Recargarla.', acciones: [{ id: 'recargar', texto: 'recargar' }] }),
+    const l = [aviso('pagina-nueva', 'aviso', { texto: 'página nueva', datos: [{ icono: 'R', texto: 'de <hoy>', meta: '9:05' }], acciones: [{ id: 'recargar', texto: 'recargar', icono: 'Y', ayuda: 'nada se pierde' }] }),
         aviso('fuente:calendario', 'falla', { texto: 'no se pudo leer el calendario', cuando: 'desde las 11:40', ir: '⚙ calendario' })];
     const abierta = F.franja({ avisos: l, abierta: true });
     assert.match(abierta, /class="franja nivel-falla abierta"[^>]*aria-expanded="true"/);
@@ -72,10 +72,18 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.ok(lista.indexOf('fuente:calendario') < lista.indexOf('pagina-nueva'), 'de lo más grave a lo menos');
     assert.match(lista, /<a class="franja-aviso-tit" data-accion="franja-ir" data-clave="fuente:calendario" title="falla · clic: ⚙ calendario">/);
     assert.match(lista, /<span class="franja-cuando">desde las 11:40<\/span>/);
-    assert.match(lista, /<a class="franja-boton ir" data-accion="franja-ir" data-clave="fuente:calendario"[^>]*>⚙ calendario ›<\/a>/);
+    assert.match(lista, /<div class="ventana-pie botonera"><button type="button" class="boton tono-accion" data-accion="franja-ir" data-clave="fuente:calendario"[^>]*><span class="boton-tecla boton-icono i">[^<]+<\/span><span class="boton-texto">⚙ calendario<\/span><\/button><\/div>/);
     assert.match(lista, /<div class="franja-aviso-tit" title="aviso">/, 'sin lugar adonde ir, el título no se aprieta');
-    assert.match(lista, /<div class="franja-aviso-det">Se desplegó otra.<\/div><div class="franja-aviso-hacer"><span class="franja-que">qué hacer<\/span> Recargarla.<\/div>/);
-    assert.match(lista, /<a class="franja-boton" data-accion="franja-accion" data-clave="pagina-nueva" data-valor="recargar">recargar<\/a>/);
+    assert.match(lista, /<div class="item franja-dato" title="de &lt;hoy&gt;"><span class="item-inicio"><span class="item-ranura tono-tenue"><span class="i">R<\/span><\/span><\/span><span class="item-texto"><span class="item-titulo">de &lt;hoy&gt;<\/span><\/span><span class="item-fin"><span class="item-meta">9:05<\/span><\/span><\/div>/);
+    assert.match(lista, /data-accion="franja-accion" data-valor="recargar" data-clave="pagina-nueva" title="nada se pierde"><span class="boton-tecla boton-icono i">Y<\/span><span class="boton-texto">recargar</);
+    assert.doesNotMatch(lista, /qué hacer|data-tecla/, 'ni prosa, ni teclas que la lista no atiende');
+    // una fila que lleva a su lugar se aprieta, y el pie no lo repite; lo que saca el aviso va al último
+    const con = F.lista([aviso('k', 'falla', { ir: 'el informe', datos: [{ icono: 'S', texto: '2 sugerencias', ir: true }], acciones: [{ id: 'visto', texto: 'visto', cierra: true }] })]);
+    assert.match(con, /<div class="item franja-dato" data-accion="franja-ir" data-clave="k"/);
+    assert.equal(con.match(/<button/g).length, 1);
+    const orden = F.lista([aviso('k', 'falla', { ir: 'ver', acciones: [{ id: 'visto', texto: 'visto', cierra: true }, { id: 'juntar', texto: 'juntar' }] })]);
+    assert.deepEqual([...orden.matchAll(/boton-texto">([^<]+)</g)].map(x => x[1]), ['juntar', 'ver', 'visto']);
+    assert.doesNotMatch(F.lista([aviso('k', 'nota')]), /botonera|franja-dato/, 'sin datos ni botones, solo la cabecera');
     assert.doesNotMatch(F.franja({ avisos: l }), /franja-lista/, 'cerrada, sin lista');
 }
 
@@ -158,11 +166,14 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     const claves = Object.values(M.AVISOS).map(a => a.clave);
     assert.equal(new Set(claves).size, claves.length, 'una clave por aviso');
     for (const a of Object.values(M.AVISOS)) {
-        assert.ok(a.icono && a.texto && a.detalle, `${a.clave}: ícono, texto y detalle`);
+        assert.ok(a.icono && a.texto, `${a.clave}: ícono y texto`);
+        assert.ok(!('detalle' in a) && !('hacer' in a), `${a.clave}: sin prosa`);
+        for (const d of a.datos ?? []) assert.ok(d.icono && d.texto && !/[.]$/.test(d.texto), `${a.clave}: cada fila, un ícono y un dato`);
+        for (const x of a.acciones ?? []) assert.ok(x.icono, `${a.clave}: «${x.texto}» con su ícono`);
         assert.ok(F.NIVELES.some(n => n.nivel === a.nivel), `${a.clave}: su nivel existe`);
     }
     assert.deepEqual(Object.values(M.AVISOS).filter(a => a.nivel === 'conexion').map(a => a.clave), ['conexion'], 'el nivel de la conexión, solo ella');
-    assert.deepEqual(M.ESCENAS.map(e => e.clave), ['ninguno', 'sin-conexion', 'fuente', 'campo', 'tmux', 'repos', 'varios']);
+    assert.deepEqual(M.ESCENAS.map(e => e.clave), ['ninguno', 'sin-conexion', 'fuente', 'campo', 'archivo', 'tmux', 'repos', 'varios']);
     assert.equal(M.escena('no-existe').clave, 'ninguno');
     // el catálogo las arma todas, y la página entera de cada una
     assert.ok(C.filasEstados().length >= M.ESCENAS.length + 3);
@@ -184,7 +195,7 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     const esperas = new P.PantallaTactica({ pantalla: '' }, () => []);
     esperas.avisar({ datos: { esperas: [], fallas: { correo: 'no contestó' } } });
     assert.deepEqual(claves(), ['fuente:esperas:correo']);
-    assert.match(P.avisos.de('fuente:esperas:correo').detalle, /correo: no contestó/);
+    assert.deepEqual(P.avisos.de('fuente:esperas:correo').datos.map(d => d.texto), ['no contestó']);
     esperas.avisar({ error: 'la API no respondió' });
     assert.deepEqual(claves(), ['fuente:esperas:correo'], 'sin respuesta de telar, lo que se sabía sigue (lo dice el aviso de la conexión)');
     esperas.avisar({ error: 'se cayó', estado: 500 });
@@ -245,8 +256,8 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.deepEqual(l.map(a => [a.clave, a.nivel, a.texto, a.cuando, a.desde]), [
         ['cadena:c-1', 'aviso', 'cadena cortada: «Ritmo» → «Telar»', 'hace', Date.parse('2026-11-18T14:50:00')],
         ['cadena:v', 'aviso', 'cadena cortada: «Faro» → «Telar»', 'hace', Date.parse('2026-11-18T14:45:00')]]);
-    assert.match(l[0].detalle, /sin ningún avance\. Quedaron 2 mensajes sin entregar; lo sabe «Faro», que la empezó/);
-    assert.match(l[1].detalle, /^Cadena de 7\. Quedó un mensaje sin entregar\.$/, 'uno de un telar de antes, sin su cadena');
+    assert.deepEqual(l[0].datos.map(d => d.texto), ['6 idas y vueltas entre «Ritmo» y «Telar» sin ningún avance', '2 mensajes sin entregar', 'la retoma «Faro»']);
+    assert.deepEqual(l[1].datos.map(d => d.texto), ['cadena de 7', '1 mensaje sin entregar'], 'uno de un telar de antes, sin su cadena');
     assert.equal(l[0].acciones[0].texto, 'reanudarla');
     l[0].acciones[0].hacer();
     assert.deepEqual(fueron, [['a', 'b']]);
@@ -270,8 +281,9 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.deepEqual(l.map(a => a.clave), ['confiar:Ritmo']);
     const [a] = l;
     assert.deepEqual([a.nivel, a.texto, a.cuando, a.desde], ['aviso', '«Ritmo» espera que confíes en una carpeta', 'hace', Date.parse('2026-11-18T14:30:00')]);
-    assert.match(a.detalle, /confías en \/w\/codigo-ritmo \(--add-dir\) antes de arrancar\. Mientras nadie la conteste/);
-    assert.match(a.hacer, /telar no la contesta/);
+    assert.deepEqual(a.datos.map(d => d.texto), ['/w/codigo-ritmo'], 'la carpeta, sola');
+    assert.deepEqual(D.avisosConfiar([hilo('Ritmo', { espera: { clase: 'confiar', pide: 'Claude Code pregunta si confías en una carpeta antes de arrancar' } })], () => {})[0].datos, [], 'sin saber cuál, nada');
+    assert.match(a.ir.ayuda, /telar no la contesta/);
     assert.equal(a.ir.texto, 'el hilo Ritmo');
     a.ir.hacer();
     assert.deepEqual(fuimos, ['Ritmo']);
@@ -302,8 +314,9 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
         ['archivo:sin-informe', 'falla', 'sin-informe no está bien']]);
     assert.equal(l[0].desde, Date.parse('2026-11-18T15:30:00'));
     assert.equal(l[0].cuando, 'hace');
-    assert.equal(l[0].detalle, 'equipo · medido a las 15:30 · 3 sugerencias en el informe.');
-    assert.equal(l[1].detalle, 'respaldo, en servidor · medido a las 15:30 · 1 sugerencia en el informe.');
+    assert.deepEqual(l.map(x => x.datos.map(d => [d.texto, !!d.ir])), [[['3 sugerencias', true]], [['1 sugerencia', true], ['servidor', false]], []], 'la fila de las sugerencias abre el informe; la máquina, si es otra');
+    assert.equal(l[0].ayuda, 'equipo, medido a las 15:30');
+    assert.deepEqual(AA.avisosDeArchivos([a('x', 'aviso', { informe: '/x.md' })], () => {})[0].datos.map(d => [d.texto, d.ir]), [['informe', true]], 'sin sugerencias, el informe');
     l[0].ir.hacer();
     l[1].ir.hacer();
     assert.deepEqual(abiertos, ['/casa/.local/state/equipo/informe.md', 'servidor:~/respaldo/informe.md']);
@@ -333,13 +346,14 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     l[0].ir.hacer();
     assert.deepEqual(abiertos, ['/casa/laptop.md']);
     assert.deepEqual(marcados, [['laptop', 'mal', ['memoria']]], 'abrir el informe lo da por visto');
-    assert.deepEqual(l[1].acciones.map(x => [x.id, x.texto]), [['visto', '✓ visto']]);
+    assert.deepEqual(l[1].acciones.map(x => [x.id, x.texto]), [['visto', 'visto']]);
     l[1].acciones[0].hacer();
     assert.deepEqual(marcados.at(-1), ['sin-informe', 'mal', ['memoria']], 'el ✓ también');
     // el ✓ lleva su globo hasta la lista
     A.soloEstos('archivo:', l);
     const html = F.lista(A.vigentes().map(x => A.paraDibujar(x)));
-    assert.match(html, /data-valor="visto" title="dar por visto: [^"]+">✓ visto</);
+    assert.match(html, /data-valor="visto" data-clave="archivo:sin-informe"[^>]* title="dar por visto: [^"]+">/);
+    assert.doesNotMatch(html, /<button[^>]*data-accion="franja-ir"/, 'el informe ya está en su fila');
     assert.ok(A.hacer('archivo:sin-informe', 'visto'), 'el botón de la franja llega al ✓');
     assert.equal(marcados.length, 3);
     A.soloEstos('archivo:', []);
@@ -357,7 +371,7 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.deepEqual(l.map(x => [x.clave, x.nivel, x.texto]), [
         ['archivo:tmux', 'problema', 'tmux · no veo laptop desde las 08:42'],
         ['archivo:tmux@servidor', 'problema', 'tmux · no veo servidor desde las 08:42']]);
-    assert.equal(l[1].detalle, 'tmux, en servidor · medido a las 08:45.');
+    assert.deepEqual(l.map(x => x.datos.map(d => d.texto)), [['informe'], ['informe', 'servidor']]);
     A.soloEstos('archivo:', l);
     assert.deepEqual(A.vigentes().filter(x => x.clave.startsWith('archivo:tmux')).map(x => x.clave),
         ['archivo:tmux', 'archivo:tmux@servidor'], 'los dos a la vez');
@@ -395,48 +409,51 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     assert.equal(atras.nivel, 'aviso');
     assert.equal(atras.cuando, 'hace');
     assert.equal(atras.desde, Date.parse('2026-11-27T11:40:00'), 'desde lo último de arriba');
-    assert.match(atras.detalle, /Lo último de arriba \(origin\/main\) es de hoy a las 11:40\. Faltan: «fichas nuevas», «nombres», «tres», «cuatro» y 20 más\./);
+    const dice = x => x.datos.map(d => [d.texto, d.meta].filter(Boolean).join(' · '));
+    assert.deepEqual(dice(atras), ['fichas nuevas', 'nombres', 'tres', 'cuatro', '20 más']);
+    assert.match(atras.datos[0].ayuda, /origin\/main; lo último de arriba es de hoy a las 11:40/);
     assert.deepEqual(atras.acciones.map(a => a.id), ['traer']);
     atras.acciones[0].hacer();
     alla.acciones[0].hacer();
     assert.deepEqual(traidos, [':equipo', 'servidor:equipo'], 'el de otra máquina se trae allá');
     assert.match(atras.acciones[0].ayuda, /los 24 commits/);
     assert.equal(divergido.nivel, 'falla');
-    assert.deepEqual(divergido.acciones.map(a => [a.id, a.texto]), [['sincronizar', '⟳ sincronizar']], 'divergido no se trae');
-    assert.match(divergido.detalle, /Faltan: «a» y «b»\. Sin subir: «mío» y 2 más\./);
-    assert.match(divergido.hacer, /juntarlos no se hace desde aquí/);
+    assert.deepEqual(divergido.acciones.map(a => [a.id, a.texto]), [['sincronizar', 'sincronizar']], 'divergido no se trae');
+    assert.deepEqual(dice(divergido), ['a', 'b', 'mío', '2 más']);
+    assert.notEqual(divergido.datos[0].icono, divergido.datos[2].icono, 'lo que falta y lo que no subió, con otro ícono');
+    assert.match(divergido.acciones[0].ayuda, /«⟳ sincronizar», como en ⌘K/);
     divergido.acciones[0].hacer();
     assert.deepEqual(sincronizados, ['n'], 'el mismo atajo de su tecla');
     assert.deepEqual(subir.acciones.map(a => a.id), ['sincronizar']);
     assert.equal(alla.clave, 'repos:servidor:equipo');
-    // sin atajo que sincronice: lo dice, sin botón
+    // sin atajo que sincronice: sin botón
     const sin = R.avisosDeRepos({ ...datos, sincronizar: null }, () => {}, () => {}, new Map(), new Set(), ahora);
     assert.deepEqual(sin[1].acciones, []);
-    assert.match(sin[1].hacer, /la sincronización/);
     // un fetch que falló, y lo que dijo el último traer (mientras arriba siga igual); trayendo, con su círculo y sin el botón
     const malo = { ...datos, repos: [repo('equipo', { estado: 'atras', atras: 1, faltan: [c(1, 'x')], falla: 'no respondió en 20 s', revisado: '2026-11-26T09:05:00' })] };
     const intentos = new Map([['repos::equipo', { arriba: 'abc', detalle: 'no traje nada: lo que llega cambia a.md' }]]);
     const [m] = R.avisosDeRepos(malo, () => {}, () => {}, intentos, new Set(['repos::equipo']), ahora);
-    assert.match(m.detalle, /No se pudo revisar arriba \(no respondió en 20 s\): lo de arriba es lo que se sabía ayer a las 09:05\. Al traer: no traje nada/);
+    assert.deepEqual(dice(m), ['x', 'no se pudo revisar arriba: no respondió en 20 s', 'al traer: no traje nada: lo que llega cambia a.md']);
+    assert.match(m.datos[1].ayuda, /lo que se sabía ayer a las 09:05/);
     assert.equal(m.curso, 'gira');
     assert.deepEqual(m.acciones, []);
     const [otro] = R.avisosDeRepos({ ...malo, repos: [{ ...malo.repos[0], arriba_commit: 'def' }] }, () => {}, () => {}, intentos, new Set(), ahora);
-    assert.doesNotMatch(otro.detalle, /Al traer/, 'llegó otra cosa arriba: lo de antes ya no vale');
+    assert.ok(!dice(otro).some(x => /al traer/.test(x)), 'llegó otra cosa arriba: lo de antes ya no vale');
     // uno que se trae solo ([al_dia] traer): por qué no pudo y lo último que trajo
     const solo = { traido_solo: { cuando: '2026-11-27T10:15:00', llegaron: 3, desde: 'a1', hasta: 'b2' },
         intento_solo: { cuando: '2026-11-27T11:45:00', estado: 'pisaria', detalle: 'lo que llega cambia a.md', arriba: 'abc' } };
     const conSolo = { ...datos, repos: [repo('equipo', { estado: 'atras', atras: 1, faltan: [c(1, 'x')], ...solo }), repo('notas', { estado: 'divergido', atras: 1, sin_subir: 1, ...solo })] };
     const [s, sd] = R.avisosDeRepos(conSolo, () => {}, () => {}, new Map(), new Set(), ahora);
-    assert.match(s.detalle, /No se trajo solo: lo que llega cambia a\.md\. Se trae solo; lo último, 3 commits, hoy a las 10:15\./);
+    assert.deepEqual(dice(s), ['x', 'no se trajo solo: lo que llega cambia a.md', 'solo: trajo 3 · hoy a las 10:15']);
     assert.deepEqual(s.acciones.map(a => a.id), ['traer'], 'el botón sigue');
-    assert.match(sd.detalle, /No se juntó solo: lo que llega cambia a\.md\./, 'divergido, también dice por qué no');
+    assert.ok(dice(sd).includes('no se juntó solo: lo que llega cambia a.md'), 'divergido, también dice por qué no');
     const junto = R.avisosDeRepos({ ...datos, repos: [repo('equipo', { estado: 'atras', atras: 1, faltan: [c(1, 'x')], traido_solo: { ...solo.traido_solo, subidos: 2 } })] }, () => {}, () => {}, new Map(), new Set(), ahora);
-    assert.match(junto[0].detalle, /3 commits, hoy a las 10:15, y subió 2 de aquí\./);
+    assert.equal(dice(junto[0]).at(-1), 'solo: trajo 3 y subió 2 · hoy a las 10:15');
     const noSubio = R.avisosDeRepos({ ...datos, repos: [repo('equipo', { estado: 'sin-subir', sin_subir: 2, propios: [c(1, 'x')], intento_solo: { ...solo.intento_solo, estado: 'no-subio', detalle: 'arriba no quiso' } })] },
         () => {}, () => {}, new Map(), new Set(), ahora);
-    assert.match(noSubio[0].detalle, /No se subió solo: arriba no quiso\./);
+    assert.ok(dice(noSubio[0]).includes('no se subió solo: arriba no quiso'));
     const soloSubio = R.avisosDeRepos({ ...datos, repos: [repo('equipo', { estado: 'atras', atras: 1, faltan: [c(1, 'x')], traido_solo: { ...solo.traido_solo, llegaron: 0, subidos: 2 } })] }, () => {}, () => {}, new Map(), new Set(), ahora);
-    assert.match(soloSubio[0].detalle, /Se trae solo; lo último, subió 2 de aquí, hoy a las 10:15\./);
+    assert.equal(dice(soloSubio[0]).at(-1), 'solo: subió 2 · hoy a las 10:15');
     // donde se miran las tareas: solo uno de esta máquina, con tareas, y muy atrás (más de 20, un día, o telar no pudo solo)
     const viejas = (...repos) => R.copiasViejas({ ...datos, repos }, new Map(), new Set(), ahora);
     const hoy = { tareas: true, arriba_cuando: '2026-11-27T11:40:00' };
@@ -458,7 +475,7 @@ const aviso = (clave, nivel, o = {}) => ({ clave, nivel, icono: 'X', texto: `${c
     // en la franja: con su botón y su globo
     A.soloEstos('repos:', l);
     const html = F.lista(A.vigentes().map(x => A.paraDibujar(x, ahora)));
-    assert.match(html, /data-valor="traer" title="trae los 24 commits de arriba \(git merge --ff-only\)">traer</);
+    assert.match(html, /data-valor="traer" data-clave="repos::equipo"[^>]* title="trae los 24 commits de arriba \(git merge --ff-only\)[^"]*">/);
     assert.ok(A.hacer('repos::equipo', 'traer'));
     A.soloEstos('repos:', []);
 }

@@ -631,6 +631,14 @@ def la_tarea(ctx, direccion: str):
     return t
 
 
+def _de_un_agente(ctx, t) -> bool:
+    """Si quien corre esto es un agente, y la tarea la tiene hoy un agente."""
+    from telar import objetos
+    from telar.servicios import tipos
+
+    return objetos.quien_contesta().startswith("hilo:") and tipos.quien_la_tiene(ctx)(t) == "agente"
+
+
 def opcion_de(valor) -> dict:
     """Una opción como se escribe en la orden: `b*!: texto | qué cambia` → {id, texto, cambia, recomendada, irreversible}. El
     `*`, la recomendada; el `!`, que no se puede deshacer; sin id, el del texto. También un dict con esas claves."""
@@ -710,7 +718,10 @@ def nueva(ctx, *, asunto: str, de: str, opciones: list, sobre: str = "", motivos
     sobre = sobre.strip()
     C.exigir(tarea=sobre, motivos=motivos, que_pasa=que_pasa, opciones=ops, recomendada=recomendada, por_que=por_que,
              material=mirar, quien=V.destino(de).removeprefix("hilo:"))
-    sobre = la_tarea(ctx, sobre).direccion
+    t = la_tarea(ctx, sobre)
+    sobre = t.direccion
+    # un agente que la plantea sobre una tarea que tiene un agente ya la revisó: queda dicho, sin otra orden (telar.barrido)
+    revisa = _de_un_agente(ctx, t)
 
     donde, todos = lugar(ctx, repo, carpeta)
     en = None if donde.prestada else R.carpeta_para(donde, de)
@@ -743,7 +754,7 @@ def nueva(ctx, *, asunto: str, de: str, opciones: list, sobre: str = "", motivos
     ruta.write_text(texto, encoding="utf-8")
     x = next((y for y in V.todas(ctx.config) if R.llave(y.p.ruta) == R.llave(ruta)), None) \
         or V.Leida(guardada, A.leer(ruta), raiz=raiz)
-    if sin_tarea := _en_la_tarea(ctx, x, "plantear", {"asunto": asunto}):
+    if sin_tarea := _en_la_tarea(ctx, x, "plantear", {"asunto": asunto, **({"revisa": True} if revisa else {})}):
         ruta.unlink(missing_ok=True)  # recién escrito, sin commit: una decisión suelta no se deja
         raise ErrorDeServicio(f"no pude dejar {sobre} esperándola, así que no la planteé: {sin_tarea}", 502)
     cambios.anotar(ctx.config, COLECCION, x.direccion, "crear")

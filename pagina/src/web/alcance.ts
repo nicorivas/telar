@@ -12,6 +12,7 @@
 
 import { pieBotones, type Boton } from '../componentes/boton';
 import { esc } from '../estilo';
+import type { DatoAviso } from './avisos';
 import { C, I } from './iconos';
 
 /** Lo que espera en cola para una máquina (`cola` de su foto): despertar a un hilo cuando vuelva. `cuando`, en segundos. */
@@ -76,28 +77,33 @@ export const lineaCola = (p: Pendiente, ahora = Date.now()): string =>
 /** Lo que dice la franja de una máquina fuera de línea (web/avisos.ts, sin sus botones): una nota, con sus hilos
  *  abiertos cuando se fue y lo que les espera en cola. null si no hay nada que decir (sin hilos abiertos ni cola). */
 export function avisoFuera(m: MaquinaAlcance & { hilos: { vivo?: boolean }[] }, ahora = Date.now()):
-    { clave: string; nivel: 'nota'; icono: string; texto: string; detalle: string; hacer: string; desde?: number } | null {
+    { clave: string; nivel: 'nota'; icono: string; texto: string; datos: DatoAviso[]; desde?: number } | null {
     const vivos = m.hilos.filter(x => x.vivo).length, cola = m.cola ?? [];
     if (!vivos && !cola.length) return null;
-    const hilos = vivos === 1 ? 'Su hilo abierto' : `Sus ${vivos} hilos abiertos`;
     return {
         clave: `maquina:${m.nombre}`, nivel: 'nota', icono: I.remoto, desde: desdeDe(m, ahora),
         texto: fueraDeLinea(m, ahora),
-        detalle: (vivos ? `${hilos} cuando se fue se ven como estaban, inalcanzables: no se sabe si siguen vivos o dormidos. ` : '')
-            + (cola.length ? `${cola.map(p => lineaCola(p, ahora)).join('; ')}.` : ''),
-        hacer: 'Despertar a uno, o escribirle, queda en cola y se hace cuando vuelva. Si debería estar encendida, revisa su red y su telar serve.',
+        datos: [
+            ...(vivos ? [{ icono: I.terminal, texto: vivos === 1 ? '1 hilo inalcanzable' : `${vivos} hilos inalcanzables`,
+                ayuda: 'se ven como estaban cuando se fue; despertar a uno, o escribirle, queda en cola y se hace cuando vuelva' }] : []),
+            ...cola.map(p => ({ icono: I.reloj, texto: `despertar a «${p.hilo}»`, meta: `desde ${desdeTexto(p.cuando * 1000, ahora)}`, ayuda: lineaCola(p, ahora) })),
+        ],
     };
 }
 
 /** Lo que se hizo de la cola de una máquina en la última media hora, como notas de la franja: que la persona sepa que
  *  lo que pidió con la máquina apagada se hizo (o no). */
 export function avisosHechos(m: MaquinaAlcance, ahora = Date.now(), dura = 30 * 60 * 1000):
-    { clave: string; nivel: 'nota' | 'falla'; icono: string; texto: string; detalle: string; desde: number }[] {
+    { clave: string; nivel: 'nota' | 'falla'; icono: string; texto: string; datos: DatoAviso[]; desde: number }[] {
     return (m.hechos ?? []).filter(h => ahora - h.hecho_en * 1000 < dura).map(h => ({
         clave: `cola:${m.nombre}:${h.id}`, nivel: h.ok ? 'nota' as const : 'falla' as const, icono: h.ok ? I.retomar : I.alerta,
         desde: h.hecho_en * 1000,
         texto: h.ok ? `«${h.hilo}» despertó en ${m.nombre} al volver` : `«${h.hilo}» no se pudo despertar en ${m.nombre}`,
-        detalle: `Lo pediste ${desdeTexto(h.cuando * 1000, ahora) === desdeTexto(h.hecho_en * 1000, ahora) ? 'recién' : `a las ${desdeTexto(h.cuando * 1000, ahora)}`}, con ${m.nombre} fuera de línea: ${h.resultado}.`,
+        datos: [
+            // si salió bien, el resultado repite la cabecera; si no, dice por qué
+            ...(h.ok ? [] : [{ icono: I.alerta, texto: h.resultado }]),
+            { icono: I.reloj, texto: 'pedido', meta: desdeTexto(h.cuando * 1000, ahora), ayuda: `lo pediste con ${m.nombre} fuera de línea${h.ok ? `: ${h.resultado}` : ''}` },
+        ],
     }));
 }
 

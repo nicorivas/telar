@@ -39,7 +39,9 @@
 // verdad, el día y el plan.
 
 import { esc } from '../estilo';
+import * as rutas from '../rutas';
 import { I } from '../web/iconos';
+import { cajaDe } from '../web/markdown';
 import { item, type Accion, type Pieza, type Tono } from './item';
 import * as S from './senales';
 import { haceTrabajo, piezaTrabajo, senalTrabajo, type Trabajo } from './trabajo';
@@ -671,6 +673,9 @@ function focoAhora(f: NonNullable<DetalleAhora['foco']>): string {
         + (f.pregunta ? `<p class="tac-parte-dim">${esc(f.pregunta)}</p>` : ''), undefined, 'tac-foco');
 }
 
+/** La carpeta de un documento que se abre: de ahí salen sus enlaces relativos. */
+const carpetaDe = (d: DocAhora): string => rutas.unir(d.abrir?.valor ?? '', '..');
+
 /** Ahora desplegada: lo demás del bloque, en el orden de `DetalleAhora`, donde empieza el título de la ficha. */
 export function detalle(d: DetalleAhora): string {
     const h: string[] = [];
@@ -697,15 +702,15 @@ export function detalle(d: DetalleAhora): string {
         h.push(`<p class="tac-parte-dim tac-personas">${esc([con, d.lugar ?? ''].filter(Boolean).join(' · '))}</p>`);
     }
     if (d.foco && !d.foco.corto) h.push(focoAhora(d.foco));
-    if (d.preparacion) h.push(parte('preparación', `<div class="tac-doc">${d.preparacion.html}</div>`,
+    if (d.preparacion) h.push(parte('preparación', cajaDe(d.preparacion.html, { clase: 'tac-doc', base: carpetaDe(d.preparacion) }),
         { clic: d.preparacion.abrir, texto: 'abrir', ayuda: 'abrir la preparación entera' }));
-    if (d.minuta) h.push(parte('de la minuta anterior', `<div class="tac-doc">${d.minuta.html}</div>`,
+    if (d.minuta) h.push(parte('de la minuta anterior', cajaDe(d.minuta.html, { clase: 'tac-doc', base: carpetaDe(d.minuta) }),
         { clic: d.minuta.abrir, texto: 'abrir', ayuda: 'abrir la minuta anterior' }));
     if (d.tareas?.length) h.push(parte(`tareas del bloque · ${d.tareas.length}`, d.tareas.map(filaQuehacer).join(''), undefined, 'tac-filas'));
     const p = d.proyecto;
     if (p) {
         const mas = p.total - p.pendientes.length;
-        h.push(parte(p.nombre, (p.estado ? `<div class="tac-doc tac-estado">${p.estado}</div>` : '')
+        h.push(parte(p.nombre, (p.estado ? cajaDe(p.estado, { clase: 'tac-doc tac-estado', base: p.abrir.valor }) : '')
             + (p.pendientes.length ? `<p class="tac-parte-dim">pendientes del proyecto · ${p.total}</p>${p.pendientes.map(filaQuehacer).join('')}` : '')
             + (mas > 0 ? item({ accion: p.abrir.accion, datos: { valor: p.abrir.valor ?? '' }, clases: ['tac-mas'], inicio: [null], titulo: `+${mas} más`,
                 sufijo: [{ texto: 'en proyectos', tono: 'tenue' }], ayuda: 'verlos todos, en el proyecto' }) : ''),

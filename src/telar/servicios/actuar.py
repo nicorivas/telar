@@ -63,7 +63,8 @@ class Actuado(BaseModel):
     destino: str
     #: «encargado», «enviado», «escrito» (sin mandar), «abierto» (un hilo nuevo que arrancó con el prompt, o uno
     #: cerrado sin conversación que retomar), «retomado» (estaba dormido o archivado: se retomó con su conversación y
-    #: el prompt como su primer mensaje; con `maquina`, allá) o «por el bus»
+    #: el prompt como su primer mensaje; con `maquina`, allá), «por el bus» o «en su casilla» (el hilo de aquí tiene un
+    #: diálogo sin contestar: no se le teclea encima, y le entra al terminar ese turno)
     como: str
     prompt: str
     maquina: str = ""
@@ -289,6 +290,8 @@ def _como(datos: dict) -> str:
         return "por el bus"
     if datos.get("creado"):
         return "abierto"
+    if datos.get("en_casilla"):
+        return "en su casilla"  # con un diálogo sin contestar, no se le teclea
     return "enviado" if datos.get("enviado") else "escrito"
 
 
@@ -629,17 +632,69 @@ def _mandar(ctx, objeto: dict | None, direccion: str, texto: str, *, a: str, nue
         raise ErrorDeServicio(tel.aviso or "no hay multiplexor con el que hablar", 409)
     if not tel.vivo(destino):
         return _retomar(ctx, tel, destino, texto, escribir=escribir)
-    try:
-        from telar import dormir
+    from telar import dormir, encargos
 
-        dormir.escribir(getattr(ctx, "config", None), tel, destino, texto, enviar=not escribir)  # dormido, se despierta
+    como, aviso = "escrito" if escribir else "enviado", ""
+    try:
+        # dormido, se despierta con esto. Con un diálogo en la pantalla, lo que se manda queda en su casilla
+        if escribir:
+            dormir.escribir(getattr(ctx, "config", None), tel, destino, texto)
+        elif not encargos.escribir_o_dejar(ctx, tel, destino, texto):
+            como, aviso = "en su casilla", encargos.HAY_UN_DIALOGO
+    except dormir.EnUnDialogo as e:
+        raise ErrorDeServicio(f"«{destino.nombre}» tiene un diálogo sin contestar ({e}): no hay entrada donde dejarlo "
+                              "escrito (mandarlo lo deja en su casilla)", 409) from e
     except ErrorDeMux as e:
         raise ErrorDeServicio(f"no pude escribirle a «{destino.nombre}»: {e}", 502) from e
     if destino.archivado:
         tel.estado.desarchivar(destino.nombre)  # archivado sin cerrarlo: lo que se le pide lo trae de vuelta
     if not escribir:
         _lo_sigue_la_persona(tel, destino.nombre)
-    return Actuado(destino=destino.nombre, como="escrito" if escribir else "enviado", prompt=texto)
+    return Actuado(destino=destino.nombre, como=como, prompt=texto, aviso=aviso)
+
+
+class Escrito(BaseModel):
+    """Lo que pasó con lo que la persona le escribió a un hilo desde la página: `como` es «enviado», «en su casilla» (tiene un
+    diálogo sin contestar, y lo dice `aviso`) o, con `repuesto`, «nada» si no se apretó el ⏎."""
+
+    hilo: str
+    como: str
+    aviso: str = ""
+
+
+def escribirle(ctx, hilo: str, texto: str = "", *, repuesto: bool = False) -> Escrito:
+    """Lo que la persona escribe en la barra de mensaje mirando un hilo de aquí, tal cual, en su ventana (`POST
+    /hilos/escribir`): sin contexto, y un «/skill» se ejecuta. Con un diálogo en la pantalla no se teclea: queda en su
+    casilla. `repuesto`: solo otro ⏎, sin texto, por si el primero no se tomó; con un diálogo, o dormido, nada."""
+    from telar import dormir, encargos
+    from telar.mux import ErrorDeMux
+    from telar.ordenes import _comun
+
+    if not repuesto and not texto.strip():
+        raise ErrorDeServicio("no hay nada que escribirle", 422)
+    tel = _comun.tejer(ctx, con_ficha=False)
+    h = tel.por_nombre(hilo)
+    if h is None:
+        raise ErrorDeServicio(f"no hay un hilo «{hilo}» en esta máquina", 404)
+    if tel.mux is None or not tel.vivo(h):
+        raise ErrorDeServicio(tel.aviso if tel.mux is None and tel.aviso else f"«{h.nombre}» no está abierto: retómalo", 409)
+    config = getattr(ctx, "config", None)
+    try:
+        if repuesto:
+            if dormir.dormido(config, h.nombre):
+                return Escrito(hilo=h.nombre, como="nada")
+            dormir.escribir(config, tel, h, "", enviar=True)
+            return Escrito(hilo=h.nombre, como="enviado")
+        tecleado = encargos.escribir_o_dejar(ctx, tel, h, texto, persona=True)
+    except dormir.EnUnDialogo as e:
+        return Escrito(hilo=h.nombre, como="nada", aviso=str(e))
+    except (ErrorDeMux, RuntimeError) as e:
+        raise ErrorDeServicio(f"no pude escribirle a «{h.nombre}»: {e}", 502) from e
+    if h.archivado:
+        tel.estado.desarchivar(h.nombre)
+    _lo_sigue_la_persona(tel, h.nombre)
+    return Escrito(hilo=h.nombre, como="enviado") if tecleado else Escrito(
+        hilo=h.nombre, como="en su casilla", aviso=encargos.HAY_UN_DIALOGO)
 
 
 def _lo_sigue_la_persona(tel, nombre: str) -> None:

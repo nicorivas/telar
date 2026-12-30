@@ -13,6 +13,9 @@ const FARO = depto('Faro del norte', 'proyecto', 'tabla'), MOLINO = depto('Molin
 
 const quieto: Partial<cli.JsonHilo> = { atencion: 'ninguna', bandeja: { estado: 'quieto', por: [] } };
 const trabaja: Partial<cli.JsonHilo> = { atencion: 'trabajando', bandeja: { estado: 'trabaja', por: [] } };
+/** Uno que terminó hace tantos minutos y ya se vio, como lo diría telar con 30 de plazo. */
+const visto = (min: number): Partial<cli.JsonHilo> => ({ atencion: 'termino', sin_ver: false, actividad: hace(min + 2), atencion_desde: hace(min),
+    bandeja: { estado: 'quieto', por: [], ...min < 30 ? { hasta: hace(min - 30) } : {} } });
 const espera = (por: PorQue): Partial<cli.JsonHilo> => ({ bandeja: { estado: 'espera', por: [por] } satisfies DeBandeja,
     atencion: por === 'respuesta' ? 'termino' : por === 'decision' || por === 'escrito' ? 'ninguna' : 'espera', sin_ver: por === 'respuesta' });
 
@@ -61,22 +64,35 @@ export interface EscenaBandeja {
     abiertas?: string[];
     /** la carpeta del agente con que se habla en el mundo puesto */
     interlocutores?: string[];
+    /** el hilo que se mira, si no es el dashboard */
+    mostrado?: string;
 }
 const otras: EscenaBandeja['otras'] = [{ nombre: 'servidor', en_linea: true, edad: 20, hilos: [
     { nombre: 'Riego', vivo: true, atencion: 'trabajando', relativa: 'proyectos/huerto', proyecto: HUERTO, bandeja: { estado: 'trabaja', por: [] } }] as HiloDeFoto[] }];
+/** Unas filas que esperan entre otras que trabajan, y una quieta que se mira; cada una en su lugar del orden de siempre. */
+const mezcla = { Faro: trabaja, Lente: quieto, 'Techo del faro': espera('respuesta'), Muelle: { ...espera('permiso'), espera: { clase: 'permiso', pide: 'Bash: npm run build' } },
+    Aspas: quieto, Ríos: trabaja };
 const conEspera = { 'Techo del faro': espera('respuesta'), Muelle: espera('permiso') };
 
 export const ESCENAS_BANDEJA: Record<string, EscenaBandeja> = {
     nada: { nombre: 'nada pendiente', hilos: hilos(), secciones, otras },
     esperan: { nombre: 'dos esperan', hilos: hilos(conEspera), secciones, otras },
+    mezcla: { nombre: 'esperan y trabajan, mezclados', hilos: hilos(mezcla), secciones, otras: [], mostrado: 'Huerto' },
+    // la misma, un rato después: Ríos pasó de trabajar a esperar, y sigue en su lugar
+    mezcladespues: { nombre: 'los mismos, y uno pasó a esperar', secciones, otras: [], mostrado: 'Huerto',
+        hilos: hilos({ ...mezcla, Ríos: { ...espera('pregunta'), espera: { clase: 'pregunta', pide: '¿Qué río va primero?' } } }) },
+    // dos que terminaron y ya se vieron: Muelle hace 10 minutos, a la vista y tenue; Lámpara hace 40, en los quietos
+    recientes: { nombre: 'uno terminó hace 10 minutos y otro hace 40', hilos: hilos({ ...conEspera, Muelle: visto(10), Lámpara: visto(40) }), secciones, otras,
+        abiertas: ['__quietos'] },
     quietos: { nombre: 'los quietos, abiertos', hilos: hilos(conEspera), secciones, otras, abiertas: ['__quietos'] },
     porques: { nombre: 'por qué espera cada uno', secciones, otras,
         hilos: hilos({ ...conEspera, Huerto: espera('decision'), Lámpara: espera('escrito'), Apuntes: espera('pregunta') }) },
-    // lo que espera cada uno, en su línea tenue: dos decisiones (la primera, «+1»), una respuesta sin ver, un permiso con lo
-    // que pide, algo escrito y una decisión de un telar de antes (sin títulos)
-    queespera: { nombre: 'qué espera cada uno, debajo', secciones, otras,
-        hilos: hilos({ Faro: decide(...DECISIONES_MUESTRA), 'Techo del faro': espera('respuesta'),
-            Muelle: { ...espera('permiso'), espera: { clase: 'permiso', pide: 'Bash: npm run build' } }, Lámpara: espera('escrito'), Huerto: espera('decision') }) },
+    // una fila por clase de espera, que dice el círculo: una decisión (dos), una respuesta sin ver, lo que pide su agente, algo
+    // escrito sin mandar (uno, además, trabajando); entre ellas, uno que solo trabaja. Y uno dormido, uno de otra máquina y un agente
+    queespera: { nombre: 'qué espera cada uno', secciones, otras: [{ ...otras[0], hilos: [{ ...otras[0].hilos[0], ...espera('decision') } as HiloDeFoto] }],
+        hilos: hilos({ Faro: decide(...DECISIONES_MUESTRA), 'Techo del faro': espera('respuesta'), Lente: quieto,
+            Muelle: { ...espera('permiso'), espera: { clase: 'permiso', pide: 'Bash: npm run build' } }, Huerto: { ...espera('escrito'), atencion: 'trabajando' },
+            Ríos: { ...decide(DECISIONES_MUESTRA[1]), dormido: { desde: hace(60 * 5), conversacion: '' } }, Lámpara: espera('escrito'), Cartero: espera('decision') }) },
     interlocutor: { nombre: 'el interlocutor, y otro agente que espera', secciones, otras, interlocutores: ['oficina'],
         hilos: hilos({ ...conEspera, Cartero: espera('decision') }) },
 };

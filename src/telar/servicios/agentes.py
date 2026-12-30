@@ -10,6 +10,7 @@ saben todavía (`aqui: false`).
 
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime
 from pathlib import Path
 
@@ -181,7 +182,7 @@ def rotar_aqui(ctx, hilo: str) -> dict:
     """Rotar ya la conversación del agente de `hilo`, que vive aquí: su pedido de relevo, a su casilla."""
     from telar import agentes as mod_agentes
     from telar import bus as mod_bus
-    from telar import casilla, encargos, rotacion
+    from telar import casilla, dormir, encargos, rotacion
     from telar import estado as mod_estado
     from telar.modelo import Atencion
 
@@ -196,7 +197,9 @@ def rotar_aqui(ctx, hilo: str) -> dict:
     texto = rotacion.forzar(ctx.config, a.nombre, a.clave, sesion)
     casilla.dejar(ctx.config, a.nombre, mod_bus.mensaje(texto, de="telar", para=a.nombre))
     if est.atencion(a.nombre) != Atencion.TRABAJANDO and not casilla.mod_vivo(ctx.config, a.nombre):
-        escribir(casilla.aviso(ctx.config, a.nombre))
+        # sobre un diálogo (un permiso) no se teclea: el pedido le entra cuando ese turno termine
+        with contextlib.suppress(dormir.EnUnDialogo):
+            escribir(casilla.aviso(ctx.config, a.nombre))
     return {"ok": True, "hilo": a.nombre, "hecho": "se le pidió su relevo: al terminar ese turno rota"}
 
 

@@ -61,7 +61,7 @@ from telar.tipos import ErrorDeFormato
 
 __all__ = ["Tarea", "Cambio", "FormatoArchivo", "FormatoCasilla", "ARCHIVO", "CASILLA", "ESTADOS", "TERMINALES",
            "DE_CARPETA", "ACCIONES", "INTERNAS", "IMPEDIMENTOS", "QUIENES", "ErrorDeAccion", "ErrorDePedido", "nueva",
-           "PREFIJO", "CODIGO", "CLASES"]
+           "PREFIJO", "CODIGO", "CLASES", "Revision", "DESENLACES"]
 
 ESTADOS = ("activa", "espera", "algun-dia", "hecha", "caduca", "descartada")
 TERMINALES = ("hecha", "caduca", "descartada")
@@ -81,6 +81,20 @@ class Cambio(BaseModel):
     hora: str = ""
     tipo: str = "nota"
     texto: str = ""
+
+
+class Revision(BaseModel):
+    """Una revisión de la tarea (`revisar`), leída de su línea en la historia: cuándo, y en qué terminó (DESENLACES)."""
+
+    #: AAAA-MM-DDTHH:MM (o el día solo, si la línea no dice la hora)
+    cuando: str
+    desenlace: str
+    #: qué avanzó, o por qué no hay nada que hacer
+    texto: str = ""
+    #: con `nada`: el día en que vuelve a haber algo que hacer. Es para quien la revise después: no la saca de ninguna revisión
+    vuelve: str = ""
+    #: con `decision`: su dirección (`pregunta:casa/x`)
+    decision: str = ""
 
 
 class Tarea(BaseModel):
@@ -125,7 +139,8 @@ class Tarea(BaseModel):
     origen: str = ""
     trabajo: str = ""
     creada: str = ""
-    #: la última vez que se comprobó contra la evidencia que sigue vigente
+    #: la última vez que se comprobó contra la evidencia que sigue vigente: el día de su última revisión (`revisar`) o el de
+    #: confirmar su cierre (`confirmar`)
     revisada: str = ""
     cerrada: str = ""
     #: los identificadores que tuvo antes de mudarse (`antes: T672`): `tarea:T672` la sigue nombrando
@@ -178,9 +193,60 @@ class Tarea(BaseModel):
         """La línea [cierre] con que quedó cerrada; None si está abierta o no la tiene."""
         return next((c for c in reversed(self.historia) if c.tipo == "cierre"), None) if self.cerrada_ya else None
 
+    @property
+    def ultima_revision(self) -> Revision | None:
+        """La última vez que se revisó con un desenlace, según su historia; None si nunca. El campo `revisada` solo no cuenta: se
+        puede escribir a mano, y no dice en qué terminó."""
+        return next((r for c in reversed(self.historia) if c.tipo == REVISION and (r := leer_revision(c)) is not None), None)
+
+    @property
+    def pregunta_en_nota(self) -> str:
+        """El texto de su última nota, si le pregunta algo a alguien («¿…?») y nada lo contestó después; "" si no. Una pregunta a
+        la persona es una decisión, no una nota (docs/principios.md): esto encuentra las que quedaron mal puestas. Mira también
+        lo que dice una revisión; la que no pregunta nada no contesta la nota de antes."""
+        if self.cerrada_ya:
+            return ""
+        for c in reversed(self.historia):
+            if c.tipo in ("nota", REVISION) and _PREGUNTA.search(c.texto):
+                return c.texto
+            if c.tipo in ("nota", *CONTESTAN):
+                return ""
+        return ""
+
 
 #: la clase de la línea que deja `confirmar`
 REVISADA = "revisada"
+
+#: la clase de la línea que deja `revisar`: la revisión de una tarea abierta. No es la `revisada` de un cierre confirmado
+REVISION = "revision"
+#: en qué puede terminar una revisión, y cómo lo dice su línea
+DESENLACES = {"avanzo": "avanzó", "nada": "nada hoy", "decision": "decisión"}
+#: las clases de línea después de las cuales la pregunta de una nota ya no espera
+CONTESTAN = ("decision", "respuesta", "pasada", "feedback")
+_PREGUNTA = re.compile(r"¿[^?]*\?")
+
+
+def linea_de_revision(r: Revision) -> str:
+    """El texto de su línea: `avanzó · <qué>`, `nada hoy · <por qué> · vuelve <día>` o `decisión · <dirección>[ · <texto>]`."""
+    partes = {"avanzo": [r.texto], "nada": [r.texto, f"vuelve {r.vuelve}"], "decision": [r.decision, r.texto]}[r.desenlace]
+    return " · ".join([DESENLACES[r.desenlace], *(x for x in partes if x)])
+
+
+def leer_revision(c: Cambio) -> Revision | None:
+    """La revisión que dice una línea `[revision]`; None si no tiene un desenlace: esa no cuenta como revisada."""
+    dice, _, resto = unicodedata.normalize("NFC", c.texto).partition(" · ")
+    desenlace = next((k for k, v in DESENLACES.items() if v == dice.strip()), "")
+    r = Revision(cuando=c.fecha + (f"T{c.hora}" if c.hora else ""), desenlace=desenlace, texto=resto.strip())
+    if desenlace == "avanzo":
+        return r if r.texto else None
+    if desenlace == "nada":
+        m = re.fullmatch(r"(.+) · vuelve (\d{4}-\d{2}-\d{2})", r.texto)
+        return r.model_copy(update={"texto": m.group(1), "vuelve": m.group(2)}) if m else None
+    if desenlace == "decision":
+        decision, _, texto = r.texto.partition(" · ")
+        return r.model_copy(update={"decision": decision, "texto": texto}) if es_decision(decision) else None
+    return None
+
 
 #: una línea [cierre] cuya razón se dedujo: «hecha: inferida: …», como la escribe `cerrar`, o sin el estado, a mano
 _INFERIDA = re.compile(r"(?:(?:hecha|caduca|caduc[oó]|descartada|prueba|raz[oó]n)\s*[:.·-]\s*)*inferida\s*:", re.I)
@@ -917,13 +983,47 @@ def _espera_otra_cosa(t: Tarea) -> bool:
     return t.estado == "espera" and bool(t.espera) and not es_decision(t.espera)
 
 
-def plantear(t: Tarea, decision: str, asunto: str = "", *, reloj=None) -> Tarea:
+def revisar(t: Tarea, desenlace: str = "", texto: str = "", vuelve: str = "", decision: str = "", *, reloj=None) -> Tarea:
+    """Que se revisó hoy, y en qué terminó: `avanzo` (texto: qué avanzó), `nada` (texto: por qué no hay nada que hacer hoy; vuelve: qué día vuelve a haberlo) o `decision` (decision: la dirección de la que se le planteó a la persona)."""
+    # sin un desenlace no es una revisión: se rechaza y no queda nada escrito. No cambia el estado de la tarea ni la saca de la
+    # revisión de mañana. Que la decisión exista y espere lo mira quien tiene las decisiones (telar.servicios.tipos)
+    dicho, texto, vuelve, decision = _limpio(desenlace).lower(), _limpio(texto), _limpio(vuelve), _limpio(decision)
+    if dicho not in DESENLACES:
+        raise ErrorDePedido((f"«{dicho}» no es un desenlace" if dicho else "falta el desenlace") + ": avanzo (texto: qué avanzó), "
+                            "nada (texto: por qué no hay nada que hacer hoy; vuelve: AAAA-MM-DD) o decision (decision: su dirección)")
+    if t.estado in TERMINALES:
+        raise ErrorDeAccion(f"{t.id} está cerrada ({t.estado}): cómo se cerró ya es su desenlace")
+    ahora = _ahora(reloj)
+    if dicho != "decision" and not texto:
+        raise ErrorDePedido("falta el texto: " + ("qué avanzó" if dicho == "avanzo" else "por qué no hay nada que hacer hoy"))
+    if dicho != "nada" and vuelve:
+        raise ErrorDePedido("`vuelve` es de «nada»: qué día vuelve a haber algo que hacer")
+    if dicho != "decision" and decision:
+        raise ErrorDePedido("`decision` va con el desenlace «decision»")
+    if dicho == "nada":
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", vuelve):
+            raise ErrorDePedido("nada lleva `vuelve`: qué día vuelve a haber algo que hacer, AAAA-MM-DD" + (f" («{vuelve}» no lo es)" if vuelve else ""))
+        vuelve = _fecha_iso(vuelve)
+        if vuelve <= ahora.date().isoformat():
+            raise ErrorDePedido(f"vuelve: {vuelve} no es después de hoy. Si hoy hay algo que hacer, hazlo y di qué avanzó")
+    if dicho == "decision" and not es_decision(decision):
+        raise ErrorDePedido("falta la decisión: su dirección, la que da telar decisiones nueva (pregunta:<repo>/<id>)"
+                            + (f"; «{decision}» no lo es" if decision else ""))
+    r = Revision(cuando=ahora.strftime("%Y-%m-%dT%H:%M"), desenlace=dicho, texto=texto, vuelve=vuelve, decision=decision)
+    u = t.ultima_revision
+    if dicho == "decision" and u is not None and (u.decision, u.cuando[:10]) == (decision, r.cuando[:10]):
+        return t  # ya quedó al plantearla (`plantear`)
+    return _con(t, REVISION, linea_de_revision(r), reloj=reloj, revisada=ahora.date().isoformat())
+
+
+def plantear(t: Tarea, decision: str, asunto: str = "", revisa: bool = False, *, reloj=None) -> Tarea:
     """Una decisión de la persona cuelga de ella (telar.decisiones): queda esperándola. Si ya esperaba a otra persona, la
-    sigue esperando y solo lo anota."""
+    sigue esperando y solo lo anota. `revisa`: la planteó un agente sobre una que tenía él, y eso ya es haberla revisado."""
     if t.estado in TERMINALES:
         raise ErrorDeAccion(f"{t.id} está cerrada")
     cambios = {} if _espera_otra_cosa(t) or t.decision_que_espera else {"estado": "espera", "espera": decision}
-    return _con(t, "decision", f"espera una decisión: {_limpio(asunto)} · {decision}", reloj=reloj, avance="", **cambios)
+    hecha = _con(t, "decision", f"espera una decisión: {_limpio(asunto)} · {decision}", reloj=reloj, avance="", **cambios)
+    return revisar(hecha, "decision", decision=decision, reloj=reloj) if revisa else hecha
 
 
 def _sigue(t: Tarea, sigue: str) -> dict:
@@ -1163,7 +1263,7 @@ def nueva(titulo: str, *, contexto: str = "", estado: str = "activa", prioridad:
 
 ACCIONES = {"completar": completar, "cerrar": cerrar, "confirmar": confirmar, "reabrir": reabrir, "algun_dia": algun_dia,
             "esperar": esperar, "posponer": posponer, "reagendar": reagendar, "asignar": asignar, "anotar": anotar,
-            "pasar": pasar, "responder": responder, "editar": editar, "secuela": secuela, "conectar": conectar}
+            "revisar": revisar, "pasar": pasar, "responder": responder, "editar": editar, "secuela": secuela, "conectar": conectar}
 
 #: las que corre telar cuando a una decisión que cuelga de la tarea le pasa algo (telar.decisiones), cuando la persona
 #: comenta lo hecho (telar.hecho), o cuando se cierra la tarea que esperaba (`vuelve`): no se ofrecen

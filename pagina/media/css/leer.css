@@ -129,15 +129,8 @@
   .prosa,
   .texto-com { line-height: 1.65; }
 
-  .prosa {
-    & p { margin: 0 0 1.05em; }
-    & p:last-child, & ul:last-child { margin-bottom: 0; }
-    & ul { margin: 0 0 1.05em; padding-left: 1.3em; }
-    & li { margin: .25em 0; }
-    & b { font-weight: 700; }
-    & i { font-style: italic; }
-    & code { color: var(--cian); font-family: var(--letra), monospace; }
-  }
+  /* el documento es el de la prosa (prosa.css), del ancho y del tamaño de esta columna */
+  .prosa { max-width: none; font-size: inherit; }
 
   /* lo que el curador anota para ti: su cabecera en el color de su carril, y la raya en el aire de al lado del texto */
   .anotacion {
@@ -181,7 +174,6 @@
   .cuando-com { color: var(--dim); }
   .texto-com { overflow-wrap: anywhere; }
   .texto-com p { margin: 0 0 .6em; }
-  .texto-com p:last-child { margin: 0; }
 
   /* lo que ya se respondió, en una ficha de antes */
   .anotado { color: var(--verde); overflow-wrap: anywhere; }
@@ -246,13 +238,6 @@
     font-family: var(--serifa);
     line-height: 1.6;
     overflow-wrap: break-word;
-
-    & p { margin: 0 0 .7em; }
-    & ul { margin: 0 0 .7em; padding-left: 1.2em; }
-    & li { margin: .2em 0; }
-    & b { font-weight: 700; }
-    & i { font-style: italic; }
-    & code { color: var(--cian); font-family: var(--letra), monospace; }
   }
 
   .seguir-leyendo { display: inline-block; margin-bottom: .2lh; }

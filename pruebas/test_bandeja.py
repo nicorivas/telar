@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from test_dormir import ESCRITO, PERMISO, QUIETA, FalsoMux  # noqa: E402
 from test_hilo_unidad import Unidad  # noqa: E402
 
 from telar import bandeja, despues, espejo  # noqa: E402
+from telar import config as mod_config  # noqa: E402
 from telar.modelo import Atencion  # noqa: E402
 from telar.servicios import espejos  # noqa: E402
 from telar.servicios import hilos as servicio  # noqa: E402
@@ -90,6 +92,53 @@ class DeUno(unittest.TestCase):
         self.assertNotIn("decisiones", bandeja.limpia({"estado": "espera", "por": ["escrito"], "decisiones": [a]}))
 
 
+class HastaCuando(unittest.TestCase):
+    """Uno que ni espera ni trabaja sigue a la vista 30 minutos desde lo último que pasó en él."""
+
+    AHORA = datetime(2026, 12, 30, 12, 0).astimezone()
+
+    def hace(self, minutos: float) -> str:
+        return (self.AHORA - timedelta(minutes=minutos)).replace(tzinfo=None).isoformat(timespec="seconds")
+
+    def de(self, tras=1800.0, ademas=(), **h) -> dict:
+        return bandeja.de_uno({"vivo": True, "atencion": "termino", "sin_ver": False, **h}, ademas, tras=tras, ahora=self.AHORA)
+
+    def en(self, minutos: float) -> str:
+        return (self.AHORA + timedelta(minutes=minutos)).isoformat(timespec="seconds")
+
+    def test_hace_10_minutos_a_la_vista_y_hace_40_no(self):
+        self.assertEqual(self.de(atencion_desde=self.hace(10)), {"estado": "quieto", "por": [], "hasta": self.en(20)})
+        for min_ in (30, 40):
+            self.assertEqual(self.de(atencion_desde=self.hace(min_)), {"estado": "quieto", "por": []}, min_)
+
+    def test_cuenta_lo_ultimo_y_mirarlo_no(self):
+        self.assertEqual(self.de(actividad=self.hace(5), atencion_desde=self.hace(50))["hasta"], self.en(25))
+        self.assertEqual(self.de(actividad=self.hace(50), atencion_desde=self.hace(5))["hasta"], self.en(25))
+        self.assertNotIn("hasta", self.de(atencion_desde=self.hace(40), visto=self.hace(1)))
+        for nada in ({}, {"actividad": None, "atencion_desde": ""}, {"actividad": "ayer"}):
+            self.assertNotIn("hasta", self.de(**nada), nada)
+        self.assertNotIn("hasta", self.de(atencion_desde=self.hace(-180)), "la hora de otra zona, sin decirla: no se inventa")
+
+    def test_en_cero_es_la_regla_de_antes(self):
+        self.assertEqual(self.de(tras=0, atencion_desde=self.hace(1)), {"estado": "quieto", "por": []})
+        self.assertEqual(mod_config.Hilos().quieto_tras, 1800)
+        self.assertEqual(mod_config.desde_dict({"hilos": {"quieto_tras": "10m"}}).hilos.quieto_tras, 600)
+        self.assertEqual(mod_config.desde_dict({"hilos": {"quieto_tras": 0}}).hilos.quieto_tras, 0)
+        with self.assertRaisesRegex(mod_config.ErrorDeConfig, "hilos.quieto_tras"):
+            mod_config.desde_dict({"hilos": {"quieto_tras": "un rato"}})
+
+    def test_va_en_el_que_espera_y_no_en_el_que_trabaja_ni_en_un_archivado(self):
+        self.assertEqual(self.de(sin_ver=True, atencion_desde=self.hace(10)), {"estado": "espera", "por": ["respuesta"], "hasta": self.en(20)})
+        self.assertNotIn("hasta", self.de(atencion="trabajando", atencion_desde=self.hace(10)))
+        self.assertNotIn("hasta", self.de(archivado=True, atencion_desde=self.hace(10)))
+
+    def test_lo_que_llega_por_la_red(self):
+        luego = (datetime.now().astimezone() + timedelta(minutes=5)).isoformat(timespec="seconds")
+        self.assertEqual(bandeja.limpia({"estado": "quieto", "por": [], "hasta": luego}), {"estado": "quieto", "por": [], "hasta": luego})
+        for malo in ("<b>", 3, None, (datetime.now().astimezone() - timedelta(minutes=1)).isoformat()):
+            self.assertEqual(bandeja.limpia({"estado": "quieto", "por": [], "hasta": malo}), {"estado": "quieto", "por": []}, malo)
+
+
 class Escrito(unittest.TestCase):
     def test_en_la_caja(self):
         self.assertTrue(bandeja._escrito(ESCRITO, False))
@@ -125,8 +174,9 @@ class EnLasListas(Unidad):
         self.est.anotar_atencion("Techo", Atencion.TRABAJANDO)
         self.est.anotar_atencion("Molino", Atencion.ESPERA)
         self.est.anotar_espera("Molino", "correr algo", "permiso")
-        self.assertEqual(self.lista(), {"Faro": {"estado": "espera", "por": ["respuesta"]}, "Techo": {"estado": "trabaja", "por": []},
-                                        "Molino": {"estado": "espera", "por": ["permiso"]}, "Muelle": {"estado": "quieto", "por": []}})
+        dice = {n: {k: b[k] for k in ("estado", "por")} for n, b in self.lista().items()}
+        self.assertEqual(dice, {"Faro": {"estado": "espera", "por": ["respuesta"]}, "Techo": {"estado": "trabaja", "por": []},
+                                "Molino": {"estado": "espera", "por": ["permiso"]}, "Muelle": {"estado": "quieto", "por": []}})
 
     def test_una_decision_abierta_hasta_que_se_contesta_vence_o_queda_para_despues(self):
         self.hilo("Faro", vivo=True)
@@ -173,6 +223,37 @@ class EnLasListas(Unidad):
         self.assertEqual(list(self.est.escritos()), ["Molino"])
         self.est.olvidar("Molino")
         self.assertEqual(self.est.escritos(), {})
+
+    def terminados(self) -> None:
+        """Dos que terminaron y ya se vieron: Faro hace 10 minutos y Muelle hace 40."""
+        ahora = datetime.now().replace(microsecond=0)
+        for n, hace in (("Faro", 10), ("Muelle", 40)):
+            self.hilo(n, vivo=True)
+            self.est.anotar_atencion(n, Atencion.TERMINO, ahora - timedelta(minutes=hace))
+            self.est.anotar_visto(n, ahora)
+        self.hasta = (ahora + timedelta(minutes=20)).astimezone().isoformat(timespec="seconds")
+
+    def test_el_que_termino_hace_poco_sigue_a_la_vista(self):
+        self.terminados()
+        self.assertEqual(self.lista(), {"Faro": {"estado": "quieto", "por": [], "hasta": self.hasta}, "Muelle": {"estado": "quieto", "por": []}})
+        config = replace(self.ctx.config, hilos=replace(self.ctx.config.hilos, quieto_tras=0.0))
+        with mock.patch.object(self.ctx, "config", config):
+            self.assertEqual(self.lista()["Faro"], {"estado": "quieto", "por": []}, "en 0, al tiro")
+
+    def test_y_el_de_otra_maquina_igual(self):
+        self.terminados()
+        tel = self.tel()
+        foto = espejo.validar(espejo.foto(tel, maquina="servidor", esperan=bandeja.de_mas(self.ctx, tel.estado)), "servidor")
+        filas = {h["nombre"]: h["bandeja"] for h in foto["hilos"]}
+        suya = {"estado": "quieto", "por": [], "hasta": self.hasta}
+        self.assertEqual(filas, {"Faro": suya, "Muelle": {"estado": "quieto", "por": []}})
+        self.assertEqual(self.leida(bandeja=suya), suya)
+        self.assertEqual(self.leida(en_linea=False, atencion="espera", bandeja={**suya, "estado": "espera", "por": ["permiso"]}), suya, "fuera de línea, también")
+        # la ventana de aquí que mira allá: lo que dice su foto
+        h = {"nombre": "Luz", "vivo": True, "atencion": "ninguna", "remoto": "servidor"}
+        with mock.patch.object(espejo, "leer_todos", return_value=[{"nombre": "servidor", "hilos": [{"nombre": "Luz", "bandeja": suya}]}]):
+            bandeja.poner(self.ctx, [h], self.est)
+        self.assertEqual(h["bandeja"], suya)
 
     def test_viaja_en_la_foto_y_la_lee_otra_maquina(self):
         self.hilo("Faro", vivo=True)

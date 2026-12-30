@@ -296,6 +296,27 @@ aviso («↯ mensaje nuevo · …», nunca el contenido), y el gancho `UserPromp
   vive, el mod toca un archivo en la casilla (`.mod`) cada pocos segundos;
 - sin el mod (o con esa señal vieja de más de 30 s), el nodo teclea el aviso en la terminal del hilo.
 
+Con un permiso o una pregunta a la vista el turno sigue abierto: nadie lo despierta, y los mensajes le entran por `Stop`
+cuando la persona contesta y el turno termina. El registro del nodo lo dice («espera a su persona desde las 09:58…: se lo
+entrega Stop al terminar ese turno»), y sin mod tampoco se teclea nada ahí: el ⏎ elegiría la opción marcada.
+
+**Telar no teclea sobre un diálogo.** Todo lo que telar escribe en la ventana de un hilo pasa por `dormir.escribir`, que
+antes mira su pantalla: con un diálogo (también uno que ningún gancho anotó) no escribe nada, con ⏎ o sin él, y levanta
+`EnUnDialogo`. Quien llama dice qué hace con el texto: el aviso «↯» se deja, porque el mensaje ya está en la casilla; lo que
+se manda entero (una instrucción, una tarea, una reunión) queda en la casilla (`encargos.escribir_o_dejar`) y se dice; lo
+que solo se iba a dejar escrito se niega; una nota se niega, o sigue en espera; y la rotación espera. Lo escrito en la barra
+de mensaje de la página pasa por la misma puerta (`POST /hilos/escribir`), y también su ⏎ de repuesto, el que se da a los 6 s
+si lo escrito no aparece en la conversación: con un permiso abierto, lo aprobaba. Fuera de esa puerta
+quedan solo la tecla que la persona aprieta ella misma (la terminal de la página, `telar.terminal`) y la ruta de la imagen
+que pega en su propio panel (`telar imagen --pegar`, sin ⏎). `pruebas/test_quien_teclea.py` falla si aparece otra.
+
+Debajo hay una red que no depende de cuál de los dos caminos falló (`Nodo.repasar_casillas`, cada 30 s): si un mensaje que
+despierta lleva 5 minutos (`SIN_ENTREGAR`) en la casilla de un hilo que lleva otros tantos sin trabajar, el nodo le teclea
+el aviso aunque su mod esté vivo, y lo anota. Son más que los 2 minutos que el mod espera antes de repetir un aviso suyo.
+Antes mira su pantalla: solo teclea con la caja de escribir a la vista y vacía. Si no se puede (un permiso sin contestar,
+algo escrito sin enviar), el registro dice cuántos mensajes esperan, hace cuánto y por qué. A un mismo hilo, una vez cada
+media hora.
+
 Un hilo cerrado se abre retomando su conversación.
 
 **Entregado es que entró, no que se imprimió.** Claude Code mata a un gancho que se pasa de su plazo y descarta
@@ -653,7 +674,7 @@ sus **acciones** y sus **formatos** (lentes que leen el texto y lo editan al mí
 Leer y escribir sin cambios da los mismos bytes; una acción toca solo sus líneas.
 
 - **Las acciones** (`completar`, `cerrar`, `reabrir`, `algun_dia`, `esperar`, `posponer`, `reagendar`, `asignar`,
-  `anotar`, `pasar`, `responder`, `editar`, `secuela`, `conectar`) son funciones sobre el modelo,
+  `anotar`, `revisar`, `pasar`, `responder`, `editar`, `secuela`, `conectar`) son funciones sobre el modelo,
   cada una con su precondición y su línea en la historia. Que un agente cierre con su razón lo exige el servicio
   (`servicios.tipos.exigir_razon`), que sabe quién lo hace; el tipo no.
 - **La carpeta** (`Carpeta`) lee un objeto con su versión (la huella del archivo) y le aplica una
@@ -675,6 +696,10 @@ tarea, y cumplir un periodo), ni a los periódicos, que corren solos: una rutina
 su estado se calcula al leer, con la cadencia, la prueba y la historia, y no se guarda. `telar.rutinas` junta las de los
 repositorios que las declaran y busca sus pruebas: los archivos, donde se leen (`[tipos.rutina] en`); los resultados y las tareas, con
 quien los tiene. Las pruebas que viven afuera (el calendario) irán por su proveedor.
+
+**El barrido** (`telar.barrido`) es una cuenta sobre `tarea`, no otro tipo: qué revisó hoy cada agente sale de las líneas
+`[revision]` de la historia. Lo único que guarda son las tandas abiertas (`<estado>/barrido.json`, con un candado): qué tareas tomó cada
+una, hasta cuándo, y qué archivos cambiaron, para commitearlos juntos al cerrarla.
 
 **Cuando el modelo cambie, ningún archivo lleva un campo `version`: el lector entiende la forma vieja y la
 nueva**, y las dos dan la misma tarea. (La versión de la carpeta, de arriba, es otra cosa: la huella del
@@ -1063,7 +1088,8 @@ los lienzos y las apps del dashboard, que son páginas de afuera (aisladas con `
   elegido, el panel, con sus filtros y las primeras filas a la vista. Lo escrito es un solo borrador y va sobre lo que esté
   abierto al enviar; la barra lo muestra por su dirección («✓ tarea:T84 ✕», «pestana:tareas?área=Norte», «archivo:docs/plan.md#L12-L18»:
   `componentes/direccion.ts`), la misma que recibe el agente, y la ✕ escribe sin contexto. En la conversación y en la lectura de un
-  hilo se le escribe a él, tal cual, como en su terminal (`web/escribirle.ts`); en la terminal no hay barra. Una ventana que deja
+  hilo se le escribe a él, tal cual, como en su terminal (`web/escribirle.ts`), salvo que tenga un permiso o una pregunta en la
+  pantalla: entonces queda en su casilla, y la barra lo dice; en la terminal no hay barra. Una ventana que deja
   quieta la página (el visor de documentos) se la lleva adentro mientras está abierta (`encima`). No toma el foco sola: se va a
   ella con un clic o con ⌥H, y ⎋ lo devuelve. En el teléfono es una fila, y la conversación sobre lo elegido sube como una hoja.
   Al enviar, su línea de arriba dice el hilo que lo recibió (el de la tarea, «Secretaría › T45 Comprar pan», no solo el
@@ -1145,7 +1171,10 @@ los lienzos y las apps del dashboard, que son páginas de afuera (aisladas con `
   con su número al final del tramo (uno resuelto no deja marca, salvo mientras está abierto en la barra), y van en la **barra de la derecha** del visor (`web/documento-lado.ts`, plegable y
   de ancho arrastrable como las de la página): una pestaña para los comentarios, en el orden del documento y con el mismo
   número, y los resueltos plegados al final (estado, lo respondido, responder, resolver, editar, borrar: `web/comentarios.ts`), y otra para las conexiones
-  del grafo; en el teléfono, una hoja que sube desde abajo. Su
+  del grafo; en el teléfono, una hoja que sube desde abajo. El markdown lo dibuja un solo módulo en toda la página
+  (`web/markdown.ts`: markdown-it sin HTML propio ni los comentarios `<!-- … -->`, y adónde lleva cada enlace) con un solo formato (`media/css/md.css`):
+  el CLAUDE.md de un agente en la barra de la derecha, el contexto de una tarea o el README de un proyecto se ven como
+  aquí, y lo que un lugar angosto necesita distinto va en el CSS de su contenedor. Su
   **modo lectura** (el modo revisión: de entrada en el modo foco, o con su ícono o la tecla l) dibuja el .md en la
   prosa (`media/css/prosa.css`: la letra con serifa, el ancho de lectura y los estilos del markdown, los mismos de la
   lectura de un hilo, que los comparte), en una columna al medio de una ventana más grande, con la barra a la derecha sin correrla si cabe. Un archivo arrastrado a la terminal deja su ruta en el chat: en la

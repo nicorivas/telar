@@ -332,9 +332,8 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
             if (conectada || cerrada) return;
             avisos.poner({ clave: claveAviso, nivel: 'falla', icono: I.desconectado, conConexion: true, cuando: 'hace',
                 texto: `la terminal de «${hilo}»${maquina ? ` (${maquina})` : ''} se cortó`,
-                detalle: 'Se reconecta sola, cada vez más espaciado (hasta cada 15 s).',
-                ir: { texto: `el hilo ${hilo}`, hacer: () => void (maquina ? ui.orden('telar.irRemoto', `${maquina}|${hilo}`) : ui.orden('telar.ir', { hilo })) },
-                acciones: [{ id: 'reconectar', texto: 'reconectar ahora', hacer: () => { intento = 0; conectar(); } }] });
+                ir: { texto: `el hilo ${hilo}`, icono: I.terminal, hacer: () => void (maquina ? ui.orden('telar.irRemoto', `${maquina}|${hilo}`) : ui.orden('telar.ir', { hilo })) },
+                acciones: [{ id: 'reconectar', texto: 'reconectar', icono: I.releer, ayuda: 'ahora, sin esperar: sola lo intenta cada vez más espaciado, hasta cada 15 s', hacer: () => { intento = 0; conectar(); } }] });
         }, 4000);
     };
     const yaVolvio = () => { clearTimeout(porAvisar); avisos.quitar(claveAviso); };

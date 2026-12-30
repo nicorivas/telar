@@ -612,8 +612,17 @@ const texto = l => l.replace(/^.*?<span class="pulso-texto">/s, '').replace(/<[^
     // tareas: cada clase con su ícono (cómo se cerró, escrito solo si no se hizo) y, al final, el barrido en números
     const t = deGrupo('tareas');
     assert.deepEqual([...t.matchAll(/<span class="pulso-clase [^"]*" title="([^"]+)"/g)].map(m => m[1]),
-        ['tarea nueva', 'tarea avanzada', 'tarea cerrada: hecha', 'tarea cerrada: caduca', 'barrido de las tareas vencidas']);
-    assert.match(plano(t), /tarea:T512 El correo a Tomás .*tarea:T498 caduca Inscribirse en la feria inferida: la inscripción cerró el 10-nov 12 vencidas · 2 cerradas · 10 vivas$/);
+        ['tarea nueva', 'tarea avanzada', 'tarea cerrada: hecha', 'tarea cerrada: caduca', 'barrido de las tareas vencidas', 'cuántas de sus tareas llevaba revisadas cada agente']);
+    assert.match(plano(t), /tarea:T512 El correo a Tomás .*tarea:T498 caduca Inscribirse en la feria inferida: la inscripción cerró el 10-nov 12 vencidas · 2 cerradas · 10 vivas revisadas hoy: Norte 42 de 120 · Sur 41 de 41$/);
+    // la cobertura: el que las revisó todas, en el tono de lo cumplido; el día en que se contó, dicho desde hoy; sin ella, nada
+    assert.deepEqual([...t.matchAll(/tono-exito">([^<]+)</g)].map(m => m[1]), ['Sur 41 de 41']);
+    const con = (cobertura, o = {}) => P.pasada({ ...sinNada, cobertura }, HOY, o);
+    assert.match(plano(con({ ...partes.cobertura, hoy: '2026-11-17' })), /revisadas ayer: Norte/);
+    assert.match(plano(con({ ...partes.cobertura, hoy: '2026-11-10' })), /revisadas el 10-nov: Norte/);
+    assert.match(plano(con({ hoy: HOY, duenos: [{ dueno: '', revisadas: 0, tareas: 1 }, { dueno: '<b>', revisadas: 1, tareas: 2 }] })), /sin decir cuál agente 0 de 1 · &lt;b&gt; 1 de 2$/);
+    for (const x of [undefined, { hoy: HOY, duenos: [] }, { hoy: HOY }]) assert.doesNotMatch(con(x), /revisadas|pulso-cobertura/);
+    assert.match(con({ ...partes.cobertura, fallas: ['T9'] }, { mundo: 'trabajo' }), /title="[^"]*todos los mundos[^"]*no se pudo leer todo: T9/);
+    assert.doesNotMatch(con(partes.cobertura), /todos los mundos|no se pudo leer/);
     // hecho: lo que no es tarea, con «deshazlo», y los borradores
     const e = deGrupo('hecho');
     assert.match(plano(e), /^hecho Pasé el taller del jueves a las 11:30 evento:taller-20-nov correo de Inés deshazlo Inés Soto · El programa del taller tarea:T601 correo de Inés$/);
@@ -627,7 +636,7 @@ const texto = l => l.replace(/^.*?<span class="pulso-texto">/s, '').replace(/<[^
     for (const x of [{ decisiones: [] }, { hechos: [] }, { barrido: { revisadas: 0, cerradas: 0, vivas: 0 } }]) assert.equal(P.porPartes(x), true);
     assert.equal(P.porPartes(nueva), false);
     // la que solo barrió: «sin cambios», con sus números
-    assert.match(plano(P.pasada(sinNada, HOY)), /sin cambios 4 vencidas · 4 vivas · correo-trabajo 1 · whatsapp 0$/);
+    assert.match(plano(P.pasada(sinNada, HOY)), /sin cambios 4 vencidas · 4 vivas · correo-trabajo 1 · whatsapp 0 revisadas hoy: Norte 29 de 120 · Sur 33 de 41$/);
 
     // la línea empieza por lo que hay que decidir, y no lo cuenta dos veces; la contestada es una cosa más
     assert.equal(texto(P.linea({ pasadas: [partes], hoy: HOY })), 'lo hecho · 1 por decidir · 7 sin ver · falló minutas · pulso');

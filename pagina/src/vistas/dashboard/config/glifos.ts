@@ -27,7 +27,8 @@ const { estilo } = glifos;
 
 /** Las claves de los ajustes del modo que son de los glifos. */
 const DEL_MODO = ['glifos', 'estilo', 'iconos', 'campo'];
-const ESTADOS: [glifos.Estado, string, string][] = [['trabajando', 'trabajando', 'azul'], ['espera', 'te espera', 'amarillo'],
+const ESTADOS: [glifos.Estado, string, string][] = [['trabajando', 'trabajando', 'azul'], ['espera', 'te pide algo', 'amarillo'],
+    ['decision', 'una decisión', 'amarillo'], ['escrito', 'escrito sin mandar', 'amarillo'],
     ['termino', 'terminó', 'verde'], ['visto', 'ya visto', 'dim'], ['ninguna', 'sin atención', 'dim']];
 const LUGARES: glifos.Lugar[] = ['nada', 'banda', 'fondo'];
 

@@ -2,8 +2,8 @@
 // usa (src/vistas/hilos.ts), dibujada en Node con hilos de mentira. El hilo que se mira (el mostrado) se ve aunque el mundo
 // o el modo puestos lo dejen afuera, y con él su familia: sus padres, para quedar anidado, y sus descendientes. Lo demás de
 // otro mundo no se ve, no se cuenta y no se nombra. Cada hijo va bajo su padre; de un agente
-// residente no cuelga nadie. Y la bandeja (src/vistas/hilos-bandeja.ts): a la vista lo que espera a la persona, y lo demás tras
-// contadores. Corre en Node, sin página: npm run prueba:barra
+// residente no cuelga nadie. Y la bandeja (src/vistas/hilos-bandeja.ts): a la vista lo que espera a la persona y lo que
+// trabaja, sin que una fila cambie de lugar por su estado, y los quietos tras su contador. Corre en Node, sin página: npm run prueba:barra
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync } from 'node:fs';
@@ -1097,7 +1097,7 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
     lista_('todos');
 }
 
-// ── 8. la bandeja: a la vista lo que espera, y lo demás tras contadores ──
+// ── 8. la bandeja: a la vista lo que espera y lo que trabaja, y los quietos tras su contador ──
 
 {
     const B = await armar('bandeja', `export * from './src/vistas/hilos-bandeja';`);
@@ -1109,31 +1109,47 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
         'sin el campo (un telar de antes), por su atención');
     const dos = [{ direccion: 'pregunta:a', titulo: '¿A?', sobre: 'tarea:T1', vence: '' }, { direccion: 'pregunta:b', titulo: '¿B?', sobre: '', vence: '' }];
     assert.deepEqual(B.alDia({ bandeja: { estado: 'espera', por: ['decision', 'respuesta'], decisiones: dos } }, true).decisiones, dos, 'las decisiones siguen');
-    // qué espera, en palabras cortas: por lo primero de su `por`
-    assert.equal(B.queEspera({ por: ['decision'], decisiones: dos }), '¿A? +1', 'su título, y cuántas más');
-    assert.equal(B.queEspera({ por: ['decision'], decisiones: dos.slice(0, 1) }), '¿A?');
-    assert.equal(B.queEspera({ por: ['decision'] }), 'una decisión', 'un telar de antes: sin títulos');
-    assert.equal(B.queEspera({ por: ['respuesta'] }), 'respuesta sin ver');
-    assert.equal(B.queEspera({ por: ['permiso'] }, { clase: 'permiso', pide: 'Bash:  npm\n run' }), 'pide permiso: Bash: npm run');
-    assert.equal(B.queEspera({ por: ['permiso'] }), 'pide permiso');
-    assert.equal(B.queEspera({ por: ['pregunta', 'decision'], decisiones: dos }, null), 'te pregunta algo', 'lo primero manda');
-    assert.equal(B.queEspera({ por: ['confiar'] }), 'espera que confíes en una carpeta');
-    assert.equal(B.queEspera({ por: ['escrito'] }), 'algo escrito sin mandar');
-    assert.equal(B.queEspera({ por: [] }), '', 'no espera: nada');
+    // hasta cuándo sigue a la vista uno quieto: la hora que dice telar, contra el reloj de la página
+    const AHORA = Date.now(), en = min => new Date(AHORA + min * 60000).toISOString();
+    assert.deepEqual(B.alDia({ bandeja: { estado: 'espera', por: ['respuesta'], hasta: en(20) } }, true), { estado: 'quieto', por: [], hasta: en(20) }, 'recién vista: lo que rige es su hora');
+    assert.deepEqual([{ estado: 'quieto', por: [], hasta: en(20) }, { estado: 'quieto', por: [], hasta: en(-1) }, { estado: 'quieto', por: [] },
+        { estado: 'espera', por: ['escrito'], hasta: en(20) }].map(x => B.sigueALaVista(x, AHORA)), [true, false, false, false]);
+    assert.equal(B.proximoQuieto([{ hasta: en(20) }, { hasta: en(3) }, { hasta: en(-5) }, {}, null, undefined], AHORA), 3 * 60000, 'el primero que se pliega');
+    assert.equal(B.proximoQuieto([{ hasta: en(-5) }, {}], AHORA), undefined);
+    // qué espera, en palabras cortas, para el globo: una por cada cosa de su `por`
+    assert.deepEqual(B.queEspera({ por: ['decision'], decisiones: dos }), ['¿A? (y 1 más)'], 'su título, y cuántas más');
+    assert.deepEqual(B.queEspera({ por: ['decision'], decisiones: dos.slice(0, 1) }), ['¿A?']);
+    assert.deepEqual(B.queEspera({ por: ['decision'] }), ['una decisión'], 'un telar de antes: sin títulos');
+    assert.deepEqual(B.queEspera({ por: ['permiso'] }, { clase: 'permiso', pide: 'Bash:  npm\n run' }), ['pide permiso: Bash: npm run']);
+    assert.deepEqual(B.queEspera({ por: ['permiso'] }), ['pide permiso']);
+    assert.deepEqual(B.queEspera({ por: ['pregunta', 'decision', 'respuesta', 'escrito'], decisiones: dos }, null),
+        ['te pregunta algo', '¿A? (y 1 más)', 'respuesta sin ver', 'algo escrito sin mandar'], 'todas, en su orden');
+    assert.deepEqual(B.queEspera({ por: ['confiar'] }), ['espera que confíes en una carpeta']);
+    assert.deepEqual(B.queEspera({ por: [] }), [], 'no espera: nada');
 
     // un grupo por proyecto
     const f = (n, o = {}) => ({ n, e: 'quieto', ...o });
-    const grupos = filas => B.agrupar(filas, { nombre: x => x.n, padre: x => x.p, unidad: x => x.u ?? '', deUnidad: x => !!x.d, estado: x => x.e, abierto: x => !!x.a });
+    const grupos = filas => B.agrupar(filas, { nombre: x => x.n, padre: x => x.p, unidad: x => x.u ?? '', deUnidad: x => !!x.d, estado: x => x.e, abierto: x => !!x.a, reciente: x => !!x.r });
     const dice = g => `${g.cabeza.n}[${g.estado}] ${g.suyas.map(x => `${x.aLaVista ? '+' : '-'}${'·'.repeat(x.hondo)}${x.fila.n}${x.padre ? `<${x.padre.n}` : ''}`).join(' ')} ${g.plegadas}/${g.dePlegadas}`;
     assert.deepEqual(grupos([f('Pintar', { u: 'faro' }), f('Faro', { u: 'faro', d: 1 }), f('Techo', { u: 'faro', p: 'Faro', e: 'trabaja' }),
         f('Teja', { u: 'faro', p: 'Techo', e: 'espera' }), f('Molino')]).map(dice),
     ['Faro[espera] +·Techo<Faro +··Teja<Techo -·Pintar 1/quieto', 'Molino[quieto]  0/quieto'],
     'la fila es la del hilo de proyecto; el que espera, con su padre; el de la misma unidad que no cuelga, corrido y sin padre');
     assert.deepEqual(grupos([f('A', { u: 'x' }), f('B', { u: 'x', e: 'trabaja' }), f('C', { u: 'x', e: 'espera' })]).map(dice),
-        ['C[espera] -·A -·B 2/trabaja'], 'sin hilo de proyecto: el primero que espera, y lo más urgente de lo plegado');
+        ['A[espera] -·B +·C 1/trabaja'], 'sin hilo de proyecto: el primero, aunque otro espere (la fila no cambia de hilo con su estado)');
     assert.deepEqual(grupos([f('A', { u: 'x' }), f('B', { u: 'x', a: 1 })]).map(g => [dice(g), g.abierto]), [['A[quieto] +·B 0/quieto', true]], 'el que se mira no se pliega');
-    const s = B.separar(grupos([f('A', { e: 'espera', s: 1 }), f('B', { e: 'trabaja' }), f('C'), f('D', { s: 1, e: 'trabaja' }), f('E', { a: 1 })]), x => !!x.s);
-    assert.deepEqual(Object.entries(s).map(([k, v]) => `${k}: ${v.map(g => g.cabeza.n)}`), ['vista: A,E', 'trabajando: B', 'quietos: C', 'sueltos: D']);
+    const s = B.separar(grupos([f('A', { e: 'espera', s: 1 }), f('B', { e: 'trabaja' }), f('C'), f('D', { s: 1, e: 'trabaja' }), f('E', { a: 1 }), f('F', { s: 1 })]), x => !!x.s);
+    assert.deepEqual(Object.entries(s).map(([k, v]) => `${k}: ${v.map(g => g.cabeza.n)}`), ['vista: A,B,D,E', 'quietos: C', 'sueltos: F'],
+        'a la vista, también los que trabajan (uno sin unidad, igual), en el orden en que vienen');
+    const r = B.separar(grupos([f('A', { e: 'trabaja' }), f('B', { r: 1 }), f('C'), f('D', { r: 1, s: 1 }), f('E', { u: 'x', d: 1 }), f('F', { u: 'x', r: 1 })]), x => !!x.s);
+    assert.deepEqual(Object.entries(r).map(([k, v]) => `${k}: ${v.map(g => g.cabeza.n)}`), ['vista: A,B,D,E', 'quietos: C', 'sueltos: '],
+        'uno con actividad hace poco, a la vista, en su lugar: también uno sin unidad, y un proyecto por uno de los suyos');
+    // de esperar a trabajar, y de vuelta: el mismo índice de la vista
+    const indice = e => B.separar(grupos([f('A', { e: 'trabaja' }), f('B', { e: 'espera' }), f('X', { e }), f('C'), f('D', { e: 'trabaja' })]), () => false)
+        .vista.findIndex(g => g.cabeza.n === 'X');
+    assert.deepEqual(['espera', 'trabaja', 'espera', 'quieto'].map(indice), [2, 2, 2, -1], 'solo sale de la vista al quedar quieto');
+    // y el color, cada fila por lo suyo: tenue la que ni espera ni se mira
+    assert.deepEqual([['espera', false], ['trabaja', false], ['quieto', false], ['trabaja', true]].map(x => B.esTenue(...x)), [false, true, true, false]);
 
     // la barra
     lista_('bandeja');
@@ -1162,18 +1178,23 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
     const ver = b => filas(b).map(r => `${'·'.repeat(r.hondo)}${r.n}${r.cuenta ? ` ${r.cuenta}` : ''}`);
     const fila = (b, n) => filas(b).find(r => r.n === n)?.x;
 
-    // nada pendiente: solo contadores, uno por línea; AGENTES, en la suya
+    const tenue = (b, n) => /^[^">]*\btenue\b/.test(fila(b, n));
+
+    // nada pendiente: los que trabajan, a la vista y tenues, y los contadores, uno por línea; AGENTES, en la suya
     con({});
-    assert.deepEqual(ver(nueva()), ['[__agentes_demas]', '[__hilos]', '[__trabajando] 2', '[__quietos] 1', '[__sueltos] 1'],
-        'un proyecto cuenta uno: Faro va con lo más urgente de los suyos');
+    assert.deepEqual(ver(nueva()), ['[__agentes_demas]', '[__hilos]', 'Faro', 'Molino', '[__quietos] 1', '[__sueltos] 1'],
+        'un proyecto es una fila: Faro va con lo más urgente de los suyos');
+    assert.ok(tenue(nueva(), 'Molino') && tenue(nueva(), 'Faro'));
+    assert.match(fila(nueva(), 'Molino'), /item-ranura tono-trabajando/, 'su punto dice que corre');
+    assert.ok(!tenue(nueva('Molino'), 'Molino') && /^[^">]*\bactiva\b/.test(fila(nueva('Molino'), 'Molino')), 'la que se mira, marcada como siempre');
     assert.match(fila(nueva(), '[__agentes_demas]'), /1 plegado</);
-    assert.match(fila(nueva(), '[__trabajando]'), /tono-trabajando/);
 
     // un subhilo que espera: la fila de su proyecto, con él debajo y los demás plegados en ella
     con({ Techo: termino });
     {
         const b = nueva();
-        assert.deepEqual(ver(b), ['[__agentes_demas]', '[__hilos] 1', 'Faro', '·Techo', '[__trabajando] 1', '[__quietos] 1', '[__sueltos] 1']);
+        assert.deepEqual(ver(b), ['[__agentes_demas]', '[__hilos] 1', 'Faro', '·Techo', 'Molino', '[__quietos] 1', '[__sueltos] 1']);
+        assert.ok(tenue(b, 'Faro') && !tenue(b, 'Techo'), 'cada una por lo suyo: el proyecto, tenue; el que espera, en el tono pleno');
         assert.match(fila(b, 'Faro'), /item-aviso tono-tenue cambia" data-accion="seccion" data-id="unidad:obras\/faro"[^>]*title="2 hilos más de este proyecto, alguno trabajando/);
         assert.match(fila(b, 'Faro'), /item-aviso tono-trabajando/, 'y lo más urgente de los plegados');
         assert.ok(fila(b, 'Techo').includes(P.I.hijo));
@@ -1189,29 +1210,89 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
         assert.ok(ver(b).includes('Muelle') && !ver(b).includes('Techo'));
     }
 
-    // esperan por algo que su atención no dice: el aro, y el ícono del porqué
-    con({ Muelle: espera('escrito'), Suelto: espera('decision'), Secretaría: espera('decision') });
-    {
-        const b = nueva();
-        assert.deepEqual(ver(b), ['[__agentes] 1', 'Secretaría', '[__hilos] 2', 'Muelle', 'Suelto', '[__trabajando] 2'], 'sin quietos no hay contador');
-        assert.ok(fila(b, 'Muelle').includes(P.I.escribir) && /item-ranura tono-espera/.test(fila(b, 'Muelle')) && /sin mandar/.test(fila(b, 'Muelle')));
-        assert.ok(fila(b, 'Suelto').includes(P.I.criterio) && fila(b, 'Suelto').includes('data-accion="vincular"'));
-        assert.ok(fila(b, 'Secretaría').includes(P.I.criterio));
-    }
-
-    // y qué espera, en una línea tenue bajo el nombre: solo en la bandeja, y solo en las filas que esperan
+    // por qué esperan lo dice el círculo de la atención, con una figura por clase; ni línea debajo ni íconos al final. El detalle,
+    // en su globo y en el de la fila
     {
         const dec = [{ direccion: 'pregunta:a', titulo: '¿De qué color va la puerta?', sobre: 'tarea:T1', vence: '' },
             { direccion: 'pregunta:b', titulo: '¿Y la escalera?', sobre: '', vence: '' }];
-        con({ Muelle: { bandeja: { estado: 'espera', por: ['decision'], decisiones: dec } }, Techo: termino, Secretaría: espera('decision') });
+        // la ranura de la atención: la segunda de la fila
+        const ranura = (b, n) => { const x = fila(b, n).split('class="item-ranura').slice(1)[1];
+            return { tono: /^ tono-(\S+?)"/.exec(x)?.[1], fig: /class="circulo ([^"]*)"/.exec(x)?.[1], lleno: /--lleno: (\d+)%/.exec(x)?.[1], globo: /^[^>]*title="([^"]*)"/.exec(x)?.[1] ?? '', x }; };
+        const dice = (b, n) => { const r = ranura(b, n); return [r.tono, r.fig, r.lleno].filter(Boolean).join(' '); };
+        const PIDE = 'espera tam-grande 0', DECIDE = 'espera tam-grande fig-centro', ESCRITO = 'espera tam-grande 50', RESPUESTA = 'termino tam-grande fig-diana';
+        con({ Muelle: { bandeja: { estado: 'espera', por: ['decision', 'escrito'], decisiones: dec } }, Techo: termino, Suelto: espera('escrito'),
+            Molino: { atencion: 'espera', ...espera('permiso'), espera: { clase: 'permiso', pide: 'Bash: ls' } }, Secretaría: espera('decision') });
         const b = nueva();
-        const debajo = n => /class="item-debajo[^"]*"[^>]*>(.*?)<\/span><\/div>/.exec(fila(b, n) ?? '')?.[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        assert.equal(debajo('Muelle'), '¿De qué color va la puerta? +1');
-        assert.equal(debajo('Techo'), 'respuesta sin ver');
-        assert.equal(debajo('Secretaría'), 'una decisión', 'el hilo de un agente, y un telar de antes');
-        assert.equal(debajo('Faro'), undefined, 'el que no espera, no');
+        assert.deepEqual(ver(b), ['[__agentes] 1', 'Secretaría', '[__hilos] 4', 'Faro', '·Techo', 'Molino', 'Muelle', 'Suelto'], 'sin quietos no hay contador, y en su orden de siempre');
+        assert.deepEqual(['Molino', 'Muelle', 'Techo', 'Suelto', 'Secretaría'].map(n => dice(b, n)), [PIDE, DECIDE, RESPUESTA, ESCRITO, DECIDE]);
+        assert.equal(ranura(b, 'Muelle').globo, 'te espera: ¿De qué color va la puerta? (y 1 más) · algo escrito sin mandar');
+        assert.match(fila(b, 'Muelle'), /^[^>]*title="[^"]*te espera: ¿De qué color va la puerta\? \(y 1 más\) · algo escrito sin mandar"/, 'y el de la fila');
+        assert.match(ranura(b, 'Molino').globo, /^te espera: pide permiso: Bash: ls$/);
+        assert.match(ranura(b, 'Techo').globo, /respuesta sin ver.*⌥S/s);
+        assert.ok(!b.html().includes('item-debajo'), 'sin línea debajo');
+        for (const n of ['Muelle', 'Suelto', 'Secretaría']) assert.doesNotMatch(fila(b, n), /item-aviso/, 'ni un ícono al final');
+        // las tres que se confundirían, y una pregunta y un permiso, que son la misma
+        for (const por of ['pregunta', 'confiar', 'espera']) { con({ Muelle: espera(por) }); assert.equal(dice(nueva(), 'Muelle'), PIDE); }
+        // trabaja y además espera: lo que espera, y el globo dice que sigue
+        con({ Molino: { ...trabaja, ...espera('escrito') } });
+        assert.equal(dice(nueva(), 'Molino'), ESCRITO);
+        assert.match(ranura(nueva(), 'Molino').globo, /algo escrito sin mandar\nsu agente sigue trabajando/);
+        // dormido: la misma figura, tenue; de otra máquina, la misma; fuera de línea, la decisión que sigue valiendo, tenue
+        const duerme = { dormido: { desde: '2026-12-30T08:05:00', conversacion: '' } };
+        con({ Muelle: { ...duerme, ...espera('decision') }, Molino: { ...duerme, ...termino }, Suelto: { ...duerme, ...espera('escrito') } });
+        assert.deepEqual(['Muelle', 'Molino', 'Suelto'].map(n => dice(nueva(), n)), ['tenue tam-grande fig-centro', 'tenue tam-grande fig-diana', 'tenue tam-grande 50']);
+        assert.match(ranura(nueva(), 'Muelle').globo, /una decisión\nduerme desde las 08:05/);
+        con({});
+        const alla = (x, m = {}) => nueva('', [{ nombre: 'servidor', en_linea: true, edad: 0, ...m, hilos: [{ nombre: 'Luz', vivo: true, ...x }] }]);
+        assert.equal(dice(alla(espera('decision')), 'servidor:Luz'), DECIDE);
+        assert.equal(dice(alla({ ...espera('escrito'), dormido: true }), 'servidor:Luz'), 'tenue tam-grande 50');
+        assert.equal(dice(alla(espera('decision'), { en_linea: false, fuera: true }), 'servidor:Luz'), 'tenue tam-grande fig-centro');
+        // con los glifos en la barra, las mismas clases en el del hilo
+        {
+            const v = P.modos.puesto().valores, eran = [v.glifos, v.iconos];
+            v.glifos = 'si'; v.iconos = 'glifos';
+            con({ Muelle: espera('decision'), Suelto: { ...duerme, ...espera('escrito') }, Techo: termino, Molino: espera('permiso') });
+            const g = n => { const r = ranura(nueva(), n); return `${/data-estado="(\w+)"/.exec(r.x)?.[1]} ${r.tono}`; };
+            assert.deepEqual(['Muelle', 'Suelto', 'Techo', 'Molino'].map(g), ['decision espera', 'escrito tenue', 'termino termino', 'espera espera']);
+            [v.glifos, v.iconos] = eran;
+        }
+        // la vista de todos no cambia
+        con({ Muelle: espera('decision') });
         lista_('todos');
-        assert.ok(!b.html().includes('item-debajo'), 'la vista de todos no cambia');
+        assert.ok(!fila(nueva(), 'Muelle').includes('fig-centro'));
+        lista_('bandeja');
+    }
+
+    // una fila no cambia de lugar porque cambia su estado: con cada orden, uno que pasa de trabajar a esperar, a terminar sin
+    // ver, y de vuelta. Uno sin unidad que trabaja, también a la vista
+    {
+        const T0 = '2026-12-30T10:00:00', T1 = '2026-12-30T11:00:00';
+        const pide = { atencion: 'espera', ...espera('permiso') };
+        const orden = (cual, cambios) => {
+            con({ Suelto: { ...trabaja, actividad: T0 }, Muelle: { ...trabaja, actividad: T1 }, ...cambios });
+            const b = nueva();
+            void b.estado.update('telar.orden.hilos', cual);
+            return ver(b).filter(x => !x.startsWith('[') && !x.startsWith('·'));
+        };
+        for (const cual of ['', 'urgencia', 'nombre', 'reciente']) {
+            const antes_ = orden(cual, {});
+            assert.deepEqual([...antes_].sort(), ['Faro', 'Molino', 'Muelle', 'Suelto']);
+            for (const estado of [pide, termino, { ...pide, atencion_desde: '2026-12-30T12:00:00' }, trabaja]) {
+                for (const n of ['Molino', 'Suelto']) {
+                    assert.deepEqual(orden(cual, { [n]: { ...estado, ...(n === 'Suelto' ? { actividad: T0 } : {}) } }), antes_, `«${cual}»: ${n} no se mueve`);
+                }
+            }
+        }
+        // con «urgencia», a igual prioridad manda el más reciente, no el que espera; la prioridad, sobre todo
+        const urgencia = cambios => orden('urgencia', cambios).filter(x => x === 'Muelle' || x === 'Suelto');
+        assert.deepEqual(urgencia({ Suelto: { ...pide, actividad: T0 } }), ['Muelle', 'Suelto'], 'el que espera no se adelanta');
+        assert.deepEqual(urgencia({ Suelto: { ...pide, actividad: T0, prioridad: 1 } }), ['Suelto', 'Muelle']);
+        assert.doesNotMatch(nueva().html(), /el que te espera y después/, 'y la ayuda del orden lo dice');
+        lista_('todos');
+        assert.deepEqual(orden('urgencia', { Molino: { ...pide, actividad: T0 } }).filter(x => x === 'Muelle' || x === 'Molino'), ['Molino', 'Muelle'],
+            'la lista entera, como siempre: el que espera, primero');
+        assert.match(nueva().html(), /el que te espera y después el más reciente/);
+        assert.ok(!/class="item [^"]*\btenue\b/.test(nueva().html()), 'y sin tono tenue');
         lista_('bandeja');
     }
 
@@ -1254,31 +1335,58 @@ for (const [ahora, esperado] of [[new Date(2026, 10, 24, 15, 0).getTime(), '13:0
         mundo.recibir({ mundos: [m('trabajo', ''), m('personal', '')] });
     }
 
+    // terminó hace poco y ya se vio: en su lugar, tenue y sin nada en la ranura de la atención; cumplida su hora, a los quietos,
+    // sin que cambie nada de lo que se lee
+    {
+        const visto = min => ({ atencion: 'termino', sin_ver: false, bandeja: { estado: 'quieto', por: [], hasta: en(min) } });
+        con({ Molino: { atencion: 'ninguna', ...visto(20) }, Muelle: visto(20), Suelto: visto(20) });
+        assert.deepEqual(ver(nueva()).slice(1), ['[__hilos]', 'Faro', 'Molino', 'Muelle', 'Suelto']);
+        assert.ok(['Molino', 'Muelle', 'Suelto'].every(n => tenue(nueva(), n)));
+        con({ Muelle: visto(-1) });
+        assert.deepEqual(ver(nueva()).slice(1), ['[__hilos]', 'Faro', 'Molino', '[__quietos] 1', '[__sueltos] 1']);
+        // recién vista aquí, antes de que telar lo sepa
+        con({ Muelle: { atencion: 'termino', sin_ver: true, bandeja: { estado: 'espera', por: ['respuesta'], hasta: en(20) } } });
+        const b = nueva('Muelle');
+        assert.ok(!tenue(b, 'Muelle'), 'mientras se mira, en el tono pleno');
+        // de otra máquina, igual
+        const alla = min => nueva('', [{ nombre: 'servidor', en_linea: true, edad: 0, hilos: [{ nombre: 'Luz', vivo: true, ...visto(min) }] }]);
+        assert.deepEqual([20, -1].map(min => ver(alla(min)).includes('servidor:Luz')), [true, false]);
+        // se pliega sola: la barra se vuelve a dibujar a esa hora
+        con({ Muelle: { ...visto(0), bandeja: { estado: 'quieto', por: [], hasta: new Date(Date.now() + 200).toISOString() } } });
+        const c = nueva(), pintadas = [];
+        c.lista = {}; c.pintarLista = () => pintadas.push(ver(c).includes('Muelle'));
+        c.refrescar();
+        await new Promise(listo => setTimeout(listo, 500));
+        assert.deepEqual(pintadas, [true, false]);
+        clearTimeout(c.porPlegarse);
+    }
+
     // abrir un contador, y que se recuerde; buscar encuentra lo plegado
     con({});
     {
         const b = nueva();
         b.html();
         b.mensaje({ tipo: 'seccion', id: '__quietos' });
-        assert.deepEqual(ver(b).slice(2), ['[__trabajando] 2', '[__quietos] 1', 'Muelle', '[__sueltos] 1']);
+        assert.deepEqual(ver(b).slice(2), ['Faro', 'Molino', '[__quietos] 1', 'Muelle', '[__sueltos] 1']);
+        assert.ok(!tenue(b, 'Muelle'), 'los quietos, como estaban');
         b.mensaje({ tipo: 'seccion', id: '__agentes_demas' });
         assert.deepEqual(ver(b).slice(0, 2), ['[__agentes_demas]', 'Secretaría']);
         b.buscado = { hilos: 'pintar' };
         assert.deepEqual(ver(b).slice(3), ['[__quietos] 1', 'Pintar'], 'solo lo que calza, y su cuenta');
         b.buscado = { hilos: 'faro' };
-        assert.deepEqual(ver(b).slice(3), ['[__trabajando] 1', 'Faro', '·Techo', '·Teja', '·Pintar'], 'los suyos, desplegados (la unidad también calza)');
+        assert.deepEqual(ver(b).slice(3), ['Faro', '·Techo', '·Teja', '·Pintar'], 'los suyos, desplegados (la unidad también calza)');
     }
 
     // de otra máquina, igual; fuera de línea, quieto (lo dice telar)
     con({});
     const otras = [{ nombre: 'servidor', en_linea: true, edad: 0, hilos: [
         { nombre: 'Luz', vivo: true, proyecto: faro, atencion: 'espera', ...espera('permiso') }, { nombre: 'Lejos', vivo: true, ...quieto }] }];
-    assert.deepEqual(ver(nueva('', otras)), ['[__agentes_demas]', '[__hilos] 1', 'Faro', '·servidor:Luz', '[__trabajando] 1', '[__quietos] 2', '[__sueltos] 1']);
+    assert.deepEqual(ver(nueva('', otras)), ['[__agentes_demas]', '[__hilos] 1', 'Faro', '·servidor:Luz', 'Molino', '[__quietos] 2', '[__sueltos] 1']);
 
     // lo de otro mundo no se ve ni se cuenta
     con({ Muelle: { mundo: 'personal', ...termino }, Molino: { mundo: 'personal' } });
     mundo.poner('trabajo');
-    assert.deepEqual(ver(nueva()).slice(1), ['[__hilos]', '[__trabajando] 1', '[__sueltos] 1']);
+    assert.deepEqual(ver(nueva()).slice(1), ['[__hilos]', 'Faro', '[__sueltos] 1']);
     mundo.poner('');
 
     // el botón, y la lista entera

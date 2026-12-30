@@ -144,7 +144,7 @@ async def _olvidar_al_cambiar(request: Request, siguiente):
 #: que escribe, después: la página ya cuenta con lo que ella misma hizo.
 CABECERA = "X-Telar-Cambios"
 #: las lecturas de las que la página sigue los números
-CON_NUMEROS = re.compile(r"/(hoy|rutinas|hilos|agentes|proyectos|pendientes|esperas|espejos|ventanas|campos/subidas|repos/al-dia|resultados/[^/]+/visto|objetos/[a-z-]+:)")
+CON_NUMEROS = re.compile(r"/(hoy|rutinas|barrido|hilos|agentes|proyectos|pendientes|esperas|espejos|ventanas|campos/subidas|repos/al-dia|resultados/[^/]+/visto|objetos/[a-z-]+:)")
 
 
 def _numeros() -> str:
@@ -554,6 +554,14 @@ def get_rutinas(ctx: Contexto = Depends(contexto)):
     from telar import rutinas
 
     return rutinas.listar(ctx)
+
+
+@app.get("/barrido")
+def get_barrido(ctx: Contexto = Depends(contexto)):
+    """Cuántas tareas de cada agente se revisaron hoy, y cuáles faltan (`telar barrido --json`)."""
+    from telar import barrido
+
+    return barrido.panel(ctx)
 
 
 @app.get("/pendientes", response_model=servicio_pendientes.Pendientes)
@@ -1765,6 +1773,20 @@ def get_leer(hilo: str, ultimos: int = 0, maquina: str = "", enteras: bool = Fal
     """Lo último de un hilo, de esta máquina o de otra por el bus (`telar hilo leer <hilo> --json`). `enteras`: sin
     cortar sus respuestas (la lectura y la conversación de la página, donde se comentan)."""
     return servicio_historias.leer(ctx, hilo, ultimos=ultimos, maquina=maquina, enteras=enteras)
+
+
+class PedidoEscribirle(BaseModel):
+    hilo: str
+    texto: str = ""
+    #: solo otro ⏎, sin texto: lo escrito no aparece en su conversación
+    repuesto: bool = False
+
+
+@app.post("/hilos/escribir", response_model=servicio_actuar.Escrito)
+def post_escribirle(pedido: PedidoEscribirle, ctx: Contexto = Depends(contexto)):
+    """Escribirle a un hilo de esta máquina, tal cual, como en su terminal (la barra de mensaje mirando ese hilo). Con un
+    permiso o una pregunta en su pantalla no se teclea nada, que lo contestaría: queda en su casilla."""
+    return servicio_actuar.escribirle(ctx, pedido.hilo, pedido.texto, repuesto=pedido.repuesto)
 
 
 class PedidoResponder(BaseModel):

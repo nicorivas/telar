@@ -474,7 +474,7 @@ function reglas(texto) {
     assert.equal(secs[1].querySelector('.cuenta')?.textContent, '3 de 4', 'con su cuenta tenue');
     assert.ok(!res.querySelector('h4, .det-ver') && !/los 4 pendientes/.test(res.textContent), 'sin <h4> a mano ni «los N pendientes»');
     const doc = h.querySelector('[data-pane="documento"]');
-    assert.ok(doc.querySelector('.prosa.prosa-md.det-doc[data-base="casa/proyectos/faro"]'), 'el documento, con la prosa compartida');
+    assert.ok(doc.querySelector('.md.det-doc:not(.prosa)[data-base="casa/proyectos/faro"]'), 'el documento, con la letra del visor');
     assert.ok(!doc.querySelector('details'), 'sin secciones plegadas a mano');
     // en la tabla de «tareas» (tabla-tareas.ts), sin el tipo ni la unidad
     const cols = (x) => [...x.querySelectorAll('.tareas-enc [data-col]')].map(c => c.dataset.col);
@@ -1572,7 +1572,7 @@ function reglas(texto) {
     assert.equal(g.raiz.querySelector('.fila.falla'), null, 'la lista no tiene la fila de falla');
     assert.equal(tarda().length, 1, 'la franja lo dice una vez, aunque no llegaron la lista ni los pendientes');
     assert.equal(tarda()[0].texto, 'telar tarda en responder');
-    assert.match(tarda()[0].detalle, /los proyectos/); assert.match(tarda()[0].detalle, /los pendientes/);
+    assert.match(tarda()[0].datos.map(d => d.texto).join(", "), /los proyectos/); assert.match(tarda()[0].datos.map(d => d.texto).join(", "), /los pendientes/);
 
     // insiste sola, y al llegar se ve la lista y el aviso se va
     como = 'bien';

@@ -19,7 +19,6 @@
 // el que ancla telar.respuestas, entera (se pide con `enteras`: sin el corte de cada mensaje, para comentarla hasta el
 // final). ⎋ cierra primero lo abierto en la barra. Arriba, lo que preguntó la persona; un aviso del arnés que entró como
 // mensaje suyo (`arnes`: el fin de una tarea de fondo) no se muestra.
-import MarkdownIt from 'markdown-it';
 
 import * as fuente from './fuente';
 import { abreAlEscribir } from './dormidos';
@@ -46,7 +45,6 @@ interface Renderizador {
     indiceDe?(d: Lectura, id: string): number;
 }
 
-const md = new MarkdownIt({ html: false, linkify: true, typographer: true, breaks: true });
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Los turnos que traen una respuesta del agente (los de solo herramientas no se leen). */
@@ -64,9 +62,9 @@ const RENDERIZADORES: Record<string, Renderizador> = {
             const turno = conRespuesta(d)[i];
             const pregunta = turno.filter(m => m.quien === 'usuario' && !m.arnes).map(m => m.texto ?? '').join('\n\n').trim();
             const final = finales(turno);
-            // con sus ids (lo que se comenta), con las líneas de su fuente (web/fuente.ts); sin ids (un telar de antes), como siempre
+            // con sus ids (lo que se comenta), con las líneas de su fuente (web/fuente.ts); sin ids (un telar de antes), sin ellas
             const respuesta = final[0]?.id ? fuente.dibujar(textoDe(final), { saltos: true })
-                : final.map(m => md.render(m.texto ?? '')).join('\n');
+                : final.map(m => fuente.dibujar(m.texto ?? '', { saltos: true, sinLineas: true })).join('\n');
             return (pregunta ? `<div class="pregunta">${esc(pregunta)}</div>` : '') + `<div class="respuesta prosa-md">${respuesta}</div>`;
         },
         comentable(d, i) {

@@ -5,7 +5,7 @@
 import { esc } from '../estilo';
 import { I } from '../web/iconos';
 import { item } from './item';
-import { franja, punto, type AvisoFranja } from './franja';
+import { franja, lista, punto, type AvisoFranja } from './franja';
 import { AVISOS, ESCENAS, escena } from './muestras-avisos';
 
 /** Arriba de la barra, como en la página: la franja y las primeras filas de la barra (para ver dónde va). */
@@ -15,6 +15,9 @@ function enLaBarra(html: string): string {
         + item({ variante: 'enlace', inicio: [null], titulo: 'calendario', meta: { texto: 'c' } });
     return `<div class="franja-lugar">${html}</div><div class="cat-franja-filas">${filas}</div>`;
 }
+
+/** La lista sin su franja, en su lugar y no encima de lo demás. */
+const sola = (avisos: AvisoFranja[]): string => `<div class="cat-franja-sola">${lista(avisos)}</div>`;
 
 const CALMA = 'al día · 11:45';
 const CALMA_AYUDA = 'sin avisos: la lista de hilos se leyó a las 11:45:02';
@@ -28,8 +31,12 @@ export function filasEstados(): { nombre: string; nota: string; html: string; al
         + `${I.atras}</span><span class="txt"> hilos</span><span class="franja-punto-lugar">${punto(avisos)}</span></a></div>`;
     return [
         ...ESCENAS.map(e => ({ nombre: e.nombre, nota: e.nota, html: f(e.avisos) })),
-        { nombre: 'la lista abierta', nota: 'Un clic en la franja: cada aviso con desde cuándo, qué pasó, qué hacer y sus botones; un clic en el aviso va a su lugar. Encima de la barra y de lo de al lado; un clic afuera o ⎋ la cierran.',
+        { nombre: 'la lista abierta', nota: 'Un clic en la franja: cada aviso con desde cuándo, sus datos (una fila cada uno, con su ícono) y sus botones al pie, como los de una ventana; un clic en el aviso va a su lugar. Lo que se explica va en los globos. Encima de la barra y de lo de al lado; un clic afuera o ⎋ la cierran.',
             html: f(varios, { abierta: true }), alto: true },
+        { nombre: 'un aviso de cada nivel', nota: 'El color es el del nivel, en la cabecera; las filas y el pie son iguales en todos. Una fila que lleva a su lugar termina en ›, y entonces el pie no lo repite.',
+            html: sola([AVISOS.conexion, AVISOS.archivoMal, AVISOS.calendario, AVISOS.version, AVISOS.maquina]) },
+        { nombre: 'con filas de datos', nota: 'Un dato por fila, sin repetir lo que dice la cabecera: las sugerencias de un informe; los commits que faltan y los que no subieron.',
+            html: sola([AVISOS.archivo, AVISOS.repoDiverge]) },
         { nombre: 'la barra plegada', nota: 'Solo el ícono del más grave, en su color; la lista se abre igual, más ancha que la barra. Tranquila, vacía (el lugar queda: su línea calza).',
             html: `<div class="cat-franja-plegadas">${[[AVISOS.conexion], [AVISOS.calendario], varios, []].map(l => `<div>${franja({ avisos: l, plegada: true })}</div>`).join('')}</div>` },
         { nombre: 'el teléfono, viendo un hilo', nota: 'Sin barra a la vista: un punto en el color del más grave junto a «‹ hilos», que lleva a la lista (con la franja arriba). Una nota sola (una máquina apagada) no lo pone. En foco, el mismo punto va en el botón de salir.',

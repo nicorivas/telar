@@ -5,6 +5,7 @@ import * as ui from '../../web/ui';
 import * as cli from '../../cli';
 import { esc, fechaCorta } from '../../estilo';
 import { modelo } from '../../modelo';
+import { caja } from '../../web/markdown';
 import { atajo, miNombre } from './dia';
 import type { Pantalla, Tablero } from './pantalla';
 
@@ -109,7 +110,7 @@ export class PantallaEquipo implements Pantalla {
             const nueva = x.prioridad === null ? '' : ` · hoy P${x.prioridad}, subiría a P${Math.max(0, x.prioridad - 1)}`;
             h.push(`<h2>${esc(x.tarea)} · ${esc(x.titulo)}<small>${esc(nueva.replace(/^ · /, ''))}</small></h2>`);
         }
-        if (x.motivo) h.push(`<div class="md-pag"><p style="white-space:pre-wrap">${esc(x.motivo)}</p></div>`);
+        if (x.motivo) h.push(caja(x.motivo, { ajeno: true, saltos: true }));
         if (x.revisando) h.push(`<div class="fila dim">${esc(x.revisando.quien)} la revisa desde ${esc(fechaCorta(x.revisando.desde))}: te contesta en una línea cuando decida.</div>`);
         const parecidas = x.similares ?? [];
         if (parecidas.length) {

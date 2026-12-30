@@ -16,6 +16,8 @@
     telar objeto tarea: --mias                     las de la persona: con un impedimento, o esperando que decida
     telar objeto tarea: --algun-dia                las que están en «algún día»
     telar objeto tarea: --proximas                 las que todavía no toca: su `desde` es un día que no llega
+    telar objeto tarea: --quien agente --sin-revisar   las que tiene un agente y nadie revisó hoy (telar barrido)
+    telar objeto tarea:T366 revisar --params '{"desenlace": "avanzo", "texto": "quedó el borrador"}'   que se revisó, y en qué terminó
     telar objeto tarea: --inferidas                las que se cerraron por deducción, sin una fuente directa
     telar objeto tarea: crear --params '{"titulo": "Llamar a Ana", "vence": "2026-12-30"}'
     telar objeto tarea:c-1a2b3c completar          una tarea que es una casilla de un documento
@@ -34,11 +36,17 @@ dueño), `--vence-hasta AAAA-MM-DD`, `--hilo H`, `--mias` (las de la persona: co
 decisión suya, también las pospuestas), `--algun-dia` (las de ese estado; con `--mias` no van, y dice cuántas son), `--proximas` (las que
 tienen un `desde` que no llega: sin `--mias` ni `--todas` no van, y dice cuántas son), `--impedimento [CATEGORÍA]` (las que tiene que hacer la persona, con lo
 que se lo impide a un agente: acceso, presencia, firma, pago, solo-ella o herramienta; con `--todas`, también las que ya
-hizo: de ahí sale qué automatizar), `--fuera-de-formato` y `--sin-marca` (las casillas que no cumplen el
+hizo: de ahí sale qué automatizar), `--quien agente|persona|tercero|nadie` (quién puede moverla hoy), `--sin-revisar
+[hoy|24h|<N>h]` (las que no tienen una revisión hoy, o en esas horas), `--fuera-de-formato` y `--sin-marca` (las casillas que no cumplen el
 formato, o que heredan su responsable: `- [ ] @Ana Pérez: revisar el contrato @deadline(2026-12-20)`). `--enteras` no
 filtra: trae cada una con los mismos campos que al abrirla (contexto, historia, duplicadas), sin sus acciones. `--limite
 N` va con cualquier tipo; un filtro que el tipo no entiende es un error. Además de las acciones que lista una tarea: `borrar`
 (su archivo) y `ficha` (lo que muestra su proveedor; `--params '{"rol": "hecha"}'` corre una de sus acciones).
+
+**Revisar una tarea** (`revisar`) dice en qué terminó mirarla hoy, con uno de tres `desenlace`: `avanzo` (`texto`: qué
+avanzó), `nada` (`texto`: por qué no hay nada que hacer hoy; `vuelve`: AAAA-MM-DD, cuándo vuelve a haberlo) o `decision`
+(`decision`: la que se le planteó a la persona). Sin uno, 422: no cuenta como revisada. Plantear una decisión sobre una tarea
+que tiene un agente ya la deja escrita. Quién la revisa cada día: `telar barrido --help`.
 
 **Cerrar una tarea** (`cerrar` con `como`: hecha, caduca o descartada; `completar`, hecha) lleva en `nota` con qué se sabe que
 está hecha (un commit, un correo, una ruta, un evento, o qué persona lo dijo y cuándo) o por qué no se hizo. A un agente se le
@@ -100,6 +108,9 @@ def main(argv: list[str], ctx) -> int:
     f.add_argument("--proximas", action="store_true",
                    help="tareas: solo las que todavía no toca mostrar (su `desde` es un día que no llega)")
     f.add_argument("--algun-dia", action="store_true", help="tareas: solo las de «algún día»")
+    f.add_argument("--quien", default="", metavar="QUIÉN", help="tareas: solo las que puede mover hoy un agente, una persona, un tercero o nadie")
+    f.add_argument("--sin-revisar", nargs="?", const="hoy", default="", metavar="VENTANA",
+                   help="tareas: solo las que no se han revisado hoy, o en las últimas horas (24h, 48h…)")
     f.add_argument("--inferidas", action="store_true",
                    help="tareas: las que se cerraron sin una fuente directa («inferida: …») y nadie confirmó, para comprobarlas: confirmar o reabrir")
     f.add_argument("--fuera-de-formato", action="store_true", help="tareas: las casillas que no cumplen el formato, con su motivo")
@@ -126,7 +137,7 @@ def main(argv: list[str], ctx) -> int:
                    "area": o.area, "dueno": o.dueno, "vence_hasta": o.vence_hasta, "hilo": o.hilo,
                    "fuera_de_formato": o.fuera_de_formato, "sin_marca": o.sin_marca, "enteras": o.enteras,
                    "impedimento": o.impedimento, "inferidas": o.inferidas, "mias": o.mias, "proximas": o.proximas,
-                   "algun_dia": o.algun_dia}
+                   "algun_dia": o.algun_dia, "quien": o.quien, "sin_revisar": o.sin_revisar}
         coleccion = objetos.es_tipo(o.direccion)
         if o.listar:
             if not coleccion or o.accion:
@@ -239,6 +250,7 @@ def _coleccion(r, como_json: bool) -> int:
               + (_comun.tenue(f"  · {'la haces tú' if x.campos.get('mia') else 'impedimento'}: {x.campos['impedimento']}") if x.campos.get("impedimento") else "")
               + (_comun.tenue(f"  · {x.campos['clase']}") if x.tipo == "tarea" and x.campos.get("clase") else "")
               + (_comun.tenue(f"  · desde el {x.campos['desde']}") if x.tipo == "tarea" and x.campos.get("desde") else "")
+              + (_comun.amarillo("  · su última nota pregunta algo") if x.tipo == "tarea" and x.campos.get("pregunta") else "")
               + (_comun.amarillo("  · cierre inferido") if x.campos.get("inferida") else ""))
     if r.cortados:
         print(_comun.tenue(f"  … y {r.cortados} más{f': {r.cortadas}' if r.cortadas else ''} (sin --limite)"))

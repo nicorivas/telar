@@ -223,7 +223,7 @@
 /* variantes: qué es la fila */
 .item.enlace .item-texto { color: var(--item-enlace); }
 .item.agente .item-texto { color: var(--item-agente); }
-.item.apagada .item-texto { color: var(--texto-tenue); }
+.item:is(.apagada, .tenue) .item-texto { color: var(--texto-tenue); }
 .item.agente.apagada .item-texto { color: color-mix(in srgb, var(--item-agente) 55%, var(--item-fondo)); }
 .item.saliendo .item-texto { color: var(--texto-apagado); }
 
@@ -291,8 +291,7 @@
    en un carácter (una celda cuadrada de tres líneas apartaba dos grupos un tercio de la pantalla) */
 .angosto .corte { inline-size: 1ch; }
 
-/* una segunda línea, tenue si no dice su tono, bajo el título y en su columna (`debajo`: lo que espera un hilo, en la bandeja; qué hilo
-   tiene una tarea), a todo el ancho
+/* una segunda línea, tenue si no dice su tono, bajo el título y en su columna (`debajo`: qué hilo tiene una tarea), a todo el ancho
    de la fila: corrida lo que ocupan las ranuras del inicio (--ranuras, y las anchas, su texto y su aire: --anchas, en
    letras) y lo que se corre la fila (--hondo). La fila crece una línea; lo demás queda en la primera (el texto toma el
    espacio que queda, sin saltar a la de abajo), y las acciones que flotan, del alto de una línea */
@@ -314,11 +313,6 @@
   padding-left: calc(var(--ranuras) * var(--item-ranura) + var(--anchas) * 1ch + var(--item-texto-sangria) + var(--hondo) * var(--item-hondo));
   overflow: hidden;
   text-overflow: ellipsis;
-
-  /* con partes (un texto que se corta y una cola que no: el «+N» de más decisiones) */
-  &:has(> .item-debajo-texto) { display: flex; }
-  & > .item-debajo-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  & > .item-debajo-mas { flex: none; padding-left: 1ch; }
 }
 
 /* en el teléfono la fila es alta (el blanco táctil): qué hilo tiene una tarea, o qué falta de una rutina, va pegado a su título, no a una fila de distancia */

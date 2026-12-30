@@ -863,7 +863,7 @@ repositorio del equipo; lo de una persona, en el suyo. El archivo, las pruebas y
 | `desde` | desde qué día se muestra (AAAA-MM-DD, a más tardar el de `vence`). Antes no sale en las listas ni es de la persona |
 | `clase` | `contingencia`, la de siempre, o `cadencia`: nace del ritmo del proyecto, y `sobre` nombra su evento o su hito (`fecha:<id>`), que así se ve preparado |
 | `prioridad` | de 0, la más urgente, a 3; al nacer, 2. Si `sobre` nombra una fecha y nadie la cambió, sube sola al acercarse ese día ([contratos.md](contratos.md#la-prioridad-que-sube-sola)) |
-| `revisada` | la última vez que alguien comprobó que sigue viva (AAAA-MM-DD) |
+| `revisada` | la última vez que alguien comprobó que sigue viva (AAAA-MM-DD). La pone `revisar` ([contratos.md](contratos.md#revisar-una-tarea)), y `confirmar` en un cierre deducido |
 | `antes` | los ids que tuvo antes de mudarse, con comas (`T672`): `tarea:T672` la sigue nombrando |
 
 `desde` y `clase` valen también en la carpeta de `[tipos.tarea]`, y ningún repositorio los exige

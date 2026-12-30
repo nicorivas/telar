@@ -5,7 +5,8 @@
 //   en una línea, a su ficha; un correo sin tareas dice «ninguna»;
 // · una celda se cambia ahí: la fila cambia al tiro, telar recibe la acción que le toca y deshacer la devuelve;
 // · lo demás del correo no se vuelve a dibujar: se sigue leyendo donde se iba;
-// · la que se cierra pasa a decir que ya no está pendiente.
+// · la que se cierra pasa a decir que ya no está pendiente;
+// · la que es de otro mundo que el puesto no se nombra.
 // Corre en Node: npm run prueba:tareas-de-correo
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -30,6 +31,7 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 
 const tarea = (id, o = {}) => ({ texto: `la tarea ${id}`, id, ref: id, proveedor: 'tareas', direccion: `tarea:${id}`, ficha: true, hecho: false, en_curso: false, mia: true,
     origen: '', url: '', hilo: '', ruta: '', proyecto: 'obras/faro', prioridad: 2, tamano: '', cuando: '2026-10-09', ...o });
+let deOtro = [];
 let filas = [tarea('T1'), tarea('T2', { tamano: 'larga', cuando: null }), tarea('T3'), tarea('T4', { algun_dia: true, mia: false }),
     tarea('T5', { cierre: { fecha: '2026-10-04', razon: 'hecha: inferida: un commit' } })];
 const correos = [{ titulo: 'el pedido', id: 'm1', tareas: ['T2', 'T9', 'T1'].map(id => ({ proveedor: 'tareas', id })) }, { titulo: 'el saludo', id: 'm2', tareas: [] },
@@ -57,7 +59,7 @@ let b;
 const otras = [];
 const vista = montarDia(raiz, m => { if (m.tipo === 'accion') { if (b.acciones[m.accion]) void b.acciones[m.accion](m.valor, m); else otras.push([m.accion, m.valor]); } });
 const t = { panel: { visible: true }, pantalla: '', teclas: new Map(), ir(p) { this.pantalla = p; }, pintar: h => vista.pintar(h.join('')), parcial: (id, h) => vista.parcial(id, h), render() { b.pintar(); },
-    dia: () => O.conLoPendiente(D.conLoSalido(dia())), config: () => undefined, atajosEnBarra: () => [], paginas: { precargar: async () => undefined },
+    dia: () => O.conLoPendiente(D.conLoSalido(dia())), esDeOtroMundo: x => deOtro.includes(x.id), config: () => undefined, atajosEnBarra: () => [], paginas: { precargar: async () => undefined },
     tareas: { decididas: new Set(), olvidarFicha() {} }, proyectos: { deFila: () => ({ ruta: 'obras/faro', nombre: 'Faro', arquetipo: 'proyecto' }) } };
 t.sueltas = new TareasSueltas(t);
 b = new PantallaBloques(t);
@@ -104,6 +106,14 @@ await b.abrir('correo', 2);
 assert.deepEqual([refs(), cerradas()], [['T4', 'T5'], []]);
 assert.match(fila('T4').querySelector('.tarea-notas').textContent, /algún día/);
 assert.match(fila('T5').querySelector('.tarea-notas').textContent, /¿se cerró\?/);
+
+// 6. la de otro mundo no se nombra, ni en el correo ni en la lista de correos, y nadie la da por cerrada
+await b.abrir('correo', 0);
+assert.match(raiz.textContent, /T9/);
+deOtro = ['T9', 'T2'];
+b.pintar();
+assert.doesNotMatch(raiz.innerHTML, /T9|T2\b/, 'ni su código');
+assert.deepEqual(cerradas(), ['T1 ya no está pendiente'], 'la cerrada de este mundo sí lo dice');
 
 console.log('tareas-de-correo: ok');
 process.exit(0);

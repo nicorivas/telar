@@ -184,7 +184,7 @@ await dormir(40);
     assert.ok(['proyecto', 'mundo'].every(k => /sale de su carpeta: múdala para cambiarlo/.test(globo(k))) && !/carpeta/.test(globo('dueno')), 'lo que sale de su carpeta lo dice');
     assert.match(c.estado, /activa/); assert.match(c.prioridad, /P0/, 'un cero se dice'); assert.match(c.antes, /T672/);
     assert.match(c.sobre, /data-valor="\/casa\/obras\/plano\.md"[^>]*>plano\.md<.*data-valor="https:\/\/ejemplo\.cl\/x"/, 'cada enlace, a donde lleva');
-    const md = lado().querySelector('.det-md');
+    const md = lado().querySelector('.det-r .md');
     assert.ok(md.querySelector('strong') && !md.querySelector('b') && md.dataset.base === 'obras/faro/tareas', 'el cuerpo, en markdown, sin su HTML; sus enlaces, desde su carpeta');
     assert.match(lado().querySelector('.contestar-ficha').textContent, /creada.*a mano.*llegó la pintura/s, 'su historia');
     assert.match(lado().querySelector('.det-pie').textContent, /su archivo: obras\/faro\/tareas\/far-3f9a\.md/);

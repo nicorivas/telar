@@ -40,7 +40,8 @@ def de(agente: str, hilo: str) -> bool:
 
 def abrir(ctx, agente, ref: str, titulo: str, texto: str) -> dict:
     """Un hilo de `agente` (su objeto, de telar.agentes) para trabajar `ref`, con `texto` como primer mensaje, en
-    la máquina donde vive el agente. {"hilo", "maquina" ("" si es esta), "nuevo"}."""
+    la máquina donde vive el agente. {"hilo", "maquina" ("" si es esta), "nuevo"}, y `en_casilla` si el que ya estaba
+    abierto tiene un diálogo sin contestar: ahí no se teclea, le queda en su casilla."""
     from telar import cambios
     from telar.servicios import ErrorDeServicio
     from telar.servicios.encargos import donde_vive
@@ -59,7 +60,8 @@ def abrir(ctx, agente, ref: str, titulo: str, texto: str) -> dict:
         raise ErrorDeServicio(f"{agente.nombre} vive en {alla} y el bus no llegó: {e}", 502) from e
     if not r.get("ok"):
         raise ErrorDeServicio(f"en {alla}: {r.get('error') or 'no pude abrir el hilo'}", int(r.get("codigo") or 502))
-    return {"hilo": r.get("hilo", hijo), "nuevo": bool(r.get("nuevo")), "maquina": alla}
+    return {"hilo": r.get("hilo", hijo), "nuevo": bool(r.get("nuevo")), "maquina": alla,
+            **({"en_casilla": True} if r.get("en_casilla") else {})}
 
 
 def abrir_aqui(ctx, clave: str, hijo: str, ref: str, texto: str, *, persona: bool = False) -> dict:
@@ -86,12 +88,12 @@ def abrir_aqui(ctx, clave: str, hijo: str, ref: str, texto: str, *, persona: boo
                                                              or h.nombre == f"{agente.nombre}{SEPARADOR}{ref}")), None)
     est, por = mod_estado.abrir(ctx.config), f"{mod_estado.POR_TAREA}{ref}"
     if previo is not None:
-        from telar import dormir
+        from telar import encargos
 
-        dormir.escribir(getattr(ctx, "config", None), tel, previo, texto, enviar=True)  # dormido, se despierta con esto
+        tecleado = encargos.escribir_o_dejar(ctx, tel, previo, texto, persona=persona)
         if persona:
             efimeros.le_escribio(est, previo.nombre)
-        return {"ok": True, "hilo": previo.nombre, "nuevo": False}
+        return {"ok": True, "hilo": previo.nombre, "nuevo": False, **({} if tecleado else {"en_casilla": True})}
     try:
         lanz = lanzar.para_hilo(ctx.config, hijo, agente.carpeta, mensaje=texto)
         if persona:

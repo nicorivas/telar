@@ -80,6 +80,15 @@
 .pulso-clase { text-align: center; }
 .pulso-clase .i { line-height: 1; }
 
+/* cuántas de sus tareas llevaba revisadas cada agente: tenue; el que las revisó todas, en su tono. Un clic abre «tareas › barrido» */
+.pulso-cobertura {
+  color: var(--texto-tenue);
+  text-decoration: none;
+  cursor: pointer;
+
+  &:hover { text-decoration: underline; }
+}
+
 /* entre un grupo (decidir, tareas, hecho, fuentes) y el siguiente, aire: se separan por su forma, sin líneas */
 .pulso-grupo + .pulso-grupo { margin-top: var(--e-2); }
 
@@ -144,6 +153,7 @@
 .pulso-pasada.sin-cambios .pulso-quien { color: var(--texto-tenue); }
 .pulso-pasada.sin-cambios .pulso-cab > * { flex: none; }
 .pulso-pasada.sin-cambios .pulso-cab > .pulso-tenue { flex: 0 1 auto; min-width: 0; }
+.pulso-pasada.sin-cambios > .pulso-cambio { margin-left: calc(var(--item-ranura) + var(--item-texto-sangria)); }
 .pulso-sin { color: var(--texto-tenue); }
 .pulso-cab .pulso-sin::before,
 .pulso-cab .pulso-sin + .pulso-tenue::before,

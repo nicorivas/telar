@@ -134,7 +134,7 @@ export const FICHAS: Ficha[] = [
             'Lo que se elige casi siempre va en palabras junto a la suya: «hoy», «el viernes».',
             'Mientras se arrastra, cada una dice su nombre, porque entonces no hay globo.',
             'Mientras se hace algo, no se aprietan, y un círculo gira al final.'],
-        hecho: ['accion', 'icono', 'circulo', 'recto'], archivos: ['src/componentes/casillas.ts', 'media/css/casillas.css'],
+        hecho: ['accion', 'icono', 'tecla', 'circulo', 'recto'], archivos: ['src/componentes/casillas.ts', 'media/css/casillas.css'],
     },
     {
         clave: 'mensaje', nombre: 'barra de mensaje', nivel: 'componentes', que: 'escribirle a un hilo sobre lo que se mira',

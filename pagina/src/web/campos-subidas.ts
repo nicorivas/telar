@@ -9,7 +9,8 @@
 
 import * as cli from '../cli';
 import * as avisos from './avisos';
-import { I } from './iconos';
+import { C, I } from './iconos';
+import * as repos from './repos-al-dia';
 import * as cambios from './cambios';
 import * as ui from './ui';
 
@@ -21,25 +22,36 @@ const QUE: Record<string, string> = {
 };
 
 /** Los avisos de la franja, uno por archivo que no subió. `abrir` recibe su ruta; `marcar`, el archivo, para darlo por
- *  visto. */
+ *  visto; `sincronizar`, el atajo que junta y sube, si la configuración tiene uno. */
 export function avisosDeSubidas(lista: readonly cli.JsonSubidaCampo[], abrir: (ruta: string) => void,
-                                marcar: (archivo: string) => void = () => {}): avisos.Aviso[] {
+                                marcar: (archivo: string) => void = () => {},
+                                sincronizar?: { nombre: string; hacer: () => void }): avisos.Aviso[] {
     return lista.map(s => {
         const desde = Date.parse(s.cuando);
         return {
             clave: `campos:${s.archivo}`, nivel: 'falla' as const, icono: I.alerta, conConexion: true, cuando: 'hace' as const,
             desde: Number.isNaN(desde) ? undefined : desde,
             texto: `no subió: ${s.relativa} ${QUE[s.estado] ?? s.estado}`,
-            detalle: s.detalle ? `${s.detalle}.` : undefined,
-            hacer: 'El cambio quedó commiteado en esta máquina. Ábrelo, júntalo con lo de arriba (o /sincronizar) y dalo por visto.',
-            ir: { texto: 'ver', hacer: () => abrir(s.archivo) },
-            acciones: [{ id: 'visto', texto: '✓ visto', ayuda: 'ya lo arreglé: deja de salir', hacer: () => marcar(s.archivo) }],
+            datos: [...avisos.datoError(s.detalle), { icono: I.git, texto: 'commiteado en esta máquina', ayuda: 'el cambio no se perdió: falta juntarlo con lo de arriba y subirlo' }],
+            ir: { texto: 'ver', icono: I.ver, ayuda: 'abrir el archivo', hacer: () => abrir(s.archivo) },
+            acciones: [
+                ...(sincronizar ? [{ ...repos.botonSincronizar(sincronizar.nombre), hacer: sincronizar.hacer }] : []),
+                { id: 'visto', texto: 'visto', icono: I.hecha, color: C.hecho, cierra: true, ayuda: 'ya lo arreglé: deja de salir', hacer: () => marcar(s.archivo) },
+            ],
         };
     });
 }
 
 let leyendo: Promise<void> | null = null;
 let leido: cambios.Numeros | undefined;
+let ultimas: cli.JsonSubidaCampo[] | undefined;
+
+function pintar(): void {
+    if (!ultimas) return;
+    const atajo = repos.atajo();
+    avisos.soloEstos('campos:', avisosDeSubidas(ultimas, ruta => void ui.abrirArchivo(ruta), marcar,
+        atajo ? { nombre: atajo.nombre, hacer: repos.sincronizar } : undefined));
+}
 
 /** Leerlos ahora. Sin respuesta de telar, lo que se sabía sigue (lo dice el aviso de la conexión). */
 export function leer(): Promise<void> {
@@ -48,7 +60,8 @@ export function leer(): Promise<void> {
             const r = await cli.subidasDeCampos();
             if (!r.datos) return;
             leido = r.numeros ?? {};
-            avisos.soloEstos('campos:', avisosDeSubidas(r.datos.subidas ?? [], ruta => void ui.abrirArchivo(ruta), marcar));
+            ultimas = r.datos.subidas ?? [];
+            pintar();
         } finally { leyendo = null; }
     })();
     return leyendo;
@@ -64,5 +77,7 @@ async function marcar(archivo: string): Promise<void> {
 /** Al cargar, y cuando cambian («campos», en `/eventos`). */
 export function vigilar(): void {
     void leer();
+    // el atajo que sincroniza lo dice la lectura de los repositorios, que puede llegar después
+    repos.alCambiar(pintar);
     cambios.seguir({ coleccion: 'campos', leido: () => leido, leer });
 }

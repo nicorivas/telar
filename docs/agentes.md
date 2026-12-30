@@ -234,7 +234,8 @@ hacer eso porque su regla es no imprimir nada. Sin `$TELAR_HILO` no dice nada, y
 largo de lo mismo, que el agente abre cuando le hace falta: ahí están también las
 direcciones, con sus ejemplos y la excepción de `telar directorio` (su `direccion` es un
 correo). Una `/hilos` que no sea de telar no se toca. `desinstalar` quita las dos cosas. Junto a ella van `/relevo`
-(limpiar la conversación sin perder el hilo), `/modulos` y `/ramas`: el método de los hijos con rama propia, para el
+(limpiar la conversación sin perder el hilo), `/modulos`, `/barrido` (una tanda de las tareas de un agente que faltan por revisar
+hoy: [configuracion.md](configuracion.md#el-barrido-un-periódico-por-agente)) y `/ramas`: el método de los hijos con rama propia, para el
 padre que reparte, revisa y fusiona y para el hijo que trabaja en su worktree.
 
 El instalador **se mete en casa ajena y se porta como tal**: mezcla con los ganchos que
@@ -256,7 +257,7 @@ Yes, add it») y la carpeta donde arranca («Accessing workspace: … Yes, I tru
 no corre ningún gancho, así que el hilo no avisaba nada y se quedaba parado. El nodo mira cada 30 s el panel de cada
 hilo de su máquina (`telar.confiar`): si la pregunta está a la vista, lo deja como que espera a la persona, con la clase
 `confiar` y lo que pide (la barra lo pone en «te espera», táctica lo lista y la página lo dice en la franja de
-avisos, con el hilo y qué hacer). Cuando deja de estar, lo quita, si los ganchos no lo cambiaron antes. telar no la
+avisos, con su carpeta y cómo ir al hilo). Cuando deja de estar, lo quita, si los ganchos no lo cambiaron antes. telar no la
 contesta ni marca nada como confiado en `~/.claude.json`: esa decisión es de la persona.
 
 Dos detalles de Claude Code que se pagan si no se saben: la carpeta de configuración es

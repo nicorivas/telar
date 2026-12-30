@@ -26,26 +26,22 @@ let instalando = false;
 function pintar(): void {
     if (recarga.hayNueva()) {
         avisos.poner({ clave: 'pagina-nueva', nivel: 'aviso', icono: I.releer, texto: 'página nueva',
-            detalle: 'Se desplegó después de abrir esta.', hacer: 'Recargarla: lo escrito y lo que miras se quedan.',
-            acciones: [{ id: 'recargar', texto: 'recargar', hacer: () => recarga.recargar() }] });
+            acciones: [{ id: 'recargar', texto: 'recargar', icono: I.releer, ayuda: 'lo escrito y lo que miras se quedan', hacer: () => recarga.recargar() }] });
     } else avisos.quitar('pagina-nueva');
     if (instalando) return;
     const v = ultima;
     if (!v?.hay_nueva && v?.puerta?.atras) {
         // la puerta del servidor quedó atrás de telar: se actualiza a mano, con root; el botón dice cómo
         avisos.poner({ clave: 'version', nivel: 'aviso', icono: I.actualizar, texto: `puerta ${v.puerta.telar}`,
-            detalle: `La puerta del servidor va en la ${v.puerta.version || '?'} y telar en la ${v.puerta.telar}.`,
-            hacer: 'Se actualiza a mano, con root, en el servidor.',
-            acciones: [{ id: 'como', texto: 'cómo actualizarla', hacer: () => void actualizar() }] });
+            datos: [{ icono: I.etiqueta, texto: `la del servidor va en la ${v.puerta.version || '?'}` }],
+            acciones: [{ id: 'como', texto: 'cómo actualizarla', icono: I.actualizar, ayuda: 'a mano, con root, en el servidor: copia la orden', hacer: () => void actualizar() }] });
         return;
     }
     if (!v?.hay_nueva) { avisos.quitar('version'); return; }
     avisos.poner({ clave: 'version', nivel: 'aviso', icono: I.actualizar, texto: `telar ${v.ultima}`,
-        detalle: `Hay una versión nueva de telar (corre la ${v.corre}).`,
-        hacer: v.puede ? 'Se instala y se reinicia el servicio: la página vuelve sola y los hilos no se cortan.'
-            : v.a_mano ?? 'Esta instalación no se actualiza desde aquí: ⚙ versión dice cómo.',
-        acciones: v.puede ? [{ id: 'instalar', texto: 'instalar', hacer: () => void actualizar() }] : [],
-        ir: { texto: '⚙ versión', hacer: () => alAbrirConfig?.() } });
+        datos: [{ icono: I.etiqueta, texto: `corre la ${v.corre}` }],
+        acciones: v.puede ? [{ id: 'instalar', texto: 'instalar', icono: I.actualizar, ayuda: 'se instala y se reinicia el servicio: la página vuelve sola y los hilos no se cortan', hacer: () => void actualizar() }] : [],
+        ir: { texto: 'versión', icono: I.config, ayuda: v.puede ? 'la versión, en la configuración' : `cómo se actualiza esta instalación${v.a_mano ? `: ${v.a_mano}` : ''}`, hacer: () => alAbrirConfig?.() } });
 }
 
 /** Preguntar ahora (`forzar`: a PyPI, sin esperar la hora). Devuelve lo que se supo. */
@@ -77,7 +73,7 @@ export async function actualizar(): Promise<void> {
     instalando = true;
     // instalándose: lo nuevo llega, un círculo que se llena (componentes/circulo.ts), en el aviso
     avisos.poner({ clave: 'version', nivel: 'aviso', icono: I.actualizar, curso: 'llena', texto: `instalando telar ${v.ultima}…`, desde: Date.now(),
-        detalle: `Se instala la ${v.ultima} y se reinicia el servicio: la página se recarga sola cuando conteste la nueva (a lo más ${PLAZO / 60000} minutos).` });
+        datos: [{ icono: I.reloj, texto: `a lo más ${PLAZO / 60000} min`, ayuda: 'se reinicia el servicio, y la página se recarga sola cuando contesta la nueva' }] });
     await esperar(v.ultima);
 }
 

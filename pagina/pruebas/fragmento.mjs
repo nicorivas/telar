@@ -50,6 +50,7 @@ La cifra que importa: tres camas de dos metros.
 |:-----|--------:|---|
 | uno  | 3 \\| 4 | ñandú 🌱 |
 | dos  |         | b |
+| tres | goteo <!-- id: f-01 --> | c |
 
 \`\`\`sh
 regar --todo
@@ -204,6 +205,18 @@ try {
         await cerrado(p);
         cambia('| dos  |         |', '| dos  | diario        |');
         assert.equal(enDisco(), va);
+    });
+    await revisar('una celda con un comentario HTML: no se ve, al editarla está, y se conserva', async () => {
+        assert.ok(!(await p.textContent('.doc-contenido')).includes('<!--'), 'un comentario HTML a la vista');
+        await abrir('.doc-contenido tr:has(td:text-is("tres")) td:nth-child(2)');
+        assert.equal(await escrito(), 'goteo <!-- id: f-01 -->');
+        await p.keyboard.press('Home');
+        await p.keyboard.insertText('por ');
+        await p.keyboard.press('Enter');
+        await cerrado(p);
+        cambia('| goteo <!-- id: f-01 --> |', '| por goteo <!-- id: f-01 --> |');
+        assert.equal(enDisco(), va);
+        assert.equal((await p.textContent('.doc-contenido tr:has(td:text-is("tres")) td:nth-child(2)')).trim(), 'por goteo');
     });
     await revisar('un bloque de código, sin moverse de donde estaba', async () => {
         await p.evaluate(() => { document.querySelector('.doc-cuerpo').scrollTop = 260; });

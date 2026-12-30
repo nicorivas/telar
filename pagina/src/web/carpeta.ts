@@ -64,6 +64,7 @@ import { Edicion } from './editar';
 import { Fragmentos, type Generado } from './fragmento';
 import * as frontmatter from './frontmatter';
 import * as fuente from './fuente';
+import { caja, destinoDe, lecturaPuesta, recordarLectura } from './markdown';
 import { deLineas, escribir as escribirDireccion } from '../componentes/direccion';
 import { I } from './iconos';
 import { abrirImagen } from './imagen-grande';
@@ -160,27 +161,15 @@ const sinGrafo = new Set<string>();
 
 // ── el modo lectura ───────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Si se lee en la prosa: lo elegido en este navegador para el modo puesto (foco, o lo demás); sin elegir, en foco sí. */
-const enFoco = (): boolean => (globalThis.document?.body?.dataset.modo ?? '') === 'foco';
-const llaveLectura = (): string => `telar.visor.lectura.${enFoco() ? 'foco' : 'otro'}`;
-export function lecturaPuesta(): boolean {
-    try {
-        const v = globalThis.localStorage?.getItem(llaveLectura());
-        if (v === 'si' || v === 'no') return v === 'si';
-    } catch { /* sin almacén */ }
-    return enFoco();
-}
-function recordarLectura(si: boolean): void {
-    try { globalThis.localStorage?.setItem(llaveLectura(), si ? 'si' : 'no'); } catch { /* sin almacén */ }
-}
-
 /** Pone o saca el modo lectura en el visor que se ve: la prosa en el markdown, la ventana más grande, el ícono encendido. */
 function ponerLectura(el: HTMLElement, si: boolean): void {
     el.classList.toggle('lectura', si);
     el.closest('dialog')?.classList.toggle('lectura', si);
     el.closest('.ventana')?.classList.toggle('lectura', si);
-    el.querySelector('.md')?.classList.toggle('prosa', si);
-    el.querySelector('.md')?.classList.toggle('prosa-md', si);
+    // el documento, no un comentario ni el porqué de una conexión, que también son `.md`
+    const doc = el.querySelector('.doc-contenido.md');
+    doc?.classList.toggle('prosa', si);
+    doc?.classList.toggle('prosa-md', si);
     el.querySelector('[data-accion="doc-lectura"]')?.classList.toggle('si', si);
 }
 
@@ -406,7 +395,7 @@ function contenido(d: Documento, o: { pedido?: string; volver?: string } = {}): 
     const archivo = d.imagen ? `<button type="button" class="doc-imagen" data-accion="doc-imagen" title="verla grande">`
             + `<img src="${esc(`${direccionBajar(d.imagen)}&ver=1`)}" alt="${esc(nombreDe(d.imagen))}"></button>`
         : d.ver ? marcoHtml(d)
-        : d.markdown !== undefined && d.markdown !== '' ? `<div class="md doc-contenido${lecturaPuesta() ? ' prosa prosa-md' : ''}">${fuente.dibujar(d.markdown, { fragmentos: true })}</div>`
+        : d.markdown !== undefined && d.markdown !== '' ? caja(d.markdown, { sinLineas: false, fragmentos: true, clase: 'doc-contenido', lectura: lecturaPuesta() })
         : `<pre class="doc-texto doc-contenido" data-src="0-${(d.texto ?? '').split('\n').length}">${esc(d.texto ?? '')}</pre>`;
     return aviso + `<article${d.ver ? ` class="con-iframe${cargando(d) ? ' cargando' : ''}"` : ''}>${archivo}`
         + (d.descarga || d.imagen ? `<p><a href="${direccionBajar(d.descarga || d.imagen || '')}" download>bajar ${esc(d.archivo.split('/').pop() ?? '')}</a></p>` : '')
@@ -735,14 +724,8 @@ function atender(el: HTMLElement): void {
         // documento donde está escrita la conexión (su origen)
         const origen = a.closest<HTMLElement>('.porque')?.dataset.base;
         if (origen !== undefined) {
-            const href = a.getAttribute('href') ?? '';
             e.preventDefault();
-            if (/^https?:\/\//i.test(href)) void abrirPestana(href);
-            else if (href && !href.startsWith('#') && !/^[a-z][a-z0-9+.-]*:/i.test(href)) {
-                const maquina = MAQUINA.exec(origen)?.[0] ?? '', sin = origen.slice(maquina.length);
-                const dest = decodeURIComponent(href.split('#')[0]);
-                ir(el, '', maquina + (dest.startsWith('/') ? dest : rutas.unir(sin.slice(0, sin.lastIndexOf('/')), dest)));
-            }
+            seguirEnlace(el, '', a.getAttribute('href') ?? '', origen);
             return;
         }
         if (a.dataset.archivo !== undefined) {
@@ -753,17 +736,19 @@ function atender(el: HTMLElement): void {
         // un enlace del documento (o de un comentario): uno de afuera, en otra pestaña; uno relativo (otro archivo del
         // repositorio), aquí mismo, desde la carpeta del que se está leyendo
         const href = a.getAttribute('href') ?? '';
-        if (!a.closest('.md, .coment-cuerpo') || !href || a.hasAttribute('download')) return;
+        if (!a.closest('.md') || !href || a.hasAttribute('download')) return;
         e.preventDefault();
-        if (href.startsWith('#')) return;
-        if (/^[a-z][a-z0-9+.-]*:/i.test(href)) { void abrirPestana(href); return; }
-        const destino = decodeURIComponent(href.split('#')[0]);
-        // en un documento de otra máquina, lo relativo y lo absoluto también son de allá
-        const actual = el.dataset.archivo ?? '';
-        const maquina = MAQUINA.exec(actual)?.[0] ?? '', sin = actual.slice(maquina.length);
-        const base = sin.includes('/') ? sin.slice(0, sin.lastIndexOf('/')) : '';
-        ir(el, el.dataset.hilo ?? '', maquina + (destino.startsWith('/') ? destino : rutas.unir(base, destino)));
+        seguirEnlace(el, el.dataset.hilo ?? '', href, el.dataset.archivo ?? '');
     });
+}
+
+/** Un enlace escrito en `archivo`: uno de afuera, en otra pestaña; uno a otro archivo, aquí mismo, desde su carpeta (en un
+ *  documento de otra máquina, lo relativo y lo absoluto también son de allá). */
+function seguirEnlace(el: HTMLElement, hilo: string, href: string, archivo: string): void {
+    const maquina = MAQUINA.exec(archivo)?.[0] ?? '', sin = archivo.slice(maquina.length);
+    const d = destinoDe(href, maquina + sin.slice(0, Math.max(0, sin.lastIndexOf('/'))));
+    if (d && 'afuera' in d) void abrirPestana(d.afuera);
+    else if (d) ir(el, hilo, d.archivo);
 }
 
 /** Editar el .md que se muestra, o dejar de editarlo (preguntando, si hay cambios sin guardar). Al salir, si algo se guardó,
@@ -866,7 +851,7 @@ async function conexiones(el: HTMLElement, ruta: string, markdown: (texto: strin
                 const aqui = !sale && x.titulo_destino && !propios.has(llano(x.titulo_destino)) ? x.titulo_destino : '';
                 const donde = [x.locus, aqui].filter(Boolean).join(' · ');
                 return `<div class="arista"><code>${esc(x.tipo)}</code>${donde ? ` <span class="locus">${esc(donde)}</span>` : ''}`
-                    + (x.porque ? `<div class="porque" data-base="${esc(en(x.origen_abs ?? x.origen))}">${markdown(x.porque)}</div>` : '')
+                    + (x.porque ? `<div class="porque md" data-base="${esc(en(x.origen_abs ?? x.origen))}">${markdown(x.porque)}</div>` : '')
                     + '</div>';
             }).join('');
             return `<li>${doc}${aristasHtml}</li>`;

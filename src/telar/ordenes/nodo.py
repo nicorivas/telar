@@ -54,6 +54,13 @@ ESPEJO_CADA = 15
 CAPTURAS_CADA = 1800
 #: un «trabajando» sin cambios por más de esto se da por pegado y se avisa igual (segundos)
 TRABAJANDO_VIEJO = 45 * 60
+#: un mensaje que despierta y sigue en la casilla de un hilo que lleva esto sin trabajar: algo falló en su camino de
+#: siempre, y el nodo lo avisa por el teclado (`Nodo.repasar_casillas`). Más que lo que el mod espera para dar por perdido
+#: un aviso suyo y mandarlo de nuevo (2 min, TURNO_MS en mod/hooks/register.js), con lugar para que ese segundo llegue
+SIN_ENTREGAR = 5 * 60
+#: cada cuánto se le insiste a un mismo hilo, o se repite en el registro por qué no se le pudo avisar (segundos): cada
+#: aviso es un turno, y si al anterior el gancho no le entregó nada, otro enseguida tampoco lo arregla
+INSISTIR_CADA = 30 * 60
 #: los pedidos con respuesta de un mismo verbo que se atienden a la vez, y cuántos de ese verbo pueden
 #: esperar turno: pasado eso se contesta «ocupada» al tiro, en vez de dejar que el que pidió espere hasta
 #: agotar su plazo. Cada verbo tiene los suyos: cuatro `telar hilo` lentos no atrasan un `leer`
@@ -396,8 +403,13 @@ class Nodo:
             if est.atencion(nombre) == Atencion.TRABAJANDO and not self.atencion_vieja(est, nombre):
                 return "trabajando: se lo entrega Stop"
             if casilla.mod_vivo(self.config, nombre):
-                return "lo avisa su mod"
-            escribir(casilla.aviso(self.config, nombre))
+                espera = est.espera(nombre)
+                # con un permiso o una pregunta a la vista su turno sigue abierto: el mod no manda nada hasta que termine
+                return f"{dormir.dice_espera(espera)}: se lo entrega Stop al terminar ese turno" if espera else "lo avisa su mod"
+            try:
+                escribir(casilla.aviso(self.config, nombre))
+            except dormir.EnUnDialogo as e:
+                return f"en su casilla: {e}"
             est.anotar_atencion(nombre, Atencion.TRABAJANDO)
             return "avisado"
         if info.get("residente"):
@@ -411,6 +423,71 @@ class Nodo:
                 encargos._abrir(self.ctx, agente, casilla.aviso(self.config, nombre))
                 return "abierto (un encargo, aunque no es residente)"
         return "en su casilla, hasta que se abra"
+
+    def repasar_casillas(self, locales: dict, ahora: float | None = None) -> list[str]:
+        """La red de `avisar`: el hilo de aquí que lleva SIN_ENTREGAR sin trabajar, con un mensaje que despierta (no un
+        aviso) que espera hace otro tanto. Lo que tenía que avisarle no lo hizo (su mod, que da la señal de vida pero no
+        entrega; un ⏎ que se perdió), y se le teclea el aviso como si no tuviera mod. Si no se le puede teclear (un permiso
+        sin contestar), el registro dice cuántos mensajes esperan y por qué. A cada hilo, una vez cada INSISTIR_CADA.
+        Devuelve lo que anotó."""
+        from telar import casilla, dormir, encargos
+        from telar.modelo import Atencion
+
+        ahora = time.time() if ahora is None else ahora
+        repasados = self.__dict__.setdefault("repasados", {})
+        est, dichos = mod_estado.abrir(self.config), []
+        atenciones = est.atenciones()
+        for nombre, info in locales.items():
+            esperan = casilla.despiertan(self.config, nombre) if info.get("vivo") else []
+            if not esperan:
+                repasados.pop(nombre, None)
+                continue
+            atencion, desde = atenciones.get(nombre, (Atencion.NINGUNA, None))
+            if atencion == Atencion.TRABAJANDO and not self.atencion_vieja(est, nombre):
+                continue
+            hace = ahora - min(self._llego(m, ahora) for m in esperan)
+            if hace < SIN_ENTREGAR or (desde is not None and ahora - desde.timestamp() < SIN_ENTREGAR):
+                continue
+            # qué se dijo la última vez ("", que se le avisó) y cuándo
+            antes, cuando = repasados.get(nombre, (None, 0.0))
+            reciente = ahora - cuando < INSISTIR_CADA
+            if reciente and antes == "":
+                continue
+            duerme = dormir.dormido(self.config, nombre)
+            impide = "" if duerme else dormir.impide_teclear(_comun.tejer(self.ctx, con_ficha=False).mux, nombre,
+                                                             est.espera(nombre))
+            if reciente and antes == impide:
+                continue
+            dicho = f"«{nombre}»: {len(esperan)} mensaje(s) sin entregar hace {int(hace // 60)} min"
+            if impide:
+                dicho += f", y no le tecleo el aviso: {impide}"
+            elif duerme:
+                dicho += f", y duerme · {self.avisar(nombre, info)}"
+            else:
+                escribir = encargos._donde(self.ctx, nombre)
+                if escribir is None:
+                    continue
+                por = "su mod no lo avisó" if casilla.mod_vivo(self.config, nombre) else "el aviso no le llegó"
+                try:
+                    escribir(casilla.aviso(self.config, nombre))
+                except dormir.EnUnDialogo:
+                    continue  # el diálogo apareció recién: la próxima vuelta lo dice
+                est.anotar_atencion(nombre, Atencion.TRABAJANDO)
+                dicho += f", y está quieto ({por}): se lo tecleé"
+            repasados[nombre] = (impide, ahora)
+            self.anotar(dicho)
+            dichos.append(dicho)
+        return dichos
+
+    @staticmethod
+    def _llego(mensaje: dict, ahora: float) -> float:
+        """Cuándo llegó un mensaje a la casilla (época). Sin una fecha que se lea, recién."""
+        from datetime import datetime
+
+        try:
+            return datetime.fromisoformat(str(mensaje.get("llego") or "")).timestamp()
+        except ValueError:
+            return ahora
 
     def rotar_relevos(self) -> None:
         """El paso de cada hilo que está rotando su conversación (telar.rotacion): cuando quedó quieto tras escribir su
@@ -879,6 +956,11 @@ class Nodo:
                 await asyncio.to_thread(self.soltar_notas, locales)
             except Exception as e:  # noqa: BLE001 - la vuelta siguiente lo intenta de nuevo
                 self.anotar(f"soltar notas: {type(e).__name__}: {e}")
+            # y a quién le esperan mensajes que nadie le entregó, aunque esté quieto (la red de `avisar`)
+            try:
+                await asyncio.to_thread(self.repasar_casillas, locales)
+            except Exception as e:  # noqa: BLE001 - la vuelta siguiente lo intenta de nuevo
+                self.anotar(f"repasar las casillas: {type(e).__name__}: {e}")
             # y los hilos quietos se duermen: su agente se cierra y su ventana espera (telar.dormir)
             try:
                 await asyncio.to_thread(self.mirar_dormir)
@@ -1813,7 +1895,7 @@ class Nodo:
 
         await self._responder(m, lambda p: pasadas.agregar_local(
             self.config, str(p.get("clave", "")), p.get("pasadas"), saltar_repetidas=bool(p.get("saltar_repetidas")),
-            nombres=p.get("nombres")))
+            nombres=p.get("nombres"), ctx=self.ctx))
 
     async def _resultado_visto(self, m) -> None:
         from telar import pasadas

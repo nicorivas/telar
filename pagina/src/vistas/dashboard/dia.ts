@@ -19,6 +19,7 @@ import { I } from '../../web/iconos';
 import * as avisos from '../../web/avisos';
 import { atras, cubre, deAhora, soloDe, ver, type Numeros } from '../../web/cambios';
 import * as ui from '../../web/ui';
+import { tecla as dibujarTecla } from '../../componentes/tecla';
 import type { GrupoFiltro } from '../../componentes/filtros';
 import type { Trabajo } from '../../componentes/trabajo';
 import { modelo } from '../../modelo';
@@ -38,8 +39,6 @@ export interface Dia {
     cierres?: cli.JsonFila[];
     /** las que están en «algún día»: abiertas, sin fecha ni nadie que las mueva; las listas las cuentan al pie */
     algunDia?: cli.JsonFila[];
-    /** con un mundo puesto, las de la persona que son de otro: no se muestran, y se cuentan (`delOtroMundo`). Lo pone el Dashboard */
-    otroMundo?: cli.JsonFila[];
     declarados: string[];
     fallas: string[];
     error?: string;
@@ -68,12 +67,11 @@ export function repartir(filas: cli.JsonFila[], fecha: string): Required<Pick<Di
         algunDia: filas.filter(f => f.algun_dia && !f.cierre) };
 }
 
-/** El día con lo de un mundo: lo suyo y lo sin clasificar (`seVe`). De lo demás quedan solo las tareas de la persona, en `otroMundo`,
- *  para contarlas (docs/principios.md): lo de otro mundo que no es suyo no se ve ni se cuenta. */
+/** El día con lo de un mundo: lo suyo y lo sin clasificar (`seVe`). Lo de otro no se ve, no se cuenta y no se nombra, tampoco si es una
+ *  tarea de la persona (docs/principios.md). */
 export function soloDelMundo(d: Dia, seVe: (mundo: string | undefined) => boolean): Dia {
     const suyo = (xs: cli.JsonFila[] | undefined) => xs?.filter(f => seVe(f.mundo));
-    return { ...d, pendientes: suyo(d.pendientes)!, proximas: suyo(d.proximas), cierres: suyo(d.cierres), algunDia: suyo(d.algunDia), agenda: suyo(d.agenda ?? undefined) ?? null,
-        otroMundo: [...d.pendientes, ...d.proximas ?? []].filter(f => !seVe(f.mundo) && !f.hecho && esMia(f)) };
+    return { ...d, pendientes: suyo(d.pendientes)!, proximas: suyo(d.proximas), cierres: suyo(d.cierres), algunDia: suyo(d.algunDia), agenda: suyo(d.agenda ?? undefined) ?? null };
 }
 
 let cache: { dia: Dia; hora: number } | undefined;
@@ -310,9 +308,8 @@ function avisarProveedores(fallas: string[]): void {
         const calendario = nombre.startsWith('calendario');
         return { clave: `fuente:proveedor:${nombre}`, nivel: 'falla' as const, icono: ICONO[nombre] ?? I.alerta, conConexion: true,
             texto: `no se pudo leer ${calendario ? 'el calendario' : nombre}`,
-            detalle: `${nombre}${motivo ? `: ${motivo.replace(/[.]$/, '')}` : ''}.${calendario ? ' La agenda es la de la última vez.' : ' Lo demás del día sí se leyó.'}`,
-            hacer: `Se vuelve a pedir solo${calendario ? '; si sigue, revisa de dónde sale la agenda' : ' cada pocos minutos'}.`,
-            ir: calendario ? { texto: '⚙ calendario', hacer: () => void ui.orden('telar.pestana', 'config', 'calendario') } : undefined };
+            datos: avisos.datoError(motivo, calendario ? 'la agenda es la de la última vez' : 'lo demás del día sí se leyó'),
+            ir: calendario ? { texto: 'calendario', icono: I.config, ayuda: 'de dónde sale la agenda, en la configuración', hacer: () => void ui.orden('telar.pestana', 'config', 'calendario') } : undefined };
     }));
 }
 
@@ -423,11 +420,6 @@ export function proximas(d: Dia): Pendiente[] {
 export const todasDe = (d: Dia): Pendiente[] => [...pendientes(d), ...proximas(d)];
 /** Las de «algún día», que las listas cuentan al pie. */
 export const deAlgunDia = (d: Dia): Pendiente[] => todasDe({ ...d, pendientes: d.algunDia ?? [], proximas: [] });
-/** Con un mundo puesto, las de la persona que son de otro. */
-export const delOtroMundo = (d: Dia): Pendiente[] => {
-    const { pendientes: ahora, proximas: despues } = repartir(d.otroMundo ?? [], d.fecha);
-    return todasDe({ ...d, pendientes: ahora, proximas: despues });
-};
 
 /** El orden de la lista: las urgentes de la persona, las vencidas (la más vencida primero), las de hoy y las demás por importancia (la
  *  urgencia de `pendientes`). No cambia la lista que recibe. */
@@ -506,12 +498,12 @@ export function cuerpo(color: string): string {
 export function atajo(tecla: string, nombre: string, accion: string, valor = '', titulo = ''): string {
     // sin tecla (la suya es de otra cosa): solo con un clic
     return `<a class="atajo" data-accion="${esc(accion)}"${valor ? ` data-valor="${esc(valor)}"` : ''}`
-        + `${titulo ? ` title="${esc(titulo)}"` : ''}>${tecla ? `<kbd>${esc(tecla)}</kbd>` : ''}<span>${esc(nombre)}</span></a>`;
+        + `${titulo ? ` title="${esc(titulo)}"` : ''}>${tecla ? dibujarTecla(tecla) : ''}<span>${esc(nombre)}</span></a>`;
 }
 
 /** Lo mismo, pero solo dice: una tecla que funciona sin ser un botón (`/`, `1–9`). */
 export function pista(tecla: string, nombre: string): string {
-    return `<span class="atajo pista"><kbd>${esc(tecla)}</kbd><span>${esc(nombre)}</span></span>`;
+    return `<span class="atajo pista">${dibujarTecla(tecla)}<span>${esc(nombre)}</span></span>`;
 }
 
 /** Quién es la persona de esta máquina (`telar config --json`): cómo la nombra una tarea a su nombre. La pone la vista al

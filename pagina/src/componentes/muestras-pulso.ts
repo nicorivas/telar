@@ -122,7 +122,7 @@ export function loHechoDeMuestra(ahora = Date.now()): ReturnType<typeof pasadasD
 }
 
 /** Lo de arriba y, primero, una pasada que se lee por sus partes, sin prosa: dos decisiones (una ya contestada), tareas de las
- *  tres clases, el barrido, algo hecho que se puede deshacer y un borrador. Y una que solo barrió. Las decisiones son de las
+ *  tres clases, el barrido, la cobertura de los agentes, algo hecho que se puede deshacer y un borrador. Y una que solo barrió. Las decisiones son de las
  *  de «Contestar» (muestras-contestar.ts). */
 export function porPartesDeMuestra(ahora = Date.now()): ReturnType<typeof pasadasDeMuestra> {
     const m = loHechoDeMuestra(ahora);
@@ -148,6 +148,7 @@ export function porPartesDeMuestra(ahora = Date.now()): ReturnType<typeof pasada
             ],
         },
         barrido: { revisadas: 12, cerradas: 2, vivas: 10 },
+        cobertura: { hoy, duenos: [{ dueno: 'Norte', revisadas: 42, tareas: 120 }, { dueno: 'Sur', revisadas: 41, tareas: 41 }] },
         hechos: [{ id: 'evento:taller-20-nov', linea: 'Pasé el taller del jueves a las 11:30', mundo: 'trabajo', por: 'correo de Inés', fuente: 'correo-trabajo',
             deshacer: 'volver el taller a las 10:00', cosa: 'hechos[0]' }],
         borradores: [{ para: 'Inés Soto', asunto: 'El programa del taller', enlace: '', tarea: 'tarea:T601', mundo: 'trabajo', por: 'correo de Inés', fuente: 'correo-trabajo', cosa: 'borradores[0]' }],
@@ -159,6 +160,7 @@ export function porPartesDeMuestra(ahora = Date.now()): ReturnType<typeof pasada
     };
     const sinNada: JsonPasada = {
         id: `${hoy}T15:30`, termino: `${hoy}T15:34`, llego: `${hoy}T15:34`, modo: 'dia', quien: 'agente:secretaria', decisiones: [], hechos: [], barrido: { revisadas: 4, cerradas: 0, vivas: 4 },
+        cobertura: { hoy, duenos: [{ dueno: 'Norte', revisadas: 29, tareas: 120 }, { dueno: 'Sur', revisadas: 33, tareas: 41 }] },
         fuentes: [{ fuente: 'correo-trabajo', llegaron: 1, archivados: 1, mundo: 'trabajo' }, { fuente: 'whatsapp', llegaron: 0, archivados: 0, mundo: '' }],
         tareas: { nuevas: [], avanzadas: [], cerradas: [] }, borradores: [], mundos: ['trabajo', ''], mundos_cambios: [], sin_ver_en: [''],
     };

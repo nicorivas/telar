@@ -72,8 +72,8 @@ export interface Item {
     tituloHtml?: string;
     prefijo?: Pieza[];
     sufijo?: Pieza[];
-    /** una segunda línea, tenue si no dice su tono, bajo el título y en su columna (lo que espera un hilo, en la bandeja; qué hilo
-     *  tiene una tarea): la fila crece */
+    /** una segunda línea, tenue si no dice su tono, bajo el título y en su columna (qué hilo tiene
+     *  una tarea): la fila crece */
     debajo?: Pieza;
     /** las ranuras del inicio, en orden; `null` es una vacía (ocupa su lugar) */
     inicio?: (Pieza | null)[];
@@ -91,6 +91,8 @@ export interface Item {
     activa?: boolean;
     /** sin vida (un hilo cerrado, archivado, un agente sin hilo): el texto tenue */
     apagada?: boolean;
+    /** viva, pero no pide nada (un hilo que solo trabaja, en la bandeja): el texto tenue, y todo lo demás igual */
+    tenue?: boolean;
     saliendo?: boolean;
     /** cuántos niveles se corre el texto (un hijo bajo su padre), hasta 3 */
     hondo?: number;
@@ -142,7 +144,7 @@ export function accion(a: Accion, clase = ''): string {
 /** El ítem, en HTML. */
 export function item(p: Item): string {
     const clases = ['item', p.variante && p.variante !== 'normal' ? p.variante : '', p.activa ? 'activa' : '', p.debajo ? 'con-debajo' : '',
-        p.enlace ? 'con-enlace' : '', p.apagada ? 'apagada' : '', p.saliendo ? 'saliendo' : '', p.hondo ? `hondo${Math.min(3, p.hondo)}` : '',
+        p.enlace ? 'con-enlace' : '', p.apagada ? 'apagada' : '', p.tenue ? 'tenue' : '', p.saliendo ? 'saliendo' : '', p.hondo ? `hondo${Math.min(3, p.hondo)}` : '',
         ...(p.clases ?? [])].filter(Boolean).join(' ');
     const datos = Object.entries(p.datos ?? {}).map(([k, v]) => atributo(`data-${k}`, v)).join('');
     const abre = `<div class="${clases}"${atributo('id', p.ancla)}${atributo('data-accion', p.accion)}${atributo('data-id', p.id)}${datos}`

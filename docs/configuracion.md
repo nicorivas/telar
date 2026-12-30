@@ -1094,6 +1094,38 @@ abierto hasta que alguien lo cierre. `efimero = true` dice lo mismo que no decir
 --efimero si|no` lo cambia. Un proceso con `agente` no abre un hilo por corrida: su encargo llega al hilo de siempre de ese
 agente, así que no hay nada que cerrar. Los hilos que un proceso abrió antes de que esto fuera lo de fábrica quedan como estaban.
 
+#### El barrido: un periódico por agente
+
+Para que cada agente revise todas sus tareas al menos una vez al día (`telar barrido`), se le pone un periódico que manda
+`/barrido` y su nombre, en la máquina donde viven las tareas (`[tipos.tarea]`):
+
+```toml
+[barrido-norte]
+cuando = "10 8,10,12,14,16,18,20 * * *"   # sus turnos de cada día: entre ellos se reparte lo que falta
+mensaje = "/barrido Norte"           # el agente, por su nombre o su carpeta: así sabe telar de quién son estos turnos
+de = "norte"                         # un hilo nuevo del agente, que se cierra solo; no su sesión de siempre
+hilo = "Barrido Norte"
+max_abiertos = 1                     # si el turno anterior sigue, este no abre otro
+carpeta = "~/trabajo/agentes/norte"  # la del agente: ahí lee sus instrucciones (sin esto, corre en el hogar)
+argumentos = ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", "Read", "Edit", "Write", "Skill", "Agent"]
+```
+
+Nadie mira esos hilos: lo que no esté permitido en `argumentos` (o en la configuración del agente) se queda esperando un permiso, y con
+`max_abiertos = 1` los turnos que siguen no abren otro. `Agent` es para los subagentes.
+
+O con una orden: `telar periodicos nuevo barrido-norte --cuando "10 8,10,12,14,16,18,20 * * *" --mensaje "/barrido Norte" --de norte
+--hilo "Barrido Norte" --max 1 --carpeta ~/trabajo/agentes/norte --arg=--permission-mode --arg=acceptEdits …` (un `--arg=` por cada
+palabra de `argumentos`). Con dos agentes, sus minutos conviene que no coincidan.
+
+La skill `/barrido`, que deja `telar agente instalar`, dice cómo se hace una tanda: pedirla (`telar barrido tanda --dueno Norte`),
+revisar cada tarea con subagentes y cerrarla. Cuántas toma sale de lo que falta hoy entre los turnos que quedan hoy (de 5 a 40):
+cambiar `cuando` cambia el cupo, sin otra clave. Lo que una tanda tomó queda reservado 90 minutos. Si un turno no corrió, los que siguen
+toman más. Si no hay ningún periódico, una tanda pedida a mano toma lo que cabe en una.
+
+En la página, «tareas › barrido» muestra por agente cuántas revisó hoy, en qué terminaron y cuántas le faltan, con los turnos que le
+quedan; abajo, las que faltan, desde la que hace más que no se revisa. Un clic en una abre su ficha. `telar barrido` dice lo mismo en la
+terminal. Lo que cuenta como revisada está en [contratos.md](contratos.md#revisar-una-tarea).
+
 En **la otra máquina** (el laptop), `[periodicos] en` dice dónde viven, y la orden y la sección
 «periódicos» de ⚙ configuración (tecla `o` en el dashboard) los ven y los cambian allá, por ssh:
 
@@ -1391,7 +1423,8 @@ densidad = "auto"          # el alto de las filas: compacta, comoda, amplia (par
                            # En el teléfono (o una ventana de menos de 700px) no cuenta: ahí toda fila y toda barra mide
                            # el blanco táctil (tres líneas, nunca menos de 48px), con cualquier densidad
 icono = "bandeja"          # el suyo en la banda y en la ventana de modos (un ícono de la página por su nombre); sin decirlo, el de su base
-hilos = "bandeja"          # la lista de hilos: bandeja (solo lo que te espera; lo demás, tras contadores) o todos (entera)
+hilos = "bandeja"          # la lista de hilos: bandeja (lo que te espera, lo que trabaja y lo de hace poco; los quietos, tras un contador)
+                           # o todos (entera)
 
 etiquetas = ""             # solo los hilos con alguna de estas etiquetas, separadas por coma; "" todos
 sin_etiqueta = "se-ven"    # con etiquetas puestas, los hilos sin ninguna: se-ven o no-se-ven
@@ -1495,7 +1528,8 @@ máquina), sus tres próximos pendientes, lo que espera de otros («Esperando»,
 resolver», «Qué falta», «Próximos pasos»), qué es (lo que va entre el título y la primera sección) y los datos de su
 ficha (la primera tabla de dos columnas de «Info general», «Información general», «Ficha» o «Datos», sin los valores
 vacíos). Cada texto va cortado a seis líneas enteras, con «más». **pendientes** los muestra todos. **documento** es el
-README entero, sin su frontmatter, con la prosa del visor y de la lectura de un hilo, para leerlo de corrido.
+README entero, sin su frontmatter, con la misma letra que al abrirlo en el visor (también en su
+modo lectura, si está puesto), para leerlo de corrido.
 
 **La prioridad.** Cada fila empieza con la señal de su prioridad, la misma de un hilo en la barra: llena si es alta, a
 medias si es media, un aro si es baja y un punto si no tiene. Un clic en la señal abre un menú chico con las cuatro, y
@@ -2764,6 +2798,7 @@ elegir filtros.
 directorios = ["operacion/proyectos", "negocio/pipeline"]   # relativas a la raíz
 tope = 8                                                     # cuántos abre `tejer` de una vez
 dormir_tras = "30m"                                          # quieto tanto, su agente se cierra (0: nunca)
+quieto_tras = "30m"                                          # y pasa a «quietos» en la barra (0: al tiro)
 archivar_tras = "7d"                                         # y el de un proyecto se archiva (0: nunca)
 novedades_tras = "1d"                                        # y se retoma con lo que cambió desde entonces (0: nunca)
 vincular_solo = true                                         # al hilo suelto se le pone la carpeta de su unidad
@@ -2800,6 +2835,13 @@ prompt, su último foco, lo último escrito en su conversación, cuándo arranc�
 dice por qué cada hilo de aquí se dormiría o no (y cada efímero, si se cerraría; y lo que harían las secciones de abajo);
 `telar hilo dormir` duerme uno ya.
 Los que duermen no cuentan para `[agente] max_vivos`.
+
+### En la barra: `quieto_tras`
+
+En la bandeja de la barra de hilos, uno que ni te espera ni trabaja se pliega en «quietos N» cuando pasan `quieto_tras` sin
+actividad (de fábrica `"30m"`; el mismo formato que `dormir_tras`). La actividad es el último prompt que se le mandó o el
+último cambio de su agente (partió, terminó, se detuvo); mirarlo no cuenta. Hasta entonces sigue en su lugar, tenue. Con `0`
+o `"nunca"` se pliega en cuanto deja de esperar y de trabajar. Es por máquina: rige el de la máquina donde vive el hilo.
 
 ### Hilos efímeros: los que se cierran solos
 

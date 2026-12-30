@@ -25,8 +25,8 @@ export const FICHAS: Ficha[] = [
     },
     {
         clave: 'senal', nombre: 'señal', nivel: 'elementos', que: 'un círculo con su sentido puesto: te espera, terminó, vive en otra máquina',
-        abre: 'La señal es un círculo que ya sabe qué dice. «Te espera» es siempre el mismo aro, en un hilo, en una tarea y en un proyecto. Quien '
-            + 'construye una vista no dibuja círculos: pide señales.',
+        abre: 'La señal es un círculo que ya sabe qué dice. Trabajando es siempre el mismo círculo lleno, en un hilo y en una tarea. Lo que te '
+            + 'espera tiene cuatro figuras, por lo que te toca hacer: contestar, decidir, leer o mandar. Quien construye una vista no dibuja círculos: pide señales.',
         reglas: ['Toda señal sale de `senales.ts`. Un círculo suelto, armado a mano en una vista, es un error.',
             'Donde no hay nada que decir, la ranura queda vacía. No se pone un punto por llenar.',
             'La prioridad se dice siempre, salvo en un hijo: lleva la de su padre.'],
@@ -48,6 +48,17 @@ export const FICHAS: Ficha[] = [
             + 'derecho. La mano lo aprende una vez.',
         reglas: ['Es la última acción de su cabecera, en la misma columna en todas.', 'Qué crea lo dice su globo: «hilo nuevo».'],
         hecho: ['accion', 'icono'], archivos: ['src/componentes/acciones.ts'],
+    },
+    {
+        clave: 'tecla', nombre: 'tecla', nivel: 'elementos', que: 'la tecla que hace lo mismo, dibujada',
+        abre: 'La tecla se dibuja como lo que es: un cuadrado con un símbolo y el canto abajo. Todas miden lo mismo, con una letra, un signo o '
+            + 'un número. Va junto a lo que hace, para que se aprenda mirando.',
+        reglas: ['Una combinación son varias teclas seguidas. Nunca una caja ancha.',
+            'Cabe en una línea y su marco no ocupa lugar. La fila mide lo mismo con ella o sin ella.',
+            'Junto a un ícono, la separa un cuarto del hueco estándar (`--hueco-cuarto`).',
+            'Con el mouse encima toma el color de lo que hace. No cambia de tamaño.',
+            'La del pie de una ventana va sin cuadrado: es parte del botón.'],
+        hecho: ['recto', 'color', 'letra', 'medida'], archivos: ['src/componentes/tecla.ts', 'media/css/tecla.css'],
     },
     {
         clave: 'botones', nombre: 'botón', nivel: 'elementos', que: 'la tecla y la palabra, al pie de lo que contesta',

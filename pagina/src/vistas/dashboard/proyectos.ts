@@ -34,6 +34,7 @@ import * as listas from '../../web/listas';
 import type { Forma, Lista } from '../../web/listas';
 import * as modos from '../../web/modos';
 import * as mundo from '../../web/mundo';
+import { cajaDe, destinoDe as destinoDeEnlace, dibujar, lecturaPuesta, linea } from '../../web/markdown';
 import * as ui from '../../web/ui';
 import type { Opcion } from '../../web/ui';
 import * as cli from '../../cli';
@@ -474,7 +475,7 @@ const PESTANAS = ['resumen', 'pendientes', 'documento'] as const;
 
 /** Un texto del resumen, recortado a unas líneas; «más» lo muestra entero (vista.ts lo muestra solo si no cabe). */
 const recorte = (k: string, html: string, base: string): string =>
-    `<div class="det-md recorte" data-k="${esc(k)}" data-base="${esc(base)}">${html}</div><a class="mas" hidden>más</a>`;
+    `${cajaDe(html, { base, clase: 'recorte', datos: { k } })}<a class="mas" hidden>más</a>`;
 
 /** Una sección con las suyas, seguida (en el resumen no se pliega). */
 const entera = (x: ParteVista): string => (x.resumen ?? x.html) + x.subs.map(s => `<h5>${esc(s.titulo)}</h5>${entera(s)}`).join('');
@@ -599,13 +600,13 @@ function htmlPendientes(d: DetalleProyecto): string {
     return h.join('');
 }
 
-/** El documento: su README entero, con la prosa compartida (media/css/prosa.css, la del visor y la lectura de un hilo: la
- *  decidió la persona el 26-nov), para leerlo de corrido. Sin su frontmatter. */
+/** El documento: su README entero, con la misma letra que al abrirlo en el visor (web/markdown.ts), también en su modo
+ *  lectura si está puesto, para leerlo de corrido. Sin su frontmatter. */
 function htmlDocumento(d: DetalleProyecto): string {
     const r = d.readme, base = d.p.ruta;
     const cuerpo = r === null ? '<div class="vacio">leyendo…</div>' : !r ? '<div class="vacio">sin README</div>'
         : r.falla ? `<div class="vacio falla">${esc(r.falla)}</div>`
-        : r.todo ? `<div class="prosa prosa-md det-doc" data-base="${esc(base)}">${r.todo}</div>` : '<div class="vacio">vacío</div>';
+        : r.todo ? cajaDe(r.todo, { base, clase: 'det-doc', lectura: lecturaPuesta() }) : '<div class="vacio">vacío</div>';
     return `<div class="det-pane" data-pane="documento">${cuerpo}</div>`;
 }
 
@@ -1192,7 +1193,7 @@ export class PantallaProyectos implements Pantalla, campos.Superficie {
         const p = ls?.unidades.find(x => x.ruta === d.p.ruta) ?? d.p;
         const x = ls?.de.get(p.ruta);
         const cuerpo = x?.i.cuerpo?.trim() ?? '';
-        Object.assign(d, { p, x, cuerpo: cuerpo ? ui.markdown(cuerpo) : '', campos: Object.keys(this.declaraciones[p.arquetipo] ?? {}) });
+        Object.assign(d, { p, x, cuerpo: cuerpo ? dibujar(cuerpo, { sinLineas: true }) : '', campos: Object.keys(this.declaraciones[p.arquetipo] ?? {}) });
     }
 
     private pieIdea(d: DetalleIdea | undefined): string {
@@ -1282,7 +1283,7 @@ export class PantallaProyectos implements Pantalla, campos.Superficie {
         for (const n of ['README.md', 'readme.md']) { crudo = await disco().leer(rutas.unir(modelo.raiz, ruta, n)); if (crudo !== undefined) break; }
         if (crudo === undefined) return '';
         try {
-            return verReadme(crudo.slice(0, 300_000), ui.markdown, ui.markdownLinea);
+            return verReadme(crudo.slice(0, 300_000), ui.markdown, linea);
         } catch (e) {
             return { entrada: null, partes: [], datos: [], falla: `no pude leer el README: ${String(e)}` };
         }
@@ -1560,9 +1561,10 @@ export class PantallaProyectos implements Pantalla, campos.Superficie {
 
     /** Un enlace del README: una ruta relativa se abre como archivo; una dirección, en el navegador. */
     private async enlaceReadme(href: string, base: string): Promise<void> {
-        if (/^[a-z][a-z0-9+.-]*:/i.test(href)) { await ui.abrirExterno(href); return; }
-        if (!modelo.raiz || href.startsWith('#')) return;
-        const destino = rutas.unir(modelo.raiz, base, decodeURIComponent(href.split('#')[0]));
+        const d = destinoDeEnlace(href, base);
+        if (d && 'afuera' in d) { await ui.abrirExterno(d.afuera); return; }
+        if (!modelo.raiz || !d) return;
+        const destino = d.archivo.startsWith(`${modelo.raiz}/`) ? d.archivo : rutas.unir(modelo.raiz, d.archivo);
         if (!destino.startsWith(modelo.raiz)) return;
         await abrirEnlace(destino);
     }

@@ -10,7 +10,9 @@ import * as cli from '../cli';
 import { esc } from '../estilo';
 import { barraBuscar } from '../componentes/buscador';
 import { modelo } from '../modelo';
+import * as rutas from '../rutas';
 import { I } from './iconos';
+import { caja } from './markdown';
 import * as modos from './modos';
 import * as ui from './ui';
 
@@ -197,7 +199,7 @@ function detalle(codigo: string): string {
         if (primera.campos && Object.keys(primera.campos).length) {
             h.push('<dl class="cod-campos">' + Object.entries(primera.campos).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>');
         } else if (primera.texto) {
-            h.push(`<div class="cod-texto md-pag">${ui.markdown(primera.texto)}</div>`);
+            h.push(caja(primera.texto, { clase: 'cod-texto', base: ruta(rutas.unir(primera.archivo, '..')) }));
         }
     }
     if (otras.length) {

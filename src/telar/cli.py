@@ -45,6 +45,7 @@ ORDENES: dict[str, str] = {
     "productos": "Lo que se vende y sus ideas: la lista, el backlog y el tablero; crear y mover una idea.",
     "rutinas": "Lo que se repite, y si se hizo: cada rutina con su estado, calculado con su prueba.",
     "rutina": "Una rutina: verla, marcarla hecha, saltar un periodo, pausarla o crear la tarea de su edición.",
+    "barrido": "Que toda tarea de un agente se revise cada día: cuántas faltan, la próxima tanda y cerrarla.",
     "aviso": "Un aviso en la pantalla de otra máquina, por el bus.",
     "archivo": "Mandar un archivo a la carpeta de entrada de otra máquina, por el bus.",
     "abrir": "Mostrarle un documento a la persona: en su navegador, con sus comentarios (en vez de open file://).",

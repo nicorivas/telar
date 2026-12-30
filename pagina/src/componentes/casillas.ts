@@ -18,6 +18,7 @@
 // página en /componentes, «casillas».
 
 import { esc } from '../estilo';
+import { tecla as dibujarTecla } from './tecla';
 
 /** Una rápida: lo que la casilla elegiría casi siempre, a un clic y al lado de ella. Una palabra corta («vie 20»,
  *  «larga», «bloquear tiempo»), en el color de su casilla; su nombre entero y lo que hace, en el globo. */
@@ -80,7 +81,7 @@ function rapida(p: PropsCasillas, c: Casilla, r: Rapida): string {
 }
 
 function casilla(p: PropsCasillas, c: Casilla): string {
-    const tecla = c.tecla ? `<kbd class="casilla-tecla">${esc(c.tecla)}</kbd>` : '';
+    const tecla = c.tecla ? dibujarTecla(c.tecla, ['casilla-tecla']) : '';
     const dentro = `<span class="i">${c.icono}</span>${tecla}<span class="casilla-nombre">${esc(c.nombre)}</span>${c.dice ? `<span class="casilla-dice">${esc(c.dice)}</span>` : ''}`;
     const globo = `${c.nombre}${c.tecla ? ` (${c.tecla})` : ''}: ${c.ayuda}${c.dice ? `\n${c.dice}` : ''}`;
     const boton = c.padre

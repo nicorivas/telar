@@ -233,6 +233,7 @@ assert.deepEqual(qs('#proy-det .idea-det h2.sec').map(h => h.firstChild.textCont
 assert.ok(q('#proy-det .det-campos [data-campo="valor"]'), 'su valor, que se cambia ahí');
 assert.ok(q('#proy-det .det-campos [data-campo="producto"]')?.closest('.solo-lectura') || q('#proy-det .det-campos .solo-lectura'), 'su producto no se muda');
 assert.match(q('#proy-det .idea-det').textContent, /creada/, 'y lo que escribe telar en su archivo');
+assert.ok(q('#proy-det .md.det-doc:not(.prosa)'), 'su texto, con la letra del visor');
 assert.equal(q('#proy-det .det-doc strong')?.textContent, 'avise', 'su texto, en markdown');
 assert.deepEqual(qs('#proy-det .tarea-idea').map(t => t.querySelector('.item-titulo').textContent), ['Probar el envío']);
 assert.match(q('#proy-det .idea-det .det-pie').textContent, /valor: — → alto/, 'lo último de su historia');

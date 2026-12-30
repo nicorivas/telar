@@ -61,6 +61,7 @@ NO_NUMERAN = {
     "servicios/capturas.py": "unas capturas no cambian después de hechas, y se abren por su dirección: ninguna vista abierta las lista",
     "seguir.py": "el informe de lo cedido, que sale por los avisos de archivo",
     "ordenes/agente.py": _PROPIO,
+    "barrido.py": "qué tareas tomó cada tanda: cada revisión la numera la tarea que cambia (servicios/tipos.py)",
     "fusion_indice.py": "el driver de git: escribe el archivo de trabajo que git le da al fusionar, y lo que queda lo dice el commit",
     "fusion_tarea.py": "el otro driver de git: lo mismo, en tres archivos temporales y por telar.fusion_indice",
 }

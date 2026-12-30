@@ -45,7 +45,7 @@ import { C, I } from '../../web/iconos';
 import * as guardado from '../../web/guardado';
 import { conTeclas } from '../../web/mensaje-campo';
 import * as ui from '../../web/ui';
-import { mdSimple } from './pagina';
+import { caja, dibujar } from '../../web/markdown';
 import { NOMBRE_PRI, marcasLectura } from './fila-tarea';
 import { deLaNota } from './nota';
 import { pieConBotones } from './pie-elegido';
@@ -199,15 +199,18 @@ function seccion(clave: string, titulo: string, cuerpo: string, o: { ayuda: stri
         + `<div class="sec-cuerpo">${cuerpo}</div></section>`;
 }
 
+/** Un texto de la ficha: el documento en modo lectura, siempre (esta pantalla es para leer con calma). */
+const enProsa = (texto: string): string => caja(texto, { ajeno: true, lectura: true });
+
 /** El texto de un bloque. El del curador (`destacado`), solo su primer párrafo, salvo que se pida entero: lo demás,
  *  a un clic. */
 function textoDe(b: cli.JsonPagina['bloques'][number], entera: boolean): string {
     const texto = (b.texto ?? '').trim();
-    if (!b.destacado || entera) return `<div class="prosa">${mdSimple(texto)}</div>`;
+    if (!b.destacado || entera) return enProsa(texto);
     const parrafos = texto.split(/\n\s*\n/);
-    if (parrafos.length < 2) return `<div class="prosa">${mdSimple(texto)}</div>`;
+    if (parrafos.length < 2) return enProsa(texto);
     const resto = parrafos.length - 1;
-    return `<div class="prosa">${mdSimple(parrafos[0])}</div>`
+    return enProsa(parrafos[0])
         + `<a class="el-resto" data-leer-entera title="verlo entero aquí">el resto <span class="tenue">· ${resto} ${resto === 1 ? 'párrafo' : 'párrafos'} más</span></a>`;
 }
 
@@ -267,7 +270,7 @@ export function html(c: Contexto): string {
     const conBarra = indiceRol(p, ROL.comentar) >= 0;
     const listaCom = comentarios.length
         ? `<ol class="comentarios-leer">${comentarios.map(k => `<li><div class="cuando-com">${esc(cuando(k.fecha))}</div>`
-            + `<div class="texto-com">${mdSimple(k.texto)}</div></li>`).join('')}</ol>`
+            + `${caja(k.texto, { ajeno: true, lectura: true, clase: 'texto-com' })}</li>`).join('')}</ol>`
         : '';
     const vacio = conBarra ? '<div class="ayuda">ninguno todavía: escríbelo en la barra de abajo; ⏎ lo guarda con su fecha</div>' : '';
     const secCom = conBarra || comentarios.length || estado
@@ -503,7 +506,7 @@ function htmlNota(n: Nota, cuantas = 5): string {
         : '<div class="rotulo">todavía sin conexiones en el grafo</div>';
     return '<div class="nota-leer">'
         + `<div class="ruta-nota"><a data-abrir-nota="${esc(n.doc)}" title="abrirla entera en el visor">${esc(n.doc)} <span class="i">${I.externo}</span></a></div>`
-        + (n.comienzo ? `<div class="comienzo-nota">${mdSimple(n.comienzo)}</div>` : '<div class="ayuda">la nota no tiene texto todavía</div>')
+        + (n.comienzo ? caja(n.comienzo, { ajeno: true, lectura: true, clase: 'comienzo-nota' }) : '<div class="ayuda">la nota no tiene texto todavía</div>')
         + (n.sigue ? `<a class="seguir-leyendo" data-abrir-nota="${esc(n.doc)}" title="abrirla entera en el visor">seguir leyendo <span class="i">${I.externo}</span></a>` : '')
         + (grafo ? `<div class="grafo-nota">${grafo}</div>` : '')
         + '</div>';
@@ -567,7 +570,7 @@ export function montar(raiz: HTMLElement, c: Contexto, hacer: Hacer): void {
     const deSuNota = (x: relaciones.Relacion): relaciones.DeLaNota => {
         const n = sabido.get(x.ruta);
         if (!n) return {};
-        return { titulo: n.titulo, resumen: n.resumen ? mdSimple(n.resumen) : '', nota: htmlNota(n, todas.has(n.doc) ? Infinity : 5),
+        return { titulo: n.titulo, resumen: n.resumen ? dibujar(n.resumen, { ajeno: true, sinLineas: true }) : '', nota: htmlNota(n, todas.has(n.doc) ? Infinity : 5),
             conexiones: n.conexiones?.length };
     };
     const cuentaVinculos = () => {
@@ -673,7 +676,7 @@ export function montar(raiz: HTMLElement, c: Contexto, hacer: Hacer): void {
                 nota: async y => {
                     const n = await saber(y.ruta);
                     if (n.ilegible) return undefined;
-                    return { ruta: n.doc || y.nota || y.ruta, titulo: n.titulo || y.titulo, comienzo: n.comienzo ? mdSimple(n.comienzo) : '',
+                    return { ruta: n.doc || y.nota || y.ruta, titulo: n.titulo || y.titulo, comienzo: n.comienzo ? dibujar(n.comienzo, { ajeno: true, sinLineas: true }) : '',
                         conexiones: n.conexiones?.length };
                 },
                 otraNota: buscarNota,

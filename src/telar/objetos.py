@@ -377,7 +377,7 @@ class Contestada(BaseModel):
 #: lo que deja el agente en la historia de una tarea al pasar por ella: después de una respuesta, cualquiera de estas
 #: dice que ya la vio (la nota «apliqué: …» cierra el ciclo). Lo demás (`edita`, `mover`, `espera`) puede ser de
 #: cualquiera: no cuenta para ninguno de los dos lados
-MARCAS_DEL_AGENTE = frozenset({"avance", "nota", "cierre", "secuela", "decision", "pasada"})
+MARCAS_DEL_AGENTE = frozenset({"avance", "nota", "cierre", "secuela", "decision", "pasada", "revision"})
 
 #: el aviso al agente para que la atienda ya, al inicio de una respuesta (`prompt:`, componentes/contestar.ts)
 _PROMPT = re.compile(r"^\s*prompt\s*:", re.IGNORECASE)
@@ -555,7 +555,7 @@ class _Casilla:
            "conexiones": "sin conexiones: es una casilla", "avance": "sin propuesta de un agente: es una casilla"}
     #: acción que necesita algo que la casilla no tiene → qué
     PIDE = {"anotar": "historia", "secuela": "historia", "conectar": "conexiones", "proponer": "avance",
-            "responder": "avance", "contestar": "avance", "pasar": "contexto"}
+            "responder": "avance", "contestar": "avance", "pasar": "contexto", "revisar": "historia"}
     #: cómo se llamaban sus acciones cuando era un tipo aparte, y el parámetro que cambió de nombre
     ANTES = {"hecho": "completar", "responsable": "asignar"}
 
@@ -722,7 +722,7 @@ class Tarea(Tipo):
     nombre = "tarea"
     descripcion = "una tarea, en su archivo o en una casilla de un documento: sus campos, su historia y sus acciones"
     filtros = ("lugar", "todas", "mundos", "proyecto", "area", "dueno", "vence_hasta", "hilo", "fuera_de_formato",
-               "sin_marca", "enteras", "impedimento", "inferidas", "mias", "proximas", "algun_dia")
+               "sin_marca", "enteras", "impedimento", "inferidas", "mias", "proximas", "algun_dia", "quien", "sin_revisar")
     casilla = _Casilla()
 
     def _objeto(self, t, con_productos: list | None = None, *, entero: bool = True, acciones: bool = True,
@@ -848,7 +848,8 @@ class Tarea(Tipo):
     def listar(self, ctx, *, lugar: str = "", todas: bool = False, mundos: tuple[str, ...] = (), proyecto: str = "",
                area: str = "", dueno: str | None = None, vence_hasta: str = "", hilo: str = "",
                fuera_de_formato: bool = False, sin_marca: bool = False, enteras: bool = False, impedimento: str = "",
-               inferidas: bool = False, mias: bool = False, proximas: bool = False, algun_dia: bool = False):
+               inferidas: bool = False, mias: bool = False, proximas: bool = False, algun_dia: bool = False,
+               quien: str = "", sin_revisar: str = ""):
         """Las abiertas de los dos lugares juntas, en el orden de la lista de la persona (telar.lista_tareas): sus urgentes, que un `limite`
         no deja fuera, las vencidas, las de hoy y las demás por prioridad (`todas`: también las cerradas). Cada una sin su contexto, su historia ni sus acciones; con `enteras`, con los mismos campos que al abrirla (`ver`),
         y solo sin sus acciones: una casilla sale igual, porque no guarda ni contexto ni historia (`sin` lo dice).
@@ -872,6 +873,9 @@ class Tarea(Tipo):
         y `Objetos.proximas` dice cuántas son. `proximas`: solo las que esperan su día, todas. Con `todas` van con las demás. Una
         casilla no lo guarda.
 
+        `quien`: las abiertas que puede mover hoy un agente, una persona, un tercero o nadie. `sin_revisar`: las abiertas sin una revisión
+        (la acción `revisar`) hoy (`hoy`) o en las últimas horas (`24h`), también las que esperan su día. Las dos son de archivo.
+
         `hilo`: las de su carpeta (las casillas de su documento, y las de archivo con ese `proyecto`). `fuera_de_formato` y
         `sin_marca` son de las casillas (telar.ordenes.pendientes): con ellos, solo esas. Con `lugar="archivo"`,
         `fuera_de_formato` da las de archivo que dicen quién las tiene y no calzan con lo demás que dicen
@@ -894,12 +898,17 @@ class Tarea(Tipo):
             if lugar == "casilla" and mias:
                 raise ErrorDeServicio("una casilla no es de «mías»: no guarda un impedimento ni espera una decisión", 422)
             lugar = "archivo"
+        if quien or sin_revisar:
+            if lugar == "casilla":
+                raise ErrorDeServicio("quién la tiene y cuándo se revisó son de una tarea con su archivo: una casilla no los guarda", 422)
+            lugar = "archivo"
         from telar import mundos as mod_mundos
 
         mundos = mod_mundos.filtro_de_antes(ctx.config, area, mundos)
         comun = dict(todas=todas, mundos=mundos, proyecto=proyecto, dueno=dueno, vence_hasta=vence_hasta)
         leidas, fallas = [], []
         lugares = {"archivo": lambda: self._de_archivo(ctx, hilo=hilo, enteras=enteras, impedimento=impedimento, inferidas=inferidas, mias=mias,
+                                                       quien=quien, sin_revisar=sin_revisar,
                                                        fuera_de_formato=fuera_de_formato, **comun),
                    "casilla": lambda: self._casillas(ctx, hilo=hilo, fuera_de_formato=fuera_de_formato,
                                                      sin_marca=sin_marca, **comun)}
@@ -934,7 +943,7 @@ class Tarea(Tipo):
         if proximas:
             return Objetos(tipo=self.nombre, objetos=[f["objeto"] for f in sorted(filter(espera, filas), key=lambda f: f["aparece"])], fallas=fallas)
         aparte = [f for f in filas if mias and f["algun_dia"]]
-        tocan = [f for f in filas if f not in aparte and (todas or lista_tareas.es_suya(f) or not espera(f))]
+        tocan = [f for f in filas if f not in aparte and (todas or sin_revisar or lista_tareas.es_suya(f) or not espera(f))]
         return Objetos(tipo=self.nombre, objetos=[f["objeto"] for f in tocan], fallas=fallas, algun_dia=len(aparte),
                        proximas=len(filas) - len(tocan) - len(aparte))
 
@@ -2094,7 +2103,9 @@ class DeModulo(Tipo):
 
     def ver(self, ctx, d):
         r = self._consultar(ctx, self._ver, {"id": d.id}, d.maquina)
-        datos = {k: v for k, v in r.items() if k in Objeto.model_fields and k not in ("direccion", "tipo", "id", "editables")}
+        # si el módulo vive en otra máquina, por el bus vuelve el objeto entero, con su `maquina`: vale la de la dirección
+        datos = {k: v for k, v in r.items()
+                 if k in Objeto.model_fields and k not in ("direccion", "tipo", "id", "maquina", "editables")}
         datos.setdefault("acciones", [{"nombre": a} for a in self._acciones])
         o = Objeto(direccion=str(d), tipo=self.nombre, id=d.id, maquina=d.maquina, **datos)
         if self._campos:

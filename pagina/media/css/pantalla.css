@@ -103,7 +103,6 @@
   /* uno de palabra (la carpeta de un hilo, una ruta, una vista sin ícono) es un enlace: tenue como los demás, y al
      pasar encima en su tono (el hover de arriba; sin color propio aquí, que lo taparía), y se corta con «…» */
   &.palabra { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-inline: var(--h-1); }
-  & kbd { font: inherit; }
 }
 
 /* la vista que se ve, y una acción encendida (un filtro puesto) */

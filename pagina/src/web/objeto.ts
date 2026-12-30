@@ -10,6 +10,7 @@ import * as cli from '../cli';
 import { esc, recuadro, volver } from '../estilo';
 import { DESTRUYE } from '../componentes/boton';
 import type { Vuelta } from './carpeta';
+import { cajaDe } from './markdown';
 import { enlazar } from './rutas-agente';
 import * as ui from './ui';
 import { teclaParaLaVista } from './vistas-hilo';
@@ -47,7 +48,7 @@ function html(o: cli.JsonObjeto, vuelta: Vuelta | null | undefined, markdown: (t
     const donde = [o.tipo, o.estado, o.maquina ? `en ${o.maquina}` : ''].filter((x): x is string => !!x).map(esc).join(' · ');
     const cuerpo = `<h1>${esc(o.titulo || o.direccion)}</h1>`
         + `<div class="donde">${donde} · <code>${esc(o.direccion)}</code></div>`
-        + (o.resumen ? `<div class="resumen md">${markdown(o.resumen)}</div>` : '')
+        + (o.resumen ? cajaDe(markdown(o.resumen), { clase: 'resumen' }) : '')
         + (campos.length ? `<dl class="campos">${campos.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${valor(v)}</dd>`).join('')}</dl>` : '')
         // lo que no tiene y otros de su tipo sí (la historia de una casilla): se dice, que un campo que falta se lee vacío
         + (Object.keys(o.sin ?? {}).length ? `<p class="nada">${Object.values(o.sin ?? {}).map(esc).join(' · ')}</p>` : '')
@@ -79,9 +80,9 @@ export async function montar(el: HTMLElement, direccion: string, markdown: (text
             if (a.dataset.direccion) { e.preventDefault(); void ui.abrirDireccion(a.dataset.direccion); return; }
             const o = mostrados.get(el);
             if (a.dataset.accionObj && o) { e.preventDefault(); void correr(el, o, a.dataset.accionObj, markdown); return; }
-            // un enlace del resumen a una web: en otra pestaña, sin llevarse la página
-            const href = a.getAttribute('href') ?? '';
-            if (/^https?:\/\//i.test(href)) { e.preventDefault(); void ui.abrirExterno(href); }
+            // un enlace del resumen: en telar o en otra pestaña, sin llevarse la página
+            const href = a.getAttribute('href');
+            if (href !== null) { e.preventDefault(); void ui.abrirDeDocumento(href, el.querySelector<HTMLElement>('.resumen')?.dataset.base); }
         });
     }
     el.innerHTML = `<div class="nada">leyendo ${esc(direccion)}…</div>`;

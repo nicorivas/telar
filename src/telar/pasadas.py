@@ -25,6 +25,9 @@ pasada la medianoche es del día en que empezó.
   leerla telar trae cómo está cada una ahora (abierta, contestada, retirada, vencida). Al agregarla desde un hilo, telar
   le suma las que ese hilo o su agente planteó mientras corría. **El barrido** (`barrido`): cuántas tareas vencidas
   revisó, cuántas cerró y cuántas siguen vivas.
+- **La cobertura** (`cobertura`): cuántas de sus tareas había revisado hoy cada agente cuando la pasada llegó. La pone telar al
+  agregarla (`telar.barrido.cobertura`), en las enteras del esquema «pulso»: la que traiga el agente se reemplaza, porque el número
+  sale de las tareas. Si no se pudo calcular, la pasada entra sin ella y queda en el registro. Una importada queda como viene.
 - **El reporte de un ciclo** (`pasadas = "ciclo"`): lo que entrega el proceso que corre de noche sobre un repositorio. Es
   una pasada de pulso con un campo más, `validacion_tareas` (lo de `telar tareas validar --json`): los `hallazgos` y las
   `casillas` sueltas. Ahí lo que falta corregir y lo que falló (una fuente con `error`) son la noticia: cuentan como lo
@@ -60,6 +63,7 @@ separarían).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from datetime import date, datetime, timedelta
@@ -68,6 +72,8 @@ from types import SimpleNamespace
 
 from telar import cambios
 from telar.direcciones import _DIRECCION
+
+log = logging.getLogger("telar.pasadas")
 
 #: los esquemas que una vista puede declarar en `pasadas`
 ESQUEMAS = ("pulso", "ciclo", "libre")
@@ -101,6 +107,10 @@ COMO = ("hecha", "caduca", "descartada")
 DECISIONES = "decisiones"
 #: los números de un barrido de tareas vencidas
 BARRIDO = ("revisadas", "cerradas", "vivas")
+#: cuántas de sus tareas llevaba revisadas cada agente al llegar la pasada: la pone telar (`_con_cobertura`)
+COBERTURA = "cobertura"
+#: cuánto se espera por ella si las tareas viven en otra máquina, y cuánto espera quien agrega desde otra: más que eso
+ESPERA_COBERTURA, ESPERA_AGREGAR = 20, 60
 #: lo que revisó la validación de las tareas en un ciclo (`validacion_tareas`), y cómo se llama la fuente que la cuenta
 VALIDACION = "validacion_tareas"
 FUENTE_VALIDACION = "validacion-tareas"
@@ -747,13 +757,35 @@ def _dias(r) -> list[str]:
 
 # ── aquí, en la máquina donde vive ───────────────────────────────────────────
 
-def agregar_local(config, clave: str, pasadas: list, *, saltar_repetidas: bool = False, nombres: list | None = None) -> dict:
+def _con_cobertura(ctx, pasadas: list[dict]) -> list[dict]:
+    """Las pasadas que llegan ahora, cada una entera con la cobertura de este momento (telar.barrido) y sin la que trajera. Si no se
+    pudo calcular, o ningún agente tiene tareas, sin ella: una pasada no se pierde por esto."""
+    enteras = [p.get("modo") != SUELTO for p in pasadas]
+    if not any(enteras):
+        return pasadas
+    suya = {}
+    if ctx is not None:
+        from telar import barrido
+
+        try:
+            c = barrido.cobertura(ctx, espera=ESPERA_COBERTURA)
+            suya = {COBERTURA: c} if c["duenos"] else {}
+        except Exception as e:  # noqa: BLE001 - lo que sea que falle, la pasada entra igual
+            log.warning("la pasada entra sin su cobertura: no se pudo calcular (%s: %s)", type(e).__name__, e)
+    return [{**_sin_cobertura(p), **suya} if entera else p for p, entera in zip(pasadas, enteras)]
+
+
+def _sin_cobertura(p: dict) -> dict:
+    return {k: v for k, v in p.items() if k != COBERTURA}
+
+
+def agregar_local(config, clave: str, pasadas: list, *, saltar_repetidas: bool = False, nombres: list | None = None, ctx=None) -> dict:
     """Agregar pasadas a sus días, aquí. Todas se validan antes de escribir nada; una mala, y no entra ninguna. Un
     id que ya está es un error (y no se escribe nada), salvo con `saltar_repetidas` (importar), que la salta. Siempre
     `{"ok": …}`: con `agregadas`, `ya_estaban` (las que se saltaron; `distintas`, las que ya estaban con otro
     contenido), `en_el_dia` (cuántas tiene cada día tocado después de agregar) y `avisos` (lo que no la rechaza pero se
     dice: un mundo que no está declarado aquí). `nombres`: cómo nombrar cada pasada en un error («línea 3», si vienen de
-    un archivo); sin ellos, «pasada 3».
+    un archivo); sin ellos, «pasada 3». `ctx`: con qué leer las tareas para la `cobertura` de cada una (`_con_cobertura`).
 
     Una cosa suelta sin `id` (`telar hecho`) lo recibe aquí, bajo el candado: la hora en que llegó."""
     try:
@@ -782,6 +814,9 @@ def agregar_local(config, clave: str, pasadas: list, *, saltar_repetidas: bool =
                 "errores": errores}
     if r.pasadas == "ciclo":
         pasadas = [_casillas_sueltas(p) for p in pasadas]
+    if r.pasadas == "pulso" and not saltar_repetidas:
+        # antes del candado: leer las tareas tarda, y no hay por qué tener esperando a otra
+        pasadas = _con_cobertura(ctx, pasadas)
     agregadas, ya, distintas, en_el_dia = [], [], [], {}
     try:
         with _candado(r):
@@ -807,12 +842,14 @@ def agregar_local(config, clave: str, pasadas: list, *, saltar_repetidas: bool =
                 dia = dia_de(p["id"])
                 antes = next((x for x in dias[dia] if x.get("id") == p["id"]), None)
                 if antes is not None:
+                    # la cobertura es de cuándo llegó: la misma pasada, mandada otra vez, trae otra
+                    igual_a_esta = _sin_cobertura(antes) == _sin_cobertura(p)
                     if not saltar_repetidas:
-                        igual = " (igual a esta: ya había llegado)" if antes == p else ""
+                        igual = " (igual a esta: ya había llegado)" if igual_a_esta else ""
                         return {"ok": False, "error": f"la pasada {p['id']} ya está en el {dia}{igual}; no se reescribe",
                                 "repetida": p["id"]}
                     ya.append(p["id"])
-                    if antes != p:
+                    if not igual_a_esta:
                         distintas.append(p["id"])
                     continue
                 nuevas.setdefault(dia, []).append(p)
@@ -1098,12 +1135,12 @@ def _con_lo_de_aqui(config, ctx, r: dict) -> dict:
     return {**r, "pasadas": pasadas_decisiones.resolver(ctx or SimpleNamespace(config=config), r["pasadas"])}
 
 
-def agregar(config, clave: str, pasadas: list, *, saltar_repetidas: bool = False, nombres: list | None = None) -> dict:
+def agregar(config, clave: str, pasadas: list, *, saltar_repetidas: bool = False, nombres: list | None = None, ctx=None) -> dict:
     maquina = _alla(config, clave)
     if maquina:
         return _pedir(config, maquina, "resultado-agregar", {"clave": clave, "pasadas": pasadas,
-                                                              "saltar_repetidas": saltar_repetidas, "nombres": nombres}, 30)
-    return {**agregar_local(config, clave, pasadas, saltar_repetidas=saltar_repetidas, nombres=nombres), "desde": "aquí"}
+                                                              "saltar_repetidas": saltar_repetidas, "nombres": nombres}, ESPERA_AGREGAR)
+    return {**agregar_local(config, clave, pasadas, saltar_repetidas=saltar_repetidas, nombres=nombres, ctx=ctx), "desde": "aquí"}
 
 
 def marcar_visto(config, clave: str, id_: str = "", mundo: str = "") -> dict:

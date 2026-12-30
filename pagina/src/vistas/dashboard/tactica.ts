@@ -48,7 +48,7 @@ import { seguirEsperas } from '../../web/esperas-cambios';
 import { modelo } from '../../modelo';
 import { avisosCortadas } from '../../web/detenidos';
 import { type Ahora, type Clic, type Contestada, type Decision, type DetalleAhora, type Envio, type ParaDespues, type Pasada, type Quehacer, type Resto, type Tactica, DECIDIR, TOPE_PENDIENTES_AHORA, barraTactica, dicePeso, minutos, porDecidir, queCabe, tactica } from '../../componentes/tactica';
-import { URGENTE, type Dia, type Pendiente, deAlgunDia, delOtroMundo, diceResto, esMia, esUrgenteMia, filasDe as filasDelDia, todasDe } from './dia';
+import { URGENTE, type Dia, type Pendiente, deAlgunDia, diceResto, esMia, esUrgenteMia, filasDe as filasDelDia, todasDe } from './dia';
 import { PALABRA, corto, cuandoVuelve, diasA, edad, hastaManana } from './espera';
 import { type EventoCal, eventosDelDia } from './eventos';
 import { claseDe, queEs } from './clases';
@@ -645,16 +645,15 @@ export function detalleAhora(e: EventoCal | undefined, o: { plan?: Plan; ctx?: C
 /** Una pestaña del dashboard, como la da el núcleo (`Dashboard.pestanas`). */
 export interface PestanaDeTactica { clave: string; accion: string; valor: string; nombre: string; aviso: string }
 
-/** El pie: cuántas tareas quedan fuera y de qué son (llevan a la lista), las que van aparte (las suyas de otro mundo, las de «algún
+/** El pie: cuántas tareas quedan fuera y de qué son (llevan a la lista), las que van aparte (las de «algún
  *  día») y cada fuente (un bloque, un feed) con lo que dice de sí. */
-export function resto(quedan: readonly Pendiente[], pestanas: readonly PestanaDeTactica[], demas = 0, aparte: { otroMundo?: number; algunDia?: number } = {}): Resto[] {
+export function resto(quedan: readonly Pendiente[], pestanas: readonly PestanaDeTactica[], demas = 0, algunDia = 0): Resto[] {
     const tareas = quedan.length;
     const fuentes = pestanas.filter(p => /^(bloque|pestana):/.test(p.clave)).map(p => ({
         clave: p.clave, nombre: p.nombre, texto: p.aviso ? `${p.nombre}: ${p.aviso}` : p.nombre, clic: { accion: p.accion, valor: p.valor } }));
     return [
         { clave: 'tareas', nombre: `${tareas === 1 ? 'tarea más' : 'tareas más'} (${diceResto(quedan)})`, cuenta: tareas, clic: { accion: 'revisar', valor: 'mias' } },
-        { clave: 'otro-mundo', nombre: mundo.declarados().length > 2 ? 'tuyas en otros mundos' : 'tuyas en el otro mundo', cuenta: aparte.otroMundo ?? 0, clic: { accion: 'revisar', valor: 'otro-mundo' } },
-        { clave: 'algun-dia', nombre: 'para algún día', cuenta: aparte.algunDia ?? 0, clic: { accion: 'revisar', valor: 'algun-dia' } },
+        { clave: 'algun-dia', nombre: 'para algún día', cuenta: algunDia, clic: { accion: 'revisar', valor: 'algun-dia' } },
         // las que no son suyas: sin ellas, un Hacer vacío se leería como que no hay nada andando
         ...demas ? [{ clave: 'demas', nombre: `${demas === 1 ? 'tarea' : 'tareas'} de agentes, terceros o el equipo, o sin dueño`, cuenta: demas,
             clic: { accion: 'revisar', valor: 'otros' } }] : [],
@@ -723,7 +722,7 @@ export function armar(o: DatosTactica): { tactica: Tactica; grupos: Map<string, 
     const detalle = detalleAhora(referencia, { plan: o.plan, ctx: referencia && o.contextos?.get(referencia.id), dia: o.dia, refs, ahora: o.ahora });
     return {
         tactica: { ahora: detalle ? { ...ahora, detalle } : ahora, decidir: r.decidir, pedidas: suyas, vivo: r.vivo, hacer,
-            sinPlan: !o.plan, resto: resto(quedan, o.pestanas, demas, { otroMundo: delOtroMundo(o.dia).length, algunDia: deAlgunDia(o.dia).filter(p => esMia(p.fila)).length }), disposicion: 'lado', abiertas: o.abiertas, despues: r.despues,
+            sinPlan: !o.plan, resto: resto(quedan, o.pestanas, demas, deAlgunDia(o.dia).filter(p => esMia(p.fila)).length), disposicion: 'lado', abiertas: o.abiertas, despues: r.despues,
             contestadas: contestadasDe(o.contestadas ?? [], o.ahora, o.encargos), pasada: pasadaDe(o.periodicos, o.ahora), agente: o.agente,
             abierta: !!o.desplegada },
         grupos: r.grupos, referencia,
@@ -1092,12 +1091,13 @@ export class PantallaTactica implements Pantalla {
     private avisar(r: cli.Respuesta<cli.JsonEsperas>): void {
         if (!r.datos && !r.estado) return;   // sin conexión: lo que se sabía sigue
         const ir = { texto: 'táctica', hacer: () => void this.t.accion('tactica') };
-        const hacer = 'Se vuelve a leer sola cada minuto y medio; ↻ en Táctica, ahora.';
+        const acciones = [{ id: 'releer', texto: 'leerlo de nuevo', icono: I.releer, ayuda: 'ahora (solo, cada minuto y medio)',
+            hacer: () => void this.leer().then(() => this.repintar()) }];
         const fallas: avisos.Aviso[] = r.datos
             ? Object.entries(r.datos.fallas ?? {}).map(([tipo, motivo]) => ({ clave: `fuente:esperas:${tipo}`, nivel: 'falla', icono: I.alerta,
-                conConexion: true, texto: `lo que te espera, sin ${tipo}`, detalle: `No se pudo leer lo que espera de ${tipo}: ${motivo}. Lo demás sí.`, hacer, ir }))
+                conConexion: true, texto: `lo que te espera, sin ${tipo}`, datos: avisos.datoError(motivo, 'lo demás sí se leyó'), acciones, ir }))
             : [{ clave: 'fuente:esperas', nivel: 'falla', icono: I.alerta, conConexion: true, texto: 'no se pudo leer lo que te espera',
-                detalle: `${(r.error ?? '').replace(/[.]?$/, '.')}${this.lista ? ' Táctica muestra lo de la última vez.' : ''}`, hacer, ir }];
+                datos: avisos.datoError(r.error, this.lista ? 'Táctica muestra lo de la última vez' : undefined), acciones, ir }];
         avisos.soloEstos('fuente:esperas', fallas);
     }
 

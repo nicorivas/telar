@@ -36,7 +36,6 @@ export class Tarda {
         if (!this.faltan.size) return undefined;
         return { clave: 'tarda', nivel: 'aviso', icono: I.alerta, conConexion: true, texto: 'telar tarda en responder',
             desde: Math.min(...[...this.faltan.values()].map(f => f.desde)),
-            detalle: `No llegó a tiempo: ${[...this.faltan.keys()].map(nombre).join(', ')}. Lo que se ve es lo último que se supo.`,
-            hacer: 'La pantalla que lo muestra lo vuelve a pedir sola. Si sigue, mira la carga de la máquina donde corre telar serve.' };
+            datos: [...this.faltan.keys()].map(r => ({ icono: I.reloj, texto: nombre(r), ayuda: 'no llegó a tiempo: lo que se ve es lo último que se supo' })) };
     }
 }

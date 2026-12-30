@@ -40,13 +40,13 @@ const mentira = { name: 'mentira', setup(b) {
 } };
 const salida = path.join(mkdtempSync(path.join(tmpdir(), 'documento-')), 'documento.cjs');
 await build({
-    stdin: { contents: `export * as fuente from './web/fuente'; export * as frontmatter from './web/frontmatter'; export * as carpeta from './web/carpeta'; export { notaDe, ordenar, cuentaDe } from './web/comentarios';`
+    stdin: { contents: `export * as fuente from './web/fuente'; export * as frontmatter from './web/frontmatter'; export * as carpeta from './web/carpeta'; export * as markdown from './web/markdown'; export { notaDe, ordenar, cuentaDe } from './web/comentarios';`
         + ` export * as lado from './web/documento-lado'; export { I } from './web/iconos';`,
         resolveDir: src, loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', outfile: salida, logLevel: 'warning', plugins: [mentira],
 });
 globalThis.window = { addEventListener() {} };
-const { fuente, frontmatter, carpeta, notaDe, ordenar, cuentaDe, lado: ladoMod, I } = require(salida);
+const { fuente, frontmatter, carpeta, markdown, notaDe, ordenar, cuentaDe, lado: ladoMod, I } = require(salida);
 
 const DOC = `# Informe **de** adopción
 
@@ -119,6 +119,18 @@ function seleccionar(trozo, n = 0) {
     assert.equal(fuente.lineas('x'), undefined);
     // el markdown se dibuja como en la página: sin el HTML que traiga
     assert.match(fuente.dibujar('a <b>c</b>'), /&lt;b&gt;/);
+}
+
+// 1a. un comentario HTML no se ve: una selección que lo cruza se ancla, y lo anclado se vuelve a hallar; en código, se ve
+{
+    const f = 'La clase es <!-- id: f-01 --> sesión.\n\n`<!-- id: f-02 -->` se escribe así.\n\n```\n<!-- id: f-03 -->\n```\n\nLa sesión <!-- sesión --> final.\n';
+    const de = (s, l) => { const r = fuente.ubicarSeleccion(f, s, l); return r && f.slice(...r); };
+    assert.equal(de('es  sesión', [0, 1]), 'es <!-- id: f-01 --> sesión');
+    assert.equal(de('f-02 --> se escribe', [2, 3])?.includes('f-02 -->` se escribe'), true);
+    assert.equal(de('id: f-03', [4, 7]), 'id: f-03');
+    assert.equal(de('sesión  final', [8, 9]), 'sesión <!-- sesión --> final');
+    const i = f.indexOf('es <!--'), r = fuente.ubicarEnPiezas(f, i, f.indexOf('sesión') + 6, [{ texto: 'La clase es  sesión.' }]);
+    assert.deepEqual(r, { de: [0, 9], a: [0, 19] });
 }
 
 // 1b. lo que escribe un agente (`saltos`): un salto simple se respeta; una línea entera en negrita es un título (con su
@@ -419,14 +431,14 @@ function seleccionar(trozo, n = 0) {
     const guardado = new Map();
     globalThis.localStorage = { getItem: k => guardado.get(k) ?? null, setItem: (k, v) => guardado.set(k, v) };
     globalThis.document = { body: { dataset: { modo: 'tactica' } } };
-    assert.equal(carpeta.lecturaPuesta(), false, 'fuera de foco, la letra de la página');
+    assert.equal(markdown.lecturaPuesta(), false, 'fuera de foco, la letra de la página');
     globalThis.document.body.dataset.modo = 'foco';
-    assert.equal(carpeta.lecturaPuesta(), true, 'en foco, la prosa');
+    assert.equal(markdown.lecturaPuesta(), true, 'en foco, la prosa');
     guardado.set('telar.visor.lectura.foco', 'no');
-    assert.equal(carpeta.lecturaPuesta(), false, 'en foco, si se sacó');
+    assert.equal(markdown.lecturaPuesta(), false, 'en foco, si se sacó');
     guardado.set('telar.visor.lectura.otro', 'si');
     globalThis.document.body.dataset.modo = 'estrategia';
-    assert.equal(carpeta.lecturaPuesta(), true, 'fuera de foco, si se puso');
+    assert.equal(markdown.lecturaPuesta(), true, 'fuera de foco, si se puso');
     globalThis.fetch = async url => {
         const u = new URL(url, 'http://pagina');
         return u.pathname === '/api/hilos/documento'
@@ -435,7 +447,7 @@ function seleccionar(trozo, n = 0) {
     };
     const el = { classList: { add() {} }, dataset: {}, innerHTML: '', scrollTop: 0, addEventListener() {} };
     await carpeta.montar(el, '', 'a.md', t => t, {});
-    assert.match(el.innerHTML, /<div class="md doc-contenido prosa prosa-md">/, 'el markdown, en la prosa (la de la lectura de un hilo)');
+    assert.match(el.innerHTML, /<div class="md prosa prosa-md doc-contenido">/, 'el markdown, en la prosa (la de la lectura de un hilo)');
     assert.match(el.innerHTML, /data-accion="doc-lectura"[^>]*class|class="[^"]*si[^"]*" data-accion="doc-lectura"/, 'su ícono, encendido');
     guardado.set('telar.visor.lectura.otro', 'no');
     await carpeta.montar(el, '', 'a.md', t => t, {});

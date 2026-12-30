@@ -33,7 +33,7 @@ const dom = html => { const d = document.createElement('div'); d.innerHTML = htm
 const texto = el => el.textContent.replace(/\s+/g, ' ').trim();
 
 // 1. es la tercera subpestaña de tareas, con su ícono y la barra de tareas
-assert.deepEqual(R.SUBPESTANAS.tareas.map(x => x[1]), ['pendientes', 'esperando', 'rutinas']);
+assert.deepEqual(R.SUBPESTANAS.tareas.map(x => x[1]), ['pendientes', 'esperando', 'rutinas', 'barrido']);
 assert.equal(R.SECCION_DE_PANTALLA.rutinas, 'tareas');
 assert.ok(R.ICONO_VISTA.rutinas[0]);
 assert.deepEqual(R.BARRA_DE.rutinas, ['tareas', 'cian']);

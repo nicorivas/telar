@@ -34,6 +34,7 @@ import { modelo } from '../../modelo';
 import { correrDeObjeto } from '../../web/accion-objeto';
 import { atras, deAhora, seguir, soloDe, type Numeros } from '../../web/cambios';
 import { I } from '../../web/iconos';
+import { caja } from '../../web/markdown';
 import * as ui from '../../web/ui';
 import type { Pendiente } from './dia';
 import { valorDe } from './fila-tarea';
@@ -279,7 +280,7 @@ function delObjeto(p: Pendiente, o: cli.JsonObjeto, pagina?: cli.JsonPagina): st
     const raiz = modelo.raiz?.replace(/\/+$/, '');
     const relativo = texto(c.archivo) || (raiz && archivo.startsWith(`${raiz}/`) ? archivo.slice(raiz.length + 1) : '');
     const base = relativo.startsWith('/') ? '' : relativo.split('/').slice(0, -1).join('/');
-    const md = (t: string) => `<div class="det-md" data-base="${esc(base)}">${ui.markdown(t)}</div>`;
+    const md = (t: string) => caja(t, { base });
     const cuerpo = texto(c.contexto).trim();
     if (!casilla) h.push(seccionResumen('contexto', cuerpo ? md(cuerpo) : '<div class="vacio">su archivo no trae más que sus campos</div>'));
     const conexiones = Array.isArray(c.conexiones) ? c.conexiones.map(texto) : [];
@@ -303,7 +304,7 @@ function delObjeto(p: Pendiente, o: cli.JsonObjeto, pagina?: cli.JsonPagina): st
 function dePagina(p: Pendiente, pagina: cli.JsonPagina): string {
     const h = (pagina.bloques ?? []).map(b => {
         const items = (b.items ?? []).map(x => `<div class="lado-item">${x.enlace ? enlace(x.enlace, x.titulo) : esc(x.titulo)}${x.texto ? ` <span class="dim">${esc(x.texto)}</span>` : ''}</div>`);
-        const cuerpo = (b.texto ? `<div class="det-md">${ui.markdown(b.texto)}</div>` : '') + items.join('');
+        const cuerpo = (b.texto ? caja(b.texto, { ajeno: true }) : '') + items.join('');
         return cuerpo ? seccionResumen(b.titulo || 'qué es', cuerpo) : '';
     });
     if (pagina.subtitulo) h.unshift(`<div class="lado-sub">${esc(pagina.subtitulo)}</div>`);

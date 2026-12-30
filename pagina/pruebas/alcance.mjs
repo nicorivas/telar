@@ -50,10 +50,11 @@ assert.equal(A.ayudaInalcanzable(laptop, laptop.hilos[0], AHORA),
     assert.equal(f.nivel, 'nota', 'apagada es lo normal: una nota, no una falla');
     assert.equal(f.texto, 'laptop fuera de línea desde 14:02');
     assert.equal(f.desde, a(22, 14, 2));
-    assert.match(f.detalle, /^Sus 2 hilos abiertos cuando se fue se ven como estaban, inalcanzables: no se sabe si siguen vivos o dormidos\./);
-    assert.match(f.hacer, /queda en cola y se hace cuando vuelva/);
+    assert.deepEqual(f.datos.map(d => d.texto), ['2 hilos inalcanzables']);
+    assert.match(f.datos[0].ayuda, /queda en cola y se hace cuando vuelva/, 'lo que se explica, en el globo');
     const conCola = A.avisoFuera({ ...laptop, cola: [{ id: 'p1', hilo: 'Catedral', texto: 'sigue', cuando: a(22, 14, 5) / 1000 }] }, AHORA);
-    assert.match(conCola.detalle, /en cola desde 14:05: despertar a «Catedral», con un texto\.$/);
+    assert.deepEqual([conCola.datos[1].texto, conCola.datos[1].meta], ['despertar a «Catedral»', 'desde 14:05']);
+    assert.equal(conCola.datos[1].ayuda, 'en cola desde 14:05: despertar a «Catedral», con un texto');
     // sin hilos abiertos ni cola, nada que decir
     assert.equal(A.avisoFuera({ ...laptop, hilos: [{ nombre: 'Viejo', vivo: false }] }, AHORA), null);
     // sin hilos abiertos pero con cola: se dice
@@ -70,7 +71,8 @@ assert.equal(A.ayudaInalcanzable(laptop, laptop.hilos[0], AHORA),
     const l = A.avisosHechos({ ...laptop, en_linea: true, fuera: false, hechos }, AHORA);
     assert.deepEqual(l.map(x => [x.clave, x.nivel]), [['cola:laptop:p1', 'nota'], ['cola:laptop:p2', 'falla']], 'lo de hace horas ya no');
     assert.equal(l[0].texto, '«Catedral» despertó en laptop al volver');
-    assert.match(l[0].detalle, /^Lo pediste a las 14:05, con laptop fuera de línea: «Catedral» despertó/);
+    assert.deepEqual(l[0].datos.map(d => [d.texto, d.meta]), [['pedido', '14:05']], 'salió bien: su cabecera ya lo dice');
+    assert.match(l[1].datos[0].texto, /aquí no hay un hilo «Nave»/, 'si no, por qué');
     assert.equal(l[1].texto, '«Nave» no se pudo despertar en laptop');
 }
 

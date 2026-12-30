@@ -1,7 +1,8 @@
 """Las skills que telar le deja al agente: `/hilos` (cómo encontrar, leer y escribirle a otros hilos), `/modulos`
 (cómo escribir, probar, publicar y mantener un módulo de telar), `/relevo` (limpiar la conversación sin perder el
 hilo: el relevo escrito, `/clear` y la conversación nueva que lo lee), `/ramas` (hijos que trabajan en su propia
-rama y el padre que los fusiona) y `/comentarios` (atender lo que la persona comentó sobre un archivo:
+rama y el padre que los fusiona), `/barrido` (una tanda de las tareas de un agente que faltan por revisar hoy:
+telar.barrido) y `/comentarios` (atender lo que la persona comentó sobre un archivo:
 telar.comentarios; y lo que comentó de tus respuestas, que te llega con su próximo mensaje: telar.respuestas).
 
 El contexto de inicio (`telar agente contexto`) son unas pocas líneas que se cargan siempre. Esto
@@ -544,7 +545,93 @@ los lista (cuáles van con el próximo mensaje y cuáles ya se entregaron) y `te
 que faltan y los marca entregados.
 """
 
-SKILLS = {"hilos": SKILL, "modulos": SKILL_MODULOS, "relevo": SKILL_RELEVO, "ramas": SKILL_RAMAS, "comentarios": SKILL_COMENTARIOS}
+SKILL_BARRIDO = f"""---
+name: barrido
+description: Hacer una tanda del barrido diario — que toda tarea que tiene un agente la revise ese agente al menos una vez al día. Pide la tanda que toca ahora, revisa cada tarea con subagentes, hace lo que no necesita a la persona y deja cada una con su desenlace (avanzó, nada que hacer hoy, o una decisión para la persona). La corre el periódico de cada agente con «/barrido <agente>»; úsala también cuando la persona pida «haz una tanda», «revisa tus tareas», «cuáles faltan por revisar hoy».
+---
+
+{MARCA}
+
+# Una tanda del barrido (`/barrido <agente>`)
+
+Toda tarea abierta que tiene un agente (`quien_la_tiene: agente`) la revisa su agente **al menos una vez al día**. El
+criterio es la cobertura, no la urgencia: `telar barrido` cuenta las que faltan hoy y las reparte entre los turnos que
+quedan. Tú haces una tanda, entera, y terminas. Cómo va el día: `telar barrido`.
+
+## 1. Pedir la tanda
+
+```
+telar barrido tanda --dueno <agente> --json
+```
+
+`<agente>` es lo que viene después de `/barrido`; si no viene, el tuyo. Trae `tanda` (su nombre, para cerrarla), `tareas`
+(en el orden en que se revisan) y `avisos`. Quedan **reservadas** hasta `vence`: otra corrida no las toma. No elijas tú
+otras, no te saltes ninguna y no pidas una segunda tanda: las demás son de los turnos que siguen. Si `tareas` viene
+vacía, hoy no falta ninguna: dilo y termina.
+
+## 2. Revisar cada una
+
+Con subagentes, **cuatro a la vez a lo más** (si no tienes, tú, de a una). Dos tareas con el mismo `sobre`, o que cambian
+los mismos archivos, van al mismo subagente. A cada uno dale la dirección, su `sobre`, su última revisión y su `por` (si
+dice `pregunta`, su última nota pregunta algo), y estas instrucciones:
+
+1. **Leer**: `telar objeto tarea:<id> --json` (el texto, la historia entera, la última revisión y su `vuelve`), lo que
+   nombra (`sobre`, sus enlaces) y la evidencia que esté a mano: los archivos y los commits de su proyecto, y lo que
+   haya llegado desde la última revisión.
+2. **Hacer lo que se pueda hoy sin la persona**, no solo mirar: investigar, escribir el borrador, dejar listo el
+   material, encargarle a otro hilo lo suyo (`/hilos`). Los límites son los de siempre: nada que salga a otras personas
+   y nada que no se pueda deshacer, sin que la persona lo apruebe.
+3. **Si ya está hecha o ya no va**, cerrarla con su prueba (`telar objeto tarea:<id> cerrar`): una cerrada no lleva
+   desenlace.
+4. **Terminar con uno de los tres desenlaces**. Sin él, la tarea no cuenta como revisada:
+
+```
+telar objeto tarea:<id> revisar --params '{{"desenlace": "avanzo", "texto": "<qué avanzó>"}}'
+telar objeto tarea:<id> revisar --params '{{"desenlace": "nada", "texto": "<por qué no hay nada que hacer hoy>", "vuelve": "AAAA-MM-DD"}}'
+telar decisiones nueva --sobre tarea:<id> …
+```
+
+- **`avanzo`** es que algo cambió: hay un borrador, un dato, un encargo. Haberla leído no es avanzar. Si lo que sigue
+  es de la persona por un impedimento, `pasar` (`telar objeto tarea:<id> pasar`) y además `avanzo`.
+- **`nada`** dice qué se espera y cuándo vuelve a haber algo que hacer. Mañana se revisa igual: `vuelve` le sirve a la
+  próxima revisión. Dos días seguidos con la misma razón: busca qué la destraba, o plantea la decisión.
+- **Una decisión** la deja escrita `telar decisiones nueva`: no hace falta `revisar`. Si ya había una pendiente sobre
+  ella, `revisar` con `{{"desenlace": "decision", "decision": "<su dirección>"}}`.
+
+El subagente no cierra la tanda ni commitea lo que `revisar` escribe: va todo junto al cerrarla. Lo demás que cambie (un
+documento), sí lo commitea, con sus rutas.
+
+## 3. Ninguna pregunta a la persona en una nota
+
+Una pregunta a la persona es una decisión, no una nota: en una nota nadie se la muestra, y la tarea queda esperando algo
+que ella no sabe. Las que `por` marca con `pregunta` van primero por eso. Lee la nota:
+
+- le pregunta algo a la persona, y sigue sin respuesta: antes, busca la respuesta donde es razonable que esté. Si no está,
+  conviértela en decisión (`telar decisiones nueva --sobre tarea:<id> …`, con sus opciones, tu recomendación y el
+  material), y ese es su desenlace;
+- te la pregunta la persona a ti, o ya se contestó: contéstala en una nota (`telar objeto tarea:<id> anotar`), y
+  después el desenlace que toque. La marca mira solo la última nota: con la respuesta se apaga.
+
+Y no escribas tú una nota que le pregunte algo.
+
+## 4. Cerrar la tanda
+
+Cuando **todos** los subagentes terminaron:
+
+```
+telar barrido cerrar <tanda>
+```
+
+Commitea las revisiones juntas, un commit por repositorio, y dice en `sin_desenlace` cuáles quedaron sin uno. Hazlas antes
+de cerrar: después, cada una hace su propio commit. Si no alcanzas, ciérrala igual: las que quedaron sin desenlace vuelven
+a la tanda que sigue. Una tanda que nadie cierra vence sola, y mientras tanto nadie más puede tomar sus tareas.
+
+Al final, en pocas líneas: cuántas avanzaron y en qué, cuántas no tenían nada, qué decisiones quedaron planteadas y cuáles
+no alcanzaste. Si algo falló, dilo.
+"""
+
+SKILLS = {"hilos": SKILL, "modulos": SKILL_MODULOS, "relevo": SKILL_RELEVO, "ramas": SKILL_RAMAS, "comentarios": SKILL_COMENTARIOS,
+          "barrido": SKILL_BARRIDO}
 
 
 def ruta(carpeta_config: Path, nombre: str = "hilos") -> Path:

@@ -39,7 +39,7 @@ let pintadas = 0;
 const t = {
     pantalla: 'dashboard', teclas: new Map(), tareas: { decididas: new Set() },
     ir(p) { this.pantalla = p; }, pintar() { pintadas++; }, render() { b.pintar(); },
-    dia: () => undefined, config: () => undefined, atajosEnBarra: () => [],
+    dia: () => undefined, esDeOtroMundo: () => false, config: () => undefined, atajosEnBarra: () => [],
     paginas: { precargar: async () => undefined, lienzo: x => `<iframe>${x.html}</iframe>` },
 };
 const b = new PantallaBloques(t);

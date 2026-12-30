@@ -306,7 +306,7 @@ lista, que ningún tope lo corte (Táctica también), «urgentes», que no mira 
 repositorio con tareas quedó atrás: `npm run prueba:urgentes`. Del lado de telar (`telar hoy`, `pendientes`, `telar objeto tarea:` y lo que
 doctor compara entre máquinas), `pruebas/test_tareas_a_la_vista.py`.
 Que ninguna vista esconda una tarea abierta de la persona sin decirlo: una de cada situación (pospuesta, sin fecha, vencida hace
-mucho, de otro mundo, en «algún día»…) en cada lista, sin fallas esperadas. Lo que una vista no trae porque no es de ahí está en
+mucho, en «algún día»…) en cada lista, sin fallas esperadas; y que ninguna muestre, cuente ni nombre una de otro mundo que el puesto. Lo que una vista no trae porque no es de ahí está en
 `NO_ES_DE_AHI`. Un archivo nuevo que lea las tareas del día tiene que
 entrar en ella: `npm run prueba:tareas-en-cada-vista`; en la terminal, `test_tareas_a_la_vista.py`, `EnCadaLista`.
 Las que todavía no se muestran y las de cadencia: que el día las reparta, que la lista las muestre en su lugar y con su
@@ -410,12 +410,12 @@ lo de otro mundo que no llega, lo no declarado que no corre, el silencio, la API
 `pruebas/test_ventanas.py`. En la página, `window.telar.ventanas` (`revisar()`, `silenciar()`, `abierta()`).
 La franja de avisos (arriba de la barra de hilos: el estado del sistema y de los hilos; el componente, `componentes/franja.ts`;
 lo que se avisa, `web/avisos.ts`; lo que mira la conexión, la sesión y las otras máquinas, `web/vigia.ts`): su orden, lo que
-dice tranquila, el «+N», la lista, el punto, lo que se va solo, lo que quedó detenido sin que nada lo diga (una cadena
+dice tranquila, el «+N», la lista (sus datos en filas y su pie, sin prosa), el punto, lo que se va solo, lo que quedó detenido sin que nada lo diga (una cadena
 de mensajes cortada o un hilo en la pregunta de confiar, `web/detenidos.ts`) y lo que dice un archivo de aviso (`[avisos]`, y lo visto,
 `web/avisos-archivos.ts`), lo que telar no responde a tiempo, una vez aunque falten varias lecturas (`web/tarda.ts`; en las
 pantallas no se dice: `cli.motivo`, y la que lo pidió insiste con `cli.insistir`) y los repositorios que no están al día (atrás, divergido, sin subir, de otra máquina, «traer» y el
 atajo que sincroniza, `web/repos-al-dia.ts`), `npm run prueba:avisos`; y en la página, sin que nada falle,
-`window.telar.ensayoAvisos('varios')` en la consola (también `sin-conexion`, `fuente`, `repos` y `ninguno`, que los quita; con `true` de
+`window.telar.ensayoAvisos('varios')` en la consola (también `sin-conexion`, `fuente`, `archivo`, `repos` y `ninguno`, que los quita; con `true` de
 segundo argumento, la lista abierta). Del lado de telar (el fetch con tope, sin red y colgado, las cuentas, traer y lo que git
 se niega a pisar, traer solo, juntar y subir solo lo de telar, lo que no toca, `[al_dia]` y la API), `pruebas/test_repos_al_dia.py`, con repositorios de juguete y su origen desnudo.
 Lo que se hace en la página y no sube (`web/solo-aqui.ts`: las marcas de `X-Telar-Commits`, cuándo se pregunta y se deja de
@@ -506,8 +506,8 @@ tareas (`lista-tareas.ts`) de arriba abajo (buscador, filtros, todas las filas e
 elegida; elegir otra cambia el pie sin repintar la lista, y de ella se habla): `npm run prueba:mensaje`. Su HTML, su CSS (sin esquinas
 ni otra letra, solo tokens) y que el catastro de pestañas del catálogo diga la verdad, en `npm run prueba:componentes`.
 Que sea una sola para toda la página (`web/barra-unica.ts`): de qué habla en cada caso, que lo escrito siga al abrir otra cosa y vaya
-sobre lo abierto al enviar, la ✕, mudarse al visor y volver, ⌥H y ⎋, escribirle a un hilo por su terminal o por el bus, y
-que ninguna pantalla ponga una propia: `npm run prueba:barra-unica`.
+sobre lo abierto al enviar, la ✕, mudarse al visor y volver, ⌥H y ⎋, escribirle a un hilo de aquí (por telar, y qué dice si
+quedó en su casilla) o por el bus, que nada más pegue y mande por la terminal de la página, y que ninguna pantalla ponga una propia: `npm run prueba:barra-unica`.
 En la página, `window.telar.barraMensaje({ contexto, a })` da el HTML de una barra para ponerla donde sea y probarla de
 verdad: lo que se envía, sale (a un hilo de juguete, nunca a uno de verdad).
 «Conversar sobre esto» (`web/conversar.ts`: el destino «conversar» de la barra y su panel, encima de ella): lo que
@@ -799,7 +799,7 @@ Otras se prueban de verdad, con cosas de mentira: «probar» en `#botones` abre 
 
 Las pruebas: `npm run prueba:sistema` (el orden, los textos y las láminas) y `npm run prueba:componentes` (lo que cada
 componente dibuja, con la urgencia de táctica y el horario de un mundo). Las de un comportamiento van con él:
-`prueba:confirmar`, `prueba:pestanas`, `prueba:mensaje`, `prueba:rutinas`.
+`prueba:confirmar`, `prueba:pestanas`, `prueba:mensaje`, `prueba:rutinas`, `prueba:barrido`.
 
 Arriba se eligen los temas y las densidades que se comparan (una columna por cada par) y el ancho: el de la barra
 en un computador, o el de un teléfono (sin mouse: el ⋯ se ve siempre). Con `scripts/dev.py`, cambiar un token o una

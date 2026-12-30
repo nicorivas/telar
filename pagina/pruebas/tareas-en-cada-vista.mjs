@@ -1,6 +1,6 @@
 // Prueba de la regla de docs/principios.md: **una tarea abierta de la persona no desaparece de una lista por ninguna razón que ella no
 // pueda ver ahí mismo**. Con una tarea de cada situación (pospuesta, sin fecha, vencida hace mucho, sin proyecto…), cada vista que lista
-// tareas tiene que mostrarla o contarla («1 tarea más», «2 próximas»); y con muchas, lo que se ve más lo que cuenta tiene que dar todas.
+// tareas tiene que mostrarla o contarla («1 tarea más», «2 próximas»), salvo la de otro mundo que el puesto, que no se ve, no se cuenta y no se nombra; y con muchas, lo que se ve más lo que cuenta tiene que dar todas.
 //
 // · `LISTAN`: los archivos que leen las tareas del día. Uno nuevo que no esté aquí falla: hay que probar su vista o decir por qué no.
 // El inventario entero, en docs/propuestas/reglas-que-esconden-tareas.md. Corre en Node: npm run prueba:tareas-en-cada-vista
@@ -51,7 +51,10 @@ const SITUACIONES = {
     'de un proveedor con pestaña': { proveedor: 'gestor', pestana: 'gestor' },
 };
 /** Las que van aparte: se cuentan en su línea, y un clic las trae. */
-const APARTE = { 'de otro mundo': { mundo: 'casa' }, 'de otro mundo, pospuesta': { ...pospuesta, mundo: 'casa' }, 'en algún día': { algun_dia: true, impedimento: '' } };
+const APARTE = { 'en algún día': { algun_dia: true, impedimento: '' } };
+/** Las de otro mundo que el puesto: ninguna vista las muestra, las cuenta ni las nombra (docs/principios.md), tampoco si son de la persona. */
+const DE_OTRO_MUNDO = { 'de otro mundo': {}, 'urgente': { prioridad: 0 }, vencida: { cuando: en(-3) }, pospuesta: { ...pospuesta }, 'en algún día': { algun_dia: true },
+    'un cierre': { hecho: true, cierre: { como: 'hecha', razon: 'inferida: ya pasó', fecha: en(-1) } } };
 const dia = filas => D.soloDelMundo({ ahora: '', fecha: en(0), nombreDia: '', semana: 1, agenda: [], declarados: ['tareas'], fallas: [], numeros: {}, ...D.repartir(filas, en(0)) }, m => m !== 'casa');
 const enCaja = html => { const c = document.createElement('div'); c.innerHTML = html; return c; };
 
@@ -77,8 +80,9 @@ const lista = orden => async filas => {
     const trae = [...caja.querySelectorAll('.tarea')].filter(f => !f.hidden).length - antes;
     for (const x of aparte) x.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     const ids = [...caja.querySelectorAll('.tarea')].filter(f => !f.hidden).map(f => f.dataset.ref);
+    const texto = raiz.querySelector('.tareas-lista').textContent;
     raiz.remove();
-    return { ids, cuenta: dicen, trae };
+    return { ids, cuenta: dicen, trae, texto };
 };
 const idsDe = c => [...new Set([...c.querySelectorAll('[data-ref], [data-valor]')].flatMap(x => [x.dataset.ref ?? '', ...(x.dataset.valor ?? '').match(/\bT\d+\b/g) ?? []]))].filter(x => /^T\d+$/.test(x));
 const suma = (c, ...res) => res.reduce((n, re) => n + [...c.textContent.matchAll(re)].reduce((m, x) => m + Number(x[1]), 0), 0);
@@ -97,7 +101,7 @@ const VISTAS = {
             campos: { tarea: { direccion: f.direccion, titulo: f.texto } } }));
         const c = enCaja(tactica(T.armar({ dia: dia(filas), esperas, ahora: Date.now(), pestanas: [] }).tactica));
         const porDecision = filas.filter(f => f.decision && c.innerHTML.includes(f.decision)).map(f => f.ref);
-        return { ids: [...new Set([...idsDe(c), ...porDecision])], cuenta: suma(c, /\+(\d+) más/g, /(\d+) tareas? más/g, /(\d+) tuyas en/g, /(\d+) para algún día/g) };
+        return { ids: [...new Set([...idsDe(c), ...porDecision])], texto: c.textContent, cuenta: suma(c, /\+(\d+) más/g, /(\d+) tareas? más/g, /(\d+) para algún día/g) };
     },
     'un proyecto, su resumen': detalle('resumen'),
     'un proyecto, sus pendientes': detalle('pendientes'),
@@ -106,10 +110,9 @@ const VISTAS = {
         .fuentes()[0].cuenta).reduce((n, x) => n + x, 0) }),
 };
 /** Lo que una vista no trae porque no es de ahí: la de un proyecto, la que no es de ninguno; el resumen y las cuentas de proyectos y de Todo,
- *  lo que va aparte (llevan a una lista que sí lo dice); un proyecto, lo de otro mundo (el proyecto de otro mundo tampoco se ve). */
+ *  lo que va aparte (llevan a una lista que sí lo dice). */
 const NO_ES_DE_AHI = new Set([...['un proyecto, su resumen', 'un proyecto, sus pendientes', 'la tabla de proyectos, su cuenta'].map(v => `${v}|sin proyecto`),
-    ...['un proyecto, su resumen', 'la tabla de proyectos, su cuenta', 'Todo, su cuenta'].flatMap(v => Object.keys(APARTE).map(k => `${v}|${k}`)),
-    ...Object.keys(APARTE).filter(k => /mundo/.test(k)).map(k => `un proyecto, sus pendientes|${k}`)]);
+    ...['un proyecto, su resumen', 'la tabla de proyectos, su cuenta', 'Todo, su cuenta'].flatMap(v => Object.keys(APARTE).map(k => `${v}|${k}`))]);
 
 const falla = [];
 const anotar = (clave, bien, dice) => { if (!bien) falla.push(`${clave}: ${dice}`); };
@@ -119,6 +122,10 @@ for (const [vista, ver] of Object.entries(VISTAS)) {
         const r = await ver([tarea('T1', o)]);
         anotar(`${vista}|${como}`, r.ids.includes('T1') || r.cuenta === 1, 'no se ve, y nada dice que falta');
         if (como in APARTE && 'trae' in r) anotar(`${vista}|${como}`, r.trae === r.cuenta, `dice ${r.cuenta} y un clic trae ${r.trae}`);
+    }
+    for (const [como, o] of Object.entries(DE_OTRO_MUNDO)) {
+        const r = await ver([tarea('T1', { ...o, mundo: 'casa' })]);
+        anotar(`${vista}|de otro mundo, ${como}`, !r.ids.length && !r.cuenta && !/mundo/.test(r.texto ?? ''), 'la muestra, la cuenta o la nombra');
     }
     // muchas a la vez: los topes, y sus cuentas
     const todas = Object.entries(SITUACIONES).filter(([k]) => k !== 'sin proyecto').flatMap(([, o], i) => [0, 1, 2].map(j => tarea(`T${i * 3 + j + 1}`, o.decision ? { ...o, decision: `pregunta:casa/x${i}${j}` } : o)));
@@ -133,8 +140,6 @@ for (const [como, o] of Object.entries(SITUACIONES)) {
     const c = enCaja(E.cuerpo(E.compromisos(D.todasDe(dia([tarea('T1', { ...o, mia: false, sera_mia: false, impedimento: '', pestana: '', dueno: 'Leo' })]))), () => true).join(''));
     anotar(`esperando|${como}`, idsDe(c).includes('T1'), 'no se ve');
 }
-// lo que va aparte es solo lo suyo: lo de otro en otro mundo no se ve ni se cuenta
-assert.deepEqual(await VISTAS['tareas']([tarea('T1', { mundo: 'casa', mia: false, dueno: 'Leo' })]), { ids: [], cuenta: 0, trae: 0 });
 assert.deepEqual(falla, [], 'una tarea abierta de la persona desaparece de una lista sin que se vea por qué');
 
 // ── los archivos que leen las tareas del día ──

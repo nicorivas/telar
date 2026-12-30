@@ -8,10 +8,36 @@ import type { Pieza, Tono } from './item';
 
 export type Atencion = 'trabajando' | 'espera' | 'termino';
 
+/** Las clases de espera que se distinguen a la vista, cada una por lo que hace la persona: contestarle a su agente, que está
+ *  detenido (un permiso, una pregunta, confiar en una carpeta: se resuelven igual, en su ventana, y cuál es lo dice el globo);
+ *  decidir; mandar lo que quedó escrito; leer lo que dejó. */
+export type ClaseEspera = 'pide' | 'decision' | 'escrito' | 'respuesta';
+export const CLASES_ESPERA: readonly ClaseEspera[] = ['pide', 'decision', 'respuesta', 'escrito'];
+
+/** El círculo de cada clase de espera, grande porque es lo principal de su fila. Lo que pide su agente, un aro («falta» lo tuyo);
+ *  una decisión planteada, un aro con un punto («señalado»: hay que elegir una de varias); algo escrito sin mandar, a medias («en
+ *  parte»: está escrito y falta mandarlo); una respuesta sin ver, un aro con algo lleno adentro («con contenido»: dejó algo que
+ *  ver). Las tres primeras, en el color de lo que espera; la respuesta, en el de lo que terminó. */
+export const ESPERA: Record<ClaseEspera, { circulo: Circulo; tono: 'espera' | 'termino' }> = {
+    pide: { circulo: { lleno: 0 }, tono: 'espera' },
+    decision: { circulo: { figura: 'centro' }, tono: 'espera' },
+    escrito: { circulo: { lleno: .5 }, tono: 'espera' },
+    respuesta: { circulo: { figura: 'diana' }, tono: 'termino' },
+};
+
+/** La clase por la que espera un hilo: la de lo primero de su `por` (telar.bandeja, en el orden en que se dicen). */
+export const claseDeEspera = (por: readonly string[]): ClaseEspera =>
+    por[0] === 'decision' || por[0] === 'escrito' || por[0] === 'respuesta' ? por[0] : 'pide';
+
+/** La pieza de una clase de espera. `sinAgente`: su agente no corre (duerme, o su máquina está fuera de línea), y va tenue como
+ *  él; salvo lo que pide su agente, que tenue sería el aro de un dormido sin nada pendiente. */
+export const espera = (clase: ClaseEspera, sinAgente = false, ayuda?: string): Pieza =>
+    conAyuda({ circulo: ESPERA[clase].circulo, tono: sinAgente && clase !== 'pide' ? 'tenue' : ESPERA[clase].tono }, ayuda);
+
 /** La atención de un hilo o de un agente, grande porque es lo principal de su fila: trabajando, lleno («hay»: algo pasa
- *  ahora); te espera, un aro («falta» lo tuyo); terminó sin que lo hayas visto, un aro con algo lleno adentro («con
- *  contenido»: dejó algo que ver). Terminó y ya lo viste: nada, no queda nada que decir. */
-export const ATENCION: Record<Atencion, Circulo> = { trabajando: {}, espera: { lleno: 0 }, termino: { figura: 'diana' } };
+ *  ahora); te espera, sin saber por qué, el aro de lo que pide; terminó sin que lo hayas visto, la diana de una respuesta sin
+ *  ver. Terminó y ya lo viste: nada, no queda nada que decir. */
+export const ATENCION: Record<Atencion, Circulo> = { trabajando: {}, espera: ESPERA.pide.circulo, termino: ESPERA.respuesta.circulo };
 
 const conAyuda = (p: Pieza, ayuda?: string): Pieza => (ayuda ? { ...p, ayuda } : p);
 

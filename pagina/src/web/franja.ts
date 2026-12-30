@@ -9,7 +9,7 @@
 // desde su franja angosta (vistas/hilos.ts).
 //
 // Para probarla sin que nada falle: `window.telar.ensayoAvisos('<escena>')` en la consola (componentes/muestras-avisos.ts:
-// ninguno, sin-conexion, fuente, campo, repos, varios; con `true` de segundo argumento, la lista abierta).
+// ninguno, sin-conexion, fuente, archivo, campo, repos, varios; con `true` de segundo argumento, la lista abierta).
 
 import * as avisos from './avisos';
 import { franja, punto } from '../componentes/franja';
@@ -98,9 +98,9 @@ export function ensayo(clave = 'varios', abrir = false): string {
     for (const otra of ESCENAS) for (const a of otra.avisos) avisos.quitar(`ensayo:${a.clave}`);
     const ahora = Date.now();
     e.avisos.forEach((a, i) => avisos.poner({
-        clave: `ensayo:${a.clave}`, nivel: a.nivel, icono: a.icono, texto: a.texto, detalle: a.detalle, hacer: a.hacer, curso: a.curso,
+        clave: `ensayo:${a.clave}`, nivel: a.nivel, icono: a.icono, texto: a.texto, datos: a.datos, ayuda: a.ayuda, curso: a.curso,
         desde: ahora - (i + 1) * 4 * 60 * 1000, cuando: a.nivel === 'nota' ? 'hace' : 'desde',
-        ir: a.ir ? { texto: a.ir, hacer: () => ui.estado(`(ensayo) iría a ${a.ir}`) } : undefined,
+        ir: a.ir ? { texto: a.ir, icono: a.irIcono, ayuda: a.irAyuda, hacer: () => ui.estado(`(ensayo) iría a ${a.ir}`) } : undefined,
         acciones: a.acciones?.map(x => ({ ...x, hacer: () => ui.estado(`(ensayo) haría «${x.texto}»`) })),
     }));
     abierta = abrir && e.avisos.length > 0;

@@ -14,6 +14,7 @@ import { modelo } from '../modelo';
 import type { BarraHilos } from '../vistas/hilos';
 import { I } from '../web/iconos';
 import { item } from './item';
+import { tecla as dibujarTecla } from './tecla';
 import { barra as barraPantalla } from './pantalla';
 import { jornada } from './jornada';
 import { izquierda } from './cabecera';
@@ -254,11 +255,11 @@ export function seccionControles(): string {
     }
     h.push('<h3 class="cat-tac-h">las teclas</h3>',
         '<div class="modos-tabla dos"><b>tecla</b><b>qué hace</b>'
-        + MODOS.map(m => `<div><kbd>⌥⇧${m.tecla}</kbd></div><div>${esc(m.nombre)}: ${esc(m.que)}</div>`).join('')
-        + '<div><kbd>⌥⇧F</kbd></div><div>foco, y de vuelta al de antes (como hoy)</div>'
-        + '<div><kbd>⌥⇧M</kbd></div><div>el modo siguiente (como hoy)</div>'
-        + '<div><kbd>⌥⇧0</kbd></div><div>el mundo siguiente: trabajo → personal → ambos → de vuelta al horario</div>'
-        + '<div><kbd>⌘K</kbd></div><div>el buscador de siempre (ir a una cosa); su última fila, «buscar … en todo», abre Todo con lo escrito</div></div>',
+        + MODOS.map(m => `<div>${dibujarTecla(`⌥⇧${m.tecla}`)}</div><div>${esc(m.nombre)}: ${esc(m.que)}</div>`).join('')
+        + `<div>${dibujarTecla('⌥⇧F')}</div><div>foco, y de vuelta al de antes (como hoy)</div>`
+        + `<div>${dibujarTecla('⌥⇧M')}</div><div>el modo siguiente (como hoy)</div>`
+        + `<div>${dibujarTecla('⌥⇧0')}</div><div>el mundo siguiente: trabajo → personal → ambos → de vuelta al horario</div>`
+        + `<div>${dibujarTecla('⌘K')}</div><div>el buscador de siempre (ir a una cosa); su última fila, «buscar … en todo», abre Todo con lo escrito</div></div>`,
         parrafo('En el teléfono no hay teclas: en A, los cuatro íconos siempre a la vista arriba (el puesto, con su nombre); en B, igual pero en la '
             + 'banda, una línea bajo la cabecera; en C, arriba de la lista. El mundo es una palabra (cortada si no cabe), y un toque abre su menú.'), '</section>');
     return h.join('');

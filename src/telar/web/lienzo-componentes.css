@@ -464,7 +464,8 @@
 /* La prosa: un texto para leer con calma. Letra con serifa y más grande, renglones holgados, un ancho de lectura y
    centrada; el markdown bien dibujado, con los colores de los tokens. La comparten la lectura de un hilo (web/lectura.ts,
    lectura.css: la respuesta del agente) y el visor de documentos en modo lectura (web/carpeta.ts: el documento, con sus
-   comentarios; en el modo foco, de entrada): un cambio aquí cambia los dos. `.prosa` es el bloque (la letra, el ancho);
+   comentarios; en el modo foco, de entrada): un cambio aquí cambia los dos. Fuera del modo
+   lectura, un documento se ve con md.css. `.prosa` es el bloque (la letra, el ancho);
    `.prosa-md`, lo que hay adentro cuando es markdown. Medidas en tokens.css (--prosa-…). scripts/navegador.mjs la junta en
    src/telar/web/marco.css. */
 
@@ -482,7 +483,7 @@
   & h1,
   & h2,
   & h3,
-  & h4 { margin: 1.8em 0 .6em; color: var(--violeta); font-weight: 600; line-height: 1.3; }
+  & h4 { margin: 1.8em 0 .6em; color: var(--violeta); font-weight: 600; line-height: 1.3; text-transform: none; }
   & > h1:first-child,
   & > h2:first-child,
   & > h3:first-child { margin-top: 0; }
@@ -535,6 +536,9 @@
   & th { color: var(--violeta); font-weight: 600; }
   & img { max-width: 100%; }
 }
+
+/* un documento (web/markdown.ts): sus bloques de código, pegados a lo que sigue, como en su otro modo (md.css) */
+.md.prosa-md pre { margin: 0; line-height: inherit; }
 
 /* El campo editable (src/componentes/campo-editable.ts; prototipo, /componentes#campo-editable): un valor que se cambia
    donde se ve. Sin @scope y en la capa base, como el ítem: lo puede usar cualquier pantalla. Todo sale de los tokens

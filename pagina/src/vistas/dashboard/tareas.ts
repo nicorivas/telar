@@ -10,6 +10,7 @@ import type { Opcion } from '../../web/ui';
 import * as cli from '../../cli';
 import { esc, limpiarMd } from '../../estilo';
 import { DESTRUYE } from '../../componentes/boton';
+import { tecla as dibujarTecla } from '../../componentes/tecla';
 import { modelo } from '../../modelo';
 import { PROPIO } from '../../web/mensaje';
 import type { Abierto } from '../../web/barra-unica';
@@ -943,7 +944,7 @@ export class PantallaTareas implements Pantalla, campos.Superficie {
             const tecla = a.principal ? '⏎' : String(++n);
             if (!a.principal) this.t.teclas.set(tecla, () => this.accionTarea(k));
             return `<a class="atajo${a.principal ? ' principal' : ''}" data-accion="accion-tarea" data-valor="${k}"`
-                + ` title="${esc(a.pide ? `${a.nombre}: pide ${a.pide}` : a.nombre)}"><kbd>${tecla}</kbd><span>${esc(a.nombre)}</span></a>`;
+                + ` title="${esc(a.pide ? `${a.nombre}: pide ${a.pide}` : a.nombre)}">${dibujarTecla(tecla)}<span>${esc(a.nombre)}</span></a>`;
         });
         const enBarra: AccionDePantalla[] = conIcono.map(({ k, icono, tono, ayuda }) => {
             const tecla = String(++n);

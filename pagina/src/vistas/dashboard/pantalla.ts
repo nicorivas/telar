@@ -18,17 +18,19 @@ import type { MensajeDia, VistaDia } from './vista';
 
 /** Qué se ve en el dashboard. */
 export type NombrePantalla = 'bloque' | 'config' | 'proyectos' | 'seccion' | 'conversacion' | 'equipo' | 'agentes' | 'tarea'
-    | 'revisar' | 'pestana' | 'calendario' | 'tactica' | 'decisiones' | 'todo' | 'esperando' | 'rutinas';
+    | 'revisar' | 'pestana' | 'calendario' | 'tactica' | 'decisiones' | 'todo' | 'esperando' | 'rutinas' | 'barrido';
 
 /** De qué pestaña fija (`dentro` de un bloque, config.DENTRO_DE) es cada pantalla, y con qué acción se vuelve a ella. */
 export const SECCION_DE_PANTALLA: Partial<Record<NombrePantalla, string>> = {
-    revisar: 'tareas', esperando: 'tareas', rutinas: 'tareas', proyectos: 'proyectos', calendario: 'calendario',
+    revisar: 'tareas', esperando: 'tareas', rutinas: 'tareas', barrido: 'tareas', proyectos: 'proyectos', calendario: 'calendario',
 };
 /** Las subpestañas de fábrica de una sección, antes de las de los bloques (`dentro`): [acción que la abre, nombre,
  *  pantalla]. «tareas» abre en «pendientes», todas por importancia (lista-tareas.ts: juntó a foco y a la lista el
- *  14-dic-2026), «esperando» es lo que otros le deben a la persona (esperando.ts) y «rutinas», lo que se repite (rutinas.ts). */
+ *  14-dic-2026), «esperando» es lo que otros le deben a la persona (esperando.ts), «rutinas», lo que se repite (rutinas.ts), y
+ *  «barrido», si los agentes revisaron hoy las suyas (barrido.ts). */
 export const SUBPESTANAS: Record<string, [string, string, NombrePantalla][]> = {
-    tareas: [['revisar', 'pendientes', 'revisar'], ['esperando', 'esperando', 'esperando'], ['rutinas', 'rutinas', 'rutinas']],
+    tareas: [['revisar', 'pendientes', 'revisar'], ['esperando', 'esperando', 'esperando'], ['rutinas', 'rutinas', 'rutinas'],
+        ['barrido', 'barrido', 'barrido']],
 };
 /** El ícono de cada vista de fábrica en la barra de su pantalla (por su nombre), y lo que dice su globo. La de un
  *  módulo (`dentro`) no trae ícono: va con su nombre. */
@@ -36,13 +38,14 @@ export const ICONO_VISTA: Record<string, [string, string]> = {
     pendientes: [I.lista, 'todas las pendientes, por importancia: elige una y abajo están sus acciones'],
     esperando: [I.reloj, 'lo que otros te deben, por persona: lo que espera a alguien y lo delegado'],
     rutinas: [I.repite, 'lo que se repite, y si se hizo: lo dice su prueba'],
+    barrido: [I.consolidar, 'las tareas de los agentes: cuáles revisaron hoy y cuáles faltan'],
     proyectos: [I.tabla, 'la lista de los proyectos, con su estado y su plazo'],
 };
 
 /** La barra de cada pantalla (componentes/pantalla.ts): su nombre y su tinta, cuando no los dice la pestaña que se ve
  *  (un bloque, la pestaña de un proveedor, una sección: esos los ponen ellos). */
 export const BARRA_DE: Partial<Record<NombrePantalla, [string, string]>> = {
-    revisar: ['tareas', 'cian'], esperando: ['tareas', 'cian'], rutinas: ['tareas', 'cian'], tarea: ['tareas', 'cian'],
+    revisar: ['tareas', 'cian'], esperando: ['tareas', 'cian'], rutinas: ['tareas', 'cian'], barrido: ['tareas', 'cian'], tarea: ['tareas', 'cian'],
     proyectos: ['proyectos', 'verde'], calendario: ['calendario', 'azul'],
     decisiones: ['decisiones', 'amarillo'],
     config: ['configuración', 'dim'], agentes: ['agentes', 'violeta'], equipo: ['equipo', 'cian'],
@@ -129,6 +132,8 @@ export interface Tablero {
     /** el día leído (`telar hoy`), leerlo si todavía no está, y releerlo (`conRed`: consultando a los proveedores ya) */
     dia(): Dia | undefined;
     diaLeido(): Promise<Dia>;
+    /** si una tarea que algo de aquí nombra (un correo) es de otro mundo que el puesto: `dia` no la trae, y no por eso está cerrada */
+    esDeOtroMundo(t: { proveedor: string; id: string }): boolean;
     actualizar(conRed?: boolean): Promise<void>;
     /** correr una acción del dashboard como si viniera de la página: ir a una pantalla de otro archivo */
     accion(accion: string, valor?: string): Promise<void>;

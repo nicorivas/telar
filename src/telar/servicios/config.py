@@ -129,7 +129,7 @@ def resuelta(ctx) -> ConfigResuelta:
         "calendario": _calendario(cfg),
         "terminal": {"columnas": cfg.terminal.columnas, "posicion": cfg.terminal.posicion, "fondo": cfg.terminal.fondo},
         "hilos": {"directorios": list(cfg.hilos.directorios), "tope": cfg.hilos.tope, "dormir_tras": cfg.hilos.dormir_tras,
-                  "archivar_tras": cfg.hilos.archivar_tras, "novedades_tras": cfg.hilos.novedades_tras,
+                  "quieto_tras": cfg.hilos.quieto_tras, "archivar_tras": cfg.hilos.archivar_tras, "novedades_tras": cfg.hilos.novedades_tras,
                   "vincular_solo": cfg.hilos.vincular_solo, "vincular_escrituras": cfg.hilos.vincular_escrituras,
                   "vincular_porcentaje": cfg.hilos.vincular_porcentaje},
         "agente": {

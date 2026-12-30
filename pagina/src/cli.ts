@@ -371,6 +371,9 @@ export interface JsonPasada {
     decisiones?: JsonDecisionPasada[];
     /** el barrido de tareas vencidas, en números: cuántas revisó, cuántas cerró (van en `tareas.cerradas`) y cuántas siguen vivas */
     barrido?: { revisadas: number; cerradas: number; vivas: number };
+    /** cuántas de sus tareas llevaba revisadas cada agente el día `hoy`, cuando llegó la pasada: la pone telar, contada como `telar
+     *  barrido`. Las de antes no la traen; `fallas`, lo que no se pudo leer al contarlas */
+    cobertura?: { hoy: string; duenos: { dueno: string; revisadas: number; tareas: number }[]; fallas?: string[] };
     /** la prosa de antes: solo se muestra en la que no trae `decisiones`, `hechos` ni `barrido`. Con `resumenes`, neutro
      *  (las cuentas); sin él, puede nombrar lo de cualquier mundo */
     resumen?: string;
@@ -725,6 +728,18 @@ export interface JsonRutinas { hoy: string; rutinas: JsonRutina[]; atrasadas: nu
     declaraciones: { repo: string; carpeta: string }[]; fallas: string[] }
 /** Las rutinas de todos los repositorios (`telar rutinas --json`), con los números con que se leyeron. */
 export const rutinas = (): Promise<Respuesta<JsonRutinas>> => deServe<JsonRutinas>('/rutinas', 45000);
+/** Una tarea del barrido (telar.barrido): de quién es y en qué terminó su última revisión. `por`, por qué va antes en una tanda. */
+export interface JsonBarridoTarea { direccion: string; id: string; titulo: string; dueno: string; estado: string; prioridad: number; vence: string; desde: string;
+    creada: string; mundo: string; revisada_hoy: boolean; en_curso: boolean; /** la pregunta de su última nota, si hace una */ pregunta: string;
+    por: '' | 'pregunta' | 'urgente' | 'vencida';
+    revision: { cuando: string; desenlace: 'avanzo' | 'nada' | 'decision'; texto: string; vuelve: string; decision: string } | null }
+/** Un agente: cuántas de sus tareas se revisaron hoy y en qué terminaron, y los turnos que le quedan. */
+export interface JsonBarridoDueno { dueno: string; tareas: number; revisadas: number; faltan: number; avanzaron: number; nada: number; decisiones: number;
+    preguntan: number; en_curso: number; turnos: { periodico: string; quedan: number; proximo: string; falla: string } }
+/** `GET /barrido`; `tareas`, desde la que hace más que no se revisa. */
+export interface JsonBarrido { hoy: string; ahora: string; duenos: JsonBarridoDueno[]; tareas: JsonBarridoTarea[]; fallas: string[] }
+/** Las tareas de los agentes y su revisión de cada día (`telar barrido --json`), con los números con que se leyeron. */
+export const barrido = (): Promise<Respuesta<JsonBarrido>> => deServe<JsonBarrido>('/barrido', 45000);
 /** Un programa: su ruta, su dirección, lo que escribe un proyecto que es suyo (`clave`, el nombre de su carpeta) y su nombre. */
 export interface JsonPrograma { ruta: string; direccion: string; clave: string; nombre: string; arquetipo: string }
 export async function proyectos(): Promise<Respuesta<JsonProyectos>> {

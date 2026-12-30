@@ -4,7 +4,7 @@
 // hilo, la vista de un objeto); `instruccion` abre la ventana de la instrucción con un contexto (un chat): nada sale
 // hasta que la persona la manda ahí, y puede cambiar a quién o qué; `opciones` abre el menú de la casa con las opciones
 // que trae el lienzo (las pestañas que no caben, un filtro plegado: src/lienzo/componentes.ts) y le dice cuál se eligió;
-// `prosa` dibuja un markdown como el visor de documentos (web/fuente.ts), para que el lienzo lo lea en la prosa de telar
+// `prosa` dibuja un markdown como el visor de documentos (web/markdown.ts), para que el lienzo lo lea en la prosa de telar
 // (`C.prosa` de los componentes), sin cargar markdown-it en cada lienzo; `editar` abre el editor de un campo (una lista,
 // una persona o una fecha: web/campos.ts, `elegirValor`) junto al punto y dice qué se eligió, sin guardar nada (guardar es
 // `campo`, que va al servidor); `elegido` dice qué entidad tiene elegida el lienzo (o que ya no tiene ninguna), y la
@@ -14,7 +14,7 @@
 // para probarlo solo (pruebas/lienzo.mjs).
 
 import type * as CE from '../../componentes/campo-editable';
-import * as fuente from '../../web/fuente';
+import { dibujar } from '../../web/markdown';
 
 /** Un punto de la página: donde se hizo clic, ya en sus coordenadas. */
 export interface Punto { x: number; y: number }
@@ -145,13 +145,13 @@ export const LOCALES = ['menu', 'abrir', 'instruccion', 'opciones', 'prosa', 'ed
 /** Lo más largo que se dibuja con `prosa`: un documento, no un volcado. */
 export const TOPE_PROSA = 2_000_000;
 
-/** Lo que pide `prosa` (`{markdown}`), dibujado como en el visor (web/fuente.ts: markdown-it sin HTML propio, los enlaces
+/** Lo que pide `prosa` (`{markdown}`), dibujado como en el visor (web/markdown.ts: markdown-it sin HTML propio, los enlaces
  *  sueltos como enlaces y sin el frontmatter); o por qué no se puede. */
 export function prosaDe(datos: unknown): { html: string } | string {
     const md = (datos as { markdown?: unknown } | null | undefined)?.markdown;
     if (typeof md !== 'string') return 'falta el markdown: {markdown}';
     if (md.length > TOPE_PROSA) return `el markdown es demasiado largo (${md.length}; hasta ${TOPE_PROSA})`;
-    return { html: fuente.dibujar(md) };
+    return { html: dibujar(md) };
 }
 
 /** La forma de una dirección (`tipo:id[@máquina]`), como la lee telar.objetos: el tipo en minúsculas y algo de id. */

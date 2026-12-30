@@ -1,8 +1,8 @@
 /* La franja de avisos (componentes/franja.ts): arriba de la barra de hilos, del alto de la barra de una pantalla
    (--pantalla-barra-alto, con su fondo y su línea abajo), así que su línea calza con la de la pantalla de al lado. Lo más
    grave en su color (--franja-c, por su nivel) y con su ícono; «+N», tenue. Tranquila, solo un texto tenue. A la
-   derecha, el ‹ que pliega la barra. Un clic en lo demás despliega la lista debajo, encima de lo demás: cada aviso con su ícono y lo que pasa en su color, y lo demás en el del
-   texto. La pone en la página web/franja.ts (en #barra, marco.css); el catálogo, en sus muestras. */
+   derecha, el ‹ que pliega la barra. Un clic en lo demás despliega la lista debajo, encima de lo demás: cada aviso con su ícono y lo que pasa en su color, sus datos en
+   filas (item.css) y su pie, el de una ventana (boton.css). La pone en la página web/franja.ts (en #barra, marco.css); el catálogo, en sus muestras. */
 
 /* los niveles: sin conexión rojo (y solo ella), una falla el de cuidado, un aviso el acento, una nota tenue */
 .nivel-conexion { --franja-c: var(--peligro); }
@@ -77,7 +77,8 @@
   max-width: calc(100vw - 2ch);
   max-height: calc(100vh - 8lh);
   overflow: auto;
-  padding: var(--e-1) 0;
+  /* abajo, el aire es de cada aviso: con pie no lleva, y las líneas de sus celdas llegan al borde */
+  padding: var(--e-1) 0 0;
   border: var(--borde);
   border-top: 0;
   color: var(--texto);
@@ -86,9 +87,11 @@
 }
 
 .franja-aviso {
-  padding: var(--e-1) var(--pantalla-margen);
+  padding: var(--e-1) 0;
 
   & + & { border-top: var(--borde); }
+  /* con pie, sin aire debajo: las líneas entre sus celdas llegan hasta la del aviso que sigue (boton.css) */
+  &:has(> .botonera) { padding-bottom: 0; }
 }
 
 /* su título: el ícono y lo que pasa, en su color; desde cuándo, tenue a la derecha. Si lleva a un lugar, se aprieta */
@@ -96,6 +99,7 @@
   display: flex;
   gap: var(--item-texto-sangria);
   align-items: baseline;
+  padding-inline: var(--pantalla-margen);
   color: var(--franja-c);
   text-decoration: none;
 }
@@ -104,28 +108,29 @@ a.franja-aviso-tit:hover .franja-aviso-texto { text-decoration: underline; }
 .franja-aviso-texto { flex: 1; min-width: 0; }
 .franja-cuando { flex: none; color: var(--texto-tenue); }
 
-/* lo de abajo, en la columna del texto (después de la ranura del ícono y su hueco) */
-.franja-aviso-det,
-.franja-aviso-hacer,
-.franja-aviso-acc { margin-left: calc(var(--item-ranura) + var(--item-texto-sangria)); }
-.franja-aviso-hacer { color: var(--texto-tenue); }
-.franja-que { color: var(--texto); }
-.franja-aviso-acc { display: flex; flex-wrap: wrap; gap: 0 var(--h-2); margin-top: var(--e-1); }
-.franja-boton { color: var(--acento); cursor: pointer; text-decoration: none; }
-.franja-boton:hover { text-decoration: underline; }
-.franja-boton.ir { color: var(--texto-tenue); }
+/* sus datos, filas de lista (item.css): el ícono en la columna del de la cabecera y el texto en la del suyo. Un dato largo
+   (el error de una fuente) baja a otra línea en vez de cortarse. La que no lleva a ninguna parte no se aprieta */
+.franja-dato {
+  padding-inline: var(--pantalla-margen);
+  white-space: normal;
+
+  &:not([data-accion]) { cursor: default; }
+  &:not([data-accion]):hover { background: none; }
+  & .item-texto { overflow-wrap: anywhere; }
+  & .item-fin { white-space: nowrap; }
+}
 .franja-vacia { padding: 0 var(--pantalla-margen); color: var(--texto-tenue); }
 
 /* en el teléfono, la lista de borde a borde y sin aire propio; en cada aviso, lo que se aprieta en el alto táctil (--tactil):
-   el título, de una línea, con su texto al medio (si se parte, crece), y la fila de las acciones, cada una un blanco de
-   ese alto. Lo de en medio (qué pasa, qué hacer) se lee: va como está. Sin acciones, abajo el mismo aire que arriba */
+   el título, de una línea, con su texto al medio (si se parte, crece), la fila que lleva a su lugar y las celdas del pie.
+   Los demás datos se leen: en el alto de la letra. Sin pie, abajo el mismo aire que arriba */
 .angosto {
   .franja-lista { width: 100%; max-width: none; padding: 0; border-inline: 0; }
-  .franja-aviso { padding: 0 var(--pantalla-margen); }
-  .franja-aviso:not(:has(.franja-aviso-acc)) { padding-bottom: var(--barra-pad-y); }
+  .franja-aviso { padding-top: 0; }
+  .franja-aviso:not(:has(> .botonera)) { padding-bottom: var(--barra-pad-y); }
   .franja-aviso-tit { box-sizing: border-box; min-height: var(--tactil); padding-block: var(--barra-pad-y); }
-  .franja-aviso-acc { margin-top: 0; }
-  .franja-boton { display: inline-flex; align-items: center; min-height: var(--tactil); }
+  .franja-dato:not([data-accion]) { padding-block: var(--e-1); line-height: inherit; }
+  .franja-aviso > .botonera > .boton { min-height: var(--tactil); }
 }
 
 /* el punto, donde la franja no se ve: dentro del botón que la muestra, después de lo suyo */

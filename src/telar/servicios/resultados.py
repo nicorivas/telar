@@ -157,7 +157,8 @@ def comentar(ctx, clave: str, dia: str, texto: str) -> Comentario:
 
 def agregar(ctx, clave: str, pasadas: list, *, saltar_repetidas: bool = False, nombres: list | None = None) -> Agregadas:
     """Agregar pasadas a su registro. La que entrega quien la corrió (no una importada, `saltar_repetidas`) va además con lo
-    que telar sabe de ella: quién la corre y las decisiones que planteó (telar.pasadas_decisiones.completar)."""
+    que telar sabe de ella: quién la corre y las decisiones que planteó (telar.pasadas_decisiones.completar). La
+    cobertura la pone la máquina donde vive el registro (telar.pasadas)."""
     from telar import pasadas as mod
     from telar import pasadas_decisiones
     from telar import resultados
@@ -165,7 +166,7 @@ def agregar(ctx, clave: str, pasadas: list, *, saltar_repetidas: bool = False, n
     declarado = resultados.declarado(ctx.config, clave)
     if not saltar_repetidas and declarado is not None:
         pasadas = [pasadas_decisiones.completar(ctx.config, declarado.pasadas, p) for p in pasadas]
-    return Agregadas(**mod.agregar(ctx.config, clave, pasadas, saltar_repetidas=saltar_repetidas, nombres=nombres))
+    return Agregadas(**mod.agregar(ctx.config, clave, pasadas, saltar_repetidas=saltar_repetidas, nombres=nombres, ctx=ctx))
 
 
 def sin_ver(ctx, clave: str) -> SinVer:
