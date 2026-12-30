@@ -131,6 +131,8 @@ jobs:
       - run: npm run prueba:mundos
       - run: npm run prueba:horario
       - run: npm run prueba:modos-mundo
+      - run: npm run prueba:mundo-mirado
+      - run: npm run prueba:terminal-fondo
       - run: npm run prueba:listas
       - run: npm run prueba:proyectos-pestanas
       - run: npm run prueba:tablero-campo

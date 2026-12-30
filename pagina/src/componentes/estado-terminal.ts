@@ -90,7 +90,7 @@ export const PORQUE: Record<CasoFalla, string> = {
 
 /** Lo que dijo telar al no poder abrirla, corto y sin el nombre del hilo (va arriba): «no hay un hilo «Faro»» no
  *  dice nada nuevo; «telar: «Faro» no tiene ventana» pasa a «no tiene ventana». */
-export function porqueCorto(motivo: string, hilo: string): string {
+export function porqueCorto(motivo: string, hilo: string, tope = 160): string {
     let t = motivo.trim().replace(/^telar:\s*/, '');
     if (hilo) {
         // el nombre entre comillas (suelto podría ser una palabra cualquiera), con lo que lo une al resto: «el hilo», «de»,
@@ -100,7 +100,18 @@ export function porqueCorto(motivo: string, hilo: string): string {
             .replace(new RegExp(`\\s*(de |del hilo |el hilo )?${n}`, 'g'), '');
     }
     t = t.replace(/\s+/g, ' ').trim();
-    return t.length > 160 ? `${t.slice(0, 159).trimEnd()}…` : t;
+    return t.length > tope ? `${t.slice(0, tope - 1).trimEnd()}…` : t;
+}
+
+/** Por qué se cerró una terminal: la razón del cierre o, si no trae, la última línea que salió por ella (`cola`). La razón
+ *  de un WebSocket lleva 123 bytes: si llegó cortada («…») y esa línea es la misma, va la línea, entera. */
+export function motivoDelCierre(razon: string, cola: string): string {
+    // eslint-disable-next-line no-control-regex
+    const lineas = cola.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+    const ultima = (lineas.pop() ?? '').replace(/^telar: /, '');
+    const dada = razon.replace(/^telar: /, '');
+    const cortada = dada.endsWith('…') && ultima.startsWith(dada.slice(0, -1));
+    return (cortada ? ultima : dada || ultima) || 'la terminal se cerró al abrirse';
 }
 
 /** Si lo que dijo telar es que el hilo no existe (`telar mirar`: «no hay un hilo «X»»). */

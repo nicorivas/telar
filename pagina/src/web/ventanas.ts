@@ -123,6 +123,13 @@ export class Vigia {
         void this.revisar();
     }
 
+    /** Si se le puede quitar la pantalla a la persona ahora (`puedeTomar`, con las teclas que esta vigía escucha): nadie
+     *  escribió hace poco y el foco no está en un campo ni en la terminal. Lo usa también el cambio de mundo por horario,
+     *  antes de pasar a lo que se miraba en el mundo nuevo (navegador/app.ts). */
+    quieta(): boolean {
+        return puedeTomar(this.doc.activeElement, this.ultimaTecla, this.d.ahora(), this.t.quieto, this.doc);
+    }
+
     /** Si está en silencio, y por qué («no molestar», «en reunión»); "" si no. */
     enSilencio(): string {
         return this.silencio.a_mano ? 'no molestar' : this.d.reunion() ? this.d.reunion() : '';

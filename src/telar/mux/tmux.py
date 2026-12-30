@@ -138,7 +138,7 @@ def entorno_limpio() -> dict[str, str]:
 ABREN = ("new-session", "new-window", "split-window")
 
 #: Los ganchos con que tmux le cuenta a telar que la persona cambió de tab (`Tmux.ganchos`): la ventana de la sesión
-#: cambió, o un cliente llegó a ella. Son de la sesión del telar, no globales: las vistas (`ver-…`, agrupadas con ella)
+#: cambió, o un cliente llegó a ella. Son de la sesión del telar, no globales: las vistas (`ver-…`)
 #: y las sesiones de prueba no los tienen.
 GANCHOS_FOCO = ("session-window-changed", "client-session-changed", "client-attached")
 
@@ -645,6 +645,10 @@ class Tmux(MultiplexorBase):
 
     def _queja(self, args: Sequence[str], stderr: str) -> ErrorDeMux:
         """Traduce la queja de tmux al error que corresponde, sin perder lo que dijo."""
+        from telar import pseudoterminales
+
+        if sin := pseudoterminales.falla(stderr or ""):
+            return ErrorDeMux(sin)
         renglones = [r for r in (stderr or "").splitlines() if r.strip()]
         detalle = renglones[-1].strip() if renglones else "sin detalle"
         pedido = " ".join(args)

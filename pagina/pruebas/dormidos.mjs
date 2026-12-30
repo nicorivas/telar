@@ -314,6 +314,15 @@ assert.equal(m.alMostrar, undefined, 'el Mirador ya no despierta a nadie al most
     assert.equal(E.porqueCorto('no pude abrir la terminal de «Faro» en servidor', 'Faro'), 'no pude abrir la terminal en servidor');
     assert.equal(E.porqueCorto('el telar de servidor no contesta', 'telar'), 'el telar de servidor no contesta', 'suelto, el nombre no se toca');
     assert.ok(E.porqueCorto('x'.repeat(400), 'Faro').length <= 160, 'largo: cortado');
+    // la razón de un cierre no lleva más de 123 bytes: cortada, se completa con lo que salió por la terminal
+    const larga = `esta máquina se quedó sin terminales: 511 de 511 en uso. ${'x'.repeat(200)}`;
+    const razon = `${larga.slice(0, 110)}…`;
+    assert.equal(E.motivoDelCierre(razon, `antes\r\ntelar: ${larga}\r\n`), larga, 'cortada: entera, de la terminal');
+    assert.equal(E.motivoDelCierre(razon, 'otra cosa\r\n'), razon, 'lo que salió es otra cosa: la razón');
+    assert.equal(E.motivoDelCierre('telar: «Faro» no tiene ventana', 'otra cosa'), '«Faro» no tiene ventana');
+    assert.equal(E.motivoDelCierre('', '\x1b[1mtelar: algo\x1b[0m\r\n'), 'algo', 'sin razón: lo último que salió');
+    assert.ok(E.motivoDelCierre('', ''));
+    assert.ok(E.porqueCorto(larga, 'Faro', 600).endsWith('x'), 'con más tope, entera');
 
     // cada caso: la primera línea, la segunda sin el nombre, y sus botones
     const ver = p => {

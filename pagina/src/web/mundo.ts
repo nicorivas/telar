@@ -10,6 +10,11 @@
 //
 // Lo sin clasificar (una cosa cuyo `mundo` es "") se ve en todos los mundos: esconderlo sería perder lo que espera sin
 // que se note. Sin `[mundos]`, nada se filtra y la cabecera no muestra nada.
+//
+// Cada mundo recuerda además lo que se miraba en él (el hilo y su vista, o el dashboard y su pestaña), en este navegador:
+// al volver a un mundo, la página pasa a eso, y no se queda en lo del otro (componentes/mundo-mirado.ts, y quien lo
+// aplica, navegador/app.ts). Lo que cambia por horario no le quita la pantalla a quien escribe: espera a que quede quieta.
+// `porLaPersona` dice si el cambio que se avisa lo hizo la persona aquí (entonces, al tiro).
 
 import * as cli from '../cli';
 import { modelo } from '../modelo';
@@ -58,7 +63,8 @@ export const interlocutores = (): string[] => mundos.filter(m => !actual.mundo |
 
 /** Si una cosa de ese mundo se ve con el puesto: lo suyo y lo sin clasificar (undefined o ""); con ambos, todo. Rige en
  *  toda la página y en todos los modos: lo de otro mundo no se ve, no se cuenta y no se nombra, tampoco buscándolo. Para
- *  verlo se cambia el mundo, o se pone ambos. (Lo que la persona abrió, el hilo que mira, no se esconde: vistas/hilos.ts) */
+ *  verlo se cambia el mundo, o se pone ambos. (Lo que la persona abrió, el hilo que mira, no se esconde: vistas/hilos.ts;
+ *  al cambiar de mundo, la página pasa a lo que se miraba en el nuevo y deja lo de otro: navegador/app.ts) */
 export function seVe(de: string | undefined): boolean {
     return !mundos.length || !actual.mundo || !de || de === actual.mundo;
 }
@@ -110,19 +116,30 @@ function aplicar(siempre = false): void {
     for (const f of oyentes) f();
 }
 
+/** mientras se avisa un cambio que hizo la persona en esta página (poner, volver al horario) */
+let porGesto = false;
+/** Si el cambio que se está avisando lo hizo la persona aquí (la banda, ⌥⇧0, la ventana o la pantalla de mundos, un modo
+ *  que pone su mundo), y no el horario, otra pestaña u otra máquina: lo que se mira cambia al tiro, sin esperar a que
+ *  nadie escriba (navegador/app.ts). */
+export const porLaPersona = (): boolean => porGesto;
+function aplicarPorGesto(): void {
+    porGesto = true;
+    try { aplicar(true); } finally { porGesto = false; }
+}
+
 /** Elegir uno a mano (`""`: ambos): dura hasta el próximo cambio del horario. */
 export function poner(clave: string): void {
     if (clave && !mundos.some(m => m.clave === clave)) return;
     aMano = { mundo: clave, desde: Date.now() };
     guardarLocal(aMano);
-    aplicar(true);
+    aplicarPorGesto();
 }
 
 /** Soltar lo de a mano: rige el horario. */
 export function volverAlHorario(): void {
     aMano = null;
     guardarLocal(null);
-    aplicar(true);
+    aplicarPorGesto();
 }
 
 /** El siguiente (⌥⇧0): cada mundo, después ambos, y de vuelta al horario. */

@@ -83,6 +83,8 @@
     "prueba:leer-ficha": "node pruebas/leer-ficha.mjs",
     "prueba:temas": "node pruebas/temas.mjs",
     "prueba:modos-mundo": "node pruebas/modos-mundo.mjs",
+    "prueba:mundo-mirado": "node pruebas/mundo-mirado.mjs",
+    "prueba:terminal-fondo": "node pruebas/terminal-fondo.mjs",
     "prueba:listas": "node pruebas/listas.mjs",
     "prueba:proyectos-pestanas": "node pruebas/proyectos-pestanas.mjs",
     "prueba:productos-lista": "node pruebas/productos-lista.mjs",

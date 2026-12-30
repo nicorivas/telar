@@ -121,6 +121,11 @@ preguntas.
      desplegada; una configuración que todavía la nombra (`ahora` en `[dashboard] orden` u `ocultas`, en las `filas` de
      un modo, un bloque con `dentro = "ahora"`) se lee igual, no cuenta (el bloque se deja fuera), y `telar doctor` lo
      avisa. Foco sigue, por decidir.
+   - **Cada mundo recuerda lo que se miraba en él** (30-dic-2026, lo pidió la persona: al volver a un mundo, que la
+     página pase a lo último que estaba abierto ahí, no que se quede en lo del otro). El hilo en su vista o el dashboard
+     en su pestaña, uno por mundo y ambos, en el navegador; le gana a la vista del modo que trae el mundo. Lo que ya no
+     se puede mostrar, o lo de otro mundo la primera vez, deja el dashboard en la vista del modo; el cambio por horario
+     espera a que nadie escriba ([../configuracion.md](../configuracion.md), `[mundos]`; `componentes/mundo-mirado.ts`).
 3. **Táctica**. Pide prototipo. Absorbe «ahora», foco de tareas y «te esperan»: Decidir con lotes y tope, Hacer con
    tope, el número único y la línea del día.
    - **Prototipo** (17-nov): `/componentes#tactica`, con datos inventados; tres disposiciones (en columna, lado a lado,

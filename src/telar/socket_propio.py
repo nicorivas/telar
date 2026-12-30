@@ -316,7 +316,7 @@ class Foto:
     cuando: str
     servidores_viejos: list[int] = field(default_factory=list)
     ventanas: list[Ventana] = field(default_factory=list)
-    #: las otras sesiones del servidor viejo (no las vistas agrupadas): (nombre, ventanas); no se reviven
+    #: las otras sesiones del servidor viejo (no las que miran una ventana del telar): (nombre, ventanas); no se reviven
     otras: list[list] = field(default_factory=list)
     #: el entorno global del servidor viejo (lo que no es una marca), para el nuevo
     entorno: dict = field(default_factory=dict)
@@ -406,13 +406,16 @@ def anotar(config, viejo: Path, nueva: str) -> Foto:
 
 
 def _otras_sesiones(principal: str) -> list[list]:
-    """Las sesiones del servidor que no son la del telar ni una vista agrupada con ella: (nombre, ventanas)."""
+    """Las sesiones del servidor que no son la del telar ni una que mira una ventana suya: (nombre, ventanas)."""
+    from telar import movil
+
     sep = mod_tmux.SEP
     r = mod_tmux.correr(["list-sessions", "-F", sep.join(["#{session_name}", "#{session_windows}", "#{session_group}"])])
     salida = []
     for renglon in mod_tmux._descamuflar(r.stdout).splitlines() if r.returncode == 0 else []:
         partes = renglon.split(sep)
-        if len(partes) != 3 or partes[0] == principal or partes[2] == principal:
+        if len(partes) != 3 or partes[0] == principal or partes[2] == principal \
+                or partes[0].startswith((movil.PREFIJO, movil.PREFIJO_VER)):
             continue
         salida.append([partes[0], int(partes[1]) if partes[1].isdigit() else 0])
     return salida

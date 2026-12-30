@@ -81,6 +81,7 @@ def main(argv: list[str], ctx) -> int:
     revisiones += _hilos_por_unidad(ctx)
     revisiones += _sin_proyecto(ctx)
     revisiones += _version_mux(ctx)
+    revisiones += _terminales()
     revisiones += _disco_frenado()
     revisiones += _https_delante()
     revisiones += _ganchos_vivos(ctx)
@@ -1506,6 +1507,28 @@ def _partes(v: str) -> tuple[int, ...]:
     import re as _re
 
     return tuple(int(p) for p in _re.findall(r"\d+", v)[:3])
+
+
+def _terminales() -> list[dict]:
+    """Las terminales de la máquina (telar.pseudoterminales): al acabarse, tmux no abre ventanas y la página no muestra
+    ninguna. De quién son se pregunta solo si van quedando pocas. Aparte, los shells que quedaron vivos sin su ventana,
+    que ocupan una cada uno (un telar de antes los dejaba al mirar un hilo: `movil.ordenes_ver`)."""
+    from telar import pseudoterminales as pt
+
+    u = pt.uso()
+    if u is None:
+        return []
+    cuantas = f"{u.en_uso} de {u.tope} en uso"
+    sueltos = pt.sueltos()
+    fuga = [_r("terminales", AVISO, f"{len(sueltos)} shells siguen vivos sin su ventana, y cada uno ocupa una terminal",
+               f"no corre nada en ellos; se cierran con: kill -HUP {' '.join(map(str, sueltos))}")] \
+        if len(sueltos) >= pt.MUCHOS_SUELTOS else []
+    if u.parte < pt.UMBRAL:
+        return [_r("terminales", OK, cuantas), *fuga]
+    tienen = pt.quienes(pt.programas())
+    return [_r("terminales", FALLA if u.en_uso >= u.tope else AVISO,
+               f"{cuantas}{f'; las que más tienen: {tienen}' if tienen else ''}. Sin terminales no se abre ninguna ventana",
+               pt.que_hacer(u)), *fuga]
 
 
 def _disco_frenado() -> list[dict]:

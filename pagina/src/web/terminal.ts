@@ -35,7 +35,7 @@ import type { RutasVista, Vista } from './vistas-hilo';
 import { boton, cancelar } from '../componentes/boton';
 import { fueraDe, fueraDeLinea, type MaquinaAlcance } from './alcance';
 import * as respuestas from './respuestas';
-import { diceNoExiste, porqueCorto, type PropsFalla } from '../componentes/estado-terminal';
+import { diceNoExiste, motivoDelCierre, porqueCorto, type PropsFalla } from '../componentes/estado-terminal';
 import { ponerFalla, type AccionesFalla, type ModalFalla } from './terminal-falla';
 import { dondeVive, type Donde } from './donde-vive';
 import { teclasDeBotones } from './botonera';
@@ -90,6 +90,7 @@ export function montar(raiz: HTMLElement, rutas: RutasVista): Vista {
     let deshacer: (() => void)[] = [];
     let term: Terminal | undefined, eco: ReturnType<typeof conEco> | undefined, dormido: ModalDormido | undefined;
     let falla: (() => ModalFalla | undefined) | undefined;
+    let reanudar: (() => void) | undefined;
     // la hoja «comentarios» dice, mientras se ve la terminal, dónde se comenta (web/respuestas.ts)
     respuestas.registrar(rutas.hilo, rutas.maquina ?? '', { vista: 'term', texto: () => null, conversacion: () => '',
         visible: () => !raiz.hidden && raiz.isConnected, comenta: () => false });
@@ -98,6 +99,8 @@ export function montar(raiz: HTMLElement, rutas: RutasVista): Vista {
             respuestas.avisar(rutas.hilo, rutas.maquina ?? '');
             if (!term) return;
             window.__terminal = term; window.__eco = eco;
+            // la que quedó en pausa porque su hilo dejó de abrir mientras no se miraba: ahora sí, a ver dónde está
+            reanudar?.();
             // dormido, el foco va al botón de su modal (web/dormido.ts): lo de abajo es su ventana que espera
             if (dormido?.visible()) { dormido.enfocar(); return; }
             // lo mismo con el de una falla (web/terminal-falla.ts): su botón primero
@@ -115,7 +118,7 @@ export function montar(raiz: HTMLElement, rutas: RutasVista): Vista {
     cargarXterm().then(() => {
         if (cerrada) return;
         const t = arrancar(raiz, rutas);
-        term = t.term; eco = t.eco; deshacer = t.deshacer; dormido = t.dormido; falla = t.falla;
+        term = t.term; eco = t.eco; deshacer = t.deshacer; dormido = t.dormido; falla = t.falla; reanudar = t.reanudar;
         if (!raiz.hidden) vista.mostrada?.();
     }, e => {
         raiz.querySelector('.t')!.textContent = `telar: ${(e as Error).message}`;
@@ -134,7 +137,7 @@ export function textoOsc52(datos: string): string | undefined {
 /** La terminal ya con xterm cargado: su tamaño, su conexión, la caja de abajo y el fondo. Devuelve lo que hay
  *  que deshacer al cerrarla. */
 function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: ReturnType<typeof conEco>; deshacer: (() => void)[]; dormido?: ModalDormido;
-    falla: () => ModalFalla | undefined } {
+    falla: () => ModalFalla | undefined; reanudar: () => void } {
     const deshacer: (() => void)[] = [];
     const escuchar = (donde: EventTarget, evento: string, f: () => void) => {
         donde.addEventListener(evento, f);
@@ -350,6 +353,21 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
     /** Lo que se mira, como lo nombra la página: «Faro», o «rem:servidor:Faro». */
     const que = maquina ? `rem:${maquina}:${hilo}` : hilo;
     const reintentar = () => { quitarAviso(); intento = 0; rapidas = 0; conectar(); };
+    // solo la terminal que se mira lleva la página a otra parte. Una de fondo (la página guarda las de los últimos hilos,
+    // navegador/app.ts, `TOPE`) que ya no abre queda en pausa: sin reconectar ni preguntar, hasta que se la muestre. Ahí se
+    // conecta de nuevo, y si su hilo ya no está, se sigue como siempre. (En el teléfono, detrás de la lista tampoco se mira)
+    let pausada = false;
+    const seMira = () => !raiz.hidden && raiz.getClientRects().length > 0;
+    const pausar = () => { pausada = true; clearTimeout(pendiente); pendiente = 0; };
+    const reanudar = () => {
+        if (!pausada || cerrada) return;
+        pausada = false; esperandoVentana = reintentosAqui = 0;
+        term.reset(); eco.reiniciar();
+        reintentar();
+    };
+    /** Llevar la página adonde está el hilo. Esta queda en pausa (después de ir: si se quedó en esta misma, no se repite),
+     *  por si se vuelve a ella: uno archivado que se retoma. */
+    const irse = (orden: string, a: string) => { void ui.orden(orden, a).then(pausar); };
     /** Poner el modal (o cambiar el que hay), con el hilo que sigue en la lista para la salida. */
     const ponerAviso = async (p: Omit<PropsFalla, 'hilo' | 'siguiente'>, acciones: Omit<AccionesFalla, 'salir'>) => {
         const siguiente = (await ui.orden('telar.vecino', que).catch(() => undefined)) as string | undefined;
@@ -378,6 +396,7 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         pendiente = window.setTimeout(conectar, ms);
     };
     const mostrarFalla = async (motivo: string) => {
+        if (!seMira()) { pausar(); return; }
         // la página misma lo está cerrando (su ✕, el ⋯): no es una falla, es lo que se pidió; al terminar se pasa a otro
         if ((modelo.saliendo.get(hilo)?.hasta ?? 0) > Date.now()) { esperar(`«${hilo}» se está cerrando…`, 2000); return; }
         let donde: Donde | undefined;
@@ -387,12 +406,13 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         if (esperandoVentana < 30) {
             const d = donde = await dondeAhora();
             if (cerrada) return;
+            if (!seMira()) { pausar(); return; }   // se pasó a otra cosa mientras se averiguaba
             // abierto aquí con su ventana (recién llegó, o fue un tropiezo): la de aquí; si se miraba en otra, se pasa a esta
-            if (d.a === 'aqui' && maquina) { cerrada = true; void ui.orden('telar.ir', hilo); return; }
+            if (d.a === 'aqui' && maquina) { irse('telar.ir', hilo); return; }
             // (unas pocas veces: si sigue sin abrir, la falla es otra y se dice abajo)
             if (d.a === 'aqui' && reintentosAqui < 3) { reintentosAqui++; esperar(`«${hilo}» está abierto aquí: conectándose…`, 1200); return; }
             // vive en otra máquina: allá (si es la que se miraba, la falla es de allá: se dice abajo)
-            if (d.a === 'alla' && d.maquina !== maquina) { cerrada = true; void ui.orden('telar.irRemoto', `${d.maquina}|${hilo}`); return; }
+            if (d.a === 'alla' && d.maquina !== maquina) { irse('telar.irRemoto', `${d.maquina}|${hilo}`); return; }
             // un hilo de otra máquina sin su ventana de aquí (la que corre la conexión con allá): se cayó y el nodo la
             // reabre en su vuelta; allá todavía lo tiene. Se espera, en vez de dar por fallado algo que se arregla solo
             if (d.a === 'espejo' && !maquina) { esperar(`«${hilo}» vive en ${d.maquina} y su ventana de aquí se está reabriendo: esperándola…`); return; }
@@ -405,7 +425,7 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
                 if (!modelo.porNombre(hilo)?.archivado && reintentosAqui < 2) {
                     reintentosAqui++; esperar(`«${hilo}» no tiene ventana aquí: esperando un momento, por si se está abriendo…`, 2000); return;
                 }
-                cerrada = true; void ui.orden('telar.ir', hilo); return;
+                irse('telar.ir', hilo); return;
             }
         }
         quitarAviso();
@@ -421,7 +441,7 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         const porque = noExiste
             ? (enArchivo ? 'está en el archivo: se cerró guardando su conversación'
                 : maquina ? `ya no está en la lista de ${maquina}` : '')
-            : `${maquina ? `en ${maquina}: ` : ''}${porqueCorto(motivo, hilo)}`;
+            : `${maquina ? `en ${maquina}: ` : ''}${porqueCorto(motivo, hilo, 600)}`;
         await ponerAviso({ caso: noExiste ? 'no-existe' : 'no-abre', porque, retomar: enArchivo, reintentar: !noExiste },
             { reintentar, retomar: () => { quitarAviso(); void ui.orden('telar.retomar', hilo); } });
     };
@@ -451,7 +471,7 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
     const luego = (f: () => void) => { if (simulada > 0) setTimeout(f, simulada / 2); else f(); };
     const conectar = () => {
         clearTimeout(pendiente); pendiente = 0;
-        if (cerrada || (ws && ws.readyState <= 1)) return;
+        if (cerrada || pausada || (ws && ws.readyState <= 1)) return;
         const nuevo = new WebSocket(direccion());
         ws = nuevo;
         nuevo.onopen = () => {
@@ -464,7 +484,7 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         };
         nuevo.onmessage = e => {
             const d = e.data as string;
-            if (Date.now() - abierta < 3000) cola = (cola + d).slice(-600);
+            cola = (cola + d).slice(-2000);
             luego(() => eco.escribir(d));
         };
         nuevo.onclose = e => {
@@ -473,10 +493,8 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
             rapidas = breve ? rapidas + 1 : 0;
             if (e.code === 4001 || rapidas >= 2) {
                 conectada = false;
-                // eslint-disable-next-line no-control-regex
-                const ultima = cola.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n/).map(x => x.trim()).filter(Boolean).pop() ?? '';
                 yaVolvio();
-                void mostrarFalla((e.reason || ultima || 'la terminal se cerró al abrirse').replace(/^telar: /, ''));
+                void mostrarFalla(motivoDelCierre(e.reason, cola));
                 return;
             }
             // la primera vez que se cierra al tiro no se dice nada: si vuelve a pasar es una falla, no un corte
@@ -488,6 +506,8 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
     conectar();
     deshacer.push(() => { cerrada = true; clearTimeout(pendiente); ws?.close(); ws = null; quitarAviso(); yaVolvio(); });
     escuchar(document, 'visibilitychange', () => { if (!document.hidden && !conectada && !aviso) { intento = 0; conectar(); } });
+    // del teléfono a la pantalla ancha, lo que estaba detrás de la lista queda a la vista sin pasar por `mostrada`
+    escuchar(window, 'resize', () => { if (pausada) window.setTimeout(() => { if (seMira()) reanudar(); }, 300); });
     escuchar(window, 'online', () => { if (!conectada && !aviso) { intento = 0; conectar(); } });
     const teclear = (d: string) => { luego(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ d })); }); };
     term.onData(d => { eco.tecleado(d); teclear(d); });
@@ -558,7 +578,7 @@ function arrancar(raiz: HTMLElement, rutas: RutasVista): { term: Terminal; eco: 
         angosto: () => document.body.classList.contains('angosto'),
     });
     deshacer.push(() => dormido?.cerrar());
-    return { term, eco, deshacer, dormido, falla: () => aviso };
+    return { term, eco, deshacer, dormido, falla: () => aviso, reanudar };
 }
 
 /** Lo que se arrastra a la vista y se suelta. Si el arrastre trae la ruta, se usa; si no, se pregunta y se sube;

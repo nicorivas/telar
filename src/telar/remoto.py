@@ -5,7 +5,7 @@ hilo de esa máquina. Aquí, una ventana local que corre
 
     mosh usuario@servidor -- bash -lc '<guion_ver>'
 
-y el guion se engancha a una sesión agrupada con la de allá, fija en esa ventana (ver
+y el guion se engancha a una sesión propia que tiene enlazada esa ventana y ninguna otra (ver
 `telar.movil.ordenes_ver`): cada máquina que mira elige su ventana sin mover la de las demás.
 Crear el hilo es un paso aparte, por ssh, que devuelve su dirección.
 
@@ -232,8 +232,9 @@ def guion_ver(direccion: str, nombre: str) -> str:
         "if ! tmux has-session -t \"=$v\" 2>/dev/null; then "
         f"if [ \"$(tmux display -p -t \"$w\" '#{{{movil.OPCION_ID}}}' 2>/dev/null)\" != {marca} ]; then "
         f"echo «{n}» ya no está allá; sleep 5; exit 1; fi; "
-        "g=$(tmux display -p -t \"$w\" '#{session_name}'); "
-        "tmux new-session -d -t \"=$g\" -s \"$v\" && tmux select-window -t \"=$v:$w\" && "
+        # la ventana enlazada, sin agrupar: ver movil.ordenes_ver, que dice por qué
+        "tmux has-session -t \"$w\" \\; new-session -d -s \"$v\" sleep 1 \\; link-window -s \"$w\" -t \"=$v:\" "
+        "\\; kill-window -a -t \"=$v:$w\" && "
         f"tmux set-hook -t \"=$v:\" session-window-changed {shlex.quote(hook)} || "
         f"{{ tmux kill-session -t \"=$v\" 2>/dev/null; echo no pude mirar «{n}»; sleep 5; exit 1; }}; fi",
         "exec tmux attach-session -t \"=$v\" \\; set-option -t \"=$v:\" destroy-unattached on",

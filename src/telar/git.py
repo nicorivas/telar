@@ -15,23 +15,23 @@ con cosas a medio hacer. Lo que aquí se hace parte de eso:
   resultado es un `fallo`, `hook` dice cuál fue y `detalle` trae lo que dijo; y el índice vuelve a como estaba, para
   que lo rechazado no quede puesto en él y frene el commit de otro o se cuele ahí. `sin_hook` es el `--no-verify` de
   git.
-- **Integrar sin pisar lo ajeno.** Si lo que llega del remoto no toca un archivo sin commitear de aquí, se
-  rebasa: lo sin commitear se aparta antes a un stash con una marca propia y se devuelve después, y no
-  puede chocar, porque nada de lo apartado cambió allá. Si el rebase choca con lo propio, se aborta y el
-  commit queda local.
+- **Integrar sin sacar del árbol lo ajeno.** Si lo que llega del remoto no toca un archivo sin commitear de aquí, se
+  rebasa, pero en la base de objetos (`_rebasar_aparte`): cada commit propio se reaplica con `git merge-tree` contra la
+  nueva base y `git commit-tree`, con su autor, su fecha de autor y su mensaje, sin tocar el árbol, el índice ni la
+  rama. Recién con la nueva punta hecha se mueve la rama (`_mover`): como un `git checkout` de una punta a la otra
+  (`read-tree -m -u`), bajo el `index.lock`, que cambia solo los archivos que difieren entre las dos y deja en el árbol
+  y en el índice, tal cual, lo sin commitear de otros. Nada se aparta, así que nadie escribe nunca sobre el contenido de
+  HEAD mientras se integra. Si el rebase choca con lo propio, no se movió nada y el commit queda local.
 - **Subir lo propio no depende de lo sucio ajeno.** Si lo que llega toca un archivo sin commitear de aquí (de
-  otro), o no se pudo apartar, no se integra: se sube **aparte** (`_juntar_aparte`). El merge de lo de arriba con
+  otro), o alguien escribió uno de los que cambian entre la revisión y el movimiento, o no se pudo tomar el índice, no
+  se integra: se sube **aparte** (`_juntar_aparte`). El merge de lo de arriba con
   la rama de aquí se calcula en la base de objetos (`git merge-tree`), se commitea ahí (`git commit-tree`, con los
   dos de padres) y se sube ese commit. No toca el árbol, el índice ni la rama de aquí, así que tampoco necesita el
   `index.lock`. Los hash de aquí siguen valiendo y la copia queda atrás, no divergida: se pone al día por el camino
   de siempre cuando lo sucio ya no estorbe. Si el merge choca, el commit queda local y se dice en qué archivos.
-- **Lo apartado vuelve, o se dice.** No con `rebase --autostash`: si no puede devolver lo que guardó,
-  git lo deja en la lista de stash, lo avisa por stderr y sale con 0, y un `telar commit` lo daba por
-  subido con los cambios de otros fuera del árbol. Le basta que otro proceso tenga tomado el
-  `index.lock` en ese instante (cualquier `git status` de otro hilo lo toma). Aquí se devuelve con
-  `stash apply`, reintentando mientras ninguno de esos archivos tenga cambios nuevos; si alguien
-  escribió uno mientras tanto, o no hay caso, no se sube: el resultado es `apartado` y dice qué stash,
-  qué archivos y cómo devolverlos.
+- **Los stash de antes se siguen diciendo.** Antes, integrar apartaba lo sin commitear a un stash mientras
+  rebasaba, y si no podía devolverlo el resultado era `apartado`. Ya no pasa, pero lo que quedó así en `commits.log`
+  lo siguen diciendo `sin_resolver`, `motivo_corto` y `telar doctor`, con cómo devolverlo.
 - **Reintentar las carreras.** Un push que falla porque otro subió en el mismo segundo («is at … but
   expected …», «fetch first») se reintenta con espera, trayendo e integrando antes de cada intento.
 - **De a uno por repositorio** (un candado en el directorio común de git, que comparten los worktrees),
@@ -46,6 +46,7 @@ import fcntl
 from contextlib import contextmanager
 import json
 import os
+import re
 import subprocess
 import time
 from dataclasses import asdict, dataclass, field
@@ -59,8 +60,8 @@ __all__ = ["Resultado", "commitear", "subir", "al_dia", "repositorio", "anotar",
 CARRERA = ("fetch first", "non-fast-forward", "but expected", "stale info", "cannot lock ref",
            "failed to update ref", "rejected")
 ESPERAS = (1.0, 3.0, 8.0)
-#: entre los intentos de devolver lo apartado: lo que tarda otro en soltar el `index.lock`
-ESPERAS_DEVOLVER = (0.2, 0.5, 1.0, 2.0)
+#: entre los intentos de tomar el `index.lock`: lo que tarda otro en soltarlo
+ESPERAS_INDICE = (0.2, 0.5, 1.0, 2.0)
 #: cuánto se espera a un commit o a un push, que corren los hooks del repositorio (uno puede correr pruebas)
 PLAZO_HOOK = 600.0
 #: los que pueden rechazar un commit
@@ -73,7 +74,10 @@ TOPE_ARRASTRADOS = 50
 COLA_DEL_REGISTRO = 1_000_000
 #: por qué no integra `_integrar` cuando lo que estorba es lo sin commitear de otros: ahí se sube aparte
 PISARIA = "lo que llega toca archivos sin commitear de aquí"
-NO_APARTA = "no pude apartar lo sin commitear para integrar"
+NO_MUEVE = "no pude poner al día el árbol para integrar"
+#: lo que dice `read-tree -m -u` cuando poner al día el árbol pisaría algo de aquí: un archivo cambiado, en el índice o sin
+#: rastrear
+PISARIA_GIT = ("not uptodate", "would be overwritten", "would be lost")
 CHOCA = "choca con lo de arriba en"
 SIN_ARRIBA = "la rama no tiene una de arriba: queda local"
 
@@ -89,9 +93,9 @@ class Resultado:
     subido: bool = False      # la rama quedó arriba (puede ser sin un commit nuevo: ver `subidos`)
     subidos: int = 0          # cuántos commits llegaron arriba en esta pasada (0: ya estaba al día)
     intentos: int = 0
-    estado: str = ""          # commiteado | subido | nada | choque | apartado | fallo
+    estado: str = ""          # commiteado | subido | nada | choque | fallo (y `apartado`, en registros de antes)
     detalle: str = ""
-    stash: str = ""           # con `apartado`: el stash donde quedó lo sin commitear de otros
+    stash: str = ""           # con `apartado` (de antes): el stash donde quedó lo sin commitear de otros
     apartados: list[str] = field(default_factory=list)  # y sus archivos
     hook: str = ""            # con `fallo`: el hook del repositorio que lo rechazó (pre-commit, pre-push…)
     como: str = ""            # con `subido`: `aparte` si subió en un merge hecho sin tocar el árbol (la copia queda atrás)
@@ -101,16 +105,6 @@ class Resultado:
 
     def json(self) -> dict:
         return asdict(self)
-
-
-@dataclass(slots=True)
-class Apartado:
-    """Lo sin commitear que se sacó del árbol para rebasar: el stash, sus archivos y, si no volvió, por qué."""
-
-    oid: str
-    archivos: list[str]
-    error: str = ""
-    pisados: list[str] = field(default_factory=list)  # los que alguien escribió mientras estaban afuera
 
 
 def _git(repo: Path, *args: str, timeout: float = 60) -> subprocess.CompletedProcess:
@@ -269,7 +263,7 @@ def _entradas(repo: Path, rutas: list[str]) -> bytes:
 def _devolver_indice(repo: Path, rutas: list[str], antes: bytes) -> bool:
     """Deja el índice de esas rutas como en `antes` (`_entradas`), sin tocar las demás ni el árbol. Reintenta si otro
     tiene el `index.lock`. False si no se pudo."""
-    for espera in (*ESPERAS_DEVOLVER, None):
+    for espera in (*ESPERAS_INDICE, None):
         sacar = b""
         for entrada in _entradas(repo, rutas).split(b"\0"):
             if entrada:
@@ -282,6 +276,12 @@ def _devolver_indice(repo: Path, rutas: list[str], antes: bytes) -> bool:
         if espera is not None:
             _esperar(espera)
     return False
+
+
+def _esperar(segundos: float) -> None:
+    """La espera entre intentos de tomar el índice (las pruebas la cambian sin tocar `time.sleep`, que es de todo el
+    proceso)."""
+    time.sleep(segundos)
 
 
 def commitear(rutas: list[Path], mensaje: str, *, repo: Path | None = None, sin_hook: bool = False) -> Resultado:
@@ -358,94 +358,6 @@ def _stashes(repo: Path) -> list[tuple[str, str, str]]:
     return [tuple(l.split("\t", 2)) for l in r.stdout.splitlines() if l.count("\t") >= 2]  # type: ignore[misc]
 
 
-def _apartar(repo: Path) -> tuple[Apartado | None, str]:
-    """Saca del árbol lo sin commitear (lo rastreado: lo nuevo sin rastrear no estorba al rebase) a un stash
-    con una marca propia, para saber cuál es aunque otro guarde uno en el mismo momento. (None, "") si no
-    había nada; (None, por qué) si no se pudo."""
-    marca = f"telar commit {os.getpid()}.{time.time_ns()}: lo sin commitear, apartado mientras se integra"
-    antes = _git(repo, "rev-parse", "-q", "--verify", "refs/stash").stdout.strip()
-    r = _git(repo, "stash", "push", "-q", "-m", marca)
-    if r.returncode != 0:
-        return None, f"{NO_APARTA}: {_error(r)}"
-    oid = next((h for _, h, asunto in _stashes(repo) if asunto.endswith(marca)), "")
-    if not oid:
-        if _git(repo, "rev-parse", "-q", "--verify", "refs/stash").stdout.strip() == antes:
-            return None, ""  # no había nada rastreado sin commitear
-        return None, "apartar lo sin commitear dejó un stash que no reconozco; no integro (mira `git stash list`)"
-    archivos = _git(repo, "diff", "--name-only", "-z", f"{oid}^1", oid).stdout.split("\0")
-    return Apartado(oid=oid, archivos=[a for a in archivos if a]), ""
-
-
-def _esperar(segundos: float) -> None:
-    """La espera entre intentos de devolver y de abortar (las pruebas la cambian sin tocar `time.sleep`, que es de
-    todo el proceso)."""
-    time.sleep(segundos)
-
-
-def _devolver(repo: Path, ap: Apartado, esperas: tuple[float, ...] | None = None) -> bool:
-    """Devuelve lo apartado al árbol y bota su stash. Reintenta mientras ninguno de sus archivos tenga cambios
-    nuevos: lo que falla entonces es el `index.lock` tomado por otro, que dura un instante. Si alguien escribió
-    uno mientras estaba afuera, no hay caso: queda en `ap.pisados`. False si no volvió (`ap.error` dice por qué)."""
-    esperas = ESPERAS_DEVOLVER if esperas is None else esperas
-    for i in range(len(esperas) + 1):
-        r = _git(repo, "stash", "apply", "-q", ap.oid)
-        if r.returncode == 0:
-            ap.error = ""
-            ref = next((g for g, h, _ in _stashes(repo) if h == ap.oid), "")
-            if ref:
-                _git(repo, "stash", "drop", "-q", ref)
-            return True
-        ap.error = _error(r)
-        ap.pisados = sorted(set(ap.archivos) & _sucios(repo))
-        if ap.pisados or i == len(esperas):
-            return False
-        _esperar(esperas[i])
-    return False
-
-
-def _en_rebase(repo: Path) -> bool:
-    for carpeta in ("rebase-merge", "rebase-apply"):
-        r = _git(repo, "rev-parse", "--path-format=absolute", "--git-path", carpeta)
-        if r.returncode == 0 and r.stdout.strip() and Path(r.stdout.strip()).exists():
-            return True
-    return False
-
-
-def _abortar(repo: Path, esperas: tuple[float, ...] | None = None) -> str:
-    """Deshace el rebase que no pasó. Reintenta si no se pudo (otro con el `index.lock`): un rebase a medias deja
-    el HEAD suelto y nada más se puede subir. "" si quedó como antes; si no, por qué."""
-    esperas = ESPERAS_DEVOLVER if esperas is None else esperas
-    error = ""
-    for i in range(len(esperas) + 1):
-        r = _git(repo, "rebase", "--abort")
-        if not _en_rebase(repo):
-            return ""
-        error = _error(r)
-        if i < len(esperas):
-            _esperar(esperas[i])
-    return error
-
-
-def _como_devolver(repo: Path, ap: Apartado) -> str:
-    """Qué quedó afuera, dónde y cómo devolverlo, para quien lea el resultado."""
-    ref = next((g for g, h, _ in _stashes(repo) if h == ap.oid), "") or ap.oid
-    # entero: `git stash apply` lee uno abreviado de puros dígitos como `stash@{1300000000}`, una posición o una fecha según la
-    # versión de git: falla, o aplica el stash de otro
-    h = ap.oid
-    nombres = ", ".join(ap.archivos[:8]) + (f" y {len(ap.archivos) - 8} más" if len(ap.archivos) > 8 else "")
-    texto = (f"lo sin commitear de otros ({nombres}) quedó fuera del árbol, en {ref} ({h[:10]}), y no pude devolverlo"
-             f" ({ap.error}). ")
-    if ap.pisados:
-        resto = [a for a in ap.archivos if a not in ap.pisados]
-        texto += (f"Mientras estaba afuera alguien escribió {', '.join(ap.pisados)}: lo apartado de esos se ve con "
-                  f"`git diff {h}^1 {h} -- <archivo>` y hay que juntarlo a mano"
-                  + (f"; el resto vuelve con `git restore --source={h} -- {' '.join(resto)}`" if resto else "")
-                  + f". Con todo de vuelta, `git stash drop {ref}`")
-    else:
-        texto += f"Devuélvelo con `git stash apply {h}` y, de vuelta, `git stash drop {ref}`"
-    return texto + "; después, `telar commit --subir`."
-
-
 def _drivers() -> tuple[str, ...]:
     """Los drivers `telar-indice` y `telar-tarea` (`merge=…` en `.gitattributes`), definidos solo para esta orden: no se
     escribe en la configuración de nadie. Un repositorio que no los marca no los usa."""
@@ -461,39 +373,146 @@ def _en_que_choca(archivos: list[str]) -> str:
     return f"{CHOCA} {', '.join(archivos[:6])}" + (f" y {len(archivos) - 6} más" if len(archivos) > 6 else "")
 
 
-def _integrar(repo: Path, arriba: str) -> tuple[bool, str, Apartado | None]:
-    """Trae `arriba` y rebasa encima, sin tocar lo ajeno. (True, "", None) si quedó al día; el Apartado, si lo
-    sin commitear de otros no pudo volver al árbol."""
+def _integrar(repo: Path, arriba: str) -> tuple[bool, str]:
+    """Trae `arriba` y rebasa encima, sin sacar del árbol lo ajeno: el rebase se hace en la base de objetos
+    (`_rebasar_aparte`) y después se mueve la rama (`_mover`). (True, "") si quedó al día; si no, (False, por qué), y la
+    rama, el índice y el árbol quedaron como estaban."""
     remoto, _, rama = arriba.partition("/")
     f = _git(repo, "fetch", "-q", remoto, rama, timeout=30)
     if f.returncode != 0:
-        return False, f"fetch: {(f.stderr or f.stdout).strip()[-200:]}", None
+        return False, f"fetch: {(f.stderr or f.stdout).strip()[-200:]}"
     atras = _git(repo, "rev-list", "--count", f"HEAD..{arriba}").stdout.strip()
     if atras in ("", "0"):
-        return True, "", None
-    llegan = set(_git(repo, "diff", "--name-only", f"HEAD...{arriba}").stdout.split("\n")) - {""}
+        return True, ""
+    # cada uno se resuelve una vez: lo que se rebasa es esta punta, y la rama se mueve solo si sigue en ella
+    base, punta = (_git(repo, "rev-parse", "--verify", "-q", f"{r}^{{commit}}").stdout.strip() for r in (arriba, "HEAD"))
+    if not base or not punta:
+        return False, f"{NO_MUEVE}: no pude leer {arriba} o HEAD"
+    llegan = set(_git(repo, "diff", "--name-only", "-z", f"{punta}...{base}").stdout.split("\0")) - {""}
     choques = llegan & _sucios(repo)
     if choques:
-        return False, f"{PISARIA}: " + ", ".join(sorted(choques))[:300], None
-    apartado, motivo = _apartar(repo)
+        return False, f"{PISARIA}: " + ", ".join(sorted(choques))[:300]
+    nueva, motivo = _rebasar_aparte(repo, base, punta)
     if motivo:
-        return False, motivo, None
-    # el índice de tareas de un README y el archivo de una tarea que chocarían se fusionan solos, si el repositorio los marca
-    # (telar.fusion_indice, telar.fusion_tarea)
-    rb = _git(repo, *_drivers(), "rebase", "-q", "--no-autostash", arriba, timeout=120)
-    if rb.returncode != 0:
-        chocan = [x for x in _git(repo, "diff", "--name-only", "--diff-filter=U", "-z").stdout.split("\0") if x]
-        motivo = f"{_en_que_choca(chocan)}; " if chocan else ""
-        motivo += "el rebase no pasó; lo dejé como estaba: " + _error(rb)
-        error = _abortar(repo)
-        if error:  # devolver ahora sería perderlo: el `rebase --abort` de después hace un reset --hard
-            motivo = f"el rebase quedó a medias y no pude abortarlo ({error}): primero, `git rebase --abort`"
-            if apartado is not None:
-                apartado.error = "el rebase quedó a medias"
-            return False, motivo, apartado
-    if apartado is not None and not _devolver(repo, apartado):
-        return False, motivo, apartado
-    return not motivo, motivo, None
+        return False, motivo
+    motivo = _mover(repo, punta, nueva, arriba)
+    return not motivo, motivo
+
+
+def _commit_crudo(repo: Path, oid: str) -> tuple[dict[bytes, list[bytes]], bytes]:
+    """La cabecera de un commit ({campo: [valores]}, en bytes: un nombre puede no ser UTF-8) y su mensaje, tal cual."""
+    crudo = subprocess.run(["git", "-C", str(repo), "cat-file", "commit", oid], capture_output=True).stdout
+    cabecera, _, mensaje = crudo.partition(b"\n\n")
+    campos: dict[bytes, list[bytes]] = {}
+    for linea in cabecera.split(b"\n"):
+        if linea[:1] != b" ":  # las que empiezan con espacio siguen a la anterior (una firma)
+            clave, _, valor = linea.partition(b" ")
+            campos.setdefault(clave, []).append(valor)
+    return campos, mensaje
+
+
+def _rebasar_aparte(repo: Path, base: str, punta: str, *, tope_s: float = 120) -> tuple[str, str]:
+    """Lo que haría `git rebase base` en `punta`, hecho en la base de objetos: no toca el árbol, el índice ni ninguna
+    rama. Se reaplican los commits que reaplicaría el rebase (los de `base...punta` de este lado, sin los merge ni los que
+    ya están arriba con otro hash), del más viejo al más nuevo: cada uno, `merge-tree --merge-base=<su padre>` contra lo
+    rebasado hasta ahí, y `commit-tree` con su autor, su fecha de autor y su mensaje (el que commitea es quien integra,
+    como en el rebase). Con los drivers de `_drivers()`. Uno que queda vacío porque lo suyo ya estaba arriba se bota, como
+    en el rebase. (la nueva punta, "") o ("", por qué no)."""
+    r = _git(repo, "rev-list", "--reverse", "--topo-order", "--no-merges", "--right-only", "--cherry-pick",
+             f"{base}...{punta}")
+    if r.returncode != 0:
+        return "", f"git no pudo listar los commits de aquí ({_error(r)})"
+    nueva = base
+    for commit in r.stdout.split():
+        campos, mensaje = _commit_crudo(repo, commit)
+        padres = [p.decode() for p in campos.get(b"parent", [])]
+        if not padres:
+            return "", f"{commit[:10]} no tiene padre: no sé rebasarlo encima de lo de arriba"
+        m = _git(repo, *_drivers(), "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z",
+                 f"--merge-base={padres[0]}", nueva, commit, timeout=tope_s)
+        arbol, *chocan = [x for x in m.stdout.split("\0") if x] or [""]
+        if m.returncode == 1 and arbol:
+            return "", f"{_en_que_choca(chocan)}; el rebase no pasó; lo dejé como estaba"
+        if m.returncode != 0 or not arbol:
+            return "", f"el rebase no pasó: git no pudo reaplicar {commit[:10]} ({_error(m)})"
+        antes, suyo, de_su_padre = _git(repo, "rev-parse", f"{nueva}^{{tree}}", f"{commit}^{{tree}}",
+                                        f"{padres[0]}^{{tree}}").stdout.split()
+        if arbol == antes and suyo != de_su_padre:
+            continue
+        autor = campos.get(b"author", [b""])[0]
+        nombre, _, resto = autor.partition(b" <")
+        correo, _, fecha = resto.rpartition(b"> ")
+        entorno = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_AUTHOR_NAME": nombre, "GIT_AUTHOR_EMAIL": correo,
+                   "GIT_AUTHOR_DATE": b"@" + fecha}
+        codificacion = campos.get(b"encoding", [b""])[0].decode(errors="replace")
+        c = subprocess.run(["git", "-C", str(repo), *(["-c", f"i18n.commitEncoding={codificacion}"] if codificacion else []),
+                            "commit-tree", arbol, "-p", nueva, "-F", "-"], input=mensaje, capture_output=True, env=entorno)
+        hecho = c.stdout.decode(errors="replace").strip()
+        if c.returncode != 0 or not hecho:
+            return "", f"el rebase no pasó: git no pudo hacer el commit de {commit[:10]} ({c.stderr.decode(errors='replace').strip()[:200]})"
+        nueva = hecho
+    return nueva, ""
+
+
+def _mover(repo: Path, punta: str, nueva: str, arriba: str, esperas: tuple[float, ...] | None = None) -> str:
+    """Lleva la rama de `punta` a `nueva` como un `git checkout` de una a la otra: `read-tree -m -u` cambia en el índice
+    y en el árbol solo los archivos que difieren entre las dos, y deja tal cual lo que no tocan, también lo que alguien
+    tenía en el índice (un `reset --keep` lo devolvería al de la punta). Si uno de los que cambian tiene algo sin
+    commitear (alguien lo escribió después de la revisión de `_integrar`), o hay uno sin rastrear donde llegaría otro, no
+    cambia nada y es `PISARIA`.
+
+    Todo bajo el `index.lock`, el candado de git: se toma (reintentando si otro lo tiene), se arma ahí el índice nuevo
+    (`GIT_INDEX_FILE`), se mueve la rama con `update-ref` contra el valor viejo y recién entonces el índice nuevo pasa a
+    ser el índice. Mientras se tiene, nadie commitea (`git commit` lo toma primero), así que la rama no se mueve por
+    debajo; y si algo la movió igual, el `update-ref` no pasa, el árbol vuelve y no se pierde ese commit. "" si quedó; si
+    no, por qué (`PISARIA` o `NO_MUEVE`), y nada cambió."""
+    esperas = ESPERAS_INDICE if esperas is None else esperas
+    r = _git(repo, "rev-parse", "--path-format=absolute", "--git-path", "index")
+    indice = Path(r.stdout.strip())
+    if r.returncode != 0 or not indice.is_file():
+        return f"{NO_MUEVE}: no encuentro el índice de git ({_error(r) if r.returncode else indice})"
+    candado = indice.with_name(indice.name + ".lock")
+    for i in range(len(esperas) + 1):
+        try:
+            fd = os.open(candado, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            break
+        except FileExistsError:
+            if i == len(esperas):
+                return f"{NO_MUEVE}: otro tiene tomado el índice ({candado.name})"
+            _esperar(esperas[i])
+        except OSError as e:
+            return f"{NO_MUEVE}: no pude tomar el índice ({e})"
+    listo = False
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(indice.read_bytes())
+        if _git(repo, "rev-parse", "HEAD").stdout.strip() != punta:
+            return f"{NO_MUEVE}: la rama cambió mientras integraba"
+        en_candado = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_INDEX_FILE": str(candado)}
+
+        def leer_arbol(de: str, a: str) -> subprocess.CompletedProcess:
+            orden = ["git", "-C", str(repo), "read-tree", "-m", "-u", de, a]
+            try:
+                return subprocess.run(orden, capture_output=True, text=True, env=en_candado, timeout=120)
+            except subprocess.TimeoutExpired:
+                return subprocess.CompletedProcess(orden, 124, "", "git read-tree no respondió en 120 s")
+
+        rt = leer_arbol(punta, nueva)
+        if rt.returncode != 0:
+            if any(x in rt.stderr for x in PISARIA_GIT):
+                archivos = sorted(set(re.findall(r"'([^'\n]+)'", rt.stderr))) or [_error(rt)]
+                return f"{PISARIA}: " + ", ".join(archivos)[:300]
+            return f"{NO_MUEVE}: {_error(rt)}"
+        u = _git(repo, "update-ref", "-m", f"telar: integra {arriba}", "HEAD", nueva, punta)
+        if u.returncode != 0:
+            leer_arbol(nueva, punta)  # el árbol vuelve; el índice de antes sigue siendo el índice
+            return f"{NO_MUEVE}: la rama cambió mientras integraba ({_error(u)})"
+        os.replace(candado, indice)
+        listo = True
+        return ""
+    finally:
+        if not listo:
+            candado.unlink(missing_ok=True)
 
 
 def _juntar_aparte(repo: Path, arriba: str, punta: str, *, tope_s: float = 120) -> tuple[str, str, list[str]]:
@@ -524,8 +543,8 @@ def _arrastrados(repo: Path, arriba: str, mio: str) -> list[dict]:
 
 
 def subir(res: Resultado, *, esperas: tuple[float, ...] = ESPERAS, sin_hook: bool = False) -> Resultado:
-    """Sube la rama actual a la suya de arriba, integrando y reintentando las carreras. Si lo sin commitear de otros no
-    deja integrar, la sube aparte (`_juntar_aparte`; `como`, `fusion`) y la copia queda atrás. Corre el `pre-push` del
+    """Sube la rama actual a la suya de arriba, integrando (`_integrar`, sin sacar del árbol lo de otros) y reintentando las
+    carreras. Si lo sin commitear de otros no deja integrar, la sube aparte (`_juntar_aparte`; `como`, `fusion`) y la copia queda atrás. Corre el `pre-push` del
     repositorio, salvo con `sin_hook`: si rechaza, es un `fallo` y lo commiteado queda local."""
     repo = Path(res.repo)
     arriba = _git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
@@ -542,17 +561,11 @@ def subir(res: Resultado, *, esperas: tuple[float, ...] = ESPERAS, sin_hook: boo
             res.intentos = i + 1
             # cuántos commits hizo otro encima del mío desde que se commiteó: después de rebasar, el mío es HEAD~n
             encima = _git(repo, "rev-list", "--count", f"{res.commit}..HEAD").stdout.strip() if res.commit else ""
-            ok, motivo, apartado = _integrar(repo, arriba)
-            if apartado is not None:  # lo de otros quedó afuera: no se sube, y se dice dónde quedó
-                if res.commit and not motivo:  # se rebasó: el hash es otro
-                    res.commit = _git(repo, "rev-parse", "--short", f"HEAD~{encima or 0}").stdout.strip()
-                res.estado, res.stash, res.apartados = "apartado", apartado.oid, apartado.archivos
-                res.detalle = (motivo + "; " if motivo else "") + _como_devolver(repo, apartado)
-                return res
+            ok, motivo = _integrar(repo, arriba)
             aparte = ""  # el commit que se sube, si no es la rama misma
             if not ok:
                 punta = _git(repo, "rev-parse", "HEAD").stdout.strip()
-                if not motivo.startswith((PISARIA, NO_APARTA)):
+                if not motivo.startswith((PISARIA, NO_MUEVE)):
                     res.estado, res.detalle = "choque", motivo
                     return res
                 if _git(repo, "merge-base", "--is-ancestor", punta, arriba).returncode != 0:
@@ -599,7 +612,8 @@ def subir(res: Resultado, *, esperas: tuple[float, ...] = ESPERAS, sin_hook: boo
 def al_dia(repo: Path) -> Resultado:
     """Trae la rama de arriba y rebasa encima, sin tocar lo ajeno y sin subir nada: lo de `subir`, sin el push. Para
     la máquina adonde llega un hilo, antes de abrirlo (telar.sin_subir). `estado`: `al-dia` (ya lo estaba),
-    `integrado` (`intentos` dice cuántos commits llegaron), `sin-arriba`, `choque` o `apartado` (con `detalle`)."""
+    `integrado` (`intentos` dice cuántos commits llegaron), `sin-arriba` o `choque` (con `detalle`; también si lo que
+    llega toca algo sin commitear de aquí, que no se toca)."""
     res = Resultado(repo=str(repo))
     arriba = _git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}").stdout.strip()
     res.rama = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
@@ -608,12 +622,9 @@ def al_dia(repo: Path) -> Resultado:
         return res
     antes = _git(repo, "rev-parse", "HEAD").stdout.strip()
     with _de_a_uno(repo):
-        ok, motivo, apartado = _integrar(repo, arriba)
+        ok, motivo = _integrar(repo, arriba)
     res.commit = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
-    if apartado is not None:
-        res.estado, res.stash, res.apartados = "apartado", apartado.oid, apartado.archivos
-        res.detalle = (motivo + "; " if motivo else "") + _como_devolver(repo, apartado)
-    elif not ok:
+    if not ok:
         res.estado, res.detalle = "choque", motivo
     else:
         despues = _git(repo, "rev-parse", "HEAD").stdout.strip()
@@ -679,7 +690,7 @@ def motivo_corto(d: dict) -> str:
         # la primera línea es «el pre-push del repositorio rechazó…»; lo que dijo el hook viene después
         dicho = next((l.strip() for l in detalle.splitlines()[1:] if l.strip()), "")
         return f"lo rechazó el {d['hook'].replace(' | ', ' o el ')} del repositorio" + (f": {dicho[:120]}" if dicho else "")
-    if d["estado"] == "apartado":
+    if d["estado"] == "apartado":  # de antes: integrar ya no aparta nada
         return "lo sin commitear de otros quedó en un stash (telar doctor dice cómo devolverlo)"
     if detalle.startswith(CHOCA):
         return detalle.partition(";")[0]

@@ -836,8 +836,8 @@ marcada con un id propio (`@telar_id`). Aquí, una ventana que corre
 mosh usuario@servidor -- bash -lc '<mirar la ventana @338 con marca 1a2b3c4d>'
 ```
 
-y lo que corre allá es una **sesión agrupada** con la del telar (`ver-338-<esta máquina>`), fija
-en esa ventana: comparte las ventanas pero elige la suya, así que el laptop y el celular pueden
+y lo que corre allá es una **sesión propia** (`ver-338-<esta máquina>`) con esa ventana
+enlazada y ninguna otra, así que el laptop y el celular pueden
 mirar hilos distintos sin moverse uno al otro. Si la ventana muere, la sesión suelta a quien
 mira (la ventana local se cierra en vez de mostrar otro hilo); si nadie la mira, desaparece.
 La dirección del hilo (`@338/1a2b3c4d`) se guarda en el estado (`remotos.json`): renombrar el
@@ -1786,11 +1786,21 @@ filtra igual en todos los modos, también en todo: así una pantalla compartida 
 para ver todo está ambos. Lo de otro mundo no se ve, no se cuenta y no se nombra: ni una sección o una fila plegada que
 diga cuánto hay, ni un resultado al final de una búsqueda. Para verlo se cambia el mundo. Quedan dos cosas: el hilo que
 se está mirando y su familia (sus padres y sus descendientes) siguen en la barra aunque sean de otro mundo, porque la
-persona los abrió; y ⚙ mundos y ⚙ modos nombran todos los mundos y sus agentes, porque ahí se configuran. Un agente puede pedir otra
+persona los abrió (hasta cambiar de mundo: abajo); y ⚙ mundos y ⚙ modos nombran todos los mundos y sus agentes, porque ahí se configuran. Un agente puede pedir otra
 cosa (`fuera_de_su_mundo` en su agente.toml, «Su definición» en `[agentes]`, o en ⚙ mundos): `ver`, salir en todos los
 mundos. Un agente que vive en otra máquina y cuya carpeta todavía no llega a esta (el repositorio atrasado) sale igual, por la foto
 de su máquina, con el mundo que declara allá su agente.toml, sin casa y con su hilo de allá; `telar doctor` lo avisa y
 dice cómo ponerse al día.
+
+Cada mundo recuerda lo que se miraba en él, en ese navegador: al volver a un mundo, la página pasa a lo último que se
+miraba ahí (el hilo, en la vista en que estaba; el dashboard, en la pestaña en que estaba), no se queda en lo del otro.
+Le gana a la vista del modo que trae el mundo. Si lo guardado ya no se puede mostrar (el hilo se cerró o se archivó, su
+máquina no está, ya no es de ese mundo), el dashboard en la vista del modo; la primera vez en un mundo, lo que se mira
+se queda si también se ve en él (sin clasificar, o con ambos), y si no, lo mismo. Foco vuelve al último hilo de ese
+mundo, nunca al del otro. Cuando el mundo cambia por su horario y la persona está escribiendo (tecleó hace poco, o el
+foco está en un campo o en la terminal), la página espera a que quede quieta. En el teléfono, elegir un mundo lleva a la
+lista como siempre, y lo guardado es lo que se abre detrás. Abrir la página (`?abrir=`) y recargarla siguen retomando lo
+suyo, y el visor (un archivo encima de lo que se mira) no se guarda.
 
 En ⚙ → mundos se ven y se cambian. Primero, los mundos y ambos: cuál está puesto y hasta cuándo (un clic lo pone a mano;
 «volver al horario» lo suelta). El «+» de la cabecera crea uno: pide el nombre y queda listo para ponerle carpetas. El ⋯ de

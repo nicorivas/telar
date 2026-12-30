@@ -1,7 +1,7 @@
 """La terminal de un hilo en el navegador: `telar mirar <hilo>` en un PTY de esta máquina, conectado a la
 página por un WebSocket (`/pty` de `telar.api_web`; en la página, xterm.js).
 
-Mirar arma una sesión agrupada propia sobre la ventana del hilo: escribir aquí es escribir en el hilo, pero
+Mirar arma una sesión propia sobre la ventana del hilo: escribir aquí es escribir en el hilo, pero
 no mueve lo que ven los demás. Al cerrarse la página se cierra el PTY, `mirar` termina y tmux borra la
 vista (destroy-unattached).
 
@@ -25,7 +25,6 @@ import contextlib
 import fcntl
 import json
 import os
-import pty
 import secrets
 import signal
 import struct
@@ -46,7 +45,8 @@ NO_SE_PUDO = 4001
 
 def motivo(texto: str) -> str:
     """Lo que dijo `mirar` al fallar, en una línea que quepa en el cierre de un WebSocket (123 bytes): la última
-    línea con algo, sin colores ni el «telar: » del comienzo."""
+    línea con algo, sin colores ni el «telar: » del comienzo. Si no cabe, termina en «…», y la página la completa con lo que
+    salió por la terminal (`motivoDelCierre`, pagina/src/componentes/estado-terminal.ts)."""
     import re
 
     limpio = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", texto).replace("\r", "")
@@ -55,6 +55,14 @@ def motivo(texto: str) -> str:
     while len(linea.encode("utf-8")) > 120:
         linea = linea[:-2] + "…"
     return linea
+
+
+#: cuánto se guarda de lo último que salió, para decir por qué no se pudo: que quepa entera la falla más larga
+COLA = 2000
+
+
+class SinTerminal(Exception):
+    """No se pudo abrir el PTY para `telar mirar`; dice por qué."""
 
 
 def _medida(valor, limites: tuple[int, int], defecto: int) -> int:
@@ -91,8 +99,16 @@ def _entorno() -> dict[str, str]:
 
 
 async def abrir(hilo: str, columnas: int, filas: int):
-    """`telar mirar` en un PTY nuevo, del tamaño pedido: (proceso, fd del lado de telar)."""
-    principal, secundario = pty.openpty()
+    """`telar mirar` en un PTY nuevo, del tamaño pedido: (proceso, fd del lado de telar). Sin
+    PTY, `SinTerminal`."""
+    try:
+        # os y no pty: el de pty se queda con el error y dice siempre «out of pty devices»
+        principal, secundario = os.openpty()
+    except OSError as e:
+        from telar import pseudoterminales
+
+        raise SinTerminal(await asyncio.to_thread(pseudoterminales.falla, e)
+                          or f"no pude abrir una terminal en esta máquina: {e.strerror}") from e
     _tamano(principal, columnas, filas)
     vista = f"ver-web-{secrets.token_hex(3)}"
     try:
@@ -122,7 +138,14 @@ async def puente(ws, hilo: str, columnas, filas) -> None:
     """Une el WebSocket (ya aceptado) con `telar mirar <hilo>` hasta que uno de los dos se cierre."""
     from starlette.websockets import WebSocketDisconnect
 
-    proceso, fd = await abrir(hilo, _medida(columnas, COLUMNAS, 100), _medida(filas, FILAS, 30))
+    try:
+        proceso, fd = await abrir(hilo, _medida(columnas, COLUMNAS, 100), _medida(filas, FILAS, 30))
+    except SinTerminal as e:
+        # como lo diría `mirar`: entero en la terminal y su comienzo en el cierre (la página arma con los dos el motivo)
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):
+            await ws.send_text(f"telar: {e}\r\n")
+            await ws.close(code=NO_SE_PUDO, reason=motivo(str(e)))
+        return
     bucle = asyncio.get_running_loop()
     salida: asyncio.Queue[bytes | None] = asyncio.Queue()
 
@@ -164,7 +187,7 @@ async def puente(ws, hilo: str, columnas, filas) -> None:
                     break
                 partes.append(siguiente)
             trozo = texto.decode(b"".join(partes))
-            visto["cola"] = (visto["cola"] + trozo)[-600:]
+            visto["cola"] = (visto["cola"] + trozo)[-COLA:]
             await ws.send_text(trozo)
         visto["solo"] = True
 

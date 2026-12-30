@@ -1,4 +1,4 @@
-"""Hilos como ventanas de la sesión del telar, y mirarlos desde afuera por una sesión agrupada fija.
+"""Hilos como ventanas de la sesión del telar, y mirarlos desde afuera por una sesión propia con su ventana.
 
 Una parte corre contra un tmux de verdad, pero en un servidor aparte (`TMUX_TMPDIR` temporal): nunca
 toca la sesión de quien corre las pruebas. Lo que mira es lo que se rompía en la práctica: que la

@@ -15,8 +15,8 @@ aunque el índice tenga otras cosas; nunca hace `git add -A` sin rutas, ni toca 
 archivo sin commitear de aquí: entonces lo junta y lo sube aparte, sin tocar el árbol ni la rama (en el
 JSON, `como: "aparte"` y `fusion`), y esta copia queda atrás hasta que ese archivo se commitee. Si
 juntarlo choca, lo dice y el commit queda local. Lo sin
-commitear de otros se aparta a un stash mientras se rebasa y se devuelve; si no puede volver, no
-sube y dice qué stash, qué archivos y cómo devolverlos. Un push que pierde la carrera con otro se
+commitear de otros no sale nunca del árbol: el rebase se hace sin tocarlo, y al poner la rama al día
+cambian solo los archivos que llegan. Un push que pierde la carrera con otro se
 reintenta con espera. Cada intento queda en `<estado>/commits.log`.
 
 Sube la rama entera, también los commits que otros dejaron locales: los nombra, con su hash y su título.
@@ -29,8 +29,7 @@ igual; con `--subir`, salta el `pre-push`.
 
 Sale con 0 si quedó commiteado (y subido, si se pidió), con 1 si quedó local por un choque o una
 falla al subir (la red, el `pre-push`), con 2 si no se pudo commitear (una ruta que no existe, un
-hook que rechaza, entre otras), con 3 si lo sin commitear de otros quedó fuera del árbol, en un
-stash (el commit queda local), y con 4 si en esas rutas no había nada que commitear: nunca dice «subido» sin un commit nuevo, salvo que haya subido
+hook que rechaza, entre otras), y con 4 si en esas rutas no había nada que commitear: nunca dice «subido» sin un commit nuevo, salvo que haya subido
 commits que ya estaban pendientes, y entonces dice cuántos (en el JSON, `estado: "nada"`, `subido`
 y `subidos`). Con `--subir`, 0 si la rama quedó arriba, con `subidos` diciendo cuántos commits subió.
 """

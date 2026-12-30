@@ -5,10 +5,10 @@ primera que lo usó, la vista del celular que hoy hace la web). Los hilos de est
 las ventanas de la sesión del telar, cada una marcada con un id propio (`@telar_id`): el `@338`
 de tmux se reusa cuando su servidor se reinicia, la marca no.
 
-Mirar una ventana desde afuera (el celular, otra máquina) es engancharse a una **sesión agrupada**
-con la del telar, fija en esa ventana: comparte las ventanas pero elige la suya, así que dos que
-miran hilos distintos no se mueven uno al otro. Un gancho la suelta si su ventana deja de ser la
-actual (la ventana murió), y `destroy-unattached` la borra cuando nadie la mira.
+Mirar una ventana desde afuera (la página, `telar mirar`) es engancharse a una **sesión propia** que tiene
+enlazada esa ventana y ninguna otra (`ordenes_ver`), así que dos que miran hilos distintos no se mueven uno
+al otro. Si la ventana muere, la sesión se cierra, y `destroy-unattached` la borra cuando nadie la mira.
+Otra máquina hace lo mismo (`telar.remoto.guion_ver`).
 
 El problema que resuelve: el tmux de aquí va sin barra y sin prefijo, para ser invisible
 cuando se lo mira desde el tmux del laptop. Si el celular se engancha a esa sesión, Claude
@@ -90,7 +90,10 @@ def _tmux(*args: str, tolerante: bool = False) -> str:
     except subprocess.TimeoutExpired as e:
         raise RuntimeError(f"tmux no contestó al hacer «tmux {' '.join(args)}»") from e
     if r.returncode != 0 and not tolerante:
-        raise RuntimeError(r.stderr.strip() or f"tmux {args[0]} salió con {r.returncode}")
+        from telar import pseudoterminales
+
+        raise RuntimeError(pseudoterminales.falla(r.stderr) or r.stderr.strip()
+                           or f"tmux {args[0]} salió con {r.returncode}")
     return r.stdout
 
 
@@ -175,17 +178,29 @@ def crear(nombre: str, carpeta: str, palabras: list[str] | None, principal: str)
     return HiloMovil(sesion=principal, nombre=nombre, ventana=ventana, marca=marca)
 
 
-def ordenes_ver(grupo: str, vista: str, ventana: str) -> list[list[str]]:
-    """Los comandos tmux que arman una sesión que mira una sola ventana: agrupada con `grupo` (la
-    del telar), fija en `ventana`, y que suelta a quien mira si su ventana deja de ser la actual
-    (murió, o algo la cambió): mirar otro hilo sin saberlo es peor que no mirar. Puros.
+def ordenes_ver(vista: str, ventana: str) -> list[list[str]]:
+    """Los comandos tmux que arman una sesión que mira una sola ventana: la tiene enlazada (`link-window`, la misma
+    ventana en dos sesiones) y es la única que tiene, y suelta a quien mira si otra pasa a ser la actual: mirar otro
+    hilo sin saberlo es peor que no mirar. Si la ventana muere, la sesión se queda sin ninguna y tmux la cierra. Puros.
+
+    El primero es una sola orden de tmux, que corta en lo primero que falle: si la ventana no existe, `has-session` lo
+    dice y no se crea nada.
+
+    No se agrupa con la sesión del telar (`new-session -t`), que era lo de antes, por dos cosas. Con una sesión que no
+    existe no falla: crea una suelta, con un shell. Y con una que sí, tmux abre igual una ventana de paso, con el shell de
+    la persona, y la mata en el acto: en macOS, cerca de una vez en cien el shell no se entera, queda esperando para
+    siempre una terminal que ya no tiene a nadie, y esa terminal no se suelta hasta que alguien lo mate. De a una por cada
+    hilo que se mira, la máquina se queda sin terminales. Una sesión nueva siempre nace con una ventana; aquí lo que corre
+    en ella es un `sleep 1`, que si no se entera se va solo.
 
     `destroy-unattached` no va aquí: puesto antes de que alguien se enganche, tmux la borra en el
     acto. Va en el mismo `attach-session` (ver `enganchar`)."""
     t = f"={vista}:"
     return [
-        ["new-session", "-d", "-t", f"={grupo}", "-s", vista],
-        ["select-window", "-t", f"{t}{ventana}"],
+        ["has-session", "-t", ventana, ";",
+         "new-session", "-d", "-s", vista, "sleep", "1", ";",
+         "link-window", "-s", ventana, "-t", t, ";",
+         "kill-window", "-a", "-t", f"{t}{ventana}"],
         ["set-hook", "-t", t, "session-window-changed",
          f"if-shell -F '#{{!=:#{{window_id}},{ventana}}}' 'detach-client -s ={vista}'"],
     ]

@@ -207,6 +207,12 @@ del agente son lugares de paso.
   proyecto que nadie toca en una semana se archiva solo, salvo que tenga algo que la persona no ha visto. Al retomarlo,
   telar le dice a su agente qué tareas y qué commits hubo mientras tanto, y si no hubo nada, no le dice nada. Cada
   hilo tiene un solo dueño, la máquina donde corre. Un hijo que programa trabaja en su propia rama y su propia carpeta.
+- Lo que uno tiene a medias en un árbol no sale de ahí por lo que haga otro. Varios escriben en la misma carpeta, y
+  `telar commit` integra lo de arriba sin sacar del árbol lo sin commitear de nadie: rebasa en la base de objetos y mueve
+  la rama como un checkout, que cambia solo los archivos que llegan (`telar.git`). Hasta el 30 de diciembre de 2026 lo
+  apartaba a un stash mientras rebasaba y, si no podía devolverlo, lo decía. En esa ventana otra sesión releyó su
+  archivo con el contenido de HEAD y commiteó solo su último cambio. Avisar después no basta: el otro no lee el
+  resultado de un commit ajeno.
 - Cada unidad (un proyecto, un negocio, una iniciativa) tiene un hilo de proyecto, de primer nivel y ligado a su carpeta
   (`telar.hilo_unidad`): no cuelga de quien lo abrió, sea la persona, un agente o la página. Solo él tiene subhilos: los
   trabajos particulares, que se cierran solos al terminar. Un agente

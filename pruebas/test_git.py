@@ -8,11 +8,8 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
-import hashlib
 import io
 import json
-import re
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -168,14 +165,17 @@ class Commit(Prueba):
         (self.a / ".git" / "index.lock").touch()  # otro hilo lo tiene tomado
         self.assertEqual(git.subir(res, esperas=(0,)).como, "aparte")
 
-    def test_si_no_se_puede_apartar_lo_de_otros_tambien_sube_aparte(self):
+    def test_si_otro_no_suelta_el_indice_tambien_sube_aparte(self):
         (self.b / "de-b.md").write_text("b\n")
         self.commit(self.b, ["de-b.md"])
         (self.a / "de-a.md").write_text("a\n")
         res = git.commitear([self.a / "de-a.md"], "m")
         (self.a / "otro.md").write_text("a medias\n")
         (self.a / ".git" / "index.lock").touch()
-        res = git.subir(res, esperas=(0,))
+        with mock.patch.object(git, "_esperar") as esperar:
+            res = git.subir(res, esperas=(0,))
+        self.assertEqual(esperar.call_count, len(git.ESPERAS_INDICE))
+        self.assertIn("otro tiene tomado el índice", res.detalle)
         self.assertEqual((res.estado, res.como), ("subido", "aparte"), res.detalle)
         self.assertEqual((self.a / "otro.md").read_text(), "a medias\n")
 
@@ -252,183 +252,267 @@ class Commit(Prueba):
         self.assertEqual((d["estado"], d["subido"], d["como"], d["marcas"]), ("subido", True, "aparte", ["0123456789ab"]))
         self.assertTrue(sh(self.a, "rev-parse", "origin/main").startswith(d["fusion"]))
 
-    def test_si_el_rebase_choca_con_lo_propio_se_aborta(self):
+    # ── integrar sin sacar del árbol lo sin commitear de otros ──
+    #
+    # Antes se apartaba a un stash mientras se rebasaba: en esa ventana los archivos volvían al contenido de HEAD, y otra
+    # sesión que escribía uno lo releía así y le aplicaba solo su último cambio. Ahora el rebase es en la base de objetos y
+    # la rama se mueve sin sacar nada. `_durante` hace lo que otra sesión haría en un punto de la integración.
+
+    def _otro_subio_y_aqui_hay_cosas_a_medias(self):
+        (self.b / "de-b.md").write_text("b\n")
+        self.commit(self.b, ["de-b.md"])
+        (self.a / "puesto.md").write_text("puesto en el índice\n")
+        sh(self.a, "add", "puesto.md")
+        (self.a / "puesto.md").write_text("puesto en el índice\ny más, sin agregar\n")
+        (self.a / "otro.md").write_text("a medias, de otro hilo\n")
+        (self.a / "uno.md").write_bytes(b"uno, a medias\r\n\xff")
+        (self.a / "de-a.md").write_text("a\n")
+
+    def _lo_ajeno(self) -> tuple:
+        """Lo sin commitear de otros, byte a byte, y lo que tienen en el índice."""
+        return (tuple((self.a / f).read_bytes() for f in ("otro.md", "uno.md", "puesto.md")),
+                sh(self.a, "ls-files", "-s", "otro.md", "uno.md", "puesto.md"))
+
+    @contextlib.contextmanager
+    def _durante(self, nombre: str, hacer):
+        """Corre `hacer()` justo antes de cada llamada a `git.<nombre>`."""
+        real = getattr(git, nombre)
+
+        def con(*args, **k):
+            hacer()
+            return real(*args, **k)
+
+        with mock.patch.object(git, nombre, side_effect=con):
+            yield
+
+    def test_lo_que_otro_escribe_mientras_se_integra_se_suma_a_lo_que_tenia(self):
+        # la carrera del 30-dic: la otra sesión relee su archivo y le agrega su último cambio, en medio de la integración
+        self._otro_subio_y_aqui_hay_cosas_a_medias()
+
+        def otra_sesion(que: str):
+            def hacer():
+                f = self.a / "otro.md"
+                f.write_text(f.read_text() + que)
+            return hacer
+
+        with self._durante("_rebasar_aparte", otra_sesion("y unas fechas\n")), \
+                self._durante("_mover", otra_sesion("y otras fechas\n")):
+            res = self.commit(self.a, ["de-a.md"])
+        self.assertEqual((res.estado, res.como), ("subido", ""), res.detalle)
+        self.assertEqual((self.a / "otro.md").read_text(), "a medias, de otro hilo\ny unas fechas\ny otras fechas\n")
+        self.assertTrue((self.a / "de-b.md").exists())  # y sí se integró
+        self.assertEqual(sh(self.a, "stash", "list"), "")
+
+    def test_lo_ajeno_no_sale_del_arbol_en_ningun_momento(self):
+        self._otro_subio_y_aqui_hay_cosas_a_medias()
+        antes, vistos = self._lo_ajeno(), []
+        real = git._git
+
+        def mirando(repo, *args, **k):  # antes y después de cada orden de git de la integración
+            vistos.append(self._lo_ajeno())
+            r = real(repo, *args, **k)
+            vistos.append(self._lo_ajeno())
+            return r
+
+        res = git.commitear([self.a / "de-a.md"], "lo mío")
+        with mock.patch.object(git, "_git", side_effect=mirando), self._durante("_mover", lambda: vistos.append(self._lo_ajeno())):
+            res = git.subir(res, esperas=(0, 0))
+        self.assertEqual((res.estado, res.como), ("subido", ""), res.detalle)
+        self.assertGreater(len(vistos), 10)
+        self.assertEqual(set(vistos), {antes})
+        self.assertEqual(self._lo_ajeno(), antes)
+        self.assertEqual(sh(self.a, "status", "--porcelain").splitlines(), [" M otro.md", "AM puesto.md", " M uno.md"])
+        self.assertFalse((self.a / ".git" / "index.lock").exists())
+
+    def test_varios_commits_propios_se_rebasan_con_su_autor_su_fecha_y_su_mensaje(self):
+        self._otro_subio_y_aqui_hay_cosas_a_medias()
+        for i, (autor, fecha, mensaje) in enumerate((
+                ("Ñandú <n@x>", "2026-01-02T03:04:05+05:30", "primero"),
+                ("Otra <o@x>", "2025-06-07T08:09:10-04:00", "segundo\n\ncon cuerpo, y una línea con espacios al final   \n"),
+                ("x <x@x>", "2024-12-31T23:59:59+00:00", "tercero"))):
+            (self.a / f"c{i}.md").write_text(f"{i}\n")
+            sh(self.a, "add", f"c{i}.md")
+            sh(self.a, "commit", "-q", "--author", autor, "--date", fecha, "-m", mensaje, "--", f"c{i}.md")
+        formato = "--format=%an%x00%ae%x00%ad%x00%B%x01"
+
+        def propios(desde: str) -> str:
+            return sh(self.a, "log", "--date=raw", formato, f"{desde}..HEAD")
+
+        antes, lo_ajeno = propios("origin/main"), self._lo_ajeno()
+        res = git.subir(git.Resultado(repo=str(self.a), estado="nada"), esperas=(0,))
+        self.assertEqual((res.estado, res.como, res.subidos), ("subido", "", 3), res.detalle)
+        arriba_antes = sh(self.b, "rev-parse", "HEAD").strip()
+        self.assertEqual(sh(self.a, "rev-parse", "HEAD~3").strip(), arriba_antes)  # encima de lo de b, en orden
+        self.assertEqual(propios(arriba_antes), antes)
+        self.assertEqual(sh(self.a, "log", "-3", "--format=%cn").split(), ["x", "x", "x"])  # commitea quien integra
+        self.assertEqual(self._lo_ajeno(), lo_ajeno)
+        self.assertEqual(sh(self.a, "rev-parse", "HEAD"), sh(self.a, "rev-parse", "origin/main"))
+
+    def test_un_commit_propio_que_ya_esta_arriba_no_se_repite(self):
+        (self.b / "x.md").write_text("x\n")
+        self.commit(self.b, ["x.md"])
+        (self.a / "x.md").write_text("x\n")
+        sh(self.a, "add", "x.md"), sh(self.a, "commit", "-qm", "lo mismo, aquí")
+        (self.a / "y.md").write_text("y\n")
+        res = self.commit(self.a, ["y.md"], "y")
+        self.assertEqual((res.estado, res.subidos), ("subido", 1), res.detalle)
+        self.assertEqual(sh(self.a, "log", "--format=%s", "-3").split("\n")[:2], ["y", "m"])
+
+    def test_si_el_rebase_choca_con_lo_propio_nada_cambia(self):
         (self.b / "uno.md").write_text("de b\n")
         self.commit(self.b, ["uno.md"])
         (self.a / "uno.md").write_text("de a\n")
+        res = git.commitear([self.a / "uno.md"], "lo mío")
         (self.a / "otro.md").write_text("a medias, de otro hilo\n")
-        res = self.commit(self.a, ["uno.md"])
+        (self.a / "puesto.md").write_text("en el índice\n"), sh(self.a, "add", "puesto.md")
+
+        def todo() -> tuple:
+            return ((self.a / "uno.md").read_bytes(), (self.a / "otro.md").read_bytes(), sh(self.a, "ls-files", "-s"),
+                    sh(self.a, "status", "--porcelain"), sh(self.a, "rev-parse", "HEAD"), sh(self.a, "symbolic-ref", "HEAD"),
+                    sh(self.a, "stash", "list"), sorted(p.name for p in (self.a / ".git").iterdir() if p.name != "FETCH_HEAD"))
+
+        antes = todo()
+        res = git.subir(res, esperas=(0, 0))
+        self.assertEqual((res.estado, res.subido), ("choque", False))
+        self.assertEqual(git.motivo_corto(res.json()), "choca con lo de arriba en uno.md")
+        self.assertEqual(todo(), antes)
+        res = git.al_dia(self.a)
         self.assertEqual(res.estado, "choque")
-        self.assertFalse((self.a / ".git" / "rebase-merge").exists())
-        self.assertEqual((self.a / "uno.md").read_text(), "de a\n")
-        self.assertEqual((self.a / "otro.md").read_text(), "a medias, de otro hilo\n")  # lo apartado volvió
-        self.assertEqual(sh(self.a, "stash", "list"), "")
+        self.assertEqual(todo(), antes)
 
-    # ── lo sin commitear de otros, que se aparta mientras se rebasa ──
-    #
-    # El hook post-rewrite lo corre git al terminar el rebase, justo antes de que lo apartado vuelva al árbol: ahí
-    # se hace lo que otro hilo podría hacer en ese instante.
+    def test_lo_que_llega_y_alguien_ensucia_entre_la_revision_y_el_movimiento_no_se_pisa_y_sube_aparte(self):
+        (self.b / "uno.md").write_text("de b\n")
+        (self.b / "nuevo.md").write_text("nuevo, de b\n")
+        self.commit(self.b, ["uno.md", "nuevo.md"])
+        for quien, que in (("uno.md", "lo escribió otro, recién\n"), ("nuevo.md", "sin rastrear, de otro\n")):
+            with self.subTest(quien):
+                sh(self.a, "reset", "-q", "--hard", "HEAD"), sh(self.a, "clean", "-qfd")
+                (self.a / "de-a.md").write_text(f"a {quien}\n")
+                res = git.commitear([self.a / "de-a.md"], f"lo mío {quien}")
+                punta = self.head()
+                with self._durante("_mover", lambda: (self.a / quien).write_text(que)):
+                    res = git.subir(res, esperas=(0, 0))
+                self.assertEqual((res.estado, res.como), ("subido", "aparte"), res.detalle)
+                self.assertIn(quien, res.detalle)
+                self.assertEqual((self.a / quien).read_text(), que)
+                self.assertEqual(self.head(), punta)  # la rama, donde estaba
+                self.assertFalse((self.a / ".git" / "index.lock").exists())
+                self.assertEqual(sh(self.a, "show", f"origin/main:de-a.md"), f"a {quien}\n")
+                self.assertEqual(sh(self.a, "show", "origin/main:uno.md"), "de b\n")
 
-    def _otro_subio_y_aqui_hay_cosas_a_medias(self, gancho: str):
-        (self.b / "de-b.md").write_text("b\n")
-        self.commit(self.b, ["de-b.md"])
-        (self.a / "otro.md").write_text("a medias, de otro hilo\n")
-        (self.a / "uno.md").write_text("uno, a medias\n")
-        (self.a / "de-a.md").write_text("a\n")
-        h = self.a / ".git" / "hooks" / "post-rewrite"
-        h.write_text("#!/bin/sh\n" + gancho + "\n")
-        h.chmod(0o755)
+    def test_al_dia_con_lo_mismo(self):
+        self._otro_subio_y_aqui_hay_cosas_a_medias()
+        (self.a / "de-a.md").unlink()
+        antes = self._lo_ajeno()
 
-    def hacer_lo_que_dice(self, detalle: str, orden: str) -> None:
-        """Corre la orden de git que el mensaje le da a la persona, tal cual."""
-        dicha = re.search(rf"`git ({orden} [^`]+)`", detalle)
-        self.assertIsNotNone(dicha, detalle)
-        sh(self.a, *shlex.split(dicha.group(1)))
+        def otra_sesion():
+            f = self.a / "otro.md"
+            f.write_text(f.read_text() + "y unas fechas\n")
 
-    def _con_el_stash_de_puros_digitos(self):
-        """Lo que aparta telar queda en un stash cuyo hash empieza con diez dígitos, como sale al azar en uno de cada 110. Se
-        arma el mismo commit con otra fecha, hasta que calce. Que empiece con 10 a 16 lo hace una fecha ya pasada: así todo git
-        lo lee igual (con otros números, según la versión, es otra fecha o una posición que no existe)."""
-        real = git._git
+        with self._durante("_mover", otra_sesion):
+            res = git.al_dia(self.a)
+        self.assertEqual((res.estado, res.intentos), ("integrado", 1), res.detalle)
+        self.assertEqual((self.a / "otro.md").read_text(), "a medias, de otro hilo\ny unas fechas\n")
+        self.assertEqual((self._lo_ajeno()[0][1:], self._lo_ajeno()[1]), (antes[0][1:], antes[1]))
+        # lo que llega y alguien ensucia entre medio: choque, y no se pisa
+        (self.b / "uno.md").write_text("de b\n")
+        self.commit(self.b, ["uno.md"])
+        sh(self.a, "checkout", "-q", "--", "uno.md")
+        punta = self.head()
+        with self._durante("_mover", lambda: (self.a / "uno.md").write_text("de otro, recién\n")):
+            res = git.al_dia(self.a)
+        self.assertEqual(res.estado, "choque")
+        self.assertTrue(res.detalle.startswith(git.PISARIA), res.detalle)
+        self.assertEqual(((self.a / "uno.md").read_text(), self.head()), ("de otro, recién\n", punta))
 
-        def con(repo, *args, **k):
-            r = real(repo, *args, **k)
-            if args[:2] == ("stash", "push") and r.returncode == 0:
-                asunto = sh(repo, "log", "-1", "--format=%gs", "-g", "refs/stash").strip()
-                datos = subprocess.run(["git", "-C", str(repo), "cat-file", "commit", "refs/stash"], check=True, capture_output=True).stdout
-                for n in range(1_000_000):
-                    otro = re.sub(rb"(?m)^(committer .*> )\d+", lambda m: m.group(1) + str(1_700_000_000 + n).encode(), datos, count=1)
-                    oid = hashlib.sha1(b"commit %d\0" % len(otro) + otro).hexdigest()
-                    if re.match(r"1[0-6]\d{8}", oid):
-                        break
-                subprocess.run(["git", "-C", str(repo), "hash-object", "-t", "commit", "-w", "--stdin"], input=otro, check=True, capture_output=True)
-                sh(repo, "stash", "drop", "-q")
-                sh(repo, "stash", "store", "-m", asunto, oid)
-            return r
+    def test_si_otro_commitea_a_mano_mientras_se_integra_su_commit_no_se_pierde(self):
+        self._otro_subio_y_aqui_hay_cosas_a_medias()
+        res = git.commitear([self.a / "de-a.md"], "lo mío")
 
-        return mock.patch.object(git, "_git", side_effect=con)
+        def a_mano():  # un `git commit` sin telar, que no respeta su candado
+            if sh(self.a, "log", "-1", "--format=%s").strip() != "a mano":
+                (self.a / "mano.md").write_text("m\n")
+                sh(self.a, "add", "mano.md"), sh(self.a, "commit", "-qm", "a mano", "--", "mano.md")
 
-    def test_un_stash_que_empieza_con_puros_digitos_se_devuelve(self):
-        # `git stash apply 1300000000` es `stash@{1300000000}`, y aplica el que había en esa fecha: el de otro. La orden que se le
-        # da a la persona lleva el hash entero
-        (self.a / "otro.md").write_text("de un stash viejo, de otro\n")
-        sh(self.a, "stash", "push", "-q", "-m", "de otro")
-        self._otro_subio_y_aqui_hay_cosas_a_medias("touch .git/index.lock")
-        with self._con_el_stash_de_puros_digitos(), mock.patch.object(git, "ESPERAS_DEVOLVER", (0, 0)):
-            res = self.commit(self.a, ["de-a.md"])
-        self.assertEqual(res.estado, "apartado", res.detalle)
-        self.assertRegex(res.stash, r"^1\d{9}")
-        (self.a / ".git" / "index.lock").unlink()
-        sh(self.a, "stash", "apply", "-q", res.stash[:10])  # lo que pasaba con el abreviado
-        self.assertEqual((self.a / "otro.md").read_text(), "de un stash viejo, de otro\n")
-        sh(self.a, "checkout", "-q", "--", ".")
-        self.hacer_lo_que_dice(res.detalle, "stash apply")
-        self.assertEqual((self.a / "otro.md").read_text(), "a medias, de otro hilo\n")
-        self.assertEqual((self.a / "uno.md").read_text(), "uno, a medias\n")
+        with self._durante("_mover", a_mano):
+            res = git.subir(res, esperas=(0, 0))
+        self.assertEqual((res.estado, res.como), ("subido", "aparte"), res.detalle)
+        self.assertEqual(sh(self.a, "log", "--format=%s", "-2").split("\n")[:2], ["a mano", "lo mío"])
+        self.assertIn("mano.md", sh(self.a, "ls-tree", "--name-only", "origin/main"))
 
-    def test_un_stash_que_empieza_con_puros_digitos_vuelve_solo(self):
-        self._otro_subio_y_aqui_hay_cosas_a_medias("true")
-        with self._con_el_stash_de_puros_digitos():
-            res = self.commit(self.a, ["de-a.md"])
-        self.assertEqual((res.estado, sh(self.a, "stash", "list")), ("subido", ""), res.detalle)
-        self.assertEqual((self.a / "otro.md").read_text(), "a medias, de otro hilo\n")
+    def test_si_la_rama_se_mueve_sin_el_indice_el_arbol_vuelve(self):
+        # algo que mueve la rama sin tomar el index.lock (un update-ref): el update-ref de telar, contra el valor viejo, no
+        # pasa, y lo que read-tree ya había puesto en el árbol vuelve
+        self._otro_subio_y_aqui_hay_cosas_a_medias()
+        res = git.commitear([self.a / "de-a.md"], "lo mío")
+        antes, real = self._lo_ajeno(), git._git
 
-    def _candado_libre(self, carpeta: Path) -> bool:
-        with open(carpeta / ".git" / "telar-subir.lock", "a") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return False
-            fcntl.flock(f, fcntl.LOCK_UN)
-            return True
+        def otro_mueve(repo, *args, **k):
+            if args[:1] == ("update-ref",) and "telar: integra origin/main" in args:
+                arbol = real(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+                otro = real(repo, "commit-tree", arbol, "-p", "HEAD", "-m", "de otro").stdout.strip()
+                real(repo, "update-ref", "HEAD", otro)
+            return real(repo, *args, **k)
 
-    def test_si_otro_tiene_tomado_el_indice_al_devolver_se_reintenta(self):
-        # Lo que pasó: un `git status` de otro hilo tenía el index.lock cuando el `rebase --autostash` quiso
-        # devolver lo guardado; git lo dejó en la lista de stash, salió con 0, y `telar commit` dijo «subido» con
-        # los cambios de otros fuera del árbol
-        self._otro_subio_y_aqui_hay_cosas_a_medias("touch .git/index.lock")
+        with mock.patch.object(git, "_git", side_effect=otro_mueve):
+            res = git.subir(res, esperas=(0, 0))
+        self.assertEqual((res.estado, res.como), ("subido", "aparte"), res.detalle)
+        self.assertEqual(sh(self.a, "log", "-1", "--format=%s").strip(), "de otro")
+        self.assertFalse((self.a / "de-b.md").exists())  # lo que read-tree había traído, fuera otra vez
+        self.assertEqual(self._lo_ajeno(), antes)
+        self.assertNotIn("de-b.md", sh(self.a, "status", "--porcelain"))
+        self.assertFalse((self.a / ".git" / "index.lock").exists())
+
+    def test_si_otro_tiene_tomado_el_indice_se_espera_y_se_integra(self):
+        self._otro_subio_y_aqui_hay_cosas_a_medias()
+        res = git.commitear([self.a / "de-a.md"], "lo mío")
+        (self.a / ".git" / "index.lock").touch()
         esperas = []
 
-        def esperar(s):  # el otro suelta el índice mientras se espera
+        def esperar(s):  # el otro lo suelta mientras se espera
             esperas.append(s)
             (self.a / ".git" / "index.lock").unlink(missing_ok=True)
 
         with mock.patch.object(git, "_esperar", side_effect=esperar):
-            res = self.commit(self.a, ["de-a.md"])
+            res = git.subir(res, esperas=(0, 0))
+        self.assertEqual((res.estado, res.como, len(esperas)), ("subido", "", 1), res.detalle)
         self.assertEqual((self.a / "otro.md").read_text(), "a medias, de otro hilo\n")
-        self.assertEqual((self.a / "uno.md").read_text(), "uno, a medias\n")
-        self.assertEqual(sh(self.a, "stash", "list"), "")
-        self.assertEqual((res.estado, len(esperas)), ("subido", 1))
-        self.assertEqual(sh(self.a, "status", "--porcelain").split("\n")[:2], [" M otro.md", " M uno.md"])
+        self.assertTrue((self.a / "de-b.md").exists())
 
-    def test_si_no_puede_devolverlo_no_sube_y_dice_como(self):
-        self._otro_subio_y_aqui_hay_cosas_a_medias("touch .git/index.lock")  # y no lo suelta
-        with mock.patch.object(git, "ESPERAS_DEVOLVER", (0, 0)):
-            res = self.commit(self.a, ["de-a.md"])
-        self.assertEqual((res.estado, res.subido), ("apartado", False))
-        self.assertEqual(res.apartados, ["otro.md", "uno.md"])
-        self.assertEqual(sh(self.a, "stash", "list", "--format=%H").split(), [res.stash])
-        self.assertNotEqual(sh(self.a, "rev-parse", "HEAD"), sh(self.a, "rev-parse", "origin/main"))  # no subió
-        self.assertEqual(res.commit, sh(self.a, "rev-parse", "--short", "HEAD").strip())  # el rebasado
-        self.assertIn("stash@{0}", res.detalle)
-        self.assertTrue(self._candado_libre(self.a))
-        # lo que dice que haga, devuelve todo
-        (self.a / ".git" / "index.lock").unlink()
-        self.hacer_lo_que_dice(res.detalle, "stash apply")
-        self.assertEqual((self.a / "otro.md").read_text(), "a medias, de otro hilo\n")
-        self.assertEqual((self.a / "uno.md").read_text(), "uno, a medias\n")
+    def test_integrar_desde_un_worktree(self):
+        w = self.base / "w"
+        sh(self.a, "worktree", "add", "-q", "-b", "rama", str(w)), sh(w, "push", "-q", "-u", "origin", "rama")
+        sh(self.b, "fetch", "-q"), sh(self.b, "checkout", "-q", "rama")
+        (self.b / "de-b.md").write_text("b\n")
+        self.commit(self.b, ["de-b.md"])
+        (w / "otro.md").write_text("a medias\n"), (w / "de-w.md").write_text("w\n")
+        antes = sh(self.a, "status", "--porcelain"), sh(self.a, "rev-parse", "HEAD")
+        res = self.commit(w, ["de-w.md"])
+        self.assertEqual((res.estado, res.como), ("subido", ""), res.detalle)
+        self.assertEqual(((w / "otro.md").read_text(), (w / "de-b.md").read_text()), ("a medias\n", "b\n"))
+        self.assertEqual(sh(w, "status", "--porcelain"), " M otro.md\n")
+        self.assertEqual((sh(self.a, "status", "--porcelain"), sh(self.a, "rev-parse", "HEAD")), antes)
 
-    def test_si_alguien_escribio_lo_apartado_mientras_no_reintenta_y_nada_se_pierde(self):
-        self._otro_subio_y_aqui_hay_cosas_a_medias('echo "de otro hilo, mientras" > otro.md')
-        with mock.patch.object(git, "_esperar") as esperar:
-            res = self.commit(self.a, ["de-a.md"])
-        esperar.assert_not_called()  # esperar no lo arregla
-        self.assertEqual((res.estado, res.subido), ("apartado", False))
-        self.assertEqual((self.a / "otro.md").read_text(), "de otro hilo, mientras\n")  # lo nuevo no se pisa
-        self.assertEqual(sh(self.a, "show", f"{res.stash}:otro.md"), "a medias, de otro hilo\n")  # lo de antes, ahí
-        self.assertIn("alguien escribió otro.md", res.detalle)
-        # el resto vuelve como dice
-        self.assertIn(f"git restore --source={res.stash} -- uno.md", res.detalle)
-        self.hacer_lo_que_dice(res.detalle, "restore")
-        self.assertEqual((self.a / "uno.md").read_text(), "uno, a medias\n")
-        self.assertTrue(self._candado_libre(self.a))
+    # ── lo que quedó en un stash con un telar de antes: se sigue diciendo hasta que se devuelve ──
 
-    def test_si_el_rebase_queda_a_medias_lo_apartado_no_vuelve_hasta_abortarlo(self):
-        # devolverlo con el rebase a medias sería perderlo: el `rebase --abort` de después hace un reset --hard
-        (self.b / "uno.md").write_text("de b\n")
-        self.commit(self.b, ["uno.md"])
-        (self.a / "uno.md").write_text("de a\n")
+    def test_un_apartado_de_antes_en_el_registro_se_dice_hasta_que_se_devuelve(self):
         (self.a / "otro.md").write_text("a medias, de otro hilo\n")
-        real = git._git
-
-        def falso(repo, *args, **k):  # otro tiene el índice todo el rato: el abort no pasa
-            if args[:2] == ("rebase", "--abort"):
-                return subprocess.CompletedProcess(args, 128, "", "fatal: Unable to create '.git/index.lock'")
-            return real(repo, *args, **k)
-
-        with mock.patch.object(git, "_git", side_effect=falso), mock.patch.object(git, "ESPERAS_DEVOLVER", (0, 0)):
-            res = self.commit(self.a, ["uno.md"])
-        self.assertEqual((res.estado, res.apartados), ("apartado", ["otro.md"]))
-        self.assertTrue(git._en_rebase(self.a))
-        self.assertIn("primero, `git rebase --abort`", res.detalle)
-        self.assertNotIn("otro.md", sh(self.a, "status", "--porcelain"))  # sigue afuera, no se devolvió a medias
-        sh(self.a, "rebase", "--abort")
-        self.hacer_lo_que_dice(res.detalle, "stash apply")
-        self.assertEqual((self.a / "otro.md").read_text(), "a medias, de otro hilo\n")
-        self.assertEqual((self.a / "uno.md").read_text(), "de a\n")
-
-    def test_la_orden_sale_con_3_y_no_dice_subido(self):
-        self._otro_subio_y_aqui_hay_cosas_a_medias('echo "de otro hilo, mientras" > otro.md')
-        ctx = SimpleNamespace(config=SimpleNamespace(estado=str(self.base / "estado")))
-        salida, errores = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(salida), contextlib.redirect_stderr(errores):
-            codigo = orden_commit.main(["-m", "m", "--", str(self.a / "de-a.md")], ctx)
-        self.assertEqual(codigo, 3)
-        self.assertEqual(salida.getvalue(), "")
-        self.assertIn("queda local, sin subir", errores.getvalue())
-        self.assertIn("stash@{0}", errores.getvalue())
-        self.assertNotIn("subido", errores.getvalue())
-        self.assertIn('"estado": "apartado"', (self.base / "estado" / "commits.log").read_text())
+        sh(self.a, "stash", "push", "-q", "-m", "telar commit 1.2: lo sin commitear, apartado mientras se integra")
+        oid = sh(self.a, "rev-parse", "refs/stash").strip()
+        linea = {"fecha": "2026-12-01T10:00:00", "mensaje": "tareas: T1", "repo": str(self.a), "rama": "main",
+                 "rutas": ["nota.md"], "commit": "abc1234", "subido": False, "subidos": 0, "intentos": 1, "estado": "apartado",
+                 "detalle": f"lo sin commitear de otros (otro.md) quedó fuera del árbol: devuélvelo con `git stash apply {oid}`",
+                 "stash": oid, "apartados": ["otro.md"], "automatico": True}
+        (self.base / "estado").mkdir()
+        (self.base / "estado" / "commits.log").write_text(json.dumps(linea) + "\n")
+        (d,) = git.sin_resolver(self.base / "estado")
+        self.assertEqual(d["que"], "apartado")
+        self.assertEqual(git.motivo_corto(d), "lo sin commitear de otros quedó en un stash (telar doctor dice cómo devolverlo)")
+        (r,) = self._doctor()
+        self.assertIn("quedó afuera lo de otros", r["dice"])
+        self.assertIn(f"git stash apply {oid}", r["arreglo"])
+        sh(self.a, "stash", "drop", "-q")
+        self.assertEqual(git.sin_resolver(self.base / "estado"), [])
 
     def test_una_carrera_de_push_se_reintenta(self):
         (self.a / "de-a.md").write_text("a\n")
@@ -925,7 +1009,7 @@ class Hooks(Commit):
         self.commit(self.b, ["de-b.md"])
         (self.a / "de-a.md").write_text("a\n")
         res = git.commitear([self.a / "de-a.md"], "m")
-        with mock.patch.object(git, "_integrar", return_value=(True, "", None)):  # no ve lo que llegó
+        with mock.patch.object(git, "_integrar", return_value=(True, "")):  # no ve lo que llegó
             res = git.subir(res, esperas=(0, 0))
         self.assertEqual((res.estado, res.hook, res.intentos), ("fallo", "", 3))
 

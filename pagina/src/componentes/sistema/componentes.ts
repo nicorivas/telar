@@ -187,9 +187,11 @@ export const FICHAS: Ficha[] = [
             + 'la vida: el trabajo, la casa. Se dicen arriba, en dos palabras, y un clic las cambia.',
         reglas: ['El modo se distingue por su ícono; el mundo, por su color.',
             'El mundo cambia solo con su horario. Puesto a mano, dura hasta el próximo cambio.',
+            'Cada mundo recuerda lo que se miraba en él: al volver, la página pasa a eso.',
             'No hay otro lugar donde se digan.'],
         hecho: ['icono', 'color', 'medida', 'accion'],
-        archivos: ['src/componentes/modos-mundos.ts', 'src/web/modos.ts', 'src/web/mundo.ts', 'media/css/modos.css'],
+        archivos: ['src/componentes/modos-mundos.ts', 'src/componentes/mundo-mirado.ts', 'src/web/modos.ts', 'src/web/mundo.ts',
+            'src/web/mundo-mirado.ts', 'media/css/modos.css'],
     },
     {
         clave: 'eleccion', nombre: 'elección', nivel: 'componentes', que: 'una grilla de opciones numeradas para elegir una',

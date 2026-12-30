@@ -57,6 +57,8 @@ import { animarTodas } from '../web/animaciones';
 import { conQuitar, modoPuesto, mundoBoton } from '../componentes/modos-mundos';
 import * as mundo from '../web/mundo';
 import * as mundosVentana from '../web/mundos-ventana';
+import * as mirados from '../web/mundo-mirado';
+import * as mirado from '../componentes/mundo-mirado';
 import * as modosVentana from '../web/modos-ventana';
 import * as franja from '../web/franja';
 import * as pulso from '../web/pulso';
@@ -91,8 +93,20 @@ void cli.config().then(r => {
 
 const marcos = () => document.getElementById('vistas')!;
 let actual = 'dashboard';
-/** el último hilo que se miró: poner foco desde el dashboard vuelve a él */
+/** el último hilo que se miró en el mundo puesto: poner foco desde el dashboard vuelve a él */
 let ultimoHilo = '';
+
+// lo que se mira en cada mundo (componentes/mundo-mirado.ts, web/mundo-mirado.ts; abajo, «lo que se mira en cada mundo»)
+/** el mundo de lo que se mira, en el que se anota ("" ambos): undefined hasta que se saben los mundos */
+let mundoMirado: string | undefined;
+/** mientras la página pasa a lo que se miraba en el mundo nuevo: lo que muestra no es un gesto de la persona */
+let entrando = false;
+/** el cambio por horario que espera a que la persona deje de escribir, y si con él se saltó la vista del modo */
+let esperando: ReturnType<typeof setInterval> | undefined;
+let modoSaltado = false;
+/** en el teléfono, lo de un mundo se pone detrás de los mundos o de la lista: el dashboard, al volver al detalle, en
+ *  esta pestaña ("" la vista del modo) */
+let pestanaAlVolver: string | undefined;
 
 /** Lo que se ve a la derecha: el dashboard, una vista de un hilo, su carpeta o «compartir», cada una dibujada en un
  *  elemento de la página con su clave en `data-p`. */
@@ -232,9 +246,13 @@ function mostrar(que: string): void {
     // el ⚙ de la cabecera: la configuración, en el dashboard
     if (que === 'config') { void hoy.irAPestana('config'); return; }
     if (que.startsWith('obj:') && abrirDireccion(que.slice(4))) return;
+    // mientras el cambio por horario espera, la persona fue a otra parte: eso es lo que mira en el mundo nuevo
+    if (esperando && !entrando) { soltarEspera(); mundoMirado = mundo.puesto().mundo; }
     if (esDocumento(que) && !esDocumento(actual)) origen = actual;
     actual = que;
     if (que !== 'dashboard' && que !== 'compartir' && !esDocumento(que)) ultimoHilo = que;
+    const pestanaPendiente = que === 'dashboard' ? pestanaAlVolver : undefined;
+    pestanaAlVolver = undefined;
     ponerApps();
     let f: HTMLElement | undefined;
     if (que === 'dashboard') {
@@ -285,6 +303,10 @@ function mostrar(que: string): void {
     barraUnica.alDia();
     // lo que no se veía no se releía: si quedó atrás, ahora
     cambios.revisarTodas();
+    // lo que se mira, anotado en su mundo: siempre al día, no solo al salir
+    anotarMirado();
+    // el dashboard que un mundo dejó detrás de la lista (en el teléfono): en su pestaña
+    if (pestanaPendiente !== undefined) irAlDashboard(pestanaPendiente);
 }
 
 /** Dónde se está, a la izquierda de la cabecera (indice.html, componentes/cabecera.ts): la máquina que se mira y la
@@ -353,7 +375,7 @@ barra.pestanasDashboard = () => hoy.pestanas();
 // dashboard no se haya abierto todavía; se leen al arrancar y con cada pintada (la configuración pudo cambiar)
 atajosPestanas.montar(pestana => { mostrar('dashboard'); void hoy.irAPestanaNombrada(pestana, true, '', true, true); });
 void cli.config().then(r => atajosPestanas.poner(r.datos));
-hoy.alPintar = () => { const cfg = hoy.config(); if (cfg) atajosPestanas.poner(cfg); barra.pestanaActiva = hoy.pestanaActiva(); barra.appActiva = hoy.appActual; barra.refrescar(); ponerApps(); pintarModos(); if (actual === 'dashboard') { ubicarCampo(); decirDonde(); } };
+hoy.alPintar = () => { const cfg = hoy.config(); if (cfg) atajosPestanas.poner(cfg); barra.pestanaActiva = hoy.pestanaActiva(); barra.appActiva = hoy.appActual; barra.refrescar(); ponerApps(); pintarModos(); if (actual === 'dashboard') { ubicarCampo(); decirDonde(); if (pestanaAlVolver === undefined) anotarMirado(); } };
 // cambiar de modo puede prender, apagar o mover el campo
 modos.alCambiar(() => ubicarCampo());
 modelo.cambio.event(() => barra.refrescar());
@@ -699,6 +721,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) mira
 // un archivo (/ver) no hay a dónde llevar: el modo que llega al cargar tapaba el archivo con el dashboard
 modos.alPoner((_, o) => {
     if (document.body.classList.contains('solo-archivo')) return;
+    // el mundo nuevo trae lo que se miraba en él: eso gana a la vista del modo (sin un salto doble); si el horario espera
+    // a que la persona deje de escribir, también el salto
+    if (o.porMundo) {
+        const r = alEntrarAlMundo();
+        if (r === 'esperar') modoSaltado = true;
+        if (r === 'hecho' || r === 'esperar') return;
+    }
     // eligiendo el mundo no se está en ninguna pantalla: el modo que trae su horario no lleva a ninguna
     if (o.porMundo && (enMundos() || alSaberMundos)) return;
     const b = modos.actitud();
@@ -707,6 +736,105 @@ modos.alPoner((_, o) => {
     mostrar('dashboard');
     void hoy.irAModo();
 });
+// ── lo que se mira en cada mundo ──────────────────────────────────────────────
+// Cada mundo recuerda lo último que se miró en él (web/mundo-mirado.ts, anotado cada vez que se muestra algo) y, al volver
+// a él, la página pasa a eso: el hilo, en su vista; el dashboard, en su pestaña. Lo que ya no se puede mostrar, o lo de
+// otro mundo la primera vez, deja el dashboard en la vista del modo (componentes/mundo-mirado.ts, `alEntrar`). El cambio
+// por horario no le quita la pantalla a quien escribe: espera a que quede quieta (web/ventanas.ts, `quieta`). Abrir y
+// recargar la página no pasan por aquí: retoman lo suyo (web/recarga.ts, `?abrir=`).
+
+/** Anotar lo que se mira en su mundo (el visor y «compartir» no se anotan: queda lo de antes). */
+function anotarMirado(): void {
+    if (mundoMirado === undefined || !mundo.declarados().length) return;
+    mirados.anotar(mundoMirado, { que: actual, como: forma(actual), pestana: actual === 'dashboard' ? hoy.pestanaActiva() : '', ultimoHilo });
+}
+
+/** Si algo se puede mostrar con el mundo puesto: un hilo de aquí abierto (ni cerrado ni archivado), uno de otra máquina
+ *  que esa máquina tiene abierto (su foto, o su fila de `[remotos]`), y si se ve en el mundo (`mundo.seVeHilo`). */
+function estadoDe(que: string): mirado.Estado {
+    if (!mirado.esHilo(que)) return { existe: true, seVe: true };
+    const { hilo, maquina } = partirVista(que);
+    if (maquina) {
+        const h = barra.otras.find(m => m.nombre === maquina)?.hilos.find(x => x.nombre === hilo && x.vivo !== false)
+            ?? modelo.hilos.find(x => x.nombre === hilo && x.remoto === maquina && x.vivo && !x.archivado);
+        return h ? { existe: true, seVe: mundo.seVeHilo(h) } : { existe: false, seVe: false };
+    }
+    const h = modelo.hilos.find(x => x.nombre === hilo);
+    return h ? { existe: h.vivo && !h.archivado, seVe: mundo.seVeHilo(h) } : { existe: false, seVe: false };
+}
+
+/** Lo que pasó al entrar a un mundo: nada (el mismo, o la página recién abierta), se queda lo que se mira, se pasó a lo
+ *  suyo, o espera a que la persona deje de escribir. */
+type Entrada = 'nada' | 'quedarse' | 'hecho' | 'esperar';
+
+/** Al cambiar el mundo (lo llaman el cambio de modo que trae, `modos.alPoner`, y si el modo no cambia, `mundo.alCambiar`):
+ *  pasar a lo que se miraba en el mundo nuevo, una sola vez por cambio. */
+function alEntrarAlMundo(): Entrada {
+    if (!mundo.conocidos() || !mundo.declarados().length) return 'nada';
+    const ahora = mundo.puesto().mundo;
+    // la página recién abierta: lo que se mira es de este mundo
+    if (mundoMirado === undefined) { mundoMirado = ahora; anotarMirado(); return 'nada'; }
+    if (ahora === mundoMirado) { soltarEspera(); return 'nada'; }
+    const r = mirado.alEntrar({ guardado: mirados.de(ahora), actual, ultimoHilo, estado: estadoDe });
+    // un modo que pone su mundo: lo que se ve lo decide el modo (su vista, modos.alPoner)
+    if (modos.poniendoSuMundo()) { soltarEspera(); mundoMirado = ahora; ultimoHilo = r.ultimoHilo; anotarMirado(); return 'nada'; }
+    // el horario (u otra pestaña, otra máquina) no le quita la pantalla a quien escribe
+    if (!mundo.porLaPersona() && !document.hidden && !ventanas.quieta()) { esperar(); return 'esperar'; }
+    soltarEspera();
+    mundoMirado = ahora;
+    ultimoHilo = r.ultimoHilo;
+    if (r.hacer === 'quedarse') { anotarMirado(); return 'quedarse'; }
+    entrando = true;
+    try { irAlMirado(r); } finally { entrando = false; }
+    return 'hecho';
+}
+
+/** Pasar a lo de un mundo: el hilo en su vista; el dashboard en su pestaña, si el modo puesto la muestra, o en la vista del
+ *  modo. En el teléfono, con los mundos o la lista a la vista, queda detrás (el detalle): no se agrega un paso. */
+function irAlMirado(r: mirado.AlEntrar): void {
+    const detras = enMundos() || angosto() && lado() !== 'detalle';
+    if (r.hacer === 'volver' && r.que !== 'dashboard') {
+        if (r.como) modo[r.que] = r.como;
+        if (!detras) { mostrar(r.que); return; }
+        actual = r.que;
+        // en la lista, su fila marcada (con los mundos a la vista, ninguna: no se mira nada)
+        if (!enMundos()) { barra.mostrado = r.que; barra.refrescar(true); }
+        anotarMirado();
+        return;
+    }
+    const pestana = r.hacer === 'volver' && (r.pestana === 'config' || hoy.pestanas().some(p => p.clave === r.pestana)) ? r.pestana : '';
+    if (!detras) { irAlDashboard(pestana); return; }
+    actual = 'dashboard';
+    pestanaAlVolver = pestana;
+    if (!enMundos()) { barra.mostrado = ''; barra.refrescar(true); }
+    mirados.anotar(mundoMirado ?? '', { que: 'dashboard', pestana, ultimoHilo });
+}
+
+/** El dashboard en una pestaña («config»: la configuración; "" la vista del modo). */
+function irAlDashboard(pestana: string): void {
+    if (pestana === 'config') void hoy.irAPestana('config');
+    else if (pestana) void hoy.irAPestanaNombrada(pestana, true);
+    else { mostrar('dashboard'); void hoy.irAModo(); }
+}
+
+/** Esperar a que la persona deje de escribir (o a que la página no se mire) para pasar a lo del mundo nuevo. */
+function esperar(): void {
+    if (esperando) return;
+    esperando = setInterval(() => {
+        if (!document.hidden && !ventanas.quieta()) return;
+        const saltado = modoSaltado;
+        // si lo que se mira se queda, el salto a la vista del modo que se saltó al cambiar el mundo, ahora
+        if (alEntrarAlMundo() === 'quedarse' && saltado && actual === 'dashboard') void hoy.irAModo();
+    }, 500);
+}
+function soltarEspera(): void {
+    if (esperando) clearInterval(esperando);
+    esperando = undefined;
+    modoSaltado = false;
+}
+// después de los oyentes de web/modos.ts: si el mundo trae otro modo, ya se pasó (`modos.alPoner`) y esto no hace nada
+mundo.alCambiar(() => { alEntrarAlMundo(); });
+
 // la ventana de modos: la abren un clic en el modo de la banda, ⌥M y «cambiar de modo» en ⌘K; «editar» lleva a ⚙ modos
 const opcionesModos: modosVentana.OpcionesModos = { editar: () => { mostrar('dashboard'); void hoy.irAPestana('config', 'modos'); } };
 filaModos?.addEventListener('click', e => {

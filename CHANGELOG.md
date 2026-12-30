@@ -8,6 +8,60 @@ disagree. Up to 0.1.13 the VS Code extension shared the version number.
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-30
+
+**Critical fix for macOS: looking at threads no longer leaks terminals.** Every terminal opened in the page could
+leave a shell behind holding a pseudo-terminal, until the machine ran out of them and no thread, and nothing else
+that needs a terminal, could open (`fork failed: Device not configured`). Upgrade, then run `telar doctor`: it counts
+the shells earlier versions left and gives the command that closes them. Running out of terminals is now said with
+its cause. Also: each world remembers what was being looked at in it, a terminal in the background no longer takes
+the page away, and `telar commit` no longer takes other people's uncommitted work out of the tree while it
+integrates.
+
+### Added
+
+- **Each world remembers what was being looked at in it.** Coming back to a world, the page goes to the last thing open
+  there (a thread, in the view it had; the dashboard, on the tab it had) instead of staying on the other world's. It
+  wins over the jump to the mode's view that the world brings, with no double jump. What can no longer be shown (the
+  thread was closed or archived, its machine is gone, it is no longer of that world), or another world's thread the
+  first time, leaves the dashboard on the mode's view. Focus goes back to that world's last thread. A change by the
+  world's schedule waits while someone types (a recent key, or the focus in a field or the terminal). On the phone,
+  picking a world still leads to the list, with the remembered thing behind it. Kept per world in this browser; opening
+  and reloading the page work as before (`componentes/mundo-mirado.ts`, `npm run prueba:mundo-mirado`).
+
+### Fixed
+
+- **Looking at a thread no longer leaks terminals.** Each `telar mirar` (every terminal opened in the page) grouped a
+  new session with telar's, and to do that tmux starts the person's shell in a passing window and kills it at once. On
+  macOS, about one time in a hundred that shell missed it and stayed alive for good, holding a pseudo-terminal, until
+  the machine ran out (511 by default) and nothing that needs one could open. The view is now a session of its own with
+  the thread's window linked and no other, and what runs in the passing window is a `sleep 1` (`movil.ordenes_ver`);
+  the one another machine looks through does the same (`remoto.guion_ver`). Shells left by earlier versions stay until
+  they are killed or the machine restarts: `telar doctor` counts them and gives the command that closes them. If the
+  thread's window is gone, `telar mirar` says so and creates nothing; before, with telar's session missing, it left a
+  stray one with a shell.
+- **Running out of terminals is said with its cause.** Instead of tmux's `fork failed: Device not configured`,
+  `telar mirar`, the page's terminal and whatever opens windows say how many terminals are in use and the limit, which
+  programs hold the most, and what to do. The page shows the whole message: a WebSocket close reason only fits its
+  beginning, so the page completes it with what came through the terminal. When the page's server itself cannot get a
+  terminal, the page says it instead of reconnecting forever. `telar doctor` counts them and warns from 80% of the limit
+  (`telar.pseudoterminales`).
+- **A terminal in the background no longer takes the page away.** The page keeps the terminals of the last threads
+  looked at mounted, and when one of those threads was archived, closed or moved to another machine, its terminal
+  took the page there, even with another world on. Now only the terminal being looked at does that; one in the
+  background (on the phone, also one behind the list) stops reconnecting and stays put until its thread is shown again,
+  and then it goes where it should: its conversation if it was archived, the other machine if it moved. A thread
+  archived while being looked at and then resumed gets a live terminal again instead of a dead one (`web/terminal.ts`,
+  `npm run prueba:terminal-fondo`).
+- **`telar commit` no longer takes other people's uncommitted work out of the tree while it integrates.** It used
+  to stash it during the rebase and put it back afterwards, and anyone who wrote one of those files in that window
+  worked on top of HEAD's content. Now it rebases in the object database (`git merge-tree` and `git commit-tree`,
+  keeping each commit's author, author date and message) and moves the branch like a checkout, under git's
+  `index.lock`, touching only the files that come from upstream; what others have in the tree or the index stays as it
+  is. If one of those files gets written in the meantime, nothing changes here and the commit is pushed apart, as when
+  upstream touches a dirty file. The catch-up a machine does before opening a thread that moves to it works the same
+  way. The `apartado` state no longer happens; old ones in `commits.log` are still reported by `telar doctor`.
+
 ## [0.21.0] — 2026-12-30
 
 **Every task an agent holds is reviewed by its agent once a day.** `telar barrido` hands out batches across each

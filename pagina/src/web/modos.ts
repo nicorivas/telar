@@ -27,7 +27,10 @@
 // solo esos. Al entrar a un mundo (a su hora o a mano) que no tiene el modo puesto, la página pasa al último que se tuvo
 // ahí, o al primero de su lista; y al volver al otro mundo, al que se tenía ahí. Lo que la persona eligió, si el mundo
 // lo tiene, se queda (componentes/modos-mundos.ts, `modoAlEntrar`). Lo que se tuvo en cada mundo es de este navegador.
-// Un modo que dice su mundo (`mundo`) se queda puesto al entrar a ese mundo, si el mundo lo tiene.
+// Un modo que dice su mundo (`mundo`) se queda puesto al entrar a ese mundo, si el mundo lo tiene. El modo que pone un
+// mundo al entrar a él lleva a su vista solo desde el dashboard (`alPoner`, con `porMundo`), y si el mundo tiene guardado
+// lo que se miraba en él, eso gana: la página pasa a lo guardado sin pasar antes por la vista del modo (navegador/app.ts,
+// componentes/mundo-mirado.ts). Un modo que pone su mundo (`poniendoSuMundo`) lleva a su vista, no a lo guardado.
 
 import * as cli from '../cli';
 import { I } from './iconos';
@@ -455,6 +458,10 @@ export function alPoner(f: (clave: string, o: { porMundo: boolean }) => void): (
     alPonerse.add(f);
     return () => alPonerse.delete(f);
 }
+
+/** Si el cambio de mundo que se está avisando lo pidió un modo que pone su mundo (`mundo`): lo que se mira lo decide el
+ *  modo (su vista), no lo que se miraba en ese mundo (navegador/app.ts). */
+export const poniendoSuMundo = (): boolean => desdeModo;
 
 /** El mundo que pone un modo al ponerse: el de su ajuste `mundo` o, como antes de los mundos, una de sus `etiquetas`
  *  que se llame como uno declarado. Vacío: no lo toca. */

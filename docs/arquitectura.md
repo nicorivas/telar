@@ -132,9 +132,10 @@ En cada máquina, todo hilo es una ventana de **una sola sesión** de tmux, la d
 configuración), marcada con `@telar_id`. Los agentes, los periódicos, la página y el laptop cuando
 abre un hilo en el servidor abren ventanas en esa sesión, nunca sesiones propias.
 
-Mirar un hilo es engancharse a una **sesión agrupada** con la del telar, fija en su ventana
-(`ver-<id>-<máquina>`). Comparte las ventanas pero elige la suya, así que dos pantallas miran hilos
-distintos sin moverse una a la otra. Para que sea confiable:
+Mirar un hilo es engancharse a una **sesión propia** con su ventana (`ver-…`), así que dos pantallas miran
+hilos distintos sin moverse una a la otra. Tiene enlazada esa ventana y ninguna otra: no va agrupada con la del
+telar, que hace que tmux abra un shell de paso, y ese shell a veces queda vivo con su terminal
+(`telar.movil.ordenes_ver`). La de otra máquina se llama `ver-<id>-<máquina>`. Para que sea confiable:
 
 - telar apunta siempre a las ventanas con su sesión delante (`=telar:@3`), nunca un `@3` a secas;
 - un gancho (`session-window-changed`) suelta a quien mira si su ventana deja de ser la actual;
@@ -143,6 +144,11 @@ distintos sin moverse una a la otra. Para que sea confiable:
 
 La página dimensiona la ventana (`window-size latest`). El tmux de una máquina que se mira desde
 otra va sin prefijo ni barra. Pide tmux 3.5 o más: la 3.4 tiene un segfault que se lleva todos los hilos.
+
+Cada ventana y cada terminal de la página ocupan una pseudo-terminal, y la máquina tiene un tope (en macOS, 511 de
+fábrica). Si se acaban, `telar mirar`, la página y lo que abre ventanas lo dicen con cuántas hay, qué programas las
+tienen y cómo subir el tope (`telar.pseudoterminales`), y `telar doctor` avisa desde el 80% y
+cuando hay shells que quedaron vivos sin su ventana.
 
 Si tmux se cae, el nodo sabe quién estaba vivo (lo anota cada 30 s) y `telar hilo caidos` los reabre
 con su conversación.
@@ -530,8 +536,8 @@ Lo que no es la conversación (telar.sin_subir; telar.mudanza, `registro_de` y `
   solo lo suyo, por sus rutas, y sube con telar.git) o «llevar igual». Si nada dice que algo es suyo, no se ofrece
   subir. Sin nada pendiente, ni se ve.
 - **Allá, al día.** La otra máquina dice si tiene el último commit de cada repositorio del hilo; al llegar, el que va
-  atrás se pone al día con su rama de arriba antes de abrir (fetch y rebase, apartando lo sin commitear de allá y
-  devolviéndolo). Si lo que llega toca algo sin commitear de allá, no se toca y se dice; si aquí quedaron commits sin
+  atrás se pone al día con su rama de arriba antes de abrir (fetch y rebase, sin sacar del árbol lo sin commitear de
+  allá: telar.git, «Integrar sin sacar del árbol lo ajeno»). Si lo que llega toca algo sin commitear de allá, no se toca y se dice; si aquí quedaron commits sin
   subir, también.
 - **Los hijos con rama no se mudan**: su rama y su worktree existen solo aquí. Su padre se lleva solo, con el aviso de
   que sus hijos se fusionan desde aquí.
@@ -931,8 +937,8 @@ cambia es de quién son:
 - **Un cambio son hasta dos archivos**, la tarea y la línea del índice de su README, en un solo commit.
 - **El índice que chocaría** (`telar.fusion_indice`): dos copias que agregan una tarea escriben la misma zona del
   README. Un driver de git propio (`merge=telar-indice`, que declara el repositorio) fusiona los ids como conjuntos,
-  solo en los trozos que caen enteros dentro del índice; lo demás choca como siempre. Va en `telar.git` (el rebase de
-  `_integrar` y el merge de `_juntar_aparte`) con `-c`, por invocación, para no escribir en la configuración de nadie. No puede regenerar desde los archivos: a mitad de
+  solo en los trozos que caen enteros dentro del índice; lo demás choca como siempre. Va en `telar.git` (el rebase en la base de
+  objetos de `_integrar` y el merge de `_juntar_aparte`) con `-c`, por invocación, para no escribir en la configuración de nadie. No puede regenerar desde los archivos: a mitad de
   un rebase el árbol no tiene los del otro lado; eso lo hace después `telar tareas indice`
   (`tareas_de_carpeta.regenerar`). Una línea nueva entra en su lugar por id (`con_linea`): con ids al azar, dos copias
   casi nunca escriben en el mismo lugar, y el driver casi no tiene qué resolver.
@@ -1012,6 +1018,14 @@ los lienzos y las apps del dashboard, que son páginas de afuera (aisladas con `
   ARCHIVO, al final de HILOS, lista los archivados de esta máquina y, después, los de las otras, de su foto
   (`archivados`), con su máquina en la columna de dónde vive: un clic muestra su conversación, y «retomar en M» lo
   abre allá. Uno de allá que aquí ya está, o que vive en alguna máquina, no se repite; el mundo los filtra como a todos.
+- **Lo que se mira en cada mundo**: cada mundo (y ambos) guarda en el navegador lo último que se miró en él (el hilo y
+  su vista, o el dashboard y su pestaña, y el último hilo, adonde vuelve foco), anotado cada vez que se muestra algo
+  (`web/mundo-mirado.ts`). Al cambiar de mundo, la página pasa a eso; si ya no se puede mostrar (el hilo se cerró, su
+  máquina no está, ya no es de ese mundo), o si es la primera vez y lo que se mira es de otro mundo, al dashboard en la
+  vista del modo. La cuenta es pura (`componentes/mundo-mirado.ts`, `alEntrar`); la aplica `navegador/app.ts`, antes del
+  salto a la vista del modo que trae el mundo, para que no haya dos saltos. El cambio por horario espera a que nadie
+  escriba (la regla de las ventanas de los módulos, `web/ventanas.ts`, `quieta`); en el teléfono lo guardado queda
+  detrás de los mundos o de la lista, sin un paso más. Abrir y recargar la página no pasan por aquí.
 - **El dashboard**: las pestañas del día (tareas, agenda, correo, lo que traigan los proveedores y
   los módulos), que son las filas del grupo DASHBOARD de la barra. La configuración es el ⚙ de la cabecera:
   un menú vertical de secciones (pestañas, calendario, hilos, modos, mundos, temas, glifos, agente, periódicos, agentes, módulos), cada una

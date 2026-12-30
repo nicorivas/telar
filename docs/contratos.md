@@ -1732,7 +1732,7 @@ afuera») corre su orden antes de escribir: si sale bien, `orden` trae su últim
 `orden`: `{codigo, dijo}`) o 504 (no contestó), y el documento no cambia. Desde la API, el commit de ese archivo (y nada más) espera a
 que se cierre la ventana de deshacer (`espera`, en segundos): volver a lo de antes dentro de ella deja el archivo byte
 a byte como estaba y sin commit (`deshecho`). Desde la CLI, el commit va al tiro y `commit` dice cómo terminó
-(`commiteado`, `subido`, `nada`, `choque`, `fallo`, `apartado`). `subir` dice si telar lo sube solo: en el repositorio
+(`commiteado`, `subido`, `nada`, `choque` o `fallo`). `subir` dice si telar lo sube solo: en el repositorio
 de la raíz, sí; en uno de `[repos]`, si declara `subir = true`; si no, queda commiteado y lo sube la sincronización.
 
 **Un campo en capas** (docs/perfil.md) trae en `valor` el que rige, y además `capas`:
@@ -1758,7 +1758,7 @@ cambió la `version` (con las `capas` de ahora, y nada hecho), 422 si no hay cap
 bien: el documento no cambia.
 
 `GET /campos/subidas` da los commits de campos que no subieron (`{"subidas": [{archivo, relativa, estado, detalle,
-cuando}]}`, `estado` `choque`, `fallo`, `apartado` o `sin-arriba`); la franja de la página los dice, y `POST /campos/subidas/visto`
+cuando}]}`, `estado` `choque`, `fallo` o `sin-arriba`, o `apartado` en los de un telar de antes); la franja de la página los dice, y `POST /campos/subidas/visto`
 (`{archivo}`) da uno por visto. Cuando esa lista cambia, sube el número de `campos` («Los cambios», abajo).
 
 **La colección.** El tipo solo, `tarea:`, es la colección de los suyos: los lista, cada uno con la forma de arriba, y en
@@ -3147,7 +3147,7 @@ repositorio que esta máquina no lee, está cerrada…). Las urgentes que faltan
 a la otra máquina al correr doctor (el verbo del bus `tareas-mias`); una con un telar de antes no contesta, y lo dice. Sin
 `[tipos.tarea]`, ninguna.
 La revisión `commits` es un `aviso` por cada commit automático que falló y sigue así (hasta cinco, y cuántos más): el
-archivo que no se commiteó, o lo de otros que quedó en un stash, cuándo y por qué, y en `arreglo` la orden para terminarlo y
+archivo que no se commiteó, o lo de otros que un telar de antes dejó en un stash, cuándo y por qué, y en `arreglo` la orden para terminarlo y
 el resto de lo que dijo el hook. Lo que ya se arregló no sale; sin ninguno, no hay revisión.
 La revisión `commits sin subir` es una por cada repositorio con commits automáticos (los que hace la página, y los demás que
 telar hace solo) que siguen solo en esta máquina: cuántos, hace cuánto el más viejo, por qué y cuáles, con la orden que los
@@ -3805,16 +3805,23 @@ donde confirma las acciones: «T84 completar: se guardó solo en esta máquina»
 `estado` es `subido` (quedó arriba), `commiteado` (quedó local: se pidió `--local`, o la rama no tiene una
 de arriba), `nada` (esas rutas no tenían cambios: no hubo commit nuevo, aunque `subido` puede ser true si subieron
 commits que ya estaban pendientes, y `detalle` lo dice), `choque` (lo de aquí choca con lo que llega, o no se pudo traer: el
-commit queda local y `detalle` dice con qué), `apartado` (lo sin commitear de otros,
-que se saca del árbol mientras se rebasa, no pudo volver: el commit queda local, `stash` es el hash del
-stash donde quedó, `apartados` sus archivos, y `detalle` dice cómo devolverlo) o `fallo` (no se pudo
+commit queda local y `detalle` dice con qué) o `fallo` (no se pudo
 commitear, como una ruta que no existe ni está en el repositorio, o el push falló por algo que no es una
 carrera, como la red o la llave, o un hook del repositorio lo rechazó). Las rutas que se dan son relativas a donde se corre, como en git;
 `rutas` las devuelve relativas al repositorio. `subidos` cuenta los commits que llegaron arriba en esta
 corrida (0: ya estaba al día). `arrastrados` nombra los que subieron y no hizo esta corrida (la rama sube entera,
 con lo que otros dejaron local), del más viejo al más nuevo y hasta 50; con `--subir`, todos. `intentos` cuenta los push: más de uno es que otro subió en el mismo
-momento. Sale con 0 si quedó como se pidió, 1 si quedó local, 2 si no se pudo commitear, 3 si quedó
-`apartado` y 4 si fue `nada`. Cada corrida
+momento. Sale con 0 si quedó como se pidió, 1 si quedó local, 2 si no se pudo commitear y 4 si fue `nada`.
+
+Integrar no saca nunca del árbol lo sin commitear de otros: el rebase se hace en la base de objetos (`git merge-tree` y
+`git commit-tree`, con el autor, la fecha de autor y el mensaje de cada commit) y la rama se mueve como en un checkout,
+bajo el `index.lock`, cambiando solo los archivos que llegan. Si lo que llega toca un archivo sin commitear de aquí, o
+alguien lo escribe mientras tanto, nada cambia aquí y se sube aparte (`como: "aparte"`). Hasta el 30 de diciembre de
+2026 lo sin commitear se apartaba a un stash mientras se rebasaba, y si no podía volver el estado era `apartado` (`stash`,
+el hash del stash; `apartados`, sus archivos; salía con 3). Ya no pasa: `stash` y `apartados` quedan vacíos, y lo que
+quedó así en `commits.log` lo sigue diciendo `telar doctor`, con cómo devolverlo.
+
+Cada corrida
 deja una línea con estos mismos campos, más `fecha`, `mensaje` y, si la corrió un hilo, `hilo`, en `<estado>/commits.log`; con `--automatico` (la corre
 un programa y nadie mira cómo termina, como el commit de una tarea), también `automatico: true`, y si falla lo dice
 `telar doctor`.

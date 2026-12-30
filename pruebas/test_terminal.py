@@ -154,7 +154,7 @@ PRINTF = ENLACE.replace("\x1b", "\\033").replace("\x07", "\\007")
 
 @unittest.skipUnless(HAY_TMUX_CON_ENLACES, f"sin un tmux 3.4 o más nuevo ({VERSION or 'no hay'})")
 class ElEnlaceLlegaALaPagina(Prueba):
-    """Una ventana que escribe un enlace como Claude Code, mirada como la mira la página: una sesión agrupada
+    """Una ventana que escribe un enlace como Claude Code, mirada como la mira la página: una sesión propia
     (`movil.ordenes_ver`), y el attach de `mirar` en un PTY con TERM=xterm-256color."""
 
     def setUp(self) -> None:
@@ -174,7 +174,7 @@ class ElEnlaceLlegaALaPagina(Prueba):
 
     def mirar(self, vista: str, rasgos: list[str]) -> bytes:
         """Lo que le llega a la terminal de la página hasta que se dibuja la línea («fin», después del enlace)."""
-        for orden in movil.ordenes_ver("telar", vista, self.ventana):
+        for orden in movil.ordenes_ver(vista, self.ventana):
             self.tmux(*orden)
         principal, secundario = pty.openpty()
         proceso = subprocess.Popen(["tmux", *rasgos, *movil.enganchar(vista)], stdin=secundario, stdout=secundario,
@@ -214,7 +214,7 @@ HAY_TMUX = bool(shutil.which("tmux"))
 @unittest.skipUnless(HAY_TMUX, "sin tmux")
 class LaVentanaTomaElTamano(Prueba):
     """Lo que se vio: arrastraba el borde de la terminal, la página mandaba el tamaño nuevo y la ventana del hilo
-    seguía igual. Una ventana de un tmux propio mirada como la mira la página (una vista agrupada, el attach en un PTY
+    seguía igual. Una ventana de un tmux propio mirada como la mira la página (una vista, el attach en un PTY
     en una sesión nueva) y el tamaño cambiado como lo cambia la página."""
 
     def setUp(self) -> None:
@@ -233,7 +233,7 @@ class LaVentanaTomaElTamano(Prueba):
 
     def ancho_tras_cambiar(self, vista: str, envolver) -> str:
         """El tamaño de la ventana después de abrirla en 100×30 y pasarla a 126×40, como la página."""
-        for orden in movil.ordenes_ver("telar", vista, self.ventana):
+        for orden in movil.ordenes_ver(vista, self.ventana):
             self.tmux(*orden)
         principal, secundario = pty.openpty()
         terminal._tamano(principal, 100, 30)
